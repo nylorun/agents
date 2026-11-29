@@ -89,6 +89,7 @@ async function exported(tenantId: string, root: string, content: ReadonlySet<"to
   const posted: OtlpSpan[] = [];
   let handlers: Parameters<ChangeSource["start"]>[0] | undefined;
   const projector = createTraceProjector({
+    tenantId,
     contentBytes: async () => 8 * 1024,
     source: {
       start: (h) => void (handlers = h),

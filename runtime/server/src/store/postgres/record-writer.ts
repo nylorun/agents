@@ -65,7 +65,7 @@ export function postgresRecordWriter(db: Transaction): RecordWriter {
           head: 1,
         })
         .onConflictDoUpdate({
-          target: sessionLogHeads.sessionId,
+          target: [sessionLogHeads.sessionId, sessionLogHeads.tenantId],
           set: { head: sql`${sessionLogHeads.head} + 1` },
         })
         .returning({

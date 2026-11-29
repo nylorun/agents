@@ -145,8 +145,8 @@ it("keeps a principal an earlier Runtime registered as an ordinary key", async (
   await host.close();
   // A derived principal registered by a protocol 6 Host stays in the principals table.
   const key = "b".repeat(64);
-  await sql`INSERT INTO nylorun.principals (id, role, token_hash, created_at)
-    VALUES ('legacy', 'application', ${hashToken(key)}, ${new Date().toISOString()})`;
+  await sql`INSERT INTO nylorun.principals (id, role, token_hash, created_at, tenant_id)
+    VALUES ('legacy', 'application', ${hashToken(key)}, ${new Date().toISOString()}, ${id})`;
   const restarted = await startHost(sql, { adminKey: host.adminKey });
   const me = await fetch(`${restarted.url}/v1/me`, {
     headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },

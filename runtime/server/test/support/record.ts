@@ -1,25 +1,31 @@
 /**
  * Writing the record directly (as `Tx.event` does) and reading it back, for stream relay tests
- * on the test stack's Postgres. The record has no Tenant column: a database holds one Tenant.
+ * on the test stack's Postgres. Each row is of Tenant `tenantId`.
  */
 import type { PostgresClient } from "../../src/store/postgres/connect.js";
 import { createPostgresRecordReader } from "../../src/store/postgres/record.js";
 import type { RecordReader, RecordRow } from "../../src/streams/relay/types.js";
 
-/** One transaction appending `n` events to a session: log head, then rows. Returns their seqs. */
+/**
+ * One transaction appending `n` events to Tenant `tenantId`'s session: log head, then rows.
+ * Returns their seqs.
+ */
 export async function writeRecord(
   sql: PostgresClient,
+  tenantId: string,
   sessionId: string,
   n = 1,
   body: (seq: number) => unknown = (seq) => ({ sessionId, seq }),
 ): Promise<number[]> {
   return sql.begin(async (tx) => {
+    // As the store does: the rows take the transaction's Tenant.
+    await tx`SELECT set_config('nylorun.tenant_id', ${tenantId}, true)`;
     const seqs: number[] = [];
     for (let i = 0; i < n; i += 1) {
       const [head] = await tx<{ seq: string }[]>`
         INSERT INTO nylorun_streams.session_log_heads (session_id, generation, head)
         VALUES (${sessionId}, 0, 1)
-        ON CONFLICT (session_id)
+        ON CONFLICT (session_id, tenant_id)
           DO UPDATE SET head = nylorun_streams.session_log_heads.head + 1
         RETURNING head - 1 AS seq`;
       const seq = Number(head!.seq);

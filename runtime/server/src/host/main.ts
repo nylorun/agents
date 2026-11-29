@@ -400,7 +400,8 @@ export async function main(): Promise<void> {
     });
     relay = createStreamRelay({
       source,
-      record: createPostgresRecordReader(database, { tenantId }),
+      // Every Tenant's record: the relay feeds each Tenant's streams from one slot.
+      record: createPostgresRecordReader(database),
       streams,
       log: (message, fields) => logger.info(message, fields),
     });
@@ -410,6 +411,7 @@ export async function main(): Promise<void> {
     if (!traceExport || projector) return;
     const store = createPostgresSessionStore({ sql: database, tenantId });
     const log = (message: string, fields?: Record<string, unknown>) => logger.info(message, fields);
+    const turnMessages = createPostgresTurnMessages(database);
     projector = createTraceProjector({
       source: createPgoutputSource({
         connectionString: stack.endpoints.databaseUrl!,
@@ -426,7 +428,8 @@ export async function main(): Promise<void> {
       }),
       key: () => traceKey(store),
       contentBytes: async () => (await store.tx((t) => readRuntimeLimits(t))).traceContentBytes,
-      turnMessage: createPostgresTurnMessages(database),
+      tenantId,
+      turnMessage: (sessionId, turnId) => turnMessages(tenantId, sessionId, turnId),
       content: new Set(stack.traces!.content),
       log,
     });

@@ -11,7 +11,7 @@ import { Agent } from "@nylorun/agents";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import { sql } from "drizzle-orm";
 import type { ModelProvider } from "../src/core/provider.js";
-import { database } from "../src/store/postgres/db.js";
+import { scopeTo, database } from "../src/store/postgres/db.js";
 import { shippedMigrations } from "../src/store/postgres/migrate.js";
 import { deploy, openSession } from "./support/agents.js";
 import { testTenantPool, withTestSessionStore } from "./support/store.js";
@@ -409,6 +409,8 @@ describe("the backfill migration", () => {
     expect(live.length).toBeGreaterThanOrEqual(7);
     const backfill = shippedMigrations().find((migration) => migration.tag === "0041_turn_index_backfill")!;
     await db.transaction(async (tx) => {
+      // As the Runtime migrates: the rows it writes take the transaction's Tenant.
+      await scopeTo(db, tx, runtime.tenantId);
       await tx.execute(sql`DELETE FROM nylorun.turns`);
       for (const statement of backfill.statements) if (statement.trim()) await tx.execute(sql.raw(statement));
     });

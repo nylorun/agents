@@ -71,7 +71,7 @@ describe.skipIf(!BENCH)("stream relay latency", () => {
         sessions.map(async (sessionId) => {
           for (let i = 0; i < perSession; i += 1) {
             const key = `${sessionId}:${i}`;
-            await writeRecord(sql!, sessionId, 1, () => ({ key, text: "x".repeat(300) }));
+            await writeRecord(sql!, tenantId, sessionId, 1, () => ({ key, text: "x".repeat(300) }));
             committedAt.set(key, performance.now());
             await new Promise((resolve) => setTimeout(resolve, 5));
           }

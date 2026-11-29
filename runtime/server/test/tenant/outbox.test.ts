@@ -105,7 +105,8 @@ it("loses no pod Agent reconcile or timer to a crash between commit and send: th
   try {
     await until(() => recorded.signals, (signals) => signals.length >= 2, "the outbox's signals");
     expect(recorded.signals.slice(0, 2)).toEqual([reconcile, arm]);
-    expect(await outbox(b)).toEqual([]);
+    // A sent request's row is deleted after its send returns, in a transaction of its own.
+    await until(() => outbox(b), (rows) => rows.length === 0, "the outbox emptied");
   } finally {
     await b.close();
     await rm(a.root, { recursive: true, force: true });

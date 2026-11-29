@@ -34,7 +34,7 @@ import { fail } from "../../tenant/http.js";
 import { limitsInForce, readTenantLimits } from "../../tenant/limits.js";
 import { artifactView } from "../../artifacts/service.js";
 import { sandboxWorkspaceKey } from "../../sandbox/records.js";
-import { database, driverError, type Transaction } from "./db.js";
+import { database, driverError, inTenant, type Transaction } from "./db.js";
 import { createPostgresReadClient, type PostgresClient } from "./connect.js";
 import { hostTuning } from "../../tuning.js";
 import { toolCallDuration, toolCallStatus } from "../../harness-api/tool-status.js";
@@ -49,6 +49,7 @@ import {
   tenantSettings,
   turns,
   type ModelUsageRow,
+  rowOf,
 } from "./schema.js";
 
 const sessionFields = {
@@ -218,7 +219,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
     .limit(1);
   const fields = { ...sessionFields, lastEventAt: sql<string | null>`(${latestEvent})` };
   const read = <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-    db.transaction(fn, { accessMode: "read only" }).catch((error: unknown) => {
+    inTenant(db, tenantId, fn, { accessMode: "read only" }).catch((error: unknown) => {
       const cause = driverError(error);
       if (cause && typeof cause === "object" && "code" in cause && cause.code === "57014")
         fail(503, "Read timed out", { code: "read_timeout" });
@@ -247,7 +248,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         if (key && !isArtifactId(key[1]))
           fail(400, "Invalid artifact cursor key", { code: "cursor_invalid" });
         const rows = await tx
-          .select()
+          .select(rowOf(artifacts))
           .from(artifacts)
           .where(
             and(
@@ -413,7 +414,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const cursor = readCursor(tenantId, "model-calls", { sessionId: id, turnId });
         const key = keyOf(cursor.decode(page.cursor), 2, true);
         const rows = await tx
-          .select()
+          .select(rowOf(modelUsage))
           .from(modelUsage)
           .where(
             and(
@@ -482,7 +483,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const cursor = readCursor(tenantId, "turns", { sessionId: filters.sessionId ?? null });
         const key = turnChangeKey(cursor.decode(page.changedAfter));
         const rows = await tx
-          .select()
+          .select(rowOf(turns))
           .from(turns)
           .where(
             and(
@@ -519,7 +520,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         )
           fail(400, "Invalid export cursor", { code: "cursor_invalid" });
         const rows = await tx
-          .select()
+          .select(rowOf(modelUsage))
           .from(modelUsage)
           .where(
             and(

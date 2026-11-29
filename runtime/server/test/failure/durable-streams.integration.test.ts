@@ -102,7 +102,7 @@ describe.skipIf(!STACK_ENABLED)("Durable Streams failures on Postgres and s2-lit
     const sessions = Array.from({ length: 20 }, (_, i) => `s${i}`);
     const writing = Promise.all(
       sessions.map(async (sessionId) => {
-        for (let i = 0; i < 25; i += 1) await writeRecord(sql, sessionId);
+        for (let i = 0; i < 25; i += 1) await writeRecord(sql, t.tenantId, sessionId);
       }),
     );
     // Crash while writes and appends are in flight.
@@ -121,7 +121,7 @@ describe.skipIf(!STACK_ENABLED)("Durable Streams failures on Postgres and s2-lit
     const t = await setup({ endpoint: proxy.endpoint });
     const relay = t.relay();
     await until("the relay to be active", () => relay.status().active);
-    await writeRecord(sql, "s1", 3);
+    await writeRecord(sql, t.tenantId, "s1", 3);
     await until("three events in S2", () => caughtUp(t.streams, t.tenantId));
     const [{ lsn: before }] = await sql<{ lsn: string }[]>`
       SELECT confirmed_flush_lsn::text AS lsn FROM pg_replication_slots WHERE slot_name = ${t.slot}`;
@@ -130,7 +130,7 @@ describe.skipIf(!STACK_ENABLED)("Durable Streams failures on Postgres and s2-lit
     const started = Date.now();
     let commits = 0;
     while (Date.now() - started < 10_000) {
-      await writeRecord(sql, commits % 2 ? "s1" : "s2", 2);
+      await writeRecord(sql, t.tenantId, commits % 2 ? "s1" : "s2", 2);
       commits += 1;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -150,13 +150,13 @@ describe.skipIf(!STACK_ENABLED)("Durable Streams failures on Postgres and s2-lit
     const t = await setup();
     const first = t.relay();
     await until("the relay to be active", () => first.status().active);
-    await writeRecord(sql, "s1", 2);
+    await writeRecord(sql, t.tenantId, "s1", 2);
     await until("two events in S2", () => caughtUp(t.streams, t.tenantId));
     await first.stop();
 
     // While no relay runs: more events, then enough WAL past a 1 MB cap to lose the slot.
-    await writeRecord(sql, "s1", 3);
-    await writeRecord(sql, "s2", 2);
+    await writeRecord(sql, t.tenantId, "s1", 3);
+    await writeRecord(sql, t.tenantId, "s2", 2);
     await sql`ALTER SYSTEM SET max_slot_wal_keep_size = '1MB'`;
     await sql`SELECT pg_reload_conf()`;
     cleanups.push(async () => {
@@ -195,13 +195,13 @@ describe.skipIf(!STACK_ENABLED)("Durable Streams failures on Postgres and s2-lit
     const b = t.relay();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(b.status().active).toBe(false);
-    await writeRecord(sql, "s1", 3);
+    await writeRecord(sql, t.tenantId, "s1", 3);
     await until("three events in S2", () => caughtUp(t.streams, t.tenantId));
 
     // The active relay's replication connection is killed (a crashed process).
     await a.stop();
     await until("b to take over", () => b.status().active, 15_000);
-    await writeRecord(sql, "s1", 3);
+    await writeRecord(sql, t.tenantId, "s1", 3);
     await until("six events in S2", () => caughtUp(t.streams, t.tenantId));
     await expectStreamsEqualRecord(t.streams, t.tenantId);
   });

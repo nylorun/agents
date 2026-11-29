@@ -150,7 +150,7 @@ import type {
   PendingRequest,
 } from "../types.js";
 import { followControlSignals, pruneSignals, writeSignal } from "./control.js";
-import { database, driverError, type Database, type Transaction } from "./db.js";
+import { database, driverError, inTenant, scopeTo, type Database, type Transaction } from "./db.js";
 import { expectedSchemaVersion, readSchemaVersion } from "./migrate.js";
 import { hostTuning } from "../../tuning.js";
 import { createPostgresRecordReader } from "./record.js";
@@ -196,6 +196,7 @@ import {
   vaults,
   sandboxSignals,
   wakes,
+  rowOf,
 } from "./schema.js";
 
 export interface PostgresSessionStoreOptions extends SessionStoreOptions {
@@ -270,6 +271,7 @@ class PostgresSessionStore implements SessionStore {
     // Wrapped so `begin` does not treat an array result as queries to await.
     const run = this.db.transaction(
       async (db) => {
+        await scopeTo(this.db, db, this.tenantId);
         t = new PostgresTx(db, this.tenantId, this.now);
         try {
           return { value: await this.active.run(this, () => fn(t)) };
@@ -338,9 +340,11 @@ class PostgresSessionStore implements SessionStore {
         }
         const table = OUTBOX[kind];
         try {
-          if (sent === false)
-            await this.db.update(table).set({ retryAt: sql`clock_timestamp()` }).where(eq(table.id, id));
-          else await this.db.delete(table).where(eq(table.id, id));
+          await inTenant(this.db, this.tenantId, async (db) => {
+            if (sent === false)
+              await db.update(table).set({ retryAt: sql`clock_timestamp()` }).where(eq(table.id, id));
+            else await db.delete(table).where(eq(table.id, id));
+          });
         } catch (error) {
           // The row stays as it was: the sweep sends it again, under the same key.
           this.onError(error);
@@ -381,7 +385,7 @@ class PostgresSessionStore implements SessionStore {
     options?: FollowSignalsOptions,
   ): Promise<SignalFollower> {
     if (this.closed) throw new Error("SessionStore is closed");
-    return followControlSignals(this.sql, this.db, onSignal, options);
+    return followControlSignals(this.sql, this.db, this.tenantId, onSignal, options);
   }
 
   /**
@@ -417,7 +421,7 @@ function ownership(row: SessionOwnershipRow): SessionOwnership {
   };
 }
 
-function environmentOf(row: typeof agents.$inferSelect): Environment {
+function environmentOf(row: Omit<typeof agents.$inferSelect, "tenantId">): Environment {
   return {
     id: row.id,
     kind: row.kind,
@@ -465,7 +469,7 @@ function environmentOf(row: typeof agents.$inferSelect): Environment {
   };
 }
 
-function agentManifestOf(row: typeof agentManifests.$inferSelect): AgentManifestRow {
+function agentManifestOf(row: Omit<typeof agentManifests.$inferSelect, "tenantId">): AgentManifestRow {
   return {
     name: row.name,
     version: row.version,
@@ -511,7 +515,7 @@ const SIGNING_KEY_STAMP: Partial<
 };
 
 /** The audit columns a row has (`ord` only orders them). */
-const { ord: _ord, ...AUDIT } = getTableColumns(vaultAudit);
+const { ord: _ord, tenantId: _tenantId, ...AUDIT } = getTableColumns(vaultAudit);
 
 const SESSION_TABLES = [
   sessions,
@@ -615,7 +619,7 @@ class PostgresTx implements Tx {
     await this.db
       .insert(t)
       .values({ id, body: value })
-      .onConflictDoUpdate({ target: t.id, set: { body: excluded("body") } });
+      .onConflictDoUpdate({ target: [t.id, t.tenantId], set: { body: excluded("body") } });
   }
 
   async delete(table: DocTable, id: string): Promise<void> {
@@ -732,13 +736,13 @@ class PostgresTx implements Tx {
     const wake = DUE(wakes, graceMs);
     const signal = DUE(OUTBOX.sandbox, graceMs);
     const wakeRows = await this.db
-      .select({ ...getTableColumns(wakes), dueSeconds: wake.dueSeconds })
+      .select({ ...rowOf(wakes), dueSeconds: wake.dueSeconds })
       .from(wakes)
       .where(and(isNull(wakes.parkedAt), lte(wake.due, now)))
       .orderBy(wake.due, wakes.id)
       .limit(limit);
     const signalRows = await this.db
-      .select({ ...getTableColumns(sandboxSignals), dueSeconds: signal.dueSeconds })
+      .select({ ...rowOf(sandboxSignals), dueSeconds: signal.dueSeconds })
       .from(sandboxSignals)
       .where(and(isNull(sandboxSignals.parkedAt), lte(signal.due, now)))
       .orderBy(signal.due, sandboxSignals.id)
@@ -767,7 +771,7 @@ class PostgresTx implements Tx {
     ];
     const push = DUE(OUTBOX.push, graceMs);
     const pushRows = await this.db
-      .select({ ...getTableColumns(a2aPushes), dueSeconds: push.dueSeconds })
+      .select({ ...rowOf(a2aPushes), dueSeconds: push.dueSeconds })
       .from(a2aPushes)
       .where(and(isNull(a2aPushes.parkedAt), lte(push.due, now)))
       .orderBy(push.due, a2aPushes.id)
@@ -819,7 +823,7 @@ class PostgresTx implements Tx {
       .insert(a2aPushConfigs)
       .values({ ...row, doneAt: row.doneAt ?? null })
       .onConflictDoUpdate({
-        target: [a2aPushConfigs.sessionId, a2aPushConfigs.taskId, a2aPushConfigs.configId],
+        target: [a2aPushConfigs.sessionId, a2aPushConfigs.taskId, a2aPushConfigs.configId, a2aPushConfigs.tenantId],
         set: { ...set, doneAt: row.doneAt ?? null, createdAt: sql`clock_timestamp()` },
       });
   }
@@ -827,7 +831,7 @@ class PostgresTx implements Tx {
   async pushConfig(sessionId: string, taskId: string, configId: string): Promise<A2aPushConfigRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(a2aPushConfigs))
       .from(a2aPushConfigs)
       .where(
         and(
@@ -846,7 +850,7 @@ class PostgresTx implements Tx {
   ): Promise<A2aPushConfigRow[]> {
     this.check();
     const query = this.db
-      .select()
+      .select(rowOf(a2aPushConfigs))
       .from(a2aPushConfigs)
       .where(
         and(
@@ -878,7 +882,7 @@ class PostgresTx implements Tx {
   async activePushConfigs(sessionId: string, options: { lock?: boolean } = {}): Promise<A2aPushConfigRow[]> {
     this.check();
     const query = this.db
-      .select()
+      .select(rowOf(a2aPushConfigs))
       .from(a2aPushConfigs)
       .where(and(eq(a2aPushConfigs.sessionId, sessionId), isNull(a2aPushConfigs.doneAt)))
       .orderBy(a2aPushConfigs.taskId, a2aPushConfigs.configId)
@@ -1097,7 +1101,7 @@ class PostgresTx implements Tx {
     options: { lock?: boolean } = {},
   ): Promise<Environment | undefined> {
     this.check();
-    const query = this.db.select().from(agents).where(eq(agents.id, id));
+    const query = this.db.select(rowOf(agents)).from(agents).where(eq(agents.id, id));
     const [row] = options.lock ? await query.for("update") : await query;
     return row && environmentOf(row);
   }
@@ -1183,7 +1187,7 @@ class PostgresTx implements Tx {
     this.check();
     const labels = filter.labels;
     const rows = await this.db
-      .select()
+      .select(rowOf(agents))
       .from(agents)
       .where(
         labels === undefined || Object.keys(labels).length === 0
@@ -1204,7 +1208,7 @@ class PostgresTx implements Tx {
   async agentManifest(name: string, version?: number): Promise<AgentManifestRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(agentManifests))
       .from(agentManifests)
       .where(
         version === undefined
@@ -1233,7 +1237,7 @@ class PostgresTx implements Tx {
   async agentManifestVersions(name: string): Promise<AgentManifestRow[]> {
     this.check();
     const rows = await this.db
-      .select()
+      .select(rowOf(agentManifests))
       .from(agentManifests)
       .where(eq(agentManifests.name, name))
       .orderBy(desc(agentManifests.version));
@@ -1328,7 +1332,7 @@ class PostgresTx implements Tx {
   async tenantEvents(options: TenantEventsQuery): Promise<TenantEvent[]> {
     this.check();
     const rows = await this.db
-      .select()
+      .select(rowOf(tenantEvents))
       .from(tenantEvents)
       .where(
         and(
@@ -1492,7 +1496,7 @@ class PostgresTx implements Tx {
   ): Promise<PrincipalRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(principals))
       .from(principals)
       .where(eq(principals.tokenHash, tokenHash));
     return row;
@@ -1500,13 +1504,13 @@ class PostgresTx implements Tx {
 
   async principalById(id: string): Promise<PrincipalRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(principals).where(eq(principals.id, id));
+    const [row] = await this.db.select(rowOf(principals)).from(principals).where(eq(principals.id, id));
     return row;
   }
 
   async listPrincipals(): Promise<PrincipalRow[]> {
     this.check();
-    return await this.db.select().from(principals).orderBy(principals.id);
+    return await this.db.select(rowOf(principals)).from(principals).orderBy(principals.id);
   }
 
   async putPrincipal(
@@ -1520,12 +1524,12 @@ class PostgresTx implements Tx {
       .insert(principals)
       .values({ id, role, tokenHash, idempotencyKey: null, createdAt })
       .onConflictDoUpdate({
-        target: principals.id,
+        target: [principals.id, principals.tenantId],
         set: { tokenHash, createdAt, idempotencyKey: null },
         // A key keeps its role: rotating never turns one kind of key into another.
         setWhere: eq(principals.role, role),
       })
-      .returning();
+      .returning(rowOf(principals));
     if (!row) throw new PrincipalRoleConflict(id);
     return row;
   }
@@ -1548,14 +1552,14 @@ class PostgresTx implements Tx {
 
   async getVault(id: string): Promise<VaultRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(vaults).where(eq(vaults.id, id));
+    const [row] = await this.db.select(rowOf(vaults)).from(vaults).where(eq(vaults.id, id));
     return row;
   }
 
   async vaultOfEnvironment(environmentId: string): Promise<VaultRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(vaults))
       .from(vaults)
       .where(eq(vaults.environmentId, environmentId));
     return row;
@@ -1583,7 +1587,7 @@ class PostgresTx implements Tx {
   async getCredential(id: string): Promise<VaultCredentialRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(vaultCredentials))
       .from(vaultCredentials)
       .where(eq(vaultCredentials.id, id));
     return row;
@@ -1592,7 +1596,7 @@ class PostgresTx implements Tx {
   async credentialByName(vaultId: string, name: string): Promise<VaultCredentialRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(vaultCredentials))
       .from(vaultCredentials)
       .where(and(eq(vaultCredentials.vaultId, vaultId), eq(vaultCredentials.name, name)));
     return row;
@@ -1604,7 +1608,7 @@ class PostgresTx implements Tx {
   ): Promise<VaultCredentialRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(vaultCredentials))
       .from(vaultCredentials)
       .where(
         and(
@@ -1670,7 +1674,7 @@ class PostgresTx implements Tx {
   ): Promise<VaultIdempotencyRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(vaultIdempotency))
       .from(vaultIdempotency)
       .where(eq(vaultIdempotency.id, id));
     return row;
@@ -1695,7 +1699,7 @@ class PostgresTx implements Tx {
 
   async signingKey(id: string): Promise<SigningKeyRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(signingKeys).where(eq(signingKeys.id, id));
+    const [row] = await this.db.select(rowOf(signingKeys)).from(signingKeys).where(eq(signingKeys.id, id));
     return row;
   }
 
@@ -1704,7 +1708,7 @@ class PostgresTx implements Tx {
   ): Promise<SigningKeyRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(signingKeys))
       .from(signingKeys)
       .where(states === undefined ? undefined : inArray(signingKeys.state, states))
       .orderBy(signingKeys.createdAt, signingKeys.id);
@@ -1742,14 +1746,14 @@ class PostgresTx implements Tx {
         ...row,
         duplicate: sql`EXISTS (SELECT 1 FROM ${modelUsage} WHERE ${modelUsage.effectKey} = ${row.effectKey})`,
       })
-      .returning();
+      .returning(rowOf(modelUsage));
     return inserted!;
   }
 
   async modelUsageOf(effectKey: string): Promise<ModelUsageRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(modelUsage))
       .from(modelUsage)
       .where(and(eq(modelUsage.effectKey, effectKey), eq(modelUsage.duplicate, false)))
       .orderBy(modelUsage.createdAt, modelUsage.id)
@@ -1781,7 +1785,7 @@ class PostgresTx implements Tx {
   async listModelBudgets(): Promise<ModelBudgetRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(modelBudgets))
       .from(modelBudgets)
       .orderBy(sql`${modelBudgets.scope} COLLATE "C"`, modelBudgets.scopeId);
   }
@@ -1808,7 +1812,7 @@ class PostgresTx implements Tx {
   async queuedMessages(sessionId: string): Promise<QueuedMessageRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(sessionQueue))
       .from(sessionQueue)
       .where(eq(sessionQueue.sessionId, sessionId))
       .orderBy(sessionQueue.seq);
@@ -1856,7 +1860,7 @@ class PostgresTx implements Tx {
   async agentTriggers(agentId: string): Promise<AgentTriggerRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(agentTriggers))
       .from(agentTriggers)
       .where(eq(agentTriggers.agentId, agentId))
       .orderBy(agentTriggers.triggerId);
@@ -1865,7 +1869,7 @@ class PostgresTx implements Tx {
   async agentTrigger(agentId: string, triggerId: string, options: { lock?: boolean } = {}): Promise<AgentTriggerRow | undefined> {
     this.check();
     const query = this.db
-      .select()
+      .select(rowOf(agentTriggers))
       .from(agentTriggers)
       .where(and(eq(agentTriggers.agentId, agentId), eq(agentTriggers.triggerId, triggerId)));
     const [row] = options.lock ? await query.for("update") : await query;
@@ -1878,7 +1882,7 @@ class PostgresTx implements Tx {
     await this.db
       .insert(agentTriggers)
       .values(row)
-      .onConflictDoUpdate({ target: [agentTriggers.agentId, agentTriggers.triggerId], set });
+      .onConflictDoUpdate({ target: [agentTriggers.agentId, agentTriggers.triggerId, agentTriggers.tenantId], set });
   }
 
   async deleteAgentTrigger(agentId: string, triggerId: string): Promise<void> {
@@ -1912,7 +1916,7 @@ class PostgresTx implements Tx {
         )!,
       );
     return this.db
-      .select()
+      .select(rowOf(agentTriggers))
       .from(agentTriggers)
       .where(and(...conditions))
       .orderBy(agentTriggers.agentId, agentTriggers.triggerId)
@@ -1921,7 +1925,7 @@ class PostgresTx implements Tx {
 
   async agentTriggerByEndpoint(endpointId: string): Promise<AgentTriggerRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(agentTriggers).where(eq(agentTriggers.endpointId, endpointId));
+    const [row] = await this.db.select(rowOf(agentTriggers)).from(agentTriggers).where(eq(agentTriggers.endpointId, endpointId));
     return row;
   }
 
@@ -1947,7 +1951,7 @@ class PostgresTx implements Tx {
   async unstreamedTriggerRuns(options: { firedBefore: string; limit: number }): Promise<TriggerRunRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(triggerRuns))
       .from(triggerRuns)
       .where(and(isNull(triggerRuns.streamedAt), lt(triggerRuns.firedAt, options.firedBefore)))
       .orderBy(triggerRuns.firedAt, triggerRuns.id)
@@ -1966,7 +1970,7 @@ class PostgresTx implements Tx {
   async triggerRunByKey(agentId: string, runKey: string): Promise<TriggerRunRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(triggerRuns))
       .from(triggerRuns)
       .where(and(eq(triggerRuns.agentId, agentId), eq(triggerRuns.runKey, runKey)));
     return row;
@@ -1998,7 +2002,7 @@ class PostgresTx implements Tx {
     if (options.triggerId !== undefined) conditions.push(eq(triggerRuns.triggerId, options.triggerId));
     if (options.before !== undefined) conditions.push(lt(triggerRuns.id, options.before));
     return this.db
-      .select()
+      .select(rowOf(triggerRuns))
       .from(triggerRuns)
       .where(and(...conditions))
       .orderBy(desc(triggerRuns.id))
@@ -2021,7 +2025,7 @@ class PostgresTx implements Tx {
     if (options.lock)
       await this.db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`nylorun.memories:${agentId}:${path}`}))`);
     const query = this.db
-      .select()
+      .select(rowOf(memories))
       .from(memories)
       .where(and(eq(memories.agentId, agentId), eq(memories.path, path)));
     const [row] = options.lock ? await query.for("update") : await query;
@@ -2038,7 +2042,7 @@ class PostgresTx implements Tx {
     if (options.folder !== undefined) conditions.push(sql`starts_with(${memories.path}, ${`${options.folder}/`})`);
     if (options.after !== undefined) conditions.push(gt(memories.path, options.after));
     const ordered = this.db
-      .select()
+      .select(rowOf(memories))
       .from(memories)
       .where(and(...conditions))
       .orderBy(memories.path);
@@ -2068,7 +2072,7 @@ class PostgresTx implements Tx {
     await this.db
       .insert(memories)
       .values(row)
-      .onConflictDoUpdate({ target: [memories.agentId, memories.path], set });
+      .onConflictDoUpdate({ target: [memories.agentId, memories.path, memories.tenantId], set });
   }
 
   async deleteMemory(agentId: string, path: string): Promise<void> {
@@ -2090,7 +2094,7 @@ class PostgresTx implements Tx {
     if (options.path !== undefined) conditions.push(eq(memoryVersions.path, options.path));
     if (options.before !== undefined) conditions.push(lt(memoryVersions.id, options.before));
     return this.db
-      .select()
+      .select(rowOf(memoryVersions))
       .from(memoryVersions)
       .where(and(...conditions))
       .orderBy(desc(memoryVersions.id))
@@ -2118,7 +2122,7 @@ class PostgresTx implements Tx {
   async memoryVersion(agentId: string, id: string): Promise<MemoryVersionRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(memoryVersions))
       .from(memoryVersions)
       .where(and(eq(memoryVersions.agentId, agentId), eq(memoryVersions.id, id)));
     return row;
@@ -2144,7 +2148,7 @@ class PostgresTx implements Tx {
 
   async toolCrossing(key: string): Promise<ToolCrossingRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(toolCrossings).where(eq(toolCrossings.key, key));
+    const [row] = await this.db.select(rowOf(toolCrossings)).from(toolCrossings).where(eq(toolCrossings.key, key));
     return row;
   }
 
@@ -2195,7 +2199,7 @@ class PostgresTx implements Tx {
 
   async artifact(id: string, options: { lock?: boolean } = {}): Promise<ArtifactRow | undefined> {
     this.check();
-    const query = this.db.select().from(artifacts).where(eq(artifacts.id, id));
+    const query = this.db.select(rowOf(artifacts)).from(artifacts).where(eq(artifacts.id, id));
     const [row] = options.lock ? await query.for("update") : await query;
     return row;
   }
@@ -2205,7 +2209,7 @@ class PostgresTx implements Tx {
     options: { lock?: boolean } = {},
   ): Promise<ArtifactRow | undefined> {
     this.check();
-    const query = this.db.select().from(artifacts).where(eq(artifacts.environmentId, environmentId));
+    const query = this.db.select(rowOf(artifacts)).from(artifacts).where(eq(artifacts.environmentId, environmentId));
     const [row] = options.lock ? await query.for("update") : await query;
     return row;
   }
@@ -2213,7 +2217,7 @@ class PostgresTx implements Tx {
   async listArtifacts(filter: { sessionId?: string } = {}): Promise<ArtifactRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(artifacts))
       .from(artifacts)
       // A file stored only for the model is never listed.
       .where(
@@ -2250,7 +2254,7 @@ class PostgresTx implements Tx {
   ): Promise<ArtifactVersionRow | undefined> {
     this.check();
     const [row] = await this.db
-      .select()
+      .select(rowOf(artifactVersions))
       .from(artifactVersions)
       .where(and(eq(artifactVersions.artifactId, artifactId), eq(artifactVersions.version, version)));
     return row;
@@ -2258,14 +2262,14 @@ class PostgresTx implements Tx {
 
   async artifactVersionByWriteKey(writeKey: string): Promise<ArtifactVersionRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(artifactVersions).where(eq(artifactVersions.writeKey, writeKey));
+    const [row] = await this.db.select(rowOf(artifactVersions)).from(artifactVersions).where(eq(artifactVersions.writeKey, writeKey));
     return row;
   }
 
   async artifactVersions(artifactId: string): Promise<ArtifactVersionRow[]> {
     this.check();
     return this.db
-      .select()
+      .select(rowOf(artifactVersions))
       .from(artifactVersions)
       .where(eq(artifactVersions.artifactId, artifactId))
       .orderBy(artifactVersions.version);
@@ -2413,7 +2417,7 @@ class PostgresTx implements Tx {
 
   async definitionFile(sha256: string): Promise<DefinitionFileRow | undefined> {
     this.check();
-    const [row] = await this.db.select().from(definitionFiles).where(eq(definitionFiles.sha256, sha256));
+    const [row] = await this.db.select(rowOf(definitionFiles)).from(definitionFiles).where(eq(definitionFiles.sha256, sha256));
     return row;
   }
 
@@ -2469,7 +2473,7 @@ class PostgresTx implements Tx {
     await this.db
       .insert(tenantSettings)
       .values({ key, value })
-      .onConflictDoUpdate({ target: tenantSettings.key, set: { value: excluded("value") } });
+      .onConflictDoUpdate({ target: [tenantSettings.key, tenantSettings.tenantId], set: { value: excluded("value") } });
   }
 
   // --- reset ---------------------------------------------------------------

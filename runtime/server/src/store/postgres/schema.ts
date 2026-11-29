@@ -38,7 +38,7 @@
  * migrations and one created by the hand-written migrations they replaced dump the same.
  */
 import type { KeyRole } from "@nylorun/core/compatibility";
-import { sql } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -98,14 +98,35 @@ export const textC = customType<{ data: string; driverData: string }>({
 /** A generated column reading `path` of the body through `nylorun.doc(body)`. */
 const field = (path: string) => text().generatedAlwaysAs(sql.raw(`nylorun.doc(body)${path}`));
 
+/**
+ * The Tenant a row is of: every table but `tenant` and `relay_slots` has it, last in its primary
+ * key and its unique indexes, so ids are a Tenant's own. An insert takes it from the transaction's
+ * Tenant (`nylorun.tenant_id`, set by `scopeTo` in `db.ts`); row-level security keeps every
+ * statement to that Tenant's rows (`drizzle/0052_tenant_rows.sql`).
+ */
+const tenantIdColumn = () => textC().notNull().default(sql`current_setting('nylorun.tenant_id')`);
+
 /** A table of JSON documents keyed by `id`. */
 const documents = (name: string) =>
-  nylorun.table(name, { id: textC().primaryKey(), body: jsonText().notNull() });
+  nylorun.table(
+    name,
+    {
+      id: textC().notNull(),
+      body: jsonText().notNull(),
+      /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+      tenantId: tenantIdColumn(),
+    },
+    (t) => [primaryKey({ name: `${name}_pkey`, columns: [t.id, t.tenantId] })],
+  );
 
 // ---------------------------------------------------------------------------
 // nylorun: the Tenant's state
 
-/** The Tenant envelope: one row (`singleton`). */
+/**
+ * The Tenants of the database, one row each: its envelope. The first is the Host's own Tenant
+ * (`primary`), created on the first start; others are hosted Tenants, created through the
+ * Management API when the Host allows it (`NYLORUN_TENANT_CREATION`).
+ */
 export const tenant = nylorun.table(
   "tenant",
   {
@@ -115,13 +136,17 @@ export const tenant = nylorun.table(
     updatedAt: text().notNull(),
     /** The number of migrations applied when the row was last migrated (`migrate.ts`). */
     schemaVersion: integer().notNull(),
-    singleton: boolean().notNull().default(true).unique("tenant_singleton_key"),
     /** The basin generation session streams go to. */
     basinGeneration: integer().notNull().default(0),
     /** Earlier generations whose basins are still to be deleted. */
     retiredGenerations: integer().array().notNull().default(sql`'{}'`),
+    /** The Host's own Tenant: exactly one row. */
+    primary: boolean().notNull().default(false),
   },
-  () => [check("tenant_singleton_check", sql`singleton`)],
+  (t) => [
+    uniqueIndex("tenant_one_primary").on(t.primary).where(sql`"primary"`),
+    check("tenant_id_check", sql`${t.id} NOT IN ('', '*')`),
+  ],
 );
 
 const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
@@ -129,7 +154,7 @@ const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 export const sessions = nylorun.table(
   "sessions",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     status: field("->>'status'"),
     agentId: field("->>'agentId'"),
@@ -145,6 +170,8 @@ export const sessions = nylorun.table(
     environmentId: field("->>'environmentId'"),
     /** The agent manifest the session pinned a version of (protocol 16). */
     manifestName: field("->'definition'->>'name'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("sessions_created").on(t.createdAt.desc().nullsLast(), t.id.desc().nullsFirst()),
@@ -153,6 +180,7 @@ export const sessions = nylorun.table(
     index("sessions_owner_user").on(t.ownerUserId),
     index("sessions_environment").on(t.environmentId),
     index("sessions_manifest").on(t.manifestName),
+    primaryKey({ name: "sessions_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -161,16 +189,19 @@ export const commands = documents("commands");
 export const effects = nylorun.table(
   "effects",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     sessionId: field("->'request'->>'sessionId'"),
     turnId: field("->'request'->>'turnId'"),
     kind: field("->'request'->>'kind'"),
     status: field("->>'status'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("effects_session").on(t.sessionId, t.turnId, t.status),
     index("effects_status").on(t.status, t.kind),
+    primaryKey({ name: "effects_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -179,11 +210,15 @@ export const sandboxes = documents("sandboxes");
 export const links = nylorun.table(
   "links",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     workflowSessionId: field("->>'workflowSessionId'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("links_workflow").on(t.workflowSessionId)],
+  (t) => [index("links_workflow").on(t.workflowSessionId),
+    primaryKey({ name: "links_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
@@ -191,12 +226,18 @@ export const links = nylorun.table(
  * `application` the Runtime API, `management` the Management API, `studio` both.
  */
 export const principals = nylorun.table("principals", {
-  id: textC().primaryKey(),
+  id: textC().notNull(),
   role: text().$type<KeyRole>().notNull(),
   tokenHash: text().notNull().unique("principals_token_hash_key"),
   idempotencyKey: text(),
   createdAt: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "principals_pkey", columns: [t.id, t.tenantId] }),
+  ],
+);
 
 /**
  * An Agent (protocol 16; an Environment from protocol 11): the live instance of one version of an
@@ -210,7 +251,7 @@ export const principals = nylorun.table("principals", {
 export const agents = nylorun.table(
   "agents",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     kind: text({ enum: ["virtual", "pod", "none"] }).notNull(),
     /** `{ key: value }`, filtered through `nylorun.doc(labels)`. */
     labels: jsonText().notNull(),
@@ -303,10 +344,13 @@ export const agents = nylorun.table(
      * failed start reverts to. Cleared when the new pod's harness joins.
      */
     startCheck: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     check("agents_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
     index("agents_manifest").on(t.manifestName, t.manifestVersion),
+    primaryKey({ name: "agents_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -359,13 +403,15 @@ export const agentTriggers = nylorun.table(
     createdTurnId: textC(),
     createdAt: textC().notNull(),
     updatedAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     check("agent_triggers_origin_check", sql`${t.origin} IN ('manifest', 'agent', 'api', 'wake')`),
-    primaryKey({ name: "agent_triggers_pkey", columns: [t.agentId, t.triggerId] }),
+    primaryKey({ name: "agent_triggers_pkey", columns: [t.agentId, t.triggerId, t.tenantId] }),
     index("agent_triggers_created_session").on(t.agentId, t.createdSessionId).where(sql`created_session_id IS NOT NULL`),
     index("agent_triggers_due").on(t.status, t.nextFireAt),
-    uniqueIndex("agent_triggers_endpoint").on(t.endpointId).where(sql`endpoint_id IS NOT NULL`),
+    uniqueIndex("agent_triggers_endpoint").on(t.endpointId, t.tenantId).where(sql`endpoint_id IS NOT NULL`),
   ],
 );
 
@@ -386,8 +432,10 @@ export const memories = nylorun.table(
     description: text(),
     version: integer().notNull(),
     updatedAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "memories_pkey", columns: [t.agentId, t.path] })],
+  (t) => [primaryKey({ name: "memories_pkey", columns: [t.agentId, t.path, t.tenantId] })],
 );
 
 /**
@@ -399,7 +447,7 @@ export const memories = nylorun.table(
 export const memoryVersions = nylorun.table(
   "memory_versions",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     agentId: textC().notNull(),
     path: textC().notNull(),
     /** A rename's old path. */
@@ -413,8 +461,12 @@ export const memoryVersions = nylorun.table(
     turnId: textC(),
     triggerRunId: textC(),
     createdAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("memory_versions_agent").on(t.agentId, t.id), index("memory_versions_path").on(t.agentId, t.path, t.id)],
+  (t) => [index("memory_versions_agent").on(t.agentId, t.id), index("memory_versions_path").on(t.agentId, t.path, t.id),
+    primaryKey({ name: "memory_versions_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
@@ -427,7 +479,7 @@ export const memoryVersions = nylorun.table(
 export const triggerRuns = nylorun.table(
   "trigger_runs",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     agentId: textC().notNull(),
     triggerId: textC().notNull(),
     kind: text({ enum: ["schedule", "at", "webhook", "wake"] }).notNull(),
@@ -445,12 +497,15 @@ export const triggerRuns = nylorun.table(
     title: text(),
     /** When it was appended to the Tenant's `runs` stream (ISO), or null until then. */
     streamedAt: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    uniqueIndex("trigger_runs_key").on(t.agentId, t.runKey),
+    uniqueIndex("trigger_runs_key").on(t.agentId, t.runKey, t.tenantId),
     index("trigger_runs_agent").on(t.agentId, t.id),
     index("trigger_runs_fired").on(t.firedAt),
     index("trigger_runs_unstreamed").on(t.firedAt).where(sql`streamed_at IS NULL`),
+    primaryKey({ name: "trigger_runs_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -476,8 +531,10 @@ export const agentManifests = nylorun.table(
      * saved as JSON.
      */
     source: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "agent_manifests_pkey", columns: [t.name, t.version] })],
+  (t) => [primaryKey({ name: "agent_manifests_pkey", columns: [t.name, t.version, t.tenantId] })],
 );
 
 /**
@@ -487,22 +544,25 @@ export const agentManifests = nylorun.table(
 export const vaults = nylorun.table(
   "vaults",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     name: text().notNull(),
     /** JSON text, or null. */
     metadataJson: text(),
     createdAt: textC().notNull(),
     /** The Agent the vault belongs to; null only for the host vault. */
     environmentId: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    uniqueIndex("vaults_environment").on(t.environmentId),
+    uniqueIndex("vaults_environment").on(t.environmentId, t.tenantId),
     foreignKey({
       name: "vaults_environment_id_fkey",
-      columns: [t.environmentId],
-      foreignColumns: [agents.id],
+      columns: [t.environmentId, t.tenantId],
+      foreignColumns: [agents.id, agents.tenantId],
     }).onDelete("cascade"),
     check("vaults_owner_check", sql`(${t.id} = 'host') = (${t.environmentId} IS NULL)`),
+    primaryKey({ name: "vaults_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -510,7 +570,7 @@ export const vaults = nylorun.table(
 export const vaultCredentials = nylorun.table(
   "vault_credentials",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     vaultId: text().notNull(),
     name: text().notNull(),
     type: text({ enum: ["bearer", "headers", "workload", "environment_secret", "environment_variable", "model"] }).notNull(),
@@ -523,15 +583,18 @@ export const vaultCredentials = nylorun.table(
     nonce: bytes().notNull(),
     ciphertext: bytes().notNull(),
     wrappedDek: bytes().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     foreignKey({
       name: "vault_credentials_vault_id_fkey",
-      columns: [t.vaultId],
-      foreignColumns: [vaults.id],
+      columns: [t.vaultId, t.tenantId],
+      foreignColumns: [vaults.id, vaults.tenantId],
     }).onDelete("cascade"),
     index("vault_credentials_vault").on(t.vaultId, t.createdAt, t.id),
-    uniqueIndex("vault_credentials_name").on(t.vaultId, t.name),
+    uniqueIndex("vault_credentials_name").on(t.vaultId, t.name, t.tenantId),
+    primaryKey({ name: "vault_credentials_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -539,7 +602,7 @@ export const vaultAudit = nylorun.table(
   "vault_audit",
   {
     ord: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    id: text().notNull().unique("vault_audit_id_key"),
+    id: text().notNull(),
     at: text().notNull(),
     actor: text().notNull(),
     action: text().notNull(),
@@ -548,21 +611,37 @@ export const vaultAudit = nylorun.table(
     sessionId: text(),
     target: text(),
     outcome: text().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("vault_audit_vault").on(t.vaultId, t.ord)],
+  (t) => [index("vault_audit_vault").on(t.vaultId, t.ord),
+    uniqueIndex("vault_audit_id_key").on(t.id, t.tenantId),
+  ],
 );
 
 export const vaultIdempotency = nylorun.table("vault_idempotency", {
-  id: text().primaryKey(),
+  id: text().notNull(),
   bodyHash: text().notNull(),
   /** JSON text of the original response. */
   response: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "vault_idempotency_pkey", columns: [t.id, t.tenantId] }),
+  ],
+);
 
 export const tenantSettings = nylorun.table("tenant_settings", {
-  key: text().primaryKey(),
+  key: text().notNull(),
   value: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "tenant_settings_pkey", columns: [t.key, t.tenantId] }),
+  ],
+);
 
 /**
  * The Tenant's signing keys (capability links, run and host tokens): the
@@ -571,7 +650,7 @@ export const tenantSettings = nylorun.table("tenant_settings", {
 export const signingKeys = nylorun.table(
   "signing_keys",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     state: text({ enum: ["standby", "current", "previous", "revoked"] }).notNull(),
     alg: text({ enum: ["ES256"] }).notNull(),
     /** JSON text of the public JWK. */
@@ -584,6 +663,8 @@ export const signingKeys = nylorun.table(
     activatedAt: text(),
     retiredAt: text(),
     revokedAt: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     check(
@@ -591,9 +672,10 @@ export const signingKeys = nylorun.table(
       sql`state IN ('standby', 'current', 'previous', 'revoked')`,
     ),
     check("signing_keys_alg_check", sql`alg = 'ES256'`),
-    uniqueIndex("signing_keys_one_standby").on(t.state).where(sql`state = 'standby'`),
-    uniqueIndex("signing_keys_one_current").on(t.state).where(sql`state = 'current'`),
-    uniqueIndex("signing_keys_one_previous").on(t.state).where(sql`state = 'previous'`),
+    uniqueIndex("signing_keys_one_standby").on(t.state, t.tenantId).where(sql`state = 'standby'`),
+    uniqueIndex("signing_keys_one_current").on(t.state, t.tenantId).where(sql`state = 'current'`),
+    uniqueIndex("signing_keys_one_previous").on(t.state, t.tenantId).where(sql`state = 'previous'`),
+    primaryKey({ name: "signing_keys_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -611,7 +693,7 @@ export const signingKeys = nylorun.table(
 export const modelUsage = nylorun.table(
   "model_usage",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     /** The model effect's id; unique per Tenant, since it carries the turn id. */
     effectKey: textC().notNull(),
     tokensReported: boolean(),
@@ -657,6 +739,8 @@ export const modelUsage = nylorun.table(
     attempts: integer(),
     /** Each retry before the answer: `{ attempt, delayMs, error }` (migration 0047); null when none. */
     retries: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("model_usage_session").on(t.sessionId, t.createdAt, t.id),
@@ -665,6 +749,7 @@ export const modelUsage = nylorun.table(
     index("model_usage_manifest").on(t.manifestName, t.createdAt),
     index("model_usage_turn").on(t.turnId),
     index("model_usage_created").on(t.createdAt),
+    primaryKey({ name: "model_usage_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -682,8 +767,10 @@ export const modelBudgets = nylorun.table(
     limitUsd: doublePrecision(),
     limitTokens: bigint({ mode: "number" }),
     updatedAt: text().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "model_budgets_pkey", columns: [t.scope, t.scopeId] })],
+  (t) => [primaryKey({ name: "model_budgets_pkey", columns: [t.scope, t.scopeId, t.tenantId] })],
 );
 
 /**
@@ -721,9 +808,11 @@ export const turns = nylorun.table(
     firstSeq: bigint({ mode: "number" }).notNull(),
     lastSeq: bigint({ mode: "number" }).notNull(),
     txid: xid8().notNull().default(sql`pg_current_xact_id()`),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "turns_pkey", columns: [t.sessionId, t.turnId] }),
+    primaryKey({ name: "turns_pkey", columns: [t.sessionId, t.turnId, t.tenantId] }),
     index("turns_turn").on(t.turnId),
     index("turns_changes").on(t.txid, t.sessionId, t.turnId),
     index("turns_owner_changes").on(t.ownerUserId, t.txid),
@@ -740,7 +829,7 @@ export const turns = nylorun.table(
 export const sessionQueue = nylorun.table(
   "session_queue",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
     /** The `message` command as sent (`command.message`'s payload when a turn takes it). */
@@ -761,10 +850,13 @@ export const sessionQueue = nylorun.table(
      * it waits for the turn to end. Either starts the next turn if the running one didn't take it.
      */
     delivery: text({ enum: ["queue", "steer"] }).notNull().default("queue"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    uniqueIndex("session_queue_order").on(t.sessionId, t.seq),
+    uniqueIndex("session_queue_order").on(t.sessionId, t.seq, t.tenantId),
     check("session_queue_delivery_check", sql`${t.delivery} IN ('queue', 'steer')`),
+    primaryKey({ name: "session_queue_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -779,15 +871,19 @@ export const toolCrossings = nylorun.table(
   "tool_crossings",
   {
     /** The call's effect id (`Idempotency-Key`). */
-    key: textC().primaryKey(),
+    key: textC().notNull(),
     /** SHA-256 of the canonical request: a re-send with another request is refused. */
     hash: text().notNull(),
     startedAt: textC().notNull(),
     settledAt: textC(),
     /** The gate's answer (`McpAnswer`), once the call ended; null while it runs or once lost. */
     answer: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("tool_crossings_settled").on(t.settledAt)],
+  (t) => [index("tool_crossings_settled").on(t.settledAt),
+    primaryKey({ name: "tool_crossings_pkey", columns: [t.key, t.tenantId] }),
+  ],
 );
 
 /**
@@ -799,7 +895,7 @@ export const toolCrossings = nylorun.table(
 export const artifacts = nylorun.table(
   "artifacts",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     kind: text({ enum: ["file", "folder"] }).notNull(),
     name: text().notNull(),
     contentType: text().notNull(),
@@ -816,12 +912,15 @@ export const artifacts = nylorun.table(
      * Such an artifact is readable by id and never listed.
      */
     audience: text({ enum: ["model"] }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("artifacts_session").on(t.sessionId, t.createdAt, t.id),
-    uniqueIndex("artifacts_environment_disk").on(t.environmentId).where(sql`environment_id IS NOT NULL`),
+    uniqueIndex("artifacts_environment_disk").on(t.environmentId, t.tenantId).where(sql`environment_id IS NOT NULL`),
     index("artifacts_creation_order").on(t.createdAt, t.id),
     check("artifacts_kind_check", sql`kind IN ('file', 'folder')`),
+    primaryKey({ name: "artifacts_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -844,14 +943,16 @@ export const artifactVersions = nylorun.table(
      * this version. Null for every other write.
      */
     writeKey: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "artifact_versions_pkey", columns: [t.artifactId, t.version] }),
-    uniqueIndex("artifact_versions_write_key").on(t.writeKey).where(sql`write_key IS NOT NULL`),
+    primaryKey({ name: "artifact_versions_pkey", columns: [t.artifactId, t.version, t.tenantId] }),
+    uniqueIndex("artifact_versions_write_key").on(t.writeKey, t.tenantId).where(sql`write_key IS NOT NULL`),
     foreignKey({
       name: "artifact_versions_artifact_id_fkey",
-      columns: [t.artifactId],
-      foreignColumns: [artifacts.id],
+      columns: [t.artifactId, t.tenantId],
+      foreignColumns: [artifacts.id, artifacts.tenantId],
     }).onDelete("cascade"),
   ],
 );
@@ -869,13 +970,15 @@ export const artifactContent = nylorun.table(
     version: integer().notNull(),
     sha256: textC().notNull(),
     size: bigint({ mode: "number" }).notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "artifact_content_pkey", columns: [t.artifactId, t.version, t.sha256] }),
+    primaryKey({ name: "artifact_content_pkey", columns: [t.artifactId, t.version, t.sha256, t.tenantId] }),
     foreignKey({
       name: "artifact_content_version_fkey",
-      columns: [t.artifactId, t.version],
-      foreignColumns: [artifactVersions.artifactId, artifactVersions.version],
+      columns: [t.artifactId, t.version, t.tenantId],
+      foreignColumns: [artifactVersions.artifactId, artifactVersions.version, artifactVersions.tenantId],
     }).onDelete("cascade"),
     index("artifact_content_sha256").on(t.sha256),
   ],
@@ -888,13 +991,19 @@ export const artifactContent = nylorun.table(
  * stored. `sha256` is `sha256:<hex>`.
  */
 export const definitionFiles = nylorun.table("definition_files", {
-  sha256: textC().primaryKey(),
+  sha256: textC().notNull(),
   /** What the file is part of: `skill` for now. */
   kind: text().notNull(),
   size: bigint({ mode: "number" }).notNull(),
   contentType: text(),
   createdAt: textC().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "definition_files_pkey", columns: [t.sha256, t.tenantId] }),
+  ],
+);
 
 /**
  * Which agent manifest version names which definition file: one row per owner
@@ -907,9 +1016,11 @@ export const definitionFileUses = nylorun.table(
     agentId: textC().notNull(),
     manifestHash: textC().notNull(),
     sha256: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "definition_file_uses_pkey", columns: [t.agentId, t.manifestHash, t.sha256] }),
+    primaryKey({ name: "definition_file_uses_pkey", columns: [t.agentId, t.manifestHash, t.sha256, t.tenantId] }),
     index("definition_file_uses_sha256").on(t.sha256),
   ],
 );
@@ -935,6 +1046,8 @@ export const controlSignals = nylorun.table(
       .default(sql`clock_timestamp()`),
     sandboxId: textC(),
     epoch: integer(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("control_signals_created_at").on(t.createdAt),
@@ -957,7 +1070,7 @@ export const controlSignals = nylorun.table(
 export const wakes = nylorun.table(
   "wakes",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     reason: text().notNull(),
     dedupeKey: text(),
@@ -967,8 +1080,12 @@ export const wakes = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("wakes_created_at").on(t.createdAt)],
+  (t) => [index("wakes_created_at").on(t.createdAt),
+    primaryKey({ name: "wakes_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
@@ -981,7 +1098,7 @@ export const wakes = nylorun.table(
 export const sandboxSignals = nylorun.table(
   "sandbox_signals",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sandboxId: textC().notNull(),
     kind: text().notNull(),
     timer: text(),
@@ -992,10 +1109,13 @@ export const sandboxSignals = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("sandbox_signals_created_at").on(t.createdAt),
     check("sandbox_signals_kind_check", sql`${t.kind} IN ('reconcile', 'arm')`),
+    primaryKey({ name: "sandbox_signals_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -1028,9 +1148,11 @@ export const a2aPushConfigs = nylorun.table(
       .notNull()
       .default(sql`clock_timestamp()`),
     doneAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "a2a_push_configs_pkey", columns: [t.sessionId, t.taskId, t.configId] }),
+    primaryKey({ name: "a2a_push_configs_pkey", columns: [t.sessionId, t.taskId, t.configId, t.tenantId] }),
     index("a2a_push_configs_done_at").on(t.doneAt),
   ],
 );
@@ -1046,7 +1168,7 @@ export const a2aPushConfigs = nylorun.table(
 export const a2aPushes = nylorun.table(
   "a2a_pushes",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     taskId: textC().notNull(),
     configId: textC().notNull(),
@@ -1057,8 +1179,12 @@ export const a2aPushes = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("a2a_pushes_created_at").on(t.createdAt)],
+  (t) => [index("a2a_pushes_created_at").on(t.createdAt),
+    primaryKey({ name: "a2a_pushes_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 // ---------------------------------------------------------------------------
@@ -1079,9 +1205,11 @@ export const agentEvents = nylorunStreams.table(
     body: jsonText().notNull(),
     committedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
     txid: xid8().notNull().default(sql`pg_current_xact_id()`),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "agent_events_pkey", columns: [t.agentId, t.seq] }),
+    primaryKey({ name: "agent_events_pkey", columns: [t.agentId, t.seq, t.tenantId] }),
     index("agent_events_export").on(t.txid, t.agentId, t.seq),
   ],
 );
@@ -1096,22 +1224,32 @@ export const agentEvents = nylorunStreams.table(
 export const tenantEvents = nylorunStreams.table(
   "tenant_events",
   {
-    seq: bigint({ mode: "number" }).primaryKey(),
+    seq: bigint({ mode: "number" }).notNull(),
     type: text().notNull(),
     at: timestamp({ withTimezone: true, mode: "string" }).notNull(),
     source: text().notNull(),
     principal: text().notNull(),
     payload: jsonText().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("tenant_events_at").on(t.at)],
+  (t) => [index("tenant_events_at").on(t.at),
+    primaryKey({ name: "tenant_events_pkey", columns: [t.seq, t.tenantId] }),
+  ],
 );
 
 /** Each session's log head: the next seq and the basin generation its events go to. */
 export const sessionLogHeads = nylorunStreams.table("session_log_heads", {
-  sessionId: textC().primaryKey(),
+  sessionId: textC().notNull(),
   generation: integer().notNull(),
   head: bigint({ mode: "number" }).notNull().default(0),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "session_log_heads_pkey", columns: [t.sessionId, t.tenantId] }),
+  ],
+);
 
 /** The record of every session event, the `nylorun.event/2` envelope as written. */
 export const sessionEvents = nylorunStreams.table(
@@ -1123,8 +1261,10 @@ export const sessionEvents = nylorunStreams.table(
     type: text().notNull(),
     body: jsonText().notNull(),
     committedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq] })],
+  (t) => [primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq, t.tenantId] })],
 );
 
 /**
@@ -1138,29 +1278,33 @@ export const relaySlots = nylorunStreams.table("relay_slots", {
 });
 
 // ---------------------------------------------------------------------------
-// Rows the Session Store hands out (`store/types.ts` re-exports them)
+// Rows the Session Store hands out (`store/types.ts` re-exports them). None carries `tenant_id`:
+// a store is one Tenant's, and its transactions fill and filter the column themselves.
 
-export type PrincipalRow = typeof principals.$inferSelect;
-export type VaultRow = typeof vaults.$inferSelect;
-export type VaultCredentialRow = typeof vaultCredentials.$inferSelect;
-export type VaultAuditRow = Omit<typeof vaultAudit.$inferSelect, "ord">;
-export type VaultIdempotencyRow = typeof vaultIdempotency.$inferSelect;
-export type SigningKeyRow = typeof signingKeys.$inferSelect;
-export type ModelUsageRow = typeof modelUsage.$inferSelect;
-export type ModelBudgetRow = typeof modelBudgets.$inferSelect;
-export type ToolCrossingRow = typeof toolCrossings.$inferSelect;
-export type QueuedMessageRow = typeof sessionQueue.$inferSelect;
-export type TurnRow = typeof turns.$inferSelect;
-export type A2aPushConfigRow = typeof a2aPushConfigs.$inferSelect;
-export type A2aPushRow = typeof a2aPushes.$inferSelect;
-export type AgentTriggerRow = typeof agentTriggers.$inferSelect;
-export type TriggerRunRow = typeof triggerRuns.$inferSelect;
-export type MemoryRow = typeof memories.$inferSelect;
-export type MemoryVersionRow = typeof memoryVersions.$inferSelect;
-export type EnvironmentRowColumns = typeof agents.$inferSelect;
-export type ArtifactRow = typeof artifacts.$inferSelect;
-export type ArtifactVersionRow = typeof artifactVersions.$inferSelect;
-export type DefinitionFileRow = typeof definitionFiles.$inferSelect;
+/** A table's row without its `tenant_id`. */
+type TenantRow<T> = Omit<T, "tenantId">;
+
+export type PrincipalRow = TenantRow<typeof principals.$inferSelect>;
+export type VaultRow = TenantRow<typeof vaults.$inferSelect>;
+export type VaultCredentialRow = TenantRow<typeof vaultCredentials.$inferSelect>;
+export type VaultAuditRow = Omit<typeof vaultAudit.$inferSelect, "ord" | "tenantId">;
+export type VaultIdempotencyRow = TenantRow<typeof vaultIdempotency.$inferSelect>;
+export type SigningKeyRow = TenantRow<typeof signingKeys.$inferSelect>;
+export type ModelUsageRow = TenantRow<typeof modelUsage.$inferSelect>;
+export type ModelBudgetRow = TenantRow<typeof modelBudgets.$inferSelect>;
+export type ToolCrossingRow = TenantRow<typeof toolCrossings.$inferSelect>;
+export type QueuedMessageRow = TenantRow<typeof sessionQueue.$inferSelect>;
+export type TurnRow = TenantRow<typeof turns.$inferSelect>;
+export type A2aPushConfigRow = TenantRow<typeof a2aPushConfigs.$inferSelect>;
+export type A2aPushRow = TenantRow<typeof a2aPushes.$inferSelect>;
+export type AgentTriggerRow = TenantRow<typeof agentTriggers.$inferSelect>;
+export type TriggerRunRow = TenantRow<typeof triggerRuns.$inferSelect>;
+export type MemoryRow = TenantRow<typeof memories.$inferSelect>;
+export type MemoryVersionRow = TenantRow<typeof memoryVersions.$inferSelect>;
+export type EnvironmentRowColumns = TenantRow<typeof agents.$inferSelect>;
+export type ArtifactRow = TenantRow<typeof artifacts.$inferSelect>;
+export type ArtifactVersionRow = TenantRow<typeof artifactVersions.$inferSelect>;
+export type DefinitionFileRow = TenantRow<typeof definitionFiles.$inferSelect>;
 
 export type ModelUsageWrite = Omit<
   ModelUsageRow,
@@ -1190,3 +1334,58 @@ export type ModelUsageWrite = Omit<
   attempts?: number | null;
   retries?: unknown;
 };
+
+/**
+ * Every table that holds a Tenant's rows (`tenant_id`), children before the tables their foreign
+ * keys name: deleting a Tenant empties them in this order.
+ */
+export const TENANT_TABLES = [
+  sessionEvents,
+  sessionLogHeads,
+  tenantEvents,
+  agentEvents,
+  a2aPushes,
+  a2aPushConfigs,
+  sandboxSignals,
+  wakes,
+  controlSignals,
+  definitionFileUses,
+  definitionFiles,
+  artifactContent,
+  artifactVersions,
+  artifacts,
+  toolCrossings,
+  sessionQueue,
+  turns,
+  modelBudgets,
+  modelUsage,
+  signingKeys,
+  tenantSettings,
+  vaultIdempotency,
+  vaultAudit,
+  vaultCredentials,
+  vaults,
+  agentManifests,
+  triggerRuns,
+  memoryVersions,
+  memories,
+  agentTriggers,
+  agents,
+  principals,
+  links,
+  sandboxes,
+  effects,
+  commands,
+  sessions,
+] as const;
+
+/**
+ * A table's columns but `tenant_id`, to select or return whole rows: a store is one Tenant's, and
+ * the rows it hands out do not carry the column (`TenantRow`).
+ */
+export function rowOf<T extends { tenantId: unknown } & Parameters<typeof getTableColumns>[0]>(
+  table: T,
+): Omit<ReturnType<typeof getTableColumns<T>>, "tenantId"> {
+  const { tenantId: _tenantId, ...columns } = getTableColumns(table);
+  return columns;
+}
