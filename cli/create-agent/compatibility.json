@@ -1,6 +1,6 @@
 {
   "harness": "0.38.2-beta",
-  "runtime": "0.60.0-beta",
+  "runtime": "0.60.1-beta",
   "agents": "0.43.2-beta",
   "admin": "0.23.1-beta",
   "core": "0.56.0-beta"
