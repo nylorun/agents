@@ -185,6 +185,12 @@ curl -X POST "$RUNTIME/v1/tenants" -H "Authorization: Bearer $MANAGEMENT_KEY" \
   row-level security ([migration notes](../upgrading/migration.md)). Each Tenant keeps its own
   signing keys; its files on the Host are under `tenants/<id>/`, and its objects under
   `tenants/<id>/` in the Object store.
+- With the gateway container, each hosted Tenant's model calls, tool calls, token signing and
+  vault writes go through the gateway under that Tenant: a run token is checked against its own
+  Tenant's signing keys, and the keys service signs and writes with the Tenant the runtime names.
+  Upgrade from `0.60.0-beta`, where a hosted Tenant's sessions failed at the model gate
+  (`run_token_invalid`). Put each hosted Tenant's model provider again after the upgrade
+  (`PUT /v1/tenant/model`): the earlier release wrote it to the Runtime's own Tenant's vault.
 - The identity file's issuers are the Runtime's own Tenant's: an issuer's token names no Tenant,
   so a hosted Tenant takes keys only.
 - Our harness connects to each hosted Tenant as well, and a pod sandbox joins its own Tenant
