@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.60.0-beta
+
+### Minor Changes
+
+- 54315b4: A Runtime can host Tenants. With `NYLORUN_TENANT_CREATION=on` (chart `tenant.creation`), the
+  Tenant's management key creates, lists, reads and deletes other Tenants in the same database
+  (`/v1/tenants`); each is given its own management and application keys, shown once. A request
+  reaches a hosted Tenant by naming it (`Nylorun-Tenant`) with one of its own keys. Hosted Tenants
+  are opened at start and on first use; each has its own directory (`tenants/<id>/`) and Object
+  store prefix, and trusts no identity-file issuer. Our harness connects to each hosted Tenant too
+  (the Harness API's new `tenants` request), a pod's engine names its Tenant when it joins
+  (`HostJoinRequest.tenantId`, `NYLORUN_TENANT_ID`), and the gateway serves each Tenant's model and
+  tool calls from its own vault.
+- 11e4ccc: The Session Store keeps each row's Tenant. Every table but `tenant` and `relay_slots` gains
+  `tenant_id`, last in its primary key and unique indexes, and forced row-level security that answers
+  only the Tenant a transaction names (`nylorun.tenant_id`). An existing database's rows take its one
+  Tenant's id, and that Tenant becomes the Host's own. A Runtime connected as a superuser runs its
+  statements as the role `nylorun_tenant`, which the migration makes. Hosted Tenants can now be
+  created, listed, opened and deleted in the same database (`store/postgres/tenant.ts`).
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [54315b4]
+- Updated dependencies
+  - @nylorun/core@0.56.0-beta
+  - @nylorun/harness@0.38.2-beta
+
 ## 0.59.0-beta
 
 ### Minor Changes
