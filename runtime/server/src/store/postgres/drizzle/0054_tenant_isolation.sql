@@ -393,8 +393,14 @@ CREATE POLICY "tenant_rows" ON "nylorun"."wakes"
 DO $$
 BEGIN
   IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+    -- Roles are the cluster's, not the database's: another database's migration may make it
+    -- between the check and the CREATE, which the migration lock (per database) does not order.
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nylorun_tenant') THEN
-      CREATE ROLE nylorun_tenant NOLOGIN NOSUPERUSER NOBYPASSRLS;
+      BEGIN
+        CREATE ROLE nylorun_tenant NOLOGIN NOSUPERUSER NOBYPASSRLS;
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN
+        NULL;
+      END;
     END IF;
     GRANT USAGE ON SCHEMA "nylorun", "nylorun_streams" TO nylorun_tenant;
     GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA "nylorun", "nylorun_streams" TO nylorun_tenant;
