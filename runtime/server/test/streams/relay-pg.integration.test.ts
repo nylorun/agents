@@ -64,11 +64,13 @@ describe.skipIf(!STACK_ENABLED)("stream relay on logical replication", () => {
     /** One transaction writing `n` events to the session, as `Tx.event` does. */
     const write = async (sessionId: string, n = 1) => {
       await sql.begin(async (tx) => {
+        // As the store does: the rows take the transaction's Tenant.
+        await tx`SELECT set_config('nylorun.tenant_id', ${tenantId}, true)`;
         for (let i = 0; i < n; i += 1) {
           const [head] = await tx<{ seq: string }[]>`
             INSERT INTO nylorun_streams.session_log_heads (session_id, generation, head)
             VALUES (${sessionId}, 0, 1)
-            ON CONFLICT (session_id)
+            ON CONFLICT (session_id, tenant_id)
               DO UPDATE SET head = nylorun_streams.session_log_heads.head + 1
             RETURNING head - 1 AS seq`;
           const seq = Number(head!.seq);
