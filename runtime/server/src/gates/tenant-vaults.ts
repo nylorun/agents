@@ -4,7 +4,8 @@
  * its services; the gate does none of that. The database holds one Tenant:
  * the gate reads which one from it, refuses a database whose Tenant schema isn't at this
  * build's version (the Runtime migrates it when it opens the Tenant) and never creates a vault
- * key. The vault is opened once and kept.
+ * key. The vault is opened once and kept. A hosted Tenant of the same database (`tenant/hosted.ts`)
+ * is opened by its id, from its own directory.
  */
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
@@ -13,9 +14,9 @@ import { failure } from "../model/classify.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import { database } from "../store/postgres/db.js";
 import { expectedSchemaVersion, readSchemaVersion } from "../store/postgres/migrate.js";
-import { readTenantEnvelope } from "../store/postgres/tenant.js";
+import { listTenants, readTenantEnvelope } from "../store/postgres/tenant.js";
 import { createPostgresSessionStore } from "../store/postgres/store.js";
-import { tenantPaths } from "../tenant/paths.js";
+import { hostedTenantPaths, tenantPaths } from "../tenant/paths.js";
 import { readVaultKek } from "../vault/kek.js";
 import { HostModelVault } from "../vault/host-model.js";
 import { VaultService, type AuthorizeResult, type HostModelSecret } from "../vault/service.js";
@@ -29,6 +30,8 @@ import { SigningKeys } from "../tenant/signing-keys.js";
 /** The Tenant, as a model call needs it. */
 export interface TenantVault {
   readonly tenantId: string;
+  /** A hosted Tenant of the database, not the Host's own (`tenant/hosted.ts`). */
+  readonly hosted: boolean;
   /** The Tenant's store, for the usage ledger. */
   readonly store: SessionStore;
   /** The Tenant's home: secrets found there are redacted from failure messages. */
@@ -53,6 +56,8 @@ export interface TenantVault {
 }
 
 export interface TenantVaults {
+  /** Every Tenant's store of the database, the Host's own first: what the gate prunes. */
+  all(): Promise<TenantVault[]>;
   /**
    * Opens the Tenant's vault, or rejects with a `GateRefusal`. `tenantId`, when the caller
    * names one, must be the database's Tenant.
@@ -80,8 +85,8 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
   const { sql, hostRoot } = options;
   let opened: TenantVault | undefined;
 
-  function build(tenantId: string): TenantVault {
-    const paths = tenantPaths(hostRoot);
+  function build(tenantId: string, hosted = false): TenantVault {
+    const paths = hosted ? hostedTenantPaths(hostRoot, tenantId) : tenantPaths(hostRoot);
     const store = createPostgresSessionStore({ sql, tenantId });
     let kek: Buffer | undefined;
     const readKek = () => {
@@ -109,6 +114,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
       store.tx((t) => t.get<Session>("sessions", sessionId));
     return {
       tenantId,
+      hosted,
       store,
       root: paths.home,
       readHostModel: (sessionId) => vault.readHostModel(sessionId),
@@ -146,18 +152,39 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
     return build(envelope.id);
   }
 
-  return {
+  /** Hosted Tenants' vaults, opened once each. */
+  const hosted = new Map<string, Promise<TenantVault>>();
+  async function loadHosted(tenantId: string): Promise<TenantVault> {
+    const envelope = await readTenantEnvelope(sql, tenantId).catch(() => undefined);
+    if (!envelope)
+      throw new GateRefusal(failure("invalid_request", `Tenant ${tenantId} is not this installation's Tenant`, false));
+    return build(envelope.id, true);
+  }
+
+  const vaults: TenantVaults = {
+    async all() {
+      const own = (opened ??= await load());
+      const others = (await listTenants(sql)).filter((tenant) => !tenant.primary);
+      return [own, ...(await Promise.all(others.map((tenant) => vaults.open(tenant.id))))];
+    },
+
     async open(tenantId) {
       if (tenantId !== undefined && !isTenantId(tenantId))
         throw new GateRefusal(failure("invalid_request", "Not a Tenant id", false));
       opened ??= await load();
-      if (tenantId !== undefined && tenantId !== opened.tenantId)
-        throw new GateRefusal(
-          failure("invalid_request", `Tenant ${tenantId} is not this installation's Tenant`, false),
-        );
-      return opened;
+      if (tenantId === undefined || tenantId === opened.tenantId) return opened;
+      // Another Tenant of the database: a hosted one (its run token is signed with its own keys).
+      let pending = hosted.get(tenantId);
+      if (!pending) {
+        pending = loadHosted(tenantId);
+        hosted.set(tenantId, pending);
+        // A Tenant not there (yet) is asked again next time.
+        pending.catch(() => hosted.delete(tenantId));
+      }
+      return pending;
     },
   };
+  return vaults;
 }
 
 /**

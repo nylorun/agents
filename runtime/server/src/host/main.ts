@@ -51,6 +51,8 @@ import { traceKey } from "../traces/key.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { HostConfigFile, HostCredentialsFile } from "./config.js";
 import { configForFactory } from "./config-for.js";
+import { createHostedTenants } from "../tenant/hosted.js";
+import { hostedBlobPrefix, prefixedBlobStore } from "../blob/prefixed.js";
 import { createHost, type CreateHostOptions } from "./create-host.js";
 import { createHostExecution } from "./execution.js";
 import { baselineEnvironment } from "./environment.js";
@@ -60,7 +62,7 @@ import {
   EXIT_NON_LOOPBACK,
 } from "./http.js";
 import { createHostLogger } from "./logger.js";
-import type { Logger } from "../tenant/types.js";
+import type { Logger, OpenTenantRuntime } from "../tenant/types.js";
 import {
   describeEndpoints,
   describeServices,
@@ -361,14 +363,14 @@ export async function main(): Promise<void> {
 
   // A Tenant that should answer with the fixture model carries the Tenant
   // setting (`tenant/model-setting.ts`); the Host has no fixture mode.
-  const configFor = configForFactory({
+  const configOptions = {
     hostRoot,
     logger,
     ...(stack.delivery ? { delivery: stack.delivery } : {}),
     ...(issuers ? { issuers } : {}),
     ...(stack.publicUrl ? { publicUrl: stack.publicUrl } : {}),
     ...(stack.a2a ? { a2a: stack.a2a } : {}),
-  });
+  };
 
   // The process's Durable Session Execution: Restate when its endpoints are set, else the
   // in-process memory execution. An invocation that arrives while the Tenant opens waits for it.
@@ -478,6 +480,38 @@ export async function main(): Promise<void> {
     ? createCredentialProvider(stack.credentialProvider, { logger })
     : undefined;
   const tenantSettings = stack.tenant ?? { name: "default" };
+  const openRuntime = (hosted: boolean): OpenTenantRuntime => (tenantConfig, opened) =>
+    openTenantRuntime(tenantConfig, {
+      execution: hostExecution.tenantExecution,
+      ...(modelGate ? { modelGate } : {}),
+      ...(toolGate ? { toolGate } : {}),
+      ...(runGrants ? { runGrants } : {}),
+      ...(keys ? { keys } : {}),
+      ...(streams ? { streams, hostRelay: true } : {}),
+      // A hosted Tenant's objects are under its own prefix of the Host's Object store.
+      ...(blobs ? { blobs: hosted ? prefixedBlobStore(blobs, hostedBlobPrefix(tenantConfig.tenantId)) : blobs } : {}),
+      ...(stack.harnessMode === "remote" ? { harness: "remote" as const } : {}),
+      ...(pods ? { pods } : {}),
+      ...(credentialProvider ? { credentialProvider } : {}),
+      // The operator's collector receives the Host's own Tenant's turns only.
+      ...(stack.traces && !hosted
+        ? { traces: { resource: stack.traces.resource, content: new Set(stack.traces.content) } }
+        : {}),
+      ...opened,
+    });
+  // The database's other Tenants: served whether or not new ones may be created.
+  const hosted = createHostedTenants({
+    hostRoot,
+    sql: database,
+    openRuntime: openRuntime(true),
+    configFor: configForFactory({ ...configOptions, hosted: true }),
+    logger,
+  });
+  const configFor = configForFactory({
+    ...configOptions,
+    ...(tenantSettings.creation ? { tenants: hosted } : {}),
+    hostedTenantIds: () => hosted.open(),
+  });
   const module = createTenantModule({
     open: createPostgresTenantOpener({
       hostRoot,
@@ -494,24 +528,9 @@ export async function main(): Promise<void> {
       },
       configFor,
       logger,
-      openRuntime: (tenantConfig, opened) =>
-        openTenantRuntime(tenantConfig, {
-          execution: hostExecution.tenantExecution,
-          ...(modelGate ? { modelGate } : {}),
-          ...(toolGate ? { toolGate } : {}),
-          ...(runGrants ? { runGrants } : {}),
-          ...(keys ? { keys } : {}),
-          ...(streams ? { streams, hostRelay: true } : {}),
-          ...(blobs ? { blobs } : {}),
-          ...(stack.harnessMode === "remote" ? { harness: "remote" as const } : {}),
-          ...(pods ? { pods } : {}),
-          ...(credentialProvider ? { credentialProvider } : {}),
-          ...(stack.traces
-            ? { traces: { resource: stack.traces.resource, content: new Set(stack.traces.content) } }
-            : {}),
-          ...opened,
-        }),
+      openRuntime: openRuntime(false),
     }),
+    hosted,
     logger,
     onOpen: (handle) => {
       startRelay(handle.envelope.id);
@@ -572,20 +591,20 @@ export async function main(): Promise<void> {
         // Sandbox pods join here and connect with host tokens.
         ...(pods
           ? {
-              hosts: async () => {
-                const resolved = await module.resolve();
+              hosts: async (tenantId) => {
+                const resolved = await module.resolve(tenantId);
                 return resolved.kind === "open" ? resolved.handle.hostAuthority?.() : undefined;
               },
             }
           : {}),
-        attach: async () => {
-          const resolved = await module.resolve();
+        attach: async (tenantId) => {
+          const resolved = await module.resolve(tenantId);
           const handle = resolved.kind === "open" ? resolved.handle : undefined;
           return handle?.attachHarness ? (channel, peer) => handle.attachHarness!(channel, peer) : undefined;
         },
-        // Custom harnesses connect with their own tokens.
-        harnessOfToken: async (token) => {
-          const resolved = await module.resolve();
+        // Custom harnesses connect with their own tokens, which are their Tenant's.
+        harnessOfToken: async (token, tenantId) => {
+          const resolved = await module.resolve(tenantId);
           return resolved.kind === "open" ? resolved.handle.harnessOfToken?.(token) : undefined;
         },
         logger,

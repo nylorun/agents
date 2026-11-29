@@ -10,6 +10,7 @@
  * restore): it drops the connection attempt in flight, token request included, and dials again
  * at once, instead of waiting for TCP to resend what the freeze lost.
  */
+import { TENANT_HEADER } from "@nylorun/core/compatibility";
 import { createChannel, type HarnessChannel, type RequestHandler } from "@nylorun/core/harness-api";
 import { createHarness, type Harness, type HarnessOptions } from "@nylorun/harness/api";
 import { WebSocket } from "ws";
@@ -34,6 +35,8 @@ export interface HarnessClientOptions
   };
   /** Answers core's requests (`workspace.*`). */
   readonly serve?: RequestHandler;
+  /** The Tenant this connection is for (`Nylorun-Tenant`); absent, the Host's own. */
+  readonly tenant?: string;
   /** Reconnect backoff bounds. Default `harness.reconnect` (Host tuning, 500 ms to 10 s). */
   readonly backoff?: { readonly minMs: number; readonly maxMs: number };
   readonly liveness?: Omit<WsPortOptions, "ping">;
@@ -86,7 +89,11 @@ export function connectHarness(options: HarnessClientOptions): HarnessClient {
   const dial = (token: string, signal: AbortSignal) =>
     new Promise<WebSocket>((resolve, reject) => {
       const socket = new WebSocket(options.url, {
-        headers: { authorization: `Bearer ${token}`, [HARNESS_API_HEADER]: HARNESS_API_TRANSPORT },
+        headers: {
+          authorization: `Bearer ${token}`,
+          [HARNESS_API_HEADER]: HARNESS_API_TRANSPORT,
+          ...(options.tenant === undefined ? {} : { [TENANT_HEADER]: options.tenant }),
+        },
         maxPayload: HARNESS_MAX_PAYLOAD,
         handshakeTimeout: tuning.handshakeTimeoutMs,
       });

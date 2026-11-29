@@ -226,6 +226,7 @@ export function podHost(
       {
         body: {
           sandboxId: config.sandboxId,
+          ...(config.tenantId === undefined ? {} : { tenantId: config.tenantId }),
           podUid: config.podUid,
           joinToken,
           ...(volume === undefined ? {} : { volumeId: volume }),

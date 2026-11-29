@@ -22,6 +22,10 @@ imagePullSecrets: []
 # The Tenant this Runtime serves; it is created on the first start.
 tenant:
   name: default
+  # Lets the Tenant's management key create, list and delete hosted Tenants in the same
+  # database (`/v1/tenants`, NYLORUN_TENANT_CREATION). Hosted Tenants already there are served
+  # either way.
+  creation: false
 
 # The URL clients reach the Runtime at (webhook URLs, the OAuth resource). Empty: the
 # ingress's host over https, else the in-cluster Service.

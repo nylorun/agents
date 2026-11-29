@@ -318,6 +318,12 @@ export function createHarnessApiServer(
           renewEveryMs: renewEveryMs(ctx),
         };
       }
+      // Our harness asks the Host's own Tenant which hosted Tenants to connect to as well.
+      if (method === "tenants")
+        return {
+          tenants:
+            connection.harness === DEFAULT_HARNESS && !connection.host ? [...(ctx.config.hostedTenantIds?.() ?? [])] : [],
+        };
       if (method === "event") return claim(connection, p as ParamsOf<"event">);
       if (method === "lease" && connection.harness === undefined)
         throw new HarnessApiError("invalid", "Say hello first: a harness leases runs of the id it names");

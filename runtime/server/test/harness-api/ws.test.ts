@@ -177,3 +177,25 @@ it("runs a turn with bash in a harness service with its own sandbox and no store
   expect(refused.status).toBe(503);
   expect(refused.body).toMatchObject({ code: "request_rejected" });
 });
+
+it("attaches a harness to the Tenant it names, and the Host's own Tenant without a name", async () => {
+  const asked: (string | undefined)[] = [];
+  const listener = await startHarnessListener({
+    host: "127.0.0.1",
+    port: 0,
+    allowedHosts: [],
+    token: TOKEN,
+    attach: async (tenantId) => {
+      asked.push(tenantId);
+      // Only the Host's own Tenant and hosted Tenant `tn_…1` are open.
+      return tenantId === undefined || tenantId === "tn_0123456789abcdefghjkmnpqr1" ? () => () => undefined : undefined;
+    },
+    logger,
+  });
+  cleanups.push(() => listener.close());
+  expect(await upgrade(listener.url, good)).toBe(101);
+  expect(await upgrade(listener.url, { ...good, "nylorun-tenant": "tn_0123456789abcdefghjkmnpqr1" })).toBe(101);
+  // A Tenant that is not open is unavailable.
+  expect(await upgrade(listener.url, { ...good, "nylorun-tenant": "tn_0123456789abcdefghjkmnpqr2" })).toBe(503);
+  expect(asked).toEqual([undefined, "tn_0123456789abcdefghjkmnpqr1", "tn_0123456789abcdefghjkmnpqr2"]);
+});

@@ -339,6 +339,12 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
     operations: ["GET /v1/tenant/keys", "PUT /v1/tenant/keys/{keyId}", "DELETE /v1/tenant/keys/{keyId}"],
   },
   {
+    name: "Tenants",
+    description:
+      "Hosted Tenants: other Tenants in the Host's database, which the Host's own management key creates, lists and deletes when the Host allows it (`NYLORUN_TENANT_CREATION=on`). A request reaches one by naming it in `Nylorun-Tenant`, with one of its own keys.",
+    operations: ["GET /v1/tenants", "POST /v1/tenants", "GET /v1/tenants/{tenantId}", "DELETE /v1/tenants/{tenantId}"],
+  },
+  {
     name: "Models",
     description:
       "Model providers, their credentials, the model the Tenant uses, what each model reads, what it spent, every model call for export, and the budgets that cap it. `admin.models`.",

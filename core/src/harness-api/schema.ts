@@ -570,6 +570,15 @@ export const harnessRequests = {
       })
       .strict(),
   },
+  /**
+   * The hosted Tenants open on the Host, asked by our harness on the Host's own Tenant's
+   * connection: it connects to each of them too, naming it (`Nylorun-Tenant`). Empty on any
+   * other connection.
+   */
+  tenants: {
+    params: empty,
+    result: z.object({ tenants: z.array(id) }).strict(),
+  },
   lease: {
     params: z.object({ slots: z.number().int().positive().optional() }).strict(),
     result: z.object({ run: RunGrantSchema, input: TurnStartSchema }).strict(),

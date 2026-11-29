@@ -1,3 +1,4 @@
+import { isTenantId } from "@nylorun/core/compatibility";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { TenantPaths } from "./types.js";
@@ -47,6 +48,27 @@ export function tenantPaths(hostRoot: string): TenantPaths {
   mkdirSync(hostRoot, { recursive: true });
   const host = realpathSync(hostRoot);
   const root = join(host, "tenant");
+  if (existsSync(root)) assertContained(host, realpathSync(root));
+  return {
+    root,
+    kek: join(host, "keys", "vault-kek"),
+    home: join(root, "home"),
+    sandboxes: join(root, "sandboxes"),
+    blobs: join(root, "blobs"),
+    logs: join(root, "logs"),
+    log: join(root, "logs", "tenant.log"),
+  };
+}
+
+/**
+ * Absolute paths of hosted Tenant `tenantId`'s directory, `<hostRoot>/tenants/<id>/`: the same
+ * layout as the Host's own Tenant's (`tenantPaths`), and the same vault key beside it.
+ */
+export function hostedTenantPaths(hostRoot: string, tenantId: string): TenantPaths {
+  if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
+  mkdirSync(hostRoot, { recursive: true });
+  const host = realpathSync(hostRoot);
+  const root = join(host, "tenants", tenantId);
   if (existsSync(root)) assertContained(host, realpathSync(root));
   return {
     root,

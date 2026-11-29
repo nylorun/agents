@@ -478,6 +478,8 @@ export const HostTuningSchema = z
       podStopMs: ms(7_000, 0),
       /** The run tokens a harness keeps, the oldest dropped first. */
       runTokensMax: count(10_000),
+      /** How often our harness asks which hosted Tenants to connect to as well (`tenants`). */
+      tenantsPollMs: ms(5_000),
       /** How often idle MCP connections are swept, and how long one may sit unused. */
       mcpSweepMs: ms(MINUTE),
       mcpIdleMs: ms(15 * MINUTE),

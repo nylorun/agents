@@ -18,6 +18,7 @@ import { createHost } from "../host/create-host.js";
 import type { HostConfigFile, HostCredentialsFile } from "../host/config.js";
 import { createKekFile } from "../vault/kek.js";
 import { createTenantModule } from "./module.js";
+import { createHostedTenants, type HostedTenants } from "./hosted.js";
 import { createPostgresTenantOpener } from "./store-pg.js";
 import {
   createPostgresClient,
@@ -25,12 +26,12 @@ import {
 } from "../store/postgres/connect.js";
 import { MemoryStreams } from "../streams/memory.js";
 import { createTenantLogger } from "./logger.js";
-import { hostPaths, tenantPaths } from "./paths.js";
+import { hostedTenantPaths, hostPaths, tenantPaths } from "./paths.js";
 import { hostPrincipals } from "./principals.js";
 import { openTenantRuntime } from "./runtime.js";
 import type { TrustedIssuerConfig } from "./identity-file.js";
 import { createTrustedIssuers, type TrustedIssuers } from "./issuers.js";
-import type { Logger, TenantConfig, TenantModelConfig } from "./types.js";
+import type { Logger, OpenTenantRuntime, TenantConfig, TenantModelConfig } from "./types.js";
 import { hostTuning } from "../tuning.js";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -82,6 +83,11 @@ export interface StartEphemeralRuntimeOptions {
    */
   issuers?: readonly TrustedIssuerConfig[] | TrustedIssuers;
   logger?: Logger;
+  /**
+   * Its management key may create hosted Tenants in the same database (`/v1/tenants`), as
+   * `NYLORUN_TENANT_CREATION=on` allows. Hosted Tenants the database holds are served either way.
+   */
+  tenantCreation?: boolean;
   /**
    * The Postgres database of the Tenant (one Tenant per database): a pool, which the caller
    * ends, or a URL, for which the Runtime opens a pool and ends it on `close()`. A database
@@ -150,8 +156,10 @@ export async function startEphemeralRuntime(
       : Array.isArray(options.issuers)
         ? createTrustedIssuers(options.issuers as readonly TrustedIssuerConfig[])
         : (options.issuers as TrustedIssuers);
-  const configFor = (tenantId: string): TenantConfig => {
-    const tenant = tenantPaths(hostRoot);
+  // Set below, once the hosted Tenants exist.
+  let tenants: HostedTenants | undefined;
+  const configOf = (hosted: boolean) => (tenantId: string): TenantConfig => {
+    const tenant = hosted ? hostedTenantPaths(hostRoot, tenantId) : tenantPaths(hostRoot);
     // A seeded `sandbox.backend` setting overrides this when the Tenant opens.
     const sandboxBackend = options.sandboxBackend ?? ("virtual" as const);
     return {
@@ -160,7 +168,8 @@ export async function startEphemeralRuntime(
       paths: tenant,
       sandbox: { backend: sandboxBackend },
       model,
-      ...(issuers ? { issuers } : {}),
+      ...(issuers && !hosted ? { issuers } : {}),
+      ...(tenants && !hosted && options.tenantCreation ? { tenants } : {}),
       logger: createTenantLogger({
         tenantId,
         logPath: tenant.log,
@@ -177,10 +186,20 @@ export async function startEphemeralRuntime(
   const managementKey = options.managementKey ?? mintBearerToken();
   const principalId =
     options.principalId ?? `principal_${randomBytes(8).toString("hex")}`;
+  const sql = ownPool ?? (options.database as PostgresClient);
+  const openRuntime: OpenTenantRuntime = (config, opened) =>
+    openTenantRuntime(config, {
+      createKekIfMissing: true,
+      streams,
+      ...opened,
+    });
+  tenants = createHostedTenants({ hostRoot, sql, openRuntime, configFor: configOf(true), logger });
+  const configFor = configOf(false);
   const module = createTenantModule({
+    hosted: tenants,
     open: createPostgresTenantOpener({
       hostRoot,
-      sql: ownPool ?? (options.database as PostgresClient),
+      sql,
       create: {
         tenantId: options.tenantId ?? newTenantId(),
         name: options.name ?? "ephemeral",
@@ -195,12 +214,7 @@ export async function startEphemeralRuntime(
       },
       configFor,
       logger,
-      openRuntime: (config, opened) =>
-        openTenantRuntime(config, {
-          createKekIfMissing: true,
-          streams,
-          ...opened,
-        }),
+      openRuntime,
     }),
     logger,
   });

@@ -99,6 +99,50 @@ export async function runHarness(
     version: RUNTIME_VERSION,
     onGrant: (grant) => runTokens.grant(grant),
   });
+  // Our harness serves the Host's hosted Tenants too: one connection, and workspaces of its own,
+  // for each the Host's own Tenant names (`tenants`). A pod's engine is one sandbox's.
+  const hosted = new Map<string, ReturnType<typeof startHarnessService>>();
+  const followTenants = async () => {
+    const channel = service.client.channel();
+    if (!channel) return;
+    let tenants: readonly string[];
+    try {
+      ({ tenants } = await channel.request("tenants", {}));
+    } catch (error) {
+      // A core from before hosted Tenants does not know the request.
+      if (error instanceof Error && /Unknown (request )?tenants/.test(error.message)) clearInterval(tenantsTimer);
+      return;
+    }
+    for (const tenantId of tenants) {
+      if (hosted.has(tenantId) || !/^tn_[0-9a-z]+$/.test(tenantId)) continue;
+      const sandboxes = join(config.root, "tenants", tenantId, "sandboxes");
+      mkdirSync(sandboxes, { recursive: true });
+      hosted.set(
+        tenantId,
+        startHarnessService({
+          url: config.url,
+          token,
+          tenant: tenantId,
+          paths: { sandboxes },
+          modelGate: httpModelGate({ url: config.gatesUrl, runTokens }),
+          toolGate: httpToolGate({ url: config.gatesUrl, runTokens }),
+          logger,
+          version: RUNTIME_VERSION,
+          onGrant: (grant) => runTokens.grant(grant),
+        }),
+      );
+      logger.info("harness_tenant_connected", { tenantId });
+    }
+    for (const [tenantId, other] of hosted)
+      if (!tenants.includes(tenantId)) {
+        hosted.delete(tenantId);
+        void other.stop(hostTuning().harness.stopMs).catch(() => undefined);
+        logger.info("harness_tenant_disconnected", { tenantId });
+      }
+  };
+  const tenantsTimer = setInterval(() => void followTenants(), hostTuning().harness.tenantsPollMs);
+  tenantsTimer.unref();
+  if (pod) clearInterval(tenantsTimer);
   if (pod?.afterSeed && prepare)
     void prepare().catch((error: unknown) =>
       logger.warn("environment_setup_failed", { message: error instanceof Error ? error.message : String(error) }),
@@ -134,6 +178,8 @@ export async function runHarness(
       stopping = true;
       // Runs are given back (core resumes them in its next advance), then MCP and sandboxes stop.
       pod?.stop();
+      clearInterval(tenantsTimer);
+      for (const other of hosted.values()) void other.stop(hostTuning().harness.stopMs).catch(() => undefined);
       void service
         .stop(pod ? hostTuning().harness.podStopMs : hostTuning().harness.stopMs)
         .catch((error: unknown) =>

@@ -83,9 +83,11 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `routing.sandbox.computer` and the request `computer.open`, which a v5 harness never
  sees unless the Tenant's pod Agents are computers. Revision 7: the request `computer.current`,
  which only a harness that drives computers sends. Revision 8: `turn.start.role`, the
- session's role, which the Runtime sends only to our own harness.
+ session's role, which the Runtime sends only to our own harness. Revision 9: the request
+ `tenants` and the join's `tenantId`, for a Host serving hosted Tenants; a harness that never
+ asks is unchanged.
  */
-const SCHEMA_REVISION = 8;
+const SCHEMA_REVISION = 9;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

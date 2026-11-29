@@ -134,9 +134,8 @@ export function createToolCalls(options: ToolCallsOptions): ToolCalls {
     close: () => inflight.close(),
     async prune() {
       try {
-        const vault = await vaults.open(undefined);
         const before = new Date(now() - hostTuning().gates.toolCrossingTtlMs).toISOString();
-        await vault.store.tx((t) => t.pruneToolCrossings(before));
+        for (const vault of await vaults.all()) await vault.store.tx((t) => t.pruneToolCrossings(before));
       } catch {
         // The database is not ready yet; the next pass prunes.
       }
