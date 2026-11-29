@@ -25,7 +25,8 @@ import { existsSync } from "node:fs";
 import { tenantPaths } from "../tenant/paths.js";
 import { staleRun, verifyRunToken, type RunTokenKeyCache } from "../tenant/run-token.js";
 import { createFsBlobStore, type BlobStore } from "../blob/index.js";
-import { createTenantVaults, type TenantVaults } from "../gates/tenant-vaults.js";
+import { createTenantVaults, GateRefusal, type TenantVaults } from "../gates/tenant-vaults.js";
+import { tokenTenant } from "../tenant/jwt.js";
 import { journalCheck } from "../gates/journal.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { probeDatabase } from "../infra/database.js";
@@ -126,16 +127,24 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
   const prune = setInterval(() => void toolCalls.prune(), tuning.toolCrossingPruneMs);
   prune.unref();
   // Run tokens verify against the Tenant's public keys and session rows: the same
-  // database the ledger and `tool_crossings` use.
+  // database the ledger and `tool_crossings` use. The token's issuer picks the Tenant, a hosted
+  // one's included; its signature is then checked against that Tenant's keys only, so naming
+  // another Tenant gains nothing.
   const publicKeys: RunTokenKeyCache = new Map();
   const app = createGatesApp({
     token: gates.token,
     runs: {
       async verify(raw) {
-        const vault = await vaults.open();
+        let vault: Awaited<ReturnType<typeof vaults.open>>;
+        try {
+          vault = await vaults.open(tokenTenant(raw));
+        } catch (error) {
+          if (error instanceof GateRefusal) return { ok: false, reason: "run_token_tenant_unknown" };
+          throw error;
+        }
         return verifyRunToken(vault.store, vault.tenantId, raw, publicKeys);
       },
-      stale: async (claims) => staleRun((await vaults.open()).store, claims),
+      stale: async (claims) => staleRun((await vaults.open(claims.tenantId)).store, claims),
     },
     inflight,
     modelGate: createModelCallHandler({
@@ -155,14 +164,15 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
         return false;
       }
     },
-    // The Tenant's Runtime limits, read from its database for each call.
-    limits: async () => (await vaults.open()).store.tx((t) => readRuntimeLimits(t)),
+    // The Runtime limits of the request's Tenant, read from its database for each call.
+    limits: async (tenantId) => (await vaults.open(tenantId)).store.tx((t) => readRuntimeLimits(t)),
     mcp,
     http: gateHttpTools(vaults, options.delivery ?? {}, logger),
     toolCalls,
     journal: journalCheck(vaults),
     logger,
-    ...(options.keys ? { keys: async () => (await vaults.open()).keys() } : {}),
+    // The keys of the Tenant core names: a hosted Tenant signs and writes with its own.
+    ...(options.keys ? { keys: async (tenantId) => (await vaults.open(tenantId)).keys() } : {}),
   });
   const listener = getRequestListener(app.fetch);
   const inFlight = new Set<ServerResponse>();

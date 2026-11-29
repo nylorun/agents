@@ -452,7 +452,12 @@ export async function main(): Promise<void> {
       : undefined;
   // With the keys service, vault writes and token signing cross it, and this process never
   // reads the vault key.
-  const keys = stack.keys ? httpKeys({ url: stack.keys.url, token: stack.keys.token }) : undefined;
+  // A hosted Tenant names itself to the keys service, which then uses that Tenant's keys and vault.
+  const keysFor = (tenantId?: string) =>
+    stack.keys
+      ? httpKeys({ url: stack.keys.url, token: stack.keys.token, ...(tenantId === undefined ? {} : { tenantId }) })
+      : undefined;
+  const keys = keysFor();
   // The Object store: the stack's S3 server through the BlobStore seam, handed to the
   // Tenant (`TenantContext.blobs`). Without one the Tenant keeps blobs on disk. core creates
   // the bucket.
@@ -486,7 +491,7 @@ export async function main(): Promise<void> {
       ...(modelGate ? { modelGate } : {}),
       ...(toolGate ? { toolGate } : {}),
       ...(runGrants ? { runGrants } : {}),
-      ...(keys ? { keys } : {}),
+      ...(keys ? { keys: hosted ? keysFor(tenantConfig.tenantId)! : keys } : {}),
       ...(streams ? { streams, hostRelay: true } : {}),
       // A hosted Tenant's objects are under its own prefix of the Host's Object store.
       ...(blobs ? { blobs: hosted ? prefixedBlobStore(blobs, hostedBlobPrefix(tenantConfig.tenantId)) : blobs } : {}),

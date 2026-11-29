@@ -13,6 +13,7 @@ import { GateRefusal, type TenantVaults } from "../../src/gates/tenant-vaults.js
 import { failure } from "../../src/model/classify.js";
 import { startGates, type GatesServer } from "../../src/host/gates.js";
 import { KEYS_PATH } from "../../src/keys/contract.js";
+import { httpKeys } from "../../src/keys/client.js";
 import { RUN_TOKEN_AUD, RUN_TOKEN_TYP } from "../../src/tenant/run-token.js";
 import type { HostModelSecret } from "../../src/vault/service.js";
 import { runFixture, type RunFixture } from "../support/run-tokens.js";
@@ -122,7 +123,9 @@ describe("the gates service for a hosted Tenant", () => {
       expect(response.status, JSON.stringify(logs)).toBe(200);
       expect(await response.json()).toMatchObject({ outcome: { output: [{ type: "text", text: "hosted answer" }] } });
     }
-    const sent = JSON.stringify(provider.mock.calls.map(([, init]) => init?.headers ?? {}));
+    const sent = JSON.stringify(
+      provider.mock.calls.map(([, init]) => Object.fromEntries(new Headers(init?.headers ?? {}).entries())),
+    );
     expect(sent).toContain("hosted-secret");
     expect(sent).not.toContain("own-secret");
     expect(logs.filter((l) => l.message === "gate_credential_refused")).toEqual([]);
@@ -197,5 +200,18 @@ describe("the gates service for a hosted Tenant", () => {
       body: JSON.stringify({ args: [{ typ: RUN_TOKEN_TYP, claims: {} }] }),
     });
     expect(bad.status).toBe(400);
+  });
+
+  it("is named by the keys client of a hosted Tenant (NYLORUN_KEYS_URL)", async () => {
+    const server = await gate();
+    const kidOf = (raw: string) => decodeProtectedHeader(raw).kid;
+    const viaHosted = await httpKeys({ url: server.url, token, tenantId: hosted.tenantId }).sign({
+      typ: RUN_TOKEN_TYP,
+      claims: { sub: "s" },
+    });
+    const viaOwn = await httpKeys({ url: server.url, token }).sign({ typ: RUN_TOKEN_TYP, claims: { sub: "s" } });
+    const hostedKid = kidOf((await hosted.keys.sign({ typ: RUN_TOKEN_TYP, claims: { sub: "s" } })).token);
+    expect(kidOf(viaHosted.token)).toBe(hostedKid);
+    expect(kidOf(viaOwn.token)).not.toBe(hostedKid);
   });
 });

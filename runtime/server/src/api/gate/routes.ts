@@ -80,7 +80,7 @@ export interface GatesAppOptions {
    * The Tenant's Runtime limits, read from its database for each call (`modelCallBytes` bounds a
    * model call's body, `toolAnswerBytes` a tool request's).
    */
-  readonly limits: () => Promise<RuntimeLimits>;
+  readonly limits: (tenantId?: string) => Promise<RuntimeLimits>;
   /** Remote MCP servers. Without it the MCP routes answer 404. */
   readonly mcp?: McpHandler;
   /** HTTP tool calls. Without it the HTTP calls route answers 404. */
@@ -95,7 +95,7 @@ export interface GatesAppOptions {
    */
   readonly journal?: JournalCheck;
   /** The keys service's operations. Without it the keys route answers 404. */
-  readonly keys?: () => Promise<Keys>;
+  readonly keys?: (tenantId?: string) => Promise<Keys>;
   /** Logs the keys service's requests and refused credentials. */
   readonly logger?: Logger;
 }
@@ -197,7 +197,8 @@ export function createGatesApp(options: GatesAppOptions): Hono<GateEnv> {
   const limited =
     (name: "modelCallBytes" | "toolAnswerBytes", what: string): MiddlewareHandler<GateEnv> =>
     async (c, next) => {
-      const maxSize = (await options.limits())[name];
+      const tenantId = tenantOf(c);
+      const maxSize = (await options.limits(tenantId === false ? undefined : tenantId))[name];
       return bodyLimit({
         maxSize,
         onError: (c) =>
