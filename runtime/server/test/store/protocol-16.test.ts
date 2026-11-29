@@ -11,6 +11,21 @@ import { shippedMigrations } from "../../src/store/postgres/migrate.js";
 import { openTenantDatabase } from "../../src/store/postgres/tenant.js";
 import { emptyTestDatabase } from "../support/database.js";
 
+import type { PostgresClient } from "../../src/store/postgres/connect.js";
+/**
+ * Writes session rows as an older layout keeps them: `id` and `body`. The current store writes
+ * `tenant_id`, which a database from before migration 0053 does not have.
+ */
+async function writeOld(
+  sql: PostgresClient,
+  fn: (t: { put(table: "sessions", id: string, body: object): Promise<unknown> }) => Promise<void>,
+): Promise<void> {
+  await fn({
+    put: (_table, id, body) => sql`insert into nylorun.sessions (id, body) values (${id}, ${JSON.stringify(body)}::text::json)`,
+  });
+}
+
+
 const AT = "2030-01-01T00:00:00.000Z";
 
 it("closes every open session, drops definitions and environment manifests, and renames environments to agents", async () => {
@@ -26,7 +41,7 @@ it("closes every open session, drops definitions and environment manifests, and 
     manifest: { manifestSchemaVersion: 7, id: "bot" },
     ...body,
   });
-  await old.store.tx(async (t) => {
+  await writeOld(db.sql, async (t) => {
     await t.put("sessions", "idle", session({ status: "idle", environmentId: "e1" }));
     await t.put("sessions", "waiting", session({ status: "waiting" }));
     await t.put("sessions", "completed", session({ status: "completed" }));

@@ -365,6 +365,27 @@
       "when": 1795538229936,
       "tag": "0051_agent_events_txid",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795945627603,
+      "tag": "0052_tenant_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795945772168,
+      "tag": "0053_tenant_rows",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795945812969,
+      "tag": "0054_tenant_isolation",
+      "breakpoints": true
     }
   ]
 }

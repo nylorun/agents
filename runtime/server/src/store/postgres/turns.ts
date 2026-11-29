@@ -113,9 +113,9 @@ export async function indexTurn(db: Queryable, event: IndexedEvent): Promise<voi
   // A turn's further messages (a queued batch) add their queued ids and change nothing else.
   await db.execute(
     event.type === "command.message"
-      ? sql`${insert} ON CONFLICT ("session_id", "turn_id") DO UPDATE SET
+      ? sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET
           "queued_message_ids" = ${turns}."queued_message_ids" || excluded."queued_message_ids"`
-      : sql`${insert} ON CONFLICT ("session_id", "turn_id") DO UPDATE SET
+      : sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET
           "status" = excluded."status",
           "ended_at" = excluded."ended_at",
           "changed_at" = excluded."changed_at",

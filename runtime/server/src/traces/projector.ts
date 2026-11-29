@@ -30,6 +30,11 @@ export const TRACE_SLOT = "nylorun_trace_export";
 
 export interface TraceProjectorOptions {
   readonly source: ChangeSource;
+  /**
+   * The Tenant whose turns it exports: the Host's own. The record holds every Tenant of the
+   * database; a hosted Tenant's turns are not the operator's collector's to receive.
+   */
+  readonly tenantId: string;
   readonly post: OtlpPoster;
   /** The Tenant's trace key (`traces/key.ts`). */
   readonly key: () => Promise<TraceKey>;
@@ -124,6 +129,7 @@ export function createTraceProjector(options: TraceProjectorOptions): TraceProje
     if (tx.rows.length === 0) return spans;
     const settings = { key: await options.key(), content: options.content, contentBytes: await options.contentBytes() };
     for (const record of tx.rows) {
+      if (record.tenantId !== options.tenantId) continue;
       const row = record.body as LiveEvent;
       if (!row || typeof row !== "object" || row.turnId == null) continue;
       const span = spanOf(row, await turnOf(row, settings), settings);

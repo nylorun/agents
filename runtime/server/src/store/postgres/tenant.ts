@@ -24,7 +24,7 @@
  * it is, never as a cause.
  */
 import type { KeyRole } from "@nylorun/core/compatibility";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import type { Sql } from "postgres";
 import { isTenantId, newTenantId } from "@nylorun/core/compatibility";
 import {
@@ -33,12 +33,13 @@ import {
 } from "@nylorun/core/contracts";
 import { openError, TenantOpenError } from "../../tenant/cause.js";
 import type { SessionStore } from "../types.js";
-import { database, driverError, type Queryable, type Transaction } from "./db.js";
+import { ALL_TENANTS, database, driverError, inTenant, scopeTo, type Database, type Queryable, type Transaction } from "./db.js";
 import {
   applyMigrations,
   assertCurrentLayout,
   isStatementError,
   lockMigrations,
+  expectedSchemaVersion,
   shippedMigrations,
   type Migration,
 } from "./migrate.js";
@@ -48,6 +49,7 @@ import {
   signingKeys,
   TENANT_SCHEMA,
   tenant,
+  TENANT_TABLES,
   vaultAudit,
   vaults,
 } from "./schema.js";
@@ -135,7 +137,16 @@ export async function openTenantDatabase(
       await lockMigrations(tx);
       await assertCurrentLayout(tx);
       const migrated = await applyMigrations(tx, migrations);
-      const created = await ensureTenant(tx, options.create, migrated, now);
+      await scopeTo(db, tx, ALL_TENANTS);
+      if (!(await holdsTenants(tx))) {
+        // Only tests open with fewer migrations than this Runtime ships.
+        const created = await ensureOnlyTenant(tx, options.create, migrated, now);
+        const removedCredentials = await removedBy(tx, migrations, migrated);
+        return { created, migrated, removedCredentials };
+      }
+      const { tenantId, created } = await ensurePrimary(tx, options.create, migrated, now);
+      await scopeTo(db, tx, tenantId);
+      await ensurePrincipals(tx, options.create.principals?.(tenantId) ?? [], now);
       const removedCredentials = await removedBy(tx, migrations, migrated);
       return { created, migrated, removedCredentials };
     });
@@ -165,35 +176,98 @@ export async function openTenantDatabase(
 }
 
 /**
- * The Tenant's envelope, or undefined when the database holds no Tenant yet (no `nylorun`
- * schema, or an empty `tenant` table). Throws `envelope-invalid` when the row does not parse.
- * Takes the pool or a Drizzle database or transaction on it.
+ * The Host's own Tenant's envelope (the `primary` row), or with `tenantId` that Tenant's; undefined
+ * when the database holds no such Tenant (no `nylorun` schema, or no row). Throws
+ * `envelope-invalid` when the row does not parse. Reads in a transaction of its own, scoped to
+ * every Tenant.
  */
 export async function readTenantEnvelope(
-  q: Sql | Queryable,
+  q: Sql | Database,
+  tenantId?: string,
 ): Promise<TenantEnvelope | undefined> {
   const db = typeof q === "function" ? database(q) : q;
   try {
     const [table] = await db.execute<{ exists: boolean }>(sql`
       SELECT to_regclass(${`${TENANT_SCHEMA}.tenant`}) IS NOT NULL AS exists`);
     if (!table?.exists) return undefined;
-    const [row] = await db
-      .select({
-        id: tenant.id,
-        name: tenant.name,
-        createdAt: tenant.createdAt,
-        updatedAt: tenant.updatedAt,
-        schemaVersion: tenant.schemaVersion,
-      })
-      .from(tenant);
-    if (!row) return undefined;
-    const parsed = TenantEnvelopeSchema.safeParse(row);
-    if (!parsed.success || !isTenantId(parsed.data.id))
-      throw openError("envelope-invalid", "The Tenant row is not valid");
-    return parsed.data;
+    return await inTenant(db, ALL_TENANTS, async (tx) =>
+      (await holdsTenants(tx)) ? envelopeIn(tx, tenantId) : onlyEnvelopeIn(tx),
+    );
   } catch (error) {
     throw driverError(error);
   }
+}
+
+/** The envelope of `tenantId`, or of the primary Tenant, in `tx` (scoped to it or to all). */
+async function envelopeIn(tx: Queryable, tenantId?: string): Promise<TenantEnvelope | undefined> {
+  const [row] = await tx
+    .select(ENVELOPE)
+    .from(tenant)
+    .where(tenantId === undefined ? eq(tenant.primary, true) : eq(tenant.id, tenantId));
+  return row ? envelopeOf(row) : undefined;
+}
+
+/**
+ * Whether the database keeps several Tenants (migration 0053: `tenant.primary`, `tenant_id` on
+ * every row). Before, it held one, in the one row of `tenant`.
+ */
+async function holdsTenants(tx: Queryable): Promise<boolean> {
+  const [row] = await tx.execute<{ holds: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = ${TENANT_SCHEMA} AND table_name = 'tenant' AND column_name = 'primary'
+    ) AS holds`);
+  return row?.holds === true;
+}
+
+/** The one Tenant's envelope, in a database from before migration 0053. */
+async function onlyEnvelopeIn(tx: Queryable): Promise<TenantEnvelope | undefined> {
+  const [row] = await tx.execute<Record<string, unknown>>(sql`
+    SELECT id, name, created_at AS "createdAt", updated_at AS "updatedAt", schema_version AS "schemaVersion"
+    FROM ${sql.raw(`"${TENANT_SCHEMA}"."tenant"`)} LIMIT 1`);
+  return row ? envelopeOf(row) : undefined;
+}
+
+/**
+ * Creates the one Tenant of a database from before migration 0053, when it has none, with the
+ * statements of that layout. Only tests open one, and with no principals.
+ */
+async function ensureOnlyTenant(
+  tx: Transaction,
+  create: TenantCreation,
+  migrated: { from: number; to: number },
+  now: () => Date,
+): Promise<boolean> {
+  const table = sql.raw(`"${TENANT_SCHEMA}"."tenant"`);
+  const [existing] = await tx.execute<{ id: string }>(sql`SELECT id FROM ${table} LIMIT 1`);
+  if (existing) {
+    if (migrated.from !== migrated.to) await tx.execute(sql`UPDATE ${table} SET schema_version = ${migrated.to}`);
+    return false;
+  }
+  if ((create.principals?.(create.tenantId ?? "") ?? []).length > 0)
+    throw new Error("A database from before migration 0053 is opened with no principals");
+  const tenantId = create.tenantId ?? newTenantId();
+  if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
+  const createdAt = now().toISOString();
+  await tx.execute(sql`
+    INSERT INTO ${table} (id, name, created_at, updated_at, schema_version)
+    VALUES (${tenantId}, ${create.name}, ${createdAt}, ${createdAt}, ${migrated.to})`);
+  return true;
+}
+
+const ENVELOPE = {
+  id: tenant.id,
+  name: tenant.name,
+  createdAt: tenant.createdAt,
+  updatedAt: tenant.updatedAt,
+  schemaVersion: tenant.schemaVersion,
+};
+
+function envelopeOf(row: unknown): TenantEnvelope {
+  const parsed = TenantEnvelopeSchema.safeParse(row);
+  if (!parsed.success || !isTenantId(parsed.data.id))
+    throw openError("envelope-invalid", "The Tenant row is not valid");
+  return parsed.data;
 }
 
 /**
@@ -220,43 +294,54 @@ async function removedBy(
 }
 
 /**
- * Creates the Tenant when there is none, and adds the principals it is missing. Records the
- * schema version on the Tenant row when this transaction migrated.
+ * Creates the Host's own Tenant when the database has none, in `tx` scoped to every Tenant.
+ * Records the schema version on every Tenant row when this transaction migrated.
  */
-async function ensureTenant(
+async function ensurePrimary(
   tx: Transaction,
   create: TenantCreation,
   migrated: { from: number; to: number },
   now: () => Date,
-): Promise<boolean> {
-  const [existing] = await tx.select({ id: tenant.id }).from(tenant);
-  const createdAt = now().toISOString();
-  let tenantId = existing?.id;
-  if (tenantId === undefined) {
-    const [data] = await tx.execute<{ held: boolean }>(sql`
-      SELECT EXISTS (SELECT 1 FROM ${principals})
-        OR EXISTS (SELECT 1 FROM ${sessions})
-        OR EXISTS (SELECT 1 FROM ${vaults})
-        OR EXISTS (SELECT 1 FROM ${signingKeys}) AS held`);
-    if (data?.held)
-      throw openError(
-        "envelope-invalid",
-        "The Tenant row is missing from a database that holds a Tenant's data: restore it from a backup",
-      );
-    tenantId = create.tenantId ?? newTenantId();
-    if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
-    if (!create.name) throw new Error("A Tenant needs a name");
-    await tx.insert(tenant).values({
-      id: tenantId,
-      name: create.name,
-      createdAt,
-      updatedAt: createdAt,
-      schemaVersion: migrated.to,
-    });
-  } else if (migrated.from !== migrated.to) {
-    await tx.update(tenant).set({ schemaVersion: migrated.to });
+): Promise<{ tenantId: string; created: boolean }> {
+  const [existing] = await tx.select({ id: tenant.id }).from(tenant).where(eq(tenant.primary, true));
+  if (existing) {
+    if (migrated.from !== migrated.to) await tx.update(tenant).set({ schemaVersion: migrated.to });
+    return { tenantId: existing.id, created: false };
   }
-  for (const principal of create.principals?.(tenantId) ?? []) {
+  const [data] = await tx.execute<{ held: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM ${tenant})
+      OR EXISTS (SELECT 1 FROM ${principals})
+      OR EXISTS (SELECT 1 FROM ${sessions})
+      OR EXISTS (SELECT 1 FROM ${vaults})
+      OR EXISTS (SELECT 1 FROM ${signingKeys}) AS held`);
+  if (data?.held)
+    throw openError(
+      "envelope-invalid",
+      "The Tenant row is missing from a database that holds a Tenant's data: restore it from a backup",
+    );
+  const tenantId = create.tenantId ?? newTenantId();
+  if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
+  if (!create.name) throw new Error("A Tenant needs a name");
+  const createdAt = now().toISOString();
+  await tx.insert(tenant).values({
+    id: tenantId,
+    name: create.name,
+    createdAt,
+    updatedAt: createdAt,
+    schemaVersion: migrated.to,
+    primary: true,
+  });
+  return { tenantId, created: true };
+}
+
+/** Adds the principals the Tenant `tx` is scoped to is missing. */
+async function ensurePrincipals(
+  tx: Transaction,
+  wanted: readonly InitialPrincipal[],
+  now: () => Date,
+): Promise<void> {
+  const createdAt = now().toISOString();
+  for (const principal of wanted) {
     const insert = tx.insert(principals).values({
       id: principal.id,
       role: principal.role ?? "application",
@@ -267,7 +352,7 @@ async function ensureTenant(
     if (principal.replace)
       // The bootstrap key or Studio's: a principal of the same role takes the current key.
       await insert.onConflictDoUpdate({
-        target: principals.id,
+        target: [principals.id, principals.tenantId],
         set: { tokenHash: principal.credentialHash, createdAt },
         setWhere: and(
           eq(principals.role, principal.role ?? "application"),
@@ -277,5 +362,120 @@ async function ensureTenant(
     // A principal with this id or this key already exists: it is kept as it is.
     else await insert.onConflictDoNothing();
   }
-  return existing === undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Hosted Tenants: the database's other Tenants, created through the Management API.
+
+/** A Tenant to create beside the Host's own. */
+export interface HostedTenantCreation {
+  /** Default: a new id (`newTenantId()`). */
+  tenantId?: string;
+  name: string;
+  /** Its first principals: the keys its owner is given. */
+  principals: readonly InitialPrincipal[];
+  now?: () => Date;
+}
+
+/** Thrown by `createHostedTenant` when the id is taken. */
+export class TenantExistsError extends Error {
+  constructor(readonly tenantId: string) {
+    super(`Tenant ${tenantId} exists`);
+    this.name = "TenantExistsError";
+  }
+}
+
+/** Creates a hosted Tenant and its first principals, in one transaction. Returns its envelope. */
+export async function createHostedTenant(
+  pool: Sql,
+  create: HostedTenantCreation,
+): Promise<TenantEnvelope> {
+  const db = database(pool);
+  const tenantId = create.tenantId ?? newTenantId();
+  if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
+  if (!create.name) throw new Error("A Tenant needs a name");
+  const now = create.now ?? (() => new Date());
+  const createdAt = now().toISOString();
+  try {
+    return await db.transaction(async (tx) => {
+      await scopeTo(db, tx, tenantId);
+      const inserted = await tx
+        .insert(tenant)
+        .values({
+          id: tenantId,
+          name: create.name,
+          createdAt,
+          updatedAt: createdAt,
+          schemaVersion: expectedSchemaVersion(),
+        })
+        .onConflictDoNothing()
+        .returning({ id: tenant.id });
+      if (inserted.length === 0) throw new TenantExistsError(tenantId);
+      await ensurePrincipals(tx, create.principals, now);
+      return (await envelopeIn(tx, tenantId))!;
+    });
+  } catch (error) {
+    throw driverError(error);
+  }
+}
+
+/** Every Tenant's envelope, the Host's own first, then by id. */
+export async function listTenants(pool: Sql | Database): Promise<(TenantEnvelope & { primary: boolean })[]> {
+  const db = typeof pool === "function" ? database(pool) : pool;
+  const rows = await inTenant(db, ALL_TENANTS, (tx) =>
+    tx
+      .select({ ...ENVELOPE, primary: tenant.primary })
+      .from(tenant)
+      .orderBy(desc(tenant.primary), asc(tenant.id)),
+  ).catch((error: unknown) => {
+    throw driverError(error);
+  });
+  return rows.map(({ primary, ...row }) => ({ ...envelopeOf(row), primary }));
+}
+
+/**
+ * Opens the Session Store of hosted Tenant `tenantId`; undefined when the database has no such
+ * Tenant, or it is the Host's own (which `openTenantDatabase` opens).
+ */
+export async function openHostedTenant(
+  options: { sql: Sql; tenantId: string; now?: () => Date; onError?: (error: unknown) => void },
+): Promise<{ store: SessionStore; envelope: TenantEnvelope } | undefined> {
+  const db = database(options.sql);
+  const row = await inTenant(db, options.tenantId, (tx) =>
+    tx.select({ ...ENVELOPE, primary: tenant.primary }).from(tenant).where(eq(tenant.id, options.tenantId)),
+  ).catch((error: unknown) => {
+    throw driverError(error);
+  });
+  const [found] = row;
+  if (!found || found.primary) return undefined;
+  const { primary: _primary, ...envelopeRow } = found;
+  const envelope = envelopeOf(envelopeRow);
+  const store = createPostgresSessionStore({
+    sql: options.sql,
+    tenantId: envelope.id,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
+  });
+  return { store, envelope };
+}
+
+/**
+ * Deletes hosted Tenant `tenantId` and every row it has, in one transaction: each Tenant table
+ * is emptied of that Tenant's rows (row-level security keeps the statement to them). The Host's
+ * own Tenant is never deleted. Returns whether there was one.
+ */
+export async function deleteHostedTenant(pool: Sql, tenantId: string): Promise<boolean> {
+  const db = database(pool);
+  try {
+    return await db.transaction(async (tx) => {
+      await scopeTo(db, tx, tenantId);
+      const [row] = await tx.select({ primary: tenant.primary }).from(tenant).where(eq(tenant.id, tenantId));
+      if (!row || row.primary) return false;
+      for (const table of TENANT_TABLES) await tx.delete(table);
+      await tx.delete(tenant).where(eq(tenant.id, tenantId));
+      return true;
+    });
+  } catch (error) {
+    throw driverError(error);
+  }
 }

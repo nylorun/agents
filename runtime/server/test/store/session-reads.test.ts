@@ -13,10 +13,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReadStore } from "../../src/reads/types.js";
 
-/** A ledger row; `manifest` names its column, `agent_id` before protocol 16. */
-const insert = (sql: ReturnType<typeof testPool>, id: string, manifest = "manifest_name") => sql`
+/**
+ * A ledger row of Tenant `tenantId`; `manifest` names its column, `agent_id` before protocol 16.
+ * Without `tenantId`, a row of a database from before rows had one.
+ */
+const insert = (sql: ReturnType<typeof testPool>, id: string, tenantId?: string, manifest = "manifest_name") =>
+  tenantId === undefined
+    ? sql`
   insert into nylorun.model_usage (id,effect_key,session_id,turn_id,${sql(manifest)},input_tokens,output_tokens,total_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,cost_usd,duplicate,created_at)
-  values (${id},${id},'s','t','bot',0,0,0,0,0,0,0,false,'2026-01-01T00:00:00.000Z')`;
+  values (${id},${id},'s','t','bot',0,0,0,0,0,0,0,false,'2026-01-01T00:00:00.000Z')`
+    : sql`
+  insert into nylorun.model_usage (id,effect_key,session_id,turn_id,${sql(manifest)},input_tokens,output_tokens,total_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,cost_usd,duplicate,created_at,tenant_id)
+  values (${id},${id},'s','t','bot',0,0,0,0,0,0,0,false,'2026-01-01T00:00:00.000Z',${tenantId})`;
 
 it("exports safe transaction order across held transactions, rollback and restart", async () => {
   const sql = testPool();
@@ -25,8 +33,8 @@ it("exports safe transaction order across held transactions, rollback and restar
   const held = await sql.reserve();
   try {
     await held`begin`;
-    await insert(held, "earlier-held");
-    await insert(sql, "later-committed");
+    await insert(held, "earlier-held", tenant);
+    await insert(sql, "later-committed", tenant);
     expect((await reads.exportModel(undefined, 1)).calls).toEqual([]);
     await held`commit`;
     // Transaction IDs are cluster-wide, so a transaction in another test file's database can
@@ -45,8 +53,8 @@ it("exports safe transaction order across held transactions, rollback and restar
     expect(second.calls.map((c) => c.id)).toEqual(["later-committed"]);
     expect(second.caughtUp).toBe(true);
     await held`begin`;
-    await insert(held, "rolled-back");
-    await insert(sql, "after-rollback");
+    await insert(held, "rolled-back", tenant);
+    await insert(sql, "after-rollback", tenant);
     expect((await reads.exportModel(second.next!, 200)).calls).toEqual([]);
     await held`rollback`;
     await expect
@@ -78,7 +86,7 @@ it("keeps legacy timestamps and quality unknown while making old ledger rows exp
   });
   await old.store.close();
   await db.sql`insert into nylorun.sessions (id,body) values ('legacy', '{"agentId":"bot","ownerUserId":"ann","status":"idle"}')`;
-  await insert(db.sql, "legacy-call", "agent_id");
+  await insert(db.sql, "legacy-call", undefined, "agent_id");
   const upgraded = await openTenantDatabase(options);
   const reads = createPostgresReadStore(db.sql, tenantId);
   try {
@@ -91,7 +99,7 @@ it("keeps legacy timestamps and quality unknown while making old ledger rows exp
       id: "legacy-call",
       usage: { tokensReported: null, costKnown: null },
     });
-    await db.sql`insert into nylorun.sessions (id,body) values ('new', '{"agentId":"bot","ownerUserId":"ann","status":"idle"}')`;
+    await db.sql`insert into nylorun.sessions (id,body,tenant_id) values ('new', '{"agentId":"bot","ownerUserId":"ann","status":"idle"}', ${tenantId})`;
     expect((await reads.sessions({}, { limit: 50 }, {})).sessions[0]!.createdAt).not.toBeNull();
   } finally {
     await reads.close();
@@ -163,9 +171,9 @@ it("closes the read pool when Runtime initialization fails", async () => {
 });
 
 /** An Agent event row as the record writes it; its body is the public event. */
-const agentEvent = (sql: ReturnType<typeof testPool>, agentId: string, seq: number, type: string) => sql`
-  insert into nylorun_streams.agent_events (agent_id, seq, type, body)
-  values (${agentId}, ${seq}, ${type}, ${sql.json({ agentId, seq, type, time: "2026-11-24T10:00:00.000Z", payload: {} })})`;
+const agentEvent = (sql: ReturnType<typeof testPool>, tenantId: string, agentId: string, seq: number, type: string) => sql`
+  insert into nylorun_streams.agent_events (agent_id, seq, type, body, tenant_id)
+  values (${agentId}, ${seq}, ${type}, ${sql.json({ agentId, seq, type, time: "2026-11-24T10:00:00.000Z", payload: {} })}, ${tenantId})`;
 
 it("exports every Agent's events in safe transaction order, filtered by type", async () => {
   const sql = testPool();
@@ -174,9 +182,9 @@ it("exports every Agent's events in safe transaction order, filtered by type", a
   const held = await sql.reserve();
   try {
     await held`begin`;
-    await agentEvent(held, "b", 0, "agent.resumed");
-    await agentEvent(sql, "a", 0, "agent.resumed");
-    await agentEvent(sql, "a", 1, "agent.egress");
+    await agentEvent(held, tenant, "b", 0, "agent.resumed");
+    await agentEvent(sql, tenant, "a", 0, "agent.resumed");
+    await agentEvent(sql, tenant, "a", 1, "agent.egress");
     // The held transaction is older: nothing after it is safe to read yet.
     expect((await reads.exportAgentEvents(undefined, undefined, 10)).events).toEqual([]);
     await held`commit`;

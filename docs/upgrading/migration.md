@@ -3,6 +3,25 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Every row names its Tenant
+
+Additive for a Runtime of one Tenant. Upgrade the Runtime; it migrates the database at startup.
+
+- **The Session Store keeps each row's Tenant.** Migrations `0052` to `0054` add `tenant_id` to every
+  table but `nylorun.tenant` and `nylorun_streams.relay_slots`. Each row already there gets the
+  database's one Tenant's id, which becomes the Host's own (`tenant.primary`). Ids are unique per
+  Tenant: `tenant_id` comes last in each primary key and unique index.
+- **Row-level security, forced.** Every Tenant table answers only the Tenant its transaction names:
+  the Runtime sets `nylorun.tenant_id` at the start of each transaction. A statement that names none
+  reads no rows and writes none. A tool that reads the database directly (`psql`, Drizzle Studio)
+  under a login that is not a superuser sets it first:
+  `SELECT set_config('nylorun.tenant_id', '<tenant id>', false);`, or `'*'` for every Tenant's rows.
+- **A superuser login.** Postgres lets a superuser past row-level security, so the migration makes
+  the role `nylorun_tenant` (no login, no privileges beyond the Runtime's tables). A Runtime
+  connected as a superuser, as the chart's bundled Postgres and `docker-compose` are, runs its
+  statements as that role. A login that is not a superuser needs nothing: the policies apply to the
+  tables' owner.
+
 # Skills only a person starts
 
 Additive. Upgrade the Runtime with the packages.

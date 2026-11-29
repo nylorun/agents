@@ -32,8 +32,8 @@ export interface PgoutputSourceOptions {
   /** A Postgres URL whose role may replicate (`REPLICATION`) and read `nylorun_streams`. */
   connectionString: string;
   /**
-   * The Tenant the database holds. The record has no Tenant column (one Tenant per
-   * database), so every row read is this Tenant's.
+   * The Tenant of a row that has no `tenant_id`: a row is its own column's Tenant's, which a
+   * record written before rows had one lacks.
    */
   tenantId: string;
   /** Default `nylorun_stream_relay`. */
@@ -212,7 +212,7 @@ export function createPgoutputSource(options: PgoutputSourceOptions): ChangeSour
 /** A decoded `session_events` row (`pg` parses `json`; `bigint` arrives as text). */
 function rowOf(values: Record<string, any>, tenantId: string): RecordRow {
   return {
-    tenantId,
+    tenantId: typeof values.tenant_id === "string" ? values.tenant_id : tenantId,
     sessionId: values.session_id,
     seq: Number(values.seq),
     generation: Number(values.generation),

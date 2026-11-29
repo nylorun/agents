@@ -26,7 +26,7 @@ import type { Sql } from "postgres";
 import type { ControlSignal, FollowSignalsOptions, SignalFollower } from "../types.js";
 import { createPostgresListenClient } from "./connect.js";
 import { hostTuning } from "../../tuning.js";
-import type { Database, Queryable } from "./db.js";
+import { inTenant, type Database, type Queryable } from "./db.js";
 import { controlSignals } from "./schema.js";
 
 /** The channel every signal is notified on. */
@@ -84,6 +84,8 @@ export async function pruneSignals(db: Queryable, before: Date): Promise<number>
 export async function followControlSignals(
   source: Sql,
   db: Database,
+  /** The Tenant whose signals it delivers; another Tenant's are not its process's to act on. */
+  tenantId: string,
   onSignal: (signal: ControlSignal) => void,
   options: FollowSignalsOptions = {},
 ): Promise<SignalFollower> {
@@ -146,7 +148,7 @@ export async function followControlSignals(
       do {
         again = false;
         try {
-          const rows = await db
+          const rows = await inTenant(db, tenantId, (tx) => tx
             .select(SIGNAL)
             .from(controlSignals)
             .where(
@@ -155,7 +157,7 @@ export async function followControlSignals(
                 sql`greatest(${since}::timestamptz, clock_timestamp() - make_interval(secs => ${windowSeconds}))`,
               ),
             )
-            .orderBy(controlSignals.id);
+            .orderBy(controlSignals.id));
           for (const row of rows) deliver(row);
         } catch (error) {
           if (!stopped) onError(error);

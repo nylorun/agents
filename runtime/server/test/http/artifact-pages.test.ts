@@ -262,9 +262,9 @@ it("drains a multi-page fixture using the public API and records representative 
   const count = process.env.ARTIFACT_READS_EVIDENCE ? 10_000 : 1_000;
   const sql = testTenantPool(rt.tenantId);
   // Metadata fixtures model both kinds; no blob reads are needed for a list.
-  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at)
+  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at,tenant_id)
     select 'af_' || lpad(n::text,26,'0'), case when n % 2 = 0 then 'file' else 'folder' end,
-      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z'
+      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', ${rt.tenantId}
     from generate_series(1,${count}) n`;
   await sql`analyze nylorun.artifacts`;
   const found: string[] = [];

@@ -11,6 +11,21 @@ import { shippedMigrations } from "../../src/store/postgres/migrate.js";
 import { openTenantDatabase } from "../../src/store/postgres/tenant.js";
 import { emptyTestDatabase } from "../support/database.js";
 
+import type { PostgresClient } from "../../src/store/postgres/connect.js";
+/**
+ * Writes session rows as an older layout keeps them: `id` and `body`. The current store writes
+ * `tenant_id`, which a database from before migration 0053 does not have.
+ */
+async function writeOld(
+  sql: PostgresClient,
+  fn: (t: { put(table: "sessions", id: string, body: object): Promise<unknown> }) => Promise<void>,
+): Promise<void> {
+  await fn({
+    put: (_table, id, body) => sql`insert into nylorun.sessions (id, body) values (${id}, ${JSON.stringify(body)}::text::json)`,
+  });
+}
+
+
 /** The migrations through protocol 15: up to `0032_agents` (protocol 16). */
 function throughProtocol15() {
   const at = shippedMigrations().findIndex((migration) => migration.tag === "0032_agents");
@@ -31,7 +46,7 @@ it("closes the sessions that pinned the artifact tools, and only those", async (
     status: "completed",
     manifest: { manifestSchemaVersion: 7, id: "bot", runtime: { tools: tools.map(tool) } },
   });
-  await old.store.tx(async (t) => {
+  await writeOld(db.sql, async (t) => {
     await t.put("sessions", "pinned", agent(["read_artifact"]));
     await t.put("sessions", "sandboxed", agent(["bash", "save_artifact", "read_artifact"]));
     await t.put("sessions", "flow", { agentId: "flow", status: "completed", manifest: { kind: "workflow", id: "flow" } });
@@ -65,7 +80,7 @@ it("closes the sessions that still pinned a runtime block, on the root or an age
   const old = await openTenantDatabase({ sql: db.sql, create, migrations: shippedMigrations().slice(0, at) });
   const manifest = (extra: object) => ({ manifestSchemaVersion: 7, id: "bot", ...extra });
   const session = (body: object) => ({ agentId: "bot", status: "completed", ...body });
-  await old.store.tx(async (t) => {
+  await writeOld(db.sql, async (t) => {
     await t.put("sessions", "root", session({ manifest: manifest({ runtime: { tools: [{ name: "bash" }] } }) }));
     await t.put(
       "sessions",
@@ -107,7 +122,7 @@ it("closes the sessions that pinned the former MCP snapshot, which named tools f
     manifest: { manifestSchemaVersion: 7, id: "bot" },
     ...body,
   });
-  await old.store.tx(async (t) => {
+  await writeOld(db.sql, async (t) => {
     await t.put("sessions", "v1", session({ mcpSnapshot: { snapshotSchemaVersion: 1, manifestHash: "h", mcpTools: [] } }));
     await t.put("sessions", "v2", session({ mcpSnapshot: { snapshotSchemaVersion: 2, manifestHash: "h", servers: [] } }));
     await t.put("sessions", "none", session({}));

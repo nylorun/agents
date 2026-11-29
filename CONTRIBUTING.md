@@ -141,7 +141,12 @@ startup and refuses a database holding one it does not ship.
    a custom migration with `npm run db:generate --workspace @nylorun/runtime --
    --custom --name=<name>` and write the SQL into the empty file it creates; separate
    statements with `--> statement-breakpoint`.
-4. Run the Runtime's tests: the template database every test file clones is migrated
+4. A new table that holds a Tenant's rows takes the `tenantId` column (`tenantIdColumn()`), last
+   in its primary key and unique indexes, and a custom migration turns on and forces row-level
+   security with the `tenant_rows` policy, as `0054_tenant_isolation.sql` does for the others;
+   `test/store/tenant-rows.test.ts` fails for a table without them. Store queries need no
+   Tenant filter: the transaction names its Tenant (`scopeTo`, `db.ts`).
+5. Run the Runtime's tests: the template database every test file clones is migrated
    with the new files.
 
 `npm run db:studio --workspace @nylorun/runtime` opens Drizzle Studio on the database in

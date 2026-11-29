@@ -97,7 +97,9 @@ export async function startTestProjector(input: {
 }): Promise<{ projector: TraceProjector; close(): Promise<void> }> {
   const store: SessionStore = await openTestSessionStore({ root: input.root, tenantId: input.tenantId });
   const log = input.log ?? (() => {});
+  const turnMessages = createPostgresTurnMessages(testTenantPool(input.tenantId));
   const projector = createTraceProjector({
+    tenantId: input.tenantId,
     contentBytes: async () => 8 * 1024,
     source: createPgoutputSource({
       connectionString: testTenantUrl(input.tenantId),
@@ -114,7 +116,7 @@ export async function startTestProjector(input: {
       log,
     }),
     key: () => traceKey(store),
-    turnMessage: createPostgresTurnMessages(testTenantPool(input.tenantId)),
+    turnMessage: (sessionId, turnId) => turnMessages(input.tenantId, sessionId, turnId),
     content: input.content ?? new Set(),
     maxDelayMs: 50,
     log,
