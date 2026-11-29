@@ -1,11 +1,14 @@
 /**
  * The `keys` service's route on the gateway's listener (`contract.ts`): one operation of
- * `Keys` per request, run with the vault key of the gateway's Tenant. Errors keep their status,
+ * `Keys` per request, run with the vault key of the Tenant core names (`Nylorun-Tenant`: a
+ * hosted Tenant's), else the gateway's own Tenant's. Errors keep their status,
  * code and details. Logs the operation, its outcome and an internal failure's cause, never an
  * argument or a result.
  */
 import type { Env, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { isTenantId } from "@nylorun/core/compatibility";
+import { TENANT_HEADER } from "../../gates/contract.js";
 import { HttpError } from "../../tenant/http.js";
 import type { Logger } from "../../tenant/types.js";
 import { VaultError } from "../../vault/error.js";
@@ -18,8 +21,11 @@ export function mountKeysRoutes<E extends Env>(
   options: {
     /** Core's credential: no run token reaches the keys. */
     readonly authorized: MiddlewareHandler<E>;
-    /** The gateway's Tenant's keys; rejects when the Tenant is not ready. */
-    readonly keys: () => Promise<Keys>;
+    /**
+     * The keys of the Tenant core names (`Nylorun-Tenant`), else the gateway's own Tenant's;
+     * rejects when the Tenant is not ready or not this installation's.
+     */
+    readonly keys: (tenantId?: string) => Promise<Keys>;
     readonly logger: Logger;
   },
 ): void {
@@ -44,10 +50,13 @@ export function mountKeysRoutes<E extends Env>(
       }
       if (!Array.isArray(args))
         return c.json({ error: { code: "invalid_request", message: "The body must be {args: [...]}" } }, 400);
+      const tenantId = c.req.header(TENANT_HEADER);
+      if (tenantId !== undefined && !isTenantId(tenantId))
+        return c.json({ error: { code: "invalid_request", message: `The ${TENANT_HEADER} header must name a Tenant` } }, 400);
       const started = Date.now();
       let answer: KeysAnswer;
       try {
-        const keys = await options.keys();
+        const keys = await options.keys(tenantId);
         const run = keys[operation as KeysOperation] as (...values: unknown[]) => Promise<unknown>;
         answer = { result: (await run.apply(keys, args)) ?? null };
       } catch (error) {
