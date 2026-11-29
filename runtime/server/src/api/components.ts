@@ -324,3 +324,46 @@ export const MeResponse = named("MeResponse", MeResponseSchema);
 export const TenantEvent = named("TenantEvent", TenantEventSchema);
 export const TenantAuditPage = named("TenantAuditPage", TenantAuditPageSchema.extend({ events: z.array(TenantEvent) }));
 export const StudioSignInRequest = named("StudioSignInRequest", StudioSignInRequestSchema);
+
+// Hosted Tenants (`/v1/tenants`)
+const HostedTenantSchema = z
+  .object({
+    id: z.string().meta({ description: "The Tenant's id: `tn_` and 26 Crockford characters" }),
+    name: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    schemaVersion: z.number().int(),
+  })
+  .strict();
+export const HostedTenant = named("HostedTenant", HostedTenantSchema);
+export const ListTenantsResponse = named(
+  "ListTenantsResponse",
+  z.object({ tenants: z.array(HostedTenant) }).strict(),
+);
+export const CreateTenantRequest = named(
+  "CreateTenantRequest",
+  z
+    .object({
+      id: z.string().optional().meta({ description: "The new Tenant's id. Default: a new one" }),
+      name: z.string().min(1).max(200),
+    })
+    .strict(),
+);
+export const CreateTenantResponse = named(
+  "CreateTenantResponse",
+  z
+    .object({
+      tenant: HostedTenant,
+      keys: z
+        .object({
+          management: z.string().meta({ description: "Its management key (`owner`), shown this once" }),
+          application: z.string().meta({ description: "Its application key (`backend`), shown this once" }),
+        })
+        .strict(),
+    })
+    .strict(),
+);
+export const DeleteTenantResponse = named(
+  "DeleteTenantResponse",
+  z.object({ id: z.string(), deleted: z.literal(true) }).strict(),
+);

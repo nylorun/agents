@@ -1323,6 +1323,7 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `harness.stopMs` | 10 s | How long stopping a harness container waits for its runs (0 allowed) |
 | `harness.podStopMs` | 7 s | ...and a pod's engine, inside the pod's stop grace (0 allowed) |
 | `harness.runTokensMax` | 10,000 | The sessions whose last run token a harness keeps |
+| `harness.tenantsPollMs` | 5 s | How often the harness asks which hosted Tenants to connect to as well |
 | `harness.mcpSweepMs` | 60 s | How often a harness closes idle MCP connections |
 | `harness.mcpIdleMs` | 15 min | How long one may sit unused |
 | `harness.mcpListPages` | 100 | The most `tools/list` pages one MCP server's listing reads (discovery and previews); later pages are left out |

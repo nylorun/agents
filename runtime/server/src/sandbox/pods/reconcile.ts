@@ -180,6 +180,7 @@ export async function reconcileSandbox(
   }
   if (decision.apply) {
     const spec = podSpecOf({
+      tenantId: ctx.config.tenantId,
       environmentId: sandboxId,
       spec: podSandboxSpecOf(row.applied, effectiveSandboxConfig(config).limits.idle),
       pod: { ...row.pod, rev },

@@ -34,7 +34,8 @@ import {
   HOST_RENEW_PATH,
 } from "@nylorun/core/harness-api";
 import { wsPort, type WsPortOptions } from "../harness/ws-port.js";
-import { tokenType } from "../tenant/jwt.js";
+import { tokenTenant, tokenType } from "../tenant/jwt.js";
+import { TENANT_HEADER } from "@nylorun/core/compatibility";
 import { HOST_TOKEN_TYP } from "../tenant/host-token.js";
 import { HostAuthError, type HostAuthority, type HostJoinRequest } from "../sandbox/join.js";
 import { parseSetupReport } from "../sandbox/setup.js";
@@ -57,15 +58,19 @@ export interface HarnessListenerOptions {
   readonly allowedHosts: readonly string[];
   /** `NYLORUN_HARNESS_TOKEN`; absent, only sandbox pods' host tokens are accepted. */
   readonly token?: string;
-  /** The open Tenant's `attachHarness`, or undefined while there is none. */
-  readonly attach: () => Promise<HarnessAttach | undefined>;
   /**
-   * The custom harness a per-harness token is for, or undefined. Absent, only the harness
-   * token and host tokens are accepted.
+   * Tenant `tenantId`'s `attachHarness` (the Host's own Tenant's without one), or undefined while
+   * it is not open. A harness names its Tenant with `Nylorun-Tenant`; a pod's engine is its host
+   * token's Tenant.
    */
-  readonly harnessOfToken?: (token: string) => Promise<string | undefined>;
-  /** The open Tenant's host authority (sandbox pods), or undefined without one. */
-  readonly hosts?: () => Promise<HostAuthority | undefined>;
+  readonly attach: (tenantId?: string) => Promise<HarnessAttach | undefined>;
+  /**
+   * The custom harness a per-harness token of Tenant `tenantId` is for, or undefined. Absent,
+   * only the harness token and host tokens are accepted.
+   */
+  readonly harnessOfToken?: (token: string, tenantId?: string) => Promise<string | undefined>;
+  /** Tenant `tenantId`'s host authority (sandbox pods), or undefined without one. */
+  readonly hosts?: (tenantId?: string) => Promise<HostAuthority | undefined>;
   readonly logger: {
     info(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -150,13 +155,13 @@ export async function startHarnessListener(options: HarnessListenerOptions): Pro
   const serveHost = async (request: IncomingMessage, response: ServerResponse, path: string) => {
     if (request.method !== "POST") return reply(response, 405, undefined, { allow: "POST" });
     if (!allowed.has(String(request.headers.host ?? "").toLowerCase())) return reply(response, 421);
-    const authority = await options.hosts?.().catch(() => undefined);
-    if (!authority || closing) return reply(response, 503, { error: { code: "unavailable", message: "Try again" } });
     try {
-      const answer =
-        path === HOST_JOIN_PATH
-          ? await authority.join(parseJoin(await readBody(request)))
-          : await authority.renew(bearerOf(request.headers.authorization) ?? "");
+      // A join names its Tenant; a renewal's host token does.
+      const join = path === HOST_JOIN_PATH ? parseJoin(await readBody(request)) : undefined;
+      const bearer = bearerOf(request.headers.authorization) ?? "";
+      const authority = await options.hosts?.(join ? join.tenantId : tokenTenant(bearer)).catch(() => undefined);
+      if (!authority || closing) return reply(response, 503, { error: { code: "unavailable", message: "Try again" } });
+      const answer = join ? await authority.join(join) : await authority.renew(bearer);
       return reply(response, 200, answer);
     } catch (error) {
       if (error instanceof HostAuthError) {
@@ -176,9 +181,9 @@ export async function startHarnessListener(options: HarnessListenerOptions): Pro
   /** A pod's setup and input files, with its host token. */
   const serveSetup = async (request: IncomingMessage, response: ServerResponse, path: string) => {
     if (!allowed.has(String(request.headers.host ?? "").toLowerCase())) return reply(response, 421);
-    const authority = await options.hosts?.().catch(() => undefined);
-    if (!authority || closing) return reply(response, 503, { error: { code: "unavailable", message: "Try again" } });
     const token = bearerOf(request.headers.authorization) ?? "";
+    const authority = await options.hosts?.(tokenTenant(token)).catch(() => undefined);
+    if (!authority || closing) return reply(response, 503, { error: { code: "unavailable", message: "Try again" } });
     try {
       if (path === HOST_SETUP_PATH) {
         if (request.method === "GET") return reply(response, 200, await authority.setup(token));
@@ -256,8 +261,11 @@ export async function startHarnessListener(options: HarnessListenerOptions): Pro
       return refuse(socket, 401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
     if (request.headers[HARNESS_API_HEADER] !== HARNESS_API_TRANSPORT)
       return refuse(socket, 426, "Upgrade Required", { [HARNESS_API_HEADER]: HARNESS_API_TRANSPORT });
+    // The Tenant the connection is for: a host token's own, else the one the harness names.
+    const named = request.headers[TENANT_HEADER.toLowerCase()];
+    const tenantId = hostToken ? tokenTenant(bearer) : typeof named === "string" && named.trim() !== "" ? named.trim() : undefined;
     const host = hostToken
-      ? options.hosts!().then(async (authority) => {
+      ? options.hosts!(tenantId).then(async (authority) => {
           if (!authority) return undefined;
           const claims = await authority.verify(bearer);
           return { sandboxId: claims.sandboxId, epoch: claims.epoch };
@@ -267,11 +275,11 @@ export async function startHarnessListener(options: HarnessListenerOptions): Pro
       ? Promise.resolve(undefined)
       : ours
         ? Promise.resolve(DEFAULT_HARNESS)
-        : options.harnessOfToken!(bearer!).then((id) => {
+        : options.harnessOfToken!(bearer!, tenantId).then((id) => {
             if (id === undefined) throw new HostAuthError(401, "Unauthorized");
             return id;
           });
-    void Promise.all([options.attach(), host, harness]).then(
+    void Promise.all([options.attach(tenantId), host, harness]).then(
       ([attach, hosted, harnessId]) => {
         if (!attach || closing || (hostToken && !hosted)) return refuse(socket, 503, "Service Unavailable");
         wss.handleUpgrade(request, socket, head, (ws) => {
@@ -337,13 +345,20 @@ function parseJoin(text: string): HostJoinRequest {
   } catch {
     throw new HostAuthError(400, "A join is JSON: { sandboxId, podUid, joinToken }");
   }
-  const { sandboxId, podUid, joinToken, volumeId } = (body ?? {}) as Record<string, unknown>;
+  const { sandboxId, podUid, joinToken, volumeId, tenantId } = (body ?? {}) as Record<string, unknown>;
   if (
     typeof sandboxId !== "string" ||
     typeof podUid !== "string" ||
     typeof joinToken !== "string" ||
-    (volumeId !== undefined && typeof volumeId !== "string")
+    (volumeId !== undefined && typeof volumeId !== "string") ||
+    (tenantId !== undefined && typeof tenantId !== "string")
   )
-    throw new HostAuthError(400, "A join is JSON: { sandboxId, podUid, joinToken, volumeId? }");
-  return { sandboxId, podUid, joinToken, ...(volumeId === undefined ? {} : { volumeId }) };
+    throw new HostAuthError(400, "A join is JSON: { sandboxId, podUid, joinToken, volumeId?, tenantId? }");
+  return {
+    sandboxId,
+    podUid,
+    joinToken,
+    ...(volumeId === undefined ? {} : { volumeId }),
+    ...(tenantId === undefined ? {} : { tenantId }),
+  };
 }

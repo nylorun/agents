@@ -3,9 +3,19 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
-# Every row names its Tenant
+# Every row names its Tenant, and a Runtime can host Tenants
 
 Additive for a Runtime of one Tenant. Upgrade the Runtime; it migrates the database at startup.
+
+- **Hosted Tenants** (`NYLORUN_TENANT_CREATION=on`, chart `tenant.creation`): the Tenant's
+  management key creates, lists and deletes other Tenants in the same database (`/v1/tenants`),
+  each given its own management and application keys. A request names one with
+  `Nylorun-Tenant`. See [Hosted Tenants](../self-hosting/identity.md#hosted-tenants). Off by
+  default: nothing changes until it is on.
+- **Upgrade the harness and pods with the Runtime.** Our harness asks for the hosted Tenants
+  (`tenants`, a new Harness API request) and connects to each; a pod's engine names its Tenant
+  when it joins (`tenantId`, `NYLORUN_TENANT_ID`). An older harness serves the Runtime's own
+  Tenant only.
 
 - **The Session Store keeps each row's Tenant.** Migrations `0052` to `0054` add `tenant_id` to every
   table but `nylorun.tenant` and `nylorun_streams.relay_slots`. Each row already there gets the

@@ -103,6 +103,7 @@ admin key is in the Secret (`adminKey`); Studio is a port-forward away (`NOTES.t
 | --- | --- | --- |
 | `images.runtime`, `.studio`, `.sandboxes` | the chart's `appVersion` tags | Pin by digest in production |
 | `tenant.name` | `default` | The Tenant, created on the first start |
+| `tenant.creation` | `false` | Its management key may create hosted Tenants in the same database (`/v1/tenants`) |
 | `publicUrl` | the ingress's host, else the Service | What clients use: webhook URLs, the OAuth resource |
 | `ingress.*` | off | An Ingress for the Runtime API |
 | `service.type`, `.annotations`, `.loadBalancerSourceRanges` | `ClusterIP` | The runtime's Service; a cloud load balancer in front of it, such as GKE's internal one (`networking.gke.io/load-balancer-type: Internal`) behind your own proxy |

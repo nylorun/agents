@@ -217,6 +217,8 @@ export interface SandboxesConfig {
 export interface PodHostConfig {
   /** `NYLORUN_SANDBOX_ID`. */
   sandboxId: string;
+  /** `NYLORUN_TENANT_ID`: the Tenant the sandbox is of, which the join names. */
+  tenantId?: string;
   /** `NYLORUN_POD_UID` (the downward API's `metadata.uid`). */
   podUid: string;
   /** `NYLORUN_SANDBOX_JOIN_FILE`. */
@@ -413,6 +415,12 @@ export interface TenantSettings {
   id?: string;
   /** `NYLORUN_TENANT_NAME`. Default `default`. */
   name: string;
+  /**
+   * `NYLORUN_TENANT_CREATION=on`: the Tenant's management key may create, list and delete hosted
+   * Tenants in the same database (`/v1/tenants`). Default `off`: the routes are not there. Hosted
+   * Tenants the database already holds are served either way.
+   */
+  creation?: boolean;
   /**
    * `NYLORUN_IDENTITY_FILE`: the identity file listing the trusted issuers (Host feature
    * `trusted-issuers`), read once at boot (`host/main.ts`). Absent: no issuer is trusted.
@@ -1054,9 +1062,13 @@ function parseTenant(env: EnvSnapshot): TenantSettings {
     );
   const identityFile = read(env, "NYLORUN_IDENTITY_FILE");
   const managementKeyFile = read(env, "NYLORUN_MANAGEMENT_KEY_FILE");
+  const creation = read(env, "NYLORUN_TENANT_CREATION") ?? "off";
+  if (creation !== "on" && creation !== "off")
+    throw new StackConfigError(`NYLORUN_TENANT_CREATION must be on or off, not ${creation}`);
   return {
     ...(id ? { id } : {}),
     name: read(env, "NYLORUN_TENANT_NAME") ?? "default",
+    ...(creation === "on" ? { creation: true } : {}),
     ...(identityFile ? { identityFile } : {}),
     ...(managementKeyFile ? { managementKeyFile } : {}),
   };
@@ -1305,6 +1317,7 @@ function parsePodHost(env: EnvSnapshot, url: string): { config: PodHostConfig; w
     wsUrl: `${secure ? "wss" : "ws"}://${base.host}/nylorun/harness/v1`,
     config: {
       sandboxId: need("NYLORUN_SANDBOX_ID"),
+      ...(read(env, "NYLORUN_TENANT_ID") ? { tenantId: read(env, "NYLORUN_TENANT_ID")! } : {}),
       podUid: need("NYLORUN_POD_UID"),
       joinFile: need("NYLORUN_SANDBOX_JOIN_FILE"),
       httpUrl: origin,

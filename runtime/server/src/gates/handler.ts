@@ -6,6 +6,7 @@
  * the Tenant's ledger. Logs one line per call, with its attempts, and one per retry, never the
  * prompt, the output or a credential.
  */
+import { hostedBlobPrefix, prefixedBlobStore } from "../blob/prefixed.js";
 import { classifyThrown } from "../model/classify.js";
 import type { Logger } from "../tenant/types.js";
 import type { BlobStore } from "../blob/index.js";
@@ -52,7 +53,10 @@ export function createModelCallHandler(options: ModelCallHandlerOptions): ModelC
           writeHostCredential: (credential, provider) => vault.writeHostCredential(credential, provider),
           // The Tenant's Runtime limits `model*`, read for this call.
           settings: await modelCallSettings(vault.store),
-          ...(blobs ? { files: callFiles(vault.store, blobs) } : {}),
+          // A hosted Tenant's objects are under its own prefix (`blob/prefixed.ts`).
+          ...(blobs
+            ? { files: callFiles(vault.store, vault.hosted ? prefixedBlobStore(blobs, hostedBlobPrefix(vault.tenantId)) : blobs) }
+            : {}),
           caller: callCaller(vault.store),
           onRetry: (_request, retry) => {
             attempts = retry.attempt;

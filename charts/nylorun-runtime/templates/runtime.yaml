@@ -57,6 +57,9 @@ spec:
             - { name: NYLORUN_HOME, value: /nylorun }
             - { name: NYLORUN_PACKING, value: combined }
             - { name: NYLORUN_TENANT_NAME, value: {{ .Values.tenant.name | quote }} }
+            {{- if .Values.tenant.creation }}
+            - { name: NYLORUN_TENANT_CREATION, value: "on" }
+            {{- end }}
             - { name: NYLORUN_GATES_URL, value: "http://{{ $n }}-gateway:4100" }
             - { name: NYLORUN_KEYS_URL, value: "http://{{ $n }}-gateway:4100" }
             - name: NYLORUN_GATES_TOKEN

@@ -50,6 +50,8 @@ export function storageGiBOf(spec: PodSandboxSpec): number {
 }
 
 export interface PodSpecInput {
+  /** The Tenant the pod's Agent is of: its engine names it when it joins (`NYLORUN_TENANT_ID`). */
+  readonly tenantId?: string;
   readonly environmentId: string;
   readonly spec: PodSandboxSpec;
   readonly pod: SandboxPodState;
@@ -92,6 +94,8 @@ export function podSpecOf(input: PodSpecInput): PodSpec {
     shutdownPolicy: "Retain",
     env: {
       NYLORUN_SANDBOX_ID: input.environmentId,
+      // Agent ids are a Tenant's own: the Host's join finds the sandbox in this Tenant.
+      ...(input.tenantId ? { NYLORUN_TENANT_ID: input.tenantId } : {}),
       NYLORUN_HARNESS_ROOT: POD_HARNESS_ROOT,
       // The `harness` and `engine` tuning the operator set: the pod's engine runs with them.
       ...podTuningEnv(),

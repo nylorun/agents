@@ -245,7 +245,10 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
     )
       return protocolRejectedResponse();
 
-    const resolution = await module.resolve();
+    // A request names its Tenant (`Nylorun-Tenant`); one that names none is for the Host's own.
+    // The Tenant then authenticates the credential against its own keys: no key of one Tenant
+    // is another's.
+    const resolution = await module.resolve(named);
     if (resolution.kind !== "open") {
       if (resolution.cause)
         logger.warn("tenant_unavailable", {
@@ -256,8 +259,6 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
     }
     const { handle } = resolution;
     const tenantId = handle.envelope.id;
-    // A protocol 4 client names the Tenant: naming another reached the wrong installation.
-    if (named !== undefined && named !== tenantId) return opaqueNotFoundResponse();
     c.set("tenantId", tenantId);
     return await handle.fetch(c.req.raw, { incoming, outgoing });
   });

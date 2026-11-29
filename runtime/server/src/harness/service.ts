@@ -47,6 +47,8 @@ const METHODS: Readonly<Record<SandboxToolName, string>> = {
 export interface HarnessServiceOptions {
   readonly url: string;
   readonly token: HarnessClientOptions["token"];
+  /** The hosted Tenant this service connects to (`Nylorun-Tenant`); absent, the Host's own. */
+  readonly tenant?: string;
   readonly redialOnClockJump?: boolean;
   /** Where workspaces (and their records) live. */
   readonly paths: { readonly sandboxes: string };
@@ -271,6 +273,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
   client = connectHarness({
     url: options.url,
     token: options.token,
+    ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
     ...(options.redialOnClockJump ? { redialOnClockJump: true } : {}),
     logger,
     executors,

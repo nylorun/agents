@@ -151,12 +151,15 @@ export function createFakeModule(options?: {
     get ready() {
       return ready && !closed;
     },
-    async resolve(): Promise<TenantResolution> {
+    async resolve(tenantId?: string): Promise<TenantResolution> {
       if (closed) return { kind: "unavailable" };
+      // The fake Host has no hosted Tenants: another id names none.
+      if (tenantId !== undefined && tenantId !== fake.id) return { kind: "unavailable" };
       if (fake.state === "unavailable")
         return { kind: "unavailable", ...(fake.cause ? { cause: fake.cause } : {}) };
       return { kind: "open", handle: fake.handle ?? defaultHandle() };
     },
+    hostedTenants: () => [],
     async worker(id: string) {
       return fake.state === "open" && id === fake.id ? fake.handle?.worker : undefined;
     },

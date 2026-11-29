@@ -20,7 +20,10 @@ let store: SessionStore;
 beforeAll(async () => {
   store = await createTestSessionStore(tenantId);
 });
-const vaults: TenantVaults = { open: async () => ({ tenantId, store }) as never };
+const vaults: TenantVaults = {
+  open: async () => ({ tenantId, hosted: false, store }) as never,
+  all: async () => [{ tenantId, hosted: false, store } as never],
+};
 
 /** A held MCP handler's call of the tool `name`. */
 const request = (held: { mcp: McpHandler }, name = "echo") => (signal: AbortSignal) =>

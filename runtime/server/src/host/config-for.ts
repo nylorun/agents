@@ -1,4 +1,4 @@
-import { tenantPaths } from "../tenant/paths.js";
+import { hostedTenantPaths, tenantPaths } from "../tenant/paths.js";
 import type { Logger, TenantConfig } from "../tenant/types.js";
 
 /**
@@ -20,9 +20,19 @@ export function configForFactory(options: {
   publicUrl?: string;
   /** The A2A server's settings (`StackConfig.a2a`). */
   a2a?: TenantConfig["a2a"];
+  /** The hosted Tenants the Host's own Tenant administers (`NYLORUN_TENANT_CREATION=on`). */
+  tenants?: TenantConfig["tenants"];
+  /** The hosted Tenants open now, which our harness connects to as well. */
+  hostedTenantIds?: TenantConfig["hostedTenantIds"];
+  /**
+   * Configs for hosted Tenants: their own directory (`hostedTenantPaths`), no trusted issuers
+   * (an issuer's token names no Tenant, so it is the Host's own Tenant's alone) and no hosted
+   * Tenants to administer.
+   */
+  hosted?: boolean;
 }): (id: string) => TenantConfig {
   return (id: string): TenantConfig => {
-    const tenant = tenantPaths(options.hostRoot);
+    const tenant = options.hosted ? hostedTenantPaths(options.hostRoot, id) : tenantPaths(options.hostRoot);
     const sandboxBackend: TenantConfig["sandbox"]["backend"] = "auto";
     return {
       tenantId: id,
@@ -31,7 +41,9 @@ export function configForFactory(options: {
       sandbox: { backend: sandboxBackend },
       model: options.model ?? { kind: "vault" },
       ...(options.delivery ? { delivery: options.delivery } : {}),
-      ...(options.issuers ? { issuers: options.issuers } : {}),
+      ...(options.issuers && !options.hosted ? { issuers: options.issuers } : {}),
+      ...(options.tenants && !options.hosted ? { tenants: options.tenants } : {}),
+      ...(options.hostedTenantIds && !options.hosted ? { hostedTenantIds: options.hostedTenantIds } : {}),
       ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
       ...(options.a2a ? { a2a: options.a2a } : {}),
       logger: {

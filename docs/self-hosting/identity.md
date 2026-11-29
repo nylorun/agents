@@ -160,6 +160,36 @@ environment value printed in logs.
   (with `NYLORUN_RUNTIME_URL`), else the local Tenant's Project credentials or Host root.
 - Keep keys in your servers' secret store, never in a browser or a shipped app.
 
+## Hosted Tenants
+
+One Runtime can serve several Tenants from one database: its own, and hosted Tenants that
+its management key creates. A platform that gives each customer a Tenant runs one Runtime for
+all of them instead of one per customer. Turn it on with `NYLORUN_TENANT_CREATION=on`
+(chart: `tenant.creation: true`).
+
+```sh
+curl -X POST "$RUNTIME/v1/tenants" -H "Authorization: Bearer $MANAGEMENT_KEY" \
+  -H "Nylorun-Protocol: 18" -H "content-type: application/json" -d '{"name":"acme"}'
+# { "tenant": { "id": "tn_…", "name": "acme", … },
+#   "keys": { "management": "…", "application": "…" } }   # shown this once
+```
+
+- A request reaches a hosted Tenant by naming it, `Nylorun-Tenant: tn_…`, with one of that
+  Tenant's own keys. Without the header it reaches the Runtime's own Tenant. No key of one
+  Tenant authenticates in another, and a name that is no Tenant's is `404`.
+- A hosted Tenant's keys are its own: its management key (`owner`) manages its application
+  keys, models, policy and settings as any Tenant's does. It creates no Tenants.
+- `GET /v1/tenants`, `GET /v1/tenants/{id}` and `DELETE /v1/tenants/{id}` take the Runtime's
+  own management key. Deleting a Tenant cancels its work and deletes every row it has.
+- The database keeps each Tenant to its own rows: every table has `tenant_id` under forced
+  row-level security ([migration notes](../upgrading/migration.md)). Each Tenant keeps its own
+  signing keys; its files on the Host are under `tenants/<id>/`, and its objects under
+  `tenants/<id>/` in the Object store.
+- The identity file's issuers are the Runtime's own Tenant's: an issuer's token names no Tenant,
+  so a hosted Tenant takes keys only.
+- Our harness connects to each hosted Tenant as well, and a pod sandbox joins its own Tenant
+  (`NYLORUN_TENANT_ID`). Traces go to the operator's collector for the Runtime's own Tenant only.
+
 ## The identity file
 
 The identity file lists the identity providers whose JWTs the Runtime accepts (Host feature
