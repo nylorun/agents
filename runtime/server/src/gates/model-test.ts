@@ -26,8 +26,17 @@ export async function testHostModel(options: ModelTestOptions, provider: string)
   const vault = new HostModelVault({ store: options.store, kek: options.kek });
   const secret = await vault.readProviderModel(provider);
   if (!secret) throw new VaultError(404, "Model provider is not configured");
+  const timeoutMs = options.timeoutMs ?? 20_000;
   // One attempt and no provider retries: a test answers quickly, and a rejected key isn't retried.
-  const settings = { ...(await modelCallSettings(options.store)), attempts: 1, providerRetries: 0 };
+  // The provider's own timeouts stay inside the test's, so a hanging provider fails the test.
+  const limits = await modelCallSettings(options.store);
+  const settings = {
+    ...limits,
+    attempts: 1,
+    providerRetries: 0,
+    idleTimeoutMs: Math.min(limits.idleTimeoutMs, timeoutMs - 2_000),
+    requestTimeoutMs: Math.min(limits.requestTimeoutMs, timeoutMs - 2_000),
+  };
   const gate = inProcessModelGate({
     ...(options.root !== undefined ? { root: options.root } : {}),
     readHostModel: async () => secret,
@@ -37,7 +46,9 @@ export async function testHostModel(options: ModelTestOptions, provider: string)
   });
   const started = Date.now();
   const id = `model-test-${started.toString(36)}`;
-  const outcome = await gate.call(
+  let outcome: Awaited<ReturnType<typeof gate.call>>;
+  try {
+    outcome = await gate.call(
     {
       tenantId: "",
       sessionId: id,
@@ -51,8 +62,12 @@ export async function testHostModel(options: ModelTestOptions, provider: string)
         prompt: [{ kind: "message", role: "user", content: [{ type: "text", text: PROMPT }] }],
       },
     } as Parameters<typeof gate.call>[0],
-    AbortSignal.timeout(options.timeoutMs ?? 20_000),
-  );
+    AbortSignal.timeout(timeoutMs),
+    );
+  } catch {
+    // Only the test's own deadline aborts the call.
+    return { provider: secret.provider, model: secret.model, ms: Date.now() - started, ok: false, code: "timeout", message: `The provider did not answer within ${timeoutMs / 1000} s.` };
+  }
   const ms = Date.now() - started;
   const base = { provider: secret.provider, model: secret.model, ms };
   if (typeof outcome === "object" && outcome !== null && "kind" in outcome && outcome.kind === "failed") {

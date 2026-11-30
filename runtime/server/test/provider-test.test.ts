@@ -6,6 +6,9 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { startTestTenant } from "./support/tenant.js";
+import { createTestSessionStore } from "./support/store.js";
+import { VaultService } from "../src/vault/service.js";
+import { testHostModel } from "../src/gates/model-test.js";
 
 const GOOD = "https://models.provider-test-good.invalid/v1";
 const BAD = "https://api.openai.com/";
@@ -107,3 +110,33 @@ it("removes a provider's key, and the Tenant falls back to another one, or none"
   expect((await call("GET", "/v1/tenant/model")).body).toMatchObject({ configured: false });
   expect((await call("DELETE", "/v1/tenant/providers/openai")).status).toBe(404);
 });
+
+it("answers a provider that never answers with a failed test, not an error", async () => {
+  const HANG = "https://models.provider-test-hang.invalid/v1";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith(HANG)) return realFetch(input, init);
+      // Never answers; gives up only when the caller aborts.
+      return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    }),
+  );
+  const store = await createTestSessionStore();
+  closers.push(() => store.close());
+  const kek = Buffer.alloc(32, 7);
+  await new VaultService({ store, kek: () => kek }).putHostModel({
+    requestId: "hang",
+    idempotencyKey: "hang",
+    provider: "custom",
+    model: "slow-model",
+    baseUrl: HANG,
+    auth: { type: "api_key", key: "provider-test-hang-key" },
+  });
+  const started = Date.now();
+  const result = await testHostModel({ store, kek: () => kek, timeoutMs: 2_500 }, "custom");
+  expect(result).toMatchObject({ provider: "custom", model: "slow-model", ok: false });
+  expect(["timeout", "transient"]).toContain(result.code);
+  expect(Date.now() - started).toBeLessThan(10_000);
+});
+
