@@ -17,6 +17,7 @@ import { EgressAuthority } from "./egress-ca.js";
 import { SignJWT } from "jose";
 import type {
   AgentSecretView,
+  HostModelTest,
   HostModelView,
   McpPreview,
   McpPreviewRequest,
@@ -26,6 +27,7 @@ import type {
   SigningKeyView,
 } from "@nylorun/core/contracts";
 import { previewMcpServer } from "../mcp/preview.js";
+import { testHostModel } from "../gates/model-test.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { SessionStore, TenantEventActor } from "../store/types.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
@@ -88,6 +90,11 @@ export interface Keys {
    * (`mcp/preview.ts`); never calls a tool.
    */
   previewMcp(body: McpPreviewRequest): Promise<McpPreview>;
+  /**
+   * Tests `provider`'s stored key with one short call to its model (`gates/model-test.ts`): here,
+   * where the credential is read. 404 when the provider isn't connected.
+   */
+  testHostModel(provider: string): Promise<HostModelTest>;
   /** The egress CA's certificate (PEM), creating the CA when the Tenant has none. */
   egressCa(): Promise<string>;
   /**
@@ -114,6 +121,7 @@ export const KEYS_OPERATIONS = [
   "rotateSigningKeys",
   "ensureSigningKeys",
   "previewMcp",
+  "testHostModel",
   "egressCa",
   "signEgressLeaf",
   "makeWebhookSecret",
@@ -185,6 +193,7 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
         policy: options.policy ?? {},
         limits: await store.tx((t) => readRuntimeLimits(t)),
       }),
+    testHostModel: (provider) => testHostModel({ store, kek }, provider),
     egressCa: () => egress.certificate(),
     signEgressLeaf: (host, publicKey) => egress.signLeaf(host, publicKey),
     makeWebhookSecret: async (agentId, triggerId) => makeWebhookSecret(kek(), agentId, triggerId),

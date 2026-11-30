@@ -32,6 +32,7 @@ import {
 } from "@nylorun/core/contracts";
 import {
   HostModelCatalog,
+  HostModelTest,
   HostModelView,
   ListProvidersResponse,
   ModelBudgets,
@@ -553,6 +554,38 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
     api,
     MANAGEMENT,
     {
+      method: "post",
+      path: "/v1/tenant/providers/{provider}/test",
+      tags: ["Tenant"],
+      summary: "Test a model provider's key",
+      description:
+        "Makes one short call to the provider's model with its stored credential, once and without retries, and answers whether it worked: `ok`, else `code` (`auth` for a rejected key) and `message`. A convenience: saving a key (`PUT /v1/tenant/model`) never waits on it. 404 when the provider isn't connected.",
+      request: { params: ProviderParams },
+      responses: { 200: json(HostModelTest, "The test's result") },
+    },
+    async (c) => jsonResponse(200, await c.env.tenant.keys.testHostModel(providerParam(c))),
+  );
+
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
+      method: "delete",
+      path: "/v1/tenant/providers/{provider}",
+      tags: ["Tenant"],
+      summary: "Remove a model provider's credentials",
+      description:
+        "Removes the provider and its key. When it was the model in force, the Tenant falls back to another connected provider, or has none. 404 when the provider isn't connected.",
+      request: { params: ProviderParams },
+      responses: { 200: json(ListProvidersResponse, "The providers left") },
+    },
+    async (c) => jsonResponse(200, await c.env.tenant.vault.deleteHostProvider(providerParam(c), vaultActorOf(c.get("scope")))),
+  );
+
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
       method: "get",
       path: "/v1/tenant/model",
       tags: ["Tenant"],
@@ -604,4 +637,12 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       );
     },
   );
+}
+
+/** A provider id in the path, as the Management API names providers. */
+const ProviderParams = z.object({ provider: z.string().meta({ description: "The provider id, as GET /v1/tenant/providers lists it" }) });
+
+/** The path's provider id; the vault refuses one that can't name a provider (400). */
+function providerParam(c: Context): string {
+  return c.req.param("provider") ?? "";
 }

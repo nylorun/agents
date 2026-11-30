@@ -352,6 +352,8 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
       "GET /v1/tenant/models",
       "PUT /v1/tenant/models/inputs",
       "GET /v1/tenant/providers",
+      "POST /v1/tenant/providers/{provider}/test",
+      "DELETE /v1/tenant/providers/{provider}",
       "GET /v1/tenant/model",
       "PUT /v1/tenant/model",
       "PUT /v1/tenant/model/selection",
