@@ -73,6 +73,7 @@ import {
   PutModelInputsRequestSchema,
   ModelInputsViewSchema,
   PutTenantEnvironmentsRequestSchema,
+  HostModelTestSchema,
   ListProvidersResponseSchema,
   HostModelViewSchema,
   PutHostModelRequestSchema,
@@ -277,6 +278,7 @@ export const PutModelInputsRequest = named("PutModelInputsRequest", PutModelInpu
 export const ModelInputsView = named("ModelInputsView", ModelInputsViewSchema);
 export const PutTenantEnvironmentsRequest = named("PutTenantEnvironmentsRequest", PutTenantEnvironmentsRequestSchema);
 export const ListProvidersResponse = named("ListProvidersResponse", ListProvidersResponseSchema);
+export const HostModelTest = named("HostModelTest", HostModelTestSchema);
 export const HostModelView = named("HostModelView", HostModelViewSchema);
 export const PutHostModelRequest = named("PutHostModelRequest", PutHostModelRequestSchema);
 export const SelectHostModelRequest = named("SelectHostModelRequest", SelectHostModelRequestSchema);

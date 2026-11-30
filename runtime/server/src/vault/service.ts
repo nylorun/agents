@@ -897,6 +897,20 @@ export class VaultService {
     );
   }
 
+  /**
+   * Removes `provider`'s credentials. When it was the model in force, the Tenant falls back to
+   * another connected provider, or has none.
+   */
+  async deleteHostProvider(provider: string, actor: VaultActor = "application"): Promise<{ providers: HostModelProviderInfo[] }> {
+    await this.store.tx(async (t) => {
+      const row = await hostCredentialRowFor(t, provider);
+      if (!row) throw new VaultError(404, "Model provider is not configured");
+      await this.deleteHostProviderRows(t, provider);
+      await this.audit(t, { actor, action: "delete", vaultId: HOST_VAULT_ID, credentialId: row.id, outcome: "deleted" });
+    });
+    return this.listHostProviders();
+  }
+
   // --- internals -----------------------------------------------------------------
 
   private async replay<T>(

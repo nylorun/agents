@@ -5461,6 +5461,22 @@ export const ListProvidersResponseSchema = z
   .object({ providers: z.array(HostModelProviderInfoSchema) })
   .strict();
 export type ListProvidersResponse = z.infer<typeof ListProvidersResponseSchema>;
+/**
+ * A provider's key, tested on request (`POST /v1/tenant/providers/{provider}/test`): one short
+ * call to its model with the stored credential. `code` and `message` say why a failed call
+ * failed (`auth` for a rejected key); never the reply or the key.
+ */
+export const HostModelTestSchema = z
+  .object({
+    provider: z.string(),
+    model: z.string(),
+    ok: z.boolean(),
+    code: z.string().optional(),
+    message: z.string().optional(),
+    ms: z.number().int().nonnegative(),
+  })
+  .strict();
+export type HostModelTest = z.infer<typeof HostModelTestSchema>;
 const SandboxResourcesLimitSchema = z
   .object({ cpus: z.number(), memoryMiB: z.number() })
   .strict();

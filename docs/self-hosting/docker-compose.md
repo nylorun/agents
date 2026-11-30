@@ -908,6 +908,12 @@ a model credential.
   restarted mid-call, the gateway finishes the call and keeps its outcome for
   30 minutes, and the restarted runtime picks it up instead of calling the
   provider again. A gateway restart loses calls in flight.
+- A connected provider's key can be tested on request, in force or not:
+  `POST /v1/tenant/providers/{provider}/test` makes one short call to its model, once and without
+  retries, and answers `{ "ok": true }`, or `ok: false` with a `code` (`auth` for a rejected key)
+  and a `message`. Saving a key never waits on it. `DELETE /v1/tenant/providers/{provider}`
+  removes a provider and its key; when it was the model in force, the Tenant falls back to another
+  connected provider, or has none.
 - The gateway records every call in the Tenant's usage ledger
   (`GET /v1/tenant/usage`) and enforces the Tenant's hard caps
   (`PUT /v1/tenant/budgets`): once a cap is reached the turn fails with
