@@ -39,6 +39,8 @@ Agent manifests:
                                       engine feature it gets today, so nothing it gets changes
   migrate folder <dir> --to 3         make an agent-folder/2 folder agent-folder/3, declaring
                                       its Runtime features as plugins (plugins: [nylorun-...])
+  migrate folder <dir> --to plugin    make an agent folder an agent plugin (plugin.json, agent
+                                      manifest v9), its harness settings in runtime.json
   export --folder <name>[@<version>] [--out <dir>]
                                       write the agent folder of a saved manifest (Runtime API)
   pull <name>[@<version>] [--out <dir>]

@@ -7,6 +7,10 @@
  * two against each other when it is saved (`422 manifest_inconsistent`); an Agent
  * (`client.agents`) is made from one version.
  *
+ * `save` also takes an agent manifest v9 document (an agent as an Agent Plugin, `plugin`, with
+ * its Runtime Configuration, `runtime`; Host feature `agent-manifest-v9`): the SDK lowers it as the
+ * Runtime will (`lowerManifestV9`) to check it, and sends the v9 document, which the version keeps.
+ *
  * `save` takes the document, what `composeManifest` read from a folder, or a built agent or flow
  * with the runtime section to run it in: the SDK makes the harness section from the agent's
  * manifest (`harnessSectionOf`), with its skills' `secrets`, `loop` and `memory`. It first
@@ -23,12 +27,14 @@ import {
   AGENT_FOLDER_MEDIA_TYPE,
   AGENT_MANIFEST_V8_SCHEMA_VERSION,
   AgentManifestV8Schema,
+  AgentManifestV9Schema,
   isAgentManifestName,
   type AgentHarnessSection,
   type AgentManifestPlan,
   type AgentManifestSource,
   type AgentManifestSourceDiff,
   type AgentManifestV8,
+  type AgentManifestV9,
   type AgentMemorySettings,
   type AgentManifestVersions,
   type AgentManifestView,
@@ -43,6 +49,7 @@ import {
   harnessSectionOf,
   isBuiltWorkflow,
   loopManifestOf,
+  lowerManifestV9,
   type AgentManifest,
   type BuiltAgent,
   type BuiltWorkflow,
@@ -62,11 +69,16 @@ export interface AgentSource {
   getBinding?: BuiltAgent["getBinding"] | BuiltWorkflow["getBinding"];
 }
 
-/** An agent manifest v8 as authored: `manifestSchemaVersion` may be left out, and `$schema` is dropped. */
-export type AgentManifestDocument = Omit<AgentManifestV8, "manifestSchemaVersion"> & {
-  readonly manifestSchemaVersion?: typeof AGENT_MANIFEST_V8_SCHEMA_VERSION;
-  readonly $schema?: string;
-};
+/**
+ * An agent manifest as authored, `$schema` dropped: v8, whose `manifestSchemaVersion` may be left
+ * out, or v9, which names it.
+ */
+export type AgentManifestDocument =
+  | (Omit<AgentManifestV8, "manifestSchemaVersion"> & {
+      readonly manifestSchemaVersion?: typeof AGENT_MANIFEST_V8_SCHEMA_VERSION;
+      readonly $schema?: string;
+    })
+  | (AgentManifestV9 & { readonly $schema?: string });
 
 /** An agent manifest made from a built agent or flow (as `saveAgent` took it before protocol 16). */
 export interface AgentManifestFromAgent {
@@ -222,17 +234,32 @@ function refuse(loop: AgentManifest | WorkflowManifest): void {
   if (refusal) throw new Error(refusal);
 }
 
+/** `value` as agent manifest v9, or a `TypeError` naming every issue. */
+function parseManifestV9(value: unknown): AgentManifestV9 {
+  const parsed = AgentManifestV9Schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const name = (value as { name?: unknown } | undefined)?.name;
+  const issues = parsed.error.issues.map(
+    (issue) => `  ${issue.path.length ? `${issue.path.map(String).join(".")}: ` : ""}${issue.message}`,
+  );
+  throw new TypeError(`Agent manifest${typeof name === "string" ? ` ${name}` : ""} is not valid:\n${issues.join("\n")}`);
+}
+
 /**
  * The agent manifest v8 document `input` describes, checked as the Runtime checks its schema:
- * a document with `manifestSchemaVersion` filled in and `$schema` dropped, or a built agent's
- * or flow's harness section with the name, runtime section and loop settings given.
+ * a document with `manifestSchemaVersion` filled in and `$schema` dropped (an agent manifest v9
+ * lowered, as the Runtime runs it), or a built agent's or flow's harness section with the name,
+ * runtime section and loop settings given.
  */
 export function agentManifest(input: AgentManifestInput): AgentManifestV8 {
-  return prepare(input).manifest;
+  return prepare(input).lowered;
 }
 
 function prepare(input: AgentManifestInput): {
-  manifest: AgentManifestV8;
+  /** What is sent: agent manifest v8, or the v9 document as authored. */
+  manifest: AgentManifestV8 | AgentManifestV9;
+  /** What the Runtime runs. */
+  lowered: AgentManifestV8;
   files: Map<string, SkillFileSource>;
   gaps: string[];
 } {
@@ -262,17 +289,23 @@ function prepare(input: AgentManifestInput): {
       ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
     });
     const requires = "kind" in loop ? undefined : loop.requires;
-    return { manifest, files: skillFilesOf(agent), gaps: requirementGaps(requires, manifest.runtime) };
+    return { manifest, lowered: manifest, files: skillFilesOf(agent), gaps: requirementGaps(requires, manifest.runtime) };
   }
   if ("files" in input && "gaps" in input) {
     const manifest = parseManifest(input.manifest);
     refuse(loopManifestOf(manifest));
-    return { manifest, files: new Map(input.files), gaps: [...input.gaps] };
+    return { manifest, lowered: manifest, files: new Map(input.files), gaps: [...input.gaps] };
   }
   const { $schema: _, ...document } = input as AgentManifestDocument;
+  if (document.manifestSchemaVersion === 9) {
+    const manifest = parseManifestV9(document);
+    const lowered = lowerManifestV9(manifest);
+    refuse(loopManifestOf(lowered));
+    return { manifest, lowered, files: new Map(), gaps: [] };
+  }
   const manifest = parseManifest({ manifestSchemaVersion: AGENT_MANIFEST_V8_SCHEMA_VERSION, ...document });
   refuse(loopManifestOf(manifest));
-  return { manifest, files: new Map(), gaps: [] };
+  return { manifest, lowered: manifest, files: new Map(), gaps: [] };
 }
 
 export class AgentManifestsClient {
