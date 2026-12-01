@@ -3,6 +3,77 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Agents as Agent Plugins: agent manifest v9
+
+Additive. Agent manifest v8 and `agent-folder/1` to `4` save and compile as before. Upgrade the
+Runtime with the packages to save v9: it is the Host feature `agent-manifest-v9`, and a Runtime
+without it refuses `manifestSchemaVersion: 9`.
+
+- **Agent manifest v9** is an agent as an Agent Plugin and where it runs:
+
+  ```json
+  {
+    "manifestSchemaVersion": 9,
+    "name": "triage",
+    "description": "Sorts the support inbox.",
+    "plugin": {
+      "instructions": ["Sort the support inbox."],
+      "model": "anthropic/claude-sonnet-4-5",
+      "tools": [],
+      "plugins": [
+        { "name": "nylorun-memory", "settings": { "access": "read_only" } },
+        { "name": "nylorun-sandbox", "tools": ["read", "grep"] },
+        { "name": "support-kit", "version": "1.2.0" }
+      ]
+    },
+    "runtime": {
+      "kind": "virtual",
+      "harness": { "loop": { "compaction": { "threshold": 60000 } }, "toolSearch": true },
+      "roles": { "builder": "anthropic/claude-opus-4-1" }
+    }
+  }
+  ```
+
+  `plugin` holds the agent: `instructions`, `model`, `outputSchema`, `tools` (HTTP tools and
+  subagents, as `harness.tools` holds them), `skills`, `mcpServers`, and one `plugins` list. A
+  `nylorun-*` entry is one of the Runtime's plugins: `tools` leaves only those of its tools on (all
+  when left out), and `nylorun-memory` takes `settings` (`access`, `instructions`, `index`, what
+  `harness.memory` held). Any other entry is a bundled Agent Plugin (`{ name, version?, files? }`, as
+  `harness.plugins` holds it). There is no `engine`, `loop`, `memory`, `roles` or `id` here.
+- **The Runtime Configuration** (`runtime`) is the runtime section of v8 (`kind` required) plus
+  `harness` (`id`, `loop` — the harness's own settings, without `plan`, `connections` and `ask`,
+  which are the plugins `nylorun-plan` and `nylorun-interactions` — and `toolSearch` and `outputs`)
+  and `roles`. `selfWake` is refused: `nylorun-triggers` books follow-ups.
+- **The Runtime lowers it** to the agent manifest v8 it runs, as `agent-folder/3` reads the same
+  plugins: the engine features are always declared (`harness.engine`, with `engine.plugins`), so a
+  v9 agent never gets `agent-folder/1`'s defaults. A version's `manifest` is the lowered body, and
+  its new `document` the v9 document as saved; its `hash` is the document's. One that does not
+  lower is `400`, naming each reason (`details.issues`). A subagent in `plugin.tools` declares its
+  own `engine`, as an agent folder compiles it. A flow is not v9: it stays v8.
+- **Agents move between v8 and v9 versions** of a manifest as between two v8 versions: what the
+  Runtime compares is the lowered body.
+- **Agent plugin folders.** A folder with `plugin.json` at its root (its `name` is the agent's) and an
+  `AGENT.md` with no `format` compiles to v9 (compiler `agent-plugin/1`). `AGENT.md` takes `name`,
+  `description`, `model`, `metadata`, `outputSchema`, `mcpServers`, `skills`, `tools`,
+  `disallowedTools`, and `plugins:`, each a Runtime plugin's name, `{ nylorun-sandbox: { tools: [read,
+  grep] } }`, `{ nylorun-memory: { access: read_only } }`, or the name of a plugin vendored under
+  `plugins/<name>/` (each one must be listed). `runtime.json` is the Runtime Configuration, with
+  `harness` and `roles`. Subagents are `agents/<id>.md` files, as in `agent-folder/4`. `format`,
+  `harness`, `loop`, `memory`, `engine`, `roles` and `mcpServers.nylorun` in `AGENT.md` are refused
+  (`plugin_key_moved`), naming where each went; new diagnostics are `plugin_unlisted`,
+  `plugin_json_invalid` and `plugin_document`.
+- **Move a folder with `nylorun migrate folder <dir> --to plugin`.** An `agent-folder/3` or `4`
+  folder must compile to the same agent manifest, and so the same loop manifest hash. An
+  `agent-folder/1` or `2` folder takes the plugins that keep what it gets (read-only memory and
+  `memory.index: false` included, as `nylorun-memory`'s settings), and must keep every agent's tools
+  and its memory settings; its words become the plugins'. It stops on a replaced wording
+  (`engine.instructions`), on subagent folders (move them to `agent-folder/4` first) and on a flow.
+- **The SDK's `client.agentManifests.save` and `plan`** take a v9 document, lower it to check it,
+  and send it as authored; `nylorun check` and `nylorun apply` take an agent plugin folder.
+- **JSON Schemas:** `agent-manifest/v9.json`, and the agent plugin's `AGENT.md` and `runtime.json`
+  as `agent-folder/v1/agent-plugin-md.json` and `agent-folder/v1/agent-plugin-runtime.json`.
+- **The Session Store** keeps the document in `agent_manifests.document` (migration `0055`).
+
 # Every row names its Tenant, and a Runtime can host Tenants
 
 Additive for a Runtime of one Tenant. Upgrade the Runtime; it migrates the database at startup.
