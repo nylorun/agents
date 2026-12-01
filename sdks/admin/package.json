@@ -1,6 +1,6 @@
 {
   "name": "@nylorun/admin",
-  "version": "0.23.3-beta",
+  "version": "0.23.4-beta",
   "description": "Nylorun Management API client: the Tenant's models, vaults, signing keys, settings and application keys",
   "type": "module",
   "license": "Apache-2.0",
@@ -28,7 +28,7 @@
     "clean": "node -e \"import('node:fs').then(({rmSync})=>rmSync('dist',{recursive:true,force:true}))\""
   },
   "dependencies": {
-    "@nylorun/core": "0.56.2-beta"
+    "@nylorun/core": "0.56.3-beta"
   },
   "peerDependencies": {
     "zod": "^4.6.7"

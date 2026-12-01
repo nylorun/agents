@@ -1,5 +1,18 @@
 # @nylorun/cli
 
+## 0.17.62-beta
+
+### Patch Changes
+
+- Pin nylorun to the tested release.
+- Updated dependencies [65d4384]
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - nylorun@0.35.6-beta
+
 ## 0.17.61-beta
 
 ### Patch Changes
