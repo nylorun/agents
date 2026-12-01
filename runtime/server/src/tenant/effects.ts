@@ -158,7 +158,7 @@ export async function resolveNewFlowEffect(
 
     if (isFlowToolEffect(request)) {
       // A tool stage without `http` would run the developer's code: refused at save, so this
-      // is a backstop (HTTP stages are executed by the harness, `harness-api/record.ts`). The
+      // is a backstop (HTTP stages run in the flow host, `flows/host.ts`). The
       // stage fails; nothing runs.
       const outcome = {
         value: {

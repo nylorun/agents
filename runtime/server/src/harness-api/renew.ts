@@ -2,7 +2,8 @@
  * Lease renewal of an advance. One beat renews the session's ownership lease and
  * re-mints the run token when it nears its end (`run-grants.ts`). The harness asks for a
  * beat every `renewEveryMs` (`lease.renew`) and gets the current token back; until it holds the
- * run, core beats itself (`startHeartbeat`).
+ * run, and for a workflow segment, which the Runtime runs itself, core beats itself
+ * (`startHeartbeat`).
  *
  * A lease that cannot be renewed drops the run token and aborts the advance with
  * `ownership.lost`. Once the advance is aborted (cancel, deadline, Worker stop) a beat renews

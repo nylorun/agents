@@ -242,15 +242,18 @@ describe("agent folders: flows", () => {
     });
   });
 
-  it("compiles repo-brief as a folder: 23 files, a sub-flow over one flat agents/", () => {
+  it("compiles repo-brief as a folder: 24 files, an agent whose subagent is a flow with a sub-flow over one flat agents/", () => {
     const root = fileURLToPath(new URL("../../examples/agents/repo-brief-folder/", import.meta.url));
     const walk = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]));
     const files = Object.fromEntries(walk(root).map((file) => [relative(root, file).split("\\").join("/"), new Uint8Array(readFileSync(file))]));
-    expect(Object.keys(files)).toHaveLength(23);
+    expect(Object.keys(files)).toHaveLength(24);
     const result = compile(files, "repo-brief");
     expect(result.diagnostics).toEqual([]);
-    const harness = result.manifest!.harness as { kind: string; agents: Record<string, Record<string, unknown>> };
+    // The root is the agent; its subagent `brief` is the flow, a tool it calls.
+    const agent = result.manifest!.harness as { kind?: string; tools: { name: string; agent?: unknown }[] };
+    expect(agent.kind).toBeUndefined();
+    const harness = agent.tools.find((tool) => tool.name === "brief")!.agent as { kind: string; agents: Record<string, Record<string, unknown>> };
     expect(harness.kind).toBe("workflow");
     expect(Object.keys(harness.agents)).toEqual(["triage", "research", "decline"]);
     expect(harness.agents.research).toMatchObject({
@@ -260,7 +263,7 @@ describe("agent folders: flows", () => {
       root: { chain: [{ id: "ask" }, { id: "review" }, { id: "draft" }, { tool: { name: "publish_brief", inputSchema: { required: ["title", "markdown"] } } }] },
     });
     expect(Object.keys(harness.agents.research!.agents as object)).toEqual(["researcher", "overview", "risks", "writer", "editor"]);
-    // /schemas/brief.json is the flow root's: the writer's output and the publish stage's input.
+    // /schemas/brief.json is the folder root's: the writer's output and the publish stage's input.
     const research = harness.agents.research as { agents: Record<string, { outputSchema?: unknown }>; root: { chain: { tool?: { inputSchema: unknown } }[] } };
     expect(research.agents.writer!.outputSchema).toEqual(research.root.chain[3]!.tool!.inputSchema);
   });
