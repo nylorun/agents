@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "workspaces": [
     "core",
-    "runtime/harness",
+    "harness",
     "sdks/agents",
     "sdks/admin",
     "runtime/server",

@@ -24,7 +24,7 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=fals
 # Every workspace manifest, so npm ci can read the lockfile.
 COPY package.json package-lock.json ./
 COPY core/package.json core/
-COPY runtime/harness/package.json runtime/harness/
+COPY harness/package.json harness/
 COPY sdks/agents/package.json sdks/agents/
 COPY sdks/admin/package.json sdks/admin/
 COPY runtime/server/package.json runtime/server/
@@ -49,7 +49,7 @@ WORKDIR /app
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
 COPY --from=build /repo/package.json /repo/package-lock.json ./
 COPY --from=build /repo/core/package.json core/
-COPY --from=build /repo/runtime/harness/package.json runtime/harness/
+COPY --from=build /repo/harness/package.json harness/
 COPY --from=build /repo/sdks/agents/package.json sdks/agents/
 COPY --from=build /repo/sdks/admin/package.json sdks/admin/
 COPY --from=build /repo/runtime/server/package.json runtime/server/

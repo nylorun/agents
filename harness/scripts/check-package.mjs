@@ -6,7 +6,7 @@ import ts from "typescript";
 import { checkPackedConsumer } from "./check-consumer.mjs";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-const canonicalLicense = readFileSync("../../LICENSE", "utf8");
+const canonicalLicense = readFileSync("../LICENSE", "utf8");
 const forbidden = [
   "@nylorun/runtime",
   "@nylorun/agent",
@@ -27,7 +27,7 @@ if (manifest.bugs !== "https://github.com/nylorun/agents/issues")
   throw new Error("Harness package bugs field must point to the canonical issue tracker.");
 if (
   manifest.repository?.url !== "git+https://github.com/nylorun/agents.git" ||
-  manifest.repository?.directory !== "runtime/harness"
+  manifest.repository?.directory !== "harness"
 )
   throw new Error(
     "Harness package repository metadata must point to the canonical source directory.",

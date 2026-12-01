@@ -17,14 +17,14 @@ export const packages = [
   "create-agent",
 ];
 /**
- * Where each package lives, relative to the repository root. Directories follow
- * the Docker images: runtime/ is ghcr.io/nylorun/runtime (the server and the
- * harness it runs), studio/ is ghcr.io/nylorun/studio; sdks/ and cli/ hold the
+ * Where each package lives, relative to the repository root. runtime/ is
+ * ghcr.io/nylorun/runtime's server and studio/ is ghcr.io/nylorun/studio;
+ * harness/ is the agent loop the Runtime image runs; sdks/ and cli/ hold the
  * npm-only packages.
  */
 export const PACKAGE_PATHS = {
   core: "core",
-  harness: "runtime/harness",
+  harness: "harness",
   agents: "sdks/agents",
   admin: "sdks/admin",
   runtime: "runtime/server",

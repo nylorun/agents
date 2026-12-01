@@ -1,8 +1,9 @@
 /**
  * The Runtime's own Agent Plugins: six plugins, one per Runtime primitive, which an
  * `agent-folder/3` folder declares by name (`plugins:`) and which share one reserved server,
- * `nylorun`. Their files are in `core/plugins/`; `bundle.generated.ts` holds them as data, so the
- * compiler, the engine's projection, the harness and the Runtime read the same bytes offline.
+ * `nylorun`. Their files are in the repository's `plugins/`; `bundle.generated.ts` holds them as
+ * data, so the compiler, the engine's projection, the harness and the Runtime read the same bytes
+ * offline.
  *
  * A plugin's tools keep their effects: the model calls `nylorun__memory`, and the effect is the
  * `memory` operation the Runtime serves, as without plugins. Only the name the model reads, and

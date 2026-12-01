@@ -274,7 +274,7 @@ settings and seed), not Host process env.
 ## Session behaviour
 
 The session-first `/v1` API is specified in
-[HOST_CONTRACT.md](../harness/HOST_CONTRACT.md). Application tokens authorize
+[HOST_CONTRACT.md](../../harness/HOST_CONTRACT.md). Application tokens authorize
 definition/session APIs.
 
 Postgres transactions persist session checkpoints, command receipts, individual
