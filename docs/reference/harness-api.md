@@ -95,7 +95,10 @@ Which token:
 - `definition` (optional): `{name, version}`, the agent manifest version the session pinned, for
   your records.
 - `loop` (optional): the harness section's `loop`, your own settings, which the Runtime passes on
-  without reading. Ours reads `plan`: `true` offers the root agent `update_plan`, whose calls it
+  without reading. Ours reads `plan`, `ask` and `connections`. For an agent that declares the
+  Runtime's plugins, in a turn whose `nylorun` server lists them (below), the tools they turn on
+  are the Runtime's, `runtime` effects core serves (§4), and ours runs none of them. Otherwise
+  ours runs them itself: `plan`: `true` offers the root agent `update_plan`, whose calls it
   claims as `plan.updated` (§4b); and `connections`: `true` offers it `request_connection`
   (`{app, reason}`), a `harness` tool whose first call's outcome is `interaction-required` with
   `interaction: {kind: "response", prompt: "Connect <app>: <reason>", metadata: {kind:
@@ -152,12 +155,18 @@ Which token:
     the servers the session discovered, for each agent of the tree that declares the Runtime's
     plugins (`harness.engine.plugins`) and is served one of them: `memory` when the session's
     Agent has a memory (its writes for the root agent with `read_write` access, `view` otherwise),
-    and `triggers` for the root agent when `turn.start.agent.triggers` is true. Its tools are never
+    and `triggers` for the root agent when `turn.start.agent.triggers` is true. For the root
+    agent it also lists `update_plan` (when `turn.start.loop.plan` is `true` and the agent
+    declares `nylorun-plan`), `ask` (`loop.ask`) and `request_connection` (`loop.connections`,
+    both from `nylorun-interactions`), in a turn whose first segment started on a Runtime that
+    serves them: a turn that started before keeps them in the harness that runs it, as a call's
+    target is in its request hash. An agent whose own tools name one of them is listed none of
+    that name. Its tools are never
     deferred, and its `instructions` are the plugins' text for them. You never connect it and it is
     never in a snapshot: call its tools like any MCP tool, `{kind: "mcp", server: "nylorun",
     tool}`, and core serves each call as it journals the intent (§4). A server you discover is
-    never named `nylorun`. Present the tools as you like; ours names them `nylorun__memory` and
-    `nylorun__triggers`.
+    never named `nylorun`. Present the tools as you like; ours names them `nylorun__memory`,
+    `nylorun__triggers`, `nylorun__update_plan`, `nylorun__ask` and `nylorun__request_connection`.
 - `routing`: where tool calls go.
   - `rootManifest`: the session's pinned manifest.
   - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the id of the Agent whose
@@ -252,14 +261,18 @@ What an intent carries:
     | `{kind: "runtime", operation: "schedule_wake"}` | the session's version sets `runtime.selfWake` (`turn.start.agent.selfWake`); input `{in \| at, note}` or `{cancel: true}` | core, in the intent's own transaction: answered `completed`, never `execute` |
     | `{kind: "runtime", operation: "memory"}` | the session's version sets `harness.memory` (`turn.start.memory`); input is Anthropic's memory tool's: `command` (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) and its parameters | core, likewise: a view, or a write versioned to the turn; a missing parameter, a path outside `/memories` or a write that is `read_only` or a sub-agent's (`memory.forbidden`) is a failure with text for the model |
     | `{kind: "runtime", operation: "triggers"}` | the session's version declares `harness.engine.triggers` (`turn.start.agent.triggers`), and the call is the root agent's; input `{command: "list"}`, `{command: "create", id, title?, schedule? (with timezone?) \| at? \| in?, session: "this" \| "own", prompt}` or `{command: "delete", id}` (`TriggerToolInputSchema`) | core, likewise, after the Tenant's tool policy: a rule of `kind: "runtime"` may deny it or hold it (`pending`, the turn pauses) and an approved call is answered `completed` when the turn resumes; a version without the capability is `tool.unavailable`, a sub-agent's call `tool.forbidden`, a create from a turn a trigger started `tool.forbidden` |
+    | `{kind: "runtime", operation: "update_plan"}` | the turn's `nylorun` server lists `update_plan` for the call's agent (§3); input `{steps: [{label, state, note?}]}`, the whole plan | core, likewise, after the Tenant's tool policy: it cuts the plan to the limits (at most 20 steps, labels of 120 and notes of 280 characters), records `plan.updated` `{steps}` and answers `Plan updated`; a malformed plan is `plan.invalid_input` and records nothing |
+    | `{kind: "runtime", operation: "ask"}` | the turn's `nylorun` server lists `ask` for the call's agent; input `{question, choices?, why?}` | core: no tool policy decides it. It answers `pending`, and the turn pauses on an interaction `{id: <effect id>, kind: "response", prompt: <question>, metadata: {kind: "question", choices?, why?}}` once you end the segment `waiting`; `respond` with that id settles the call, `Answer: <value>`, and the next segment's outcomes hold it. No `question` is `ask.invalid_input` |
+    | `{kind: "runtime", operation: "request_connection"}` | the turn's `nylorun` server lists `request_connection` for the call's agent; input `{app, reason}` | core, as `ask`: the interaction's prompt is `Connect <app>: <reason>` and its metadata `{kind: "connection", app, reason}`; `respond` with `true` or `{connected: true}` answers `Connected: <app>`, anything else `Not connected: <app>`. No `app` or `reason` is `connection.invalid_input` |
     A tool of the `nylorun` server, `{kind: "mcp", server: "nylorun", tool}`, is the `runtime`
     operation of the same name: served by core in the intent's own transaction, policed and
     recorded as that operation (`kind: "runtime"`), whichever way you name it. A `nylorun` tool
-    the turn's facts don't list for the call's agent is `tool.unknown`.
+    the turn's facts don't list for the call's agent is `tool.unknown`, and so is a `runtime`
+    call of `update_plan`, `ask` or `request_connection` they don't list.
     Each refusal is answered `completed` with a failure and never runs: an MCP tool the session
     did not discover is `tool.unknown`, one the turn disabled `tool.disabled`, and a call with no
     target, or an HTTP tool or sandbox the session lacks, `tool.unavailable`. Core runs no tool
-    itself but `schedule_wake`, `memory` and `triggers`: `tool_search` over deferred tools is yours (ours is a `harness` call), and the
+    itself but `schedule_wake`, `memory`, `triggers`, `update_plan`, `ask` and `request_connection`: `tool_search` over deferred tools is yours (ours is a `harness` call), and the
     deferred tool's call names its own MCP target. A tool of yours may take any name; a name two
     of the model's tools share is yours to refuse. `skill` (optional) names the skill the call
     ran.
@@ -383,7 +396,8 @@ by file:
   `artifact.export.failed` (`{name, message}`) with `event` when it stores nothing.
 - Our engine's `update_plan` claims `plan.updated` (`{steps: [{label, state, note?}]}`, the whole
   plan, at most 20 steps, labels of 120 and notes of 280 characters) with `event`, for the run's
-  turn.
+  turn, in a turn whose `nylorun` server doesn't list it; when it does, core records it as it
+  serves the call (§4).
 
 Errors:
 
@@ -644,7 +658,7 @@ sets `harness.memory.index: false`), and one optional field came with it, `turn.
 so no other v5 harness sees it; all within v5: `harness-api/v5.2.json`. Agent triggers added the `runtime`
 operation `triggers` and `turn.start.agent.triggers` (`true` when the session's version declares
 `harness.engine.triggers`: offer the root agent a tool whose calls name that target, or none), which
-a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`.
+a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`. The `runtime` operations `update_plan`, `ask` and `request_connection` (§4), which core serves only in a turn whose `nylorun` server lists them, so a v5 harness that calls none of them is unchanged, came with `harness-api/v5.10.json`.
 The Runtime's plugins (`agent-folder/3`) changed no message: `turn.start.loop` may carry `ask: true` (offer the root agent a
 question tool whose first call is `interaction-required`, kind `response`, metadata
 `{kind: "question", choices?, why?}`, shown over A2A as a question), and a manifest's

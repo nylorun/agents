@@ -62,7 +62,8 @@ import {
 } from "./context.js";
 import { fail, HttpError } from "./http.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
-import { settleToolRow, type ToolRow } from "../harness-api/tool-journal.js";
+import { personHoldOf, settleToolRow, type ToolRow } from "../harness-api/tool-journal.js";
+import { connectionAnswerOf, questionAnswerOf } from "@nylorun/core/engine";
 import { accessOf } from "./auth.js";
 import { checkAgentTurn } from "./agents.js";
 import { turnManifestOf, variantStore } from "./session.js";
@@ -233,7 +234,7 @@ export async function command(
         );
       } else if (
         command.type === "approve" &&
-        (held = await heldCall(t, s, command.interactionId)) !== undefined
+        (held = await heldCall(t, s, command.interactionId, "policy")) !== undefined
       ) {
         // A tool call the Tool Gate held for approval. Approved: the replay sends it
         // again and the gate runs it. Denied: it fails to the model as `tool.denied`, unsent.
@@ -249,6 +250,19 @@ export async function command(
             code: "tool.denied",
             message: "A person denied this call; it was not sent.",
           });
+      } else if (
+        command.type === "respond" &&
+        (held = await heldCall(t, s, command.interactionId, "person")) !== undefined
+      ) {
+        // A call that asked the person itself (`ask`, `request_connection`, which the Runtime
+        // serves): the answer settles it, as our harness words it, and the replay finds it done.
+        if (s.status !== "paused") fail(409, "Session is not awaiting a response");
+        const asked = personHoldOf(held)!;
+        const output =
+          asked.kind === "question"
+            ? questionAnswerOf(command.value)
+            : connectionAnswerOf(String(asked.metadata.app ?? ""), command.value);
+        await settleToolRow(t, s, held, { kind: "completed", output });
       } else if (isWorkflowManifest(s.manifest)) {
         // Approvals owned by linked agent sessions must be answered there.
         const conflict = await foreignInteractionConflict({
@@ -898,12 +912,21 @@ export function commandWriter(scope: AuthScope): EventWriter {
   return { source: { kind: "client", id: principal.id }, principal };
 }
 
-/** The held tool call of the session's active turn that `interactionId` names. */
-async function heldCall(t: Tx, s: Session, interactionId: string): Promise<ToolRow | undefined> {
+/**
+ * The held tool call of the session's active turn that `interactionId` names, held as `by` says:
+ * by the Tenant's tool policy, which `approve` answers, or by the call asking the person itself,
+ * which `respond` answers.
+ */
+async function heldCall(
+  t: Tx,
+  s: Session,
+  interactionId: string,
+  by: "policy" | "person",
+): Promise<ToolRow | undefined> {
   const row = await t.get<ToolRow>("effects", interactionId);
   if (row?.status !== "held") return undefined;
   if (row.request.sessionId !== s.id || row.request.turnId !== s.activeTurnId) return undefined;
-  return row;
+  return (personHoldOf(row) !== undefined) === (by === "person") ? row : undefined;
 }
 
 /** Who answered: the principal (its subject, when it acts for one), or the token's subject. */

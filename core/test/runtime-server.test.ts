@@ -5,13 +5,25 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ASK_LIMITS,
   DEFAULT_ENGINE_TOOL_LIMITS,
   PLUGIN_NAMES,
+  connectedIn,
+  connectionAnswerOf,
+  connectionOf,
+  cut,
   engineProjection,
+  invalidPlan,
+  isInteractionOperation,
+  isInvalidRequest,
   isRuntimeServerTarget,
   memoryToolOf,
+  planAnswerOf,
+  planOf,
   pluginOf,
   pluginTools,
+  questionAnswerOf,
+  questionOf,
   runtimeOperationOf,
   runtimeServerFacts,
   withRuntimeServerFacts,
@@ -136,5 +148,124 @@ describe("our engine's tools with the server's definitions", () => {
     expect(withRuntimeServerFacts(ours, undefined, undefined)).toEqual(ours);
     const other = { servers: [{ agentId: "scout", name: "nylorun", tools: [] }] };
     expect(withRuntimeServerFacts(ours, other, undefined)).toEqual(ours);
+  });
+});
+
+describe("the person's interactions the Runtime serves", () => {
+  const all = { plan: true, ask: true, connections: true };
+  const agent = manifest(declared("nylorun-memory", "nylorun-triggers", "nylorun-plan", "nylorun-interactions"));
+
+  it("lists update_plan, ask and request_connection for the root agent of a turn that started here", () => {
+    const [server] = runtimeServerFacts(agent, { memory: { access: "read_write" }, triggers: true, loop: all, interactions: true });
+    expect(server!.tools.map((tool) => tool.name)).toEqual(["triggers", "memory", "update_plan", "ask", "request_connection"]);
+    // The same bytes our engine offers as nylorun__<tool>, and the plugins' text.
+    const projection = engineProjection(agent, undefined, DEFAULT_ENGINE_TOOL_LIMITS, { access: "read_write", root: true }, true, true, true, true);
+    for (const fact of server!.tools) {
+      const offered = projection.tools.find((tool) => tool.effectName === fact.name)!;
+      expect(fact.description).toBe(offered.description);
+      expect(fact.inputSchema).toEqual(offered.inputSchema);
+    }
+    expect(server!.instructions).toContain(pluginOf("nylorun-plan").instructions.update_plan);
+    const interactions = pluginOf("nylorun-interactions").instructions;
+    expect(server!.instructions).toContain([interactions._, interactions.ask, interactions.request_connection].join("\n"));
+  });
+
+  it("lists them only as the loop settings, the plugins and the turn say", () => {
+    const tools = (turn: Parameters<typeof runtimeServerFacts>[1], of = agent) =>
+      runtimeServerFacts(of, turn)[0]?.tools.map((tool) => tool.name) ?? [];
+    // A turn that started before the Runtime served them keeps them in its harness.
+    expect(tools({ triggers: false, loop: all })).toEqual([]);
+    expect(tools({ triggers: false, loop: all, interactions: false })).toEqual([]);
+    expect(tools({ triggers: false, interactions: true })).toEqual([]);
+    expect(tools({ triggers: false, loop: { ask: true }, interactions: true })).toEqual(["ask"]);
+    expect(tools({ triggers: false, loop: { plan: true, connections: true }, interactions: true })).toEqual([
+      "update_plan",
+      "request_connection",
+    ]);
+    // A plugin tool turned off, and a tool the agent defines itself, are left out.
+    const off = manifest([{ name: "nylorun-interactions", tools: ["ask"], sha256: pluginOf("nylorun-interactions").sha256 }]);
+    expect(tools({ triggers: false, loop: all, interactions: true }, off)).toEqual(["ask"]);
+    const own = manifest(declared("nylorun-plan"), [{ name: "update_plan", description: "Mine.", inputSchema: { type: "object" } } as never]);
+    expect(tools({ triggers: false, loop: all, interactions: true }, own)).toEqual([]);
+    // An agent used as a tool is never listed them.
+    const parent = manifest(declared("nylorun-plan"), [scout(declared("nylorun-plan", "nylorun-interactions")) as never]);
+    expect(runtimeServerFacts(parent, { triggers: false, loop: all, interactions: true }).map((server) => server.agentId)).toEqual([
+      undefined,
+    ]);
+  });
+
+  it("names the operation of a call however a harness names it", () => {
+    for (const tool of ["update_plan", "ask", "request_connection"] as const) {
+      expect(runtimeOperationOf({ kind: "mcp", server: "nylorun", tool })).toBe(tool);
+      expect(runtimeOperationOf({ kind: "runtime", operation: tool })).toBe(tool);
+      expect(isInteractionOperation(tool)).toBe(true);
+    }
+    expect(isInteractionOperation("memory")).toBe(false);
+    expect(isInteractionOperation(undefined)).toBe(false);
+  });
+
+  it("moves our engine's harness tools to the Runtime only when the facts list them", () => {
+    const projection = engineProjection(agent, undefined, DEFAULT_ENGINE_TOOL_LIMITS, undefined, true, true, false, true);
+    const listed = { servers: runtimeServerFacts(agent, { triggers: false, loop: all, interactions: true }) };
+    const moved = withRuntimeServerFacts(projection.tools, listed, undefined);
+    const of = (tools: readonly EngineTool[], name: string) => tools.find((tool) => tool.effectName === name)!;
+    expect(moved.map((tool) => tool.name)).toEqual(projection.tools.map((tool) => tool.name));
+    expect(of(moved, "update_plan").target).toEqual({ kind: "runtime", operation: "update_plan" });
+    expect(of(moved, "ask").target).toEqual({ kind: "runtime", operation: "ask" });
+    expect(of(moved, "request_connection").target).toEqual({ kind: "runtime", operation: "request_connection" });
+    expect(of(moved, "update_plan").name).toBe("nylorun__update_plan");
+    // A turn whose facts don't list them keeps them in the harness, as before.
+    const before = {
+      servers: runtimeServerFacts(agent, { memory: { access: "read_write" }, triggers: false, loop: all }),
+    };
+    const kept = withRuntimeServerFacts(projection.tools, before, undefined);
+    for (const name of ["update_plan", "ask", "request_connection"]) expect(of(kept, name).target).toEqual({ kind: "harness" });
+    expect(withRuntimeServerFacts(projection.tools, undefined, undefined)).toEqual(projection.tools);
+  });
+});
+
+describe("what the Runtime and our harness both say", () => {
+  it("cuts a plan and words its answer", () => {
+    expect(planOf({ steps: [{ label: " Read ", state: "done", note: "" }] })).toEqual({
+      steps: [{ label: "Read", state: "done" }],
+      dropped: 0,
+    });
+    expect(planAnswerOf({ dropped: 0 })).toBe("Plan updated");
+    expect(planAnswerOf({ dropped: 2 })).toBe("Plan updated: only the first 20 steps were kept.");
+    expect(planOf({})).toMatch(/Give steps/);
+    expect(invalidPlan("No.")).toEqual({ kind: "failed", code: "plan.invalid_input", message: "No." });
+    expect(cut("abcdef", 4)).toBe("abc…");
+  });
+
+  it("asks a question and words the answer", () => {
+    expect(questionOf({ question: " Which? ", choices: ["a", " ", "b"], why: "To pick." })).toEqual({
+      prompt: "Which?",
+      metadata: { kind: "question", choices: ["a", "b"], why: "To pick." },
+    });
+    expect(questionOf({ question: "Why?" })).toEqual({ prompt: "Why?", metadata: { kind: "question" } });
+    const invalid = questionOf({});
+    expect(isInvalidRequest(invalid)).toBe(true);
+    expect(invalid).toMatchObject({ kind: "failed", code: "ask.invalid_input" });
+    expect(questionOf({ question: "x".repeat(ASK_LIMITS.questionChars + 5) })).toMatchObject({
+      prompt: expect.stringMatching(/…$/),
+    });
+    expect(questionAnswerOf("Blue")).toBe("Answer: Blue");
+    expect(questionAnswerOf({ answer: "Red" })).toBe("Answer: Red");
+    expect(questionAnswerOf({ pick: 2 })).toBe('Answer: {"pick":2}');
+    expect(questionAnswerOf(undefined)).toBe("Answer: null");
+  });
+
+  it("asks for a connection and words the answer", () => {
+    expect(connectionOf({ app: "GitHub", reason: "To read the repo." })).toEqual({
+      app: "GitHub",
+      prompt: "Connect GitHub: To read the repo.",
+      metadata: { kind: "connection", app: "GitHub", reason: "To read the repo." },
+    });
+    expect(connectionOf({ app: "GitHub" })).toMatchObject({ kind: "failed", code: "connection.invalid_input" });
+    expect(connectedIn(true)).toBe(true);
+    expect(connectedIn({ connected: true })).toBe(true);
+    expect(connectedIn("yes")).toBe(false);
+    expect(connectionAnswerOf("GitHub", { connected: true })).toBe("Connected: GitHub");
+    expect(connectionAnswerOf("GitHub", false)).toBe("Not connected: GitHub");
   });
 });

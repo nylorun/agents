@@ -5,9 +5,10 @@
  * Every model and tool call is journaled with `effect.intent` before it runs and
  * `effect.outcome` after, so a run that starts over replays what already happened instead of
  * doing it again. It declares no workspace and opens no MCP server itself. It does offer the
- * Runtime's own tools, the `nylorun` server that `turn.start.mcp` lists (memory, triggers): it
- * calls them as MCP tools, and core serves each call as it journals it, so this harness needs no
- * code of its own for them.
+ * Runtime's own tools, the `nylorun` server that `turn.start.mcp` lists (memory, triggers, the
+ * plan, a question or an app to connect for the person): it calls them as MCP tools, and core
+ * serves each call as it journals it, so this harness needs no code of its own for them. A call
+ * that asks the person is `pending`: the turn waits, and the run after the answer replays it.
  *
  * Each outcome it reports is one entry of the record, which refuses one past the Runtime limit
  * `turn.start.limits.recordEntryBytes` (`limit_exceeded`). So a command whose output would not fit
