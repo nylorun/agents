@@ -23,7 +23,7 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 | `charts/` | The Helm chart `nylorun-runtime` |
 | `examples/` | The generated application shell and authored demonstrations (its own npm project and lockfile) |
 | `scripts/` | Development, validation and release tooling |
-| `docs/` | Public reference for operators and integrators: `self-hosting/`, `upgrading/`, `reference/` |
+| `docs/` | The user docs (quickstart, `build/`, `run/`, `a2a/`, `deploy/`) and the reference for operators and integrators (`self-hosting/`, `upgrading/`, `reference/`) |
 | `.changeset/` | Pending release notes |
 
 ## Boundaries
@@ -35,7 +35,9 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 - Comments explain the code. Say why a change was made in its pull request and commits. Name no
   internal plan, decision or roadmap item in code, comments, test names, messages or docs.
 - A change to behaviour a page in `docs/` or a package README describes updates that page in the
-  same change. User docs are at [docs.nylorun.com](https://docs.nylorun.com/llms.txt).
+  same change. The user docs are in [`docs/`](docs/README.md); docs.nylorun.com documents
+  Nylorun Managed Agents and still serves the JSON Schemas (`/schemas/`) and the A2A extension
+  URIs, which redirect here.
 - A package change needs a changeset (`npm run changeset`); a change under `sandboxes/` needs a
   `@nylorun/runtime` changeset. Changelogs are generated: never hand-edit a `CHANGELOG.md` for a
   new entry.

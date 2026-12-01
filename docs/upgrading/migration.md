@@ -1,7 +1,7 @@
 # Migration notes
 
 What changed between beta releases and what to do about it, newest first. For which
-versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
+versions work together, read [Compatibility](../compatibility.md).
 
 # Every row names its Tenant, and a Runtime can host Tenants
 

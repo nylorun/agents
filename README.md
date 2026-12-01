@@ -10,17 +10,17 @@ Define agents as files. Run them on durable infrastructure you host.
 [![License](https://img.shields.io/badge/license-Apache--2.0-0b0b0b)](./LICENSE)
 [![Discussions](https://img.shields.io/github/discussions/nylorun/agents?color=0b0b0b)](https://github.com/nylorun/agents/discussions)
 
-[Docs](https://docs.nylorun.com/docs) ·
+[Docs](./docs/quickstart.md) ·
 [Quickstart](#quickstart) ·
 [Self-host](#self-host) ·
 [Examples](./examples) ·
-[API reference](https://docs.nylorun.com/reference/runtime)
+[API reference](./docs/reference/runtime-api.md)
 
 </div>
 
 > [!WARNING]
 > **Beta.** APIs and on-disk formats change before 1.0. Upgrade every Nylorun
-> package together and read [Compatibility](https://docs.nylorun.com/docs/compatibility)
+> package together and read [Compatibility](./docs/compatibility.md)
 > before you skip a release.
 
 <p align="center">
@@ -80,7 +80,7 @@ You are hello. Answer briefly, and ask for the order id when you need it.
 
 Tools, MCP servers, skills and triggers go next to it. `npx nylorun init agents/hello --example`
 writes one of each. The same agent in TypeScript, with an HTTP tool, using the
-[Agents SDK](https://docs.nylorun.com/docs/build):
+[Agents SDK](./docs/build/README.md):
 
 <!-- doc-test: typescript -->
 ```ts
@@ -99,10 +99,10 @@ export const hello = Agent({ id: "hello" })
   .tools(lookupOrder);
 ```
 
-Next: [Tools](https://docs.nylorun.com/docs/build/tools) ·
-[MCP](https://docs.nylorun.com/docs/build/mcp) ·
-[Flow agents](https://docs.nylorun.com/docs/build/flows) ·
-[Serve your users](https://docs.nylorun.com/docs/build#serve-your-users)
+Next: [Tools](./docs/build/tools.md) ·
+[MCP](./docs/build/mcp.md) ·
+[Flow agents](./docs/build/flows.md) ·
+[Serve your users](./docs/build/README.md#serve-your-users)
 
 ## Self-host
 
@@ -110,27 +110,30 @@ Everything in this repository runs without a Nylorun account.
 
 | You want to | Start here |
 | --- | --- |
-| Run on one machine or VM with Docker Compose | [Deploy on a VM](https://docs.nylorun.com/docs/deploy/vm) · [Compose reference](./docs/self-hosting/docker-compose.md) |
+| Run on one machine or VM with Docker Compose | [Deploy on a VM](./docs/deploy/vm.md) · [Compose reference](./docs/self-hosting/docker-compose.md) |
 | Sign people in with your own identity provider | [Identity and access](./docs/self-hosting/identity.md) · [Keycloak example](./examples/self-host) |
-| Run on Kubernetes with pod sandboxes | [Kubernetes guide](https://docs.nylorun.com/docs/deploy/kubernetes) · [Helm chart](./charts/nylorun-runtime) |
+| Run on Kubernetes with pod sandboxes | [Kubernetes guide](./docs/deploy/kubernetes.md) · [Helm chart](./charts/nylorun-runtime) |
 | Choose or build the image an Agent's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
 | Collect metrics, traces and audit events | [Observability](./docs/self-hosting/observability.md) |
-| Upgrade between beta releases | [Compatibility](https://docs.nylorun.com/docs/compatibility) · [Migration notes](./docs/upgrading/migration.md) |
+| Upgrade between beta releases | [Compatibility](./docs/compatibility.md) · [Migration notes](./docs/upgrading/migration.md) |
 
 ## Documentation
 
-Learn and build at **[docs.nylorun.com](https://docs.nylorun.com/docs)**:
-[Concepts](https://docs.nylorun.com/docs/concepts) ·
-[Build](https://docs.nylorun.com/docs/build) ·
-[Run](https://docs.nylorun.com/docs/run/sessions) ·
-[Deploy](https://docs.nylorun.com/docs/deploy/vm) ·
-[Runtime API](https://docs.nylorun.com/reference/runtime) ·
-[Troubleshooting](https://docs.nylorun.com/docs/troubleshooting).
+The docs live in [`docs/`](./docs/README.md), versioned with the code:
+[Quickstart](./docs/quickstart.md) ·
+[Concepts](./docs/concepts.md) ·
+[Build](./docs/build/README.md) ·
+[Run](./docs/run/README.md) ·
+[Deploy](./docs/deploy/vm.md) ·
+[Agents SDK](./docs/reference/agents-sdk.md) ·
+[Runtime API](./docs/reference/runtime-api.md) ·
+[Troubleshooting](./docs/troubleshooting.md).
 
-Operator and contributor references live in [`docs/`](./docs) in this repository.
+Using a coding agent? Point it at [`docs/`](./docs/README.md): every page is Markdown, and
+[Use with AI agents](./docs/ai-agents.md) lists the OpenAPI documents and JSON Schemas.
 
-Using a coding agent? Point it at [`llms.txt`](https://docs.nylorun.com/llms.txt). Every docs page
-is also available as Markdown: add `.md` to its URL.
+Prefer not to run it yourself? [Nylorun Managed Agents](https://nylorun.com) runs Agents for your
+organization on the same Runtime, documented at [docs.nylorun.com](https://docs.nylorun.com).
 
 ## Examples
 

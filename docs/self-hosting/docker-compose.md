@@ -100,7 +100,7 @@ one's secrets on the Runtime API, and names one when it opens a session
 
 Every Agent is served over A2A 1.0 (JSON-RPC) at `POST /v1/a2a/agents/{agentId}`, for a subject
 (an application key with `Nylorun-Subject` and `Nylorun-Scopes: sessions:own`), under the
-[Nylorun A2A profile v2](https://docs.nylorun.com/a2a/profile/v2) (Host feature
+[Nylorun A2A profile v2](../a2a/profile/v2.md) (Host feature
 `a2a-profile-v2`). Its card, at `GET .../card`, lists this Runtime's own JSON-RPC interface at
 `NYLORUN_PUBLIC_URL` (else the origin the request reached); a gateway lists its own.
 

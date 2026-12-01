@@ -1,7 +1,7 @@
 # Packages
 
 What each folder of this repository publishes. Upgrade every Nylorun package together: see
-[Compatibility](https://docs.nylorun.com/docs/compatibility).
+[Compatibility](../compatibility.md).
 
 | Package | Folder | Role | Depends on |
 | --- | --- | --- | --- |
