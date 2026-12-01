@@ -700,25 +700,37 @@ and `check` merge that file under it (the folder's keys win, objects merge,
 arrays replace), send the merged `runtime.json`, and name the files it came from
 in `.nylorun/origin.json`.
 
-A folder with `flow.json` is a flow: its stages name agents of the folder's one
-`agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow),
+A flow runs as a tool an agent calls: its folder is one of the agent's subagents,
+`agents/<id>/`. A folder with `flow.json` is a flow: its stages name agents of its own
+one `agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow),
 `"tool": "<name>"` names `tools/<name>.json` beside the `flow.json`, and its
-`AGENT.md` has frontmatter only (and may set `inputSchema`). A two-stage chain:
+`AGENT.md` has frontmatter only (and may set `inputSchema`). The Runtime refuses a
+folder with `flow.json` at its root (`manifest_is_flow`): a flow is never an
+Agent's own manifest. The agent `desk` calls a two-stage chain, `brief`:
 
-<!-- doc-test: folder brief AGENT.md -->
+<!-- doc-test: folder desk AGENT.md -->
+```markdown
+---
+name: desk
+description: Briefs the team on a topic.
+---
+Pass the topic the person asks about to brief as the task, then reply with the brief it returns.
+```
+
+<!-- doc-test: folder desk agents/brief/AGENT.md -->
 ```markdown
 ---
 name: brief
-description: Researches a topic, then writes a short brief on it.
+description: Researches a topic, then writes a short brief on it. Give it the topic as the task.
 ---
 ```
 
-<!-- doc-test: folder brief flow.json -->
+<!-- doc-test: folder desk agents/brief/flow.json -->
 ```json
 { "chain": [{ "agent": "researcher" }, { "agent": "writer" }] }
 ```
 
-<!-- doc-test: folder brief agents/researcher/AGENT.md -->
+<!-- doc-test: folder desk agents/brief/agents/researcher/AGENT.md -->
 ```markdown
 ---
 name: researcher
@@ -727,7 +739,7 @@ description: Lists what matters about the topic.
 List the five facts about the topic a newcomer most needs, each with one sentence of context.
 ```
 
-<!-- doc-test: folder brief agents/writer/AGENT.md -->
+<!-- doc-test: folder desk agents/brief/agents/writer/AGENT.md -->
 ```markdown
 ---
 name: writer
@@ -737,9 +749,9 @@ Write a brief of at most 200 words from the facts you are given, for a reader ne
 ```
 
 [`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/)
-is a whole flow as a folder: a switch, a map, a parallel stage, a loop and an HTTP
-tool stage. Without `flow.json`, each subagent is the agent's tool `<id>`, called
-with `{ task }`, one level deep. In `format: agent-folder/4` a subagent is one file,
+is an agent and the whole flow it calls as a folder: a switch, a map, a parallel stage,
+a loop and an HTTP tool stage. Each subagent is the agent's tool `<id>`, called with
+`{ task }`, one level deep (a flow's stages are the flow's own). In `format: agent-folder/4` a subagent is one file,
 `agents/<id>.md`, named by its frontmatter `name` whatever the file is called, as Claude Code and
 Cursor name theirs: it gets the root's `tools/`, `skills/`, `mcp.json` servers and
 Runtime plugins a subagent can use, and narrows them with `tools`,

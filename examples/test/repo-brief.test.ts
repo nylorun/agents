@@ -1,8 +1,8 @@
 /**
- * The Repo brief agent, end to end against an in-process Runtime: one turn
- * runs a pipe, a switch, a map over remote MCP calls, a parallel review, a loop whose writer
- * runs a skill's script in the sandbox and calls an HTTP tool, and an HTTP stage that
- * publishes the brief. Nothing of the agent's runs in this process except the services it
+ * The Repo brief agent, end to end against an in-process Runtime: one turn calls its subagent
+ * `brief`, a flow the Runtime runs in a linked session, which runs a pipe, a switch, a map over
+ * remote MCP calls, a parallel review, a loop whose writer runs a skill's script in the sandbox
+ * and calls an HTTP tool, and an HTTP stage that publishes the brief. Nothing of the agent's runs in this process except the services it
  * calls over HTTP: the Tenant's model is a stub OpenAI-compatible server, set as the Tenant's
  * model like any provider, DeepWiki is a fake MCP server, and the tools service is the
  * examples' own.
@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { Agent, PROTOCOL_VERSION, createClient } from "@nylorun/agents";
 import { toNodeListener } from "@nylorun/agents/ag-ui";
-import { codeToolRefusal, skillFolderOf, type AgentManifest } from "@nylorun/core/define";
+import { codeToolRefusal, flowDelegateManifest, skillFolderOf, type AgentManifest } from "@nylorun/core/define";
 import { startEphemeralRuntime, type EphemeralRuntime } from "@nylorun/runtime";
 import { REPO_BRIEF_SKILLS, createRepoBrief } from "../agents/repo-brief/agent.js";
 import { publishBriefCode, publishedBriefs } from "../agents/repo-brief/publish.js";
@@ -50,6 +50,11 @@ type Answer = { calls: readonly Call[]; final: (said: readonly string[], asked: 
  * results it got and the last thing it was asked.
  */
 const script: Record<string, Answer> = {
+  // The agent: it passes the request to its flow, then says what came back.
+  "Pass the person's request to brief": {
+    calls: [{ name: "brief", args: {} }],
+    final: ([published]) => `Published: ${published}`,
+  },
   "Decide whether the request names": {
     calls: [],
     final: () => ({ route: "repo", repo: REPO, items: QUESTIONS }),
@@ -122,7 +127,12 @@ function stubModel(): Server {
     const asked = text(body.messages[lastUser]?.content).trim().split("\n").at(-1)!.replace(/^"|"$/g, "");
     const next = answer.calls[said.length];
     if (next) {
-      const args = next.name === "deepwiki__ask_question" ? { ...next.args, question: asked } : next.args;
+      const args =
+        next.name === "deepwiki__ask_question"
+          ? { ...next.args, question: asked }
+          : next.name === "brief"
+            ? { task: asked }
+            : next.args;
       const call = { index: 0, id: `call_${calls}`, type: "function", function: { name: next.name, arguments: JSON.stringify(args) } };
       return stream(res, { tool_calls: [call] }, "tool_calls");
     }
@@ -218,8 +228,11 @@ afterAll(async () => {
 
 it("declares no code the Runtime would have to call", () => {
   const { manifest } = createRepoBrief();
-  expect(manifest.workflowSchemaVersion).toBe(3);
-  for (const agent of Object.values(manifest.agents ?? {}))
+  expect(codeToolRefusal(manifest)).toBeUndefined();
+  // Its subagent `brief` is the flow, with its agents embedded.
+  const flow = flowDelegateManifest(manifest, "brief")!;
+  expect(flow.workflowSchemaVersion).toBe(3);
+  for (const agent of Object.values(flow.agents ?? {}))
     if ((agent as { kind?: string }).kind !== "workflow")
       expect(codeToolRefusal(agent as AgentManifest)).toBeUndefined();
 });
@@ -230,22 +243,39 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
   await client.agentManifests.save({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "virtual" } });
   await client.agents.put("users/ada/repo-brief", { manifest: "repo-brief", owner: "ada" });
   const session = await client.createSession({ agent: "users/ada/repo-brief", ownerUserId: "ada" });
+  const own: { type: string; payload: any }[] = [];
   const events: { type: string; sessionId: string; payload: any }[] = [];
   const done = (async () => {
+    // The agent's turn: it calls `brief`, whose linked session its `node.agent` names.
+    let flow: string | undefined;
     for await (const event of session.observe()) {
+      if (event.sessionId !== session.id) continue;
+      own.push({ type: event.type, payload: event.payload });
+      if (event.type === "node.agent") flow ??= (event.payload as { sessionId: string }).sessionId;
+      if (event.type === "turn.completed" || event.type === "turn.failed") break;
+    }
+    // The flow's own turn, in its session.
+    for await (const event of client.session(flow!).observe()) {
+      if (event.sessionId !== flow) continue;
       events.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
-      if (event.sessionId === session.id && (event.type === "turn.completed" || event.type === "turn.failed")) return;
+      if (event.type === "turn.completed" || event.type === "turn.failed") return;
     }
   })();
   await session.input(`Brief me on ${REPO}.`, { idempotencyKey: "m1" });
   await Promise.race([
     done,
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(events.map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n"))), 45_000),
+      setTimeout(
+        () => reject(new Error([...own, ...events].map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n"))),
+        45_000,
+      ),
     ),
   ]);
 
-  const last = events.findLast((e) => e.sessionId === session.id)!;
+  // The agent called its flow once, and answered with what came back.
+  expect(own.at(-1)?.type, JSON.stringify(own.at(-1)?.payload)).toBe("turn.completed");
+  expect(own.filter((e) => e.type === "node.agent").map((e) => e.payload.path)).toEqual(["repo-brief/brief"]);
+  const last = events.at(-1)!;
   expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
   // The flow's output is the publish stage's answer.
   expect(last.payload.output).toEqual({ id: expect.stringMatching(/^brief-/), title: `${REPO} brief`, words: 27 });

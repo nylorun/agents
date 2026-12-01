@@ -3,6 +3,57 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Flows run in the Runtime, as tools agents call
+
+Nylorun is a runtime for agents, not a workflow orchestrator: a flow (workflow manifest v3, with
+its Switch, Map, Loop, verifiers and HTTP stages) is something an agent calls, and the Runtime
+runs it. Upgrade the Runtime with the packages: it is the Host feature `flows-as-tools`, an
+optional feature and no protocol bump.
+
+- **Call a flow from an agent.** Make the flow a subagent of an agent: a `harness.tools` entry
+  whose `agent` is the flow (`.subagents(flow)` in TypeScript; in a folder, the flow's folder as
+  `agents/<id>/`, with its `flow.json` and its own flat `agents/`, or `agents/<id>.md` with
+  `flow: ./<id>.flow.json` under `agent-folder/4`). The agent calls it with `{ task }`; the flow's
+  first stage gets the task, the Runtime runs the flow in a session of its own, linked to the
+  call and on the agent's Agent, and the flow's output (or its failure) is the tool's result.
+  Give the flow a `description`: the agent's model reads it to decide when to call it.
+
+  ```ts
+  const research = Agent({ id: "research", description: "Researches a question. Give it the question as the task." })
+    .pipe(searcher, summarizer);
+  const lead = Agent({ id: "lead" }).instructions("Pass the question to research.").subagents(research);
+  await client.agentManifests.save({ agent: lead });
+  ```
+
+  A folder whose `flow.json` is at its root moves down one level: the flow's `AGENT.md` (no
+  body), `flow.json`, `tools/` and `agents/` go to `agents/<id>/`, and the root gets an
+  `AGENT.md` with the calling agent's instructions; `runtime.json` and files named from the root
+  (`/schemas/...`) stay where they are.
+- **A flow is no longer an Agent's own manifest.** `PUT /v1/agent-manifests/{name}` refuses a new
+  version whose harness section is a flow (`kind: "workflow"`, as JSON or from a folder with
+  `flow.json` at its root) with `400 manifest_is_flow`, and a dry run lists it among its
+  `errors`. `PUT /v1/sessions/{id}` on an Agent whose version is a flow saved before is
+  `409 agent_is_flow`, and so is a message to a session opened on one before; messages already
+  queued on such a session fail (`queue.failed`, `queue.start_refused`). A trigger run on such an
+  Agent is skipped with reason `agent_is_flow`. Versions saved before, their Agents and their
+  sessions stay readable, and a turn already running on such an Agent runs to its end
+  (`approve` and `respond` still answer it). Save the flow as a subagent of an agent, move the
+  Agent to that version (`PUT /v1/agents/{id}`), and open new sessions there.
+- **The Runtime runs flows itself.** A workflow session's segment runs in the Runtime's own
+  process, never in a harness, and journals what it journaled before: the same effect ids
+  (`<turnId>:<segment>:flow:<path>:<kind>:<iterations>`), request hashes, `flow-3` checkpoint,
+  `node.*` and `loop.*` events, concurrency queue (`flowConcurrency`) and fail-fast cancels. An
+  HTTP stage or HTTP verifier still goes through the Tool Gate with its effect id as
+  `Idempotency-Key`. A workflow turn in flight when you upgrade resumes on the new Runtime
+  unchanged. The Host tuning's `engine.flowValueChars` is the Runtime's.
+- **`@nylorun/harness` runs agents' turns only.** `runFlowDurable`, `createFlowCheckpoint`,
+  `resumeFlowCheckpoint` and their types are gone from `@nylorun/harness/run`,
+  `FLOW_ENGINE_VERSION` from `/compatibility`, and `DEFAULT_FLOW_VALUE_CHARS` and the
+  `flowValueChars` option of `createHarness` from `/api`. `TurnStart.engine` keeps the value
+  `flow` for compatibility; no Runtime of this version sends it, and our harness fails a turn
+  that names it (`execution.invalid-input`). A harness still issues the one `agent` effect of a
+  subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers.
+
 # Agents as Agent Plugins: agent manifest v9
 
 Additive. Agent manifest v8 and `agent-folder/1` to `4` save and compile as before. Upgrade the

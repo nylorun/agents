@@ -71,8 +71,9 @@ Which token:
 
 `TurnStart` (`TurnStartSchema`) carries:
 
-- `type` and `engine`: `turn.start` or `approval.answer`; `agent` or `flow`. A custom harness
-  gets agent turns only: flows run in our harness.
+- `type` and `engine`: `turn.start` or `approval.answer`; `agent`. No harness gets a flow's turn:
+  the Runtime runs flows itself, in its own process, as tools agents call. The schema still allows
+  `engine: "flow"`, which no Runtime of this version sends, and our harness fails one.
 - `manifest`: the turn's loop manifest: the `harness` section of the agent manifest version the
   session pinned, in agent manifest v7's shape, with the manifest's `name` as its `id` (or a
   variant a message named). It is flat: the agent's own `instructions`, `tools`, `skills` and
@@ -175,8 +176,7 @@ Which token:
 - `agent` (`TurnAgentSchema`, optional): the Agent the session runs on, `{id, kind, sandbox?:
   {workspace}}`. `sandbox` is there when the session has a sandbox (kind `virtual` or `pod`), and
   `workspace` is the directory its commands start in (`/workspace`). Offer sandbox tools, and
-  write a note on the sandbox, only then. The Agent's runtime section never reaches you. It is
-  absent for a flow.
+  write a note on the sandbox, only then. The Agent's runtime section never reaches you.
 - `options.fixtureModel`: informational. With the Tenant's fixture model on, the Model Gate
   answers model calls itself, so call it as usual.
 - `trace`: optional W3C trace context (`{traceparent, tracestate?}`).
@@ -204,7 +204,7 @@ Which token:
   maxOutputTokens, reasoning?}`. `inputs` is what it reads (`text` always, and `image`, `pdf`,
   `office`, `audio`, `video` as its catalog and the operator say), and the window and output
   limit are in tokens. The fixture model is `provider: "fixture"` and reads every input. It is
-  absent for a flow and when the Tenant has no model. Decide from it how each file of the turn
+  absent when the Tenant has no model. Decide from it how each file of the turn
   reaches the model (§5): the Runtime accepts any file a message names, within the artifact size
   limits.
 
@@ -279,7 +279,9 @@ What an intent carries:
   - The tool policy matches the identity too: a rule's `server` and `tool` are the MCP server and
     its raw tool name, or `tool` an HTTP tool's declared name, or, for a rule of `kind: "runtime"`,
     the operation core serves (`triggers`). The name you gave the model never matches.
-  - `delegation` and `agent` belong to our engine's subagents and flows.
+  - `delegation` and `agent` belong to our engine's subagents: `agent` is the one effect of a
+    subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers once the flow
+    it runs in a linked session ends.
   - `inputs` (`harness-api/v5.4.json`): the messages steered into the running turn
     (`delivery: "steer"`, Host feature `steer`), asked before a step. Input `{step}`, context
     `{turnId, stepNumber}`, an effect id of the segment such as `…:inputs:step:<n>`. Core takes
@@ -719,7 +721,7 @@ supported versions (N and N−1).
 What a custom harness cannot do in v5:
 
 - pause the turn itself (the tool policy's approvals work without it, §7);
-- run flows;
+- run flows (the Runtime runs every flow itself, as a tool an agent calls);
 - receive another harness's workspace requests.
 
 ## Build your own harness
