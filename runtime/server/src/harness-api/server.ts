@@ -56,11 +56,9 @@ import {
   fitSnapshot,
   isSnapshot,
   mcpDiscovered,
-  mcpFactsOf,
   type McpDiagnostic,
   type McpSnapshot,
 } from "../mcp/snapshot.js";
-import { turnManifestOf } from "../tenant/session.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { sandboxWorkspaceKey, workspacePrefix } from "../sandbox/records.js";
 import type { RunOf } from "../tenant/run-grants.js";
@@ -68,6 +66,7 @@ import { abortKind } from "../tenant/worker.js";
 import { BlobRangeError } from "../blob/index.js";
 import { openDefinitionFile, readDefinitionFile } from "../tenant/definition-files.js";
 import { recordIntent, recordOutcome } from "./record.js";
+import { runtimeServerTurnOf, turnMcpOf } from "./start.js";
 import { createArtifactSeam, type ArtifactScope } from "./artifacts.js";
 import { RecordEntryTooLargeError } from "../record/index.js";
 import { redactTokens } from "./redact.js";
@@ -563,8 +562,10 @@ export function createHarnessApiServer(
             run.connection ? writerOf(run.connection, run.grant.runId) : undefined
           );
       }
-      // The turn's manifest: a variant may have disabled tools.
-      return current.mcpSnapshot ? { mcp: mcpFactsOf(current.mcpSnapshot, turnManifestOf(current)) } : {};
+      // The turn's manifest: a variant may have disabled tools. The Runtime's own server, `nylorun`,
+      // as `turn.start.mcp` lists it.
+      const mcp = turnMcpOf(current, await runtimeServerTurnOf(t, current));
+      return mcp ? { mcp } : {};
     });
   };
 

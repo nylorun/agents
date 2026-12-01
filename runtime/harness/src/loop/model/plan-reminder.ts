@@ -1,5 +1,5 @@
 import type { ModelRequest } from "@nylorun/core/define";
-import { UPDATE_PLAN_TOOL } from "@nylorun/core/engine";
+import { UPDATE_PLAN_TOOL, runtimeToolName } from "@nylorun/core/engine";
 
 /**
  * How many tool calls a turn makes after its last `update_plan` before the model is reminded of
@@ -15,10 +15,13 @@ export const PLAN_REMINDER_CALLS = 8;
  * step the plan says is current.
  *
  * Read from the request alone, so the same transcript gives the same prompt, and never written
- * into the transcript. Nothing when the turn has no `update_plan` tool or has set no plan.
+ * into the transcript. Nothing when the turn has no `update_plan` tool or has set no plan. The
+ * tool is `update_plan`, or `nylorun__update_plan` for an agent that takes the Runtime's plugins:
+ * the reminder names it as the model sees it.
  */
 export function planReminder(request: ModelRequest): string | undefined {
-  if (!request.configuration.tools.some((tool) => tool.name === UPDATE_PLAN_TOOL)) return undefined;
+  const tool = planToolOf(request);
+  if (!tool) return undefined;
   let plan: unknown;
   let since = 0;
   let before = 0;
@@ -27,7 +30,7 @@ export function planReminder(request: ModelRequest): string | undefined {
     before = since;
     for (const block of entry.candidate.output) {
       if (block.type !== "tool-call") continue;
-      if (block.name === UPDATE_PLAN_TOOL) {
+      if (block.name === tool) {
         plan = block.args;
         since = 0;
         before = 0;
@@ -39,7 +42,13 @@ export function planReminder(request: ModelRequest): string | undefined {
     return undefined;
   const step = currentStep(plan);
   if (!step) return undefined;
-  return `Your plan (${UPDATE_PLAN_TOOL}) still shows "${step.label}" as ${step.state}, and you have made ${since} tool calls since you last set it. The person follows the plan while you work: if that step is done or another has started, call ${UPDATE_PLAN_TOOL} now with the whole plan. If it is still going, carry on.`;
+  return `Your plan (${tool}) still shows "${step.label}" as ${step.state}, and you have made ${since} tool calls since you last set it. The person follows the plan while you work: if that step is done or another has started, call ${tool} now with the whole plan. If it is still going, carry on.`;
+}
+
+/** The turn's plan tool as the model names it, or `undefined` when it has none. */
+function planToolOf(request: ModelRequest): string | undefined {
+  const names = [UPDATE_PLAN_TOOL, runtimeToolName(UPDATE_PLAN_TOOL)];
+  return request.configuration.tools.find((tool) => names.includes(tool.name))?.name;
 }
 
 /** The step a plan says is current: the first active or blocked one, else the first pending one. */

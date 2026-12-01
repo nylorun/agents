@@ -28,7 +28,7 @@ import { runAbortKind } from "./abort.js";
 import type { HarnessExecutors, HarnessRun } from "./executors.js";
 import { apiHost, type EngineConfig } from "./host.js";
 import { engineToolsFor } from "../tools/engine-tools.js";
-import { engineFeaturesOf } from "@nylorun/core/engine";
+import { engineFeaturesOf, withRuntimeServerFacts } from "@nylorun/core/engine";
 import { memoryIndexBlock } from "../tools/memory.js";
 import { mcpToolSet } from "../tools/mcp.js";
 import { saveOutputs } from "../tools/outputs.js";
@@ -114,8 +114,10 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
     const triggers = start.engine === "agent" && start.agent?.triggers === true;
     // Skills only a person starts: the root's turn offers those its input names, a subagent none.
     const started = startedSkillsOf(checkpoint.input);
-    const engineTools = (agent: AgentManifest) =>
-      engineToolsFor(
+    // The Runtime's own tools keep our engine's names and order, with the definitions the turn's
+    // `nylorun` server lists, so the Runtime decides what the model reads of them.
+    const engineTools = (agent: AgentManifest) => {
+      const projected = engineToolsFor(
         withPersonStartedSkills(agent, agent.id === rootId ? started : undefined),
         start.agent,
         ctx.engine,
@@ -131,6 +133,16 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
         triggers && agent.id === rootId,
         ask && agent.id === rootId,
       );
+      const facts = start.engine === "agent" ? start.mcp : undefined;
+      return {
+        ...projected,
+        tools: withRuntimeServerFacts(
+          projected.tools,
+          facts,
+          agent.id === rootId ? undefined : agent.id,
+        ),
+      };
+    };
     const mcp =
       start.engine === "agent" && start.mcp
         ? mcpToolSet(start.mcp, start.manifest as AgentManifest, {

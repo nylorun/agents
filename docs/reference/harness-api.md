@@ -148,6 +148,16 @@ Which token:
     (§5) and record what they listed with `session.mcp {runId, snapshot?, diagnostics}`
     (`McpSnapshotSchema`, `snapshotSchemaVersion: 2`). The first snapshot recorded wins; the
     answer is `{mcp?}`, the facts this turn runs with.
+  - **The `nylorun` server.** The Runtime lists its own tools as a server named `nylorun`, after
+    the servers the session discovered, for each agent of the tree that declares the Runtime's
+    plugins (`harness.engine.plugins`) and is served one of them: `memory` when the session's
+    Agent has a memory (its writes for the root agent with `read_write` access, `view` otherwise),
+    and `triggers` for the root agent when `turn.start.agent.triggers` is true. Its tools are never
+    deferred, and its `instructions` are the plugins' text for them. You never connect it and it is
+    never in a snapshot: call its tools like any MCP tool, `{kind: "mcp", server: "nylorun",
+    tool}`, and core serves each call as it journals the intent (§4). A server you discover is
+    never named `nylorun`. Present the tools as you like; ours names them `nylorun__memory` and
+    `nylorun__triggers`.
 - `routing`: where tool calls go.
   - `rootManifest`: the session's pinned manifest.
   - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the id of the Agent whose
@@ -242,6 +252,10 @@ What an intent carries:
     | `{kind: "runtime", operation: "schedule_wake"}` | the session's version sets `runtime.selfWake` (`turn.start.agent.selfWake`); input `{in \| at, note}` or `{cancel: true}` | core, in the intent's own transaction: answered `completed`, never `execute` |
     | `{kind: "runtime", operation: "memory"}` | the session's version sets `harness.memory` (`turn.start.memory`); input is Anthropic's memory tool's: `command` (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) and its parameters | core, likewise: a view, or a write versioned to the turn; a missing parameter, a path outside `/memories` or a write that is `read_only` or a sub-agent's (`memory.forbidden`) is a failure with text for the model |
     | `{kind: "runtime", operation: "triggers"}` | the session's version declares `harness.engine.triggers` (`turn.start.agent.triggers`), and the call is the root agent's; input `{command: "list"}`, `{command: "create", id, title?, schedule? (with timezone?) \| at? \| in?, session: "this" \| "own", prompt}` or `{command: "delete", id}` (`TriggerToolInputSchema`) | core, likewise, after the Tenant's tool policy: a rule of `kind: "runtime"` may deny it or hold it (`pending`, the turn pauses) and an approved call is answered `completed` when the turn resumes; a version without the capability is `tool.unavailable`, a sub-agent's call `tool.forbidden`, a create from a turn a trigger started `tool.forbidden` |
+    A tool of the `nylorun` server, `{kind: "mcp", server: "nylorun", tool}`, is the `runtime`
+    operation of the same name: served by core in the intent's own transaction, policed and
+    recorded as that operation (`kind: "runtime"`), whichever way you name it. A `nylorun` tool
+    the turn's facts don't list for the call's agent is `tool.unknown`.
     Each refusal is answered `completed` with a failure and never runs: an MCP tool the session
     did not discover is `tool.unknown`, one the turn disabled `tool.disabled`, and a call with no
     target, or an HTTP tool or sandbox the session lacks, `tool.unavailable`. Core runs no tool
@@ -636,7 +650,10 @@ question tool whose first call is `interaction-required`, kind `response`, metad
 `{kind: "question", choices?, why?}`, shown over A2A as a question), and a manifest's
 `harness.engine.plugins` names the Runtime's plugins the agent declares. A v5 harness may ignore
 both; one that presents the plugins' tools under other names (`nylorun__<tool>`) sends each call's
-effect with the tool's own name as `toolName` and its usual target.
+effect with the tool's own name as `toolName` and its usual target. The `nylorun` server in
+`turn.start.mcp` and the `session.mcp` answer (§3) changed no message either: its facts have the
+schema every server's have, and a call of one of its tools is an MCP target core serves itself.
+A harness that ignores the server is unchanged.
 
 What v5 changed (protocol 16, agents from one manifest):
 

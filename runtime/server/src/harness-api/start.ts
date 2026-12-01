@@ -45,6 +45,8 @@ import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { flowLimitsOf } from "../core/limits.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { mcpFactsOf } from "../mcp/snapshot.js";
+import { runtimeServerFacts, type RuntimeServerTurn } from "@nylorun/core/engine";
+import type { McpFacts } from "@nylorun/core/harness-api";
 import { bulkOutcomes } from "./record.js";
 import { renderMemoryIndex } from "../memory/service.js";
 import { memorySettingsOf } from "../memory/tool.js";
@@ -237,8 +239,9 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
       !flow && (cp as DurableCheckpoint).state && harnessOf(current) === HARNESS_ID
         ? { ...cp, state: withTranscript((cp as DurableCheckpoint).state, []) }
         : cp,
-    // The session's MCP discovery as the turn's manifest sees it: a variant may disable tools.
-    ...(!flow && current.mcpSnapshot ? { mcp: mcpFactsOf(current.mcpSnapshot, turnManifestOf(current)) } : {}),
+    // The session's MCP discovery as the turn's manifest sees it (a variant may disable tools),
+    // and the Runtime's own server, `nylorun`.
+    ...(flow ? {} : mcpOf(turnMcpOf(current, runtimeServerTurn(segment)))),
     outcomes: segment.outcomes,
     transcript: { cursor: segment.cursor },
     options: {
@@ -263,6 +266,47 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
     ...(current.role === undefined || flow || harnessOf(current) !== HARNESS_ID ? {} : { role: current.role }),
     ...(segment.memory && !flow ? { memory: segment.memory } : {}),
   };
+}
+
+/** `{ mcp }` when there are facts, else nothing. */
+function mcpOf(mcp: McpFacts | undefined): { mcp?: McpFacts } {
+  return mcp === undefined ? {} : { mcp };
+}
+
+/** What decides the `nylorun` server's tools at a segment: the facts its `turn.start` states. */
+function runtimeServerTurn(segment: Pick<SegmentStart, "memory" | "agent">): RuntimeServerTurn {
+  return {
+    ...(segment.memory ? { memory: { access: segment.memory.access } } : {}),
+    triggers: segment.agent?.triggers === true,
+  };
+}
+
+/**
+ * The same, read in a transaction outside a segment's start (`session.mcp`): the Agent's memory
+ * when the version sets one, and the triggers the version declares when the session runs on an
+ * Agent, as `turn.start.memory` and `turn.start.agent.triggers` state them.
+ */
+export async function runtimeServerTurnOf(t: Tx, s: Session): Promise<RuntimeServerTurn> {
+  if (isWorkflowManifest(s.manifest)) return { triggers: false };
+  const settings = await memorySettingsOf(t, s);
+  const environmentId = sandboxWorkspaceOf(s).environmentId;
+  const onAgent = environmentId !== undefined && (await t.environment(environmentId)) !== undefined;
+  const triggers = onAgent && (await pinnedEngineFacts(t, s)).triggers;
+  return { ...(settings ? { memory: { access: settings.access ?? "read_write" } } : {}), triggers };
+}
+
+/**
+ * A turn's MCP facts: the servers the session discovered, as the turn's manifest sees them, then
+ * the Runtime's own server, `nylorun`, for each agent of the tree it serves tools to
+ * (`runtimeServerFacts`). The `nylorun` server is never part of the session's MCP snapshot.
+ * `undefined` when there is neither.
+ */
+export function turnMcpOf(current: Session, turn: RuntimeServerTurn): McpFacts | undefined {
+  const manifest = turnManifestOf(current);
+  const runtime = runtimeServerFacts(manifest, turn);
+  if (!current.mcpSnapshot && runtime.length === 0) return undefined;
+  const discovered = current.mcpSnapshot ? mcpFactsOf(current.mcpSnapshot, manifest).servers : [];
+  return { servers: [...discovered, ...runtime] };
 }
 
 /**
