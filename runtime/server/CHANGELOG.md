@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.60.5-beta
+
+### Patch Changes
+
+- 0b2d162: Flows only as an agent's tool (Host feature `flows-as-tools`; no protocol bump). Nylorun is a runtime for agents: a flow (workflow manifest v3) is something an agent calls, as a subagent whose body is the flow (a `harness.tools` entry whose `agent` is the flow; `.subagents(flow)` in TypeScript; `agents/<id>/flow.json`, or `agents/<id>.md` with `flow: ./<id>.flow.json`, in a folder), and the Runtime runs it in a linked workflow session. The Runtime no longer takes a flow as an Agent's own manifest:
+
+  - `PUT /v1/agent-manifests/{name}` refuses a new version whose harness section is a flow (`kind: "workflow"`, as JSON or from a folder with `flow.json` at its root) with `400 manifest_is_flow`, which says to call the flow from an agent; a dry run lists it among its `errors`.
+  - `PUT /v1/sessions/{id}` on an Agent whose version is a flow saved before is `409 agent_is_flow`, and so is a message to a session opened on one before; messages queued on such a session fail (`queue.failed`, `queue.start_refused`).
+  - A trigger run on such an Agent is skipped, with reason `agent_is_flow`.
+
+  Versions saved before stay readable, an Agent of one stays readable, and a turn already running on such an Agent runs to its end (`approve` and `respond` still answer it). The workflow sessions the Runtime opens for a flow an agent calls are unchanged.
+
+- 0b2d162: The Runtime runs flows itself. A workflow session's segment (workflow manifest v3, on the flow engine `flow-3`) runs in the Runtime's process, never in a harness: the flow engine moved from `@nylorun/harness` into `@nylorun/runtime`, and it resolves its effects through the same journal a harness's run reaches over the Harness API. A turn journals exactly what it journaled when our harness ran it: the same effect ids (`<turnId>:<segment>:flow:<path>:<kind>:<iterations>`), the same request hashes, the same `flow-3` checkpoint, the same `node.*` and `loop.*` events, and the same concurrency queue (`flowConcurrency`) and fail-fast cancels. An HTTP stage or HTTP verifier goes through the Tenant's Tool Gate with its effect id as `Idempotency-Key`, sent again with the same key after a lost answer, as before. A workflow turn in flight when a Runtime is upgraded resumes on the new one without drift. The Host tuning's `engine.flowValueChars` is read by the Runtime.
+
+  `@nylorun/harness`: our harness runs agents' turns only. `runFlowDurable`, `createFlowCheckpoint`, `resumeFlowCheckpoint` and their types are gone from `/run`, `FLOW_ENGINE_VERSION` from `/compatibility`, and `DEFAULT_FLOW_VALUE_CHARS` and the `flowValueChars` option from `/api`. A `turn.start` with `engine: "flow"`, which the Harness API schema still allows and no Runtime of this version sends, fails with `execution.invalid-input`. An agent still calls a subagent whose body is a flow as one `agent` effect (`<delegationId>:flow`), which the Runtime resolves with a linked workflow session.
+
+- 0915953: The Helm chart's keys provider can now fetch a person's keys from the outside credential source. `keysProvider.outside.url` names the source, and `keysProvider.outside.tokenSecret` names the Secret in the release's namespace that holds its token. Before this, the chart named no outside source, so on Agent Substrate every person's key was refused at the egress ("the Tenant names no outside credential source"). The keys provider's pod also takes `hostAliases`, so it reaches the source the way the gateway does.
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+- Updated dependencies
+  - @nylorun/core@0.56.4-beta
+  - @nylorun/harness@0.38.6-beta
+
 ## 0.60.4-beta
 
 ### Patch Changes

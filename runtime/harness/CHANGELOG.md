@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.38.6-beta
+
+### Patch Changes
+
+- 0b2d162: The Runtime runs flows itself. A workflow session's segment (workflow manifest v3, on the flow engine `flow-3`) runs in the Runtime's process, never in a harness: the flow engine moved from `@nylorun/harness` into `@nylorun/runtime`, and it resolves its effects through the same journal a harness's run reaches over the Harness API. A turn journals exactly what it journaled when our harness ran it: the same effect ids (`<turnId>:<segment>:flow:<path>:<kind>:<iterations>`), the same request hashes, the same `flow-3` checkpoint, the same `node.*` and `loop.*` events, and the same concurrency queue (`flowConcurrency`) and fail-fast cancels. An HTTP stage or HTTP verifier goes through the Tenant's Tool Gate with its effect id as `Idempotency-Key`, sent again with the same key after a lost answer, as before. A workflow turn in flight when a Runtime is upgraded resumes on the new one without drift. The Host tuning's `engine.flowValueChars` is read by the Runtime.
+
+  `@nylorun/harness`: our harness runs agents' turns only. `runFlowDurable`, `createFlowCheckpoint`, `resumeFlowCheckpoint` and their types are gone from `/run`, `FLOW_ENGINE_VERSION` from `/compatibility`, and `DEFAULT_FLOW_VALUE_CHARS` and the `flowValueChars` option from `/api`. A `turn.start` with `engine: "flow"`, which the Harness API schema still allows and no Runtime of this version sends, fails with `execution.invalid-input`. An agent still calls a subagent whose body is a flow as one `agent` effect (`<delegationId>:flow`), which the Runtime resolves with a linked workflow session.
+
+- Pin core to the tested release.
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+  - @nylorun/core@0.56.4-beta
+
 ## 0.38.5-beta
 
 ### Patch Changes

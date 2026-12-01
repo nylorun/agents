@@ -1,5 +1,23 @@
 # nylorun
 
+## 0.35.7-beta
+
+### Patch Changes
+
+- 0b2d162: A flow is a tool an agent calls. `.subagents()` takes a flow (a built flow or a flow builder, `Agent(...).pipe(...)`) in its type as it always did at run time: `FlowTool` in `@nylorun/core/define`. The READMEs show each flow called by an agent, and an agent folder's flow as one of its subagents (`agents/<id>/flow.json`), since the Runtime no longer takes a flow as an Agent's own manifest (Host feature `flows-as-tools`).
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.56.4-beta
+  - @nylorun/agents@0.43.6-beta
+  - @nylorun/admin@0.23.5-beta
+
 ## 0.35.6-beta
 
 ### Patch Changes
