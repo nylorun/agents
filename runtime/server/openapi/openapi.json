@@ -54,7 +54,8 @@
         "model-roles",
         "plugin-subagents",
         "plugin-files",
-        "person-started-skills"
+        "person-started-skills",
+        "agent-manifest-v9"
       ]
     },
     "description": "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
@@ -24264,6 +24265,9 @@
                     "bytes"
                   ],
                   "additionalProperties": false
+                },
+                "document": {
+                  "$ref": "#/components/schemas/AgentManifestV9"
                 }
               },
               "required": [
@@ -25393,6 +25397,774 @@
         ],
         "additionalProperties": false
       },
+      "AgentManifestV9": {
+        "type": "object",
+        "properties": {
+          "manifestSchemaVersion": {
+            "type": "number",
+            "enum": [
+              9
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "An agent manifest's name, such as `triage`"
+          },
+          "description": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "plugin": {
+            "$ref": "#/components/schemas/AgentPluginSection"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/RuntimeConfiguration"
+          }
+        },
+        "required": [
+          "manifestSchemaVersion",
+          "name",
+          "plugin"
+        ],
+        "additionalProperties": false
+      },
+      "AgentPluginSection": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The agent's instructions, in order"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+            "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+          },
+          "outputSchema": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "inputSchema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                },
+                "outputSchema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                },
+                "agent": {
+                  "$ref": "#/components/schemas/ToolAgentManifest"
+                },
+                "http": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE"
+                      ]
+                    },
+                    "credential": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                "approval": {
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "always"
+                  ]
+                },
+                "plugin": {
+                  "$ref": "#/components/schemas/PluginLabel"
+                },
+                "fn": {
+                  "description": "Reserved for a later kind of tool; refused for now."
+                },
+                "command": {
+                  "description": "Reserved for a later kind of tool; refused for now."
+                }
+              },
+              "required": [
+                "name",
+                "inputSchema"
+              ],
+              "additionalProperties": false
+            },
+            "description": "HTTP tools, and subagents (agents used as tools)"
+          },
+          "skills": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "files": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "plugin": {
+                  "$ref": "#/components/schemas/PluginLabel"
+                },
+                "disableModelInvocation": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                },
+                "secrets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "description",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mcpServers": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "streamable-http"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "credential": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "deferred": {
+                      "type": "boolean"
+                    },
+                    "tools": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/McpToolSettings"
+                      }
+                    },
+                    "plugin": {
+                      "$ref": "#/components/schemas/PluginLabel"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "name",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "sse"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "credential": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "deferred": {
+                      "type": "boolean"
+                    },
+                    "tools": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/McpToolSettings"
+                      }
+                    },
+                    "plugin": {
+                      "$ref": "#/components/schemas/PluginLabel"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "name",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RuntimePluginEntry"
+                },
+                {
+                  "$ref": "#/components/schemas/PluginManifest"
+                }
+              ]
+            },
+            "description": "The Runtime's plugins the agent uses (nylorun-*, each with the tools left on and its settings), and the bundled Agent Plugins it was composed with"
+          }
+        },
+        "required": [
+          "instructions"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimePluginEntry": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "nylorun-memory",
+              "nylorun-triggers",
+              "nylorun-plan",
+              "nylorun-interactions",
+              "nylorun-artifacts",
+              "nylorun-sandbox"
+            ],
+            "description": "One of the Runtime's plugins"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The plugin's tools left on, by name: every one when left out, none when empty"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "access": {
+                "type": "string",
+                "enum": [
+                  "read_write",
+                  "read_only"
+                ],
+                "description": "`read_write` (the default) or `read_only`"
+              },
+              "instructions": {
+                "type": "string",
+                "maxLength": 4096,
+                "description": "What this agent should remember, after the engine's own memory rules"
+              },
+              "index": {
+                "type": "boolean",
+                "description": "agent-folder/2: false pins no memory index in a session. Default true"
+              }
+            },
+            "additionalProperties": false,
+            "description": "The plugin's settings: nylorun-memory takes access (read_write, the default, or read_only), instructions and index"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeConfiguration": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "virtual",
+              "pod",
+              "none"
+            ]
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resources": {
+            "type": "object",
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "memory": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "storage": {
+            "type": "string"
+          },
+          "network": {
+            "type": "object",
+            "properties": {
+              "allowedHosts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "lifecycle": {
+            "type": "object",
+            "properties": {
+              "idle": {
+                "type": "string"
+              },
+              "deleteAfter": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cwd": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "timeout": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "artifactId": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "required": [
+                    "artifactId",
+                    "version",
+                    "path"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "files": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "files"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "artifacts": {
+                "type": "object",
+                "properties": {
+                  "fileBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "totalBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "skills": {
+                "type": "object",
+                "properties": {
+                  "totalBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "disk": {
+                "type": "object",
+                "properties": {
+                  "versionBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "versionEntries": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "triggers": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "minIntervalMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "runsPerHour": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "environment_secret"
+                      ]
+                    },
+                    "allowedHosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    "inject": {
+                      "type": "object",
+                      "properties": {
+                        "header": {
+                          "type": "string",
+                          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                        },
+                        "format": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "header",
+                        "format"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "allowedHosts"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "environment_variable"
+                      ]
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "bearer"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "via": {
+                      "type": "string"
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "header": {
+                          "type": "string",
+                          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                        }
+                      },
+                      "required": [
+                        "header"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "toolPrefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[\\x21-\\x7e]+$"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "headers"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "via": {
+                      "type": "string"
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "header": {
+                          "type": "string",
+                          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                        }
+                      },
+                      "required": [
+                        "header"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "toolPrefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[\\x21-\\x7e]+$"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "triggers": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Trigger"
+            },
+            "description": "What starts the Agent's turns with no client connected, by trigger id"
+          },
+          "selfWake": {
+            "type": "boolean",
+            "description": "Offer the agent schedule_wake: it books its session's next turn itself"
+          },
+          "harness": {
+            "$ref": "#/components/schemas/RuntimeHarness"
+          },
+          "roles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+              "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+            },
+            "description": "The model of each role a session may be opened with: <role>: <provider>/<model>"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "RuntimeHarness": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "description": "The harness that runs the loop: `nylorun` (ours, the default) or a custom harness's id"
+          },
+          "loop": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The harness's own settings, passed to it each turn (ours reads compaction); the Runtime never reads them"
+          },
+          "toolSearch": {
+            "type": "boolean",
+            "description": "Defer MCP tools behind tool_search when their schemas pass the threshold"
+          },
+          "outputs": {
+            "type": "boolean",
+            "description": "Save /workspace/outputs when a turn ends; needs a computer"
+          }
+        },
+        "additionalProperties": false
+      },
       "SaveAgentManifestResponse": {
         "type": "object",
         "properties": {
@@ -25452,6 +26224,9 @@
                   "bytes"
                 ],
                 "additionalProperties": false
+              },
+              "document": {
+                "$ref": "#/components/schemas/AgentManifestV9"
               }
             },
             "required": [
@@ -25744,6 +26519,9 @@
           "manifest": {
             "$ref": "#/components/schemas/AgentManifestV8"
           },
+          "document": {
+            "$ref": "#/components/schemas/AgentManifestV9"
+          },
           "diagnostics": {
             "type": "array",
             "items": {
@@ -25768,49 +26546,91 @@
         "additionalProperties": false
       },
       "PutAgentManifestRequest": {
-        "type": "object",
-        "properties": {
-          "manifestSchemaVersion": {
-            "type": "number",
-            "enum": [
-              8
-            ]
-          },
-          "name": {
-            "type": "string",
-            "description": "An agent manifest's name, such as `triage`"
-          },
-          "description": {
-            "type": "string"
-          },
-          "metadata": {
+        "oneOf": [
+          {
             "type": "object",
-            "additionalProperties": {}
-          },
-          "harness": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkflowHarnessSection"
+            "properties": {
+              "manifestSchemaVersion": {
+                "type": "number",
+                "enum": [
+                  8
+                ]
               },
-              {
-                "$ref": "#/components/schemas/AgentHarnessSection"
+              "name": {
+                "type": "string",
+                "description": "An agent manifest's name, such as `triage`"
+              },
+              "description": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "harness": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkflowHarnessSection"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AgentHarnessSection"
+                  }
+                ]
+              },
+              "runtime": {
+                "$ref": "#/components/schemas/RuntimeSection"
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
               }
-            ]
+            },
+            "required": [
+              "manifestSchemaVersion",
+              "name",
+              "harness"
+            ],
+            "additionalProperties": false
           },
-          "runtime": {
-            "$ref": "#/components/schemas/RuntimeSection"
-          },
-          "requestId": {
-            "type": "string",
-            "minLength": 1
+          {
+            "type": "object",
+            "properties": {
+              "manifestSchemaVersion": {
+                "type": "number",
+                "enum": [
+                  9
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "An agent manifest's name, such as `triage`"
+              },
+              "description": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "plugin": {
+                "$ref": "#/components/schemas/AgentPluginSection"
+              },
+              "runtime": {
+                "$ref": "#/components/schemas/RuntimeConfiguration"
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "manifestSchemaVersion",
+              "name",
+              "plugin"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "manifestSchemaVersion",
-          "name",
-          "harness"
-        ],
-        "additionalProperties": false
+        ]
       },
       "PutAgentFolderRequest": {
         "type": "object",
@@ -25923,6 +26743,9 @@
               "bytes"
             ],
             "additionalProperties": false
+          },
+          "document": {
+            "$ref": "#/components/schemas/AgentManifestV9"
           }
         },
         "required": [
@@ -28048,7 +28871,7 @@
           "Agent manifests"
         ],
         "summary": "Save an agent manifest",
-        "description": "Saves the manifest as its next version, or answers the latest unchanged when nothing differs. Every Agent that tracks the manifest moves to the new version: at once, at its pod's next start for a runtime change a pod applies only when it starts, or once a required secret the version adds is set; a pinned one stays, and so does one whose kind, harness or storage the version changes (`agents_behind`). The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), warnings, the Agents it would move (`moves`) and how many stay on older versions (`behind`); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`.",
+        "description": "Saves the manifest as its next version, or answers the latest unchanged when nothing differs. Every Agent that tracks the manifest moves to the new version: at once, at its pod's next start for a runtime change a pod applies only when it starts, or once a required secret the version adds is set; a pinned one stays, and so does one whose kind, harness or storage the version changes (`agents_behind`). The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), warnings, the Agents it would move (`moves`) and how many stay on older versions (`behind`); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
         "security": [
           {
             "applicationKey": []

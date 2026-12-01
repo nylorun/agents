@@ -78,6 +78,7 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
+  AgentManifestV9,
   SessionEventOf,
   TenantEvent,
   TenantEventPayload,
@@ -478,6 +479,7 @@ function agentManifestOf(row: Omit<typeof agentManifests.$inferSelect, "tenantId
     savedBy: row.savedBy as AgentManifestRow["savedBy"],
     createdAt: row.createdAt,
     ...(row.source === null || row.source === undefined ? {} : { source: row.source as AgentManifestSourceRecord }),
+    ...(row.document === null || row.document === undefined ? {} : { document: row.document as AgentManifestV9 }),
   };
 }
 
