@@ -456,6 +456,17 @@ jobs:
             --set 'metrics.from[0].namespaceSelector.matchLabels.team=monitoring' | grep -q 'team: monitoring'
           helm template t charts/nylorun-runtime --kube-version 1.37.0 -f charts/nylorun-runtime/values-gcp.example.yaml >/dev/null
           helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false >/dev/null
+          # The keys provider names the outside credential source for a person's keys (its URL; the
+          # token from a Secret, read at install), and gets hostAliases, to reach it as the gateway does.
+          helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
+            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider \
+            --set keysProvider.outside.tokenSecret.name=shared --set keysProvider.outside.tokenSecret.key=token \
+            --set 'hostAliases[0].ip=10.0.0.10' --set 'hostAliases[0].hostnames[0]=bot.example.dev' > /tmp/chart-keys.yaml
+          grep -q 'outside.*https://bot.example.dev/connections-edge/provider' /tmp/chart-keys.yaml
+          [ "$(grep -c -- '- bot.example.dev$' /tmp/chart-keys.yaml)" = 4 ]
+          # Without a token Secret, an outside source is refused rather than asked with no token.
+          ! helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
+            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider >/dev/null 2>&1
           # extraEnv, the runtime's ServiceAccount annotations and a load balancer Service.
           helm template t charts/nylorun-runtime --kube-version 1.37.0 --set service.type=LoadBalancer \
             --set 'serviceAccount.annotations.iam\.gke\.io/gcp-service-account=x@p.iam.gserviceaccount.com' \

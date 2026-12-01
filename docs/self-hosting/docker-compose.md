@@ -1942,7 +1942,10 @@ On Agent Substrate (preview) no proxy is involved: each host the provider lists 
 rule in the actor's egress policy, Substrate's egress asks the keys provider for each request's
 header, the Tenant's egress-gate decides (`POST /nylorun/v1/egress/decide`, which allows the owner's
 host with no value), and the keys provider calls `/v1/fetch`. The source must be reachable from
-the cluster and its token is kept in the keys provider's Secret in `ate-system`.
+the cluster and its token is kept in the keys provider's Secret in `ate-system`. With the Helm
+chart, set `keysProvider.outside.url` to the source and `keysProvider.outside.tokenSecret` to the
+Secret in the release's namespace that holds its token; without them every person's key is
+refused at the egress.
 
 A `*.<suffix>` host matches as one in `network.allow` does: `*.googleapis.com` holds
 `run.googleapis.com` and `a.b.googleapis.com`, never `googleapis.com` itself, and the forward
