@@ -66,7 +66,6 @@ export { checkCompatibility, createExecutionState, validateExecutionState, execu
 export type { Implementations, ExecutionState, RunResult, RunOptions };
 
 export { createDurableCheckpoint, runDurable } from "./durable.js";
-export { createFlowCheckpoint, resumeFlowCheckpoint, runFlowDurable } from "../flow/index.js";
 export type {
   DurableCheckpoint,
   DurableSessionTool,
@@ -75,6 +74,4 @@ export type {
   DurableHost,
   DurableResult,
 } from "./durable.js";
-export type { FlowCheckpoint, FlowResume } from "../flow/checkpoint.js";
-export type { FlowDurableResult, FlowInteraction, FlowRunResult } from "../flow/types.js";
 export type { ModelAdapter, ModelCandidate, ModelCall, ModelRequest } from "@nylorun/core/define";

@@ -24,10 +24,8 @@ import type {
   SubjectScope,
   TenantEnvelope,
 } from "@nylorun/core/contracts";
-import type {
-  DurableCheckpoint,
-  FlowCheckpoint,
-} from "@nylorun/harness/run";
+import type { DurableCheckpoint } from "@nylorun/harness/run";
+import type { FlowCheckpoint } from "../flows/index.js";
 import type { AgentManifest, JsonValue, SandboxManifest } from "@nylorun/core/define";
 import type { OutboxRequest, SessionStore, StoredSession, Tx } from "../store/types.js";
 import type { ModelGate } from "../gates/model-gate.js";

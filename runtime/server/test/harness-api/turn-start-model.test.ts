@@ -155,28 +155,6 @@ it("carries the fixture model's descriptor when the Tenant uses it", async () =>
   expect(input.model).toEqual(FIXTURE_DESCRIPTOR);
 });
 
-it("leaves the descriptor out of a flow's turn.start", () => {
-  const ctx = { flowLimits: {}, config: {} } as unknown as TenantContext;
-  const segment = {
-    current: {
-      id: "s1",
-      manifest: { kind: "workflow", id: "wf" },
-      checkpoint: { version: 1 },
-    },
-    fixtureModel: false,
-    limits: {},
-    transcript: [],
-    cursor: -1,
-    outcomes: [],
-    sandbox: { ownerId: "s1" },
-    model: FIXTURE_DESCRIPTOR,
-  } as unknown as SegmentStart;
-  const start = buildTurnStart(ctx, segment);
-  expect(start.engine).toBe("flow");
-  expect(start).not.toHaveProperty("model");
-  expect(start).not.toHaveProperty("agent");
-});
-
 it("names the session's role to our harness only", () => {
   const ctx = { flowLimits: {}, config: {} } as unknown as TenantContext;
   const segmentOf = (current: Record<string, unknown>) =>

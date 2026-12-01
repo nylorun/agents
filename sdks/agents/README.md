@@ -30,7 +30,7 @@ it (skills), so a session needs nothing from your process. Your services are rea
 the manifest's harness section from the built agent, names it after the agent's id (or `name`)
 and puts the runtime section beside it ([Agent manifests and Agents](#agent-manifests-and-agents)).
 It refuses, before sending anything, an agent with a tool that would run your code
-(`tool({ run })`) or a flow agent with a tool stage: make it an `http()` tool or serve it from a
+(`tool({ run })`) or a flow with a tool stage: make it an `http()` tool or serve it from a
 remote MCP server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
 
 `createClient()` finds the Runtime through the two `NYLORUN_*` variables or the Project link
@@ -408,25 +408,27 @@ const support = Agent({ id: "support" })
 
 The tool is named after the agent's `id` and takes `{ task: string }`; the agent's `description` (required) is what the parent's model reads to decide when to delegate. The child starts with a fresh context: it sees its own instructions and the task, nothing of the parent's conversation, and only its final text (or `outputSchema` result) comes back. It keeps its own tools, skills and MCP servers, saved with the parent, and shares the session's sandbox. Several delegation calls in one model response run in parallel. An empty answer, a failure (with the child's last text marked as evidence) or a cancelled child reaches the parent's model as a failed tool result, never as success. The Runtime emits `delegation.started` and `delegation.completed`; `session.history({ agent })` filters by `delegationId` (one child invocation) or by path such as `support/researcher` (every concurrent child that shares that path).
 
-A flow agent can be a subagent too: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the flow runs on the Runtime in its own linked session (a fresh one per call, linked from the parent's with a `node.agent` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flow agents as subagents run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
+A [flow](#flow-agents) is a subagent too, and that is how a flow runs: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the Runtime runs the flow itself in its own linked session (a fresh one per call, linked from the parent's with a `node.agent` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flows run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
 
 Delegate when the parent should keep the answer. When a specialist should own the rest of the conversation, send the next message with a turn manifest that has the specialist's instructions instead. This version is one level deep and non-interactive: a delegated agent cannot use agents as tools, and cannot pause for input, an approval or a wait (keep those on the parent). In the local engine (`@nylorun/harness/run`), a delegated agent's `tool({ run })` tools start with empty `ctx.state`, can read `ctx.agent` (`{ id, path, delegationId }`), and fail with `delegation.interaction-unsupported` on `ctx.ask`, `ctx.approve`, `ctx.sleep` or `ctx.waitFor`. Delegation is not an approval boundary.
 
 ## Flow agents
 
-An agent's body is either a ReAct loop (the model decides) or a flow (its manifest
-decides). A flow agent is built from stages and is saved and run like any agent: put it in
-`export const agents`, `agentManifests.save({ agent: flowAgent, runtime })`, make an Agent from
-the manifest, then `createSession({ agent })` and `session.input(value)`. `input` sends string values as
-`content` and other JSON as `data`. On the wire a flow agent is a workflow manifest v3
-(`kind: "workflow"`, `workflowSchemaVersion: 3`) that embeds the agents it runs, so one
-document and one manifest hash cover the whole flow; its agents are not listed on their own.
-In an agent manifest it is the harness section, `harness.kind: "workflow"`. A flow can also
-be an [agent folder](#agent-folders-packfolder-checkfolder-savefolder): `flow.json` holds the
-same node tree, naming its agents (each an `agents/<id>/` folder) by id, and the compiler
-embeds each agent where the manifest needs it
-([`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/) is the Repo
-brief flow as a folder).
+An agent's body is a ReAct loop: the model decides. A flow is a tool such an agent calls,
+whose manifest decides: built from stages, it is one of the agent's subagents
+(`.subagents(flow)`, with a `description` the agent's model reads), saved with the agent, and
+the Runtime runs it, in a session of its own linked to the call, when the model calls it with
+`{ task }`. The flow's first stage gets the task, and the flow's output is the tool's result.
+On the wire a flow is a workflow manifest v3 (`kind: "workflow"`, `workflowSchemaVersion: 3`)
+that embeds the agents it runs, inlined in the agent's `harness.tools` entry, so one document
+and one manifest hash cover the agent and its flow. A flow is never an Agent's own manifest:
+`agentManifests.save` of a flow on its own is refused (`400 manifest_is_flow`, Host feature
+`flows-as-tools`). A flow can also be written as an
+[agent folder](#agent-folders-packfolder-checkfolder-savefolder): the flow's folder is one of
+the agent's subagents, `agents/<id>/`, whose `flow.json` holds the same node tree, naming the
+agents of its own `agents/` by id, and the compiler embeds each agent where the manifest needs
+it ([`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/) is the
+Repo brief agent and its flow as a folder).
 
 A flow passes data between its stages itself: the first stage gets the flow's input, and
 every later stage gets the previous stage's output. So each agent returns, through its
@@ -461,10 +463,18 @@ const openPr = http({
   credential: "github",
 });
 
-export const shipFeature = Agent({ id: "ship-feature" })
+const implementFeature = Agent({
+  id: "implement-feature",
+  description: "Plans a feature, implements each task and opens the pull request. Give it the feature request as the task.",
+})
   .pipe(planner)
   .map(Agent({ id: "code" }).loop(coder, { verify: reviewer, max: 2 }), { id: "implement" })
   .pipe(prWriter, openPr);
+
+// The agent the person talks to: it calls the flow.
+export const shipFeature = Agent({ id: "ship-feature" })
+  .instructions("Pass the feature the person asks for to implement-feature, then share the pull request's URL.")
+  .subagents(implementFeature);
 
 export const agents = [shipFeature];
 ```
@@ -487,7 +497,7 @@ is more than one step. A verifier agent gets `{ task, response, iteration }` and
 a verdict, `{ pass, feedback? }` (`VerdictSchema`), with feedback when it fails; the
 verdict is recorded as a `loop.verified` event. An agent after the first stage also
 sees the flow's input, as the original request, before its own input. Types flow from
-each stage's `.output()` schema to the flow agent's output. `.step(x, { id })` is a
+each stage's `.output()` schema to the flow's output. `.step(x, { id })` is a
 deprecated alias for `.pipe(x.withId(id))`.
 
 An [HTTP tool](#http-tools) is a stage too: in `.pipe()`, a case, a Map item or a Loop
@@ -495,8 +505,8 @@ body. Its input is the previous output, which must match the tool's `input` (an
 object); a mismatch the build can see, such as an agent with no `.output()` before it,
 is refused (`flow.input-mismatch`), and any other fails the stage when it runs
 (`tool.invalid-input`). The Runtime makes the request as for an agent's HTTP tool, with
-`Nylorun-Agent-Id` set to the flow agent's id and `credential` taken from the
-vault of the flow session's Agent; its answer is the next stage's input. A failure status, a timeout or
+`Nylorun-Agent-Id` set to the flow's id and `credential` taken from the
+vault of the flow session's Agent (the calling agent's); its answer is the next stage's input. A failure status, a timeout or
 an answer that does not match `output` fails the stage with its code (`http.status`,
 `http.timeout`, `tool.invalid-output`, …). A Loop body that starts with an HTTP stage
 is retried with the Loop's input, not the feedback.
@@ -527,11 +537,13 @@ const refund = http({
 
 const fixer = Agent({ id: "fixer" }).instructions("Fix the failing test.");
 
-export const refunds = Agent({ id: "refunds" }).pipe(order, refund);
-export const fixTests = Agent({ id: "fix-tests" }).loop(fixer, {
+// Two flows, each one a subagent of the agent that calls it.
+const refunds = Agent({ id: "refunds", description: "Refunds the order a request names." }).pipe(order, refund);
+const fixTests = Agent({ id: "fix-tests", description: "Fixes the failing tests until CI passes." }).loop(fixer, {
   verify: http({ url: "https://ci.example.com/verify", credential: "ci" }),
   max: 3,
 });
+export const desk = Agent({ id: "desk" }).instructions("Refund orders and fix tests when asked.").subagents(refunds, fixTests);
 ```
 
 Agents inside a flow keep their own sessions, linked from the flow's session and
@@ -541,15 +553,16 @@ wrapping a step in `.loop()` or moving it between cases keeps its session. An ag
 may appear once per flow; use it again under a new id with `writer.withId("final-writer")`
 (`flow.duplicate-leaf`). A code tool stage (`.pipe(tool({ run }))`) runs only in the local
 engine: the Runtime runs flows from their manifests alone, so `agentManifests.save` refuses a
-flow agent with one. Use an HTTP stage instead.
+flow with one. Use an HTTP stage instead.
 
-A flow runs on its Agent: every linked session in the flow runs on the Agent the flow's
-session runs on, with its sandbox and vault; turns within one flow do not block each other.
+A flow runs on its caller's Agent: the flow's session and every linked session in the flow
+run on the Agent the calling session runs on, with its sandbox and vault; turns within one
+flow do not block each other.
 Other sessions on the same Agent share its sandbox. Call the sandbox
 built-ins via `session.sandbox` (application).
 Observe with `session.observe({ follow: true })` to merge linked agent streams;
-`pending()` lists waits across the tree. Studio renders the manifest tree and
-live node status. Source examples:
+a flow session's `pending()` lists waits across its tree. Studio renders the manifest tree and
+live node status. Source examples, each an agent that calls its flow:
 `examples/agents/{chain,switch,parallel,map,loop,ship-feature}/` (outside the
 default release registry). Host contract:
 [HOST_CONTRACT.md](../../runtime/harness/HOST_CONTRACT.md).

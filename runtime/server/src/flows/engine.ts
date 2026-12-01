@@ -1,7 +1,7 @@
 /**
  * Flow engine for workflow manifest v3 (`flow-3`). A flow is data: every value a stage sees
  * comes from the flow's input and the outputs of the agents and tools before it. Returns
- * effects only.
+ * effects only, which the Runtime's journal resolves (`host.ts`).
  *
  * - The first stage gets the flow's input; every later stage gets the previous output.
  * - A Switch reads the previous output: a string is the case name, and so is an object's
@@ -41,10 +41,7 @@ import {
   type WorkflowNode,
 } from "@nylorun/core/define";
 import { WorkflowManifestSchema } from "@nylorun/core/contracts";
-import type { DurableHost } from "../run/durable.js";
-import { HostSuspension } from "../loop/host-suspension.js";
-import { CHECKPOINT_VERSION, FLOW_ENGINE_VERSION } from "../compatibility.js";
-import type { FlowCheckpoint } from "./checkpoint.js";
+import { FLOW_CHECKPOINT_VERSION, FLOW_ENGINE_VERSION, type FlowCheckpoint } from "./checkpoint.js";
 import {
   createFlowContext,
   failureOf,
@@ -56,7 +53,7 @@ import {
 import { assertLoopIteration, assertMapItemCount, type FlowOperatorLimits } from "./limits.js";
 import { iterationsOf } from "./paths.js";
 import { runToolEffect } from "./tool.js";
-import { FlowNodeError, type FlowDurableResult } from "./types.js";
+import { FlowNodeError, FlowSuspension, type FlowDurableResult, type FlowHost } from "./types.js";
 
 /** Where a node runs: its flow, path prefixes, Map indices and Loop iterations. */
 type Scope = {
@@ -84,7 +81,7 @@ type AgentContext = Record<string, unknown>;
 export async function runFlowDurable(options: {
   manifest: WorkflowManifest;
   checkpoint: FlowCheckpoint;
-  host: DurableHost;
+  host: FlowHost;
   signal?: AbortSignal;
   /** Operator ceilings (`maxMapItems`, `maxLoopIterations`). Host/Runtime supplies these. */
   limits?: Partial<FlowOperatorLimits> | null;
@@ -94,7 +91,7 @@ export async function runFlowDurable(options: {
   const { manifest, checkpoint, signal } = options;
   WorkflowManifestSchema.parse(manifest);
   if (
-    checkpoint.version !== CHECKPOINT_VERSION ||
+    checkpoint.version !== FLOW_CHECKPOINT_VERSION ||
     checkpoint.engineVersion !== FLOW_ENGINE_VERSION ||
     checkpoint.manifestHash !== hashManifest(manifest)
   )
@@ -118,7 +115,7 @@ export async function runFlowDurable(options: {
     return { status: "completed", checkpoint, result: { status: "completed", output } };
   } catch (error) {
     await settleInFlight(ctx);
-    if (error instanceof HostSuspension) return suspendedResult(ctx);
+    if (error instanceof FlowSuspension) return suspendedResult(ctx);
     if (error instanceof FlowNodeError && error.failure.code === "cancelled")
       return { status: "cancelled", checkpoint, result: { status: "cancelled" } };
     return {
@@ -309,14 +306,14 @@ async function runTogether<T>(
   pathOf: (index: number) => string,
 ): Promise<T[]> {
   const outputs: T[] = new Array(tasks.length);
-  const suspensions: HostSuspension[] = [];
+  const suspensions: FlowSuspension[] = [];
   const failures: { index: number; error: FlowNodeError }[] = [];
   await Promise.all(
     tasks.map(async (task, index) => {
       try {
         outputs[index] = await task();
       } catch (error) {
-        if (error instanceof HostSuspension) {
+        if (error instanceof FlowSuspension) {
           suspensions.push(error);
           return;
         }
@@ -486,7 +483,7 @@ async function runVerify(
         { ...args.context, role: "verify-agent" },
       );
   } catch (error) {
-    if (error instanceof HostSuspension) throw error;
+    if (error instanceof FlowSuspension) throw error;
     const failure = failureOf(error, site);
     if (failure.code === "loop.verify-failed") throw error;
     throw new FlowNodeError({ code: "loop.verify-failed", message: failure.message, path: site });

@@ -1,8 +1,10 @@
 /**
- * The Record seam of the Harness API: core's journal for the effects of a run. `recordIntent`
+ * The Record seam of the Harness API: core's journal for the effects of a run, and of a workflow
+ * segment the Runtime runs itself (`flows/host.ts`), which journals through the same calls so a
+ * flow's effects are what they were when a harness ran it. `recordIntent`
  * journals an effect before anything runs it, and either answers it from the journal, hands it
- * to core's own executors (flow work, delegation), tells the harness to `execute` it (model calls;
- * a flow's HTTP stages and HTTP verifiers; an agent's tool call whose target the session has,
+ * to core's own executors (flow work, delegation), tells its caller to `execute` it (model calls;
+ * a flow's HTTP stages and HTTP verifiers, which the flow host runs; an agent's tool call whose target the session has,
  * protocol 15: an `mcp` tool it discovered and the turn leaves enabled, by `{server, tool}`; an
  * `http` tool it declares; a `sandbox` operation when it has a sandbox; a `harness` tool), or
  * fails a tool call it cannot run (no target, as an author's code tool has, or one the

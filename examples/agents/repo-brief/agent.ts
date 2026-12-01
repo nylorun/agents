@@ -14,20 +14,23 @@ export const REPO_BRIEF_SKILLS = projectAsset("agents/repo-brief/skills", EXAMPL
 export type RepoBriefServices = Readonly<{ toolsUrl?: string; mcpUrl?: string }>;
 
 /**
- * Every manifest-only piece in one flow agent: ask it to brief you on a public
- * GitHub repository, named as owner/repo.
+ * Every manifest-only piece in one agent and the flow it calls: ask it to brief you on a public
+ * GitHub repository, named as owner/repo. The agent passes the request to its subagent `brief`,
+ * a flow:
  *
  *   triage → switch ┬ repo:    map(researcher) → parallel(overview, risks) → loop(writer, editor) → publish_brief
  *                   └ default: decline
  *
- * The researcher asks DeepWiki's remote MCP server, once per question. The writer follows the
+ * A flow is a tool an agent calls: the Runtime runs `brief` in a session of its own, linked to
+ * the agent's call, and its output (the `publish_brief` answer) is the tool's result. The
+ * researcher asks DeepWiki's remote MCP server, once per question. The writer follows the
  * `repo-brief` skill: it writes the brief in the session's sandbox, runs the skill's check
  * script there, and dates the brief with the `now` HTTP tool. The editor verifies each draft,
  * and the last stage is the `publish_brief` HTTP tool. The Runtime runs all of it from the
  * manifest: no code of this project runs during a session, so save it with a runtime that has
  * a sandbox (`agentManifests.save({ agent, runtime: { kind: "virtual" } })`) for the writer's
- * shell, and open the session on an Agent made from it (`createSession({ agent: id })`).
- * Design: docs/design/agent/flow-agents.md
+ * shell, and open the session on an Agent made from it (`createSession({ agent: id })`): the
+ * flow's sessions run on the same Agent.
  */
 export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_URL }: RepoBriefServices = {}) {
   const triage = Agent({
@@ -107,12 +110,23 @@ export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_UR
     .loop(writer, { verify: editor, max: 2, id: "draft" })
     .pipe(publishBrief(toolsUrl));
 
+  const brief = Agent({
+    id: "brief",
+    name: "Brief",
+    description:
+      "Researches a public GitHub repository through DeepWiki, then writes, checks and publishes a brief. Give it the person's request as the task.",
+  })
+    .pipe(triage)
+    .switch({ repo: research, default: decline }, { id: "route" });
+
   return Agent({
     id: "repo-brief",
     name: "Repo brief",
-    description: "Researches a public GitHub repository through DeepWiki, then writes, checks and publishes a brief.",
+    description: "Briefs you on a public GitHub repository, researched through DeepWiki, then written, checked and published.",
   })
-    .pipe(triage)
-    .switch({ repo: research, default: decline }, { id: "route" })
+    .instructions(
+      "Pass the person's request to brief as the task, word for word. Then tell them in one or two sentences what came back: the published brief's title and id, or what brief asked them.",
+    )
+    .subagents(brief)
     .build();
 }

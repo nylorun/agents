@@ -65,6 +65,7 @@ import {
   approvalRefusal,
   codeToolRefusal,
   harnessIdOf,
+  isWorkflowHarness,
   loopManifestOf,
   lowerManifestV9Checked,
   runtimeOf,
@@ -288,6 +289,16 @@ function warningsOf(ctx: TenantContext, manifest: AgentManifestV8, to: number, m
 }
 
 /**
+ * Why the Runtime refuses `manifest` as a new version: its harness section is a flow
+ * (`kind: "workflow"`, from JSON or a folder with `flow.json` at its root), which runs only as a
+ * tool an agent calls. Undefined for any other manifest.
+ */
+export function flowRefusal(manifest: Pick<AgentManifestV8, "name" | "harness">): string | undefined {
+  if (!isWorkflowHarness(manifest.harness)) return undefined;
+  return `Agent manifest ${manifest.name} is a flow (its harness section has kind: "workflow"), and a flow runs only as a tool an agent calls, never as an Agent's own manifest. Call it from an agent: make it a subagent whose body is the flow (a harness.tools entry whose agent is the flow; .subagents(flow) in TypeScript; agents/<id>/flow.json, or agents/<id>.md with flow: ./<id>.flow.json, in a folder), and save that agent.`;
+}
+
+/**
  * Every reason the Runtime would refuse `manifest` now, apart from the gaps between its sections:
  * its harness section's own checks and its runtime section's (the Tenant's limits, its files).
  */
@@ -397,6 +408,9 @@ async function saveManifest(
       );
     const unchanged = latest?.hash === hash;
     const to = unchanged ? latest!.version : (latest?.version ?? 0) + 1;
+    // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): no new version
+    // may make one an Agent's own manifest. Versions saved before stay as they are.
+    const flow = unchanged ? undefined : flowRefusal(manifest);
     // A folder whose manifest is unchanged keeps the latest version, and with it that version's source.
     const notes =
       folder === undefined
@@ -427,7 +441,7 @@ async function saveManifest(
           ...(document === undefined ? {} : { document }),
         };
     if (options.dryRun) {
-      const errors = [...gaps, ...checked.errors];
+      const errors = [...(flow === undefined ? [] : [flow]), ...gaps, ...checked.errors];
       // A save with errors moves nothing; one that changes nothing moves no Agent either.
       const moves = errors.length > 0 || unchanged ? undefined : await moveTracking(t, row, false);
       return {
@@ -444,6 +458,7 @@ async function saveManifest(
         ...(document === undefined ? {} : { manifest, document }),
       };
     }
+    if (flow !== undefined) fail(400, flow, { code: "manifest_is_flow" });
     if (gaps.length > 0)
       fail(422, `Agent manifest ${name}'s harness and runtime sections do not fit: ${gaps.join("; ")}.`, {
         code: "manifest_inconsistent",

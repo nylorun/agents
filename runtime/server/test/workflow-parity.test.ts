@@ -10,12 +10,14 @@ import {
 import { startTestTenant } from "./support/tenant.js";
 import { startToolServer, type ToolServer } from "./support/tool-server.js";
 import { setToolPolicy } from "./support/tool-policy.js";
+import { withFlowCaller } from "./support/flows.js";
 
 /**
  * Client-only parity suite.
- * The same cases run against one agent and one workflow through the SDK only. The worker's
- * tool is an HTTP tool on a test service: the Runtime runs no code of the developer's.
- *
+ * The same cases run against one agent and one agent that calls a flow (a subagent whose body is
+ * the flow, which the Runtime runs in a linked workflow session), through the SDK only. The
+ * worker's tool is an HTTP tool on a test service: the Runtime runs no code of the developer's.
+ * A flow's waits are its linked session's: `pending` on the flow's session lists the worker's.
  */
 
 const APP = "workflow-parity-app-token-aaaaaa";
@@ -126,7 +128,10 @@ function buildDefinition(
   service: ToolServer
 ): BuiltAgent | BuiltWorkflow {
   if (kind === "agent") return buildWorker(service, "parity");
-  return Agent({ id: "parity" }).pipe(buildWorker(service, "parity-worker")).build();
+  return Agent({ id: "parity" })
+    .instructions("Call parity-flow with the user's note, then stop.")
+    .subagents(Agent({ id: "parity-flow", description: "Runs the parity worker." }).pipe(buildWorker(service, "parity-worker")))
+    .build();
 }
 
 /** Redeploy variant: same id, different hashed document (new manifest hash). */
@@ -143,21 +148,32 @@ function buildRedeployed(
       .tools(...workTools(service))
       .build();
   }
-  // The flow agent embeds its worker, so the worker's new instructions change its hash.
+  // The flow embeds its worker, so the worker's new instructions change the caller's hash.
   return Agent({ id: "parity" })
-    .pipe(
-      Agent({
-        id: "parity-worker",
-        name: "parity-worker",
-        instructions: "REDEPLOYED worker — call work, then stop.",
-      })
-        .tools(...workTools(service))
-        .build()
+    .instructions("Call parity-flow with the user's note, then stop.")
+    .subagents(
+      Agent({ id: "parity-flow", description: "Runs the parity worker." }).pipe(
+        Agent({
+          id: "parity-worker",
+          name: "parity-worker",
+          instructions: "REDEPLOYED worker — call work, then stop.",
+        })
+          .tools(...workTools(service))
+          .build()
+      )
     )
     .build();
 }
 
-/** Calls `work`, or `approved_work` while `gates.requireApproval`, then answers "done". */
+/**
+ * Calls `work`, or `approved_work` while `gates.requireApproval`, then answers "done". For a flow,
+ * the root agent calls `parity-flow` with the user's note, and the flow's worker calls `work`.
+ */
+function modelFor(kind: Kind, gates: Gates) {
+  const worker = scriptedModel(gates) as Parameters<typeof withFlowCaller>[0];
+  return kind === "agent" ? worker : withFlowCaller(worker, "parity-flow", "parity");
+}
+
 function scriptedModel(gates: Gates) {
   let calls = 0;
   return async (effect: {
@@ -282,6 +298,23 @@ function interactionIdOf(wait: unknown): string {
   return id;
 }
 
+/**
+ * The session whose `pending` lists a turn's waits: the root's, or, when it calls a flow, the
+ * flow's linked session, which the root's `node.agent` names.
+ */
+async function waitsSessionOf(
+  client: AgentsClient,
+  root: ReturnType<AgentsClient["session"]>,
+  kind: Kind
+): Promise<ReturnType<AgentsClient["session"]>> {
+  if (kind === "agent") return root;
+  for await (const event of root.observe()) {
+    if (event.sessionId === root.id && event.type === "node.agent")
+      return client.session((event.payload as { sessionId: string }).sessionId);
+  }
+  throw new Error(`${root.id} called no flow`);
+}
+
 function ownerSessionOf(
   root: ReturnType<AgentsClient["session"]>,
   wait: unknown
@@ -302,7 +335,7 @@ describe.each([["agent"], ["workflow"]] as const)(
         const first = await startTestTenant({
           applicationKey: APP,
           retainRoot: true,
-          modelProvider: scriptedModel(gates),
+          modelProvider: modelFor(kind, gates),
         });
         const service = await startWorkService(gates);
         const client = createClient({
@@ -317,10 +350,10 @@ describe.each([["agent"], ["workflow"]] as const)(
         const listed = await client.agentManifests.list();
         const registered = listed.find((manifest) => manifest.name === "parity");
         expect(registered).toMatchObject({ version: 1 });
-        // A flow is an agent manifest whose harness section is the flow.
-        const harnessKind = (registered!.manifest.harness as { kind?: string }).kind;
-        if (kind === "workflow") expect(harnessKind).toBe("workflow");
-        else expect(harnessKind).not.toBe("workflow");
+        // A flow is an agent's tool: a subagent whose body is the flow. No Agent runs one itself.
+        const harness = registered!.manifest.harness as { kind?: string; tools?: { agent?: { kind?: string } }[] };
+        expect(harness.kind).not.toBe("workflow");
+        if (kind === "workflow") expect(harness.tools?.[0]?.agent?.kind).toBe("workflow");
 
         // --- create session + input (happy path completes) ---
         const sessionA = await client.createSession({
@@ -404,10 +437,11 @@ describe.each([["agent"], ["workflow"]] as const)(
           ownerUserId: "user-1",
         });
         await sessionC.input("needs approval", { idempotencyKey: "msg-c" });
-        const { waits: waitsC } = await waitForWaits(sessionC);
+        const waitingC = await waitsSessionOf(client, sessionC, kind);
+        const { waits: waitsC } = await waitForWaits(waitingC);
         const waitC = waitsC[0]!;
         const interactionId = interactionIdOf(waitC);
-        const ownerId = ownerSessionOf(sessionC, waitC);
+        const ownerId = ownerSessionOf(waitingC, waitC);
         await client.session(ownerId).approve(interactionId, true, {
           idempotencyKey: "approve-c",
         });
@@ -442,10 +476,11 @@ describe.each([["agent"], ["workflow"]] as const)(
           ownerUserId: "user-1",
         });
         await sessionE.input("survive restart", { idempotencyKey: "msg-e" });
-        const { waits: waitsE } = await waitForWaits(sessionE);
+        const waitingE = await waitsSessionOf(client, sessionE, kind);
+        const { waits: waitsE } = await waitForWaits(waitingE);
         const waitE = waitsE[0]!;
         const interactionE = interactionIdOf(waitE);
-        const ownerE = ownerSessionOf(sessionE, waitE);
+        const ownerE = ownerSessionOf(waitingE, waitE);
         const pinnedHashBefore = (await sessionE.inspect())
           .manifestHash as string;
 
@@ -459,7 +494,7 @@ describe.each([["agent"], ["workflow"]] as const)(
           retainRoot: true,
           tenantId,
           applicationKey,
-          modelProvider: scriptedModel(gates),
+          modelProvider: modelFor(kind, gates),
         });
         const client2 = createClient({
           url: second.url,
@@ -469,7 +504,7 @@ describe.each([["agent"], ["workflow"]] as const)(
 
         const sessionE2 = client2.session(`parity-${kind}-e`);
         // Waits survive restart; approve on the owning session.
-        const afterRestart = await waitForWaits(sessionE2, 25_000);
+        const afterRestart = await waitForWaits(await waitsSessionOf(client2, sessionE2, kind), 25_000);
         expect(afterRestart.waits.length).toBeGreaterThan(0);
         await client2.session(ownerE).approve(interactionE, true, {
           idempotencyKey: "approve-e",
@@ -487,10 +522,11 @@ describe.each([["agent"], ["workflow"]] as const)(
         });
         const pinF = (await sessionF.inspect()).manifestHash as string;
         await sessionF.input("pin me", { idempotencyKey: "msg-f" });
-        const { waits: waitsF } = await waitForWaits(sessionF);
+        const waitingF = await waitsSessionOf(client2, sessionF, kind);
+        const { waits: waitsF } = await waitForWaits(waitingF);
         const waitF = waitsF[0]!;
         const interactionF = interactionIdOf(waitF);
-        const ownerF = ownerSessionOf(sessionF, waitF);
+        const ownerF = ownerSessionOf(waitingF, waitF);
 
         // The live session's pin must remain pinF.
         await client2.agentManifests.save({ agent: buildRedeployed(kind, service) });

@@ -15,6 +15,7 @@ import type { ModelProvider } from "../src/core/provider.js";
 import { deploy, manifestOf, writeManifest, type Loop } from "./support/agents.js";
 import { openTestSessionStore } from "./support/store.js";
 import { startTestTenant } from "./support/tenant.js";
+import { openFlowTurn } from "./support/flows.js";
 
 const APP = "r5-policy-token-aaaaaaaaaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
@@ -233,10 +234,15 @@ describe("tool policy, end to end", { timeout: 60_000 }, () => {
     const flow = Agent({ id: "bot" })
       .pipe(http({ name: "refund", input: z.object({ charge: z.string(), amount: z.number() }), url: service.url }))
       .build();
-    await start(runtime, flow.manifest);
-    expect(
-      (await command(runtime, { type: "message", requestId: "m1", idempotencyKey: "m1", data: { charge: "ch_6", amount: 5 } })).ok,
-    ).toBe(true);
+    // The flow's turn, which the Runtime runs itself (`support/flows.ts`), on the Agent `bot`.
+    await deploy(runtime.url, headers, refundAgent(service.url).manifest);
+    await openFlowTurn(runtime, {
+      sessionId: "s1",
+      agent: "bot",
+      ownerUserId: "u",
+      manifest: flow.manifest,
+      input: { charge: "ch_6", amount: 5 },
+    });
     const view = await settled(runtime);
     expect(view.status, JSON.stringify(view)).toBe("paused");
     expect(service.requests()).toEqual([]);

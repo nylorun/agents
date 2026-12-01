@@ -130,6 +130,9 @@ export async function openSessionIn(
   });
   // The version the Agent runs, both sections: its loop manifest, harness and sandbox spec.
   const { pin, version } = await pinOf(t, agent);
+  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): the Runtime opens
+  // its workflow sessions itself, linked to the session that called it, never here.
+  if (isWorkflowManifest(pin.manifest)) refuseFlowAgent(agent.id, version.name, version.version);
   await checkSkillLimit(t, pin.manifest, agent);
   const config = await readSandboxConfig(t);
   // Placement: where this session's harness may run, decided now and kept.
@@ -174,6 +177,18 @@ export async function openSessionIn(
       await t.put("sessions", id, created);
   }
   return created;
+}
+
+/**
+ * `409 agent_is_flow`: Agent `agentId` runs version `version` of manifest `name`, a flow saved
+ * before the Runtime ran flows only as tools. No new session or turn starts on it.
+ */
+export function refuseFlowAgent(agentId: string, name: string, version: number): never {
+  return fail(
+    409,
+    `Agent ${agentId} runs ${name}@${version}, a flow, and a flow runs only as a tool an agent calls: no session or turn starts on it. Save an agent whose subagent is the flow (a harness.tools entry whose agent is the flow), move the Agent to it, and open the session there.`,
+    { code: "agent_is_flow", details: { agentId, manifest: `${name}@${version}` } },
+  );
 }
 
 /**

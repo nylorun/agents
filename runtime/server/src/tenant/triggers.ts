@@ -21,7 +21,8 @@
  * session locked: the run row (`trigger_runs`, keyed by its cause, so a repeated fire, delivery or
  * request makes one run), the Tenant's `triggerRunsPerHour`, the busy-schedule rule (a schedule or
  * `at` trigger adds at most one queued message to its session; later fires are skipped, `overlap`),
- * then the session queue's door (`acceptMessage`): a turn, or a queued message.
+ * then the session queue's door (`acceptMessage`): a turn, or a queued message. An Agent that runs a
+ * flow saved before flows ran only as tools starts no turn: its runs are skipped (`agent_is_flow`).
  *
  * A schedule's runs are moved by a fixed offset (jitter), from a hash of the Agent and trigger id:
  * up to `triggerJitterPercent` of its interval and `triggerJitterMaxMs`.
@@ -46,6 +47,7 @@ import {
   type TriggerRun,
   type TriggerView,
 } from "@nylorun/core/contracts";
+import { isWorkflowHarness } from "@nylorun/core/define";
 import type { AgentTriggerRow, Environment, TriggerRunRow, Tx } from "../store/types.js";
 import { appendRuns } from "./runs-stream.js";
 import type { SealedWebhookSecret } from "../keys/webhooks.js";
@@ -551,6 +553,10 @@ async function runOutcome(
   const skipped = (reason: string, sessionId: string | null = null): Partial<Outcome> => ({ status: "skipped", reason, sessionId });
   const failed = (reason: string, sessionId: string | null = null): Partial<Outcome> => ({ status: "failed", reason, sessionId });
   if (agent.desiredState === "off") return skipped("paused");
+  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): an Agent that runs
+  // a flow saved before starts no turn, so its triggers' runs start nothing.
+  const version = await t.agentManifest(agent.manifestName, agent.manifestVersion);
+  if (version && isWorkflowHarness(version.body.harness)) return skipped("agent_is_flow");
   // The hourly cap in force: the manifest's `runtime.limits.triggers.runsPerHour`, never above the Tenant's.
   const { runsPerHour } = triggerLimitsInForce(await readRuntimeLimits(t), agent.applied?.limits);
   const hourAgo = new Date(Date.parse(firedAt) - HOUR_MS).toISOString();

@@ -1,6 +1,6 @@
 /**
  * Flow ceilings for the engine: the Tenant's Runtime limits `flowMapItems`
- * and `flowLoopIterations`, which a flow's `turn.start.options.flowLimits` carries.
+ * and `flowLoopIterations`, read as each segment starts.
  */
 
 import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
@@ -12,7 +12,7 @@ export type FlowOperatorLimits = {
 };
 
 /**
- * What the engine holds a flow to when its `turn.start` names no limits: the defaults of the
+ * What the engine holds a flow to when its segment names no limits: the defaults of the
  * Runtime limits `flowMapItems` and `flowLoopIterations`, which a Tenant sets.
  */
 export const FLOW_OPERATOR_DEFAULTS: FlowOperatorLimits = {
@@ -20,7 +20,7 @@ export const FLOW_OPERATOR_DEFAULTS: FlowOperatorLimits = {
   maxLoopIterations: RUNTIME_LIMIT_DEFAULTS.flowLoopIterations,
 };
 
-/** How many characters of a value a flow's failure message quotes, by default (engine config). */
+/** How many characters of a value a flow's failure message quotes, by default (Host tuning `engine.flowValueChars`). */
 export const DEFAULT_FLOW_VALUE_CHARS = 80;
 
 export function resolveOperatorLimits(

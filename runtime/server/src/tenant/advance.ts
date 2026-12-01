@@ -1,9 +1,8 @@
 /**
  * The advance: the Tenant's `WorkerHandlers.advance`. It takes ownership
- * of the session, runs one segment of its turn with the engine its definition asks for
- * (`runDurable` for agents, `runFlowDurable` for workflows) and settles the result — status,
- * checkpoint, `turn.*` events, linked-workflow wakes and fail-fast sibling cancels — then
- * releases ownership.
+ * of the session, runs one segment of its turn (an agent's in a harness, a workflow's in this
+ * process with the Runtime's own flow engine) and settles the result — status, checkpoint,
+ * `turn.*` events, linked-workflow wakes and fail-fast sibling cancels — then releases ownership.
  *
  * Ownership:
  * - **Take.** One transaction takes the lease (`Tx.takeOwnership`). A live lease held by
@@ -22,10 +21,16 @@
  *   is dropped when the lease is lost or released. A harness gets it with its run.
  * - **Release** when the advance ends, whatever the outcome.
  *
- * The segment runs in a harness (Harness API v1, `harness-api/`): the advance offers it with
- * its `turn.start`, the in-process harness (or one attached to the Tenant) readies the
+ * An agent's segment runs in a harness (Harness API v1, `harness-api/`): the advance offers it
+ * with its `turn.start`, the in-process harness (or one attached to the Tenant) readies the
  * session's MCP servers, runs the engine and reports how it ended, and the advance settles
  * that exactly as it settled the engine's result.
+ *
+ * A workflow session's segment never goes to a harness: a flow is something an agent calls, and
+ * the Runtime runs it (`runFlowSegment`). The flow engine (`flows/`) resolves its effects through
+ * the same journal a harness's run reaches (`flows/host.ts`), so its effect ids, request hashes,
+ * rows and events are the ones a turn journaled while our harness ran flows, and core renews the
+ * lease for the whole segment.
  *
  * Session outcomes never throw out of `advance`: a segment that throws is settled as a
  * failed turn. Only infrastructure errors (the Session Store is unreachable) throw, and the
@@ -39,11 +44,16 @@
  * ownership and returns `busy`, so the next advance resumes the segment with the outcomes
  * already recorded; an `ownership.lost` leaves the session to the advance that owns it.
  */
+import { runDurable, type DurableCheckpoint } from "@nylorun/harness/run";
 import {
-  runDurable,
+  DEFAULT_FLOW_VALUE_CHARS,
   runFlowDurable,
-  type DurableCheckpoint,
-} from "@nylorun/harness/run";
+  type FlowCheckpoint,
+} from "../flows/index.js";
+import { flowHost } from "../flows/host.js";
+import { flowLimitsOf } from "../core/limits.js";
+import { readRuntimeLimits } from "./runtime-limits.js";
+import { bulkOutcomes } from "../harness-api/record.js";
 import type { JsonValue } from "@nylorun/core/define";
 import type { EventWriter, LiveEvent } from "@nylorun/core/contracts";
 import { redactTokens } from "../harness-api/redact.js";
@@ -175,7 +185,10 @@ export async function advance(
   const placed: Placed = {};
   try {
     await grantRun(ctx, lease, run);
-    await runRemoteSegment(ctx, lease, taken.session, controller, run, () => heartbeat.stop(), placed);
+    if (isWorkflowManifest(taken.session.manifest))
+      await runFlowSegment(ctx, lease, taken.session, controller, placed);
+    else
+      await runRemoteSegment(ctx, lease, taken.session, controller, run, () => heartbeat.stop(), placed);
   } catch (error) {
     if (error instanceof RunLost) {
       ctx.config.logger.warn("advance lost its harness; the lease lapses and the session is taken over", {
@@ -403,6 +416,53 @@ async function runRemoteSegment(
       error instanceof RunLost
     )
       throw error;
+    stopIfLeaving(signal);
+    // A segment stopped by its deadline fails with the deadline, not the abort it caused.
+    const deadline = signal.aborted && signal.reason instanceof AdvanceDeadlineError;
+    await settleFailure(ctx, lease, started, deadline ? signal.reason : error);
+  }
+}
+
+/**
+ * Runs one segment of a workflow session in this process and settles it as a harness's run is
+ * settled: the flow engine over the Runtime's journal (`flows/host.ts`), held to the Tenant's
+ * Runtime limits `flowMapItems` and `flowLoopIterations`. No harness takes it, so core renews the
+ * lease throughout. Throws only `ownership.lost`, `SegmentStopped` and infrastructure errors.
+ */
+async function runFlowSegment(
+  ctx: TenantContext,
+  lease: Lease,
+  started: Session,
+  controller: AbortController,
+  placed: Placed
+): Promise<void> {
+  const { signal } = controller;
+  if (started.environmentId !== undefined) placed.environment = started.environmentId;
+  try {
+    const segment = await ownedTx(ctx.store, lease.sessionId, lease.epoch, async (t, current: Session) => ({
+      current,
+      limits: await readRuntimeLimits(t),
+      // The segment's settled effects, which it replays without asking the journal again.
+      outcomes: current.checkpoint ? await bulkOutcomes(t, current, current.checkpoint) : [],
+    }));
+    const { current } = segment;
+    const result = await runFlowDurable({
+      manifest: current.manifest,
+      checkpoint: current.checkpoint as FlowCheckpoint,
+      host: flowHost({ ctx, lease, signal }, segment.outcomes),
+      signal,
+      limits: flowLimitsOf(segment.limits),
+      valueChars: hostTuning().engine.flowValueChars ?? DEFAULT_FLOW_VALUE_CHARS,
+    });
+    stopIfLeaving(signal);
+    if (
+      signal.reason instanceof AdvanceDeadlineError &&
+      (result.status === "cancelled" || result.status === "failed")
+    )
+      await settleFailure(ctx, lease, started, signal.reason);
+    else await settle(ctx, lease, started, result);
+  } catch (error) {
+    if (isOwnershipLost(error) || error instanceof SegmentStopped) throw error;
     stopIfLeaving(signal);
     // A segment stopped by its deadline fails with the deadline, not the abort it caused.
     const deadline = signal.aborted && signal.reason instanceof AdvanceDeadlineError;

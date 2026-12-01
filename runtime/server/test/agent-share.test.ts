@@ -15,6 +15,7 @@ import {
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession } from "./support/agents.js";
+import { withFlowCaller } from "./support/flows.js";
 
 const agentManifest = () => ({ manifestSchemaVersion: 7 as const, id: "bot", name: "Bot" });
 
@@ -130,9 +131,17 @@ it("shares the workspace of one Agent between sessions, and runs their turns at 
 
 it("runs a flow tree's turns and another session's turn on one Agent together", { timeout: 60_000 }, async () => {
   const { model, open: release } = gated("none");
-  const { tenant, headers, call, open, message, view, until, settled } = await boot(model);
+  // The desk calls its flow at once; the flow's drafter waits at the gate.
+  const { tenant, headers, call, open, message, view, until, settled } = await boot(
+    withFlowCaller(model, "drafting", "desk"),
+  );
   const desk = Agent({ id: "desk", name: "desk" })
-    .pipe(Agent({ id: "drafter", name: "drafter" }).instructions("Draft."))
+    .instructions("Call drafting.")
+    .subagents(
+      Agent({ id: "drafting", description: "Drafts." }).pipe(
+        Agent({ id: "drafter", name: "drafter" }).instructions("Draft."),
+      ),
+    )
     .build();
   await deploy(tenant.url, headers, desk, { id: "desk/ws", runtime: { kind: "virtual" } });
   await open("desk-1", "desk/ws", "ada");

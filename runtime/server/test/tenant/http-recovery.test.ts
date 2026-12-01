@@ -18,6 +18,7 @@ import { MemoryExecution } from "../../src/execution/memory.js";
 import { TenantWorkers } from "../../src/tenant/worker.js";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { startTestTenant } from "../support/tenant.js";
+import { openFlowTurn } from "../support/flows.js";
 
 const APP = "http-recovery-token-aaaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
@@ -77,9 +78,20 @@ async function boot(url: string, kind: Kind): Promise<Started> {
   });
   open.push(() => runtime.close());
   const slow = http({ name: "slow", input: z.object({ value: z.number() }), url });
-  const agent =
-    kind === "tool" ? Agent({ id: "bot", name: "Bot" }).tools(slow).build() : Agent({ id: "bot" }).pipe(slow).build();
-  await deploy(runtime.url, headers, agent);
+  if (kind === "stage") {
+    // A flow's turn the Runtime runs itself: one opened before flows ran only as tools, whose
+    // segment is advanced the same way as the linked session of a flow an agent calls.
+    await deploy(runtime.url, headers, Agent({ id: "bot", name: "Bot" }).instructions("Host the flow.").build());
+    await openFlowTurn(runtime, {
+      sessionId: "s1",
+      agent: "bot",
+      ownerUserId: "u",
+      manifest: Agent({ id: "bot" }).pipe(slow).build().manifest,
+      input: { value: 7 },
+    });
+    return runtime;
+  }
+  await deploy(runtime.url, headers, Agent({ id: "bot", name: "Bot" }).tools(slow).build());
   expect((await openSession(runtime.url, headers, "s1", { agent: "bot", ownerUserId: "u" })).ok).toBe(true);
   const message = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
     method: "POST",
@@ -88,7 +100,7 @@ async function boot(url: string, kind: Kind): Promise<Started> {
       type: "message",
       requestId: "m1",
       idempotencyKey: "m1",
-      ...(kind === "tool" ? { content: "hello" } : { data: { value: 7 } }),
+      content: "hello",
     }),
   });
   expect(message.ok).toBe(true);

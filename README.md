@@ -137,7 +137,7 @@ is also available as Markdown: add `.md` to its URL.
 | Example | Shows |
 | --- | --- |
 | [`examples/agents/triage`](./examples/agents/triage) | An agent written as a folder of Markdown and JSON |
-| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | One flow agent with map, parallel, loop and an HTTP tool |
+| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and an HTTP stage |
 | [`examples/self-host`](./examples/self-host) | Keycloak and oauth2-proxy in front of a Tenant, with an end-to-end smoke |
 | [`examples/harness-minimal`](./examples/harness-minimal) | Your own harness on the Harness API |
 | [`examples/observability`](./examples/observability) | OpenTelemetry metrics and traces from the Runtime |

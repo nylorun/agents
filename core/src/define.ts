@@ -11,7 +11,7 @@ export type {
   HarnessErrorDetails,
   HarnessErrorOptions,
 } from "./errors.js";
-export type { AgentTool, BuiltAgent } from "./types/agent.js";
+export type { AgentTool, BuiltAgent, FlowTool } from "./types/agent.js";
 export {
   DELEGATE_INPUT_SCHEMA,
   delegateManifest,

@@ -383,7 +383,8 @@ which had agent definitions, environment manifests and Environments:
   a person gets the `404` of a missing one).
 - **Turns**: sessions on one Agent share its `/workspace` and run their turns at the same time;
   one turn per session. Which sessions work on one disk, and when, is your app's call: give work
-  that must not share files its own Agent (or a fork). A flow's child sessions run on its Agent.
+  that must not share files its own Agent (or a fork). A flow an agent calls runs, with its
+  agents, in sessions on the caller's Agent.
   Stop, reset, snapshot and restore wait until no turn runs (`409 agent_busy`).
 - **State**: the view's `state` is `working`, `sleeping`, `input_required`, `failing` or
   `paused`, with `attention` naming the sessions behind it, and `compute.state` its sandbox's
@@ -489,7 +490,7 @@ ours, by default), `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `
 the agent's `model` (below) and the harness's own `loop` settings (ours reads `plan`: `true`
 offers the agent `update_plan`, whose calls are `plan.updated` events; and `connections`: `true`
 offers it `request_connection`, which pauses the turn on an interaction whose `metadata.kind` is
-`connection`), or a flow (`kind: "workflow"`); and `runtime`, the
+`connection`); and `runtime`, the
 Agent's kind and what it gets (`image`, `network`, `setup`, `files`, `limits`, `lifecycle` and
 the secret slots, `secrets`). Its JSON Schema is
 `https://docs.nylorun.com/schemas/agent-manifest/v8.6.json` (v8 with `harness.model`,
@@ -569,6 +570,18 @@ too, and `v8.json` without `harness.model` too)
   (`virtual` or `pod`). It also refuses what the Tenant's limits do not allow, files it does not
   hold, a tool that runs your code and a tool's `approval` (the Tenant's
   [tool policy](#tool-policy) decides).
+- **Flows are tools agents call** (Host feature `flows-as-tools`). A flow (workflow manifest v3:
+  a chain, Switch, Parallel, Map and Loop over agents, verifiers and HTTP stages) is a subagent
+  whose body is the flow: a `harness.tools` entry whose `agent` is the flow, `.subagents(flow)`
+  in TypeScript, `agents/<id>/flow.json` in a folder. The agent calls it with `{ task }`, and the
+  Runtime runs the flow itself, in its own process, in a session linked to the call on the
+  caller's Agent, each stage's agent in a session of its own; the flow's output is the tool's
+  result. A flow is never an Agent's own manifest: a save whose harness section is one
+  (`kind: "workflow"`, or a folder with `flow.json` at its root) is `400 manifest_is_flow`. An
+  Agent of a flow version saved before opens no session (`409 agent_is_flow`), takes no message,
+  and skips its triggers' runs (`agent_is_flow`); its turns already running end as they would.
+  The flow limits `flowConcurrency`, `flowMapItems` and `flowLoopIterations`
+  ([Runtime limits](#runtime-limits)) hold each flow turn.
 - **Agent folders.** Author a manifest as a folder (format `agent-folder/1`; or
   `agent-folder/2`, which declares every engine feature it uses in `engine:`):
   `AGENT.md` (frontmatter `name` and `description`, optionally `model: <provider>/<model>` and
@@ -576,7 +589,8 @@ too, and `v8.json` without `harness.model` too)
   Plugins syntax; `Authorization: Bearer ${NAME}` names a `bearer` slot, derived for the server's
   URL when `runtime.json` declares none), `runtime.json` (which may `"extends"` a shared file),
   `skills/<name>/`, HTTP `tools/<name>.json`, `triggers/<id>.md`, `files/**`, subagents in
-  `agents/<id>/`, a flow in `flow.json` and vendored Agent Plugins in `plugins/<name>/`; a
+  `agents/<id>/` (a flow the agent calls is one, with its `flow.json`) and vendored Agent Plugins
+  in `plugins/<name>/`; a
   `.nyloignore` leaves files out. The [CLI's README](../../cli/nylorun/README.md#agent-manifests-apply)
   shows each. Each kind of file has a JSON Schema at
   `https://docs.nylorun.com/schemas/agent-folder/v1/<kind>.json` (`runtime.2`, `tool`, `mcp` and
@@ -720,7 +734,7 @@ in `timezone`, an IANA name, UTC by default), `at` (one time, RFC 3339 with an o
   A session message's `delivery: "steer"` (Host feature `steer`), or A2A's
   `metadata.delivery: "steer"` (Host feature `a2a-steer`), has the running turn take the message
   before its next step; the A2A task answered says `metadata.delivery: "steered"`, or `"queued"`
-  when the message started a turn or waits as a queued one (a workflow's session).
+  when the message started a turn or waits as a queued one.
 - **Limits.** `triggersPerAgent`, `triggerMinIntervalMs`, `triggerRunsPerHour` (the guard against
   an Agent triggering itself), `triggerPromptChars`, `triggerRunRetentionMs`, `wakeMaxAheadMs`,
   `wakeNoteChars`, `webhookBodyBytes`, `sessionQueuedMessages` and `queuedStartMs`
@@ -1830,7 +1844,7 @@ curl -X PUT "$NYLORUN_RUNTIME_URL/v1/tenant/tool-policy" \
 a call when every selector it sets matches: `tool` (the tool's own name: an MCP tool's name on
 its server, such as `create_issue`, or an HTTP tool's declared name; `*` matches any run of
 characters), `server` (an MCP server's name), `kind` (`mcp` or `http`), `agent` (the agent that
-calls it: its manifest's name, or a subagent's or a flow agent's id; the manifest's name also
+calls it: its manifest's name, or a subagent's or a flow's id; the manifest's name also
 matches its subagents' calls, so a rule for an agent covers the agents it uses as tools), and `when` (fields of the input by dotted path, each tested with `equals`, `in`, `gt`,
 `gte`, `lt`, `lte` or `matches`). The strictest rule that matches decides, whatever their order;
 a call no rule matches runs.

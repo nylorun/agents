@@ -7,7 +7,7 @@ import type {
   ToolSchemaSource,
   SchemaOutput,
 } from "../types/tool.js";
-import type { AgentTool, BuiltAgent } from "../types/agent.js";
+import type { AgentTool, BuiltAgent, FlowTool } from "../types/agent.js";
 import type { AgentManifest, AgentRequirements, McpServerManifest } from "../types/manifest.js";
 import type { WorkflowBinding, WorkflowManifest } from "../types/workflow.js";
 import type { Implementations } from "./implementations.js";
@@ -229,12 +229,15 @@ export class AgentBuilder<
     return this.withAgentItems("tools()", { tools });
   }
 
-  /** Add agents the model may delegate a self-contained task to. */
-  subagents(...agents: readonly AgentTool[]): this {
+  /**
+   * Add agents the model may delegate a self-contained task to, and flows it may call: a flow
+   * runs only as such a tool, in a session of its own the Runtime links to the call.
+   */
+  subagents(...agents: readonly (AgentTool | FlowTool)[]): this {
     for (const agent of agents)
       if (!isAgentItem(agent))
         throw new HarnessError("configuration.invalid", ".subagents() takes agents; tools belong in .tools()");
-    return this.withAgentItems("subagents()", { tools: agents });
+    return this.withAgentItems("subagents()", { tools: agents as readonly AgentTool[] });
   }
 
   /** Declare MCP servers. A server's `name` defaults to its key; calls merge. */

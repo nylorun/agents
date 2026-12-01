@@ -10,15 +10,18 @@ import {
 } from "@nylorun/agents";
 import type { HostEffect } from "@nylorun/harness/run";
 import type { ModelProvider } from "../src/core/provider.js";
+import { deriveSessionId } from "../src/core/flow-host.js";
 import { startTestTenant } from "./support/tenant.js";
 import { manifestOf, writeManifest } from "./support/agents.js";
+import { CALLER, flowCaller, runFlow, withFlowCaller, type FlowEvent } from "./support/flows.js";
 
 /**
- * Flow agents, end to end: a flow agent is saved as one agent manifest whose harness section is
- * the flow (`kind: "workflow"`, workflow manifest v3's `root` and `agents`), and runs on the
- * Agent made from it. Its leaves run from the embedded `agents`, in sessions on the flow's Agent
- * named by leaf paths, so wrapping a step in a Loop keeps the step's session. The flow calls no
- * developer code: every stage is an agent turn, and a manifest with a tool stage is refused.
+ * Flows, end to end: a flow is a tool an agent calls, a subagent whose body is the flow
+ * (workflow manifest v3's `root` and `agents`, inlined in the agent's manifest). The Runtime runs
+ * it in a linked workflow session on the caller's Agent; its leaves run from the embedded
+ * `agents`, in sessions on that Agent named by leaf paths, so wrapping a step in a Loop keeps the
+ * step's session. The flow calls no developer code: every stage is an agent turn, and a manifest
+ * with a tool stage is refused.
  */
 
 const APP = "workflow-v3-app-token-aaaaaaaaaaa";
@@ -72,42 +75,20 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-type Event = { type: string; sessionId: string; payload: any };
+type Event = FlowEvent;
 
+/** Saves the caller of `workflow` and its Agent, sends `message`, and returns how the flow's turn ended. */
 async function run(workflow: BuiltWorkflow, message: string, provider: ModelProvider = model()) {
-  const tenant = await startTestTenant({ applicationKey: APP, modelProvider: provider });
+  const tenant = await startTestTenant({
+    applicationKey: APP,
+    modelProvider: withFlowCaller(provider, workflow.manifest.id),
+  });
   cleanups.push(() => tenant.close());
   const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-  await client.agentManifests.save({ agent: workflow });
-  await client.agents.put(workflow.id, { manifest: workflow.id });
-
-  const session = await client.createSession({ id: "desk-session", agent: workflow.id, ownerUserId: "user-1" });
-  const events: Event[] = [];
-  const done = (async () => {
-    for await (const event of session.observe()) {
-      events.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
-      if (
-        event.sessionId === session.id &&
-        (event.type === "turn.completed" || event.type === "turn.failed")
-      )
-        return true;
-    }
-    return false;
-  })();
-  await session.input(message, { idempotencyKey: "msg-1" });
-  const settled = await Promise.race([
-    done,
-    new Promise<false>((resolve) => setTimeout(() => resolve(false), 8_000)),
-  ]);
-  if (!settled) {
-    const view = await session.inspect();
-    throw new Error(
-      `turn did not settle (status ${view.status}); events:\n` +
-        events.map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n")
-    );
-  }
-  const last = events.at(-1)!;
-  return { type: last.type, payload: last.payload, events, client };
+  await client.agentManifests.save({ agent: flowCaller(workflow) });
+  await client.agents.put(CALLER, { manifest: CALLER });
+  const result = await runFlow(client, { sessionId: "desk-session", message });
+  return { ...result, client };
 }
 
 function outputOf(result: Awaited<ReturnType<typeof run>>): JsonValue {
@@ -131,8 +112,8 @@ const shouter = Agent({ id: "shouter" })
   .output(z.object({ loud: z.string() }));
 
 describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
-  it("runs a flow agent: embedded leaves, a Map over the items one of them returns", async () => {
-    const desk = Agent({ id: "desk" }).pipe(writer, splitter).map(shouter).build();
+  it("runs a flow an agent calls: embedded leaves, a Map over the items one of them returns", async () => {
+    const desk = Agent({ id: "desk", description: "Runs the desk." }).pipe(writer, splitter).map(shouter).build();
     expect(desk.manifest.workflowSchemaVersion).toBe(3);
 
     const result = await run(desk, "go");
@@ -145,28 +126,28 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
     expect(result.events.some((e) => e.type === "loop.iteration")).toBe(false);
     expect(result.events.some((e) => e.type.startsWith("action."))).toBe(false);
 
-    // Leaves are embedded: only the flow agent's manifest is saved.
-    expect((await result.client.agentManifests.list()).map((manifest) => manifest.name)).toEqual(["desk"]);
-    // Each leaf's session runs on the flow's Agent, under its manifest version.
+    // Leaves are embedded: only the caller's manifest is saved.
+    expect((await result.client.agentManifests.list()).map((manifest) => manifest.name)).toEqual([CALLER]);
+    // Each leaf's session runs on the caller's Agent, under its manifest version.
     for (const { sessionId } of linked(result.events))
       expect(await result.client.session(sessionId).inspect()).toMatchObject({
-        agentId: "desk",
-        manifest: { name: "desk", version: 1 },
+        agentId: CALLER,
+        manifest: { name: CALLER, version: 1 },
         status: "completed",
       });
   });
 
-  it("refuses a flow agent with a tool stage: it would run the developer's code", async () => {
-    const desk = Agent({ id: "desk" }).pipe(writer, split).build();
+  it("refuses a flow with a tool stage: it would run the developer's code", async () => {
+    const caller = flowCaller(Agent({ id: "desk", description: "Runs the desk." }).pipe(writer, split).build());
     const tenant = await startTestTenant({ applicationKey: APP, modelProvider: model() });
     cleanups.push(() => tenant.close());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-    await expect(client.agentManifests.save({ agent: desk })).rejects.toThrow(/tool stage 'split'.*runs your code/);
+    await expect(client.agentManifests.save({ agent: caller })).rejects.toThrow(/tool stage 'split'.*runs your code/);
     // The Runtime refuses it too, when a client sends it anyway.
     const response = await writeManifest(
       tenant.url,
       { authorization: `Bearer ${tenant.applicationKey}`, "content-type": "application/json" },
-      manifestOf(desk),
+      manifestOf(caller),
     );
     expect(response.status).toBe(400);
     expect(JSON.stringify(response.body)).toMatch(/runs agents from their manifests alone/);
@@ -175,7 +156,7 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
 
   it("shows a later agent the original request beside its own input", async () => {
     const seen: Record<string, string[]> = {};
-    const desk = Agent({ id: "desk" })
+    const desk = Agent({ id: "desk", description: "Runs the desk." })
       .pipe(Agent({ id: "drafter" }).instructions("Draft."), Agent({ id: "editor" }).instructions("Edit."))
       .build();
     const result = await run(desk, "Write about tides.", model([], seen));
@@ -185,13 +166,14 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
   });
 
   it("keeps a step's session when the step is wrapped in a Loop, and records the verdict", async () => {
-    const plain = await run(Agent({ id: "desk" }).pipe(fixer).build(), "fix");
-    const looped = await run(Agent({ id: "desk" }).loop(fixer, { verify: judge, max: 2 }).build(), "fix");
+    const plain = await run(Agent({ id: "desk", description: "Runs the desk." }).pipe(fixer).build(), "fix");
+    const looped = await run(Agent({ id: "desk", description: "Runs the desk." }).loop(fixer, { verify: judge, max: 2 }).build(), "fix");
     expect(outputOf(plain)).toBe(outputOf(looped));
     const [before] = linked(plain.events);
     const [after, verifier] = linked(looped.events);
-    expect(before).toEqual({ path: "fixer", sessionId: expect.any(String) });
-    expect(after).toEqual(before);
+    // The step's session is named by the flow's session and the step's path, Loop or not.
+    expect(before).toEqual({ path: "fixer", sessionId: deriveSessionId(plain.flowSessionId, "fixer") });
+    expect(after).toEqual({ path: "fixer", sessionId: deriveSessionId(looped.flowSessionId, "fixer") });
     expect(verifier).toEqual({ path: "judge", sessionId: expect.any(String) });
     expect(looped.events.filter((e) => e.type === "loop.iteration").map((e) => e.payload.path)).toEqual([
       "@0",
@@ -205,7 +187,7 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
 
   it("retries with the verifier's feedback and stops after max attempts with loop.exhausted", async () => {
     const seen: Record<string, string[]> = {};
-    const desk = Agent({ id: "desk" }).loop(fixer, { verify: judge, max: 2, id: "fix" }).build();
+    const desk = Agent({ id: "desk", description: "Runs the desk." }).loop(fixer, { verify: judge, max: 2, id: "fix" }).build();
     const result = await run(desk, "fix", model([{ pass: false, feedback: "still broken" }], seen));
     expect(result.type).toBe("turn.failed");
     expect(JSON.stringify(result.payload)).toContain("loop.exhausted");

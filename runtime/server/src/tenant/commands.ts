@@ -35,12 +35,8 @@ import type {
   MessageEventBody,
   SessionCommand,
 } from "@nylorun/core/contracts";
-import {
-  createDurableCheckpoint,
-  createFlowCheckpoint,
-  resumeFlowCheckpoint,
-  type FlowCheckpoint,
-} from "@nylorun/harness/run";
+import { createDurableCheckpoint } from "@nylorun/harness/run";
+import { createFlowCheckpoint, resumeFlowCheckpoint, type FlowCheckpoint } from "../flows/index.js";
 import type { JsonValue } from "@nylorun/core/define";
 import {
   commandKey,
