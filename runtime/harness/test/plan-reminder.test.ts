@@ -94,6 +94,18 @@ describe("planReminder", () => {
     ).toContain(`${PLAN_REMINDER_CALLS + 1} tool calls`);
   });
 
+  it("reminds a plugin agent, whose tool is nylorun__update_plan", () => {
+    const pluginPlan = { name: "nylorun__update_plan", args: PLAN };
+    const text = planReminder(
+      request(
+        [candidate("turn", pluginPlan), ...bashSteps(PLAN_REMINDER_CALLS)],
+        ["nylorun__update_plan", "bash"],
+      ),
+    );
+    expect(text).toContain('"Find the failing runs" as active');
+    expect(text).toContain("call nylorun__update_plan now");
+  });
+
   it("starts counting again from each update_plan", () => {
     const transcript = [
       candidate("turn", plan()),
