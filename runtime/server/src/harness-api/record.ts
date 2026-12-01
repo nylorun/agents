@@ -78,6 +78,8 @@ import {
   toolKindOf,
   type ToolRow,
 } from "./tool-journal.js";
+import { isRuntimeServerTarget, runtimeOperationOf, runtimeServerFacts } from "@nylorun/core/engine";
+import { runtimeServerTurnOf } from "./start.js";
 
 /** What a run's journal writes are scoped by: the advance's lease and its signal. */
 export interface RecordScope {
@@ -160,7 +162,7 @@ export async function recordIntent(
       if (
         existing.status === "invoking" &&
         existing.request.kind === "tool" &&
-        (existing.request as HostEffect).target?.kind === "runtime" &&
+        runtimeOperationOf((existing.request as HostEffect).target) !== undefined &&
         existing.approval?.approved === true
       )
         return { status: "completed", outcome: await serveRuntimeRow(t, s, existing, scope, toArm) };
@@ -253,10 +255,18 @@ export async function recordIntent(
     // An operation the Runtime serves itself: settled here, in the call's own
     // transaction, keyed by its effect id, so a replay finds it completed. The Tenant's tool
     // policy decides it first: a rule of kind `runtime` may deny it or hold it for a person.
-    if (request.kind === "tool" && request.target?.kind === "runtime") {
+    // A harness names it as a `runtime` operation, or calls it as a tool of the `nylorun`
+    // server the turn's facts list (`runtimeServerFacts`); both are the same call.
+    const operation = request.kind === "tool" ? runtimeOperationOf(request.target) : undefined;
+    if (request.kind === "tool" && (operation !== undefined || isRuntimeServerTarget(request.target))) {
       const row: StoredEffect = { request, requestHash, status: "invoking", ...firstSend(toolKindOf(s, agentManifest, request)) };
+      // A `nylorun` tool the Runtime didn't list for this agent and turn is unknown to it.
+      const unlisted =
+        request.target?.kind === "mcp" && !(await listsRuntimeTool(t, s, request.agent?.id, request.target.tool))
+          ? { kind: "failed", code: "tool.unknown", message: `The Runtime does not serve ${request.target.tool} to this agent` }
+          : undefined;
       // Off means off: a call the session's agent cannot make is refused unasked.
-      const unavailable = request.target.operation === "triggers" ? await triggersRefusal(t, s, request) : undefined;
+      const unavailable = unlisted ?? (operation === "triggers" ? await triggersRefusal(t, s, request) : undefined);
       if (unavailable) {
         row.attempts = 0;
         return { status: "completed", outcome: await settleToolRow(t, s, row, unavailable, { writer: coreIn(scope) }) };
@@ -312,6 +322,15 @@ export async function recordIntent(
 }
 
 /**
+ * Whether the turn's `nylorun` server lists `tool` for the agent `agentId` (the root agent when
+ * absent): what the Runtime told the harness it serves.
+ */
+async function listsRuntimeTool(t: Tx, s: Session, agentId: string | undefined, tool: string): Promise<boolean> {
+  const servers = runtimeServerFacts(turnManifestOf(s), await runtimeServerTurnOf(t, s));
+  return servers.some((server) => server.agentId === agentId && server.tools.some((item) => item.name === tool));
+}
+
+/**
  * Serves the `runtime` effect of tool row `row` in `t` and settles the row:
  * `memory`, `schedule_wake` or `triggers`. Rows a `triggers` call wrote go on `toArm`.
  */
@@ -323,7 +342,7 @@ async function serveRuntimeRow(
   toArm: AgentTriggerRow[],
 ): Promise<{ value: unknown }> {
   const request = row.request as HostEffect;
-  const operation = request.target?.kind === "runtime" ? request.target.operation : undefined;
+  const operation = runtimeOperationOf(request.target);
   let served: unknown;
   if (operation === "memory") served = await serveMemoryTool(t, s, request);
   else if (operation === "triggers") {

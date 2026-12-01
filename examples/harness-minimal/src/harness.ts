@@ -4,7 +4,10 @@
  * call the Model Gate, run the `bash` calls the model asks for, and settle with `turn.completed`.
  * Every model and tool call is journaled with `effect.intent` before it runs and
  * `effect.outcome` after, so a run that starts over replays what already happened instead of
- * doing it again. It declares no workspace and uses no MCP.
+ * doing it again. It declares no workspace and opens no MCP server itself. It does offer the
+ * Runtime's own tools, the `nylorun` server that `turn.start.mcp` lists (memory, triggers): it
+ * calls them as MCP tools, and core serves each call as it journals it, so this harness needs no
+ * code of its own for them.
  *
  * Each outcome it reports is one entry of the record, which refuses one past the Runtime limit
  * `turn.start.limits.recordEntryBytes` (`limit_exceeded`). So a command whose output would not fit
@@ -106,6 +109,31 @@ const BASH: ModelCallTool = {
     additionalProperties: false,
   },
 };
+
+/** The Runtime's own server, whose tools core serves itself as it journals each call. */
+const RUNTIME_SERVER = "nylorun";
+
+/**
+ * The tools of the Runtime's own server that `turn.start.mcp` lists for the root agent, named for
+ * the model `nylorun__<tool>` (each name to the server's tool name), and the server's text.
+ */
+function runtimeServerOf(mcp: TurnStart["mcp"]): {
+  tools: ModelCallTool[];
+  served: Map<string, string>;
+  instructions?: string;
+} {
+  const server = mcp?.servers.find((item) => item.name === RUNTIME_SERVER && item.agentId === undefined);
+  const tools = (server?.tools ?? []).filter((tool) => tool.enabled);
+  return {
+    tools: tools.map((tool) => ({
+      name: `${RUNTIME_SERVER}__${tool.name}`,
+      ...(tool.description === undefined ? {} : { description: tool.description }),
+      inputSchema: tool.inputSchema as ModelCallTool["inputSchema"],
+    })),
+    served: new Map(tools.map((tool) => [`${RUNTIME_SERVER}__${tool.name}`, tool.name])),
+    ...(server?.instructions === undefined ? {} : { instructions: server.instructions }),
+  };
+}
 
 /** The parts of a checkpoint this harness reads. `state` is what it settled the last turn with. */
 interface Checkpoint {
@@ -301,10 +329,13 @@ async function segment(
   // agent's own, then ours.
   const sandbox = run.start.agent?.sandbox;
   const bash = sandbox === undefined ? undefined : BASH;
-  const tools: ModelCallTool[] = bash ? [bash] : [];
+  // The Runtime's own tools, which core serves: this harness only journals their calls.
+  const runtime = runtimeServerOf(run.start.mcp);
+  const tools: ModelCallTool[] = [...(bash ? [bash] : []), ...runtime.tools];
   const instructions = [
     ...(manifest.instructions ?? []),
     ...(sandbox ? [`You can run commands with bash; the working directory is ${sandbox.workspace}.`] : []),
+    ...(runtime.instructions === undefined ? [] : [runtime.instructions]),
   ];
 
   const { entries: before } = await channel.request("transcript.read", { runId });
@@ -357,6 +388,28 @@ async function segment(
     const results: ToolResult[] = [];
     for (const toolCall of calls) {
       const identity = { callId: toolCall.id, toolName: toolCall.name };
+      const served = runtime.served.get(toolCall.name);
+      if (served !== undefined) {
+        // A tool of the Runtime's own server: core serves it as it journals the intent and
+        // answers its outcome, so there is nothing for this harness to run.
+        const effectId = effectIdOf(turnId, segmentNo, "tool", `${step}:${toolCall.id}`);
+        const tool = await journal(
+          {
+            effectId,
+            kind: "tool",
+            toolName: toolCall.name,
+            target: { kind: "mcp", server: RUNTIME_SERVER, tool: served },
+            input: toolCall.args,
+            context: { callId: toolCall.id, invocationId: `${stepId}:${toolCall.id}`, stepId },
+          },
+          async () => {
+            throw new Error(`The Runtime serves ${toolCall.name} itself`);
+          },
+        );
+        if (tool.status !== "completed") return suspended(runId, tool);
+        results.push(toolResultOf(identity, tool.value));
+        continue;
+      }
       if (!bash || toolCall.name !== bash.name) {
         // Nothing runs, so nothing is journaled: the model hears it has no such tool.
         results.push({

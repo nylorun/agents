@@ -33,6 +33,7 @@ import type { Tx } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { declaredHttpTool } from "./http-tool.js";
+import { runtimeOperationOf } from "@nylorun/core/engine";
 
 /** The `tenant_settings` key the policy is kept under. */
 export const TOOL_POLICY_SETTING = "tool-policy";
@@ -124,15 +125,17 @@ export async function toolCallDecision(
  */
 export function policyCallOf(s: Pick<Session, "manifest">, request: HostEffect, kind: "mcp" | "http" | "runtime"): PolicyCall {
   const target = request.target;
+  // An operation the Runtime serves is read by its operation, however the harness named it.
+  const operation = kind === "runtime" ? runtimeOperationOf(target) : undefined;
   return {
     kind,
     tool:
-      target?.kind === "mcp" || target?.kind === "http"
-        ? target.tool
-        : target?.kind === "runtime"
-          ? target.operation
+      operation !== undefined
+        ? operation
+        : target?.kind === "mcp" || target?.kind === "http"
+          ? target.tool
           : (request.key ?? request.effectId),
-    ...(target?.kind === "mcp" ? { server: target.server } : {}),
+    ...(target?.kind === "mcp" && operation === undefined ? { server: target.server } : {}),
     agent: request.agent?.id ?? (s.manifest as { id: string }).id,
     ...(request.agent === undefined ? {} : { root: (s.manifest as { id: string }).id }),
     input: request.input,

@@ -34,6 +34,7 @@ import {
 } from "../tenant/transcript.js";
 import type { EffectDoc, Tx } from "../store/types.js";
 import { toolCallDuration, toolCallStatus } from "./tool-status.js";
+import { runtimeOperationOf } from "@nylorun/core/engine";
 
 /** A tool row's journal facts, kept in its body. */
 export interface ToolRowFacts {
@@ -90,6 +91,10 @@ export function toolKindOf(
 ): ToolCallPlace {
   const target = request.target;
   const kind = target?.kind;
+  // An operation the Runtime serves: its identity is the operation, as the policy names it,
+  // whether the harness named it so or called it as a tool of the `nylorun` server.
+  const operation = runtimeOperationOf(target);
+  if (operation !== undefined) return { toolKind: "runtime", tool: operation };
   if (target?.kind === "mcp") {
     const plugin = pluginOf(agentManifest, { server: target.server });
     return {
@@ -103,8 +108,6 @@ export function toolKindOf(
     const host = httpHostOf(declaredHttpTool(s.manifest, request.agent?.id, target.tool)?.http.url);
     return { toolKind: "http", ...(host === undefined ? {} : { server: host }), tool: target.tool };
   }
-  // An operation the Runtime serves: its identity is the operation, as the policy names it.
-  if (target?.kind === "runtime") return { toolKind: "runtime", tool: target.operation };
   const skill =
     request.skill !== undefined && agentManifest?.skills?.[request.skill] !== undefined
       ? request.skill
