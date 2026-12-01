@@ -2,21 +2,21 @@
   "version": 1,
   "channel": "beta",
   "packages": {
-    "core": "0.56.1-beta",
-    "harness": "0.38.3-beta",
-    "agents": "0.43.3-beta",
-    "admin": "0.23.2-beta",
-    "runtime": "0.60.2-beta",
-    "studio": "0.39.6-beta",
-    "nylorun": "0.35.4-beta",
-    "cli": "0.17.60-beta",
-    "create-agent": "0.16.62-beta"
+    "core": "0.56.2-beta",
+    "harness": "0.38.4-beta",
+    "agents": "0.43.4-beta",
+    "admin": "0.23.3-beta",
+    "runtime": "0.60.3-beta",
+    "studio": "0.39.7-beta",
+    "nylorun": "0.35.5-beta",
+    "cli": "0.17.61-beta",
+    "create-agent": "0.16.63-beta"
   },
   "compatibility": {
-    "harness": "0.38.3-beta",
-    "runtime": "0.60.2-beta",
-    "agents": "0.43.3-beta",
-    "admin": "0.23.2-beta",
-    "core": "0.56.1-beta"
+    "harness": "0.38.4-beta",
+    "runtime": "0.60.3-beta",
+    "agents": "0.43.4-beta",
+    "admin": "0.23.3-beta",
+    "core": "0.56.2-beta"
   }
 }
