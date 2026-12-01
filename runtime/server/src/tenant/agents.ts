@@ -1532,6 +1532,9 @@ export async function recordAttachment(t: Tx, sessionId: string, agentId: string
  * sandbox pods (`agent_unavailable`). A stopped or failed pod is asked to run again, with
  * its recipe applied, after the commit. A computer is not: it wakes on the run's
  * first command; only a failed one is asked to run, and a running one's turn counts as use.
+ *
+ * A workflow session starts a turn only as the linked session of a flow an agent called: one
+ * opened on a flow Agent before is `409 agent_is_flow`, and so are the messages queued on it.
  */
 export async function checkAgentTurn(
   t: Tx,
@@ -1539,6 +1542,15 @@ export async function checkAgentTurn(
   scope: AuthScope,
   ctx?: TenantContext,
 ): Promise<void> {
+  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): a workflow session
+  // the Runtime did not open for a call (`flowRootId`) was opened on a flow Agent before, and
+  // starts no turn. One already running runs to its end.
+  if (isWorkflowManifest(session.manifest) && session.flowRootId === undefined)
+    fail(
+      409,
+      `Session ${session.id} runs a flow as its Agent's own manifest, and a flow runs only as a tool an agent calls: it starts no new turn. Call the flow from an agent (a subagent whose body is the flow) and send the message to that agent's session.`,
+      { code: "agent_is_flow", details: { sessionId: session.id } },
+    );
   const id = session.environmentId;
   if (id === undefined) return;
   const grants = agentGrantsOf(scope);

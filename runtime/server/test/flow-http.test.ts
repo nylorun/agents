@@ -5,7 +5,8 @@
  * `gates/tool-gate-flow-http.test.ts`): the identity headers with the flow agent's id, the flow
  * effect id as `Idempotency-Key` and the credential of the session's Agent (its vault). A
  * failed request fails the stage; a verifier's verdict is recorded as `loop.verified`. A flow is
- * saved as an agent manifest whose harness section is the flow (`kind: "workflow"`).
+ * a tool an agent calls: each one here is the subagent of its caller (`callerOf`), and runs in the
+ * linked workflow session the Runtime opens for the call, on the caller's Agent.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -16,6 +17,7 @@ import type { HostEffect } from "@nylorun/harness/run";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, manifestOf, writeManifest, type DeployOptions } from "./support/agents.js";
+import { callerOf, runFlow, withFlowCallers } from "./support/flows.js";
 
 const APP = "flow-http-app-token-aaaaaaaaaaaaa";
 const TOKEN = "checks-secret-token-5d1e8b7c";
@@ -67,7 +69,7 @@ let sessions = 0;
 
 beforeAll(async () => {
   target = await service();
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: withFlowCallers(model) });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
 });
 
@@ -82,32 +84,27 @@ const fixer = Agent({ id: "fixer" }).instructions("Fix it.");
 const stage = (name: string, path: string, extra: { credential?: string } = {}) =>
   http({ name, input: Order, output: z.object({ refundId: z.string() }), url: `${target.url}${path}`, ...extra });
 
-/** Saves `workflow` and makes its Agent (by default named for it), runs one turn, and returns its events. */
+/**
+ * Saves `workflow`'s caller and makes its Agent (by default named for it), sends it one message,
+ * and returns the events of the flow's own session, from the call to the end of its turn.
+ */
 async function run(workflow: BuiltWorkflow, options: DeployOptions = {}) {
-  const agent = await deploy(runtime.url, runtime.headers(), workflow, options);
+  const agent = await deploy(runtime.url, runtime.headers(), callerOf(workflow), options);
   sessions += 1;
-  const session = await client.createSession({ id: `flow-http-${sessions}`, agent: agent.id, ownerUserId: "ada" });
-  const events: Event[] = [];
-  const done = (async () => {
-    for await (const event of session.observe()) {
-      events.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
-      if (event.sessionId === session.id && (event.type === "turn.completed" || event.type === "turn.failed"))
-        return true;
-    }
-    return false;
-  })();
-  await session.input("go", { idempotencyKey: `m-${sessions}` });
-  const settled = await Promise.race([done, new Promise<false>((resolve) => setTimeout(() => resolve(false), 10_000))]);
-  if (!settled)
-    throw new Error(`turn did not settle; events:\n${events.map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n")}`);
-  const last = events.at(-1)!;
-  return { session, last, events, own: events.filter((e) => e.sessionId === session.id) };
+  const flow = await runFlow(client, {
+    agent: agent.id,
+    sessionId: `flow-http-${sessions}`,
+    message: "go",
+    ownerUserId: "ada",
+  });
+  const last: Event = { type: flow.type, sessionId: flow.flowSessionId, payload: flow.payload };
+  return { session: { id: flow.flowSessionId }, last, events: flow.events, own: flow.events };
 }
 
 describe("an HTTP stage", { timeout: 30_000 }, () => {
   it("sends the previous output with the flow's identity headers and run-once key; its answer is the next input", async () => {
     const before = target.seen.length;
-    const desk = Agent({ id: "refund-desk" }).pipe(orders, stage("refund", "/refunds")).build();
+    const desk = Agent({ id: "refund-desk", description: "A desk." }).pipe(orders, stage("refund", "/refunds")).build();
     const { session, last, own } = await run(desk);
     expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
     expect(last.payload.output).toEqual({ refundId: "r-A-1" });
@@ -138,26 +135,26 @@ describe("an HTTP stage", { timeout: 30_000 }, () => {
   });
 
   it("fails the stage on a failure status, with the start of its body", async () => {
-    const { last } = await run(Agent({ id: "failing-desk" }).pipe(orders, stage("refund", "/fail")).build());
+    const { last } = await run(Agent({ id: "failing-desk", description: "A desk." }).pipe(orders, stage("refund", "/fail")).build());
     expect(last.type).toBe("turn.failed");
     expect(JSON.stringify(last.payload)).toContain("http.status");
     expect(JSON.stringify(last.payload)).toContain("The service answered HTTP 422: amount is larger than the order");
   });
 
   it("fails the stage when the answer does not match its output schema", async () => {
-    const { last } = await run(Agent({ id: "wrong-desk" }).pipe(orders, stage("refund", "/wrong")).build());
+    const { last } = await run(Agent({ id: "wrong-desk", description: "A desk." }).pipe(orders, stage("refund", "/wrong")).build());
     expect(last.type).toBe("turn.failed");
     expect(JSON.stringify(last.payload)).toContain("tool.invalid-output");
   });
 
   it("adds the credential of the session's Agent bound to the stage's URL", async () => {
     const before = target.seen.length;
-    const desk = Agent({ id: "billed-desk" }).pipe(orders, stage("refund", "/refunds", { credential: "checks" })).build();
+    const desk = Agent({ id: "billed-desk", description: "A desk." }).pipe(orders, stage("refund", "/refunds", { credential: "checks" })).build();
     // Its `credential` names a slot of the runtime section, as an agent's HTTP tool's does.
-    const undeclared = await writeManifest(runtime.url, runtime.headers(), manifestOf(desk));
+    const undeclared = await writeManifest(runtime.url, runtime.headers(), manifestOf(callerOf(desk)));
     expect(undeclared.status).toBe(422);
     expect(undeclared.body).toMatchObject({
-      details: { gaps: ['harness.root stage "refund" http.credential "checks" is not a secret slot in runtime.secrets'] },
+      details: { gaps: ['harness.tools.billed-desk.agent.root stage "refund" http.credential "checks" is not a secret slot in runtime.secrets'] },
     });
     const slots = { kind: "none" as const, secrets: { checks: { type: "bearer" as const, url: `${target.url}/refunds` } } };
     const { last, events } = await run(desk, {
@@ -181,7 +178,7 @@ describe("an HTTP stage", { timeout: 30_000 }, () => {
 describe("an HTTP verifier", { timeout: 30_000 }, () => {
   it("retries the body with the feedback until it passes, and records each verdict", async () => {
     const before = target.seen.length;
-    const desk = Agent({ id: "verified-desk" })
+    const desk = Agent({ id: "verified-desk", description: "A desk." })
       .loop(fixer, { verify: http({ url: `${target.url}/verify` }), max: 3, id: "fix" })
       .build();
     const { session, last, own } = await run(desk);
@@ -207,7 +204,7 @@ describe("an HTTP verifier", { timeout: 30_000 }, () => {
   });
 
   it("fails loop.verify-failed for an answer that is not a verdict, and records none", async () => {
-    const desk = Agent({ id: "odd-desk" })
+    const desk = Agent({ id: "odd-desk", description: "A desk." })
       .loop(fixer, { verify: http({ url: `${target.url}/odd` }), max: 2 })
       .build();
     const { last, own } = await run(desk);
@@ -218,7 +215,7 @@ describe("an HTTP verifier", { timeout: 30_000 }, () => {
   });
 
   it("fails loop.verify-failed when the request fails", async () => {
-    const desk = Agent({ id: "down-desk" })
+    const desk = Agent({ id: "down-desk", description: "A desk." })
       .loop(fixer, { verify: http({ url: `${target.url}/missing` }), max: 2 })
       .build();
     const { last } = await run(desk);

@@ -2529,7 +2529,7 @@ export const TriggerToolOutputSchema = z.union([
 export type TriggerToolOutput = z.infer<typeof TriggerToolOutputSchema>;
 /**
  * What a run came to: `started` a turn, `queued` a message behind a running turn,
- * `skipped` (nothing started: `overlap`, `rate_limited`, `paused`) or `failed` (`queue_full`,
+ * `skipped` (nothing started: `overlap`, `rate_limited`, `paused`, `agent_is_flow`) or `failed` (`queue_full`,
  * `session_conflict`, `agent_unavailable`).
  */
 export const TRIGGER_RUN_STATUSES = ["started", "queued", "skipped", "failed"] as const;

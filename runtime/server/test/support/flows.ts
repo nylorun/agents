@@ -7,12 +7,14 @@
  * took a message: a workflow session with its turn in flight, and any journal rows that turn
  * wrote. The Runtime refuses both now, and runs such a turn to its end.
  */
-import { Agent, type BuiltAgent, type BuiltWorkflow } from "@nylorun/agents";
+import { Agent, type AgentsClient, type BuiltAgent, type BuiltWorkflow } from "@nylorun/agents";
+import type { AgentManifestV8 } from "@nylorun/core/contracts";
 import type { JsonValue, WorkflowManifest } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { createFlowCheckpoint, type FlowCheckpoint } from "../../src/flows/index.js";
 import type { SessionStore } from "../../src/store/types.js";
+import { agentManifestHash } from "../../src/tenant/agent-manifests.js";
 
 /** The caller agent's id: its tool is the flow, by the flow's id. */
 export const CALLER = "caller";
@@ -39,8 +41,27 @@ const textOf = (prompt: Prompt, kind: string) =>
  * go to `provider`.
  */
 export function withFlowCaller(provider: ModelProvider, flowId: string, id = CALLER): ModelProvider {
+  return callers(provider, (agentId) => (agentId === id ? flowId : undefined));
+}
+
+/** The caller of `flow` that `withFlowCallers` scripts: named `<flow id>-caller`. */
+export function callerOf(flow: BuiltWorkflow): BuiltAgent {
+  return flowCaller(flow, `${flow.manifest.id}${CALLER_SUFFIX}`);
+}
+
+const CALLER_SUFFIX = "-caller";
+
+/** `withFlowCaller` for every caller `callerOf` makes, whatever its flow. */
+export function withFlowCallers(provider: ModelProvider): ModelProvider {
+  return callers(provider, (agentId) =>
+    agentId.endsWith(CALLER_SUFFIX) ? agentId.slice(0, -CALLER_SUFFIX.length) : undefined,
+  );
+}
+
+function callers(provider: ModelProvider, flowOf: (agentId: string) => string | undefined): ModelProvider {
   return (async (effect: HostEffect, signal: AbortSignal) => {
-    if (effect.agentId !== id) return provider(effect, signal);
+    const flowId = flowOf(effect.agentId);
+    if (flowId === undefined) return provider(effect, signal);
     const prompt = (effect.input as { prompt?: Prompt }).prompt ?? [];
     const result = textOf(prompt, "tool-result");
     if (result) return { output: [{ type: "text", text: `flow said: ${result}` }] };
@@ -50,6 +71,77 @@ export function withFlowCaller(provider: ModelProvider, flowId: string, id = CAL
       .at(-1);
     return { output: [{ type: "tool-call", id: "flow-call", name: flowId, args: { task: task ?? "" } }] };
   }) as ModelProvider;
+}
+
+/** An event of a session's log, as a test reads it. */
+export type FlowEvent = { type: string; sessionId: string; payload: any };
+
+/** How the flow's turn ended, and the log of the flow's own session. */
+export interface FlowRun {
+  /** The last event of the flow session's turn: `turn.completed` or `turn.failed`. */
+  readonly type: string;
+  readonly payload: any;
+  /** The flow session's log, from its first event to the end of its turn. */
+  readonly events: FlowEvent[];
+  /** The linked workflow session the Runtime opened for the call. */
+  readonly flowSessionId: string;
+  /** The caller's session. */
+  readonly sessionId: string;
+}
+
+/**
+ * Sends `message` to session `sessionId` of the caller's Agent `agent` (opened when missing), whose
+ * scripted model (`withFlowCaller`) calls the flow, and waits for the flow's own turn to end:
+ * its session is the caller's `node.agent`. Throws after `timeoutMs` with what it saw.
+ */
+export async function runFlow(
+  client: AgentsClient,
+  options: {
+    readonly agent?: string;
+    readonly sessionId: string;
+    readonly message: string;
+    readonly ownerUserId?: string;
+    readonly timeoutMs?: number;
+  },
+): Promise<FlowRun> {
+  const session = await client.createSession({
+    id: options.sessionId,
+    agent: options.agent ?? CALLER,
+    ownerUserId: options.ownerUserId ?? "user-1",
+  });
+  const seen: FlowEvent[] = [];
+  const work = (async () => {
+    let flowSessionId: string | undefined;
+    for await (const event of session.observe({ follow: true })) {
+      seen.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
+      if (event.sessionId === session.id && event.type === "node.agent") {
+        flowSessionId = (event.payload as { sessionId: string }).sessionId;
+        break;
+      }
+      if (event.sessionId === session.id && (event.type === "turn.completed" || event.type === "turn.failed"))
+        throw new Error(`The caller's turn ended without calling the flow: ${JSON.stringify(event.payload)}`);
+    }
+    if (!flowSessionId) throw new Error("The caller's log ended without calling the flow");
+    const events: FlowEvent[] = [];
+    for await (const event of client.session(flowSessionId).observe()) {
+      if (event.sessionId !== flowSessionId) continue;
+      events.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
+      if (event.type === "turn.completed" || event.type === "turn.failed") break;
+    }
+    const last = events.at(-1)!;
+    return { type: last.type, payload: last.payload, events, flowSessionId, sessionId: session.id };
+  })();
+  await session.input(options.message, { idempotencyKey: `${options.sessionId}-message` });
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error(`The flow did not settle in ${timeoutMs} ms; the caller's log:\n${seen.map((e) => `${e.sessionId} ${e.type} ${JSON.stringify(e.payload)}`).join("\n")}`)),
+        timeoutMs,
+      ),
+    ),
+  ]);
 }
 
 /** The Tenant's own Session Store, whose commits deliver their wakes to its execution. */
@@ -112,4 +204,25 @@ export async function openFlowTurn(
     await t.wake(options.sessionId, { reason: "message", dedupeKey: `message:${checkpoint.turnId}:${checkpoint.segment}` });
   });
   return checkpoint;
+}
+
+/**
+ * Saves `manifest` (an agent manifest v8) as the next version of its name straight into the
+ * store, as a Runtime that still took a flow as an Agent's own manifest saved it: the Runtime
+ * refuses such a save now (`manifest_is_flow`), and keeps the versions saved before.
+ */
+export async function storeFlowVersion(runtime: { handle: unknown }, manifest: AgentManifestV8): Promise<number> {
+  return storeOf(runtime).tx(async (t) => {
+    await t.lockAgentManifest(manifest.name);
+    const version = ((await t.agentManifest(manifest.name))?.version ?? 0) + 1;
+    await t.insertAgentManifest({
+      name: manifest.name,
+      version,
+      body: manifest,
+      hash: agentManifestHash(manifest),
+      savedBy: { actor: "application" },
+      createdAt: new Date().toISOString(),
+    });
+    return version;
+  });
 }

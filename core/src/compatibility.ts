@@ -378,6 +378,16 @@ export const OPTIONAL_HOST_FEATURES = [
    * and v9 versions as between two v8 versions.
    */
   "agent-manifest-v9",
+  /**
+   * Flows only as an agent's tool: the Runtime runs a flow (workflow manifest v3) itself, as a
+   * subagent whose body is the flow, in a linked workflow session; no harness runs one. It
+   * refuses a flow as an Agent's own manifest: saving a new version whose harness section is a
+   * flow (`kind: "workflow"`, or a folder with `flow.json` at its root) is `400 manifest_is_flow`;
+   * opening a session on an Agent whose version is one, and a message to such a session, are
+   * `409 agent_is_flow`; and a trigger run on such an Agent is skipped (`agent_is_flow`). Stored
+   * versions stay readable, and a turn already running on such an Agent runs to its end.
+   */
+  "flows-as-tools",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

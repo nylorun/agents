@@ -165,9 +165,13 @@ describe("a workflow turn the harness path left mid-turn", { timeout: 30_000 }, 
       payload: { output: journal.output },
     });
     // Only what had not started runs now: the second attempt, its verdict and the reviews.
-    expect(events.filter((e) => e.type === "node.agent").map((e) => [e.payload.path, e.payload.iterations])).toEqual([
+    const started = events.filter((e) => e.type === "node.agent").map((e) => [e.payload.path, e.payload.iterations]);
+    expect(started.slice(0, 2)).toEqual([
       ["fixer", "2"],
       ["judge", "2"],
+    ]);
+    // The reviews run together: their sessions start in any order.
+    expect(started.slice(2).sort()).toEqual([
       ["sec", "-"],
       ["sty", "-"],
     ]);
