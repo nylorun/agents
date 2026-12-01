@@ -161,8 +161,17 @@ async function harnessChecks(stack, images, status) {
         .trim()
         .split("\n")
         .slice(1);
-    const listed = await top("runtime");
-    const inRuntime = listed.filter((line) => line.trim().replace(/^\d+\s+/, "") !== healthcheck.join(" "));
+    // A healthcheck caught while it starts or exits has no command line yet (or any more) and is
+    // listed by its thread's name (`[MainThread]`), so one listing can count it. A process that
+    // runs beside the runtime is in every listing: sample until one shows the runtime alone.
+    const others = (lines) => lines.filter((line) => line.trim().replace(/^\d+\s+/, "") !== healthcheck.join(" "));
+    let listed = await top("runtime");
+    let inRuntime = others(listed);
+    for (let sample = 1; sample < 5 && inRuntime.length !== 1; sample += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      listed = await top("runtime");
+      inRuntime = others(listed);
+    }
     assert.equal(
       inRuntime.length,
       1,
