@@ -39,7 +39,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@nylorun/harness": "file:../../runtime/harness",
+    "@nylorun/harness": "file:../../harness",
     "@nylorun/runtime": "file:../../runtime/server",
     "@types/node": "^26.6.6",
     "@typescript/native": "npm:typescript@^7.0.2",

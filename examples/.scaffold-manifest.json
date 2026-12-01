@@ -8,11 +8,11 @@
     "admin": "0.23.5-beta",
     "core": "0.56.4-beta"
   },
-  "templateHash": "ba142c7045bc424265abf8d06883296d0ba3dd9b354e82da1bd1e78a700c48a2",
+  "templateHash": "5007d98369c5159d74fff27754445f48743eb4ba7afed5bc561e1e7041456237",
   "files": {
     ".env.example": "cdb5515339fc0de86e4a7c74ab3fae9c9372383033908b77c9e5c22ac6adc82d",
     ".gitignore": "35d28e69221a58d60f19655637c7d99310a6dd6e0fda5f51c544d876ad19a3a0",
-    "package.json": "b1b7a08ce2bcd65e59824196819933f7e04fd1577a0198caaedb043efada6531",
+    "package.json": "86303dcad71672728c33089dd5cff3bdc852319fbcf0925786d80c5e26b45cb5",
     "runtime/scratch.runtime.json": "7c5ff586f41d5c33f0554c09f1eae4284fef1730ddcca5dcf21d003e89c0b82d",
     "src/index.ts": "d61a6b97f77f2f813384e82ded8f7a2905f98f2b75399b32510d6f266d057b8e",
     "src/main.ts": "2a8dcd88129c9d30a1570039bbb22e63d0ff11a3a00f1bfd05fa581990e65c32",

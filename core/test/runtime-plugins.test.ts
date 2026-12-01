@@ -49,7 +49,7 @@ const POD = JSON.stringify({ kind: "virtual", network: { allowedHosts: ["pypi.or
 const harnessOf = (manifest: unknown) => (manifest as { harness: Record<string, any> }).harness;
 
 describe("the plugin bundle", () => {
-  it("is generated from core/plugins and fresh", () => {
+  it("is generated from plugins/ and fresh", () => {
     execFileSync(process.execPath, [join(core, "scripts", "build-plugins.mjs"), "--check"]);
   });
 
@@ -79,9 +79,9 @@ describe("the plugin bundle", () => {
   it("keeps the memory rule that outside text is data, verbatim", () => {
     expect(pluginOf("nylorun-memory").instructions.memory).toContain(MEMORY_DATA_RULE);
     for (const name of PLUGIN_NAMES) {
-      const manifest = JSON.parse(readFileSync(join(core, "plugins", name, "plugin.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync(join(core, "..", "plugins", name, "plugin.json"), "utf8"));
       expect(manifest.name).toBe(name);
-      expect(JSON.parse(readFileSync(join(core, "plugins", name, "mcp.json"), "utf8")).mcpServers.nylorun.type).toBe("streamable-http");
+      expect(JSON.parse(readFileSync(join(core, "..", "plugins", name, "mcp.json"), "utf8")).mcpServers.nylorun.type).toBe("streamable-http");
     }
   });
 });

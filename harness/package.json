@@ -7,7 +7,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nylorun/agents.git",
-    "directory": "runtime/harness"
+    "directory": "harness"
   },
   "homepage": "https://github.com/nylorun/agents",
   "bugs": "https://github.com/nylorun/agents/issues",
@@ -57,9 +57,9 @@
     "node": "^22.14.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
-    "build": "npm run clean && node ../../scripts/check-typescript-version.mjs && tsc -p tsconfig.json",
+    "build": "npm run clean && node ../scripts/check-typescript-version.mjs && tsc -p tsconfig.json",
     "check": "npm run format:check && npm run build && npm run test:types && npm test && node scripts/check-package.mjs",
-    "typecheck": "node ../../scripts/check-typescript-version.mjs && tsc -p tsconfig.json --noEmit",
+    "typecheck": "node ../scripts/check-typescript-version.mjs && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:types": "tsc -p test/types/tsconfig.json",
     "format": "prettier --write .",

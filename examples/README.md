@@ -283,7 +283,7 @@ Drop another `*.ts` file in that folder to add a tool without changing agent cod
 service serves it at `/<tool name>` once restarted. PTC loads the same catalog and hides
 those native schemas; the model writes a program against `await tools.name(args)` instead.
 
-For the underlying agent model, read the concise [Harness README](../runtime/harness/README.md).
+For the underlying agent model, read the concise [Harness README](../harness/README.md).
 For the browser-side protocol, read the [Studio README](../studio/README.md).
 
 ## Records, secrets, and cleanup

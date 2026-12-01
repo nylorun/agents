@@ -1380,7 +1380,7 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 `engine` holds the options of our engine (`createHarness` in `@nylorun/harness`), which a harness
 container, a pod's engine and the Tenant's own harness pass to it. Nothing is set by default:
 each option left out is the engine's own default, listed with `createHarness` in
-[runtime/harness/src/api/harness.ts](../../runtime/harness/src/api/harness.ts).
+[harness/src/api/harness.ts](../../harness/src/api/harness.ts).
 
 | Setting | Engine default | What it sets |
 | --- | --- | --- |

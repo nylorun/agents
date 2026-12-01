@@ -40,11 +40,11 @@ test("an edit rebuilds its dependents and the images built from it", () => {
 
 test("only package sources are watched", () => {
   const repo = "/repo";
-  assert.equal(packageOf(repo, "/repo/runtime/harness/src/engine.ts"), "harness");
+  assert.equal(packageOf(repo, "/repo/harness/src/engine.ts"), "harness");
   assert.equal(packageOf(repo, "/repo/studio/web/app.tsx"), "studio");
   assert.equal(packageOf(repo, "/repo/studio/src/server.ts"), "studio");
   assert.equal(packageOf(repo, "/repo/runtime/server/test/x.test.ts"), undefined);
-  assert.equal(packageOf(repo, "/repo/runtime/harness/dist/index.js"), undefined);
+  assert.equal(packageOf(repo, "/repo/harness/dist/index.js"), undefined);
   assert.equal(packageOf(repo, "/repo/examples/src/main.ts"), undefined);
 });
 
@@ -121,7 +121,7 @@ test(
       };
 
       calls.length = 0;
-      await writeFile(join(repo, "runtime/harness/src/engine.ts"), "export {};");
+      await writeFile(join(repo, "harness/src/engine.ts"), "export {};");
       await until(() => runners === 2);
       assert.deepEqual(calls, [
         "build harness",

@@ -20,7 +20,7 @@ export function checkPackedConsumer(cache) {
         .filename,
     );
   const harness = pack(process.cwd());
-  const core = pack(join(process.cwd(), "../../core"));
+  const core = pack(join(process.cwd(), "../core"));
   const require = createRequire(import.meta.url);
   const zod = pack(dirname(require.resolve("zod/package.json")));
   const hashes = pack(dirname(require.resolve("@noble/hashes/sha2.js")));

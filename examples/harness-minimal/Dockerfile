@@ -18,7 +18,7 @@ FROM ${NODE_IMAGE} AS core
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY core/package.json core/
-COPY runtime/harness/package.json runtime/harness/
+COPY harness/package.json harness/
 COPY sdks/agents/package.json sdks/agents/
 COPY sdks/admin/package.json sdks/admin/
 COPY runtime/server/package.json runtime/server/
@@ -26,9 +26,9 @@ COPY studio/package.json studio/
 COPY cli/nylorun/package.json cli/nylorun/
 COPY cli/legacy/package.json cli/legacy/
 COPY cli/create-agent/package.json cli/create-agent/
-# runtime/harness brings the TypeScript 7 compiler the workspace builds with.
+# The harness workspace brings the TypeScript 7 compiler the workspace builds with.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --no-audit --no-fund --workspace core --workspace runtime/harness
+    npm ci --ignore-scripts --no-audit --no-fund --workspace core --workspace harness
 COPY scripts/check-typescript-version.mjs scripts/
 COPY scripts/lib/repo.mjs scripts/lib/
 COPY core/tsconfig.json core/
