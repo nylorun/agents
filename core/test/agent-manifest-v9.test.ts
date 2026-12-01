@@ -223,6 +223,21 @@ describe("agent manifest v9: lowering", () => {
     expect(issues.map((item) => item.path.join("."))).toEqual(["runtime.selfWake", "runtime.harness.outputs", "plugin.plugins.0.name"]);
   });
 
+  it("keeps a bundled plugin whose name begins with nylorun-, and refuses one that takes or nearly takes a Runtime plugin's", () => {
+    const bundled = (entry: Record<string, unknown>) =>
+      AgentManifestV9Schema.safeParse({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [], plugins: [entry] } });
+    // An author's own plugins may share the prefix: only the Runtime's six names are reserved.
+    expect(bundled({ name: "nylorun-bot-research" }).success).toBe(true);
+    expect(bundled({ name: "nylorun-bot-signals", version: "0.78.0" }).success).toBe(true);
+    const lowered = lowerManifestV9(v9({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [], plugins: [{ name: "nylorun-memory" }, { name: "nylorun-bot-research" }] } }));
+    expect(lowered.harness).toMatchObject({ plugins: [{ name: "nylorun-bot-research" }] });
+    // A Runtime plugin's name with a version or files is not a bundled plugin's to take.
+    expect(JSON.stringify(bundled({ name: "nylorun-memory", version: "1.0.0" }).error!.issues)).toContain("is one of the Runtime's plugins");
+    // A near miss of a Runtime plugin's name is a typo, not a plugin of the author's.
+    expect(JSON.stringify(bundled({ name: "nylorun-memroy" }).error!.issues)).toContain("is not one of the Runtime's plugins");
+    expect(JSON.stringify(bundled({ name: "nylorun-sandbx" }).error!.issues)).toContain("nylorun-sandbox");
+  });
+
   it("names the harness id and keeps the bundled plugins", () => {
     const lowered = lowerManifestV9(
       v9({
