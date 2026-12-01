@@ -2797,11 +2797,233 @@ export const AgentManifestFileSchema = z
   .strict();
 export type AgentManifestFile = z.infer<typeof AgentManifestFileSchema>;
 
+/**
+ * Agent manifest v9: an agent is an Agent Plugin (`plugin`: its instructions, model, output
+ * schema, tools, skills, MCP servers, and one `plugins` list of the Runtime's own `nylorun-*`
+ * plugins and the bundled plugins it was composed with), and where it runs is its Runtime
+ * Configuration (`runtime`: the runtime section of agent manifest v8, plus the harness that runs
+ * the loop with its settings, and the models of its roles). The Runtime lowers it to the agent
+ * manifest v8 body it runs (`lowerManifestV9`, `@nylorun/core/define`) when it is saved, so the
+ * engine features an agent gets are always declared, by its Runtime plugins. A flow is not an
+ * agent manifest v9: it stays an agent manifest v8 (`harness.kind: "workflow"`).
+ */
+export const AGENT_MANIFEST_V9_SCHEMA_VERSION = 9;
+/** The Runtime's plugins, by name: the `nylorun-*` entries of `plugin.plugins`. */
+export const RUNTIME_PLUGIN_NAMES = [
+  "nylorun-memory",
+  "nylorun-triggers",
+  "nylorun-plan",
+  "nylorun-interactions",
+  "nylorun-artifacts",
+  "nylorun-sandbox",
+] as const;
+/** What a Runtime plugin's name begins with: a bundled plugin may not take such a name. */
+export const RUNTIME_PLUGIN_PREFIX = "nylorun-";
+/**
+ * One of the Runtime's plugins an agent uses: `tools` leaves only those of its tools on (all,
+ * when left out), and `settings` are the plugin's own: `nylorun-memory` takes the memory settings
+ * (`access`, `instructions`, `index`) that agent manifest v8 keeps in `harness.memory`.
+ */
+export const RuntimePluginEntrySchema = z
+  .strictObject({
+    name: z.enum(RUNTIME_PLUGIN_NAMES).meta({ description: "One of the Runtime's plugins" }),
+    tools: z
+      .array(z.string().min(1))
+      .optional()
+      .meta({ description: "The plugin's tools left on, by name: every one when left out, none when empty" }),
+    settings: HarnessMemorySchema.optional().meta({
+      description: "The plugin's settings: nylorun-memory takes access (read_write, the default, or read_only), instructions and index",
+    }),
+  })
+  .meta({ id: "RuntimePluginEntry" });
+export type RuntimePluginEntry = z.infer<typeof RuntimePluginEntrySchema>;
+/** One entry of `plugin.plugins`: a Runtime plugin, or a bundled Agent Plugin (`PluginManifest`). */
+const agentPluginEntrySchema = z.union([RuntimePluginEntrySchema, pluginManifestSchema]);
+export type AgentPluginEntry = z.infer<typeof agentPluginEntrySchema>;
+/** Whether a `plugin.plugins` entry is one of the Runtime's plugins. */
+export function isRuntimePluginEntry(entry: AgentPluginEntry): entry is RuntimePluginEntry {
+  return (RUNTIME_PLUGIN_NAMES as readonly string[]).includes(entry.name) && !("version" in entry) && !("files" in entry);
+}
+/** Fields agent manifest v8's harness section has that agent manifest v9's plugin section refuses, with where they went. */
+const REMOVED_PLUGIN_SECTION_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+  engine:
+    "plugin.engine is not part of agent manifest v9: the Runtime plugins in plugin.plugins declare the engine features an agent gets, and runtime.harness sets toolSearch and outputs",
+  loop: "plugin.loop is not part of agent manifest v9: the harness's settings are runtime.harness.loop, and plan, connections and ask are the Runtime plugins nylorun-plan and nylorun-interactions",
+  memory: "plugin.memory is not part of agent manifest v9: list nylorun-memory in plugin.plugins, with its settings",
+  roles: "plugin.roles is not part of agent manifest v9: the models of roles are runtime.roles",
+  id: "plugin.id is not part of agent manifest v9: the harness that runs the loop is runtime.harness.id",
+  kind: "A flow is not an agent manifest v9: save it as agent manifest v8, with harness.kind workflow",
+});
+/** The `loop` keys our harness reads that are Runtime plugins in agent manifest v9. */
+const PLUGIN_LOOP_KEYS: Readonly<Record<string, string>> = { plan: "nylorun-plan", connections: "nylorun-interactions", ask: "nylorun-interactions" };
+/**
+ * Every agent the tools embed, with where it is, that declares no engine features (`engine`): in
+ * agent manifest v9 none may be left to the defaults of `agent-folder/1`.
+ */
+function undeclaredEngines(
+  tools: readonly z.infer<typeof toolManifestSchema>[] | undefined,
+  path: readonly (string | number)[],
+): { path: (string | number)[]; name: string }[] {
+  const found: { path: (string | number)[]; name: string }[] = [];
+  const visit = (agent: AgentManifest | WorkflowManifest, at: (string | number)[], name: string): void => {
+    if ("kind" in agent) {
+      for (const [id, inner] of Object.entries(agent.agents)) visit(inner, [...at, "agents", id], id);
+      return;
+    }
+    if (agent.engine === undefined) found.push({ path: at, name });
+    for (const [index, tool] of (agent.tools ?? []).entries())
+      if (tool.agent !== undefined) visit(tool.agent, [...at, "tools", index, "agent"], tool.name);
+  };
+  for (const [index, tool] of (tools ?? []).entries())
+    if (tool.agent !== undefined) visit(tool.agent as AgentManifest | WorkflowManifest, [...path, index, "agent"], tool.name);
+  return found;
+}
+/**
+ * The `plugin` section of agent manifest v9: the agent as an Agent Plugin. Its parts are those of
+ * agent manifest v8's harness section (`tools` holds HTTP tools and subagents, each subagent a loop
+ * manifest that declares its own `engine`), and `plugins` lists the Runtime's plugins the agent
+ * uses and the bundled plugins its skills, servers and subagents came from.
+ */
+export const AgentPluginSectionSchema = z
+  .strictObject(
+    {
+      instructions: z.array(z.string()).meta({ description: "The agent's instructions, in order" }),
+      model: harnessModelField,
+      outputSchema: definitionJson.optional(),
+      tools: z.array(toolManifestSchema).optional().meta({ description: "HTTP tools, and subagents (agents used as tools)" }),
+      skills: z.record(z.string(), harnessSkillSchema).optional(),
+      mcpServers: z.record(z.string(), harnessMcpServerSchema).optional(),
+      plugins: z.array(agentPluginEntrySchema).optional().meta({
+        description:
+          "The Runtime's plugins the agent uses (nylorun-*, each with the tools left on and its settings), and the bundled Agent Plugins it was composed with",
+      }),
+    },
+    { error: removedFieldError(REMOVED_PLUGIN_SECTION_FIELDS) },
+  )
+  .superRefine((plugin, ctx) => {
+    const bundled = (plugin.plugins ?? []).filter((entry) => !isRuntimePluginEntry(entry));
+    // The parts agent manifest v8's harness section checks, checked the same way.
+    const harness = agentHarnessObject.safeParse({
+      instructions: plugin.instructions,
+      ...(plugin.tools === undefined ? {} : { tools: plugin.tools }),
+      ...(plugin.skills === undefined ? {} : { skills: plugin.skills }),
+      ...(plugin.mcpServers === undefined ? {} : { mcpServers: plugin.mcpServers }),
+      ...(bundled.length === 0 ? {} : { plugins: bundled }),
+    });
+    if (!harness.success)
+      for (const issue of harness.error.issues)
+        if (issue.code === "custom") ctx.addIssue({ code: "custom", path: issue.path, message: issue.message.replace(/^harness\./, "plugin.") });
+    const seen = new Set<string>();
+    for (const [index, entry] of (plugin.plugins ?? []).entries()) {
+      const at = ["plugins", index];
+      if (seen.has(entry.name)) ctx.addIssue({ code: "custom", path: [...at, "name"], message: `plugin.plugins lists ${entry.name} twice` });
+      seen.add(entry.name);
+      if (!isRuntimePluginEntry(entry)) {
+        if (entry.name.startsWith(RUNTIME_PLUGIN_PREFIX))
+          ctx.addIssue({
+            code: "custom",
+            path: [...at, "name"],
+            message: `${entry.name} is not one of the Runtime's plugins (${RUNTIME_PLUGIN_NAMES.join(", ")}): a name that begins with ${RUNTIME_PLUGIN_PREFIX} is the Runtime's, so a bundled plugin takes another`,
+          });
+        continue;
+      }
+      if (entry.settings !== undefined && entry.name !== "nylorun-memory")
+        ctx.addIssue({ code: "custom", path: [...at, "settings"], message: `${entry.name} takes no settings: only nylorun-memory does` });
+      const tools = new Set<string>();
+      for (const [position, tool] of (entry.tools ?? []).entries()) {
+        if (tools.has(tool)) ctx.addIssue({ code: "custom", path: [...at, "tools", position], message: `${entry.name}'s tools name ${tool} twice` });
+        tools.add(tool);
+      }
+    }
+    for (const { path, name } of undeclaredEngines(plugin.tools, ["tools"]))
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: `Subagent '${name}' declares no engine features (engine): in agent manifest v9 every agent declares the ones it uses, as an agent folder compiles them, so none gets the defaults of agent-folder/1`,
+      });
+  })
+  .meta({ id: "AgentPluginSection" });
+export type AgentPluginSection = z.infer<typeof AgentPluginSectionSchema>;
+/**
+ * `runtime.harness` of agent manifest v9: the harness that runs the loop (`id`), its own settings
+ * (`loop`, passed to it each turn; plan, connections and ask are Runtime plugins instead), and the
+ * engine settings no plugin holds: `toolSearch` and `outputs`.
+ */
+export const RuntimeHarnessSchema = z
+  .strictObject({
+    id: harnessIdField,
+    loop: definitionJson
+      .optional()
+      .superRefine((loop, ctx) => {
+        for (const key of Object.keys(loop ?? {}))
+          if (PLUGIN_LOOP_KEYS[key] !== undefined)
+            ctx.addIssue({
+              code: "custom",
+              path: [key],
+              message: `loop.${key} is the Runtime plugin ${PLUGIN_LOOP_KEYS[key]} in agent manifest v9: list it in plugin.plugins`,
+            });
+      })
+      .meta({ description: "The harness's own settings, passed to it each turn (ours reads compaction); the Runtime never reads them" }),
+    toolSearch: z.boolean().optional().meta({ description: "Defer MCP tools behind tool_search when their schemas pass the threshold" }),
+    outputs: z.boolean().optional().meta({ description: "Save /workspace/outputs when a turn ends; needs a computer" }),
+  })
+  .meta({ id: "RuntimeHarness" });
+export type RuntimeHarness = z.infer<typeof RuntimeHarnessSchema>;
+/**
+ * The Runtime Configuration of agent manifest v9 (`runtime`): where the agent runs. The runtime
+ * section of agent manifest v8 (`kind` required), with the harness that runs the loop and its
+ * settings (`harness`), and the model of each role a session may be opened with (`roles`).
+ */
+export const RuntimeConfigurationSchema = runtimeSectionObject
+  .extend({
+    harness: RuntimeHarnessSchema.optional(),
+    roles: harnessRolesField,
+  })
+  .meta({ id: "RuntimeConfiguration" });
+export type RuntimeConfiguration = z.infer<typeof RuntimeConfigurationSchema>;
+/** Agent manifest v9: `{ manifestSchemaVersion: 9, name, description?, metadata?, plugin, runtime? }`. */
+export const AgentManifestV9Schema = z
+  .strictObject({
+    manifestSchemaVersion: z.literal(AGENT_MANIFEST_V9_SCHEMA_VERSION, {
+      error: (issue) => agentManifestVersionIssue(issue.input),
+    }),
+    name: AgentManifestNameSchema,
+    /** At most the Tenant's Runtime limit `manifestDescriptionChars`, checked when it is saved. */
+    description: z.string().optional(),
+    metadata: definitionJson.optional(),
+    plugin: AgentPluginSectionSchema,
+    runtime: RuntimeConfigurationSchema.optional(),
+  })
+  .meta({ id: "AgentManifestV9" });
+export type AgentManifestV9 = z.infer<typeof AgentManifestV9Schema>;
+/** Why a document is neither agent manifest v8 nor v9, from its `manifestSchemaVersion`. */
+function anyVersionError(issue: { code?: string; input?: unknown }): string | undefined {
+  if (issue.code !== "invalid_union") return undefined;
+  const input = issue.input as { manifestSchemaVersion?: unknown } | undefined;
+  return agentManifestVersionIssue(input?.manifestSchemaVersion);
+}
+/** An agent manifest the Runtime saves: v8, or v9, which it lowers to v8. */
+export const AgentManifestSchemaAny = z.discriminatedUnion("manifestSchemaVersion", [AgentManifestV8Schema, AgentManifestV9Schema], {
+  error: anyVersionError,
+});
+export type AgentManifestAny = z.infer<typeof AgentManifestSchemaAny>;
+/** Whether an agent manifest is v9. */
+export function isAgentManifestV9(manifest: { readonly manifestSchemaVersion: number }): manifest is AgentManifestV9 {
+  return manifest.manifestSchemaVersion === AGENT_MANIFEST_V9_SCHEMA_VERSION;
+}
 
-/** `PUT /v1/agent-manifests/{name}`: the manifest, whose `name` is the path's. */
-export const PutAgentManifestRequestSchema = AgentManifestV8Schema.extend({
-  requestId: RequestIdSchema.optional(),
-}).strict();
+/**
+ * `PUT /v1/agent-manifests/{name}`: the manifest, whose `name` is the path's: agent manifest v8,
+ * or v9 (Host feature `agent-manifest-v9`), which the Runtime lowers to v8 and keeps as saved.
+ */
+export const PutAgentManifestRequestSchema = z.discriminatedUnion(
+  "manifestSchemaVersion",
+  [
+    AgentManifestV8Schema.extend({ requestId: RequestIdSchema.optional() }).strict(),
+    AgentManifestV9Schema.extend({ requestId: RequestIdSchema.optional() }).strict(),
+  ],
+  { error: anyVersionError },
+);
 export type PutAgentManifestRequest = z.infer<typeof PutAgentManifestRequestSchema>;
 /** Who saved a version: the subject a request acted for, else `application`. */
 export const AgentManifestSavedBySchema = z.object({ actor: z.string() }).strict();
@@ -2862,7 +3084,7 @@ export const AgentManifestViewSchema = z
   .object({
     name: z.string(),
     version: z.number().int().positive(),
-    /** The hash of `manifest`: equal manifests have equal hashes. */
+    /** The hash of `manifest` (of `document`, when there is one): equal manifests have equal hashes. */
     hash: z.string(),
     manifest: AgentManifestV8Schema,
     savedBy: AgentManifestSavedBySchema,
@@ -2871,6 +3093,12 @@ export const AgentManifestViewSchema = z
     agents: z.number().int().nonnegative(),
     /** The folder it was compiled from; absent for a version saved as JSON. */
     source: AgentManifestSourceSummarySchema.optional(),
+    /**
+     * The manifest as it was saved, when that was agent manifest v9 (a v9 document, or an agent
+     * plugin folder): `manifest` is then the agent manifest v8 the Runtime lowered it to and runs,
+     * and `hash` is this document's.
+     */
+    document: AgentManifestV9Schema.optional(),
   })
   .strict();
 /** One file of an agent folder: its path, size and SHA-256 (lowercase hex). */
@@ -3012,8 +3240,10 @@ export const AgentManifestPlanSchema = z
         secrets: z.number().int().nonnegative(),
       })
       .strict(),
-    /** An agent folder's only: the manifest it compiles to. */
+    /** An agent folder's, or an agent manifest v9's: the agent manifest v8 it compiles or lowers to. */
     manifest: AgentManifestV8Schema.optional(),
+    /** An agent manifest v9's, or an agent plugin folder's: the document the version would keep as saved. */
+    document: AgentManifestV9Schema.optional(),
     /** An agent folder's only: what the compiler noted, none of them errors. */
     diagnostics: z.array(AgentFolderDiagnosticSchema).optional(),
     /** An agent folder's only: the compiler format, such as `agent-folder/1`. */

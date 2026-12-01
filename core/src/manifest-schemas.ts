@@ -3,8 +3,8 @@
  * generated from the zod schemas the Runtime and the composer validate with, so an editor checks
  * a manifest file from its `$schema` and a client in another language validates what core
  * enforces. The build writes them to `dist/schemas/`: `@nylorun/core/schemas/agent-manifest.json`
- * (`agent.manifest.json`, whose sections may be paths), `harness-manifest.json` and
- * `runtime-manifest.json`. Each allows a top-level `$schema`, which the composer drops before it
+ * (`agent.manifest.json`, whose sections may be paths), `harness-manifest.json`,
+ * `runtime-manifest.json` and `agent-manifest-v9.json` (agent manifest v9, as the API takes it). Each allows a top-level `$schema`, which the composer drops before it
  * saves: the Runtime's own schemas stay strict. A runtime file's `files` also allow `{ path,
  * from }`, a folder beside the file the composer hashes into `{ path, files }`. A published `$id`
  * keeps its content but for descriptions: a change takes a new version (`published-schemas.test.ts`).
@@ -12,7 +12,9 @@
 import { z } from "zod";
 import {
   AGENT_MANIFEST_V8_SCHEMA_VERSION,
+  AGENT_MANIFEST_V9_SCHEMA_VERSION,
   AgentManifestFileSchema,
+  AgentManifestV9Schema,
   HARNESS_MANIFEST_FILE_SCHEMA_VERSION,
   HarnessManifestFileSchema,
   RUNTIME_MANIFEST_FILE_SCHEMA_VERSION,
@@ -66,6 +68,14 @@ export function agentManifestJsonSchema(): Record<string, unknown> {
     `agent-manifest/v${AGENT_MANIFEST_V8_SCHEMA_VERSION}.${AGENT_MANIFEST_REVISION}`,
     `Nylorun agent manifest ${AGENT_MANIFEST_V8_SCHEMA_VERSION}`,
   );
+}
+
+/**
+ * Agent manifest v9's JSON Schema document: an agent as an Agent Plugin (`plugin`) with its
+ * Runtime Configuration (`runtime`), as `PUT /v1/agent-manifests/{name}` takes it.
+ */
+export function agentManifestV9JsonSchema(): Record<string, unknown> {
+  return document(AgentManifestV9Schema, `agent-manifest/v${AGENT_MANIFEST_V9_SCHEMA_VERSION}`, `Nylorun agent manifest ${AGENT_MANIFEST_V9_SCHEMA_VERSION}`);
 }
 
 /** `harness.manifest.json`'s JSON Schema document: the harness section as an authoring file. */

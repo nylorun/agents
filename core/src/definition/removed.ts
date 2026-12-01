@@ -35,15 +35,16 @@ export function workflowVersionIssue(version: unknown): string | undefined {
 
 /**
  * Why an agent manifest with this `manifestSchemaVersion` is refused at
- * `/v1/agent-manifests/{name}` (protocol 16), or undefined for version 8.
+ * `/v1/agent-manifests/{name}` (protocol 16), or undefined for version 8 and version 9 (an agent
+ * as an Agent Plugin, which the Runtime lowers to version 8).
  */
 export function agentManifestVersionIssue(version: unknown): string | undefined {
-  if (version === 8) return undefined;
+  if (version === 8 || version === 9) return undefined;
   if (version === 7)
     return "manifestSchemaVersion 7 is no longer saved: agent manifest v8 holds a harness and a runtime section. Rebuild it with nylorun migrate v8 (see MIGRATION.md)";
   if (typeof version === "number" && version >= 3 && version <= 6)
     return `manifestSchemaVersion ${version} is no longer supported. Rebuild the agent with the current SDK, then run nylorun migrate v8 (see MIGRATION.md)`;
-  return `Unsupported manifestSchemaVersion ${String(version)}: use 8`;
+  return `Unsupported manifestSchemaVersion ${String(version)}: use 8 or 9`;
 }
 
 /** Fields an environment manifest had that the runtime section of agent manifest v8 refuses. */

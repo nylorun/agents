@@ -25,6 +25,7 @@ import {
   TRIGGER_KEYS,
 } from "../src/folder/compile.js";
 import { SUBAGENT_FILE_KEYS } from "../src/folder/subagent-files.js";
+import { AGENT_PLUGIN_KEYS } from "../src/folder/agent-plugin.js";
 import { LOOP_KEYS, MAP_KEYS, NODE_KINDS, SWITCH_KEYS, VERIFY_KEYS } from "../src/folder/flow.js";
 import { parseMarkdown } from "../src/folder/frontmatter.js";
 import { jsonSchemaIssues } from "../src/folder/json-schema.js";
@@ -228,7 +229,47 @@ describe("agent folder JSON Schemas", () => {
       const results = validateFolder(files);
       for (const { path, errors } of results) expect(errors, path).toEqual([]);
     }
-    expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(new Set(AGENT_FOLDER_SCHEMA_KINDS));
+    // An agent plugin's files have their own kinds, checked below.
+    expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(
+      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-"))),
+    );
+  });
+
+  it("validate an agent plugin's AGENT.md and runtime.json that compile, and refuse what the compiler refuses", () => {
+    const files = {
+      "plugin.json": JSON.stringify({ name: "triage", description: "Sorts the inbox." }),
+      "AGENT.md": `---
+name: triage
+description: Sorts the inbox.
+model: anthropic/claude-sonnet-4-5
+plugins:
+  - nylorun-memory: { access: read_only, instructions: Remember the queues. }
+  - nylorun-sandbox: { tools: [read, grep, glob] }
+  - nylorun-plan
+---
+Sort the inbox.
+`,
+      "runtime.json": JSON.stringify({
+        $schema: `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
+        kind: "virtual",
+        harness: { loop: { compaction: { threshold: 40000 } }, toolSearch: true, outputs: true },
+        roles: { builder: "anthropic/claude-opus-4-1" },
+      }),
+    };
+    const compiled = compile(files);
+    expect(compiled.diagnostics.filter((item) => item.severity !== "note")).toEqual([]);
+    expect(compiled.compiler).toBe("agent-plugin/1");
+    expect(schemaErrors(SCHEMAS["agent-plugin-md"], instanceOf("agent-plugin-md", files["AGENT.md"]))).toEqual([]);
+    expect(schemaErrors(SCHEMAS["agent-plugin-runtime"], JSON.parse(files["runtime.json"]))).toEqual([]);
+    const refused: [AgentFolderSchemaKind, unknown][] = [
+      ["agent-plugin-md", { name: "a", description: "A.", format: "agent-folder/4" }],
+      ["agent-plugin-md", { name: "a", description: "A.", memory: { access: "read_only" } }],
+      ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-sandbox": { tools: ["read"] }, "nylorun-plan": {} }] }],
+      ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-plan": { bogus: true } }] }],
+      ["agent-plugin-runtime", { kind: "virtual", harness: { bogus: true } }],
+      ["agent-plugin-runtime", { kind: "virtual", roles: { Builder: "anthropic/claude-opus-4-1" } }],
+    ];
+    for (const [kind, instance] of refused) expect(schemaErrors(SCHEMAS[kind], instance), `${kind} ${JSON.stringify(instance)}`).not.toEqual([]);
   });
 
   it("refuse what the compiler refuses", () => {
@@ -280,6 +321,8 @@ describe("agent folder JSON Schemas", () => {
     expect(keysOf(SCHEMAS.runtime)).toEqual(sorted([...Object.keys(RuntimeSectionSchema.shape), "$schema", "extends"]));
     expect(keysOf(SCHEMAS.tool)).toEqual(sorted([...TOOL_KEYS, "$schema"]));
     expect(keysOf(SCHEMAS.mcp)).toEqual(sorted(MCP_KEYS));
+    expect(keysOf(SCHEMAS["agent-plugin-md"])).toEqual(sorted([...AGENT_PLUGIN_KEYS]));
+    expect(keysOf(SCHEMAS["agent-plugin-runtime"])).toEqual(sorted([...Object.keys(RuntimeSectionSchema.shape), "$schema", "extends", "harness", "roles"]));
     expect(keysOf(defsOf("mcp").McpServer)).toEqual(sorted(SERVER_KEYS));
 
     const flow = defsOf("flow");

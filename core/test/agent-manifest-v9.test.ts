@@ -1,0 +1,443 @@
+import { describe, expect, it } from "vitest";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import {
+  AgentManifestSchemaAny,
+  AgentManifestV9Schema,
+  PutAgentManifestRequestSchema,
+  type AgentManifestV8,
+  type AgentManifestV9,
+} from "../src/contracts.js";
+import { lowerManifestV9, lowerManifestV9Checked, loopManifestOf } from "../src/define.js";
+import { hashManifest } from "../src/compatibility.js";
+import { compileAgentFolder, folderPluginEdit, folderTextPaths, type AgentFolderDiagnostic, type AgentFolderEntry } from "../src/folder/index.js";
+import { PLUGIN_NAMES, pluginTools } from "../src/plugins/index.js";
+
+/**
+ * Agent manifest v9 (an agent as an Agent Plugin, with its Runtime Configuration) lowers to the
+ * agent manifest v8 body an agent-folder/3 folder with the same plugins compiles to: the same body
+ * and the same loop manifest hash, for every combination of the Runtime's plugins.
+ */
+
+const encoder = new TextEncoder();
+
+function compile(files: Record<string, string | undefined>) {
+  const entries: AgentFolderEntry[] = [];
+  const bytes = new Map<string, Uint8Array>();
+  for (const [path, content] of Object.entries(files)) {
+    if (content === undefined) continue;
+    const data = encoder.encode(content);
+    entries.push({ path, size: data.byteLength, sha256: bytesToHex(sha256(data)) });
+    bytes.set(path, data);
+  }
+  const text = new Map(folderTextPaths(entries).map((path) => [path, bytes.get(path)!]));
+  return compileAgentFolder({ entries, files: text });
+}
+
+const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "error");
+const md = (front: string, body = "") => `---\n${front}---\n${body}`;
+const tool = (name: string) => JSON.stringify({ description: `The ${name} tool.`, inputSchema: { type: "object" }, http: { url: `https://tools.example.com/${name}` } });
+const loopHash = (manifest: AgentManifestV8) => hashManifest(loopManifestOf(manifest) as never);
+const v9 = (value: unknown): AgentManifestV9 => AgentManifestV9Schema.parse(value);
+
+/** Every subset of the Runtime's plugins, as a bit mask. */
+const subsets = Array.from({ length: 1 << PLUGIN_NAMES.length }, (_, mask) => PLUGIN_NAMES.filter((_, index) => mask & (1 << index)));
+
+describe("agent manifest v9: the schema", () => {
+  it("takes an agent as a plugin and its Runtime Configuration", () => {
+    const manifest = v9({
+      manifestSchemaVersion: 9,
+      name: "triage",
+      plugin: {
+        instructions: ["Sort the inbox."],
+        model: "anthropic/claude-sonnet-4-5",
+        plugins: [{ name: "nylorun-memory", settings: { access: "read_only" } }, { name: "nylorun-sandbox", tools: ["read"] }, { name: "support-kit", version: "1.0.0" }],
+      },
+      runtime: { kind: "virtual", harness: { loop: { compaction: { threshold: 1000 } }, toolSearch: true }, roles: { builder: "anthropic/claude-opus-4-1" } },
+    });
+    expect(manifest.plugin.plugins).toHaveLength(3);
+    expect(AgentManifestSchemaAny.parse(manifest)).toEqual(manifest);
+  });
+
+  it("refuses what agent manifest v8's harness section held, naming where it went", () => {
+    for (const [key, value, words] of [
+      ["engine", {}, "Runtime plugins"],
+      ["memory", {}, "nylorun-memory"],
+      ["loop", {}, "runtime.harness.loop"],
+      ["roles", {}, "runtime.roles"],
+      ["id", "nylorun", "runtime.harness.id"],
+      ["kind", "workflow", "agent manifest v8"],
+    ] as const) {
+      const result = AgentManifestV9Schema.safeParse({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [], [key]: value } });
+      expect(result.success, key).toBe(false);
+      expect(JSON.stringify(result.error!.issues), key).toContain(words);
+    }
+  });
+
+  it("refuses a Runtime plugin's unknown tool at lowering, an unknown nylorun- name, settings on another plugin, and loop.plan", () => {
+    const tools = lowerManifestV9Checked(v9({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [], plugins: [{ name: "nylorun-plan", tools: ["plan"] }] } }));
+    expect(tools.issues.map((item) => item.message)).toEqual(["plan is not a tool of nylorun-plan: update_plan"]);
+    const unknown = AgentManifestV9Schema.safeParse({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [], plugins: [{ name: "nylorun-memroy" }] } });
+    expect(JSON.stringify(unknown.error!.issues)).toContain("is not one of the Runtime's plugins");
+    const settings = AgentManifestV9Schema.safeParse({
+      manifestSchemaVersion: 9,
+      name: "a",
+      plugin: { instructions: [], plugins: [{ name: "nylorun-plan", settings: { access: "read_only" } }] },
+    });
+    expect(JSON.stringify(settings.error!.issues)).toContain("takes no settings");
+    const loop = AgentManifestV9Schema.safeParse({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [] }, runtime: { kind: "none", harness: { loop: { plan: true } } } });
+    expect(JSON.stringify(loop.error!.issues)).toContain("nylorun-plan");
+  });
+
+  it("refuses a subagent that declares no engine features", () => {
+    const result = AgentManifestV9Schema.safeParse({
+      manifestSchemaVersion: 9,
+      name: "a",
+      plugin: {
+        instructions: [],
+        tools: [{ name: "helper", inputSchema: { type: "object" }, agent: { manifestSchemaVersion: 7, id: "helper", instructions: ["Help."] } }],
+      },
+    });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error!.issues)).toContain("Subagent 'helper' declares no engine features");
+  });
+
+  it("saves as v8 or v9, and names any other version", () => {
+    expect(PutAgentManifestRequestSchema.safeParse({ manifestSchemaVersion: 9, name: "a", plugin: { instructions: [] } }).success).toBe(true);
+    expect(PutAgentManifestRequestSchema.safeParse({ manifestSchemaVersion: 8, name: "a", harness: {} }).success).toBe(true);
+    const seven = PutAgentManifestRequestSchema.safeParse({ manifestSchemaVersion: 7, name: "a", harness: {} });
+    expect(seven.error!.issues[0]!.message).toContain("nylorun migrate v8");
+    const ten = PutAgentManifestRequestSchema.safeParse({ manifestSchemaVersion: 10, name: "a" });
+    expect(ten.error!.issues[0]!.message).toBe("Unsupported manifestSchemaVersion 10: use 8 or 9");
+  });
+});
+
+describe("agent manifest v9: lowering", () => {
+  it("never lowers to a body without engine, even with no plugin", () => {
+    const lowered = lowerManifestV9(v9({ manifestSchemaVersion: 9, name: "bare", plugin: { instructions: ["Hi."] } }));
+    expect(lowered.harness).toMatchObject({ instructions: ["Hi."], engine: { sandbox: [], artifacts: { read: false, save: false }, plugins: [] } });
+    expect(lowered.runtime).toBeUndefined();
+  });
+
+  for (const kind of ["none", "virtual"] as const)
+    it(`lowers every combination of the Runtime's plugins, with a subagent, as agent-folder/3 compiles it (kind ${kind})`, () => {
+      const computer = kind !== "none";
+      for (const names of subsets) {
+        if (!computer && names.includes("nylorun-sandbox")) continue;
+        const folder = compile({
+          "AGENT.md": md(`name: agent\ndescription: An agent.\nformat: agent-folder/3\nplugins: [${names.join(", ")}]\n`, "Do the work.\n"),
+          "runtime.json": JSON.stringify({ kind }),
+          "tools/lookup.json": tool("lookup"),
+          // A subagent with the parent's artifacts, when the parent has them: it declares its own.
+          "agents/helper/AGENT.md": md(`name: helper\ndescription: Helps.\n${names.includes("nylorun-artifacts") ? "plugins: [nylorun-artifacts]\n" : ""}`, "Help.\n"),
+        });
+        expect(errors(folder.diagnostics), names.join(",")).toEqual([]);
+        const manifest = v9({
+          manifestSchemaVersion: 9,
+          name: "agent",
+          description: "An agent.",
+          plugin: { instructions: ["Do the work."], tools: folder.manifest!.harness.kind === undefined ? (folder.manifest!.harness as { tools: never }).tools : [], plugins: names.map((name) => ({ name })) },
+          runtime: { kind },
+        });
+        const lowered = lowerManifestV9(manifest);
+        expect(lowered, names.join(",")).toEqual(folder.manifest);
+        expect(loopHash(lowered)).toBe(loopHash(folder.manifest!));
+      }
+    });
+
+  it("lowers tools turned off, the harness's own settings, roles and the model as agent-folder/3 compiles them", () => {
+    const folder = compile({
+      "AGENT.md": md(
+        [
+          "name: agent",
+          "description: An agent.",
+          "format: agent-folder/3",
+          "model: anthropic/claude-sonnet-4-5",
+          "roles: { builder: anthropic/claude-opus-4-1 }",
+          "plugins: [nylorun-memory, nylorun-interactions, nylorun-artifacts, nylorun-sandbox]",
+          "mcpServers:",
+          "  nylorun:",
+          "    tools: { ask: { enabled: false }, bash: { enabled: false }, write: { enabled: false }, save_artifact: { enabled: false } }",
+          "loop: { compaction: { threshold: 50000 } }",
+          "engine: { outputs: true, toolSearch: false }",
+          "",
+        ].join("\n"),
+        "Do the work.\n",
+      ),
+      "runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: ["api.example.com"] } }),
+    });
+    expect(errors(folder.diagnostics)).toEqual([]);
+    const lowered = lowerManifestV9(
+      v9({
+        manifestSchemaVersion: 9,
+        name: "agent",
+        description: "An agent.",
+        plugin: {
+          instructions: ["Do the work."],
+          model: "anthropic/claude-sonnet-4-5",
+          plugins: [
+            { name: "nylorun-memory" },
+            { name: "nylorun-interactions", tools: ["request_connection"] },
+            { name: "nylorun-artifacts", tools: ["read_artifact"] },
+            { name: "nylorun-sandbox", tools: ["read", "edit", "grep", "glob"] },
+          ],
+        },
+        runtime: {
+          kind: "virtual",
+          network: { allowedHosts: ["api.example.com"] },
+          harness: { loop: { compaction: { threshold: 50000 } }, outputs: true, toolSearch: false },
+          roles: { builder: "anthropic/claude-opus-4-1" },
+        },
+      }),
+    );
+    expect(lowered).toEqual(folder.manifest);
+    expect(loopHash(lowered)).toBe(loopHash(folder.manifest!));
+  });
+
+  it("lowers nylorun-memory's settings to harness.memory", () => {
+    const lowered = lowerManifestV9(
+      v9({
+        manifestSchemaVersion: 9,
+        name: "agent",
+        plugin: { instructions: [], plugins: [{ name: "nylorun-memory", settings: { access: "read_only", instructions: "Remember names.", index: false } }] },
+      }),
+    );
+    expect(lowered.harness).toMatchObject({ memory: { access: "read_only", instructions: "Remember names.", index: false } });
+    const writable = lowerManifestV9(v9({ manifestSchemaVersion: 9, name: "agent", plugin: { instructions: [], plugins: [{ name: "nylorun-memory" }] } }));
+    expect(writable.harness).toMatchObject({ memory: { access: "read_write" } });
+    const off = lowerManifestV9Checked(
+      v9({ manifestSchemaVersion: 9, name: "agent", plugin: { instructions: [], plugins: [{ name: "nylorun-memory", tools: [], settings: { access: "read_only" } }] } }),
+    );
+    expect(off.issues.map((item) => item.message)).toEqual(["nylorun-memory's settings are for its memory tool, which its tools leave off"]);
+  });
+
+  it("refuses what needs a computer on a runtime without one, and selfWake", () => {
+    const issues = lowerManifestV9Checked(
+      v9({
+        manifestSchemaVersion: 9,
+        name: "agent",
+        plugin: { instructions: [], plugins: [{ name: "nylorun-sandbox" }] },
+        runtime: { kind: "none", selfWake: true, harness: { outputs: true } },
+      }),
+    ).issues;
+    expect(issues.map((item) => item.path.join("."))).toEqual(["runtime.selfWake", "runtime.harness.outputs", "plugin.plugins.0.name"]);
+  });
+
+  it("names the harness id and keeps the bundled plugins", () => {
+    const lowered = lowerManifestV9(
+      v9({
+        manifestSchemaVersion: 9,
+        name: "agent",
+        plugin: { instructions: ["Hi."], plugins: [{ name: "support-kit", version: "2.0.0" }] },
+        runtime: { kind: "pod", image: "example.com/harness@sha256:" + "a".repeat(64), harness: { id: "custom" } },
+      }),
+    );
+    expect(lowered.harness).toMatchObject({ id: "custom", plugins: [{ name: "support-kit", version: "2.0.0" }] });
+    expect(lowered.runtime).toEqual({ kind: "pod", image: "example.com/harness@sha256:" + "a".repeat(64) });
+  });
+});
+
+/** An agent plugin folder and the agent-folder/4 folder it stands for. */
+const PLUGIN_ROOT = (plugins: string, extra = "") => md(`name: bot\ndescription: A bot.\n${extra}plugins:\n${plugins}`, "Help the person.\n");
+const V4_ROOT = (plugins: string, extra = "") => md(`name: bot\ndescription: A bot.\nformat: agent-folder/4\nplugins: [${plugins}]\n${extra}`, "Help the person.\n");
+const LIBRARY = {
+  "tools/search_work.json": tool("search_work"),
+  "tools/get_task.json": tool("get_task"),
+  "agents/reviewer.md": md("name: reviewer\ndescription: Checks a result.\ntools: [read, grep]\n", "Review it.\n"),
+  "agents/history.md": md("name: history\ndescription: Searches past work.\ntools: [search_work, get_task]\n", "Search.\n"),
+};
+
+describe("agent plugin folders", () => {
+  it("compile to agent manifest v9, which lowers to what the same agent-folder/4 folder compiles to", () => {
+    const plugin = compile({
+      "plugin.json": JSON.stringify({ name: "bot", description: "A bot." }),
+      "AGENT.md": PLUGIN_ROOT("  - nylorun-memory\n  - nylorun-plan\n  - nylorun-artifacts\n  - nylorun-sandbox: { tools: [bash, read, grep, glob] }\n"),
+      "runtime.json": JSON.stringify({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } }),
+      ...LIBRARY,
+    });
+    const v4 = compile({
+      "AGENT.md": V4_ROOT(
+        "nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox",
+        "mcpServers:\n  nylorun:\n    tools: { write: { enabled: false }, edit: { enabled: false } }\nloop: { compaction: { threshold: 40000 } }\nroles: { builder: anthropic/claude-opus-4-1 }\n",
+      ),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      ...LIBRARY,
+    });
+    expect(errors(plugin.diagnostics)).toEqual([]);
+    expect(errors(v4.diagnostics)).toEqual([]);
+    expect(plugin.compiler).toBe("agent-plugin/1");
+    expect(plugin.manifest).toEqual(v4.manifest);
+    expect(loopHash(plugin.manifest!)).toBe(loopHash(v4.manifest!));
+    const document = plugin.document!;
+    expect(document.manifestSchemaVersion).toBe(9);
+    expect(document.plugin.plugins).toEqual([
+      { name: "nylorun-memory" },
+      { name: "nylorun-plan" },
+      { name: "nylorun-artifacts" },
+      { name: "nylorun-sandbox", tools: ["bash", "read", "grep", "glob"] },
+    ]);
+    expect(document.runtime).toEqual({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } });
+    expect(document.plugin.tools!.map((item) => item.name).sort()).toEqual(["get_task", "history", "reviewer", "search_work"]);
+    expect(lowerManifestV9(document)).toEqual(plugin.manifest);
+  });
+
+  it("takes nylorun-memory's settings, read-only memory among them", () => {
+    const result = compile({
+      "plugin.json": JSON.stringify({ name: "bot" }),
+      "AGENT.md": PLUGIN_ROOT("  - nylorun-memory: { access: read_only, instructions: Remember the person's projects. }\n"),
+    });
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect(result.manifest!.harness).toMatchObject({ memory: { access: "read_only", instructions: "Remember the person's projects." } });
+    expect(result.document!.plugin.plugins).toEqual([{ name: "nylorun-memory", settings: { access: "read_only", instructions: "Remember the person's projects." } }]);
+  });
+
+  it("lists its vendored plugins, and refuses one it does not list", () => {
+    const kit = {
+      "plugins/kit/plugin.json": JSON.stringify({ name: "kit", version: "1.0.0" }),
+      "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Take notes.\n"),
+    };
+    const listed = compile({
+      "plugin.json": JSON.stringify({ name: "bot" }),
+      "AGENT.md": PLUGIN_ROOT("  - kit\n"),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      ...kit,
+    });
+    expect(errors(listed.diagnostics)).toEqual([]);
+    expect(listed.document!.plugin.plugins).toEqual([{ name: "kit", version: "1.0.0" }]);
+    const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "runtime.json": JSON.stringify({ kind: "virtual" }), ...kit });
+    expect(errors(unlisted.diagnostics).map((item) => item.code)).toEqual(["plugin_unlisted"]);
+  });
+
+  it("refuses agent-folder/4's keys that moved, with where each went", () => {
+    const result = compile({
+      "plugin.json": JSON.stringify({ name: "bot" }),
+      "AGENT.md": md("name: bot\ndescription: A bot.\nmemory: { access: read_only }\nloop: { plan: true }\nroles: { builder: anthropic/claude-opus-4-1 }\nplugins: [nylorun-plan]\n", "Hi.\n"),
+    });
+    expect(errors(result.diagnostics).map((item) => [item.code, item.line])).toEqual([
+      ["plugin_key_moved", 4],
+      ["plugin_key_moved", 5],
+      ["plugin_key_moved", 6],
+    ]);
+  });
+
+  it("checks plugin.json, plugins entries and runtime.json's harness", () => {
+    const result = compile({
+      "plugin.json": JSON.stringify({ name: "other" }),
+      "AGENT.md": PLUGIN_ROOT("  - nylorun-sandbox: { tools: [bsh] }\n  - nylorun-plan: { access: read_only }\n  - nowhere\n"),
+      "runtime.json": JSON.stringify({ kind: "virtual", harness: { loop: { ask: true } } }),
+    });
+    expect(errors(result.diagnostics).map((item) => item.code).sort()).toEqual(["name_mismatch", "plugin_unknown", "tool_unknown", "unknown_key", "value_invalid"]);
+  });
+
+  it("leaves a folder with a format, or without plugin.json, to agent-folder/1-4", () => {
+    const v1 = compile({ "AGENT.md": md("name: bot\ndescription: A bot.\n", "Hi.\n") });
+    expect(v1.compiler).toBe("agent-folder/1");
+    expect(v1.document).toBeUndefined();
+    const v3 = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": md("name: bot\ndescription: A bot.\nformat: agent-folder/3\nplugins: [nylorun-plan]\n", "Hi.\n") });
+    expect(v3.compiler).toBe("agent-folder/3");
+    expect(v3.document).toBeUndefined();
+  });
+
+  it("gives every Runtime plugin tool combination the same body as agent-folder/4", () => {
+    for (const name of PLUGIN_NAMES) {
+      const all = pluginTools(name);
+      for (const kept of [all, all.slice(0, 1), []]) {
+        const plugin = compile({
+          "plugin.json": JSON.stringify({ name: "bot" }),
+          "AGENT.md": PLUGIN_ROOT(`  - ${name}: { tools: [${kept.join(", ")}] }\n`),
+          "runtime.json": JSON.stringify({ kind: "pod" }),
+        });
+        const off = all.filter((tool) => !kept.includes(tool));
+        const v4 = compile({
+          "AGENT.md": V4_ROOT(name, off.length === 0 ? "" : `mcpServers:\n  nylorun:\n    tools: { ${off.map((tool) => `${tool}: { enabled: false }`).join(", ")} }\n`),
+          "runtime.json": JSON.stringify({ kind: "pod" }),
+        });
+        expect(errors(plugin.diagnostics), `${name} ${kept.join(",")}`).toEqual([]);
+        expect(plugin.manifest, `${name} ${kept.join(",")}`).toEqual(v4.manifest);
+      }
+    }
+  });
+});
+
+describe("migrating a folder to an agent plugin", () => {
+  /** The folder with its root files migrated, and plugin.json added. */
+  const migrated = (files: Record<string, string>, format: 1 | 2 | 3 | 4, computer: boolean, vendored: string[] = []) => {
+    const edit = folderPluginEdit({
+      agentMd: files["AGENT.md"]!,
+      ...(files["runtime.json"] === undefined ? {} : { runtimeJson: files["runtime.json"] }),
+      format,
+      computer,
+      vendored,
+    });
+    if (!edit.ok) throw new Error(edit.reason);
+    return { ...files, "AGENT.md": edit.agentMd, ...(edit.runtimeJson === undefined ? {} : { "runtime.json": edit.runtimeJson }), "plugin.json": edit.pluginJson };
+  };
+
+  it("keeps an agent-folder/4 folder's manifest exactly", () => {
+    const before = {
+      "AGENT.md": V4_ROOT(
+        "nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox",
+        "metadata: { team: support } # who owns it\nloop: { compaction: { threshold: 40000 } }\nroles: { builder: anthropic/claude-opus-4-1 }\nengine: { toolSearch: true }\nmcpServers:\n  nylorun:\n    tools: { '*': { enabled: false }, read: { enabled: true }, grep: { enabled: true }, memory: { enabled: true }, update_plan: { enabled: true }, read_artifact: { enabled: true } }\n",
+      ),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      ...LIBRARY,
+    };
+    const after = migrated(before, 4, true);
+    expect(after["AGENT.md"]).toContain("# who owns it");
+    expect(after["AGENT.md"]).not.toContain("format:");
+    const [was, now] = [compile(before), compile(after)];
+    expect(errors(was.diagnostics)).toEqual([]);
+    expect(errors(now.diagnostics)).toEqual([]);
+    expect(now.compiler).toBe("agent-plugin/1");
+    expect(now.manifest).toEqual(was.manifest);
+    expect(loopHash(now.manifest!)).toBe(loopHash(was.manifest!));
+    expect(now.document!.plugin.plugins).toEqual([
+      { name: "nylorun-memory" },
+      { name: "nylorun-plan" },
+      { name: "nylorun-artifacts", tools: ["read_artifact"] },
+      { name: "nylorun-sandbox", tools: ["read", "grep"] },
+    ]);
+  });
+
+  it("writes an agent-folder/2 root's read-only memory as nylorun-memory's settings", () => {
+    const before = {
+      "AGENT.md": md(
+        "name: notes\ndescription: Keeps notes.\nformat: agent-folder/2\nmemory: { access: read_only, instructions: Keep it short., index: false }\nloop: { plan: true, connections: true }\nengine: { sandbox: [read], artifacts: { read: true } }\n",
+        "Keep notes.\n",
+      ),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+    };
+    const now = compile(migrated(before, 2, true));
+    expect(errors(now.diagnostics)).toEqual([]);
+    expect(now.manifest!.harness).toMatchObject({ memory: { access: "read_only", instructions: "Keep it short.", index: false }, loop: { plan: true, connections: true } });
+    expect(now.document!.plugin.plugins).toEqual([
+      { name: "nylorun-memory", settings: { access: "read_only", instructions: "Keep it short.", index: false } },
+      { name: "nylorun-plan" },
+      { name: "nylorun-interactions", tools: ["request_connection"] },
+      { name: "nylorun-artifacts", tools: ["read_artifact"] },
+      { name: "nylorun-sandbox", tools: ["read"] },
+    ]);
+  });
+
+  it("declares what an agent-folder/1 folder gets by default, and lists its vendored plugins", () => {
+    const before = {
+      "AGENT.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "plugins/kit/plugin.json": JSON.stringify({ name: "kit" }),
+      "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Notes.\n"),
+    };
+    const now = compile(migrated(before, 1, true, ["kit"]));
+    expect(errors(now.diagnostics)).toEqual([]);
+    expect(now.document!.plugin.plugins!.map((plugin) => plugin.name)).toEqual(["nylorun-artifacts", "nylorun-sandbox", "kit"]);
+    expect(now.document!.runtime).toEqual({ kind: "virtual", harness: { toolSearch: true, outputs: true } });
+  });
+
+  it("refuses a replaced wording", () => {
+    const edit = folderPluginEdit({
+      agentMd: md("name: a\ndescription: A.\nformat: agent-folder/2\nengine: { instructions: { memory: engine/memory.md } }\n", "Hi.\n"),
+      format: 2,
+      computer: false,
+    });
+    expect(edit).toEqual({ ok: false, reason: expect.stringContaining("engine.instructions") });
+  });
+});

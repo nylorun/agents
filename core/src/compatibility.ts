@@ -369,6 +369,15 @@ export const OPTIONAL_HOST_FEATURES = [
    * and told the person started it. An unknown name is `400 unknown_skill`.
    */
   "person-started-skills",
+  /**
+   * Agent manifest v9: `PUT /v1/agent-manifests/{name}` also takes an agent as an Agent Plugin
+   * (`manifestSchemaVersion: 9`, `plugin` and the Runtime Configuration `runtime`), and an agent
+   * plugin folder (a folder with `plugin.json` at its root). The Runtime lowers it to the agent
+   * manifest v8 it runs, which a version's `manifest` holds; the version keeps the v9 document
+   * as saved (`document`), and its `hash` is that document's. A tracking Agent moves between v8
+   * and v9 versions as between two v8 versions.
+   */
+  "agent-manifest-v9",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

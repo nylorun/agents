@@ -56,11 +56,13 @@ import {
   isAgentManifestName,
   type AgentFolderFix,
   type AgentManifestV8,
+  type AgentManifestV9,
 } from "../contracts.js";
 import { cronScheduleIssue, isTimeZone, timeZoneNames } from "../definition/cron.js";
 import { RUNTIME_SERVER } from "../plugins/index.js";
 import { enginePlugins, isFolderV3, pluginSkillNames, v3Declarations, type V3Plugins } from "./v3.js";
 import { compileFormat4, folderIsV4, isFolderV4, narrowFront, narrowParts, rootSecretsOf, type Narrowing, type RootSecrets } from "./subagent-files.js";
+import { AGENT_PLUGIN_FORMAT, PLUGIN_MANIFEST_FILE, applyPluginFacts, compileAgentPlugin, folderIsPlugin, pluginMemory, type PluginFolderFacts } from "./agent-plugin.js";
 import { isPluginName, pluginTools } from "../plugins/index.js";
 import { DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
 import { sectionGapsAt } from "../definition/sections.js";
@@ -151,11 +153,13 @@ export interface AgentFolderLimits {
 }
 
 export interface CompiledAgentFolder {
-  /** The manifest, when nothing is an error. */
+  /** The manifest, when nothing is an error: the agent manifest v8 the Runtime runs. */
   readonly manifest?: AgentManifestV8;
+  /** An agent plugin folder's (`agent-plugin/1`): the agent manifest v9 it compiles to, which lowers to `manifest`. */
+  readonly document?: AgentManifestV9;
   readonly diagnostics: readonly AgentFolderDiagnostic[];
-  /** The format the folder was compiled as: `agent-folder/1` or `agent-folder/2`. */
-  readonly compiler: AgentFolderFormat;
+  /** The format the folder was compiled as: `agent-folder/1` to `agent-folder/4`, or `agent-plugin/1`. */
+  readonly compiler: AgentFolderFormat | typeof AGENT_PLUGIN_FORMAT;
 }
 
 const AGENT_FILE = "AGENT.md";
@@ -177,6 +181,7 @@ export const SCHEMA_URLS = {
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.1.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
+    `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
   ],
   tool: [`${FOLDER_SCHEMAS}tool.json`],
   mcp: [`${FOLDER_SCHEMAS}mcp.json`, AGENT_PLUGINS_MCP_SCHEMA],
@@ -336,7 +341,9 @@ export function folderTextPaths(entries: readonly AgentFolderEntry[]): string[] 
       kind.kind === "engine_text" ||
       kind.kind === "subagent_file" ||
       kind.kind === "subagent_flow" ||
-      (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`));
+      (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`)) ||
+      // An agent plugin's manifest (`agent-plugin.ts`).
+      entry.path === PLUGIN_MANIFEST_FILE;
     if (textual) paths.push(entry.path);
   }
   paths.push(...nestedTextPaths(entries, folderTextPaths));
@@ -384,12 +391,15 @@ interface Origin {
  * compiler sets it when it compiles a folder inside another (`agents/<id>/`, a plugin's parts).
  */
 export function compileAgentFolder(input: CompileAgentFolderInput, scope?: FolderScope): CompiledAgentFolder {
+  // An agent plugin: the agent-folder/4 folder it stands for, then its agent manifest v9.
+  if (!scope && folderIsPlugin(input)) return compileAgentPlugin(input, (expanded, facts) => compileFolder(expanded, undefined, facts));
   // agent-folder/4: its subagent files, expanded into the layout format 3 compiles.
   if (!scope && folderIsV4(input)) return compileFormat4(input, (expanded) => compileFolder(expanded, undefined));
   return compileFolder(input, scope);
 }
 
-function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): CompiledAgentFolder {
+/** `plugin`: the uploaded folder is an agent plugin, read as the agent-folder/4 folder it stands for (`agent-plugin.ts`). */
+function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plugin?: PluginFolderFacts): CompiledAgentFolder {
   const limits: AgentFolderLimits = { ...AGENT_FOLDER_LIMITS, ...input.limits };
   const diagnostics: AgentFolderDiagnostic[] = [];
   /** The folder's format: the uploaded folder's `format`, which a folder inside it shares. */
@@ -682,6 +692,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
   if (agent) {
     if (!agent.hasFrontmatter)
       error("frontmatter_missing", `${AGENT_FILE} opens with frontmatter between --- lines, with name and description`, AGENT_FILE, undefined, { at: { line: 1, column: 1 } });
+    if (plugin) applyPluginFacts(front, plugin);
     v4Root = !scope && isFolderV4(front.format);
     if (v4Root || v4File) {
       if (v4Root) rootSecrets = rootSecretsOf(front);
@@ -763,7 +774,8 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       }
       // A flow has no model loop, so nothing to declare: its stages declare their own.
       if (v3Plugins && ![...kinds.values()].includes("flow")) {
-        if (v3Plugins.memory) front.memory = v3Plugins.memory;
+        const memory = plugin ? pluginMemory(v3Plugins.memory, plugin) : v3Plugins.memory;
+        if (memory) front.memory = memory;
         if (v3Plugins.loop) front.loop = v3Plugins.loop;
         front.engine = v3Plugins.engine;
       } else delete front.engine;
@@ -886,6 +898,11 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       if ("extends" in value)
         error("not_supported", "resolve extends before uploading: nylorun apply and packFolder send runtime.json merged with the file it names", RUNTIME_FILE, ["extends"], { key: true });
       const { $schema: _, extends: __, ...rest } = value;
+      // An agent plugin's Runtime Configuration: its harness and roles are AGENT.md's keys in format 4.
+      if (plugin) {
+        delete rest.harness;
+        delete rest.roles;
+      }
       runtime = rest;
       origins.push([["runtime"], { file: RUNTIME_FILE, path: [] }]);
       if (v3 && !scope && rest.selfWake !== undefined)

@@ -8,6 +8,8 @@
  * - `runtime`, `tool`, `mcp` and `flow`: `runtime.json`, `tools/<name>.json`, `mcp.json` and
  *   `flow.json`, the `$schema` URLs the compiler takes (`SCHEMA_URLS`).
  * - `agent-md` and `trigger-md`: the frontmatter of `AGENT.md` and of `triggers/<id>.md`.
+ * - `agent-plugin-md` and `agent-plugin-runtime`: an agent plugin folder's `AGENT.md` frontmatter
+ *   and its `runtime.json`, the agent's Runtime Configuration (`agent-plugin.ts`).
  *
  * They are built from what the compiler checks, so they cannot drift from it: its key lists name
  * each document's properties (a key left out or added is a type error here), and a value the
@@ -28,10 +30,12 @@ import {
   HarnessMemorySchema,
   HttpToolTargetSchema,
   McpToolSettingsSchema,
+  RuntimeHarnessSchema,
   RuntimeSectionSchema,
   TOOL_SECRET_NAME_PATTERN,
   TriggerSchema,
 } from "../contracts.js";
+import { AGENT_PLUGIN_KEYS } from "./agent-plugin.js";
 import { DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
 import {
   AGENT_KEYS,
@@ -47,7 +51,7 @@ import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { ENGINE_BLOCK_NAMES } from "../engine/names.js";
 
 /** The kinds of file an agent folder has a JSON Schema document for. */
-export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "flow"] as const;
+export const AGENT_FOLDER_SCHEMA_KINDS = ["agent-md", "trigger-md", "runtime", "tool", "mcp", "flow", "agent-plugin-md", "agent-plugin-runtime"] as const;
 export type AgentFolderSchemaKind = (typeof AGENT_FOLDER_SCHEMA_KINDS)[number];
 
 type Json = Record<string, unknown>;
@@ -244,6 +248,73 @@ function agentMd(): Json {
   );
 }
 
+/**
+ * An agent plugin's `AGENT.md` frontmatter: the keys of `agent-folder/4` it keeps, with `plugins`
+ * naming the Runtime's plugins (each with the tools it leaves on and, for `nylorun-memory`, its
+ * settings) and the plugins vendored under `plugins/<name>/`.
+ */
+function agentPluginMd(): Json {
+  const base = agentMd() as Json & { properties: Record<string, Json>; $defs?: Json };
+  const entry: Json = {
+    type: "object",
+    properties: {
+      tools: { type: "array", items: { type: "string" }, uniqueItems: true, description: "The plugin's tools left on, by name: every one when left out" },
+      access: { enum: ["read_write", "read_only"], description: "nylorun-memory only: read_write (the default) or read_only" },
+      instructions: { type: "string", description: "nylorun-memory only: what this agent should remember, after the engine's own memory rules" },
+      index: { type: "boolean", description: "nylorun-memory only: false pins no memory index in a session" },
+    },
+    additionalProperties: false,
+  };
+  const properties: Properties<typeof AGENT_PLUGIN_KEYS> = {
+    ...(Object.fromEntries(AGENT_PLUGIN_KEYS.map((key) => [key, base.properties[key]!])) as Properties<typeof AGENT_PLUGIN_KEYS>),
+    plugins: {
+      type: "array",
+      items: {
+        anyOf: [
+          { type: "string", minLength: 1, description: "One of the Runtime's plugins with every tool on, or a plugin vendored under plugins/<name>/" },
+          {
+            type: "object",
+            propertyNames: { enum: [...PLUGIN_NAMES] },
+            minProperties: 1,
+            maxProperties: 1,
+            additionalProperties: entry,
+            description: "One of the Runtime's plugins with its settings, such as nylorun-sandbox: { tools: [read, grep] }",
+          },
+        ],
+      },
+      description: `The plugins the agent uses: the Runtime's (${PLUGIN_NAMES.join(", ")}), and those vendored under plugins/<name>/`,
+    },
+  };
+  return document(
+    "agent-plugin-md",
+    "Nylorun agent plugin: AGENT.md frontmatter",
+    "The frontmatter of an agent plugin folder's AGENT.md (a folder with plugin.json at its root); the body below it is the instructions. Its Runtime Configuration is runtime.json",
+    { type: "object", properties, required: ["name", "description"], additionalProperties: false },
+    (base.$defs ?? {}) as Json,
+  );
+}
+
+/** An agent plugin's `runtime.json`: the Runtime Configuration, the runtime section with `harness` and `roles`. */
+function agentPluginRuntime(): Json {
+  const base = runtime() as Json & { properties: Record<string, Json>; $defs?: Json };
+  const defs = { ...((base.$defs ?? {}) as Json) };
+  const { $schema: _dialect, $id: _id, title: _title, description: _description, $defs: _defs, ...body } = base;
+  return document(
+    "agent-plugin-runtime",
+    "Nylorun agent plugin: runtime.json",
+    "An agent plugin folder's runtime.json: its Runtime Configuration, the runtime section of the agent manifest with the harness that runs the loop (harness) and the models of its roles (roles)",
+    {
+      ...body,
+      properties: {
+        ...base.properties,
+        harness: fromZod(RuntimeHarnessSchema, defs, "The harness that runs the loop (id), its own settings (loop), and toolSearch and outputs"),
+        roles: fromZod(AgentRolesSchema, defs, "The model of each role a session may be opened with: <role>: <provider>/<model>"),
+      },
+    },
+    defs,
+  );
+}
+
 /** A trigger has exactly one of schedule, at and webhook (`TriggerSchema` refines it), and timezone goes with schedule. */
 const ONE_TRIGGER_KIND: Json[] = [
   { required: ["schedule"] },
@@ -405,6 +476,8 @@ const BUILD: Record<AgentFolderSchemaKind, () => Json> = {
   tool,
   mcp,
   flow,
+  "agent-plugin-md": agentPluginMd,
+  "agent-plugin-runtime": agentPluginRuntime,
 };
 
 /**
