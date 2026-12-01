@@ -2817,8 +2817,20 @@ export const RUNTIME_PLUGIN_NAMES = [
   "nylorun-artifacts",
   "nylorun-sandbox",
 ] as const;
-/** What a Runtime plugin's name begins with: a bundled plugin may not take such a name. */
+/** What a Runtime plugin's name begins with. A bundled plugin may share it, but never take one of their names. */
 export const RUNTIME_PLUGIN_PREFIX = "nylorun-";
+
+/** The Levenshtein distance between two short names. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1)
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
 /**
  * One of the Runtime's plugins an agent uses: `tools` leaves only those of its tools on (all,
  * when left out), and `settings` are the plugin's own: `nylorun-memory` takes the memory settings
@@ -2919,11 +2931,21 @@ export const AgentPluginSectionSchema = z
       if (seen.has(entry.name)) ctx.addIssue({ code: "custom", path: [...at, "name"], message: `plugin.plugins lists ${entry.name} twice` });
       seen.add(entry.name);
       if (!isRuntimePluginEntry(entry)) {
-        if (entry.name.startsWith(RUNTIME_PLUGIN_PREFIX))
+        // Only the Runtime's six names are reserved: an author's own plugins may share the
+        // prefix (Nylorun Bot's are nylorun-bot-*). A name a typo or two from one of the six is
+        // taken for a mistyped Runtime plugin, not a bundled plugin of that name.
+        const near = RUNTIME_PLUGIN_NAMES.find((name) => editDistance(name, entry.name) <= 2);
+        if ((RUNTIME_PLUGIN_NAMES as readonly string[]).includes(entry.name))
           ctx.addIssue({
             code: "custom",
             path: [...at, "name"],
-            message: `${entry.name} is not one of the Runtime's plugins (${RUNTIME_PLUGIN_NAMES.join(", ")}): a name that begins with ${RUNTIME_PLUGIN_PREFIX} is the Runtime's, so a bundled plugin takes another`,
+            message: `${entry.name} is one of the Runtime's plugins, which take no version or files: a bundled plugin takes another name`,
+          });
+        else if (near !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: [...at, "name"],
+            message: `${entry.name} is not one of the Runtime's plugins (${RUNTIME_PLUGIN_NAMES.join(", ")}): did you mean ${near}? A bundled plugin takes a name further from theirs`,
           });
         continue;
       }
