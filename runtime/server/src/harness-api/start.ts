@@ -159,6 +159,8 @@ export async function startSegment(
         ...(resource?.kind === "pod" && ctx.pods?.computer ? { computer: true as const } : {}),
       };
       const turnId = current.activeTurnId;
+      if (!isWorkflowManifest(current.manifest) && (await marksInteractions(t, current)))
+        await t.put("sessions", id, current);
       const noted = current.memoryIndex;
       const memory = isWorkflowManifest(current.manifest) ? undefined : await turnMemoryOf(t, current, limits);
       if (current.memoryIndex !== noted) await t.put("sessions", id, current);
@@ -274,17 +276,19 @@ function mcpOf(mcp: McpFacts | undefined): { mcp?: McpFacts } {
 }
 
 /** What decides the `nylorun` server's tools at a segment: the facts its `turn.start` states. */
-function runtimeServerTurn(segment: Pick<SegmentStart, "memory" | "agent">): RuntimeServerTurn {
+function runtimeServerTurn(segment: Pick<SegmentStart, "memory" | "agent" | "current">): RuntimeServerTurn {
   return {
     ...(segment.memory ? { memory: { access: segment.memory.access } } : {}),
     triggers: segment.agent?.triggers === true,
+    ...interactionsOf(segment.current),
   };
 }
 
 /**
  * The same, read in a transaction outside a segment's start (`session.mcp`): the Agent's memory
- * when the version sets one, and the triggers the version declares when the session runs on an
- * Agent, as `turn.start.memory` and `turn.start.agent.triggers` state them.
+ * when the version sets one, the triggers the version declares when the session runs on an
+ * Agent, and its loop settings, as `turn.start.memory`, `turn.start.agent.triggers` and
+ * `turn.start.loop` state them.
  */
 export async function runtimeServerTurnOf(t: Tx, s: Session): Promise<RuntimeServerTurn> {
   if (isWorkflowManifest(s.manifest)) return { triggers: false };
@@ -292,7 +296,33 @@ export async function runtimeServerTurnOf(t: Tx, s: Session): Promise<RuntimeSer
   const environmentId = sandboxWorkspaceOf(s).environmentId;
   const onAgent = environmentId !== undefined && (await t.environment(environmentId)) !== undefined;
   const triggers = onAgent && (await pinnedEngineFacts(t, s)).triggers;
-  return { ...(settings ? { memory: { access: settings.access ?? "read_write" } } : {}), triggers };
+  return { ...(settings ? { memory: { access: settings.access ?? "read_write" } } : {}), triggers, ...interactionsOf(s) };
+}
+
+/**
+ * The version's loop settings, and whether the Runtime serves `update_plan`, `ask` and
+ * `request_connection` in the active turn: only in one whose first segment started here
+ * (`marksInteractions`). A turn that started before keeps them in the harness that runs it, as
+ * a call's target is in its request hash.
+ */
+function interactionsOf(s: Pick<Session, "loop" | "activeTurnId" | "runtimeInteractions">): Pick<RuntimeServerTurn, "loop" | "interactions"> {
+  const interactions = s.activeTurnId !== null && s.runtimeInteractions === s.activeTurnId;
+  return { ...(s.loop === undefined ? {} : { loop: s.loop }), interactions };
+}
+
+/**
+ * Marks the active turn as one the Runtime serves `update_plan`, `ask` and `request_connection`
+ * in (`Session.runtimeInteractions`; the caller saves it): at the turn's first segment, before it
+ * journaled any effect, so no call of the turn ever named another target. True when it marked it.
+ */
+async function marksInteractions(t: Tx, s: Session): Promise<boolean> {
+  const checkpoint = s.checkpoint as { segment?: number; turnId?: string } | undefined;
+  const turnId = s.activeTurnId;
+  if (turnId === null || s.runtimeInteractions === turnId) return false;
+  if (checkpoint?.segment !== 0 || checkpoint.turnId !== turnId) return false;
+  if ((await t.effectsForTurn(s.id, turnId)).length > 0) return false;
+  s.runtimeInteractions = turnId;
+  return true;
 }
 
 /**

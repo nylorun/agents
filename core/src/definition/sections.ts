@@ -18,6 +18,9 @@ import type { WorkflowManifest } from "../types/workflow.js";
 import { DEFAULT_HARNESS } from "../utils/harness-id.js";
 import { forEachFlowNode } from "./flow/paths.js";
 
+// Agent manifest v9 lowers to the v8 body every function here reads (`agent-plugin.ts`).
+export { lowerManifestV9, lowerManifestV9Checked, type ManifestV9Issue } from "./agent-plugin.js";
+
 /** What the loop needs of the runtime: a pod, any sandbox (`virtual` or `pod`), or nothing. */
 export type SandboxNeed = "pod" | "sandbox" | "none";
 

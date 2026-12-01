@@ -38,6 +38,24 @@ const lookup = http({
 });
 
 describe("client.agentManifests", () => {
+  it("saves an agent manifest v9 document as authored, and checks it lowers first", async () => {
+    const { client, sent } = fake();
+    const document = {
+      manifestSchemaVersion: 9 as const,
+      name: "triage",
+      plugin: { instructions: ["Triage."], plugins: [{ name: "nylorun-plan" as const }] },
+      runtime: { kind: "none" as const },
+    };
+    await client.agentManifests.save({ $schema: "https://docs.nylorun.com/schemas/agent-manifest/v9.json", ...document }, { requestId: "req-9" });
+    expect(sent.map((item) => item.body)).toEqual([{ requestId: "req-9", ...document }]);
+    // What the Runtime runs: the lowered body, with the plan the plugin declares.
+    expect(agentManifest(document).harness).toMatchObject({ loop: { plan: true }, engine: { plugins: [{ name: "nylorun-plan" }] } });
+    await expect(
+      client.agentManifests.save({ ...document, plugin: { instructions: [], plugins: [{ name: "nylorun-sandbox" }] } }),
+    ).rejects.toThrow(/nylorun-sandbox needs a computer/);
+    expect(sent).toHaveLength(1);
+  });
+
   it("saves a v8 document under If-Match, filling in its schema version and dropping $schema", async () => {
     const { client, sent } = fake();
     await client.agentManifests.save(

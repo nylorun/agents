@@ -72,6 +72,7 @@ import type {
   AgentEventPayload,
   AgentEventType,
   AgentManifestV8,
+  AgentManifestV9,
   TenantEvent,
   TenantEventPayload,
   TenantEventSource,
@@ -286,6 +287,11 @@ export interface AgentManifestRow {
   createdAt: string;
   /** The agent folder the version was compiled from; none for a version saved as JSON. */
   source?: AgentManifestSourceRecord;
+  /**
+   * The manifest as saved, when that was agent manifest v9 (a document or an agent plugin
+   * folder): `body` is what it lowered to, and `hash` is this document's.
+   */
+  document?: AgentManifestV9;
 }
 
 /** An agent folder as a version keeps it: its compiler, size and files, each a definition file. */

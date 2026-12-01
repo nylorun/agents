@@ -87,7 +87,7 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     return 0;
   }
   if (version === "folder") {
-    // `--to 2` or `--to 3`: an agent folder made agent-folder/2 or agent-folder/3 in place.
+    // `--to 2`, `3`, `4` or `plugin`: an agent folder made that format in place.
     const to = rest.indexOf("--to");
     if (to < 0) return migrateFolderCommand(deps, rest);
     const value = rest[to + 1];

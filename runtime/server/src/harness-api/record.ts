@@ -78,7 +78,18 @@ import {
   toolKindOf,
   type ToolRow,
 } from "./tool-journal.js";
-import { isRuntimeServerTarget, runtimeOperationOf, runtimeServerFacts } from "@nylorun/core/engine";
+import {
+  connectionOf,
+  invalidPlan,
+  isInteractionOperation,
+  isInvalidRequest,
+  isRuntimeServerTarget,
+  planAnswerOf,
+  planOf,
+  questionOf,
+  runtimeOperationOf,
+  runtimeServerFacts,
+} from "@nylorun/core/engine";
 import { runtimeServerTurnOf } from "./start.js";
 
 /** What a run's journal writes are scoped by: the advance's lease and its signal. */
@@ -260,16 +271,37 @@ export async function recordIntent(
     const operation = request.kind === "tool" ? runtimeOperationOf(request.target) : undefined;
     if (request.kind === "tool" && (operation !== undefined || isRuntimeServerTarget(request.target))) {
       const row: StoredEffect = { request, requestHash, status: "invoking", ...firstSend(toolKindOf(s, agentManifest, request)) };
-      // A `nylorun` tool the Runtime didn't list for this agent and turn is unknown to it.
+      // A `nylorun` tool the Runtime didn't list for this agent and turn is unknown to it, and so
+      // are `update_plan`, `ask` and `request_connection` however they are named: the Runtime
+      // serves them only in a turn it lists them for.
+      const listed =
+        request.target?.kind === "mcp" ? request.target.tool : isInteractionOperation(operation) ? operation : undefined;
       const unlisted =
-        request.target?.kind === "mcp" && !(await listsRuntimeTool(t, s, request.agent?.id, request.target.tool))
-          ? { kind: "failed", code: "tool.unknown", message: `The Runtime does not serve ${request.target.tool} to this agent` }
+        listed !== undefined && !(await listsRuntimeTool(t, s, request.agent?.id, listed))
+          ? { kind: "failed", code: "tool.unknown", message: `The Runtime does not serve ${listed} to this agent` }
           : undefined;
       // Off means off: a call the session's agent cannot make is refused unasked.
       const unavailable = unlisted ?? (operation === "triggers" ? await triggersRefusal(t, s, request) : undefined);
       if (unavailable) {
         row.attempts = 0;
         return { status: "completed", outcome: await settleToolRow(t, s, row, unavailable, { writer: coreIn(scope) }) };
+      }
+      // A question or an app to connect is the person's to answer, never the tool policy's: the
+      // row waits `held` with what to ask, the segment ends waiting, and the turn pauses on it
+      // (`heldCalls`) until `respond` settles it.
+      if (operation === "ask" || operation === "request_connection") {
+        const asked = operation === "ask" ? questionOf(request.input) : connectionOf(request.input);
+        if (isInvalidRequest(asked))
+          return { status: "completed", outcome: await settleToolRow(t, s, row, asked, { writer: coreIn(scope) }) };
+        row.status = "held";
+        row.hold = {
+          kind: operation === "ask" ? "question" : "connection",
+          prompt: asked.prompt,
+          metadata: { ...asked.metadata },
+          at: new Date().toISOString(),
+        };
+        await t.put("effects", request.effectId, row);
+        return { status: "pending" };
       }
       const decided = await bypolicy(t, s, row, "runtime");
       if (decided) return decided;
@@ -332,7 +364,8 @@ async function listsRuntimeTool(t: Tx, s: Session, agentId: string | undefined, 
 
 /**
  * Serves the `runtime` effect of tool row `row` in `t` and settles the row:
- * `memory`, `schedule_wake` or `triggers`. Rows a `triggers` call wrote go on `toArm`.
+ * `memory`, `schedule_wake`, `triggers` or `update_plan`. Rows a `triggers` call wrote go on
+ * `toArm`. (`ask` and `request_connection` wait for a person instead: `respond` settles them.)
  */
 async function serveRuntimeRow(
   t: Tx,
@@ -345,12 +378,26 @@ async function serveRuntimeRow(
   const operation = runtimeOperationOf(request.target);
   let served: unknown;
   if (operation === "memory") served = await serveMemoryTool(t, s, request);
+  else if (operation === "update_plan") served = await recordPlan(t, s, request, scope);
   else if (operation === "triggers") {
     const result = await serveTriggersTool(t, s, request);
     toArm.push(...result.arm);
     served = result.outcome;
   } else served = await serveRuntimeTool(t, s, request);
   return settleToolRow(t, s, row, served, { writer: coreIn(scope) });
+}
+
+/**
+ * A call of `update_plan`: the whole plan its input states, cut to the limits (`planOf`), recorded
+ * as `plan.updated` for the call's turn, which A2A shows as the task's progress. A malformed plan
+ * is a failure the model reads (`plan.invalid_input`), and records nothing.
+ */
+async function recordPlan(t: Tx, s: Session, request: HostEffect, scope: RecordScope) {
+  const plan = planOf(request.input);
+  if (typeof plan === "string") return invalidPlan(plan);
+  // As a harness's claim of it is: the model's words never carry the Runtime's own tokens.
+  await t.event(s.id, request.turnId, "plan.updated", redactTokens({ steps: plan.steps }), coreIn(scope));
+  return { kind: "completed", output: planAnswerOf(plan) } as const;
 }
 
 /**
@@ -365,7 +412,8 @@ async function serveRuntimeRow(
  * - `sandbox`: one of the sandbox operations, in a session with a sandbox;
  * - `harness`: a tool the harness runs in its own process; its egress gate is its only control.
  * - `runtime`: served by `recordIntent` itself, before this (`schedule_wake`, `memory`,
- *   `triggers`), after the Tenant's tool policy.
+ *   `triggers`, `update_plan`), after the Tenant's tool policy; `ask` and `request_connection`
+ *   wait for a person.
  *
  * No target, and anything else, runs nothing (`tool.unavailable`).
  */

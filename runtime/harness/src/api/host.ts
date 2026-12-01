@@ -67,9 +67,10 @@ export interface EngineConfig extends EngineToolOptions {
 /**
  * The host of one run. A `harness` tool call is one of our engine's own tools, run here: the skill
  * tools over `definition.file`, the artifact tools over the artifact seam and `executors.files`,
- * `tool_search` over the run's MCP tools (`mcp`), `update_plan` as a `plan.updated` claim,
- * `request_connection` as an interaction. Every other tool call goes to `executors.tool`, which
- * routes it by its target.
+ * `tool_search` over the run's MCP tools (`mcp`), and, in a turn that started before the Runtime
+ * served them, `update_plan` as a `plan.updated` claim and `ask` and `request_connection` as
+ * interactions. Every other tool call goes to `executors.tool`, which routes it by its target; a
+ * `runtime` call (the Runtime's own) core answers as it journals it, and never reaches here.
  */
 export function apiHost(
   channel: HarnessChannel,

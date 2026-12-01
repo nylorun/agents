@@ -36,10 +36,33 @@ import type { EffectDoc, Tx } from "../store/types.js";
 import { toolCallDuration, toolCallStatus } from "./tool-status.js";
 import { runtimeOperationOf } from "@nylorun/core/engine";
 
+/** Why the Tenant's tool policy held a call for a person's approval, and since when. */
+export interface PolicyHold {
+  reason: string;
+  at: string;
+}
+
+/**
+ * A call that asks a person something itself (`ask`, `request_connection`, which the Runtime
+ * serves): what the turn's interaction shows (kind `response`), and since when. A person's
+ * `respond` settles it; no tool policy decides it.
+ */
+export interface PersonHold {
+  kind: "question" | "connection";
+  prompt: string;
+  metadata: Record<string, unknown>;
+  at: string;
+}
+
+/** The person's request a held row waits on, or undefined for a policy hold or no hold. */
+export function personHoldOf(row: Pick<ToolRowFacts, "hold">): PersonHold | undefined {
+  return row.hold !== undefined && "kind" in row.hold ? row.hold : undefined;
+}
+
 /** A tool row's journal facts, kept in its body. */
 export interface ToolRowFacts {
-  /** Why the Tool Gate held the call for approval, and since when. */
-  hold?: { reason: string; at: string };
+  /** Why the call waits `held` for a person: the tool policy's approval, or its own request. */
+  hold?: PolicyHold | PersonHold;
   /** A person's approval of a held call: the gate then sends it. */
   approval?: { approved: true; at: string; by?: string };
   toolKind?: ToolCallKind;
@@ -164,7 +187,8 @@ export function factsOf(row: ToolRow, status: ToolCallStatus, gate?: GateTimes):
  * it for a person (`ask`, with who approved it, when someone did), or refused it unsent (`deny`).
  */
 export function policyOf(row: ToolRow): ToolPolicyFact | undefined {
-  if (row.hold)
+  // A call that asks a person itself was never the policy's to hold.
+  if (row.hold && !("kind" in row.hold))
     return {
       decision: "ask",
       reason: row.hold.reason,

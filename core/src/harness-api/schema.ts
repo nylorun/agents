@@ -103,10 +103,18 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
    * the effect id: `schedule_wake` books the session's next turn; `memory` is a
    * call of the `memory` tool, with Anthropic's memory tool parameters as its input,
    * on the Agent's memories; `triggers` lists, creates and deletes the triggers the session made
-   * (`TriggerToolInputSchema`). Answered at once, unless the Tenant's tool policy holds it
-   * for a person; the harness never executes it.
+   * (`TriggerToolInputSchema`); `update_plan` records the agent's plan (`plan.updated`). Answered
+   * at once, unless the Tenant's tool policy holds it for a person; the harness never executes
+   * it. `ask` and `request_connection` ask a person (a question; an app to connect): the call
+   * waits `pending` while the turn pauses on its interaction, whose id is the effect id, and the
+   * person's `respond` settles it.
    */
-  z.object({ kind: z.literal("runtime"), operation: z.enum(["schedule_wake", "memory", "triggers"]) }).strict(),
+  z
+    .object({
+      kind: z.literal("runtime"),
+      operation: z.enum(["schedule_wake", "memory", "triggers", "update_plan", "ask", "request_connection"]),
+    })
+    .strict(),
 ]);
 
 /**

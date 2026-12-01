@@ -58,7 +58,7 @@ import type { TurnOutput } from "@nylorun/core/harness-api";
 import { isOwnershipLost, ownedTx } from "../store/ownership.js";
 import { endAdvance } from "./scheduler.js";
 import type { EffectDoc, Tx } from "../store/types.js";
-import type { ToolRowFacts } from "../harness-api/tool-journal.js";
+import { personHoldOf, type ToolRowFacts } from "../harness-api/tool-journal.js";
 import { harnessOf, type Lease, type Session, type TenantContext } from "./context.js";
 import { HARNESS_ID } from "../sandbox/placement.js";
 import { recoversModelCalls } from "./effects.js";
@@ -697,11 +697,25 @@ async function heldCalls(t: Tx, effectIds: readonly string[]) {
     const request = row.request;
     const context = (request.context ?? {}) as { callId?: unknown; invocationId?: unknown };
     const toolName = request.toolName ?? request.key ?? effectId;
+    const asks = personHoldOf(row);
+    if (asks !== undefined) {
+      // A call that asks a person itself (`ask`, `request_connection`): the interaction our
+      // harness would pause on, so every reader of a paused turn shows it alike; `respond`
+      // answers it by the call's effect id.
+      held.push({
+        invocationId: typeof context.invocationId === "string" ? context.invocationId : effectId,
+        ...(typeof context.callId === "string" ? { callId: context.callId } : {}),
+        interaction: { id: effectId, kind: "response", prompt: asks.prompt, metadata: asks.metadata },
+        status: "interaction",
+        toolName,
+      });
+      continue;
+    }
     // A person approves the tool by its identity (protocol 15): an MCP tool by server and tool.
     const what = row.server !== undefined && row.tool !== undefined && row.toolKind === "mcp"
       ? `${row.server} / ${row.tool}`
       : (row.tool ?? toolName);
-    const reason = row.hold?.reason ?? "The Tenant's tool policy asks a person about this call";
+    const reason = (row.hold as { reason?: string } | undefined)?.reason ?? "The Tenant's tool policy asks a person about this call";
     held.push({
       invocationId: typeof context.invocationId === "string" ? context.invocationId : effectId,
       ...(typeof context.callId === "string" ? { callId: context.callId } : {}),

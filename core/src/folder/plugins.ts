@@ -19,7 +19,8 @@ import { addInner, foldersUnder, isObject, jsonPosition, quietJson, type FolderC
 export const AGENT_PLUGINS_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 export const AGENT_PLUGINS_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 const PLUGIN_FILE = "plugin.json";
-const PLUGIN_KEYS = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
+/** The keys of an Agent Plugin's `plugin.json`. */
+export const PLUGIN_KEYS = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
 const AUTHOR_KEYS = ["name", "email", "url"];
 /** What the compiler reads of a plugin: the rest is kept with the source. */
 const READ = new Set([PLUGIN_FILE, "mcp.json", ".mcp.json", "skills"]);

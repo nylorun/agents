@@ -531,6 +531,12 @@ export const agentManifests = nylorun.table(
      * saved as JSON.
      */
     source: jsonText(),
+    /**
+     * The manifest as it was saved, when that was agent manifest v9 (`AgentManifestV9`): `body` is
+     * then the agent manifest v8 it lowered to, which the Runtime runs, and `hash` is this
+     * document's. Null for a version saved as v8.
+     */
+    document: jsonText(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },

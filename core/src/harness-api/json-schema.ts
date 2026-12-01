@@ -85,9 +85,10 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  which only a harness that drives computers sends. Revision 8: `turn.start.role`, the
  session's role, which the Runtime sends only to our own harness. Revision 9: the request
  `tenants` and the join's `tenantId`, for a Host serving hosted Tenants; a harness that never
- asks is unchanged.
+ asks is unchanged. Revision 10: the `runtime` operations `update_plan`, `ask` and
+ `request_connection`, which a v5 harness that calls none of them never sees.
  */
-const SCHEMA_REVISION = 9;
+const SCHEMA_REVISION = 10;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

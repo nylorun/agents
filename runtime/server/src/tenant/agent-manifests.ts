@@ -21,6 +21,12 @@
  *   (`412 manifest_changed`) a save whose latest version moved since the client read it; `0` asks
  *   for a manifest that does not exist yet.
  * - **Every client is equal**: a version records who saved it (`savedBy`).
+ * - **Agent manifest v9** (Host feature `agent-manifest-v9`): an agent as an Agent Plugin with its
+ *   Runtime Configuration, as JSON or as an agent plugin folder. The Runtime lowers it to the agent
+ *   manifest v8 it runs (`lowerManifestV9`) and saves that as the version's body, which everything
+ *   that reads a version reads, so a tracking Agent moves between v8 and v9 versions as between
+ *   two v8 versions; the version keeps the v9 document as saved (`document`), and its hash is
+ *   that document's.
  * - **Agent folders**: the same route takes a folder by hash
  *   (`application/vnd.nylorun.folder+json`). The Runtime reads the files the compiler needs from
  *   the definition file store, compiles them with `@nylorun/core/folder` (a folder that does not
@@ -44,6 +50,7 @@ import {
   type AgentManifestSource,
   type AgentManifestSourceDiff,
   type AgentManifestV8,
+  type AgentManifestV9,
   type AgentManifestVersions,
   type AgentManifestView,
   type AgentManifestWarning,
@@ -59,6 +66,7 @@ import {
   codeToolRefusal,
   harnessIdOf,
   loopManifestOf,
+  lowerManifestV9Checked,
   runtimeOf,
   sectionGaps,
 } from "@nylorun/core/define";
@@ -94,9 +102,27 @@ export function manifestRecipeRequest(manifest: Pick<AgentManifestV8, "harness" 
   };
 }
 
-/** The hash a manifest's version records: equal manifests hash the same. */
-export function agentManifestHash(manifest: AgentManifestV8): string {
+/**
+ * The hash a manifest's version records: equal manifests hash the same. A version saved as agent
+ * manifest v9 records its document's, so a v9 save and a v8 save that lower to one body are two
+ * versions, each keeping what was saved.
+ */
+export function agentManifestHash(manifest: AgentManifestV8 | AgentManifestV9): string {
   return hashManifest(manifest as never);
+}
+
+/**
+ * Agent manifest v9 lowered to the agent manifest v8 the Runtime runs, or a `400` naming every
+ * reason it does not lower.
+ */
+export function lowerSaved(manifest: AgentManifestV9): AgentManifestV8 {
+  const { manifest: lowered, issues } = lowerManifestV9Checked(manifest);
+  if (lowered) return lowered;
+  const reasons = issues.map((issue) => `${issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""}${issue.message}`);
+  return fail(400, `Agent manifest ${manifest.name} does not lower to the agent manifest v8 the Runtime runs: ${reasons.join("; ")}`, {
+    code: "invalid_request",
+    details: { issues },
+  });
 }
 
 /** The owner a version's definition files are recorded under, for the sweep. */
@@ -121,6 +147,7 @@ function viewOf(row: AgentManifestRow, counts: Map<number, number>): AgentManife
     ...(row.source === undefined
       ? {}
       : { source: { compiler: row.source.compiler, files: row.source.files, bytes: row.source.bytes } }),
+    ...(row.document === undefined ? {} : { document: row.document }),
   };
 }
 
@@ -331,6 +358,7 @@ export async function saveAgentManifest(
   const { requestId: _, ...manifest } = body;
   if (manifest.name !== name)
     fail(400, `The manifest is named ${manifest.name}, and the path names ${name}: they must match.`);
+  if (manifest.manifestSchemaVersion === 9) return saveManifest(ctx, name, lowerSaved(manifest), scope, options, undefined, manifest);
   return saveManifest(ctx, name, manifest, scope, options);
 }
 
@@ -341,6 +369,10 @@ interface FolderSave {
   readonly compiler: string;
 }
 
+/**
+ * Saves `manifest`, the agent manifest v8 the Runtime runs; `document` is the agent manifest v9 it
+ * was lowered from, when it was saved as one, which the version keeps and hashes.
+ */
 async function saveManifest(
   ctx: TenantContext,
   name: string,
@@ -348,8 +380,9 @@ async function saveManifest(
   scope: AuthScope,
   options: { dryRun?: boolean; ifMatch?: number },
   folder?: FolderSave,
+  document?: AgentManifestV9,
 ): Promise<AgentManifestPlan | SaveAgentManifestResponse> {
-  const hash = agentManifestHash(manifest);
+  const hash = agentManifestHash(document ?? manifest);
   const gaps = sectionGaps(manifest);
   return ctx.store.tx(async (t) => {
     await t.lockAgentManifest(name);
@@ -391,6 +424,7 @@ async function saveManifest(
           savedBy: { actor: actorOf(scope) },
           createdAt: new Date().toISOString(),
           ...(folder === undefined ? {} : { source: folder.source }),
+          ...(document === undefined ? {} : { document }),
         };
     if (options.dryRun) {
       const errors = [...gaps, ...checked.errors];
@@ -407,6 +441,7 @@ async function saveManifest(
         behind: moves?.behind ?? (await agentsBehind(t, name, to)).length,
         moves: { now: moves?.now ?? 0, nextStart: moves?.nextStart ?? 0, secrets: moves?.secrets ?? 0 },
         ...(folder === undefined ? {} : { manifest, diagnostics: [...notes!], compiler: folder.compiler }),
+        ...(document === undefined ? {} : { manifest, document }),
       };
     }
     if (gaps.length > 0)
@@ -510,11 +545,15 @@ export async function saveAgentFolder(
     bytes,
     entries: entries.map((entry) => ({ path: entry.path, size: entry.size, sha256: entry.sha256 })),
   };
-  return saveManifest(ctx, name, compiled.manifest!, scope, options, {
-    source,
-    diagnostics: compiled.diagnostics,
-    compiler: compiled.compiler,
-  });
+  return saveManifest(
+    ctx,
+    name,
+    compiled.manifest!,
+    scope,
+    options,
+    { source, diagnostics: compiled.diagnostics, compiler: compiled.compiler },
+    compiled.document,
+  );
 }
 
 /** What a folder may hold: the Tenant's Runtime limits, as the compiler takes them. */

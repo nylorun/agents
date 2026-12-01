@@ -9,6 +9,7 @@ import { harnessSectionOf } from "@nylorun/core/define";
 import type {
   AgentManifest,
   AgentManifestV8,
+  AgentManifestV9,
   AgentMemorySettings,
   AgentView,
   PutAgentRequest,
@@ -70,7 +71,7 @@ export function manifestOf(source: AgentSource, options: ManifestOptions = {}): 
 export async function writeManifest(
   url: string,
   headers: Record<string, string>,
-  manifest: AgentManifestV8,
+  manifest: AgentManifestV8 | AgentManifestV9,
   options: { ifMatch?: number; dryRun?: boolean } = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(
@@ -88,7 +89,7 @@ export async function writeManifest(
 export async function saveManifest(
   url: string,
   headers: Record<string, string>,
-  manifest: AgentManifestV8,
+  manifest: AgentManifestV8 | AgentManifestV9,
 ): Promise<number> {
   const saved = await writeManifest(url, headers, manifest);
   expect(saved.status, JSON.stringify(saved.body)).toBe(200);

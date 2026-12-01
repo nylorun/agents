@@ -173,3 +173,45 @@ describe("nylorun migrate folder --to 4", () => {
     expect(await readFile(join(dir, "helper", "AGENT.md"), "utf8")).toBe(ROOT);
   });
 });
+
+describe("nylorun migrate folder --to plugin", () => {
+  it("makes an agent-folder/4 folder an agent plugin that compiles to the same manifest", async () => {
+    const { deps, dir } = await folder({
+      "AGENT.md":
+        "---\nname: helper\ndescription: Helps.\nformat: agent-folder/4\nplugins: [nylorun-plan, nylorun-sandbox]\nmcpServers:\n  nylorun:\n    tools: { bash: { enabled: false } }\nloop: { compaction: { threshold: 40000 } }\n---\nHelp.\n",
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "agents/scout.md": "---\nname: scout\ndescription: Looks things up.\ntools: [read, grep]\n---\nLook it up.\n",
+    });
+    expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);
+    const root = join(dir, "helper");
+    expect(JSON.parse(await readFile(join(root, "plugin.json"), "utf8"))).toEqual({ name: "helper", description: "Helps." });
+    const agent = await readFile(join(root, "AGENT.md"), "utf8");
+    expect(agent).not.toContain("format:");
+    expect(agent).toContain("nylorun-sandbox: { tools: [ read, write, edit, grep, glob ] }");
+    expect(JSON.parse(await readFile(join(root, "runtime.json"), "utf8"))).toEqual({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } } });
+    expect(await checkCommand(deps, ["helper"])).toBe(0);
+    expect(deps.lines.at(-1)).toContain("agent-plugin/1");
+    expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);
+    expect(deps.lines.at(-1)).toContain("an agent plugin already");
+  });
+
+  it("keeps an agent-folder/2 root's read-only memory, which agent-folder/3 can't say", async () => {
+    const { deps, dir } = await folder({
+      "AGENT.md": "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nmemory: { access: read_only }\nengine: { artifacts: { read: true } }\n---\nHelp.\n",
+    });
+    expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);
+    const agent = await readFile(join(dir, "helper", "AGENT.md"), "utf8");
+    expect(agent).toContain("nylorun-memory: { access: read_only }");
+    expect(agent).toContain("nylorun-artifacts: { tools: [ read_artifact ] }");
+  });
+
+  it("stops, writing nothing, on a replaced wording and on subagent folders", async () => {
+    const replaced = "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nengine: { instructions: { sandbox: engine/sandbox.md } }\n---\nHelp.\n";
+    const first = await folder({ "AGENT.md": replaced, "engine/sandbox.md": "Use the sandbox.\n", "runtime.json": JSON.stringify({ kind: "virtual" }) });
+    await expect(migrateCommand(first.deps, ["folder", "helper", "--to", "plugin"])).rejects.toThrow(/engine.instructions/);
+    expect(await readFile(join(first.dir, "helper", "AGENT.md"), "utf8")).toBe(replaced);
+    const second = await folder({ "AGENT.md": AGENT, "agents/scout/AGENT.md": SCOUT });
+    await expect(migrateCommand(second.deps, ["folder", "helper", "--to", "plugin"])).rejects.toThrow(/migrate it to agent-folder\/4 first/);
+    await expect(readFile(join(second.dir, "helper", "plugin.json"), "utf8")).rejects.toThrow();
+  });
+});

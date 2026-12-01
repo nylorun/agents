@@ -174,6 +174,12 @@ export interface Session {
    */
   memoryIndex?: { turnId: string; seen?: string; refresh: boolean };
   /**
+   * The turn whose first segment started on a Runtime that serves `update_plan`, `ask` and
+   * `request_connection` itself (the `nylorun` server lists them): only then does it list them,
+   * so a turn that started before keeps them in its harness. Absent before such a turn.
+   */
+  runtimeInteractions?: string;
+  /**
    * Where `model` came from: `manifest` when its Agent's version named it (`harness.model`), `role`
    * when it is the model of the role the session was opened with (`harness.roles`). Absent: chosen.
    */
