@@ -107,8 +107,6 @@ describe("public API", () => {
         "sandboxSkillsOf",
         "DEFAULT_OUTPUTS_CONFIG",
         "outputsConfigOf",
-        // Our flow engine's failure text.
-        "DEFAULT_FLOW_VALUE_CHARS",
         "saveOutputs",
         // Our engine's loop and harness settings, each with its default.
         "DEFAULT_COMPACTION_CONFIG",

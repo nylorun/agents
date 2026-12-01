@@ -5,6 +5,10 @@
  *
  * A run core stopped for a shutdown or a lost lease is given back (`lease.release`); core
  * settles nothing for it, as it never did for an advance it stopped.
+ *
+ * Our harness runs agents' turns only. A flow is something an agent calls, and the Runtime runs
+ * it itself: a `turn.start` with `engine: "flow"`, which the schema still allows and no Runtime of
+ * this version sends, fails with `execution.invalid-input`.
  */
 import { startedSkillsOf, withPersonStartedSkills } from "../tools/person-started.js";
 import {
@@ -18,12 +22,8 @@ import {
   type TurnOutput,
   type TurnStatus,
 } from "@nylorun/core/harness-api";
-import type { WorkflowManifest } from "@nylorun/core/contracts";
-import type { AgentManifest } from "@nylorun/core/define";
+import { HarnessError, type AgentManifest } from "@nylorun/core/define";
 import { runDurable, type DurableCheckpoint } from "../run/durable.js";
-import { runFlowDurable } from "../flow/engine.js";
-import type { FlowCheckpoint } from "../flow/checkpoint.js";
-import type { FlowOperatorLimits } from "../flow/limits.js";
 import { runAbortKind } from "./abort.js";
 import type { HarnessExecutors, HarnessRun } from "./executors.js";
 import { apiHost, type EngineConfig } from "./host.js";
@@ -45,8 +45,7 @@ export interface RunContext {
   readonly engine: EngineConfig;
 }
 
-type EngineResult =
-  Awaited<ReturnType<typeof runDurable>> | Awaited<ReturnType<typeof runFlowDurable>>;
+type EngineResult = Awaited<ReturnType<typeof runDurable>>;
 
 const METHODS: Record<TurnStatus, OutputMethod> = {
   completed: "turn.completed",
@@ -67,6 +66,11 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
   let output: TurnOutput;
   let after: readonly unknown[] | undefined;
   try {
+    if (start.engine === "flow")
+      throw new HarnessError(
+        "execution.invalid-input",
+        "This harness runs no flow turns: the Runtime runs a flow itself, as a tool an agent calls",
+      );
     if (start.engine === "agent" && ctx.executors.prepare) {
       const prepared = await ctx.executors.prepare(run, (params) =>
         ctx.channel.request("session.mcp", { runId, ...params }),
@@ -165,36 +169,26 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
         })
         .catch(() => undefined);
     const host = apiHost(ctx.channel, ctx.executors, run, ctx.engine, mcp);
-    const result: EngineResult =
-      start.engine === "flow"
-        ? await runFlowDurable({
-            manifest: start.manifest as WorkflowManifest,
-            checkpoint: start.checkpoint as FlowCheckpoint,
-            signal,
-            host,
-            limits: start.options.flowLimits as Partial<FlowOperatorLimits> | undefined,
-            valueChars: ctx.engine.flowValueChars,
-          })
-        : await runDurable({
-            manifest: start.manifest as AgentManifest,
-            checkpoint,
-            signal,
-            host,
-            ...(mcp ? { mcp } : {}),
-            // Our engine's own tools and text, from the turn's facts (protocol 15).
-            engineTools,
-            ...(memory?.index !== undefined
-              ? { pinned: [memoryIndexBlock({ index: memory.index, truncated: memory.truncated })] }
-              : {}),
-            // Another session wrote the memory since this one's last turn: its index again.
-            ...(memory?.refresh ? { refreshPinned: true } : {}),
-            ...(start.options.yieldAfter ? { yieldAfter: start.options.yieldAfter } : {}),
-            // Core answers the `inputs` effect: messages steered into the turn.
-            takeInputs: true,
-            ...(start.model ? { model: start.model } : {}),
-            files: filesOf(ctx, run, start, (start.manifest as AgentManifest).engine),
-            loop: await agentLoopOf(ctx, run, sessionId, start),
-          });
+    const result: EngineResult = await runDurable({
+      manifest: start.manifest as AgentManifest,
+      checkpoint,
+      signal,
+      host,
+      ...(mcp ? { mcp } : {}),
+      // Our engine's own tools and text, from the turn's facts (protocol 15).
+      engineTools,
+      ...(memory?.index !== undefined
+        ? { pinned: [memoryIndexBlock({ index: memory.index, truncated: memory.truncated })] }
+        : {}),
+      // Another session wrote the memory since this one's last turn: its index again.
+      ...(memory?.refresh ? { refreshPinned: true } : {}),
+      ...(start.options.yieldAfter ? { yieldAfter: start.options.yieldAfter } : {}),
+      // Core answers the `inputs` effect: messages steered into the turn.
+      takeInputs: true,
+      ...(start.model ? { model: start.model } : {}),
+      files: filesOf(ctx, run, start, (start.manifest as AgentManifest).engine),
+      loop: await agentLoopOf(ctx, run, sessionId, start),
+    });
     // Our engine's outputs folder: saved before the turn ends, while the run is held, for
     // a root agent that declares nothing or declares `engine.outputs`.
     if (
@@ -325,9 +319,6 @@ function outputOf(
     ...(outcome.output !== undefined ? { output: outcome.output } : {}),
     ...(outcome.pending !== undefined ? { pending: outcome.pending } : {}),
     ...(outcome.error !== undefined ? { error: outcome.error } : {}),
-    ...("cancelEffectIds" in result && result.cancelEffectIds?.length
-      ? { cancelEffectIds: [...result.cancelEffectIds] }
-      : {}),
   };
   if (outcome.state === undefined) return { output: { runId, status: result.status, ...fields } };
   const after = transcriptOf(outcome.state);

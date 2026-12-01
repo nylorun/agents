@@ -320,6 +320,31 @@ describe("a harness", () => {
     ]);
   });
 
+  it("runs no flow turn: the Runtime runs flows itself", async () => {
+    const core = fakeCore({});
+    let calls = 0;
+    await harnessFor(
+      core,
+      executors(async () => {
+        calls += 1;
+        return "done";
+      }),
+    );
+    // A `turn.start` the schema still allows, which no Runtime of this version sends.
+    await core.offer(start({ engine: "flow" }));
+    expect(core.outputs[0]).toMatchObject([
+      "turn.failed",
+      {
+        thrown: {
+          code: "execution.invalid-input",
+          message: expect.stringContaining("runs no flow turns"),
+        },
+      },
+    ]);
+    expect(core.calls.some(([method]) => method === "effect.intent")).toBe(false);
+    expect(calls).toBe(0);
+  });
+
   it("aborts a run with core's reason, and gives it back when it loses the lease", async () => {
     let refuse = false;
     const core = fakeCore({

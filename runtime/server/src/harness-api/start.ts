@@ -21,7 +21,7 @@ import type {
   TurnStart,
 } from "@nylorun/core/harness-api";
 import { SANDBOX_WORKSPACE, type SandboxManifest } from "@nylorun/core/define";
-import type { DurableCheckpoint, FlowCheckpoint } from "@nylorun/harness/run";
+import type { DurableCheckpoint } from "@nylorun/harness/run";
 import { isWorkflowManifest } from "../core/flow-host.js";
 import { sandboxWorkspaceOf } from "../sandbox/share.js";
 import { ownedTx } from "../store/ownership.js";
@@ -42,7 +42,6 @@ import {
 import { usesFixtureModel } from "../tenant/model-setting.js";
 import { currentModelDescriptor } from "../model/descriptor.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
-import { flowLimitsOf } from "../core/limits.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { mcpFactsOf } from "../mcp/snapshot.js";
 import { runtimeServerFacts, type RuntimeServerTurn } from "@nylorun/core/engine";
@@ -227,29 +226,27 @@ async function withProviderVariables<T extends Pick<SegmentStart, "sandbox">>(
   return { ...opened, sandbox: { ...opened.sandbox, environment } };
 }
 
-/** The run's `turn.start`. */
+/**
+ * The run's `turn.start`: always an agent's (`engine: "agent"`). A workflow session's segment
+ * never reaches a harness: the Runtime runs flows itself (`tenant/advance.ts`), and the
+ * schema's `engine: "flow"` is never sent.
+ */
 export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnStart {
   const { current } = segment;
-  const flow = isWorkflowManifest(current.manifest);
-  const cp = current.checkpoint as DurableCheckpoint | FlowCheckpoint;
+  const cp = current.checkpoint as DurableCheckpoint;
   const input = (cp as { input?: { kind?: unknown } }).input;
   return {
-    type: !flow && (input?.kind === "approve" || input?.kind === "respond") ? "approval.answer" : "turn.start",
-    engine: flow ? "flow" : "agent",
-    manifest: flow ? current.manifest : turnManifestOf(current),
-    checkpoint:
-      !flow && (cp as DurableCheckpoint).state && harnessOf(current) === HARNESS_ID
-        ? { ...cp, state: withTranscript((cp as DurableCheckpoint).state, []) }
-        : cp,
+    type: input?.kind === "approve" || input?.kind === "respond" ? "approval.answer" : "turn.start",
+    engine: "agent",
+    manifest: turnManifestOf(current),
+    checkpoint: cp.state && harnessOf(current) === HARNESS_ID ? { ...cp, state: withTranscript(cp.state, []) } : cp,
     // The session's MCP discovery as the turn's manifest sees it (a variant may disable tools),
     // and the Runtime's own server, `nylorun`.
-    ...(flow ? {} : mcpOf(turnMcpOf(current, runtimeServerTurn(segment)))),
+    ...mcpOf(turnMcpOf(current, runtimeServerTurn(segment))),
     outcomes: segment.outcomes,
     transcript: { cursor: segment.cursor },
     options: {
-      ...(flow
-        ? { flowLimits: flowLimitsOf(segment.limits) }
-        : { yieldAfter: yieldAfterOf(ctx) }),
+      yieldAfter: yieldAfterOf(ctx),
       fixtureModel: segment.fixtureModel,
     },
     routing: {
@@ -258,15 +255,15 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
     },
     ...(segment.trace ? { trace: segment.trace } : {}),
     limits: harnessLimitsOf(segment.limits),
-    ...(segment.model && !flow ? { model: segment.model } : {}),
-    ...(segment.agent && !flow ? { agent: segment.agent } : {}),
+    ...(segment.model ? { model: segment.model } : {}),
+    ...(segment.agent ? { agent: segment.agent } : {}),
     // The agent manifest version the session pinned, and its harness's own settings (protocol 16).
     ...(current.definition === undefined ? {} : { definition: current.definition }),
-    ...(current.loop === undefined || flow ? {} : { loop: current.loop }),
+    ...(current.loop === undefined ? {} : { loop: current.loop }),
     // The session's role: only our harness is sent it, as another v5 harness's schema
     // may not know the field.
-    ...(current.role === undefined || flow || harnessOf(current) !== HARNESS_ID ? {} : { role: current.role }),
-    ...(segment.memory && !flow ? { memory: segment.memory } : {}),
+    ...(current.role === undefined || harnessOf(current) !== HARNESS_ID ? {} : { role: current.role }),
+    ...(segment.memory ? { memory: segment.memory } : {}),
   };
 }
 

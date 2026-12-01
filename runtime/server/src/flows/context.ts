@@ -1,6 +1,5 @@
 import type { WorkflowManifest } from "@nylorun/core/define";
-import type { DurableHost, HostEffect } from "../run/durable.js";
-import { HostSuspension } from "../loop/host-suspension.js";
+import type { EffectResolution, HostEffect } from "@nylorun/harness/run";
 import type { FlowCheckpoint } from "./checkpoint.js";
 import {
   DEFAULT_FLOW_VALUE_CHARS,
@@ -12,7 +11,9 @@ import {
   failedValueOf,
   FlowNodeError,
   FlowPause,
+  FlowSuspension,
   type FlowDurableResult,
+  type FlowHost,
   type FlowFailure,
   type FlowInteraction,
 } from "./types.js";
@@ -22,7 +23,7 @@ export type FlowEffectKind = "agent" | "tool";
 export type FlowContext = {
   readonly manifest: WorkflowManifest;
   readonly checkpoint: FlowCheckpoint;
-  readonly host: DurableHost;
+  readonly host: FlowHost;
   readonly signal?: AbortSignal;
   /** Operator ceilings (Map items / Loop iterations). */
   readonly limits: FlowOperatorLimits;
@@ -52,7 +53,7 @@ export type FlowContext = {
 export function createFlowContext(options: {
   readonly manifest: WorkflowManifest;
   readonly checkpoint: FlowCheckpoint;
-  readonly host: DurableHost;
+  readonly host: FlowHost;
   readonly signal?: AbortSignal;
   readonly limits?: Partial<FlowOperatorLimits> | null;
   readonly valueChars?: number;
@@ -115,7 +116,7 @@ export function createFlowContext(options: {
       );
       const operation = options.host.resolveEffect(request);
       inFlight.add(operation);
-      let result: Awaited<ReturnType<DurableHost["resolveEffect"]>>;
+      let result: EffectResolution;
       try {
         result = await operation;
       } finally {
@@ -123,7 +124,7 @@ export function createFlowContext(options: {
       }
       if (result.status !== "completed") {
         pending.set(effectId, result.status);
-        throw new HostSuspension(effectId, result.status);
+        throw new FlowSuspension(effectId, result.status);
       }
       const failure = failedValueOf(result.outcome.value);
       if (failure) {

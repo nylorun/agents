@@ -1,11 +1,16 @@
 import type { JsonValue } from "@nylorun/core/define";
 import { WorkflowManifestSchema, type WorkflowManifest } from "@nylorun/core/contracts";
 import { hashManifest } from "@nylorun/core/define";
-import {
-  CHECKPOINT_VERSION,
-  FLOW_ENGINE_VERSION,
-  type FlowEngineVersion,
-} from "../compatibility.js";
+
+/** The version of a workflow session's checkpoint. */
+export const FLOW_CHECKPOINT_VERSION = 1;
+/**
+ * Flow engine version pinned on workflow checkpoints: workflow manifest v3 runs on `flow-3`. A
+ * checkpoint written while our harness ran flows names the same engine, so a turn in flight then
+ * resumes here unchanged.
+ */
+export const FLOW_ENGINE_VERSION = "flow-3";
+export type FlowEngineVersion = typeof FLOW_ENGINE_VERSION;
 
 /** Private persistence contract for workflow sessions; not a session wire type. */
 export interface FlowCheckpoint {
@@ -39,7 +44,7 @@ export function createFlowCheckpoint(input: {
 }): FlowCheckpoint {
   WorkflowManifestSchema.parse(input.manifest);
   return {
-    version: CHECKPOINT_VERSION,
+    version: FLOW_CHECKPOINT_VERSION,
     engineVersion: FLOW_ENGINE_VERSION,
     manifestHash: hashManifest(input.manifest),
     sessionId: input.sessionId,

@@ -10,18 +10,19 @@ import {
   type JsonValue,
   type WorkflowManifest,
 } from "@nylorun/core/define";
+import type { EffectResolution, HostEffect } from "@nylorun/harness/run";
 import {
   createFlowCheckpoint,
+  flowEffectId,
+  iterationsOf,
+  nodeKeyOf,
   runFlowDurable,
-  type DurableHost,
-  type EffectResolution,
-  type HostEffect,
-} from "../../src/run/index.js";
-import { flowEffectId, iterationsOf, nodeKeyOf } from "../../src/flow/index.js";
+  type FlowHost,
+} from "../../src/flows/index.js";
 
 /**
- * Flow agents end to end on the `flow-3` engine: workflow manifest v3 is data, so every
- * effect is an agent turn or a tool node. Leaf agents resolve from the embedded `agents`;
+ * The Runtime's flow engine (`flow-3`): workflow manifest v3 is data, so every effect is an
+ * agent turn or a tool node. Leaf agents resolve from the embedded `agents`;
  * tool effects run through the flow's own bindings, as the local engine does.
  */
 
@@ -56,7 +57,7 @@ async function run(
   const { nodes } = built.getBinding();
   const seen: HostEffect[] = [];
   const journal = new Map<string, EffectResolution>();
-  const host: DurableHost = {
+  const host: FlowHost = {
     async resolveEffect(effect) {
       const recorded = journal.get(effect.effectId);
       if (recorded) return recorded;
@@ -773,7 +774,7 @@ describe("engine versions", () => {
       input: "x",
     });
     expect(checkpoint.engineVersion).toBe("flow-3");
-    const host: DurableHost = {
+    const host: FlowHost = {
       async resolveEffect() {
         return { status: "completed", outcome: { value: "a out" } };
       },

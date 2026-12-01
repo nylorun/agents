@@ -1,6 +1,26 @@
 import type { JsonObject, JsonValue } from "@nylorun/core/define";
-import { HostSuspension } from "../loop/host-suspension.js";
+import type { EffectResolution, HostEffect } from "@nylorun/harness/run";
 import type { FlowCheckpoint } from "./checkpoint.js";
+
+/**
+ * What the flow engine asks for each effect: the Runtime's journal (`flows/host.ts`) resolves it
+ * from the record, runs it (an HTTP stage through the Tool Gate) or starts it (a linked session),
+ * and answers its outcome or that it is still pending.
+ */
+export interface FlowHost {
+  resolveEffect(effect: HostEffect): Promise<EffectResolution>;
+}
+
+/** An effect is not settled yet: the flow unwinds and the segment ends waiting on it. */
+export class FlowSuspension extends Error {
+  constructor(
+    readonly effectId: string,
+    readonly status: "pending" | "uncertain",
+  ) {
+    super(`Flow suspended at ${effectId}`);
+    this.name = "FlowSuspension";
+  }
+}
 
 /**
  * An interaction the flow itself waits on: a tool node that asked (`ctx.approve`, `ctx.ask`).
@@ -67,7 +87,7 @@ export class FlowNodeError extends Error {
  * A tool node waits on an interaction. Unwinds like a suspension (siblings keep running), and
  * the flow pauses once nothing else is pending.
  */
-export class FlowPause extends HostSuspension {
+export class FlowPause extends FlowSuspension {
   constructor(readonly interaction: FlowInteraction) {
     super(interaction.invocationId, "pending");
     this.name = "FlowPause";
