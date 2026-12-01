@@ -34,6 +34,9 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
       enableServiceLinks: false
+      {{- with .Values.hostAliases }}
+      hostAliases: {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: provider
           image: {{ include "nylorun.image.sandboxes" . }}

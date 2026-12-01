@@ -114,6 +114,15 @@ substrate:
 keysProvider:
   enabled: false
   resources: {}
+  # The outside credential source for a person's keys (the Host's NYLORUN_CREDENTIAL_PROVIDER_URL):
+  # the keys provider fetches a key there when the gateway's decide route says so. None: only the
+  # vault's keys are released. `tokenSecret` is a Secret in the release's namespace holding the
+  # bearer token the source takes, read at install; `ca` is a PEM to trust instead of the public
+  # roots.
+  outside:
+    url: ""
+    tokenSecret: { name: "", key: "" }
+    ca: ""
 
 computer:
   port: 8080
