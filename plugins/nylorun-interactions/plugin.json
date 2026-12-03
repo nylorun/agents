@@ -5,16 +5,5 @@
   "author": {
     "name": "Nylorun"
   },
-  "license": "Apache-2.0",
-  "extensions": {
-    "nylorun": {
-      "server": "nylorun",
-      "tools": [
-        "ask",
-        "request_connection"
-      ],
-      "requires": [],
-      "instructions": "instructions/"
-    }
-  }
+  "license": "Apache-2.0"
 }

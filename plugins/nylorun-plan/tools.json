@@ -1,9 +1,0 @@
-{
-  "server": "nylorun",
-  "tools": [
-    {
-      "name": "update_plan",
-      "effect": "harness"
-    }
-  ]
-}

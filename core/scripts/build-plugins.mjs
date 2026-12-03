@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * Writes `src/plugins/bundle.generated.ts` from the first-party plugin folders in the
- * repository's `plugins/`: each plugin's description, tools, requirements, instruction sections,
- * skills and the SHA-256 of its files, so every consumer (the compiler, the projection, the
- * harness, the Runtime) reads the same bytes, offline. `--check` fails when the file is stale.
+ * repository's `plugins/`, each a plain Agent Plugins 1.0 package: its description, its skills
+ * and the SHA-256 of its files, so every consumer (the compiler, the projection, the harness, the
+ * Runtime) reads the same bytes, offline. Its tools, requirements and instructions are code, in
+ * `src/plugins/builtins.ts`. `--check` fails when the file is stale.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -42,10 +43,6 @@ for (const name of ORDER) {
   const hash = createHash("sha256");
   for (const file of files) hash.update(`${relative(dir, file)}\n`).update(readFileSync(file)).update("\n");
   const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
-  const tools = JSON.parse(readFileSync(join(dir, "tools.json"), "utf8")).tools;
-  const instructions = {};
-  for (const file of files.filter((file) => relative(dir, file).startsWith("instructions/")))
-    instructions[relative(join(dir, "instructions"), file).replace(/\.md$/, "")] = readFileSync(file, "utf8").trim();
   const skills = {};
   for (const file of files.filter((file) => /^skills\/[^/]+\/SKILL\.md$/.test(relative(dir, file)))) {
     const skill = frontmatter(readFileSync(file, "utf8"));
@@ -53,11 +50,8 @@ for (const name of ORDER) {
   }
   plugins[name] = {
     description: manifest.description,
-    tools,
-    requires: manifest.extensions.nylorun.requires,
-    instructions,
     skills,
-    sha256: `sha256:${hash.digest("hex")}`,
+    filesSha256: `sha256:${hash.digest("hex")}`,
   };
 }
 
