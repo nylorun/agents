@@ -1,10 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, type ToolDefinition } from "@nylorun/core/define";
+import { type ToolDefinition } from "@nylorun/core/define";
 import { afterEach, describe, expect, it } from "vitest";
-import { catalog, tools } from "../agents/shared/tools/index.js";
+import { catalog } from "../agents/shared/tools/index.js";
 import { toolsService } from "../agents/shared/tools/service.js";
+import { createToolUse } from "../agents/tool-use/agent.js";
 import { lookupOrderCode } from "../agents/shared/orders.js";
 import { invokeTool } from "./support.js";
 
@@ -22,7 +23,7 @@ async function catalogTool(name: string): Promise<ToolDefinition> {
   return found;
 }
 
-describe("tools()", () => {
+describe("the tools service", () => {
   it("loads calculate from the tools catalog", async () => {
     await expect(
       invokeTool(await catalogTool("calculate"), {
@@ -65,51 +66,58 @@ describe("tools()", () => {
   it("omits tools when the directory has no catalog modules", async () => {
     const root = await mkdtemp(join(tmpdir(), "tools-test-"));
     temps.push(root);
-    await expect(tools({ directory: root })).resolves.toEqual([]);
+    await expect(catalog({ directory: root })).resolves.toEqual([]);
   });
 
-  it("serves the catalog and lookup_order to the Runtime as JSON over POST", async () => {
-    const service = toolsService([lookupOrderCode, ...(await catalog())]);
-    const call = (name: string, input: unknown) =>
-      service(
-        new Request(`http://localhost/${name}`, {
+  it("serves the catalog and lookup_order to the Runtime as MCP servers", async () => {
+    const service = toolsService({ orders: [lookupOrderCode], catalog: await catalog() });
+    let id = 0;
+    const rpc = async (group: string, method: string, params?: unknown) => {
+      const response = await service(
+        new Request(`http://localhost/${group}/mcp`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(input),
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, ...(params === undefined ? {} : { params }) }),
         })
       );
-    const calculated = await call("calculate", { expression: "19 * 7" });
-    expect(calculated.status).toBe(200);
-    await expect(calculated.json()).resolves.toEqual({ expression: "19 * 7", value: 133 });
-    await expect((await call("lookup_order", { orderId: "demo-123" })).json()).resolves.toEqual({
-      orderId: "demo-123",
-      status: "shipped",
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { result: any }).result;
+    };
+    await expect(rpc("catalog", "initialize", { protocolVersion: "2025-06-18" })).resolves.toMatchObject({
+      protocolVersion: "2025-06-18",
+      capabilities: { tools: {} },
     });
-    const refused = await call("convert", { value: 1, from: "celsius", to: "meter" });
-    expect(refused.status).toBe(422);
-    await expect(refused.text()).resolves.toBe("Cannot convert celsius to meter.");
-    expect((await call("missing", {})).status).toBe(404);
+    const listed = (await rpc("catalog", "tools/list")).tools as { name: string; inputSchema: { type: string } }[];
+    expect(listed.map((tool) => tool.name).sort()).toEqual(["calculate", "convert", "now"]);
+    expect(listed.every((tool) => tool.inputSchema.type === "object")).toBe(true);
+    await expect(rpc("catalog", "tools/call", { name: "calculate", arguments: { expression: "19 * 7" } })).resolves.toMatchObject({
+      structuredContent: { expression: "19 * 7", value: 133 },
+    });
+    await expect(rpc("orders", "tools/call", { name: "lookup_order", arguments: { orderId: "demo-123" } })).resolves.toMatchObject({
+      structuredContent: { orderId: "demo-123", status: "shipped" },
+    });
+    // A tool's failure is a tool error the model reads.
+    await expect(
+      rpc("catalog", "tools/call", { name: "convert", arguments: { value: 1, from: "celsius", to: "meter" } })
+    ).resolves.toEqual({ isError: true, content: [{ type: "text", text: "Cannot convert celsius to meter." }] });
+    // A notification gets no answer, and a group the service does not have is not found.
+    const notified = await service(
+      new Request("http://localhost/orders/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      })
+    );
+    expect(notified.status).toBe(202);
+    expect((await service(new Request("http://localhost/missing/mcp", { method: "POST", body: "{}" }))).status).toBe(404);
   });
 
-  it("builds the tool-use agent with the catalog as HTTP tools", async () => {
-    const agent = Agent({
-      id: "tool-use",
-      name: "Tool Use",
-    })
-      .instructions("Be concise.")
-      .tools(...(await tools()))
-      .build();
-    const offered = agent.manifest.tools ?? [];
-    expect(offered.map((tool) => tool.name).sort()).toEqual([
-      "calculate",
-      "convert",
-      "now",
-    ]);
-    // HTTP tools: the Runtime calls the tools service; no code of the examples runs in it.
-    expect(offered.map((tool) => (tool as { http?: { url: string } }).http?.url).sort()).toEqual([
-      "http://localhost:3001/calculate",
-      "http://localhost:3001/convert",
-      "http://localhost:3001/now",
-    ]);
+  it("builds the tool-use agent with the catalog as a remote MCP server", async () => {
+    const agent = await createToolUse({} as never);
+    // The Runtime lists and calls the catalog's tools on the tools service; no code of the examples runs in it.
+    expect(agent.manifest.tools ?? []).toEqual([]);
+    expect(agent.manifest.mcpServers).toEqual({
+      catalog: expect.objectContaining({ name: "catalog", type: "streamable-http", url: "http://localhost:3001/catalog/mcp" }),
+    });
   });
 });

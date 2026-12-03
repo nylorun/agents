@@ -1,15 +1,16 @@
 /**
  * Trace context in and out: a command's `traceparent` is recorded and its turn joins the
- * caller's trace; the turn's context goes to the harness (`TurnStart.trace`), a tool call's to an
- * HTTP tool (`traceparent`, beside `Idempotency-Key`) and to a sandbox command (`TRACEPARENT`).
- * The HTTP tool runs through the gates service (`NYLORUN_TEST_MODEL_GATE=http`), whose Tool Gate
- * reads the context from the call's journal row, and in process.
+ * caller's trace; the turn's context goes to the harness (`TurnStart.trace`), a tool call's to a
+ * remote MCP server (`traceparent` on the call's request, beside its idempotency key) and to a
+ * sandbox command (`TRACEPARENT`). The MCP call runs through the gates service
+ * (`NYLORUN_TEST_MODEL_GATE=http`), whose Tool Gate reads the context from the call's journal row,
+ * and in process.
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/agents";
+import { Agent } from "@nylorun/agents";
+import { IDEMPOTENCY_META_KEY } from "../../src/mcp/connect.js";
 import type { ModelProvider } from "../../src/core/provider.js";
 import type { SandboxBackend } from "../../src/sandbox/types.js";
 import { effectSpanOf, traceIdOf, traceparentOf, turnSpanOf } from "../../src/traces/ids.js";
@@ -28,17 +29,32 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close().catch(() => undefined);
 });
 
-/** An HTTP tool that answers `{ ok: true }` and keeps each request's headers. */
+/**
+ * A remote MCP server whose `hook` answers `{ ok: true }`; it keeps each call's `traceparent`
+ * header and idempotency key.
+ */
 async function service() {
-  const seen: Record<string, string | string[] | undefined>[] = [];
+  const seen: { traceparent: string | undefined; key: unknown }[] = [];
   const server = createServer(async (req, res) => {
-    for await (const _ of req);
-    seen.push(req.headers);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    if (req.method !== "POST") return void res.writeHead(405).end();
+    const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method: string; params?: any };
+    if (message.id === undefined) return void res.writeHead(202).end();
+    const reply = (result: unknown) =>
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    if (message.method === "initialize")
+      return reply({ protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "hooks", version: "0.0.0" } });
+    if (message.method === "tools/list")
+      return reply({ tools: [{ name: "hook", inputSchema: { type: "object", properties: { n: { type: "number" } } } }] });
+    if (message.method !== "tools/call") return reply({});
+    const traceparent = req.headers.traceparent;
+    seen.push({ traceparent: Array.isArray(traceparent) ? traceparent[0] : traceparent, key: message.params?._meta?.[IDEMPOTENCY_META_KEY] });
+    reply({ content: [{ type: "text", text: '{"ok":true}' }], structuredContent: { ok: true } });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   open.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, seen };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, seen };
 }
 
 /** Calls `name` once, then answers. */
@@ -101,16 +117,14 @@ async function items(url: string) {
 }
 
 const hookAgent = (url: string) =>
-  Agent({ id: "bot", name: "Bot" })
-    .tools(http({ name: "hook", input: z.object({ n: z.number() }), url }))
-    .build().manifest;
+  Agent({ id: "bot", name: "Bot" }).mcp({ hooks: { type: "streamable-http", url } }).build().manifest;
 
 describe("trace context", { timeout: 60_000 }, () => {
   for (const gate of ["http", "in-process"] as const)
-    it(`sends an HTTP tool its span's traceparent beside Idempotency-Key (${gate} Tool Gate), under the caller's trace`, async () => {
+    it(`sends an MCP tool call its span's traceparent beside its idempotency key (${gate} Tool Gate), under the caller's trace`, async () => {
       if (gate === "http") vi.stubEnv("NYLORUN_TEST_MODEL_GATE", "http");
       const target = await service();
-      const { runtime, frames, key } = await boot({ model: oneCall("hook", { n: 1 }), manifest: hookAgent(target.url) });
+      const { runtime, frames, key } = await boot({ model: oneCall("hooks__hook", { n: 1 }), manifest: hookAgent(target.url) });
       const turnId = await say(runtime.url, { traceparent: INBOUND, tracestate: "vendor=1" });
       expect(await settled(runtime.url)).toBe("completed");
       const log = await items(runtime.url);
@@ -120,7 +134,7 @@ describe("trace context", { timeout: 60_000 }, () => {
       });
       const tool = log.find((item) => item.type === "tool.completed")!.payload;
       expect(target.seen).toHaveLength(1);
-      expect(target.seen[0]!["idempotency-key"]).toBe(tool.effectId);
+      expect(target.seen[0]!.key).toBe(tool.effectId);
       expect(target.seen[0]!.traceparent).toBe(
         traceparentOf("4bf92f3577b34da6a3ce929d0e0e4736", effectSpanOf(key, tool.effectId)),
       );
@@ -136,7 +150,7 @@ describe("trace context", { timeout: 60_000 }, () => {
 
   it("derives the trace without a traceparent, and ignores a malformed one", async () => {
     const target = await service();
-    const { runtime, key, frames } = await boot({ model: oneCall("hook", { n: 2 }), manifest: hookAgent(target.url) });
+    const { runtime, key, frames } = await boot({ model: oneCall("hooks__hook", { n: 2 }), manifest: hookAgent(target.url) });
     const turnId = await say(runtime.url, { traceparent: "00-zz-yy-01" });
     expect(await settled(runtime.url)).toBe("completed");
     const log = await items(runtime.url);

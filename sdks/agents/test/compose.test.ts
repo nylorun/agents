@@ -42,17 +42,10 @@ function project(harness: Record<string, unknown> = {}, runtime: Record<string, 
     "agents/triage/harness.manifest.json": {
       $schema: "https://docs.nylorun.com/schemas/harness-manifest/v1.json",
       instructions: ["Triage each issue."],
-      tools: [
-        {
-          name: "lookup",
-          inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-          http: { url: "https://items.example.com/lookup" },
-        },
-      ],
       skills: "./skills",
       mcpServers: "./mcp.json",
       plugins: ["../../plugins/github"],
-      credentials: { linear: "linear", lookup: "items" },
+      credentials: { linear: "linear" },
       requires: { sandbox: "any", secrets: ["GH_TOKEN"] },
       memory: { access: "read_only", instructions: "Keep the label conventions." },
       ...harness,
@@ -82,7 +75,6 @@ function project(harness: Record<string, unknown> = {}, runtime: Record<string, 
       secrets: {
         GH_TOKEN: { type: "environment_secret", allowedHosts: ["api.github.com"] },
         linear: { type: "bearer", url: "https://mcp.linear.app/mcp" },
-        items: { type: "bearer", url: "https://items.example.com/lookup" },
       },
       ...runtime,
     },
@@ -113,7 +105,6 @@ describe("composeManifest", () => {
     const { harness, runtime, ...top } = composed.manifest as any;
     expect(top).toEqual({ manifestSchemaVersion: 8, name: "triage", description: "Triages issues." });
     expect(harness.instructions).toEqual(["Triage each issue."]);
-    expect(harness.tools[0].http).toEqual({ url: "https://items.example.com/lookup", credential: "items" });
     expect(harness.skills).toEqual({
       triage: {
         name: "triage",
@@ -157,16 +148,15 @@ describe("composeManifest", () => {
       'harness.requires.sandbox "any" needs runtime.kind "virtual" or "pod"; the runtime is "none"',
       'harness.requires.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
       'harness.mcpServers.linear.credential "linear" is not a secret slot in runtime.secrets',
-      'harness.tools.lookup.http.credential "items" is not a secret slot in runtime.secrets',
       'harness.skills.open-pr.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
       'harness.skills needs a sandbox; runtime.kind "none" has none',
     ]);
   });
 
-  it("refuses a credentials entry that names no server or HTTP tool, and an invalid file", async () => {
+  it("refuses a credentials entry that names no server, and an invalid file", async () => {
     const unknown = project({ credentials: { jira: "jira" } });
     await expect(composeManifest(join(unknown, "agents/triage"))).rejects.toThrow(
-      "credentials names jira, which is no MCP server or HTTP tool of the harness",
+      "credentials names jira, which is no MCP server of the harness",
     );
     const invalid = project({ approval: "always" });
     const error = await composeManifest(join(invalid, "agents/triage")).catch((e) => e);

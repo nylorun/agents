@@ -35,10 +35,7 @@ export type BranchesOut<Branches> = { readonly [K in keyof Branches]: FlowOut<Br
 
 /** `.loop()` options: a verifier judges each attempt, at most `max` times. */
 export interface LoopOptions {
-  /**
-   * A verifier agent, which gets `{ task, response, iteration }`, or an HTTP verifier,
-   * `http({ url })`, which gets `{ input, output, iteration }` as JSON. Either returns a verdict.
-   */
+  /** A verifier agent, which gets `{ task, response, iteration }` and returns a verdict. */
   readonly verify: object;
   readonly max: number;
   readonly id?: string;

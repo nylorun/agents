@@ -36,10 +36,10 @@ const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 type Step = { text?: string; call?: { name: string; args: object } };
 const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
   support: { steps: [], closing: "Hello from support." },
-  guarded: { steps: [{ call: { name: "save", args: { note: "hi" } } }], closing: "Saved." },
-  slow: { steps: [{ text: "Starting.", call: { name: "wait", args: {} } }], closing: "Finished." },
+  guarded: { steps: [{ call: { name: "tools__save", args: { note: "hi" } } }], closing: "Saved." },
+  slow: { steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }], closing: "Finished." },
   // `slow` with a disk (kind virtual), which a disk copy holds.
-  disked: { steps: [{ text: "Starting.", call: { name: "wait", args: {} } }], closing: "Finished." },
+  disked: { steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }], closing: "Finished." },
   writer: {
     steps: [{ call: { name: "save_artifact", args: { content: "# Report", name: "report.md" } } }],
     closing: "Wrote the report.",
@@ -126,9 +126,9 @@ beforeAll(async () => {
   });
   const support = Agent({ id: "support", name: "Support", description: "Answers questions." }).build();
   const guarded = Agent({ id: "guarded", name: "Guarded" })
-    .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+    .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
     .build();
-  const slow = Agent({ id: "slow", name: "Slow" }).tools(service.tool("wait", { input: z.object({}) })).build();
+  const slow = Agent({ id: "slow", name: "Slow" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
   for (const agent of [support, guarded, slow]) {
     await client.agentManifests.save({ agent });
     await client.agents.put(agent.id, { manifest: agent.id });
@@ -138,7 +138,7 @@ beforeAll(async () => {
     name: "writer",
     runtime: { kind: "virtual" },
   });
-  const disked = Agent({ id: "disked", name: "Disked" }).tools(service.tool("wait", { input: z.object({}) })).build();
+  const disked = Agent({ id: "disked", name: "Disked" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
   await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, disked, {
     name: "disked",
     runtime: { kind: "virtual" },
@@ -254,7 +254,7 @@ describe("extensions", () => {
     expect(plain.headers.get("a2a-extensions")).toBeNull();
     expect(plain.body.result.status.state).toBe("TASK_STATE_AUTH_REQUIRED");
     expect(plain.body.result.status.message.metadata).toBeUndefined();
-    expect(plain.body.result.status.message.parts).toEqual([{ text: "Approve save?" }]);
+    expect(plain.body.result.status.message.parts).toEqual([{ text: "Approve tools / save?" }]);
     await rpc("CancelTask", { id: task.id }, { agent: "guarded" });
   });
 
@@ -756,8 +756,8 @@ describe("interactions over A2A", () => {
     expect(open).toEqual({
       interactionId: expect.any(String),
       kind: "approval",
-      prompt: "Approve save?",
-      detail: expect.objectContaining({ tool: "save" }),
+      prompt: "Approve tools / save?",
+      detail: expect.objectContaining({ server: "tools", tool: "save" }),
     });
     expect(JSON.stringify(open)).not.toContain("hi");
     // Text never approves.
@@ -778,7 +778,7 @@ describe("interactions over A2A", () => {
     const items = (await (await fetch(`${runtime.url}/v1/sessions/${sessionId}/items`, { headers: runtime.headers() })).json()) as {
       items: { type: string; payload: any }[];
     };
-    const completed = items.items.find((item) => item.type === "tool.completed" && item.payload.toolName === "save");
+    const completed = items.items.find((item) => item.type === "tool.completed" && item.payload.toolName === "tools__save");
     expect(completed?.payload.policy).toMatchObject({ decision: "ask", approvedBy: expect.stringContaining("u:org:ada") });
   });
 

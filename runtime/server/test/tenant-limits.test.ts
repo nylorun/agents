@@ -1,17 +1,16 @@
 /**
  * The Runtime limits made Tenant settings (`GET`/`PUT /v1/tenant/limits`): their defaults
  * and ceilings, and a lowered limit taking effect in each area: a request body, an Agent's labels,
- * an agent manifest's runtime section and HTTP tool timeouts, and the MCP facts a session pins.
+ * an agent manifest's runtime section, and the MCP facts a session pins.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
 import {
   RUNTIME_LIMIT_CEILINGS,
   RUNTIME_LIMIT_DEFAULTS,
   TIMER_MAX_MS,
   type RuntimeLimits,
 } from "@nylorun/core/contracts";
-import { Agent, http } from "@nylorun/core/define";
+import { Agent } from "@nylorun/core/define";
 import type { McpSnapshot } from "@nylorun/core/harness-api";
 import { fitSnapshot, type McpDiagnostic } from "../src/mcp/snapshot.js";
 import { labelIssues, manifestShapeIssues } from "../src/tenant/limits.js";
@@ -98,17 +97,12 @@ describe("the Tenant's limits", () => {
     }
   });
 
-  it("hold an HTTP tool's timeoutMs to httpToolTimeoutMs when the agent manifest is saved", async () => {
-    const agent = Agent({ id: "slow", name: "Slow" })
-      .tools(http({ name: "report", input: z.object({}), url: "https://reports.example.com/run", timeoutMs: 120_000 }))
-      .build();
-    const deploy = () => writeManifest(runtime.url, server, manifestOf(agent));
-    expect((await deploy()).status).toBe(200);
+  it("still take and return httpToolTimeoutMs, which no longer bounds anything a manifest saves", async () => {
     expect((await setLimits({ httpToolTimeoutMs: 60_000 })).status).toBe(200);
     try {
-      const refused = await deploy();
-      expect(refused.status).toBe(400);
-      expect(String(refused.body.message)).toContain("HTTP tool 'report' of agent 'slow' asks for timeoutMs 120000");
+      expect((await call("GET", "/v1/tenant/limits", undefined, management())).body.limits.httpToolTimeoutMs).toBe(60_000);
+      const agent = Agent({ id: "plain-limits", name: "Plain" }).instructions("Answer.").build();
+      expect((await writeManifest(runtime.url, server, manifestOf(agent))).status).toBe(200);
     } finally {
       await setLimits({});
     }

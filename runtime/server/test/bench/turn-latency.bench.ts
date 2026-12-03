@@ -7,7 +7,7 @@
  * harness (`memory`) and one with a harness service over WebSocket (`ws`), interleaved,
  * timing the advances themselves (the
  * execution is never started; the bench calls the Tenant's worker): (a) one model call;
- * (b) ten steps alternating model calls and sandbox `bash`; (c) an HTTP tool answered by a
+ * (b) ten steps alternating model calls and sandbox `bash`; (c) an MCP tool answered by a
  * local service; (d) a warm resume over a 300-entry transcript. Then the
  * Harness API's traffic per turn of (c) in JSON mode, and the heap after 500 sessions.
  * Prints p50/p95 per scenario; (b) and (c) should stay within 10%.
@@ -32,12 +32,14 @@ setTranscriptShadow(false);
 
 const plain = Agent({ id: "plain", name: "Plain" }).build();
 const sandboxed = Agent({ id: "sandboxed", name: "Sandboxed" }).instructions("Use the sandbox.").build();
-const httpTools = (service: ToolServer) =>
-  Agent({ id: "http", name: "HTTP" })
-    .tools(
-      service.tool("save", {
-        input: z.object({ note: z.string() }),
-        output: z.object({ saved: z.literal(true) }),
+const mcpTools = (service: ToolServer) =>
+  Agent({ id: "mcp", name: "MCP" })
+    .mcp(
+      service.mcp({
+        save: {
+          input: z.object({ note: z.string() }),
+          output: z.object({ saved: z.literal(true) }),
+        },
       }),
     )
     .build();
@@ -58,7 +60,7 @@ function stepping(steps: number, call: (step: number) => { name: string; args: u
 const models: Record<string, ModelProvider> = {
   plain: async () => ({ output: [{ type: "text", text: "done" }] }),
   sandboxed: stepping(5, (step) => ({ name: "bash", args: { command: `echo ${step}` } })),
-  http: stepping(1, () => ({ name: "save", args: { note: "hi" } })),
+  mcp: stepping(1, () => ({ name: "tools__save", args: { note: "hi" } })),
 };
 
 type Bench = Awaited<ReturnType<typeof open>>;
@@ -85,7 +87,7 @@ async function open(harness: "memory" | "ws", extra: Partial<StartTestTenantOpti
     if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
     return response.json() as Promise<any>;
   };
-  for (const agent of [plain, sandboxed, httpTools(service)])
+  for (const agent of [plain, sandboxed, mcpTools(service)])
     await call("PUT", `/v1/agents/${agent.manifest.id}`, {
       requestId: agent.manifest.id,
       manifest: agent.manifest,
@@ -149,8 +151,8 @@ const scenarios: Record<string, Turn> = {
     if ((await b.status(id)) !== "completed") throw new Error("(b) did not complete");
     return ms;
   },
-  "(c) HTTP tool answered by a local service": async (b) => {
-    const id = await b.session("http");
+  "(c) MCP tool answered by a local service": async (b) => {
+    const id = await b.session("mcp");
     await b.message(id);
     const ms = await time(() => b.advance(id));
     if ((await b.status(id)) !== "completed") throw new Error("(c) did not complete");
@@ -235,7 +237,7 @@ describe("turn latency", () => {
       const b = await open("memory", { harness: "json", harnessTap: tap });
       const turns = 20;
       try {
-        for (let i = 0; i < turns; i += 1) await scenarios["(c) HTTP tool answered by a local service"]!(b, new Map());
+        for (let i = 0; i < turns; i += 1) await scenarios["(c) MCP tool answered by a local service"]!(b, new Map());
       } finally {
         await b.close();
       }

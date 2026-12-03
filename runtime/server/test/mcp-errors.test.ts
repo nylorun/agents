@@ -11,14 +11,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { Agent, createClient, http, type AgentsClient } from "@nylorun/agents";
+import { Agent, createClient, type AgentsClient } from "@nylorun/agents";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, manifestOf, writeManifest, type AgentSource, type DeployOptions } from "./support/agents.js";
 
 const APP = "mcp-errors-app-key-aaaaaaaaaaaaaa";
 const TOKEN = "mcp-bearer-plaintext-0a1b2c3d4e5f";
-const HTTP_KEY = "http-tool-key-plaintext-6a7b8c9d";
 /** Not a credential: it survives, though its key looks secret. */
 const NEXT_TOKEN = "cursor-page-2-abcdefghijkl";
 
@@ -116,18 +115,6 @@ async function vanishingServer() {
   return { url: `${origin(server)}/mcp` };
 }
 
-/** An HTTP tool's service that echoes its key into its answer, and into an error body. */
-async function echoService() {
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    for await (const _ of req) void _;
-    const key = String(req.headers["x-api-key"] ?? "");
-    if (req.url === "/fail") return void res.writeHead(502, { "content-type": "text/plain" }).end(`bad gateway for ${key}`);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key, nextToken: NEXT_TOKEN }));
-  });
-  await listen(server);
-  return { url: origin(server) };
-}
-
 const servers: Server[] = [];
 async function listen(server: Server) {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -147,8 +134,7 @@ const model: ModelProvider = async (effect: { input: unknown }) => {
     seenByModel = { status: last.status, payload: JSON.parse(last.content?.[0]?.text ?? "null") };
     return { output: [{ type: "text", text: "done" }] };
   }
-  const args = next.includes("__") ? { value: "hi" } : { orderId: "A-1" };
-  return { output: [{ type: "tool-call", id: "call-1", name: next, args }] };
+  return { output: [{ type: "tool-call", id: "call-1", name: next, args: { value: "hi" } }] };
 };
 
 type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
@@ -156,7 +142,6 @@ let runtime: Runtime;
 let client: AgentsClient;
 let faulty: Awaited<ReturnType<typeof faultyServer>>;
 let vanishing: Awaited<ReturnType<typeof vanishingServer>>;
-let service: Awaited<ReturnType<typeof echoService>>;
 /** Saves `agent` as an agent manifest and makes an Agent of it, with `options`' secrets. */
 async function register(agent: AgentSource, options: DeployOptions = {}) {
   await deploy(runtime.url, runtime.headers(), agent, options);
@@ -189,34 +174,14 @@ async function run(agent: string, tool: string) {
 }
 
 beforeAll(async () => {
-  [faulty, vanishing, service] = await Promise.all([faultyServer(), vanishingServer(), echoService()]);
+  [faulty, vanishing] = await Promise.all([faultyServer(), vanishingServer()]);
   runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-  const input = z.object({ orderId: z.string() });
   // The MCP server names no credential: the vault's secret for its URL is its own.
   await register(Agent({ id: "faulty" }).mcp({ faulty: { type: "streamable-http", url: faulty.url } }).build(), {
     secrets: { faulty: { type: "bearer", url: faulty.url, value: TOKEN } },
   });
   await register(Agent({ id: "vanishing" }).mcp({ vanishing: { type: "streamable-http", url: vanishing.url } }).build());
-  // The HTTP tools name their credentials: slots of the runtime section (protocol 16).
-  await register(
-    Agent({ id: "echoing" })
-      .tools(
-        http({ name: "lookup", input, url: `${service.url}/ok`, credential: "echo" }),
-        http({ name: "failing", input, url: `${service.url}/fail`, credential: "echo-fail" }),
-      )
-      .build(),
-    {
-      runtime: {
-        kind: "none",
-        secrets: {
-          echo: { type: "headers", url: `${service.url}/ok` },
-          "echo-fail": { type: "headers", url: `${service.url}/fail` },
-        },
-      },
-      secrets: { echo: { headers: { "x-api-key": HTTP_KEY } }, "echo-fail": { headers: { "x-api-key": HTTP_KEY } } },
-    },
-  );
 });
 
 afterAll(async () => {
@@ -244,10 +209,11 @@ describe("tool names every model accepts", () => {
     const refused = await writeManifest(runtime.url, runtime.headers(), manifestOf(dotted));
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toContain("MCP server name 'files.v2'");
-    const tool = Agent({ id: "dotted-tool" })
-      .tools(http({ name: "refunds.create", input: z.object({ id: z.string() }), url: `${service.url}/ok` }))
-      .build();
-    const toolRefused = await writeManifest(runtime.url, runtime.headers(), manifestOf(tool));
+    const toolRefused = await writeManifest(runtime.url, runtime.headers(), {
+      manifestSchemaVersion: 8,
+      name: "dotted-tool",
+      harness: { instructions: ["x"], tools: [{ name: "refunds.create", inputSchema: { type: "object" } }] },
+    });
     expect(toolRefused.status).toBe(400);
     expect(JSON.stringify(toolRefused.body)).toContain("Tool name 'refunds.create'");
   });
@@ -331,18 +297,5 @@ describe("no secret in a result", () => {
     });
     expect(JSON.stringify(seenByModel)).not.toContain(TOKEN);
     expect(result.history).not.toContain(TOKEN);
-  });
-
-  it("replaces an HTTP tool's key in its answer and in its error body", async () => {
-    const ok = await run("echoing", "lookup");
-    expect(ok.completed[0]).toMatchObject({ output: { key: "[redacted]", nextToken: NEXT_TOKEN }, redacted: 1 });
-    expect(ok.history).not.toContain(HTTP_KEY);
-    const failing = await run("echoing", "failing");
-    expect(failing.completed[0]).toMatchObject({
-      error: { code: "http.status", message: "The service answered HTTP 502: bad gateway for [redacted]" },
-      redacted: 1,
-    });
-    expect(failing.history).not.toContain(HTTP_KEY);
-    expect(JSON.stringify(seenByModel)).not.toContain(HTTP_KEY);
   });
 });

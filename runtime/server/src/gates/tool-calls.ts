@@ -1,5 +1,5 @@
 /**
- * Keyed tool calls in the gates service: remote MCP calls and HTTP tool calls.
+ * Keyed tool calls in the gates service: remote MCP calls.
  * A call sent with an `Idempotency-Key` (the loop's effect id) runs once:
  *
  * - While it runs, and for 30 minutes after, a re-send joins it or gets its answer from memory
@@ -28,7 +28,7 @@ import type { TenantVaults } from "./tenant-vaults.js";
 import type { McpAnswer } from "./tool-contract.js";
 import { hostTuning } from "../tuning.js";
 
-/** A tool call's answer: an MCP `CallToolResult`, or an HTTP tool's outcome. */
+/** A tool call's answer: an MCP `CallToolResult`. */
 export type ToolCallAnswer = McpAnswer<Record<string, unknown>>;
 
 export interface ToolCalls {

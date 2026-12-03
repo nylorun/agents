@@ -8,13 +8,12 @@
  *   `route` field. The chosen case gets the whole output.
  * - A Map runs over the previous output when it is an array, or over its `items` array.
  * - A Parallel gives every branch the same input; its output is keyed by branch.
- * - A Loop runs its body, asks its verifier for a verdict, and stops on a pass or retries with
- *   the feedback, up to `max` attempts. The body keeps its session. A verifier agent gets
- *   `{ task, response, iteration }`; an HTTP verifier `{ input, output, iteration }`. A body
- *   that starts with an HTTP stage, which takes an object, is retried with the Loop's input.
- * - An HTTP stage (a tool node with `http`) checks its input against its input schema, then
- *   runs as a `tool` effect the host makes through its Tool Gate. A failed request fails the
- *   stage with its code (`http.status`, `http.timeout`, `tool.invalid-output`, …).
+ * - A Loop runs its body, asks its verifier agent for a verdict (it gets
+ *   `{ task, response, iteration }`), and stops on a pass or retries with the feedback, up to
+ *   `max` attempts. The body keeps its session.
+ * - HTTP tools are no longer supported: an HTTP stage (a tool node with `http`) fails as
+ *   `tool.unavailable`, and a Loop's HTTP verifier as `loop.verify-failed`, saying why, and
+ *   neither sends anything. A manifest saved before can hold one; a new one is refused at save.
  * - Agent and tool sessions are named by leaf paths: the leaf's id, `[i]` per Map item,
  *   under nested flow agents' ids. Control stages add nothing.
  * - Leaf agents come from the manifest's embedded `agents`; nested flow agents run inline
@@ -32,7 +31,7 @@ import {
   isWorkflowManifest,
   leafPart,
   leafPath,
-  schemaFromJSON,
+  httpToolRemoved,
   stageKey,
   type JsonValue,
   type Verdict,
@@ -211,15 +210,7 @@ async function runTool(
   site: string,
   input: JsonValue,
 ): Promise<JsonValue> {
-  if (tool.http && tool.inputSchema) {
-    const checked = schemaFromJSON(tool.inputSchema).validate(input);
-    if (!checked.ok)
-      throw new FlowNodeError({
-        code: "tool.invalid-input",
-        message: `HTTP stage '${tool.name}' got ${describe(input, ctx.valueChars)}, which does not match its input schema: ${checked.issues.map((issue) => issue.message).join("; ")}`,
-        path: site,
-      });
-  }
+  if (tool.http) throw new FlowNodeError({ code: "tool.unavailable", message: httpToolRemoved(tool.name), path: site });
   const value = await runToolEffect(ctx, tool.name, input, {
     path: site,
     key,
@@ -433,20 +424,11 @@ async function runLoop(
         message: `Loop stopped after ${loop.max} attempt${loop.max === 1 ? "" : "s"}: ${verdict.feedback}`,
         path: site,
       });
-    current = startsWithHttpStage(loop.run) ? input : verdict.feedback;
+    current = verdict.feedback;
   }
 }
 
-/** True when `node`'s first stage is an HTTP stage: it takes an object, never feedback text. */
-function startsWithHttpStage(node: WorkflowNode): boolean {
-  if ("chain" in node) return node.chain.length > 0 && startsWithHttpStage(node.chain[0]!);
-  return "tool" in node && node.tool.http !== undefined;
-}
-
-/**
- * A verifier agent judges `{ task, response, iteration }`, an HTTP verifier
- * `{ input, output, iteration }`; the output must be a verdict.
- */
+/** A verifier agent judges `{ task, response, iteration }`; the output must be a verdict. */
 async function runVerify(
   ctx: FlowContext,
   scope: Scope,
@@ -461,20 +443,15 @@ async function runVerify(
   },
 ): Promise<Verdict> {
   const at = childPosition(position, "verify");
+  if ("http" in verify)
+    throw new FlowNodeError({
+      code: "loop.verify-failed",
+      message: "HTTP tools are no longer supported: judge each attempt of the Loop with a verifier agent (see MIGRATION.md)",
+      path: site,
+    });
   let value: JsonValue;
   try {
-    if ("http" in verify) {
-      const key = stageKey(verify, at, scope.keyPrefix);
-      const path = siteOf(scope, verify, key);
-      const raw = (await ctx.effect(
-        "tool",
-        { input: args.task, output: args.response, iteration: args.iteration },
-        { path, key, iterations: iterationsOf(scope.iterations) },
-        { ...args.context, role: "verify-http" },
-      )) as JsonValue;
-      value = completedOutput(raw, path);
-    } else
-      value = await runNode(
+    value = await runNode(
         ctx,
         scope,
         verify,

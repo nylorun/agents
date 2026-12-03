@@ -115,33 +115,28 @@ describe("nylorun migrate folder --to 2", () => {
 });
 
 describe("nylorun migrate folder --to 4", () => {
-  const tool = (name: string) => JSON.stringify({ description: `The ${name} tool.`, inputSchema: { type: "object" }, http: { url: `https://tools.example.com/${name}` } });
   const ROOT = "---\nname: helper\ndescription: Helps.\nformat: agent-folder/3\nplugins: [ nylorun-artifacts, nylorun-sandbox ]\n---\nHelp.\n";
 
   it("turns each subagent folder into a file that lists exactly what it had", async () => {
     const { deps, dir } = await folder({
       "AGENT.md": ROOT,
       "runtime.json": JSON.stringify({ kind: "virtual" }),
-      "tools/search.json": tool("search"),
-      "tools/now.json": tool("now"),
       "agents/history/AGENT.md": "---\nname: history\ndescription: Searches.\n---\nSearch.\n",
-      "agents/history/tools/search.json": tool("search"),
       "agents/clock/AGENT.md": "---\nname: clock\ndescription: Tells the time.\noutputSchema: ./output.schema.json\nplugins: [ nylorun-sandbox ]\nmcpServers:\n  nylorun:\n    tools: { bash: { enabled: false }, write: { enabled: false }, edit: { enabled: false } }\n---\nTell it.\n",
       "agents/clock/output.schema.json": JSON.stringify({ type: "object" }),
-      "agents/clock/tools/clock.json": tool("clock"),
     });
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "4"])).toBe(0);
     const root = join(dir, "helper");
     expect(await readdir(join(root, "agents"))).toEqual(["clock.md", "clock.schema.json", "history.md"]);
-    expect(await readFile(join(root, "agents/history.md"), "utf8")).toBe("---\nname: history\ndescription: Searches.\ntools: [search]\n---\nSearch.\n");
+    expect(await readFile(join(root, "agents/history.md"), "utf8")).toBe("---\nname: history\ndescription: Searches.\ntools: []\n---\nSearch.\n");
     const clock = await readFile(join(root, "agents/clock.md"), "utf8");
-    expect(clock).toContain("tools: [clock, read, grep, glob]");
+    expect(clock).toContain("tools: [read, grep, glob]");
     expect(clock).toContain("outputSchema: ./clock.schema.json");
     expect(clock).not.toContain("plugins");
-    expect(await readFile(join(root, "tools/clock.json"), "utf8")).toBe(tool("clock"));
     const agent = await readFile(join(root, "AGENT.md"), "utf8");
     expect(agent).toContain("format: agent-folder/4\n");
-    expect(agent).toContain("plugins: [ nylorun-artifacts, nylorun-sandbox ]\ndisallowedTools: [clock]\n");
+    expect(agent).toContain("plugins: [ nylorun-artifacts, nylorun-sandbox ]\n");
+    expect(agent).not.toContain("disallowedTools");
     expect(await checkCommand(deps, ["helper"])).toBe(0);
     expect(deps.lines.at(-1)).toContain("agent-folder/4");
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "4"])).toBe(0);

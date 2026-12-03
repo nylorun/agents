@@ -1,7 +1,7 @@
 /** Why a part may not carry a field that manifest v5 removed. */
 export const REMOVED_PART_FIELDS: Readonly<Record<string, string>> = Object.freeze({
   hooks:
-    "hooks were removed: the Runtime runs agents from their manifests alone. Use an HTTP tool, the Tenant's tool policy, or a loop verifier instead (see MIGRATION.md)",
+    "hooks were removed: the Runtime runs agents from their manifests alone. Use a remote MCP server, the Tenant's tool policy, or a loop verifier instead (see MIGRATION.md)",
   model: "An agent must not include model; the Runtime owns model resolution",
 });
 
@@ -10,7 +10,7 @@ export const REMOVED_MANIFEST_FIELDS: Readonly<Record<string, string>> = Object.
   schemaVersion: "Manifest field schemaVersion was renamed to manifestSchemaVersion",
   model: "Manifest must not include top-level model; Runtime owns model resolution",
   hooks:
-    "hooks were removed: the Runtime runs agents from their manifests alone. Use an HTTP tool, the Tenant's tool policy, or a loop verifier instead (see MIGRATION.md)",
+    "hooks were removed: the Runtime runs agents from their manifests alone. Use a remote MCP server, the Tenant's tool policy, or a loop verifier instead (see MIGRATION.md)",
   capabilities:
     "Manifest v7 has no capabilities: the agent's instructions, tools, skills and mcpServers are top-level fields. Rebuild the agent with the current SDK (see MIGRATION.md)",
   runtime:

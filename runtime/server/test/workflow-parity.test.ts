@@ -16,7 +16,7 @@ import { withFlowCaller } from "./support/flows.js";
  * Client-only parity suite.
  * The same cases run against one agent and one agent that calls a flow (a subagent whose body is
  * the flow, which the Runtime runs in a linked workflow session), through the SDK only. The
- * worker's tool is an HTTP tool on a test service: the Runtime runs no code of the developer's.
+ * worker's tool is a remote MCP server's, a test service: the Runtime runs no code of the developer's.
  * A flow's waits are its linked session's: `pending` on the flow's session lists the worker's.
  */
 
@@ -99,18 +99,21 @@ async function startWorkService(gates: ReturnType<typeof createGates>) {
   return startToolServer({ work, approved_work: work });
 }
 
-/** `work`, and `approved_work`: the same call, which the Tenant's tool policy asks a person about. */
+/**
+ * The MCP server with `work`, and `approved_work`: the same call, which the Tenant's tool policy
+ * asks a person about.
+ */
 function workTools(service: ToolServer) {
   const input = z.object({ note: z.string() });
   const output = z.object({ done: z.literal(true), note: z.string() });
-  return [
-    service.tool("work", { description: "Do the parity work.", input, output }),
-    service.tool("approved_work", {
+  return service.mcp({
+    work: { description: "Do the parity work.", input, output },
+    approved_work: {
       description: "Do the parity work, once a human approves.",
       input,
       output,
-    }),
-  ];
+    },
+  });
 }
 
 function buildWorker(service: ToolServer, id: string) {
@@ -119,7 +122,7 @@ function buildWorker(service: ToolServer, id: string) {
     name: id,
     instructions: "Always call the work tool with the user note, then stop.",
   })
-    .tools(...workTools(service))
+    .mcp(workTools(service))
     .build();
 }
 
@@ -145,7 +148,7 @@ function buildRedeployed(
       name: "parity",
       instructions: "REDEPLOYED — still call work, then stop.",
     })
-      .tools(...workTools(service))
+      .mcp(workTools(service))
       .build();
   }
   // The flow embeds its worker, so the worker's new instructions change the caller's hash.
@@ -158,7 +161,7 @@ function buildRedeployed(
           name: "parity-worker",
           instructions: "REDEPLOYED worker — call work, then stop.",
         })
-          .tools(...workTools(service))
+          .mcp(workTools(service))
           .build()
       )
     )
@@ -190,7 +193,7 @@ function scriptedModel(gates: Gates) {
         {
           type: "tool-call" as const,
           id: `call-${calls}`,
-          name: gates.requireApproval ? "approved_work" : "work",
+          name: gates.requireApproval ? "tools__approved_work" : "tools__work",
           args: { note: "parity-note" },
         },
       ],

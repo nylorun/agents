@@ -26,14 +26,14 @@ import {
 } from "./definition/removed.js";
 import { DELEGATE_INPUT_SCHEMA, DELEGATE_NAME_PATTERN, delegateInputIssue } from "./definition/delegate.js";
 import { stdioMcpRefusal } from "./definition/mcp.js";
+import { APPROVAL_MODES } from "./definition/approval.js";
 import {
-  APPROVAL_MODES,
   HTTP_TOOL_METHODS,
   httpInputIssue,
   httpUrlIssue,
   httpUrlTemplateIssue,
   httpVerifierIssue,
-} from "./definition/http-tool.js";
+} from "./definition/http-target.js";
 import { canonical } from "./utils/canonical.js";
 import { ENGINE_BLOCK_NAMES } from "./engine/names.js";
 import { FILE_NAME_MAX, FILE_PATH_MAX, LINK_TARGET_MAX } from "./utils/file-systems.js";
@@ -280,7 +280,11 @@ const httpToolTargetSchema = z
     timeoutMs: z.number().int().positive().max(TIMER_MAX_MS).optional(),
   })
   .strict();
-/** An HTTP tool's request: its `url` (a template of the input's fields), `method`, `credential` and `timeoutMs`. */
+/**
+ * An HTTP tool's request: its `url` (a template of the input's fields), `method`, `credential` and
+ * `timeoutMs`. HTTP tools are no longer accepted (`httpToolRefusal`): it parses so that a
+ * manifest saved before, and the sessions pinned to it, still read.
+ */
 export const HttpToolTargetSchema = httpToolTargetSchema;
 /** A name kept for a later kind of `what` (tool, verifier), refused for now. */
 const reservedKind = (what: string) =>
@@ -301,6 +305,7 @@ const toolManifestSchema = z
       .lazy(() => z.union([workflowManifestSchema, AgentManifestSchema]))
       .meta({ id: "ToolAgentManifest" })
       .optional(),
+    // No longer accepted at save (`httpToolRefusal`); read from a manifest saved before.
     http: httpToolTargetSchema.optional(),
     approval: z.enum(APPROVAL_MODES).optional(),
     /** The Agent Plugin an agent used as a tool came from (Host feature `plugin-subagents`). */
@@ -495,8 +500,9 @@ const workflowAgentNodeSchema = z
   .object({ agent: z.string().min(1), ...workflowNodeOptions })
   .strict();
 /**
- * What judges a Loop attempt: a verifier agent (`{ agent, id? }`) or an HTTP verifier
- * (`{ http }`). `fn` and `command` are reserved for later kinds of verifier.
+ * What judges a Loop attempt: a verifier agent (`{ agent, id? }`), or an HTTP verifier
+ * (`{ http }`), which is no longer accepted at save (`httpToolRefusal`) and parses only so that a
+ * manifest saved before still reads. `fn` and `command` are reserved for later kinds of verifier.
  */
 const workflowLoopVerifySchema = z
   .object({
@@ -531,7 +537,10 @@ const workflowNodeKinds = z.lazy(() =>
             description: z.string().optional(),
             inputSchema: definitionJson.optional(),
             outputSchema: definitionJson.optional(),
-            /** An HTTP stage: the Runtime makes the request, as for an agent's HTTP tool. */
+            /**
+             * An HTTP stage: no longer accepted at save (`httpToolRefusal`); read from a manifest
+             * saved before.
+             */
             http: httpToolTargetSchema.optional(),
           })
           .strict()
@@ -784,7 +793,7 @@ export const AgentGrantSchema = z.string().refine(isAgentGrant, {
 /**
  * `virtual`: a just-bash workspace in the harness container, no cluster (a local convenience).
  * `pod`: an agent-sandbox pod with its own volume (Host feature `sandbox-pods`). `none`: no
- * compute, only the vault, for agents whose tools are remote MCP servers and HTTP tools.
+ * compute, only the vault, for agents whose tools are remote MCP servers.
  */
 export const ENVIRONMENT_KINDS = ["virtual", "pod", "none"] as const;
 export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
@@ -2731,7 +2740,7 @@ export type AgentManifestV8 = z.infer<typeof AgentManifestV8Schema>;
 /**
  * `harness.manifest.json`, an authoring file `nylorun apply` and the SDK's `composeManifest`
  * read: the harness section, whose `skills`, `mcpServers` and `plugins` may be paths relative to
- * the file, with a `credentials` map from MCP server or HTTP tool names to `runtime.secrets`
+ * the file, with a `credentials` map from MCP server names to `runtime.secrets`
  * slots, and `requires`, a portable contract the composer checks against the runtime section.
  * The API never sees it.
  */
@@ -2756,7 +2765,7 @@ export const HarnessManifestFileSchema = z
     model: harnessModelField,
     roles: harnessRolesField,
     engine: harnessEngineField,
-    /** MCP server or HTTP tool name → the `runtime.secrets` slot it authenticates with. */
+    /** MCP server name → the `runtime.secrets` slot it authenticates with. */
     credentials: z.record(z.string().min(1), z.string().min(1)).optional(),
     /** What this harness needs of any runtime it is combined with; checked by the composer only. */
     requires: agentRequirementsSchema.optional(),
@@ -2892,7 +2901,7 @@ function undeclaredEngines(
 }
 /**
  * The `plugin` section of agent manifest v9: the agent as an Agent Plugin. Its parts are those of
- * agent manifest v8's harness section (`tools` holds HTTP tools and subagents, each subagent a loop
+ * agent manifest v8's harness section (`tools` holds subagents, each subagent a loop
  * manifest that declares its own `engine`), and `plugins` lists the Runtime's plugins the agent
  * uses and the bundled plugins its skills, servers and subagents came from.
  */
@@ -2902,7 +2911,7 @@ export const AgentPluginSectionSchema = z
       instructions: z.array(z.string()).meta({ description: "The agent's instructions, in order" }),
       model: harnessModelField,
       outputSchema: definitionJson.optional(),
-      tools: z.array(toolManifestSchema).optional().meta({ description: "HTTP tools, and subagents (agents used as tools)" }),
+      tools: z.array(toolManifestSchema).optional().meta({ description: "Subagents (agents used as tools). A tool with http is no longer accepted: serve it from a remote MCP server" }),
       skills: z.record(z.string(), harnessSkillSchema).optional(),
       mcpServers: z.record(z.string(), harnessMcpServerSchema).optional(),
       plugins: z.array(agentPluginEntrySchema).optional().meta({
@@ -3652,7 +3661,7 @@ export const McpPreviewSchema = z
 export type McpPreview = z.infer<typeof McpPreviewSchema>;
 /**
  * `POST /v1/tenant/credential-coverage`: which credential each of an Agent's remote MCP servers
- * and HTTP tools (those of the manifest version it runs) would get in its sessions, decided as the
+ * (those of the manifest version it runs) would get in its sessions, decided as the
  * session's tool calls decide it (by URL) from the Agent's vault. It reads no secret and calls no
  * server.
  */
@@ -3678,11 +3687,14 @@ export type CoverageCredential = z.infer<typeof CoverageCredentialSchema>;
  * What a session would send for one URL an agent declares:
  * - `covered`: the Environment's vault holds a credential for it (`credential`);
  * - `missing`: it holds none: an MCP server is called without a credential (a public server
- *   needs none), an HTTP tool fails with `http.credential`.
+ *   needs none).
  */
 export const COVERAGE_STATUSES = ["covered", "missing"] as const;
 export type CoverageStatus = (typeof COVERAGE_STATUSES)[number];
-/** One remote MCP server or HTTP tool credential an agent declares. */
+/**
+ * One remote MCP server credential an agent declares. `kind` `http`, an HTTP tool's, is no longer
+ * listed (HTTP tools are no longer supported); the schema keeps it for older answers.
+ */
 export const CredentialCoverageEntrySchema = z
   .object({
     kind: z.enum(["mcp", "http"]),
@@ -3711,7 +3723,7 @@ export const CredentialCoverageSchema = z
     agentId: z.string(),
     /** True when every entry is `covered`. */
     complete: z.boolean(),
-    /** One per declared MCP server and HTTP tool credential: the agent's, then its agents'. */
+    /** One per declared MCP server: the agent's, then its agents'. */
     entries: z.array(CredentialCoverageEntrySchema),
   })
   .strict();
@@ -4168,7 +4180,7 @@ export const ContextCompactedPayloadSchema = z
 export const TOOL_CALL_STATUSES = ["completed", "failed", "cancelled"] as const;
 /**
  * Where a tool call ran, its effect's target kind (protocol 15): an MCP server, an HTTP
- * tool's URL, the session's sandbox, the harness that runs the turn (`harness`: a tool it runs
+ * tool's URL (read from calls made before HTTP tools were removed), the session's sandbox, the harness that runs the turn (`harness`: a tool it runs
  * in its own process, such as our engine's skill, artifact and `tool_search` tools), or the
  * Runtime itself (`runtime`: `schedule_wake`).
  */
@@ -4202,11 +4214,11 @@ export const ToolCompletedPayloadSchema = z
     toolName: z.string().min(1),
     status: z.enum(TOOL_CALL_STATUSES).optional(),
     kind: z.enum(TOOL_CALL_KINDS).optional(),
-    /** The MCP server, or the HTTP tool's URL host. */
+    /** The MCP server (for an HTTP tool's call made before HTTP tools were removed: its URL host). */
     server: z.string().min(1).optional(),
     /**
-     * The tool's identity (protocol 15): an MCP tool's own name on `server`, or the HTTP tool's
-     * declared name. Tool policy and approval key on it.
+     * The tool's identity (protocol 15): an MCP tool's own name on `server` (an HTTP tool's
+     * declared name, for a call made before). Tool policy and approval key on it.
      */
     tool: z.string().min(1).optional(),
     /**
@@ -4221,8 +4233,8 @@ export const ToolCompletedPayloadSchema = z
     /** From the first send to the outcome; absent when the call never ran. */
     durationMs: z.number().int().nonnegative().optional(),
     /**
-     * The Tool Gate's own start and end of the call's last send: an MCP or HTTP tool
-     * through the gateway. Absent for a sandbox or core-served tool.
+     * The Tool Gate's own start and end of the call's last send: an MCP tool through the
+     * gateway. Absent for a sandbox or core-served tool.
      */
     gate: GateTimesSchema.optional(),
     policy: ToolPolicyFactSchema.optional(),
@@ -4232,8 +4244,8 @@ export const ToolCompletedPayloadSchema = z
         code: z.string(),
         message: z.string(),
         /**
-         * With `credential_rejected`: the MCP server, or the HTTP tool's `credential`,
-         * whose server answered `401` (or, through a credential's `via`, whose gateway
+         * With `credential_rejected`: the MCP server (an HTTP tool's `credential`, for a call
+         * made before) whose server answered `401` (or, through a credential's `via`, whose gateway
          * reported that the server behind it did): the integration refused the credential.
          */
         server: z.string().optional(),
@@ -5358,7 +5370,7 @@ const RETIRED_SUBJECT_SCOPES: readonly string[] = ["vaults:own", "tenant:setting
  */
 const SUBJECT_PATTERN = /^[\x21-\x7e](?:[\x20-\x7e]{0,198}[\x21-\x7e])?$/;
 /**
- * The owner of a session opened for no person: an MCP server's or HTTP tool's identity header
+ * The owner of a session opened for no person: an MCP server's identity header
  * names nobody for it. A reserved subject.
  */
 export const INSTALLATION_OWNER = "installation";
@@ -5929,10 +5941,10 @@ export const ToolInputConditionSchema = z
   });
 export type ToolInputCondition = z.infer<typeof ToolInputConditionSchema>;
 /**
- * One rule of the Tenant's tool policy, applied at the Tool Gate to every MCP and HTTP tool call
+ * One rule of the Tenant's tool policy, applied at the Tool Gate to every MCP tool call
  * of every harness, and to the operations the Runtime serves itself (`kind: "runtime"`). A
  * rule matches a call when every selector it sets matches: `tool` (the tool's identity: an MCP
- * tool's own name on its server, an HTTP tool's declared name, or a runtime operation:
+ * tool's own name on its server, or a runtime operation:
  * `triggers`, `memory`, `schedule_wake`; never the name a harness gave the model; `*` for any run
  * of characters), `server` (an MCP server's name), `kind` (a runtime operation matches only a rule
  * that names `kind: "runtime"`), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used
@@ -5956,13 +5968,13 @@ export const ToolRuleSchema = z
       .optional()
       .meta({
         description:
-          "The tool's identity: an MCP tool's own name on its `server`, or an HTTP tool's declared name, never the name the model calls it by. `*` matches any run of characters; a name with `__` in it is refused",
+          "The tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by. `*` matches any run of characters; a name with `__` in it is refused",
       }),
     server: z.string().min(1).optional().meta({ description: "An MCP server's name; `*` matches any run of characters" }),
     kind: z
       .enum(["mcp", "http", "runtime"])
       .optional()
-      .meta({ description: "mcp, http, or runtime: an operation the Runtime serves itself (triggers, memory, schedule_wake), which only a rule naming it matches" }),
+      .meta({ description: "mcp, or runtime: an operation the Runtime serves itself (triggers, memory, schedule_wake), which only a rule naming it matches. http is read and matches no call: HTTP tools are no longer supported" }),
     agent: z
       .string()
       .min(1)
@@ -6676,7 +6688,7 @@ export const ToolCallSchema = z
     toolName: z.string().nullable(),
     kind: z.enum(TOOL_CALL_KINDS).nullable(),
     server: z.string().nullable(),
-    /** Its identity (see `tool.completed`): an MCP tool's name on `server`, an HTTP tool's declared name. */
+    /** Its identity (see `tool.completed`): an MCP tool's name on `server` (before: an HTTP tool's declared name). */
     tool: z.string().nullable(),
     /** The skill the call ran (see `tool.completed`). */
     skill: z.string().nullable(),

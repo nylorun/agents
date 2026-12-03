@@ -9,8 +9,8 @@
  *    on them, in examples/: it creates the Tenant (named after examples/
  *    unless NYLORUN_TENANT names one) and links examples/ to it.
  * 3. Print a Studio login on the Tenant (`nylorun studio`), start the examples'
- *    tools service (`src/tools/server.ts`: the code behind their `http()`
- *    tools, which the Runtime in Docker calls on this machine), and run the
+ *    tools service (`src/tools/server.ts`: the code behind their tools, served
+ *    as remote MCP servers the Runtime in Docker calls on this machine), and run the
  *    examples' own `npm run dev` (`tsx watch`), which saves their agents, as a
  *    developer's project runs.
  * 4. Watch the packages: an edit rebuilds what depends on it, rebuilds the
@@ -198,7 +198,7 @@ export async function develop(
         log(`[dev] The examples runner exited (${code}); stopping. The Tenant keeps running.`);
         void close(code || 1);
       } else if (label === "tools")
-        log(`[dev] The examples' tools service exited (${code}); their HTTP tools fail until npm run dev restarts.`);
+        log(`[dev] The examples' tools service exited (${code}); their MCP tools fail until npm run dev restarts.`);
     },
   });
 

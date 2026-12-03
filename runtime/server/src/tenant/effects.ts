@@ -1,13 +1,13 @@
 /**
  * Core's side of effects: `resolveNewFlowEffect` journals and dispatches new workflow effects
- * (linked agent sessions; a tool node without `http` fails, as it would run the developer's
- * code); the takeover helpers say which calls their gate recovers. Also vault authorization
- * for MCP servers and HTTP tools. The journal of a run's effects is `harness-api/record.ts`; a
+ * (linked agent sessions; a tool node fails, as it would run the developer's code); the
+ * takeover helpers say which calls their gate recovers. Also vault authorization for MCP
+ * servers. The journal of a run's effects is `harness-api/record.ts`; a
  * harness readies the session's MCP servers itself (`session.mcp`).
  *
  * Every journal write runs in a transaction that locks the effect's session first and checks
  * the advance's ownership epoch (`ownedSession`): after another Worker takes over, the next
- * write throws `ownership.lost` and nothing is written. The model, MCP, HTTP, sandbox and vault
+ * write throws `ownership.lost` and nothing is written. The model, MCP, sandbox and vault
  * calls run between transactions, never inside one.
  */
 import type { EffectOutcome, SessionCommand } from "@nylorun/core/contracts";
@@ -36,7 +36,6 @@ import type { Tx } from "../store/types.js";
 import type { AuthorizeResult } from "../vault/service.js";
 import { sessionCredentials, type McpCredentialRequest } from "../vault/sources.js";
 import { isRemoteMcpCall } from "../harness/calls.js";
-import { isHttpToolCall } from "../gates/http-tool.js";
 import {
   loadSession,
   ownedSession,
@@ -75,7 +74,7 @@ export async function linkedOutcome(
 }
 
 /**
- * True when this Tenant's remote MCP and HTTP tool calls outlive the process that sent them
+ * True when this Tenant's remote MCP calls outlive the process that sent them
  * (the gates service): after a takeover or a shutdown, the journaled call is re-sent
  * and joins the running call or gets its answer, instead of becoming `uncertain`.
  */
@@ -83,12 +82,9 @@ export function recoversToolCalls(ctx: TenantContext): boolean {
   return ctx.toolGate.recovers === true;
 }
 
-/** True when `request` calls a tool of a declared MCP server (every one is remote) or an HTTP tool. */
+/** True when `request` calls a tool of a declared MCP server (every one is remote). */
 export function isGateToolEffect(s: Session, request: HostEffect): boolean {
-  return (
-    isRemoteMcpCall({ rootManifest: s.manifest }, request) ||
-    isHttpToolCall(s.manifest, request)
-  );
+  return isRemoteMcpCall({ rootManifest: s.manifest }, request);
 }
 
 /**
@@ -157,9 +153,8 @@ export async function resolveNewFlowEffect(
     }
 
     if (isFlowToolEffect(request)) {
-      // A tool stage without `http` would run the developer's code: refused at save, so this
-      // is a backstop (HTTP stages run in the flow host, `flows/host.ts`). The
-      // stage fails; nothing runs.
+      // A tool stage would run the developer's code: refused at save, so this is a backstop.
+      // The stage fails; nothing runs.
       const outcome = {
         value: {
           kind: "failed",
@@ -326,7 +321,7 @@ export async function resolveNewFlowEffect(
 }
 
 /**
- * The credential of an MCP server or HTTP tool request made on behalf of a session: from its
+ * The credential of an MCP server request made on behalf of a session: from its
  * Environment's vault (`vault/sources.ts`).
  */
 export async function authorize(

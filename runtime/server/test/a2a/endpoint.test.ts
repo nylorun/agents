@@ -38,11 +38,11 @@ type Step = { text?: string; call?: { name: string; args: object } };
 const SCRIPTS: Record<string, { steps: Step[]; closing: (results: string) => string }> = {
   support: { steps: [], closing: () => "Hello from support." },
   guarded: {
-    steps: [{ call: { name: "save", args: { note: "hi" } } }],
+    steps: [{ call: { name: "tools__save", args: { note: "hi" } } }],
     closing: () => "Saved.",
   },
   slow: {
-    steps: [{ text: "Starting.", call: { name: "wait", args: {} } }],
+    steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }],
     closing: () => "Finished.",
   },
   tooled: { steps: [], closing: () => "Done." },
@@ -89,17 +89,17 @@ function scriptedModel(): ModelProvider {
 let release: () => void = () => {};
 let held: Promise<void> = Promise.resolve();
 
-/** The Tenant's agents; their HTTP tools are answered by the app's own service. */
+/** The Tenant's agents; their tools are a remote MCP server, the app's own service. */
 function agents(service: ToolServer) {
   const support = Agent({ id: "support", name: "Support", description: "Answers questions." }).build();
   const guarded = Agent({ id: "guarded", name: "Guarded" })
-    .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+    .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
     .build();
   const slow = Agent({ id: "slow", name: "Slow" })
-    .tools(service.tool("wait", { input: z.object({}) }))
+    .mcp(service.mcp({ wait: { input: z.object({}) } }))
     .build();
   const tooled = Agent({ id: "tooled", name: "Tooled" })
-    .tools(service.tool("note", { input: z.object({}) }), service.tool("keep", { input: z.object({}) }))
+    .mcp(service.mcp({ note: { input: z.object({}) }, keep: { input: z.object({}) } }))
     .build();
   // Declares the model role `builder` (Host feature `model-roles`) once its manifest is saved again.
   const roled = Agent({ id: "roled", name: "Roled" }).build();
@@ -125,6 +125,8 @@ beforeAll(async () => {
   });
   service = await startToolServer({
     save: () => ({ saved: true }),
+    note: () => ({}),
+    keep: () => ({}),
     wait: async () => {
       await held;
       return "waited";
@@ -291,14 +293,14 @@ describe("the official A2A client", () => {
 
   it("leaves out of a new message's turn the tools its metadata.removeTools names (remove-tools)", async () => {
     offered.length = 0;
-    const narrowed = await rpc("SendMessage", wireMessage("Go", { metadata: { removeTools: ["note"] } }), { agent: "tooled" });
+    const narrowed = await rpc("SendMessage", wireMessage("Go", { metadata: { removeTools: ["tools__note"] } }), { agent: "tooled" });
     expect(narrowed.body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
-    expect(offered.at(-1)).toContain("keep");
-    expect(offered.at(-1)).not.toContain("note");
+    expect(offered.at(-1)).toContain("tools__keep");
+    expect(offered.at(-1)).not.toContain("tools__note");
     const whole = await rpc("SendMessage", wireMessage("Go"), { agent: "tooled" });
     expect(whole.body.result.task.status.state).toBe("TASK_STATE_COMPLETED");
-    expect(offered.at(-1)).toEqual(expect.arrayContaining(["keep", "note"]));
-    const bad = await rpc("SendMessage", wireMessage("Go", { metadata: { removeTools: "note" } }), { agent: "tooled" });
+    expect(offered.at(-1)).toEqual(expect.arrayContaining(["tools__keep", "tools__note"]));
+    const bad = await rpc("SendMessage", wireMessage("Go", { metadata: { removeTools: "tools__note" } }), { agent: "tooled" });
     expect(bad.body.error.code).toBe(-32602);
   });
 
@@ -497,7 +499,7 @@ describe("explicit answers for what v1 does not do", () => {
     const asked = (await rpc("SendMessage", wireMessage("Save it"), { agent: "guarded" })).body
       .result.task;
     expect(asked.status.state).toBe("TASK_STATE_AUTH_REQUIRED");
-    expect(asked.status.message.parts).toEqual([{ text: "Approve save?" }]);
+    expect(asked.status.message.parts).toEqual([{ text: "Approve tools / save?" }]);
     const reply = await rpc("SendMessage", wireMessage("yes", { taskId: asked.id }), {
       agent: "guarded",
     });

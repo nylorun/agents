@@ -419,7 +419,11 @@ export const PROTOCOL_HEADER = "Nylorun-Protocol";
 export const SUBJECT_HEADER = "Nylorun-Subject";
 /** The space-separated scopes of that subject; required with `Nylorun-Subject`. */
 export const SCOPES_HEADER = "Nylorun-Scopes";
-/** The session, turn and agent of a call the Runtime makes to an HTTP tool's URL. */
+/**
+ * The session, turn and agent of a call the Runtime made to an HTTP tool's URL. HTTP tools are no
+ * longer supported, so the Runtime sends these on no request; the names stay for readers of
+ * requests made before.
+ */
 export const SESSION_ID_HEADER = "Nylorun-Session-Id";
 export const TURN_ID_HEADER = "Nylorun-Turn-Id";
 export const AGENT_ID_HEADER = "Nylorun-Agent-Id";
@@ -515,8 +519,8 @@ export const ERROR_CODES = [
    */
   "definition_files_missing",
   /**
-   * Not an HTTP answer: the code of a tool error the model sees when an MCP server or HTTP tool
-   * answered `401`. The vault's credential (or none) was rejected; the call is not retried.
+   * Not an HTTP answer: the code of a tool error the model sees when an MCP server answered
+   * `401`. The vault's credential (or none) was rejected; the call is not retried.
    */
   "credential_rejected",
   /**

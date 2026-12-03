@@ -9,7 +9,7 @@
  *   may be a folder of skill folders (each skill's `secrets` from its SKILL.md's frontmatter),
  *   `mcpServers` an `mcp.json` (the Agent Plugins format), and
  *   `plugins` Agent Plugin folders, folded in as `.plugin()` folds them; `credentials` names the
- *   `runtime.secrets` slot each MCP server or HTTP tool authenticates with; `requires` is checked
+ *   `runtime.secrets` slot each MCP server authenticates with; `requires` is checked
  *   against the runtime section here, since the API never sees it.
  * - `runtime.manifest.json` (`RuntimeManifestFileSchema`): the runtime section, often shared by
  *   many agents; a `files` entry `{ path, from }` is a folder beside the file, hashed into
@@ -208,15 +208,12 @@ function agentHarness(
     for (const [sha256, source] of Object.entries(loaded.fileSources ?? {})) files.set(sha256, source);
     plugins.push(loaded.files ? { ...label, files: loaded.files } : label);
   }
-  // Credentials: the slot each server or HTTP tool authenticates with.
-  let tools = file.tools;
+  // Credentials: the slot each server authenticates with.
+  const tools = file.tools;
   for (const [name, slot] of Object.entries(file.credentials ?? {})) {
     const server = servers[name];
-    const tool = tools?.find((item) => item.name === name && item.http !== undefined);
-    if (!server && !tool)
-      throw new ComposeError(where, `credentials names ${name}, which is no MCP server or HTTP tool of the harness`);
-    if (server) servers[name] = { ...server, credential: slot };
-    if (tool) tools = tools!.map((item) => (item === tool ? { ...item, http: { ...item.http!, credential: slot } } : item));
+    if (!server) throw new ComposeError(where, `credentials names ${name}, which is no MCP server of the harness`);
+    servers[name] = { ...server, credential: slot };
   }
   return {
     ...(file.id === undefined ? {} : { id: file.id }),

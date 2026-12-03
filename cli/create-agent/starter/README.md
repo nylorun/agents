@@ -71,14 +71,13 @@ directory. `agents/index.ts` exports the registry. Under `npm run dev` and
 open ones included, run your edit from their next turn, with its workspace as
 it was (a turn already running ends on its version).
 
-The assistant has no tools yet. A tool is an `http()` tool, a request the
-Runtime makes to a service of yours (see the comment in
-`agents/assistant/agent.ts`), a remote MCP server, or another agent used as a
-tool. A code tool (`tool({ run })`) is refused when it is saved: the Runtime
+The assistant has no tools yet. A tool is one of a remote MCP server's, which
+the Runtime calls at a URL of yours (see the comment in
+`agents/assistant/agent.ts`), or another agent used as a tool. A code tool (`tool({ run })`) is refused when it is saved: the Runtime
 runs agents from their manifests alone.
 
 An agent can also be a folder of Markdown and JSON, with no TypeScript: its
-instructions in `AGENT.md`, and `tools/`, `mcp.json`, `skills/`, `triggers/`
+instructions in `AGENT.md`, and `mcp.json`, `skills/`, `triggers/`
 and `runtime.json` beside it as it needs them, or a flow of agents
 (`flow.json`). `nylorun` writes, checks and saves one, and talks to its Agent:
 

@@ -2,7 +2,7 @@
 
 | Example | Shows | Runs on |
 | --- | --- | --- |
-| [`agents/release/`](./agents/release/) | An order-lookup assistant with an HTTP tool, and a [data analyst with a sandbox](#data-analyst-sandbox) | The Runtime: `npm run dev` saves them |
+| [`agents/release/`](./agents/release/) | An order-lookup assistant whose tool is a remote MCP server, and a [data analyst with a sandbox](#data-analyst-sandbox) | The Runtime: `npm run dev` saves them |
 | [`agents/repo-brief/`](./agents/repo-brief/) | [An agent and the flow it calls](#repo-brief-every-piece-in-one-flow), with every piece the Runtime runs from a manifest | The Runtime: `npm run dev` saves it |
 | [`agents/repo-brief-folder/`](./agents/repo-brief-folder/), [`agents/triage/`](./agents/triage/) | [Agents written as folders](#triage-an-agent-folder) of Markdown and JSON | The Runtime: `npx nylorun apply` |
 | [`src/ag-ui/`](./src/ag-ui/) | [An agent in your web app](#an-agent-in-your-web-app-ag-ui), over AG-UI | The Runtime, behind your backend |
@@ -16,7 +16,7 @@
 
 The default registry exports three agents from `agents/release/`: an order-lookup assistant, a data analyst with a sandbox, and the [Repo brief](#repo-brief-every-piece-in-one-flow), an agent that calls one flow with every piece the Runtime runs from a manifest. `src/main.ts` saves each as an agent manifest (`client.agentManifests.save`, with the virtual runtime in [`runtime/scratch.runtime.json`](./runtime/scratch.runtime.json)) and makes an Agent of it (`client.agents.put`, named after the agent), which the Runtime runs; Studio uses the session HTTP/SSE API. [Triage](#triage-an-agent-folder) is an agent written as an agent folder, Markdown and JSON instead of TypeScript, and [`agents/repo-brief-folder/`](./agents/repo-brief-folder/) is the Repo brief, agent and flow, as one. A new agent starts as a folder: `npx nylorun init agents/<name> --example`, then `npx nylorun apply agents/<name> --agent` and `npx nylorun chat <name>` ([the CLI's README](../cli/nylorun/README.md#agent-manifests-apply)).
 
-The Runtime runs no code of this project during a session. The assistant's `lookup_order` is an HTTP tool (`http()` in [`agents/shared/orders.ts`](./agents/shared/orders.ts)): the Runtime POSTs the tool's input to the examples' tools service, [`src/tools/server.ts`](./src/tools/server.ts), and gives the model its JSON answer. The service also answers the Repo brief's `publish_brief` and the [tools catalog](./agents/shared/tools/catalog) (`calculate`, `convert`, `now`). It listens on `TOOLS_PORT` (default 3001); the agents call it at `TOOLS_URL` (default `http://localhost:3001`, which a local Tenant's Runtime reaches on this machine).
+The Runtime runs no code of this project during a session. The assistant's `lookup_order` is a tool of the remote MCP server `orders` (`.mcp({ orders: ordersServer() })`, [`agents/shared/orders.ts`](./agents/shared/orders.ts)): the examples' tools service, [`src/tools/server.ts`](./src/tools/server.ts), runs the tool's code and serves it over MCP, and the Runtime lists and calls it there. The service serves each group of tools as one Streamable HTTP MCP server at `/<group>/mcp`: `orders`, `briefs` (the Repo brief's `publish_brief`), `clock` (`now`) and `catalog`, the [tools catalog](./agents/shared/tools/catalog) (`calculate`, `convert`, `now`). It listens on `TOOLS_PORT` (default 3001); the agents reach it at `TOOLS_URL` (default `http://localhost:3001`, which a local Tenant's Runtime reaches on this machine).
 
 The other folders under `agents/` are outside the default registry. Tool Use, Subagents, Instructions, Skills, Remote MCP and the flows (`chain`, `switch`, `parallel`, `map`, `loop`, `ship-feature`) declare nothing the Runtime refuses: save one with `client.agentManifests.save` as `src/main.ts` does. Each flow folder exports the flow and the agent that calls it, as a subagent whose body is the flow (`.subagents(flow)`): a flow is a tool an agent calls, and the Runtime runs it in a session of its own, linked to the call. Save the agent, not the flow: the Runtime refuses a flow as an Agent's own manifest. Interactions, PTC (programmatic tool calling), Coding Agent and Interior Design run code of their own (tools with `execute`) and run only in the local engine (`@nylorun/harness/run`), as their tests do: the Runtime refuses to save them.
 
@@ -56,19 +56,19 @@ In Studio, pick the Agent when you start the session. The model gets `bash`, `re
 [`agents/repo-brief/agent.ts`](./agents/repo-brief/agent.ts) is an agent, `repo-brief`, and the flow it calls, `brief`, which together use everything the Runtime runs from a manifest, and call no code of this project during a session. The agent passes the person's request to `brief`, a subagent whose body is the flow; the Runtime runs the flow in a session of its own, linked to the call, and its output, the published brief, is the tool's result the agent answers from:
 
 ```
-repo-brief → brief: triage → switch ┬ repo:    map(researcher) → parallel(overview, risks) → loop(writer, editor) → publish_brief
+repo-brief → brief: triage → switch ┬ repo:    map(researcher) → parallel(overview, risks) → loop(writer, editor) → publisher
                                     └ default: decline
 ```
 
 - The **switch** reads the triager's `route`: a request that names a public GitHub repository as owner/repo goes to the research flow, anything else to `decline`.
 - The **map** runs the researcher once per question in the triager's `items`. Each researcher asks DeepWiki's **remote MCP** server, as the [Remote MCP](./agents/mcp/agent.ts) example does.
 - The **parallel** stage summarizes the answers and lists risks at the same time.
-- The **loop** runs the writer until the editor passes the brief, at most twice. The writer follows the `repo-brief` **skill** ([`skills/repo-brief`](./agents/repo-brief/skills/repo-brief/SKILL.md)): it writes `/workspace/brief.md` and runs the skill's `scripts/check.sh` in the session's sandbox, and it dates the brief with the `now` **HTTP tool**.
-- The last stage, `publish_brief`, is an **HTTP tool used as a flow stage**: the Runtime POSTs the brief to the tools service ([`publish.ts`](./agents/repo-brief/publish.ts)), which stands in for your CMS, and its answer is the flow's output.
+- The **loop** runs the writer until the editor passes the brief, at most twice. The writer follows the `repo-brief` **skill** ([`skills/repo-brief`](./agents/repo-brief/skills/repo-brief/SKILL.md)): it writes `/workspace/brief.md` and runs the skill's `scripts/check.sh` in the session's sandbox, and it dates the brief with `now`, a tool of the tools service's **remote MCP** server `clock`.
+- The last stage, the publisher, publishes the brief with `publish_brief`, a tool of the tools service's MCP server `briefs` ([`publish.ts`](./agents/repo-brief/publish.ts)), which stands in for your CMS; what it published is the flow's output.
 
-The writer's shell needs a sandbox, which its runtime section gives it, as for the [data analyst](#data-analyst-sandbox): open the session on the Agent `repo-brief` (in Studio, pick it); the flow's session and its agents' sessions run on the same Agent. Then try `Brief me on modelcontextprotocol/typescript-sdk.` in Studio. [`test/repo-brief.test.ts`](./test/repo-brief.test.ts) runs the same turn against an in-process Runtime, with a stub model, a fake DeepWiki and the tools service.
+The writer's shell needs a sandbox, which its runtime section gives it, as for the [data analyst](#data-analyst-sandbox): open the session on the Agent `repo-brief` (in Studio, pick it); the flow's session and its agents' sessions run on the same Agent. Then try `Brief me on modelcontextprotocol/typescript-sdk.` in Studio. [`test/repo-brief.test.ts`](./test/repo-brief.test.ts) runs the same turn against an in-process Runtime, with a stub model, a fake DeepWiki and the tools service's MCP servers.
 
-[`agents/repo-brief-folder/`](./agents/repo-brief-folder/) is the same agent and flow as an agent folder: 24 Markdown and JSON files. [`AGENT.md`](./agents/repo-brief-folder/AGENT.md) is the agent; its subagent [`agents/brief/`](./agents/repo-brief-folder/agents/brief/) is the flow, whose [`flow.json`](./agents/repo-brief-folder/agents/brief/flow.json) is the top of the tree and [`agents/research/flow.json`](./agents/repo-brief-folder/agents/brief/agents/research/flow.json) a sub-flow; both name their stages from the flow's one `agents/`, and the compiler nests them as the manifest needs. `npx nylorun check agents/repo-brief-folder` compiles it offline, and [`test/repo-brief-folder.test.ts`](./test/repo-brief-folder.test.ts) checks that it compiles to the manifest the TypeScript flow saves, apart from one instruction string per Markdown file and the agents' display names (a folder's `name` is its id). Its tools call the tools service at `http://localhost:3001`, `TOOLS_URL`'s default.
+[`agents/repo-brief-folder/`](./agents/repo-brief-folder/) is the same agent and flow as an agent folder: 26 Markdown and JSON files. [`AGENT.md`](./agents/repo-brief-folder/AGENT.md) is the agent; its subagent [`agents/brief/`](./agents/repo-brief-folder/agents/brief/) is the flow, whose [`flow.json`](./agents/repo-brief-folder/agents/brief/flow.json) is the top of the tree and [`agents/research/flow.json`](./agents/repo-brief-folder/agents/brief/agents/research/flow.json) a sub-flow; both name their stages from the flow's one `agents/`, and the compiler nests them as the manifest needs. `npx nylorun check agents/repo-brief-folder` compiles it offline, and [`test/repo-brief-folder.test.ts`](./test/repo-brief-folder.test.ts) checks that it compiles to the manifest the TypeScript flow saves, apart from one instruction string per Markdown file and the agents' display names (a folder's `name` is its id). Its MCP servers reach the tools service at `http://localhost:3001`, `TOOLS_URL`'s default.
 
 ## Triage: an agent folder
 
@@ -91,22 +91,22 @@ npx nylorun apply agents/triage --dry-run   # the plan and the compiled manifest
 [`src/ag-ui/`](./src/ag-ui/) is a web backend that puts the
 [support agent](./agents/ag-ui/support.ts) in front of its signed-in users. The
 browser speaks [AG-UI](https://docs.ag-ui.com) to the backend; the backend signs
-people in, hosts the handler and answers the agent's `lookup_order`, an HTTP tool the
-Runtime calls at the backend's URL. `save` also adds a rule to the Tenant's tool policy
+people in, hosts the handler and serves the agent's `lookup_order` as the remote MCP server
+`orders`, which the Runtime calls at the backend's URL. `save` also adds a rule to the Tenant's tool policy
 (with the management key) so each lookup waits for the person. The whole integration is
 [`app.ts`](./src/ag-ui/app.ts):
 
 ```ts
-const tools = toolsService([lookupOrderCode]); // POST /lookup_order: the tool's code runs here
+const tools = toolsService({ orders: [lookupOrderCode] }); // MCP at /orders/mcp: the tool's code runs here
 const agui = createAgUiHandler({
   basePath: "/api/agui",
   agents: ["support"], // nothing else is reachable
   subject: (request) => userFromCookie(request)?.id, // your sign-in; undefined → 401
 });
 const fetch = (request: Request) =>
-  new URL(request.url).pathname === "/lookup_order" ? tools(request) : agui.fetch(request);
+  new URL(request.url).pathname === "/orders/mcp" ? tools(request) : agui.fetch(request);
 createServer(toNodeListener({ fetch })).listen(3000);
-await client.agentManifests.save({ agent: supportAgent("http://localhost:3000") }); // the tool's URL is this app's
+await client.agentManifests.save({ agent: supportAgent("http://localhost:3000") }); // its MCP server's URL is this app's
 await client.agents.put("support", { manifest: "support" }); // kind none: no sandbox, one Agent for everyone
 ```
 
@@ -254,9 +254,9 @@ process so it uses the updated executable. Codex uses its host configuration and
 ## Learn from the code
 
 Start with [Instructions](./agents/instructions/agent.ts), then [Tool Use](./agents/tool-use/agent.ts).
-Each piece is a plain list of tools, and sometimes instructions, that an agent adds with `.tools()` and `.instructions()`:
+Each piece is a plain list of tools, an MCP server, and sometimes instructions, that an agent adds with `.tools()`, `.mcp()` and `.instructions()`:
 
-- [tools](./agents/shared/tools/index.ts) returns the catalog as tools for `.tools(...(await tools()))`: every `*.ts` module in [agents/shared/tools/catalog](./agents/shared/tools/catalog) becomes an `http()` tool, whose code the [tools service](./agents/shared/tools/service.ts) runs.
+- [catalog](./agents/shared/tools/index.ts) loads the tools catalog: every `*.ts` module in [agents/shared/tools/catalog](./agents/shared/tools/catalog) is a tool the [tools service](./agents/shared/tools/service.ts) serves on its MCP server `catalog`, which an agent adds with `.mcp({ catalog: toolsServer("catalog") })`.
 - [ptc](./agents/ptc/tools.ts) returns instructions and one tool: the same catalog becomes a generated TypeScript SDK, and only `run_code` is offered to the model. It runs the catalog's code in process, so only the local engine runs it.
 - [ask-user](./agents/interactions/ask-user.ts) pauses for a human reply.
 - [notes](./agents/interactions/notes.ts) uses an ordinary JSONL service; `write_note` has an `approval`, so each write waits for a person.
@@ -276,11 +276,11 @@ Delete that line to drop the skills. Drop another `SKILL.md` folder in the same 
 Tools follow the same catalog shape. Export a `tools` array from a module in [agents/shared/tools/catalog](./agents/shared/tools/catalog), then:
 
 ```ts
-.tools(...(await tools()))
+.mcp({ catalog: toolsServer("catalog") })
 ```
 
 Drop another `*.ts` file in that folder to add a tool without changing agent code: the tools
-service serves it at `/<tool name>` once restarted. PTC loads the same catalog and hides
+service's MCP server `catalog` lists it once restarted. PTC loads the same catalog and hides
 those native schemas; the model writes a program against `await tools.name(args)` instead.
 
 For the underlying agent model, read the concise [Harness README](../harness/README.md).

@@ -25,21 +25,14 @@ export {
 export type { Delegate } from "./definition/delegate.js";
 export { tool } from "./definition/helpers.js";
 export {
-  APPROVAL_MODES,
-  HTTP_TOOL_DEFAULT_TIMEOUT_MS,
-  HTTP_TOOL_METHODS,
-  HTTP_BODY_METHODS,
-  http,
-  httpPathParameters,
-  httpToolOf,
-  httpToolRequest,
-  isHttpTarget,
-  withHttpTarget,
-  type HttpTarget,
-  type HttpTool,
-  type HttpToolOptions,
-  type HttpToolRequest,
-} from "./definition/http-tool.js";
+  storedHttpTargetOf,
+  withStoredHttpTarget,
+  type StoredHttpTool,
+  httpToolRefusal,
+  httpToolRemoved,
+  httpToolsOf,
+  type HttpToolUse,
+} from "./definition/http-target.js";
 export { SESSION_PART_ID } from "./definition/manifest.js";
 export {
   READ_ARTIFACT_TOOL,
@@ -66,7 +59,7 @@ export {
 } from "./definition/agent-plugins.js";
 export { codeToolRefusal, codeToolsOf } from "./definition/code-tools.js";
 export { pluginOf, type ToolCallTrace } from "./definition/trace.js";
-export { approvalRefusal, approvalsOf } from "./definition/approval.js";
+export { APPROVAL_MODES, approvalRefusal, approvalsOf } from "./definition/approval.js";
 export type { CodeTool } from "./definition/code-tools.js";
 export {
   flow,
@@ -75,7 +68,6 @@ export {
   ROOT_POSITION,
   childPosition,
   embeddedAgent,
-  flowHttpTarget,
   forEachFlowNode,
   indexSuffix,
   isLeafNode,
@@ -94,7 +86,6 @@ export type {
   StageOptions,
   FlowNodeVisit,
   FlowVisitNode,
-  FlowHttpTarget,
   FlowImplementations,
 } from "./definition/flow/index.js";
 export type {

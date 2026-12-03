@@ -1,6 +1,6 @@
 /**
  * The gates service's HTTP routes: the Model Gate's IR endpoint, the Tool
- * Gate's remote MCP routes and HTTP tool route, the keys service
+ * Gate's remote MCP routes (and `http-calls`, which refuses every call), the keys service
  *, and the health and readiness probes. Internal, so they are not in the published OpenAPI documents. The wire
  * formats are `gates/contract.ts` and `gates/tool-contract.ts`.
  *
@@ -37,7 +37,7 @@ import type { ModelGateOutcome } from "../../gates/model-gate.js";
 import type { McpHandler } from "../../gates/mcp-handler.js";
 import type { ToolCalls } from "../../gates/tool-calls.js";
 import type { GateToolCall, JournalCheck } from "../../gates/journal.js";
-import type { HttpOutcome, HttpToolCall } from "../../gates/http-tool.js";
+import { httpToolRemoved } from "@nylorun/core/define";
 import type { Keys } from "../../keys/keys.js";
 import type { McpServerRef } from "../../mcp/pool.js";
 import { mountKeysRoutes } from "./keys.js";
@@ -83,11 +83,7 @@ export interface GatesAppOptions {
   readonly limits: (tenantId?: string) => Promise<RuntimeLimits>;
   /** Remote MCP servers. Without it the MCP routes answer 404. */
   readonly mcp?: McpHandler;
-  /** HTTP tool calls. Without it the HTTP calls route answers 404. */
-  readonly http?: {
-    call(tenantId: string | undefined, call: HttpToolCall, signal: AbortSignal): Promise<HttpOutcome>;
-  };
-  /** Keyed MCP and HTTP tool calls, which outlive their client and run once. */
+  /** Keyed MCP tool calls, which outlive their client and run once. */
   readonly toolCalls?: ToolCalls;
   /**
    * The journal check: a run's tool call must be keyed, and journaled as sent. Without
@@ -229,7 +225,7 @@ export function createGatesApp(options: GatesAppOptions): Hono<GateEnv> {
   }
 
   /**
-   * The MCP server or HTTP tool a request names, in its session: a run token's session (a body
+   * The MCP server (or, for `http-calls`, the tool) a request names, in its session: a run token's session (a body
    * naming another is refused), or, under core's credential, the body's.
    */
   function sessionOf<T extends { sessionId?: string | undefined }>(
@@ -374,52 +370,19 @@ export function createGatesApp(options: GatesAppOptions): Hono<GateEnv> {
     });
   }
 
-  const http = options.http;
-  if (http) {
-    app.post(HTTP_CALLS_PATH, run({ live: true, orCore: true }), toolBodies, async (c) => {
-      const request = await read(c, HttpCallBodySchema);
-      if (!request.ok) return request.response;
-      const tool = sessionOf(c, request.body.tool, "tool");
-      if (!tool.ok) return tool.response;
-      // A run token's turn is the call's: it names the request's `Nylorun-Turn-Id`.
-      let call: HttpToolCall = {
-        ...request.body,
-        tool: tool.ref,
-        turnId: c.get("run")?.turnId ?? request.body.turnId,
-      };
-      const signal = c.req.raw.signal;
-      const key = c.req.header("idempotency-key");
-      const journaled = await unjournaled(c, request.tenantId, key, { kind: "http", tool: call.tool, input: call.input });
-      if (journaled.refused) return journaled.refused;
-      // The span context from the call's journal row, never from the body.
-      if (journaled.traceparent) call = { ...call, traceparent: journaled.traceparent };
-      try {
-        // Keyed: runs once under its own signal and outlives this request, as an MCP call.
-        const answer =
-          key && toolCalls
-            ? await untilAborted(
-                toolCalls.run(
-                  request.tenantId,
-                  key,
-                  createHash("sha256").update(canonical(call)).digest("hex"),
-                  async (own) => ({ ok: true, result: await http.call(request.tenantId, call, own) }),
-                  ownerOf(c),
-                ),
-                signal,
-              )
-            : { ok: true as const, result: await http.call(request.tenantId, call, signal) };
-        if (signal.aborted) return new Response(null, { status: 499 });
-        return c.json(answer);
-      } catch (error) {
-        const refused = refusedJoin(c, error);
-        if (refused) return refused;
-        if (signal.aborted) return new Response(null, { status: 499 });
-        throw error;
-      }
-    });
-  }
+  // HTTP tools are no longer supported: a call of one, which only a manifest saved before can
+  // name, is answered as a failed call, and nothing is sent.
+  app.post(HTTP_CALLS_PATH, run({ live: true, orCore: true }), toolBodies, async (c) => {
+    const request = await read(c, HttpCallBodySchema);
+    if (!request.ok) return request.response;
+    const tool = sessionOf(c, request.body.tool, "tool");
+    if (!tool.ok) return tool.response;
+    const name = "toolName" in tool.ref ? tool.ref.toolName : tool.ref.stage;
+    return c.json({ ok: true, result: { kind: "failed", code: "tool.unavailable", message: httpToolRemoved(name) } });
+  });
 
-  if (mcp || http)
+
+  if (mcp)
     app.post(`${TOOL_CALLS_PATH}/:key/cancel`, run({ live: false, orCore: true }), (c) => {
       if (tenantOf(c) === false) return badTenant(c);
       const owner = ownerOf(c);

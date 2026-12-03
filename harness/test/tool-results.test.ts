@@ -191,7 +191,7 @@ describe("shaping one result", () => {
     expect(
       await shapeToolOutcome(
         value,
-        context({ store: s.write, effect: effect("h", { target: { kind: "http", tool: "x" } }) }),
+        context({ store: s.write, effect: effect("h", { target: { kind: "sandbox" } }) }),
       ),
     ).toBe(value);
     expect(s.kept).toEqual([]);

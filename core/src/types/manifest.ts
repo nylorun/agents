@@ -31,15 +31,17 @@ export interface PluginManifest extends PluginLabel {
 export type ApprovalMode = "never" | "always";
 
 /**
- * The methods an HTTP tool may use. `POST`, `PUT` and `PATCH` send the tool input as a JSON body;
- * `GET` and `DELETE` send no body and put it in the query string.
+ * The methods an HTTP tool used. `POST`, `PUT` and `PATCH` sent the tool input as a JSON body;
+ * `GET` and `DELETE` sent no body and put it in the query string.
  */
 export type HttpToolMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
- * A tool the Runtime runs as one HTTP request through its Tool Gate: the input's path parameters
- * in the URL, the rest as a JSON body (or, for `GET` and `DELETE`, as the query string), the
- * answer as the output. A sibling of `agent`; `fn` and `command` are reserved for later kinds.
+ * An HTTP tool's request, in a manifest saved before HTTP tools were removed: the input's path
+ * parameters in the URL, the rest as a JSON body (or, for `GET` and `DELETE`, as the query
+ * string), the answer as the output. HTTP tools are no longer supported: a manifest with one is
+ * refused at save (`httpToolRefusal`), and one saved before still reads, but its calls fail.
+ * Serve the tool from a remote MCP server instead.
  */
 export interface HttpToolTarget {
   /**
@@ -82,7 +84,10 @@ export interface ToolManifest {
    * labelled: only with `agent`. Shown by `nylorun check` and Studio; the run ignores it.
    */
   readonly plugin?: PluginLabel;
-  /** Present when the Runtime runs this tool as an HTTP request. Never with `agent`. */
+  /**
+   * An HTTP tool's request, read from a manifest saved before HTTP tools were removed; no longer
+   * accepted at save (`httpToolRefusal`). Never with `agent`.
+   */
   readonly http?: HttpToolTarget;
   /**
    * @deprecated Removed with the Tenant's tool policy: the Runtime refuses a definition that sets it, and tool

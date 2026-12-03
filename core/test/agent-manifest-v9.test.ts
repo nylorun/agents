@@ -36,7 +36,6 @@ function compile(files: Record<string, string | undefined>) {
 
 const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "error");
 const md = (front: string, body = "") => `---\n${front}---\n${body}`;
-const tool = (name: string) => JSON.stringify({ description: `The ${name} tool.`, inputSchema: { type: "object" }, http: { url: `https://tools.example.com/${name}` } });
 const loopHash = (manifest: AgentManifestV8) => hashManifest(loopManifestOf(manifest) as never);
 const v9 = (value: unknown): AgentManifestV9 => AgentManifestV9Schema.parse(value);
 
@@ -127,7 +126,6 @@ describe("agent manifest v9: lowering", () => {
         const folder = compile({
           "AGENT.md": md(`name: agent\ndescription: An agent.\nformat: agent-folder/3\nplugins: [${names.join(", ")}]\n`, "Do the work.\n"),
           "runtime.json": JSON.stringify({ kind }),
-          "tools/lookup.json": tool("lookup"),
           // A subagent with the parent's artifacts, when the parent has them: it declares its own.
           "agents/helper/AGENT.md": md(`name: helper\ndescription: Helps.\n${names.includes("nylorun-artifacts") ? "plugins: [nylorun-artifacts]\n" : ""}`, "Help.\n"),
         });
@@ -256,10 +254,8 @@ describe("agent manifest v9: lowering", () => {
 const PLUGIN_ROOT = (plugins: string, extra = "") => md(`name: bot\ndescription: A bot.\n${extra}plugins:\n${plugins}`, "Help the person.\n");
 const V4_ROOT = (plugins: string, extra = "") => md(`name: bot\ndescription: A bot.\nformat: agent-folder/4\nplugins: [${plugins}]\n${extra}`, "Help the person.\n");
 const LIBRARY = {
-  "tools/search_work.json": tool("search_work"),
-  "tools/get_task.json": tool("get_task"),
   "agents/reviewer.md": md("name: reviewer\ndescription: Checks a result.\ntools: [read, grep]\n", "Review it.\n"),
-  "agents/history.md": md("name: history\ndescription: Searches past work.\ntools: [search_work, get_task]\n", "Search.\n"),
+  "agents/history.md": md("name: history\ndescription: Searches past work.\ntools: [read]\n", "Search.\n"),
 };
 
 describe("agent plugin folders", () => {
@@ -292,7 +288,7 @@ describe("agent plugin folders", () => {
       { name: "nylorun-sandbox", tools: ["bash", "read", "grep", "glob"] },
     ]);
     expect(document.runtime).toEqual({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } });
-    expect(document.plugin.tools!.map((item) => item.name).sort()).toEqual(["get_task", "history", "reviewer", "search_work"]);
+    expect(document.plugin.tools!.map((item) => item.name).sort()).toEqual(["history", "reviewer"]);
     expect(lowerManifestV9(document)).toEqual(plugin.manifest);
   });
 

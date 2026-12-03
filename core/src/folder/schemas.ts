@@ -6,7 +6,9 @@
  * `@nylorun/core/schemas/agent-folder-<kind>.json`, and the docs site publishes each at its `$id`.
  *
  * - `runtime`, `tool`, `mcp` and `flow`: `runtime.json`, `tools/<name>.json`, `mcp.json` and
- *   `flow.json`, the `$schema` URLs the compiler takes (`SCHEMA_URLS`).
+ *   `flow.json`, the `$schema` URLs the compiler takes (`SCHEMA_URLS`). `tool` stays published
+ *   at its `$id` for the files written before; the compiler refuses a tool file, since HTTP
+ *   tools are no longer supported.
  * - `agent-md` and `trigger-md`: the frontmatter of `AGENT.md` and of `triggers/<id>.md`.
  * - `agent-plugin-md` and `agent-plugin-runtime`: an agent plugin folder's `AGENT.md` frontmatter
  *   and its `runtime.json`, the agent's Runtime Configuration (`agent-plugin.ts`).
@@ -225,7 +227,7 @@ function agentMd(): Json {
     anyOf: [{ type: "array", items: { type: "string" } }, { type: "string" }],
   };
   const fileProperties: Json = {
-    tools: { ...toolNames, description: "agent-folder/4: the only HTTP tools and Runtime plugin tools of the manifest's library this agent gets, by name ([read, grep, glob]); left out, a subagent file gets every one a subagent can use" },
+    tools: { ...toolNames, description: "agent-folder/4: the only Runtime plugin tools of the manifest's library this agent gets, by name ([read, grep, glob]); left out, a subagent file gets every one a subagent can use" },
     disallowedTools: { ...toolNames, description: "agent-folder/4: library tools this agent does not get, by name" },
     flow: { type: "string", description: "agent-folder/4, a subagent file: the flow file that drives it (./research.flow.json); its body is then empty" },
     readonly: { type: "boolean", description: "agent-folder/4, a subagent file (Cursor's key): true reads as tools: [read, grep, glob] when tools is left out" },
@@ -388,7 +390,7 @@ function tool(): Json {
   return document(
     "tool",
     "Nylorun agent folder: tools/<name>.json",
-    "An HTTP tool of an agent folder, tools/<name>.json: its file name is the tool's name",
+    "An HTTP tool of an agent folder, tools/<name>.json, which is no longer supported: the compiler refuses it. Serve the tool from a remote MCP server declared in mcp.json",
     { type: "object", properties: { $schema: SCHEMA_KEY, ...properties }, required: ["inputSchema", "http"], additionalProperties: false },
     defs,
   );

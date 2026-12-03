@@ -89,7 +89,6 @@ describe("nylorun init and check", () => {
       "json.schemas": [
         { fileMatch: ["x.json"], url: "https://example.com/x.json" },
         { fileMatch: ["agents/**/runtime.json"], url: `${base}/runtime.2.json` },
-        { fileMatch: ["agents/**/tools/*.json"], url: `${base}/tool.json` },
         { fileMatch: ["agents/**/flow.json"], url: `${base}/flow.json` },
         { fileMatch: ["agents/**/mcp.json", "!agents/**/plugins/**"], url: `${base}/mcp.json` },
       ],
@@ -120,22 +119,23 @@ describe("nylorun init and check", () => {
   it("maps the folder files to the JSON Schemas @nylorun/core publishes, at their $id", () => {
     const ids = Object.values(agentFolderJsonSchemas()).map((schema) => schema.$id);
     const urls = schemaMappings("/project", "/project/agents/hello").map((mapping) => mapping.url);
-    expect(urls).toHaveLength(4);
+    expect(urls).toHaveLength(3);
     for (const url of urls) expect(ids).toContain(url);
   });
 
-  it("--example scaffolds a tool, an MCP server and a trigger that check without an error", async () => {
+  it("--example scaffolds an MCP server and a trigger that check without an error", async () => {
     const dir = await temporaryDir();
     const deps = await remote(dir);
     expect(await initCommand(deps, ["hello", "--example"])).toBe(0);
-    expect(deps.lines[0]).toBe("Wrote hello/: AGENT.md, tools/get_order.json, mcp.json, triggers/new-order.md, README.md.");
+    expect(deps.lines[0]).toBe("Wrote hello/: AGENT.md, mcp.json, triggers/new-order.md, README.md.");
     expect(await readFile(join(dir, "hello", "mcp.json"), "utf8")).toContain('"Authorization": "Bearer ${ORDERS_MCP_TOKEN}"');
     expect(await checkCommand(deps, ["hello", "--json"])).toBe(0);
     const [report] = JSON.parse(deps.lines.at(-1)!).folders;
     expect(report).toMatchObject({ path: "hello", ok: true, manifest: { name: "hello" } });
     expect(report.diagnostics.filter((item: { severity: string }) => item.severity === "error" || item.severity === "warning")).toEqual([]);
-    expect(report.manifest.harness.tools).toEqual([expect.objectContaining({ name: "get_order" })]);
-    expect(Object.keys(report.manifest.runtime.secrets).sort()).toEqual(["ORDERS_MCP_TOKEN", "ORDERS_TOKEN"]);
+    expect(report.manifest.harness.tools).toBeUndefined();
+    expect(report.manifest.harness.mcpServers).toMatchObject({ orders: { url: "https://orders.example.com/mcp" } });
+    expect(Object.keys(report.manifest.runtime.secrets).sort()).toEqual(["ORDERS_MCP_TOKEN"]);
     expect(Object.keys(report.manifest.runtime.triggers)).toEqual(["new-order"]);
     await expect(initCommand(deps, ["hello", "--example"])).rejects.toMatchObject({ exitCode: 1 });
   });
@@ -170,7 +170,7 @@ describe("nylorun check --fix", () => {
   const FIXABLE = {
     "support/AGENT.md": "---\nname: support\ndescription: Answers billing questions.\nmemmory: { access: read_only }   # keep this comment\n---\nAnswer questions about invoices.\n",
     "support/triggers/daily.md": '---\r\nschedule: "0 9 * * *"\r\nsession: new\r\n---\r\nSummarise the day.\r\n',
-    "support/tools/invoice.json": '{\n  "descripton": "One invoice.",\n  "inputSchema": {"type":"object"},\n  "http": { "url": "https://billing.example.com/invoice" }\n}\n',
+    "support/mcp.json": '{\n  "mcpServers": {\n    "billing": {\n      "type": "streamable-http",\n      "url": "https://billing.example.com/mcp",\n      "hedaers": { "X-Team": "billing" }\n    }\n  }\n}\n',
     "support/skills/labels/SKILL.md": SKILL("secrets: [LABELS_TOKEN]\n"),
     "support/runtime.json": '{ "kind": "virtual", "secrets": { "LABELS_TOKEN": { "type": "environment_secret", "allowedHosts": ["labels.example.com"] } } }\n',
   };
@@ -186,7 +186,7 @@ describe("nylorun check --fix", () => {
     expect(deps.errors).toEqual(
       expect.arrayContaining([
         "support/AGENT.md:4:1 error: Unknown key 'memmory'. Did you mean 'memory'? (fixable with --fix)",
-        "support/tools/invoice.json:2:3 error: Unknown key 'descripton'. Did you mean 'description'? (fixable with --fix)",
+        "support/mcp.json:6:7 error: Unknown key 'hedaers'. Did you mean 'headers'? (fixable with --fix)",
         expect.stringMatching(/^support\/skills\/labels\/SKILL\.md:4:1 error: secrets is not an Agent Skills key.* \(fixable with --fix\)$/),
         "support/triggers/daily.md note: The file has CRLF line ends, read as LF. Fix: save it with LF line ends (fixable with --fix)",
       ]),
@@ -210,7 +210,7 @@ describe("nylorun check --fix", () => {
     expect(deps.lines).toEqual([
       "fixed support/triggers/daily.md: CRLF line ends made LF",
       "fixed support/AGENT.md: renamed 'memmory' to 'memory' at line 4",
-      "fixed support/tools/invoice.json: renamed 'descripton' to 'description' at line 2",
+      "fixed support/mcp.json: renamed 'hedaers' to 'headers' at line 6",
       "fixed support/skills/labels/SKILL.md: secrets moved to AGENT.md's skills block",
       "fixed support/AGENT.md: skills.labels.secrets: LABELS_TOKEN, from skills/labels/SKILL.md",
       "support: ok, agent manifest support (5 files, agent-folder/1)",
@@ -221,7 +221,7 @@ describe("nylorun check --fix", () => {
       "support/AGENT.md":
         "---\nname: support\ndescription: Answers billing questions.\nmemory: { access: read_only }   # keep this comment\nskills:\n  labels:\n    secrets:\n      - LABELS_TOKEN\n---\nAnswer questions about invoices.\n",
       "support/triggers/daily.md": '---\nschedule: "0 9 * * *"\nsession: new\n---\nSummarise the day.\n',
-      "support/tools/invoice.json": FIXABLE["support/tools/invoice.json"].replace('"descripton"', '"description"'),
+      "support/mcp.json": FIXABLE["support/mcp.json"].replace('"hedaers"', '"headers"'),
       "support/skills/labels/SKILL.md": SKILL(),
     });
 

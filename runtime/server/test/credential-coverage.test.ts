@@ -1,11 +1,10 @@
 /**
  * `POST /v1/tenant/credential-coverage`: what a session on an Agent would send for each remote
- * MCP server and HTTP tool credential its manifest version declares, decided as the session's
+ * MCP server credential its manifest version declares, decided as the session's
  * calls decide it: the Agent's secret bound to the URL, or none.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/core/define";
+import { Agent } from "@nylorun/core/define";
 import { credentialNeeds } from "../src/vault/coverage.js";
 import { deploy, manifestOf, putAgent, putSecret, saveManifest } from "./support/agents.js";
 import { startTestTenant } from "./support/tenant.js";
@@ -14,7 +13,7 @@ const APP = "coverage-app-key-aaaaaaaaaaaaaaaaa";
 const MANAGEMENT = "coverage-management-key-aaaaaaaaaa";
 const KEK = Buffer.alloc(32, 9).toString("base64");
 const TICKETS = "https://mcp.tickets.example/mcp";
-const BILLING = "https://billing.example.com/refunds";
+const BILLING = "https://billing.example.com/mcp";
 const DOCS = "https://docs.example.com/mcp/";
 const SECRETS = ["tickets-secret-1a2b3c4d", "billing-secret-a-5e6f", "billing-secret-b-7a8b", "docs-secret-9c0d1e2f"];
 
@@ -45,33 +44,19 @@ async function call(
   return { status: response.status, body: text ? JSON.parse(text) : undefined, text };
 }
 
-const refund = http({
-  name: "refund_order",
-  description: "Refund an order.",
-  input: z.object({ orderId: z.string() }),
-  url: BILLING,
-  credential: "billing",
-});
-const lookup = http({
-  name: "lookup",
-  description: "Look an order up.",
-  input: z.object({ orderId: z.string() }),
-  url: "https://orders.example.com/lookup",
-});
 const researcher = Agent({ id: "researcher", description: "Reads the docs." })
   .instructions("Read the docs.")
   // The default port is dropped when the vault compares URLs.
   .mcp({ docs: { type: "streamable-http", url: "https://docs.example.com:443/mcp/" } });
 const triage = Agent({ id: "triage" })
   .instructions("Triage.")
-  .mcp({ tickets: { type: "streamable-http", url: TICKETS } })
-  .tools(refund, lookup)
+  .mcp({ tickets: { type: "streamable-http", url: TICKETS }, billing: { type: "streamable-http", url: BILLING } })
   .subagents(researcher)
   .build();
 
 /**
- * Saves `triage` with its secret slots (the HTTP tool's `credential` names `billing`, a bearer
- * through a gateway) and makes Agent `triage` from it, whose vault holds nothing.
+ * Saves `triage` with its secret slots (`billing`, the billing server's, a bearer through a
+ * gateway) and makes Agent `triage` from it, whose vault holds nothing.
  */
 async function boot() {
   const runtime = await startTestTenant({ applicationKey: APP, managementKey: MANAGEMENT, vaultKek: KEK });
@@ -113,10 +98,10 @@ const byName = (body: { entries: any[] }) =>
   );
 
 describe("credentialNeeds", () => {
-  it("lists an agent's credentialed HTTP tools, then its MCP servers, then its agents'", () => {
+  it("lists an agent's MCP servers, then its agents'", () => {
     expect(credentialNeeds(triage.manifest)).toEqual([
-      { kind: "http", name: "refund_order", serverName: "billing", url: BILLING },
       { kind: "mcp", name: "tickets", serverName: "tickets", url: TICKETS },
+      { kind: "mcp", name: "billing", serverName: "billing", url: BILLING },
       {
         kind: "mcp",
         agentId: "researcher",
@@ -124,30 +109,6 @@ describe("credentialNeeds", () => {
         serverName: "docs",
         url: "https://docs.example.com:443/mcp/",
       },
-    ]);
-  });
-
-  it("lists a flow's HTTP stages under their stage keys, and its agents' needs", () => {
-    const stage = http({
-      name: "open_pr",
-      input: z.object({ summary: z.string() }),
-      url: "https://ci.example.com/pull-requests",
-      credential: "github",
-    });
-    const writer = Agent({ id: "writer" })
-      .instructions("Write.")
-      .mcp({ tickets: { type: "streamable-http", url: TICKETS } })
-      .output(z.object({ summary: z.string() }));
-    const flow = Agent({ id: "ship" }).pipe(writer, stage).build();
-    expect(credentialNeeds(flow.manifest)).toEqual([
-      {
-        kind: "http",
-        stage: "open_pr",
-        name: "open_pr",
-        serverName: "github",
-        url: "https://ci.example.com/pull-requests",
-      },
-      { kind: "mcp", agentId: "writer", name: "tickets", serverName: "tickets", url: TICKETS },
     ]);
   });
 });
@@ -167,12 +128,11 @@ describe("POST /v1/tenant/credential-coverage", () => {
     expect(none.body).not.toHaveProperty("environmentId");
     expect(byName(none.body)).toEqual({
       tickets: { status: "missing", credential: undefined },
-      refund_order: { status: "missing", credential: undefined },
+      billing: { status: "missing", credential: undefined },
       docs: { status: "missing", credential: undefined },
     });
-    const missing = none.body.entries.find((entry: { name: string }) => entry.name === "refund_order");
-    expect(missing).toMatchObject({ kind: "http", required: true, serverName: "billing", url: BILLING });
-    expect(missing.message).toBe("Agent triage holds no credential for this URL: each call fails with http.credential.");
+    const missing = none.body.entries.find((entry: { name: string }) => entry.name === "billing");
+    expect(missing).toMatchObject({ kind: "mcp", required: false, serverName: "billing", url: BILLING });
     const tickets = none.body.entries.find((entry: { name: string }) => entry.name === "tickets");
     expect(tickets).toMatchObject({ kind: "mcp", required: false });
     expect(tickets.message).toContain("only a public server accepts");
@@ -183,7 +143,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
     expect(some.body).toMatchObject({ agentId: "support/triage", complete: false });
     expect(byName(some.body)).toEqual({
       tickets: { status: "covered", credential: { agentId: "support/triage", name: "tickets" } },
-      refund_order: { status: "missing", credential: undefined },
+      billing: { status: "missing", credential: undefined },
       docs: { status: "covered", credential: { agentId: "support/triage", name: "docs" } },
     });
     expect(some.body.entries.find((entry: { name: string }) => entry.name === "docs")).toMatchObject({
@@ -191,15 +151,15 @@ describe("POST /v1/tenant/credential-coverage", () => {
       url: DOCS,
       message: "Sends 'docs' from Agent support/triage.",
     });
-    expect(some.body.entries.find((entry: { name: string }) => entry.name === "refund_order").message).toBe(
-      "Agent support/triage holds no credential for this URL: each call fails with http.credential.",
+    expect(some.body.entries.find((entry: { name: string }) => entry.name === "billing").message).toContain(
+      "only a public server accepts",
     );
 
     // With the billing key, through the slot's gateway, it is complete.
     await secret(runtime, "support/triage", "billing", SECRETS[1]!);
     const all = await coverage(runtime, { agentId: "support/triage" });
     expect(all.body.complete).toBe(true);
-    expect(all.body.entries.find((entry: { name: string }) => entry.name === "refund_order")).toMatchObject({
+    expect(all.body.entries.find((entry: { name: string }) => entry.name === "billing")).toMatchObject({
       status: "covered",
       credential: { agentId: "support/triage", name: "billing", via: GATEWAY },
       message: `Sends 'billing' from Agent support/triage through ${GATEWAY}.`,
@@ -210,7 +170,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
     await secret(runtime, "support/other", "billing", SECRETS[2]!);
     expect(byName((await coverage(runtime, { agentId: "support/other" })).body)).toEqual({
       tickets: { status: "missing", credential: undefined },
-      refund_order: { status: "covered", credential: { agentId: "support/other", name: "billing", via: GATEWAY } },
+      billing: { status: "covered", credential: { agentId: "support/other", name: "billing", via: GATEWAY } },
       docs: { status: "missing", credential: undefined },
     });
 
@@ -234,7 +194,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
 
   it("is empty and complete for an agent that names no credentials", async () => {
     const runtime = await boot();
-    await deploy(runtime.url, application, Agent({ id: "plain" }).instructions("Hi.").tools(lookup).build());
+    await deploy(runtime.url, application, Agent({ id: "plain" }).instructions("Hi.").build());
     const answer = await coverage(runtime, { agentId: "plain" });
     expect(answer.body).toEqual({ agentId: "plain", complete: true, entries: [] });
   });

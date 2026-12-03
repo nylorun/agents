@@ -295,7 +295,7 @@ async function takeOwnership(ctx: TenantContext, id: string): Promise<Taken> {
  * Takeover, inside the transaction that took ownership: the dead
  * owner's `invoking` effects become `uncertain` and are never invoked again, except model
  * calls when the gate recovers them and every tool call: those stay `invoking`,
- * and the replay decides. It re-sends a model call, and an MCP or HTTP tool call with the same
+ * and the replay decides. It re-sends a model call, and an MCP tool call with the same
  * key; a sandbox or core-served tool call fails to the model as `tool.interrupted`
  * (`harness-api/tool-journal.ts`). When an effect marked `uncertain` belongs to the active
  * turn, the session becomes `uncertain` too, with an `effect.uncertain` event. Mutates and

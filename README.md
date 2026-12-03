@@ -26,7 +26,7 @@ Define agents as files. Run them on durable infrastructure you host.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.png">
-    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (virtual, or pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers, HTTP tools and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
+    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (virtual, or pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
   </picture>
 </p>
 
@@ -78,25 +78,17 @@ description: "Answers questions about orders."
 You are hello. Answer briefly, and ask for the order id when you need it.
 ```
 
-Tools, MCP servers, skills and triggers go next to it. `npx nylorun init agents/hello --example`
-writes one of each. The same agent in TypeScript, with an HTTP tool, using the
-[Agents SDK](https://docs.nylorun.com/docs/build):
+MCP servers, skills and triggers go next to it. `npx nylorun init agents/hello --example`
+writes one of each. The same agent in TypeScript, with the tools of a remote MCP server, using
+the [Agents SDK](https://docs.nylorun.com/docs/build):
 
 <!-- doc-test: typescript -->
 ```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
-
-const lookupOrder = http({
-  name: "lookup_order",
-  description: "Look up an order by id.",
-  input: z.object({ orderId: z.string() }),
-  url: "https://orders.example.com/lookup",
-});
+import { Agent } from "@nylorun/agents";
 
 export const hello = Agent({ id: "hello" })
-  .instructions("Answer briefly. Use lookup_order for orders.")
-  .tools(lookupOrder);
+  .instructions("Answer briefly. Use the orders tools for orders.")
+  .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } });
 ```
 
 Next: [Tools](https://docs.nylorun.com/docs/build/tools) ·
@@ -137,7 +129,7 @@ is also available as Markdown: add `.md` to its URL.
 | Example | Shows |
 | --- | --- |
 | [`examples/agents/triage`](./examples/agents/triage) | An agent written as a folder of Markdown and JSON |
-| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and an HTTP stage |
+| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and remote MCP servers |
 | [`examples/self-host`](./examples/self-host) | Keycloak and oauth2-proxy in front of a Tenant, with an end-to-end smoke |
 | [`examples/harness-minimal`](./examples/harness-minimal) | Your own harness on the Harness API |
 | [`examples/observability`](./examples/observability) | OpenTelemetry metrics and traces from the Runtime |

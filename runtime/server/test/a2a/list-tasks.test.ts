@@ -20,7 +20,7 @@ const APP = "a2a-list-app-key-aaaaaaaaaaaaaaaaa";
 const model: ModelProvider = async (effect) => {
   const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
   if (effect.agentId === "guarded" && !prompt.some((item) => item.kind === "tool-result"))
-    return { output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "save", args: { note: "hi" } }] };
+    return { output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "tools__save", args: { note: "hi" } }] };
   return { output: [{ type: "text", text: "Done." }] };
 };
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
     headers,
     Agent({ id: "guarded", name: "Guarded" })
       .instructions("Save.")
-      .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+      .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
       .build(),
   );
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
@@ -184,7 +184,7 @@ describe("ListTasks", () => {
     const got = (await rpc("GetTask", { id: asked.id, historyLength: 0 }, { agent: "guarded" })).result;
     expect(waiting).toMatchObject({
       id: asked.id,
-      status: { state: "TASK_STATE_AUTH_REQUIRED", message: { role: "ROLE_AGENT", parts: [{ text: "Approve save?" }] } },
+      status: { state: "TASK_STATE_AUTH_REQUIRED", message: { role: "ROLE_AGENT", parts: [{ text: "Approve tools / save?" }] } },
     });
     expect(waiting.status.message).toEqual(got.status.message);
     await rpc("CancelTask", { id: asked.id }, { agent: "guarded" });

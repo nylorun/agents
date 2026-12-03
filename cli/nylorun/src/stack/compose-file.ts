@@ -37,8 +37,8 @@ function walKeepSize(): string {
  * The combined packing: the `runtime` container runs the core
  * and loop services, and the `gateway` container runs gates: the Model Gate,
  * which alone reads model credentials, and the Tool Gate, which alone
- * holds remote MCP connections and their credentials and makes every HTTP tool
- * request. Every model call, remote MCP call and HTTP tool call of the loop crosses it
+ * holds remote MCP connections and their credentials. Every model call and remote MCP call
+ * of the loop crosses it
  * (NYLORUN_GATES_URL, with NYLORUN_GATES_TOKEN from `.env`, or a run's token from the
  * harness). The gateway also runs keys: the only
  * holder of the vault key, it runs every vault write that touches a secret and signs
@@ -47,7 +47,7 @@ function walKeepSize(): string {
  * host-credentials.json. The runtime mounts the Host root with `keys/` and `docker/`
  * covered by empty read-only mounts, so it can read neither the vault key nor
  * Restate's private key and `.env`. The runtime does not wait for the gateway: while
- * it is down, model, MCP and HTTP tool calls fail, vault writes and
+ * it is down, model and MCP calls fail, vault writes and
  * token minting answer 503, and the session takes the next message.
  *
  * The Object store is RustFS, single node and single drive, pinned by digest,
@@ -195,7 +195,7 @@ ${healthcheck("rustfs")}    restart: unless-stopped
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Host tuning (timings, retries, internal sizes; JSON): from the shell that runs \`nylorun start\`.
       NYLORUN_TUNING: \${NYLORUN_TUNING:-}
@@ -209,7 +209,7 @@ ${healthcheck("rustfs")}    restart: unless-stopped
       NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
 ${TELEMETRY_ENV}${sandboxes ? SANDBOXES_GATEWAY_ENV : ""}
     extra_hosts:
-      host.docker.internal: host-gateway # model servers, MCP servers and HTTP tools on this machine
+      host.docker.internal: host-gateway # model servers and MCP servers on this machine
     volumes:
       # The Tenant's homes and its vault key only, read-only.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/tenant:/nylorun/tenant:ro
@@ -236,7 +236,7 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_PACKING: combined
       # The Tenant the Runtime creates on its first start (later starts open it).
       NYLORUN_TENANT_NAME: \${NYLORUN_TENANT_NAME:?run nylorun start}
-      # Model calls, remote MCP calls and HTTP tool calls go through the gateway, and vault writes
+      # Model calls and remote MCP calls go through the gateway, and vault writes
       # and token signing through its keys service: this container never reads a credential
       # or the vault key.
       NYLORUN_GATES_URL: http://gateway:4100
@@ -267,7 +267,7 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Agent turns, MCP servers and workspaces run in the harness container, which connects to
       # this listener with NYLORUN_HARNESS_TOKEN. NYLORUN_HARNESS=in-process in .env rolls back.

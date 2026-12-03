@@ -16,7 +16,7 @@ import type { ManifestVersion as PinnedVersion } from "@/manifest/model";
 
 /**
  * A session's Manifest tab, Deployed view: where the session runs. It shows the Agent (its state and compute),
- * the manifest version the session pinned when it opened, what its MCP servers and HTTP tools
+ * the manifest version the session pinned when it opened, what its MCP servers
  * get from the Agent's secrets, its disk, the connections its sandbox opened while this
  * session's turns ran, and the other sessions on it. It only reads: what changes an Agent (a
  * reset, a restore, a secret) changes it for every session on it, so those are on the Agent's
@@ -126,7 +126,7 @@ export function SessionAgentPanel({
           ) : (
             <Section title="Secrets">
               <p className="text-sm text-muted-foreground">
-                Its manifest declares no MCP server or HTTP tool that takes a credential.
+                Its manifest declares no MCP server that takes a credential.
               </p>
               <Link className="text-sm underline underline-offset-4" to={agentPath(agentId, "vault")}>
                 The Agent's vault

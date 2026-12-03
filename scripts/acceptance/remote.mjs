@@ -13,7 +13,7 @@
  * --management` a management key): `--fixture-model` switches its Tenant's model calls
  * to the Runtime's deterministic fixture model through the Management API.
  * `--tools-url` is where the remote Runtime reaches this machine's tool service,
- * which answers the check agent's `lookup_order` HTTP tool (a tunnel such as
+ * which serves the check agent's `lookup_order` as a remote MCP server (a tunnel such as
  * ngrok or Cloudflare Tunnel to `--tools-port`).
  *
  * R1  the proxy serves /health over TLS, nothing answers /v1/admin/* (the Runtime
@@ -22,7 +22,7 @@
  *     requests name no Tenant (protocol 5: the Host serves one)
  * R2  a chat with an approval through the AG-UI handler: the connection is
  *     dropped mid-run, reattach sends the rest, and the Runtime calls the
- *     approved HTTP tool on this machine's tool service
+ *     approved MCP tool on this machine's tool service
  * R3  an event stream stays open through `--idle-minutes` (default 10) of
  *     silence, with keepalives arriving unbuffered, and afterwards it carries
  *     a new turn and the Runtime calls the tool on this machine again
@@ -33,7 +33,6 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { connect as tlsConnect } from "node:tls";
 import { parseArgs } from "node:util";
-import { z } from "zod";
 import { createServer } from "node:http";
 import { Agent, PROTOCOL_VERSION, createClient } from "@nylorun/agents";
 import { createAgUiHandler, toNodeListener } from "@nylorun/agents/ag-ui";
@@ -167,22 +166,13 @@ async function r1() {
 }
 
 /**
- * The fixture model calls lookup_order on a turn's first step, then answers. The tool is an
- * HTTP tool of `service` (this machine), reached through the tunnel; the Tenant's tool policy
- * holds each call for approval.
+ * The fixture model calls lookup_order on a turn's first step, then answers. The tool is a
+ * tool of `service` (this machine), the remote MCP server `orders`, reached through the
+ * tunnel; the Tenant's tool policy holds each call for approval.
  */
 function checkAgent(service) {
   return Agent({ id: "remote-check", name: "Remote check" })
-    .tools(
-      service.tool(
-        "lookup_order",
-        {
-          input: z.object({ orderId: z.string() }),
-          output: z.object({ orderId: z.string(), status: z.string() }),
-        },
-        `${toolsUrl}/lookup_order`,
-      ),
-    )
+    .mcp({ orders: service.server(`${toolsUrl}/mcp`) })
     .build();
 }
 
@@ -198,7 +188,12 @@ async function main() {
   const client = createClient({ url, key });
   // The tool service, counting the calls that reach this machine through the tunnel.
   const service = await startToolService(
-    { lookup_order: ({ orderId }) => ({ orderId, status: "shipped" }) },
+    {
+      lookup_order: {
+        inputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] },
+        run: ({ orderId }) => ({ orderId, status: "shipped" }),
+      },
+    },
     { port: toolsPort },
   );
   const toolCalls = () => service.calls.length;

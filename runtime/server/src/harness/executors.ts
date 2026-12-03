@@ -1,6 +1,5 @@
 /**
- * A harness's executors: the model route, the Tool Gate (remote MCP and HTTP
- * tools), an MCP pool and a SandboxManager, injected. They reach no store: a run's routing comes
+ * A harness's executors: the model route, the Tool Gate (remote MCP), an MCP pool and a SandboxManager, injected. They reach no store: a run's routing comes
  * with its `turn.start`, and the session's MCP discovery is recorded through core (`session.mcp`,
  * `prepare`).
  *
@@ -14,10 +13,8 @@ import type { ToolGate } from "../gates/tool-gate.js";
 import { GateCallLost } from "../gates/tool-client.js";
 import { serversOf, type McpPool } from "../mcp/pool.js";
 import type { SandboxManager, SandboxSessionRef } from "../sandbox/manager.js";
-import { isHttpToolCall } from "../gates/http-tool.js";
 import {
   abortOn,
-  callHttpTool,
   callMcpTool,
   callSandboxTool,
   invokeModel,
@@ -29,7 +26,7 @@ import {
 export interface HarnessExecutorsOptions {
   /** Where model calls go. Read per call: a harness process learns its Tenant at `hello`. */
   readonly model: ModelRoute;
-  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "callHttp">;
+  readonly toolGate: Pick<ToolGate, "recovers" | "cancel">;
   readonly mcp: McpPool;
   /** The SandboxManager; a harness process creates it once `hello` names the Tenant. */
   readonly sandbox: () => SandboxManager;
@@ -56,7 +53,7 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
   const sandboxTools = sandboxToolLimitsOf(options.sandboxTools);
   const atGate = (effect: Parameters<HarnessExecutors["tool"]>[0], run: HarnessRun) => {
     const routing = routingOf(run);
-    return isRemoteMcpCall(routing, effect) || isHttpToolCall(routing.rootManifest, effect);
+    return isRemoteMcpCall(routing, effect);
   };
   const recovered = (effect: Parameters<HarnessExecutors["tool"]>[0], run: HarnessRun) =>
     recoversTools && atGate(effect, run);
@@ -69,10 +66,7 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
       const traceparent = call?.traceparent;
       // A call at the Tool Gate outlives a shutdown there; a local one finishes and is recorded.
       const kinds = recovered(effect, run) ? (["cancel", "shutdown"] as const) : (["cancel"] as const);
-      // A call is routed by what it names as its target (protocol 15); a flow's HTTP stage names
-      // its stage.
-      if (isHttpToolCall(routing.rootManifest, effect))
-        return callHttpTool(options.toolGate, effect, abortOn(signal, kinds), traceparent);
+      // A call is routed by what it names as its target (protocol 15).
       // A sandbox command joins its call's span: a CLI that reads TRACEPARENT traces under it.
       if (effect.target?.kind === "sandbox")
         return callSandboxTool(

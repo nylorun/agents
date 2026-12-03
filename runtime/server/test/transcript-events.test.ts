@@ -160,11 +160,11 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   }
 });
 
-it("pauses for approval on an HTTP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
+it("pauses for approval on an MCP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
   const runtime = await startTestTenant({
     applicationKey: APP,
     modelProvider: script(
-      [{ text: "Saving it.", call: { name: "save", args: { note: "hi" } } }],
+      [{ text: "Saving it.", call: { name: "tools__save", args: { note: "hi" } } }],
       "Saved."
     ),
   });
@@ -175,10 +175,12 @@ it("pauses for approval on an HTTP tool with an output schema, with the call id 
   });
   const service = await startToolServer({ save: () => ({ saved: true }) });
   const agent = Agent({ id: "notes", name: "Notes" })
-    .tools(
-      service.tool("save", {
-        input: z.object({ note: z.string() }),
-        output: z.object({ saved: z.literal(true) }),
+    .mcp(
+      service.mcp({
+        save: {
+          input: z.object({ note: z.string() }),
+          output: z.object({ saved: z.literal(true) }),
+        },
       })
     )
     .build();
@@ -219,7 +221,7 @@ it("pauses for approval on an HTTP tool with an output schema, with the call id 
     expect(results[0]).toMatchObject({
       callId: "call-0",
       invocationId: interaction.invocationId,
-      toolName: "save",
+      toolName: "tools__save",
       output: { saved: true },
       // What the tool policy did: it held the call, and the app's key approved it.
       policy: { decision: "ask", reason: expect.any(String), approvedBy: expect.any(String) },

@@ -219,7 +219,7 @@ describe("nylorun migrate v8", () => {
       secrets: { GH_TOKEN: { type: "environment_secret", allowedHosts: ["api.github.com"] } },
     });
     expect(deps.errors).toEqual([
-      '  fix before apply: harness.tools.lookup.http.credential "items" is not a secret slot in runtime.secrets',
+      "  fix before apply: HTTP tools are no longer supported: serve tool 'lookup' from a remote MCP server, instead of the HTTP tool of agent 'support'. See MIGRATION.md.",
       "Save it with nylorun apply agents/support.",
     ]);
     // Nothing is written over an existing file.

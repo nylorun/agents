@@ -9,7 +9,7 @@
  * Checks that the Tenant starts on those images, `nylorun start` links the
  * examples Project to it, the examples' `npm run dev` saves their agents, the
  * Runtime (in Docker) calls the examples' tools service on this machine (a
- * fixture-model turn whose `lookup_order` HTTP tool answers), the printed
+ * fixture-model turn whose `lookup_order` MCP tool answers), the printed
  * Studio login works, and that an edit to a host package rebuilds it and
  * restarts the examples runner, which saves the agents again. The Tenant is
  * reset afterwards.
@@ -115,7 +115,8 @@ try {
       );
 
       // The Runtime (in Docker) calls the examples' tools service on this machine: with the
-      // fixture model, the assistant's turn calls lookup_order, an HTTP tool, and reports it.
+      // fixture model, the assistant's turn calls lookup_order, a tool of its MCP server `orders`,
+      // and reports it.
       const { managementKey } = await stack.tenant();
       const seeded = await fetch(`${hostUrl}/v1/tenant/config/seed`, {
         method: "PUT",
@@ -157,7 +158,7 @@ try {
     }
   });
   console.log(
-    "Development smoke passed: npm run dev on a local Tenant (local images), examples linked to it, agents saved, an HTTP tool call to the examples' tools service, Studio login, package rebuild and runner restart.",
+    "Development smoke passed: npm run dev on a local Tenant (local images), examples linked to it, agents saved, an MCP tool call to the examples' tools service, Studio login, package rebuild and runner restart.",
   );
 } catch (error) {
   console.error(error);

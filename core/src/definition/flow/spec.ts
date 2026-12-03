@@ -147,18 +147,18 @@ export function loopStage(body: unknown, options?: Options): FlowStage {
   if (options?.verify === undefined)
     throw new HarnessError(
       "configuration.invalid",
-      ".loop() requires { verify }: a verifier agent, or an HTTP verifier http({ url })"
+      ".loop() requires { verify }: a verifier agent"
     );
   if (typeof options.verify === "function")
     throw new HarnessError(
       "configuration.invalid",
-      ".loop() no longer takes a verify function: use a verifier agent or an HTTP verifier, http({ url }) (see MIGRATION.md)."
+      ".loop() no longer takes a verify function: use a verifier agent (see MIGRATION.md)."
     );
   const verify = options.verify as Record<string, unknown>;
   if (verify && typeof verify === "object" && ("fn" in verify || "command" in verify))
     throw new HarnessError(
       "configuration.invalid",
-      ".loop() verify: Functions are not available yet. Use a verifier agent or an HTTP verifier, http({ url })."
+      ".loop() verify: Functions are not available yet. Use a verifier agent."
     );
   return Object.freeze({
     kind: "loop" as const,

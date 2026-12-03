@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
-import { Agent, http, tool } from "../src/index.js";
+import { Agent, tool } from "../src/index.js";
 import { AgentsClient, ManifestGapsError, agentManifest, runtimeFiles } from "../src/client.js";
 
 const KEY = "a".repeat(64);
@@ -30,12 +30,6 @@ function fake(respond: (method: string, path: string, body: any) => Response = (
   return { client, sent };
 }
 
-const lookup = http({
-  name: "lookup",
-  input: z.object({ id: z.string() }),
-  url: "https://items.example.com/lookup",
-  credential: "items",
-});
 
 describe("client.agentManifests", () => {
   it("saves an agent manifest v9 document as authored, and checks it lowers first", async () => {
@@ -80,13 +74,13 @@ describe("client.agentManifests", () => {
   it("makes the harness section from a built agent, without its requires, and names it after the agent", async () => {
     const agent = Agent({ id: "orders", description: "Answers order questions." })
       .instructions("Use lookup.")
-      .tools(lookup)
+      .mcp({ items: { type: "streamable-http", url: "https://items.example.com/mcp" } })
       .requires({ secrets: ["REGION"] })
       .build();
     const runtime = {
       kind: "virtual" as const,
       secrets: {
-        items: { type: "bearer" as const, url: "https://items.example.com/lookup" },
+        items: { type: "bearer" as const, url: "https://items.example.com/mcp" },
         REGION: { type: "environment_variable" as const },
       },
     };
@@ -96,7 +90,7 @@ describe("client.agentManifests", () => {
       description: "Answers order questions.",
       harness: {
         instructions: ["Use lookup."],
-        tools: [expect.objectContaining({ name: "lookup", http: expect.objectContaining({ credential: "items" }) })],
+        mcpServers: { items: { name: "items", type: "streamable-http", url: "https://items.example.com/mcp" } },
         loop: { maxTurns: 3 },
       },
       runtime,

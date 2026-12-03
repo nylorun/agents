@@ -34,8 +34,8 @@ export const settingsUsage = `  budgets [get | put <file|->] [--tenant <name>]
                                       the Runtime limits: sizes, counts and deadlines (record
                                       entries, request bodies, Agents, model calls, tools)
   coverage --agent <id> [--tenant <name>] [--json]
-                                      which secret of Agent <id>'s vault each MCP server and
-                                      HTTP tool of its manifest would get`;
+                                      which secret of Agent <id>'s vault each MCP server of its
+                                      manifest would get`;
 
 const usageError = (message = `Usage:\n${settingsUsage}`) => new CliError(message, 2);
 
@@ -136,8 +136,8 @@ export async function settingsCommand(deps: StackDeps, args: readonly string[]):
 const COVERAGE_USAGE = "nylorun tenant coverage --agent <id> [--tenant <name>] [--json]";
 
 /**
- * `nylorun tenant coverage`: which secret of Agent `--agent`'s vault each remote MCP server and
- * HTTP tool of the manifest version it runs would get in its sessions. It reads no secret and
+ * `nylorun tenant coverage`: which secret of Agent `--agent`'s vault each remote MCP server of
+ * the manifest version it runs would get in its sessions. It reads no secret and
  * calls no server.
  */
 export async function coverageCommand(deps: StackDeps, args: readonly string[]): Promise<number> {

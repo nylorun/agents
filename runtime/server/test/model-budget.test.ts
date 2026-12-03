@@ -16,7 +16,7 @@ const PROVIDER = "https://models.budget.invalid/v1";
 const realFetch = globalThis.fetch;
 const PER_CALL = 120;
 
-/** A provider that calls the first tool it is offered, every time. */
+/** A provider that calls the agent's `again` (its MCP server's), every time. */
 function runaway() {
   let calls = 0;
   vi.stubGlobal(
@@ -26,7 +26,7 @@ function runaway() {
       if (!url.startsWith(PROVIDER)) return realFetch(input, init);
       calls += 1;
       const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: { function: { name: string } }[] };
-      const name = body.tools?.[0]?.function.name ?? "missing";
+      const name = body.tools?.find((tool) => tool.function.name === "tools__again")?.function.name ?? "missing";
       const chunk = (delta: unknown, finish: string | null, usage?: unknown) =>
         `data: ${JSON.stringify({ id: "r", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
       return new Response(
@@ -98,7 +98,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     closers.push(() => service.close());
     const agent = Agent({ id: "looper", name: "Looper" })
       .instructions("Keep going.")
-      .tools(service.tool("again", { input: z.object({}), output: z.object({ ok: z.literal(true) }) }))
+      .mcp(service.mcp({ again: { input: z.object({}), output: z.object({ ok: z.literal(true) }) } }))
       .build();
     await deploy(runtime.url, runtime.headers(), agent);
 

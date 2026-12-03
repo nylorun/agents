@@ -10,6 +10,8 @@
  * The Runtime's engine asks for the same effects, under the same ids and hashes, from the same
  * checkpoint; and a workflow session the harness path left mid-turn, with its journal, resumes
  * through the Runtime's own host without drift, starting only the work that had not started.
+ * HTTP tools are no longer supported: a flow reaching its HTTP stage or HTTP verifier fails
+ * there, having asked for the same effects before it, and asks for nothing more.
  */
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
@@ -78,11 +80,19 @@ describe("the Runtime's flow engine asks for what our harness's asked for", () =
       },
     };
     const result = await runFlowDurable({ manifest, checkpoint, host });
-    expect(asked).toEqual(
-      journal.effects.map(({ effectId, requestHash, request }) => ({ effectId, requestHash, request })),
-    );
-    expect(result.status).toBe(journal.status);
-    expect((result as { result?: { output?: unknown } }).result?.output).toEqual(journal.output);
+    // The journals' only tool effects are an HTTP stage's and an HTTP verifier's.
+    const http = journal.effects.findIndex((effect) => effect.request.kind === "tool");
+    const before = http === -1 ? journal.effects : journal.effects.slice(0, http);
+    expect(asked).toEqual(before.map(({ effectId, requestHash, request }) => ({ effectId, requestHash, request })));
+    if (http === -1) {
+      expect(result.status).toBe(journal.status);
+      expect((result as { result?: { output?: unknown } }).result?.output).toEqual(journal.output);
+    } else {
+      expect(result.status).toBe("failed");
+      const error = (result as { result?: { error?: { code: string; message: string } } }).result?.error;
+      expect(error?.code).toBe(journal.effects[http]!.request.context?.role === "verify-http" ? "loop.verify-failed" : "tool.unavailable");
+      expect(error?.message).toContain("HTTP tools are no longer supported");
+    }
   });
 });
 
@@ -147,10 +157,11 @@ async function resume(journal: Journal, journaled: number) {
 }
 
 describe("a workflow turn the harness path left mid-turn", { timeout: 30_000 }, () => {
-  it("replays its whole journal, the HTTP stage's row included, and starts nothing again", async () => {
+  it("replays its journal up to its HTTP stage, fails there, and starts nothing again", async () => {
     const journal = journals.desk;
     const { events, hashes } = await resume(journal, journal.effects.length);
-    expect(events.at(-1)).toMatchObject({ type: "turn.completed", payload: { output: journal.output } });
+    expect(events.at(-1)).toMatchObject({ type: "turn.failed" });
+    expect(JSON.stringify(events.at(-1)?.payload)).toContain("HTTP tools are no longer supported");
     // No linked session started and no stage ran: every effect replayed from its row.
     expect(events.filter((e) => e.type === "node.agent" || e.type.startsWith("node."))).toEqual([]);
     expect(hashes).toEqual(Object.fromEntries(journal.effects.map((e) => [e.effectId, e.requestHash])));

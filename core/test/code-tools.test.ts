@@ -1,7 +1,8 @@
 /**
  * The Runtime runs agents from their manifests alone. A definition whose tools would run
- * the developer's code (no `http`, no `agent`, not a built-in) is refused at save, and so is a
- * flow agent with a `tool` stage.
+ * the developer's code (no `agent`, not a built-in) is refused at save, and so is a flow agent
+ * with a `tool` stage. A tool or stage with `http`, read from a manifest saved before, is
+ * `httpToolRefusal`'s, not a code tool.
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -9,34 +10,34 @@ import {
   Agent,
   codeToolRefusal,
   codeToolsOf,
-  http,
   tool,
 } from "../src/define.js";
 import type { AgentManifest } from "../src/types/manifest.js";
+import type { WorkflowManifest } from "../src/types/workflow.js";
 
 const lookup = tool({
   name: "lookup",
   input: z.object({ id: z.string() }),
   run: async () => "found",
 });
-const refund = http({
-  name: "refund",
-  input: z.object({ orderId: z.string() }),
-  url: "https://billing.example.com/refunds",
-});
+const http = { url: "https://billing.example.com/refunds" };
 
 describe("code tools", () => {
-  it("names an agent's code tools and leaves HTTP tools and agents used as tools", () => {
+  it("names an agent's code tools and leaves agents used as tools and HTTP tools", () => {
     const helper = Agent({ id: "helper", description: "Helps." }).instructions("Help.").tools(lookup);
-    const support = Agent({ id: "support" }).instructions("Help.").tools(refund).subagents(helper);
+    const support = Agent({ id: "support" }).instructions("Help.").subagents(helper);
     expect(codeToolsOf(support.build().manifest)).toEqual([
       { name: "lookup", owner: "helper", kind: "tool" },
     ]);
     expect(codeToolRefusal(support.build().manifest)).toBe(
-      "Tool 'lookup' of agent 'helper' runs your code, but the Runtime runs agents from their manifests alone. Make it an http() tool or serve it from a remote MCP server (see MIGRATION.md).",
+      "Tool 'lookup' of agent 'helper' runs your code, but the Runtime runs agents from their manifests alone. Serve it from a remote MCP server (see MIGRATION.md).",
     );
-    const billing = Agent({ id: "billing" }).instructions("Refund.").tools(refund);
-    expect(codeToolRefusal(billing.build().manifest)).toBeUndefined();
+    const billing: AgentManifest = {
+      manifestSchemaVersion: 7,
+      id: "billing",
+      tools: [{ name: "refund", inputSchema: { type: "object" }, http }],
+    };
+    expect(codeToolRefusal(billing)).toBeUndefined();
   });
 
   it("finds none in an agent with skills: the harness adds the skill and sandbox tools", () => {
@@ -59,13 +60,18 @@ describe("code tools", () => {
   });
 
   it("leaves a flow agent's HTTP stages and HTTP verifiers", () => {
-    const planner = Agent({ id: "planner" }).instructions("Plan.").output(z.object({ orderId: z.string() }));
-    const fixer = Agent({ id: "fixer" }).instructions("Fix.");
-    const checker = http({ url: "https://checks.example.com/verify" });
-    const pipeline = Agent({ id: "pipeline" })
-      .pipe(planner, refund)
-      .loop(fixer, { verify: checker, max: 2 })
-      .build();
-    expect(codeToolsOf(pipeline.manifest)).toEqual([]);
+    const pipeline: WorkflowManifest = {
+      kind: "workflow",
+      workflowSchemaVersion: 3,
+      id: "pipeline",
+      root: {
+        chain: [
+          { tool: { name: "refund", inputSchema: { type: "object" }, http } },
+          { loop: { run: { agent: "fixer" }, verify: { http: { url: "https://checks.example.com/verify" } }, max: 2 } },
+        ],
+      },
+      agents: { fixer: { manifestSchemaVersion: 7, id: "fixer" } },
+    };
+    expect(codeToolsOf(pipeline)).toEqual([]);
   });
 });

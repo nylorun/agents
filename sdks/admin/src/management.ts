@@ -224,14 +224,14 @@ export class ManagementClient {
   readonly keys: ManagementKeys;
   readonly models: ManagementModels;
   /**
-   * Which secret of Agent `agentId`'s vault each remote MCP server and HTTP tool of the manifest
+   * Which secret of Agent `agentId`'s vault each remote MCP server of the manifest
    * version it runs would get in its sessions (`covered`), or none (`missing`). Host feature
    * `credential-coverage`.
    */
   readonly coverage: (request: Body<CredentialCoverageRequest>) => Promise<CredentialCoverage>;
   readonly mcp: ManagementMcp;
   /**
-   * The rules the Tool Gate applies to every MCP and HTTP tool call: `deny` refuses
+   * The rules the Tool Gate applies to every MCP tool call: `deny` refuses
    * a call, `ask` holds it until a person approves it on the session, `allow` runs it.
    */
   readonly toolPolicy: {

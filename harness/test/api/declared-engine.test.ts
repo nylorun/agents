@@ -167,7 +167,7 @@ describe("an agent that declares its engine features", () => {
       effectId: "e1",
       kind: "tool",
       toolName: "find",
-      target: { kind: "http", tool: "find" },
+      target: { kind: "mcp", server: "orders", tool: "find" },
     } as never;
     const store = async (bytes: Uint8Array) => ({
       artifactId: "af_1",

@@ -340,9 +340,9 @@ and point `jwks` at an address the runtime container can reach.
 
 ## Credentials
 
-A session's MCP and HTTP tool credentials come from the vault of the Agent the session runs on:
+A session's MCP credentials come from the vault of the Agent the session runs on:
 the slot a server names in its manifest, else the credential bound to the URL the agent names
-([Docker Compose reference](./docker-compose.md#mcp-servers-and-http-tools) has the operator's whole flow:
+([Docker Compose reference](./docker-compose.md#mcp-servers) has the operator's whole flow:
 credential types, previews, tool settings and errors). The model credential is the Tenant's own,
 set by `nylorun start` from the project's `.env` or in Studio.
 
@@ -480,7 +480,7 @@ In the Caddy site of DEPLOYMENT.md, before the `@api` handle:
 
 ## Private addresses
 
-The gateway's outbound requests to URLs that agents name (HTTP tools and remote MCP servers), to a
+The gateway's outbound requests to URLs that agents name (remote MCP servers), to a
 credential's `via`, and those of MCP tool previews follow three settings. Each is checked on the
 address actually connected to, so a DNS answer cannot steer a request, and no redirect is
 followed.
@@ -491,7 +491,7 @@ followed.
 | `NYLORUN_ENDPOINT_HTTP` | `allow` or `refuse`: plain `http` URLs | `allow` |
 | `NYLORUN_ENDPOINT_LOOPBACK` | `docker-host`: `localhost` means the machine that runs Docker | unset; a local Tenant sets it |
 
-A local Tenant allows private addresses, so it reaches HTTP tools, MCP servers and MCP gateways
+A local Tenant allows private addresses, so it reaches MCP servers and MCP gateways
 on the same machine. **On a server, refuse them:** set `NYLORUN_ENDPOINT_PRIVATE=refuse` (and
 `NYLORUN_ENDPOINT_HTTP=refuse`) on the gateway and the runtime, so a tool's URL, a `via` or a
 server's metadata cannot point the gateway at your internal network. If the services your tools

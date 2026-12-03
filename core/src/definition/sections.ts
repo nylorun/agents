@@ -16,7 +16,6 @@ import type {
 } from "../types/manifest.js";
 import type { WorkflowManifest } from "../types/workflow.js";
 import { DEFAULT_HARNESS } from "../utils/harness-id.js";
-import { forEachFlowNode } from "./flow/paths.js";
 
 // Agent manifest v9 lowers to the v8 body every function here reads (`agent-plugin.ts`).
 export { lowerManifestV9, lowerManifestV9Checked, type ManifestV9Issue } from "./agent-plugin.js";
@@ -62,7 +61,7 @@ export function kindMeets(kind: RuntimeSection["kind"], need: SandboxNeed): bool
 /**
  * A credential URL as the vault compares it: origin, path and query, with the default port and
  * no fragment. Undefined for a URL the vault would refuse. The vault binds a `bearer` or
- * `headers` credential to one URL and sends it to a server or HTTP tool declared at exactly that
+ * `headers` credential to one URL and sends it to a server declared at exactly that
  * URL, so a slot covers a server when the two normalize the same.
  */
 export function normalizeCredentialUrl(input: string): string | undefined {
@@ -91,9 +90,8 @@ export function runtimeOf(manifest: Pick<AgentManifestV8, "runtime">): RuntimeSe
  * order. Empty when they fit:
  *
  * 1. A custom harness (`harness.id` not `nylorun`) needs `runtime.kind` `pod` with an `image`.
- * 2. Every credential the harness names is a declared slot of the right type: an MCP server's,
- *    HTTP tool's, flow HTTP stage's or HTTP verifier's `credential` (an embedded agent's too) a
- *    `bearer` or `headers` slot bound to its URL, a skill's `secrets` `environment_secret` or
+ * 2. Every credential the harness names is a declared slot of the right type: an MCP server's
+ *    `credential` a `bearer` or `headers` slot bound to its URL, a skill's `secrets` `environment_secret` or
  *    `environment_variable` slots.
  * 3. The runtime's kind gives the harness the sandbox it needs (`sandboxNeedOf`).
  */
@@ -141,38 +139,10 @@ export function sectionGapsAt(manifest: Pick<AgentManifestV8, "harness" | "runti
     if (want === undefined || normalizeCredentialUrl(slot.url) !== want)
       gap(path, `${where} ${quoted(name)} is bound to ${slot.url}, not to ${what}'s URL ${url}`);
   };
-  // The Tool Gate sends an HTTP target's `credential` from the vault by that name, wherever the
-  // target sits: an agent's HTTP tool, a flow's HTTP stage or HTTP verifier, or one of an
-  // embedded agent's.
-  const agentTools = (tools: AgentManifest["tools"], at: string, path: readonly (string | number)[]): void => {
-    for (const [index, tool] of (tools ?? []).entries()) {
-      if (tool.http?.credential !== undefined)
-        urlSlot(`${at}.tools.${tool.name}.http.credential`, [...path, "tools", index, "http", "credential"], tool.http.credential, tool.http.url, "an HTTP tool");
-      if (tool.agent !== undefined) embedded(tool.agent, `${at}.tools.${tool.name}.agent`, [...path, "tools", index, "agent"]);
-    }
-  };
-  const flowStages = (flow: Pick<WorkflowManifest, "root" | "agents">, at: string, path: readonly (string | number)[]): void => {
-    forEachFlowNode(flow.root, ({ node, key, role }) => {
-      const http = "http" in node ? node.http : "tool" in node ? node.tool.http : undefined;
-      if (http?.credential !== undefined)
-        urlSlot(
-          `${at}.root stage ${quoted(key)} http.credential`,
-          [...path, "root"],
-          http.credential,
-          http.url,
-          role === "verify" ? "an HTTP verifier" : "an HTTP stage",
-        );
-    });
-    for (const [id, agent] of Object.entries(flow.agents)) embedded(agent, `${at}.agents.${id}`, [...path, "agents", id]);
-  };
-  const embedded = (agent: AgentManifest | WorkflowManifest, at: string, path: readonly (string | number)[]): void =>
-    "kind" in agent ? flowStages(agent, at, path) : agentTools(agent.tools, at, path);
-  if (isWorkflowHarness(harness)) flowStages(harness, "harness", ["harness"]);
-  else {
+  if (!isWorkflowHarness(harness)) {
     for (const [key, server] of Object.entries(harness.mcpServers ?? {}))
       if (server.credential !== undefined)
         urlSlot(`harness.mcpServers.${key}.credential`, ["harness", "mcpServers", key, "credential"], server.credential, server.url, "an MCP server");
-    agentTools(harness.tools, "harness", ["harness"]);
     for (const [key, skill] of Object.entries(harness.skills ?? {}))
       for (const name of skill.secrets ?? []) {
         const slot = slots[name];

@@ -81,7 +81,9 @@ export const FrameSchema = z.union([
  *   agent declares (`effect.agent`, absent for the root), as the session discovered it
  *   (`turn.start.mcp`); the harness calls it through the Tool Gate. The record refuses one the
  *   session did not discover (`tool.unknown`) or the turn disables (`tool.disabled`).
- * - `http`: the HTTP tool the agent declares as `tool`; the harness calls it through the Tool Gate.
+ * - `http`: an HTTP tool of a manifest saved before (`tool`, its declared name). HTTP tools are no
+ *   longer supported: the record answers the call `completed` with a `tool.unavailable` failure
+ *   saying so, and nothing runs. The kind stays in the schema so such a call still parses.
  * - `sandbox`: one of the sandbox operations (`bash`, `read`, `write`, `edit`, `grep`, `glob`,
  *   named by `toolName`) in the session's sandbox, which the harness runs. Only a session with a
  *   sandbox runs one.
@@ -89,8 +91,7 @@ export const FrameSchema = z.union([
  *   our engine's `load_skill`, `read_artifact` and `tool_search`. Its egress gate is its only
  *   control.
  *
- * Tool policy and approval key on the identity (`server` and `tool`, or the HTTP tool's declared
- * name), never on the model's name. A tool call without a target, or with one the session lacks,
+ * Tool policy and approval key on the identity (`server` and `tool`), never on the model's name. A tool call without a target, or with one the session lacks,
  * fails to the model (`tool.unavailable`), and nothing runs.
  */
 export const EffectTargetSchema = z.discriminatedUnion("kind", [
@@ -132,7 +133,7 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
  * effect and answers `{value: {events}}` at once, the messages' input events in order (none when
  * nothing waits). The journal keeps the answer, so a replay takes the same messages at that step.
  *
- * An agent's tool effect names its `target` (what runs it: for an MCP or HTTP tool, its
+ * An agent's tool effect names its `target` (what runs it: for an MCP tool, its
  * identity) beside the name the model used (`toolName`, for display), and may name the `skill` it
  * ran (a skill tool's skill, or a sandbox call in a skill's folder): the record keeps the skill,
  * and the plugin that brought it, when the agent has that skill. The target is in the request
