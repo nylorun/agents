@@ -84,16 +84,16 @@ test("tool-policy refused passes only when a rule is refused", async () => {
 });
 
 test("an agent folder's blocks compile together; an error names the block's line", async () => {
-  const agent = `<!-- doc-test: folder hello AGENT.md -->\n${fence}markdown\n---\nname: hello\ndescription: Says hello.\n---\nSay hello.\n${fence}\n`;
+  const agent = `<!-- doc-test: folder hello AGENT.md -->\n${fence}markdown\n---\nname: hello\ndescription: Says hello.\noutputSchema: ./output.schema.json\n---\nSay hello.\n${fence}\n`;
   const tool = (type) =>
-    `\nText between the files.\n\n<!-- doc-test: folder hello tools/now.json -->\n${fence}json\n{\n  "description": "The time.",\n  "inputSchema": { "type": "${type}" },\n  "http": { "url": "https://time.example.com/now" }\n}\n${fence}\n`;
+    `\nText between the files.\n\n<!-- doc-test: folder hello output.schema.json -->\n${fence}json\n{\n  "description": "The greeting.",\n  "type": "${type}"\n}\n${fence}\n`;
   const good = await run(agent + tool("object"));
   assert.deepEqual(good.failures, []);
   assert.equal(good.counts.folders, 1);
   const { failures } = await run(agent + tool("objekt"));
   assert.ok(failures.length > 0);
-  assert.equal(failures[0].line, 14);
-  assert.match(failures[0].message, /^agent folder hello: tools\/now\.json:\d+:\d+ error: .*objekt/);
+  assert.equal(failures[0].line, 15);
+  assert.match(failures[0].message, /^agent folder hello: output\.schema\.json:\d+:\d+ error: .*objekt/);
 });
 
 test("unknown checks and malformed folder markers fail", async () => {

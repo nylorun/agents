@@ -103,8 +103,8 @@ Each span carries `nylorun.event.cursor`, the log event it came from. Network eg
 turn's trace: read it from the Agent's stream.
 
 Send a W3C `traceparent` with a command, an AG-UI run or an A2A message and the turn joins your
-trace: its root span becomes a child of yours. The turn passes its context on to HTTP tools and
-MCP servers (`traceparent`) and to sandbox commands (`TRACEPARENT`).
+trace: its root span becomes a child of yours. The turn passes its context on to MCP servers
+(`traceparent`) and to sandbox commands (`TRACEPARENT`).
 
 ### In Studio
 
@@ -149,7 +149,6 @@ are pushed there every minute too.
 | `gen_ai.client.inference.time_to_first_chunk` | histogram, s | as above | the same, when the provider streamed |
 | `gen_ai.client.inference.usage.input_tokens`, `.output_tokens` | counter, `{token}` | as above | the same, for an answered call |
 | `mcp.client.operation.duration` | histogram, s | `mcp.method.name` (`initialize`, `tools/list`, `tools/call`), `gen_ai.tool.name` (a call), `error.type` | the gateway, for every request to a remote MCP server |
-| `http.client.request.duration` | histogram, s | `http.request.method`, `http.response.status_code`, `error.type` | the gateway, for every HTTP tool request |
 | `gen_ai.invoke_agent.duration` | histogram, s | `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` (the manifest's name), `error.type` (`cancelled`, or the failure's code) | the runtime, as each turn ends; waits for a person included |
 | `nylorun.queue.wait` | histogram, s | `nylorun.queue.outcome` (`taken`, `failed`, `cancelled`) | the runtime, as each queued message leaves the queue |
 | `nylorun.egress.connections` | counter, `{connection}` | `nylorun.egress.outcome` (`allowed`, `refused`), `nylorun.egress.reason` (a refusal's) | egress-gate, once per sandbox connection |
@@ -178,7 +177,7 @@ are pushed there every minute too.
 | Runtime API | `http.server.request.duration` count by `http.route`, `nylorun.client` | its points with `error.type` (5xx) | its histogram | `nylorun.queue.wait` |
 | Turns | `gen_ai.invoke_agent.duration` count | its points with `error.type` | its histogram | `nylorun.queue.wait` by outcome |
 | Model calls | `gen_ai.client.inference.duration` count by model | `error.type` (`rate_limited`, `overloaded`, `timeout`, …) | its histogram, `time_to_first_chunk` | input and output tokens |
-| MCP servers and HTTP tools | `mcp.client.operation.duration`, `http.client.request.duration` counts | `error.type` | their histograms | |
+| MCP servers | `mcp.client.operation.duration` count | `error.type` | its histogram | |
 | Egress | `nylorun.egress.connections` | `outcome="refused"` by `reason` | | `nylorun.egress.bytes` |
 | Telemetry itself | | `nylorun.telemetry.dropped` | | |
 
@@ -235,7 +234,7 @@ the Runtime's record (layer `runtime`).
 | `policy.changed` | The tool policy is replaced | `rules` (the count) and `updatedAt`, never the rules |
 | `settings.changed` | A setting is replaced: `limits.config`, `environments.config`, `artifacts.config`, `skills.config`, `model.budgets`, `model.inputs`, `model` (with `provider` and `model`), or one a seed set | `key`, never the value |
 | `credential.created`, `.rotated`, `.deleted` | An Agent's secret is written, replaced or deleted (also a fork's copies, and an Agent's secrets when it is deleted); setting or choosing the model rotates its credential | `vaultId`, `credentialId`, `target`, `outcome` |
-| `credential.used` | A gate asks the vault for a credential for a session's MCP server or HTTP tool, approved or refused: once per request sent, so three when an MCP connection opens (`initialize`, `notifications/initialized`, `tools/list`), then one per tool call | `vaultId`, `credentialId`, `sessionId`, `target` (the URL), `outcome` |
+| `credential.used` | A gate asks the vault for a credential for a session's MCP server, approved or refused: once per request sent, so three when an MCP connection opens (`initialize`, `notifications/initialized`, `tools/list`), then one per tool call | `vaultId`, `credentialId`, `sessionId`, `target` (the URL), `outcome` |
 | `studio.signed_in` | A person signs in to Studio: with a login link (`token`), through a sign-in proxy (`forwarded`), or on the loopback address (`loopback`, at most hourly) | `method`, `subject` when there is one |
 
 Every event names who acted (`principal`) from the credential of the request that made the

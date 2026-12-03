@@ -115,10 +115,9 @@ An Agent whose owner guard names another owner offers none.
 
 A session's **Manifest** tab, under **Deployed**, shows where it runs: its Agent (linked to its page), its
 kind, state and compute, the manifest version the session opened on beside the one
-the Agent runs, the harness, sandbox and allowed hosts, what its MCP servers and
-HTTP tools get from the Agent's secrets
-(`POST /v1/tenant/credential-coverage { agentId }`: covered, no credential, or a
-call that would fail), its latest disk version, the connections its sandbox opened
+the Agent runs, the harness, sandbox and allowed hosts, what its MCP servers
+get from the Agent's secrets
+(`POST /v1/tenant/credential-coverage { agentId }`: covered, or no credential), its latest disk version, the connections its sandbox opened
 while this session's turns ran, and the other sessions on it. It only reads: a
 reset, a restore or a secret change applies to every session on the Agent, so
 those stay on the Agent's page. The tab names before the four tabs still open their
@@ -259,12 +258,12 @@ the order an Agent's turn meets them (`?tab=`; it opens on **Status**):
   (`GET /v1/tenant/sandbox`, `/artifacts`, `/skills`). **Edit compute settings…** saves only the parts it changes (`PUT` each): the
   sandbox settings it puts are the stored ones (`config`) with the changed fields set, so
   `placement` and every setting left to its default stay as they were.
-- **Tool policy**: the rules the Tool Gate applies to every MCP and HTTP tool call,
+- **Tool policy**: the rules the Tool Gate applies to every MCP tool call,
   strictest first (effect, tool, manifest, when, reason; `GET /v1/tenant/tool-policy`).
   A row opens it to edit; **Add rule** adds one; the policy is saved whole
   (`PUT /v1/tenant/tool-policy`). A rule names a manifest, so it covers every Agent made
   from it: an Agent's Manifest tab and a manifest beside the list note the rules on
-  each HTTP tool and MCP server, read only.
+  each MCP server, read only.
 - **Limits**: the Runtime limits by area, each beside its default (a changed one in
   bold), searched and filtered by group and by whether it changed
   (`GET /v1/tenant/limits`). A row opens it to edit, in its unit (`10 MiB`, `15 min`);

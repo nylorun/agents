@@ -25,124 +25,69 @@ const session = await client.createSession({
 ```
 
 The Runtime runs each agent entirely from its saved **agent manifest** and the files saved with
-it (skills), so a session needs nothing from your process. Your services are reached as tools:
-[HTTP tools](#http-tools) and remote MCP servers. `agentManifests.save({ agent, runtime })` makes
+it (skills), so a session needs nothing from your process. Your services are reached as tools
+of remote MCP servers ([Tools from your services](#tools-from-your-services)). `agentManifests.save({ agent, runtime })` makes
 the manifest's harness section from the built agent, names it after the agent's id (or `name`)
 and puts the runtime section beside it ([Agent manifests and Agents](#agent-manifests-and-agents)).
 It refuses, before sending anything, an agent with a tool that would run your code
-(`tool({ run })`) or a flow with a tool stage: make it an `http()` tool or serve it from a
-remote MCP server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
+(`tool({ run })`), a flow with a tool stage, or an HTTP tool: serve it from a remote MCP
+server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
 
 `createClient()` finds the Runtime through the two `NYLORUN_*` variables or the Project link
 that `npx nylorun start` writes; with neither, it fails with `connection_missing` and names
 those steps. Action endpoints (`createActionHandler`), and before them `connectAgents` and
 executors, were removed; see [migration notes](../../docs/upgrading/migration.md#action-endpoints-are-removed).
 
-## HTTP tools
+## Tools from your services
 
-A tool can be one HTTP request to your service, made by the Runtime itself: no code of
-yours runs during the session.
+The Runtime reaches your services through remote MCP servers: serve an operation as a tool of a
+Streamable HTTP (or SSE) MCP server, and declare the server. No code of yours runs during the
+session.
 
+<!-- doc-test: typescript -->
 ```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
+import { Agent } from "@nylorun/agents";
 
-const refundOrder = http({
-  name: "refund_order",
-  description: "Refund an order.",
-  input: z.object({ orderId: z.string(), amount: z.number() }), // or a JSON Schema object
-  output: z.object({ refundId: z.string() }), // optional
-  url: "https://billing.example.com/refunds",
-  method: "POST", // default; or GET, PUT, PATCH, DELETE
-  credential: "billing", // optional: a runtime.secrets slot (bearer or headers) bound to this URL
-  timeoutMs: 20_000, // default 60000, at most 300000
-});
-
-export const support = Agent({ id: "support" }).tools(refundOrder);
+export const support = Agent({ id: "support" })
+  .instructions("Refund orders when the customer asks.")
+  .mcp({
+    billing: {
+      type: "streamable-http",
+      url: "https://billing.example.com/mcp",
+    },
+  });
 ```
 
-The method decides where the input goes:
+The model knows each of the server's tools as `server__tool` (`billing__refund_order`); see the
+`.mcp(...)` notes under [Connection resolution](#connection-resolution) for credentials,
+previews and per-tool settings. A
+skill may also call an API from the session's sandbox.
 
-| Method                           | Request                                                        |
-| -------------------------------- | -------------------------------------------------------------- |
-| `POST` (default), `PUT`, `PATCH` | The input as the JSON body (`content-type: application/json`) |
-| `GET`, `DELETE`                  | No body: the input as the query string                         |
+HTTP tools are no longer supported: `http()` is gone, and `agentManifests.save` (and the Runtime,
+with `400 http_tools_removed`) refuses a manifest with a tool that has `http`, a flow's HTTP stage
+or a Loop's HTTP verifier ([migration notes](../../docs/upgrading/migration.md#http-tools-removed)).
+A manifest version saved with one still reads, and its sessions' calls of it fail with
+`tool.unavailable`.
 
-The URL's path may name input fields as `{field}`. Each one must be a required string,
-number or boolean field of `input`. Its value goes into the path percent-encoded (so `/`,
-`?` and `#` cannot change the request), and it is not sent again in the body or query
-string. A query string written in the URL is kept, and the input's fields come after it.
-In the query string an array repeats its name (`tag=a&tag=b`) and a `null` is left out.
+**How tool calls are delivered.** Each MCP tool call the model decides is sent at least once,
+and every send carries the same key, `_meta["nylorun/idempotency-key"]` on the `tools/call`. A
+crash, a restart or a lost connection to the gateway sends the call again with that key, up to 3
+sends; after that the model gets `tool.interrupted` ("may have run") and decides. A tool that
+honors the key runs once; one that ignores it may act twice, and `attempts` above 1 in
+`tool.completed` and in `session.toolCalls()` marks where. Both also say where each call ran
+(`kind`: `mcp`, `sandbox`, `runtime` for the Runtime's own tools, or `harness`; `http` for a
+call made before HTTP tools were removed), its `server`, the `skill` it ran and the `plugin` that
+brought its server or skill. A sandbox command (`bash`, `write` and the rest) is never run twice
+by the Runtime: a crash fails it to the model as `tool.interrupted`. When the model decides the
+same call again, in a later turn say, that is a new call with a new key: put a business key (an
+order or charge id) in the tool's input schema to refuse it too.
 
-`http()`, and the Runtime when it saves a manifest, refuse a tool whose URL names a field
-the input does not require. For `GET` and `DELETE` they also refuse a field that is an object (a query string cannot hold one), and a
-field that repeats a query parameter the URL already sets. A call is refused before it is
-sent (`tool.invalid-input`) when a URL value is empty, `.` or `..`, or not a string, number
-or boolean.
-
-```ts
-// GET https://api.open-meteo.com/v1/forecast?current=…&latitude=22.57&longitude=88.36
-const forecast = http({
-  name: "get_forecast",
-  description: "Current weather at a latitude and longitude.",
-  input: z.object({
-    latitude: z.number(),
-    longitude: z.number(),
-    temperature_unit: z.enum(["celsius", "fahrenheit"]).optional(),
-  }),
-  url: "https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto",
-  method: "GET",
-});
-
-// DELETE https://billing.example.com/orders/A-17?reason=duplicate
-const cancelOrder = http({
-  name: "cancel_order",
-  input: z.object({ orderId: z.string(), reason: z.string() }),
-  url: "https://billing.example.com/orders/{orderId}",
-  method: "DELETE",
-  credential: "billing",
-});
-```
-
-The tool goes into the manifest as `http`, and the Runtime's Tool Gate sends
-the request under the Host's address policy (`NYLORUN_ENDPOINT_*`), with
-`Nylorun-Session-Id`, `Nylorun-Turn-Id`, `Nylorun-Agent-Id` and an
-`Idempotency-Key` that is the same when the Runtime re-sends the call after a
-restart, so your service can drop duplicates. A `2xx` JSON answer is the output
-(text when it is not JSON and the tool has no `output`), checked against
-`output`. Any other status (with the start of its body), a timeout, a refused
-address or a mismatched output is a tool error the model sees.
-
-**How tool calls are delivered.** Each MCP or HTTP tool call the model decides
-is sent at least once, and every send carries the same key: `Idempotency-Key`
-for an HTTP tool, `_meta["nylorun/idempotency-key"]` on an MCP `tools/call`. A
-crash, a restart or a lost connection to the gateway sends the call again with
-that key, up to 3 sends; after that the model gets `tool.interrupted` ("may
-have run") and decides. A tool that honors the key runs once; one that ignores
-it may act twice, and `attempts` above 1 in `tool.completed` and in
-`session.toolCalls()` marks where. Both also say where each call ran (`kind`:
-`mcp`, `http`, `sandbox`, `platform` for the Runtime's own tools, or `harness`),
-its `server`, the `skill` it ran and the `plugin` that brought its server or
-skill. A sandbox command (`bash`, `write` and the
-rest) is never run twice by the Runtime: a crash fails it to the model as
-`tool.interrupted`. When the model decides the same call again, in a later
-turn say, that is a new call with a new key: put a business key (an order or
-charge id) in the tool's input schema to refuse it too.
-
-`credential` works as for a remote MCP server: it names a `bearer` or `headers`
-slot of the manifest's runtime section bound to the tool's exact URL (as written,
-`{field}` parameters included; the Runtime checks it when the manifest is saved),
-and the vault of the session's Agent must hold a value for it, else the call fails
-before it is sent (`http.credential`). A credential with `via` sends the call there instead, such
-as a gateway, with the session owner in its identity header (a gateway has one
-URL, so a tool with `{field}` parameters fails with `http.credential`), and a `401` is `credential_rejected` to the model, not retried.
 Whether a call waits for a person is not the tool's to say: it is the Tenant's
-[tool policy](#tool-policy). An HTTP tool is also a flow stage (see [Flow agents](#flow-agents)), and runs
-only on the Runtime (a local `run()` reports `http.runtime-only`).
+[tool policy](#tool-policy).
 
 ## Tool policy
 
-Which MCP and HTTP tool calls run, wait for a person, or are refused is the
+Which MCP tool calls run, wait for a person, or are refused is the
 Tenant's tool policy, set by the operator on the Management API with a
 management key (`PUT /v1/tenant/tool-policy`, `admin.toolPolicy.put()` in
 `@nylorun/admin`). The Runtime applies it to every call of every harness as it
@@ -156,17 +101,17 @@ import { createAdmin } from "@nylorun/admin";
 
 await createAdmin().toolPolicy.put({
   rules: [
-    { effect: "ask", tool: "refund_order", reason: "Refunds need a person" },
-    { effect: "deny", tool: "refund_order", when: { amount: { gt: 10_000 } } },
+    { effect: "ask", server: "billing", tool: "refund_order", reason: "Refunds need a person" },
+    { effect: "deny", server: "billing", tool: "refund_order", when: { amount: { gt: 10_000 } } },
     { effect: "ask", server: "github", tool: "delete_*" },
   ],
 });
 ```
 
 A rule matches a call when every selector it sets matches: `tool` (the tool's
-own name: an MCP tool's name on its server, such as `delete_file`, or an HTTP
-tool's declared name; `*` matches any run of characters), `server` (an MCP
-server's name), `kind` (`mcp` or `http`), `agent` (the agent that calls it) and
+own name: an MCP tool's name on its server, such as `delete_file`; `*` matches any
+run of characters), `server` (an MCP server's name), `kind` (`mcp`, or `runtime`;
+a rule of kind `http` still reads and matches no call), `agent` (the agent that calls it) and
 `when` (fields of the call's input by dotted path, each tested with `equals`,
 `in`, `gt`, `gte`, `lt`, `lte` or `matches`). The strictest matching rule
 decides, and a call no rule matches runs. Name an MCP tool by `server` and
@@ -211,18 +156,11 @@ Runtime serves one Tenant, so nothing names it: the `tenant` option is gone
 is ignored.
 
 ```ts
-import { Agent, createClient, http } from "@nylorun/agents";
-import { z } from "zod";
+import { Agent, createClient } from "@nylorun/agents";
 
 const assistant = Agent({ id: "assistant", name: "Assistant" })
   .instructions("Use the available tools.")
-  .tools(
-    http({
-      name: "lookup",
-      input: z.object({ id: z.string() }),
-      url: "https://items.example.com/lookup",
-    }),
-  );
+  .mcp({ items: { type: "streamable-http", url: "https://items.example.com/mcp" } });
 
 // Explicit Runtime API client (options or env / link via createClient()).
 const client = createClient({
@@ -277,7 +215,7 @@ Each key names a server; its `name` defaults to the key and, when given, must eq
 
 Set a server's tools one by one with `tools`, keyed by the server's own tool names, `"*"` for the rest: `{ "*": { enabled: false }, search_issues: { enabled: true }, create_issue: { enabled: true } }` is an allowlist (whether a call waits for a person is the [tool policy](#tool-policy)). When an agent's MCP tools would fill more than a tenth of the model's context window, the Runtime defers them: the model finds them with `tool_search` and runs them with `tool_call`. `deferred: true` or `false`, on a tool or on the server, decides instead.
 
-A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the manifest is saved), and you write the credential into each Agent's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.agents.secrets.put`); the sessions on that Agent use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agentId })` in `@nylorun/admin` says which credential each server and HTTP tool of an Agent's manifest version would get from its vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
+A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the manifest is saved), and you write the credential into each Agent's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.agents.secrets.put`); the sessions on that Agent use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agentId })` in `@nylorun/admin` says which credential each server of an Agent's manifest version would get from its vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
 
 ## Agent manifests and Agents
 
@@ -338,7 +276,7 @@ A manifest can be authored as three files, so a runtime is shared by many agents
   "skills": "./skills",                      // each subfolder with a SKILL.md is a skill; its secrets, the frontmatter's
   "mcpServers": "./mcp.json",                // the Agent Plugins format
   "plugins": ["../../plugins/github"],       // folded in as .plugin() folds it
-  "credentials": { "linear": "linear" },     // MCP server or HTTP tool → runtime.secrets slot
+  "credentials": { "linear": "linear" },     // MCP server → runtime.secrets slot
   "memory": { "access": "read_write" },     // turns on the Agent's memory
   "requires": { "sandbox": "any", "secrets": ["GH_TOKEN"] } // checked here only
 }
@@ -362,15 +300,15 @@ if (composed.gaps.length > 0) throw new Error(composed.gaps.join("\n"));
 await client.agentManifests.save(composed);
 ```
 
-`gaps` names where the runtime misses the harness file's `requires` (`sandbox: "any"` needs kind `virtual` or `pod`, `"pod"` a pod; each of `secrets` a declared slot) and the gaps the Runtime would refuse it for (`sectionGaps`). `requires`, `credentials` and every `$schema` stay out of the document; a `credentials` name that is no server or HTTP tool, or a file that does not validate, throws `ComposeError`. JSON Schemas for editors: `@nylorun/core/schemas/agent-manifest.json`, `harness-manifest.json` and `runtime-manifest.json`.
+`gaps` names where the runtime misses the harness file's `requires` (`sandbox: "any"` needs kind `virtual` or `pod`, `"pod"` a pod; each of `secrets` a declared slot) and the gaps the Runtime would refuse it for (`sectionGaps`). `requires`, `credentials` and every `$schema` stay out of the document; a `credentials` name that is no MCP server, or a file that does not validate, throws `ComposeError`. JSON Schemas for editors: `@nylorun/core/schemas/agent-manifest.json`, `harness-manifest.json` and `runtime-manifest.json`.
 
 ### Agents
 
-With a sandbox (kind `virtual` or `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on a persistent `/workspace`. These tools run in the Runtime, not in your process. A `virtual` Agent's environment is an emulated shell in the Runtime's harness, which is not a VM boundary and takes no `image`; a `pod` runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers and HTTP tools.
+With a sandbox (kind `virtual` or `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on a persistent `/workspace`. These tools run in the Runtime, not in your process. A `virtual` Agent's environment is an emulated shell in the Runtime's harness, which is not a VM boundary and takes no `image`; a `pod` runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers.
 
 An Agent runs one version of its manifest at a time and evolves in place, with its id, disk, vault and sessions: a `put` on an existing one may change its `labels` and `owner` guard and moves it to the version its `manifest` names (`"name"` tracks the latest, `"name@n"` pins), `plan(id, input)` answers what that move would do, and a save of a new version moves every Agent that tracks the manifest. A harness change applies at once (each session's next turn runs it); a pod's runtime change waits for its next start on the same volume (`targetVersion`, `waitingFor: "start"`; `restart(id)` applies it now), and a start that fails goes back to the version it ran (`failedVersion`; `restart(id, { retry: true })` tries again). A version that adds a required secret waits for its value (`waitingFor: "secrets"`). `list({ outdated: true })` lists the Agents still moving. Its manifest's name, kind, harness and storage are fixed (`409 agent_fixed_field`): `fork(id, { id: next, manifest? })` makes a new Agent (default the source's manifest, tracking), with the source's disk (`disk`: `latest`, a version, or `empty`) and the secrets the new manifest declares (`secrets: "none"` copies none), and `planFork` answers what a fork would do. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/artifacts` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's); `lifecycle.deleteAfter` deletes the Agent, its vault and its files once nothing has used it that long. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
 
-Secrets are write-only: `client.agents.secrets.put(id, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. When the manifest declares the secret's slot (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.agents.secrets.put("bot", "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers and HTTP tools at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
+Secrets are write-only: `client.agents.secrets.put(id, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. When the manifest declares the secret's slot (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.agents.secrets.put("bot", "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
 
 Sessions on one Agent share its `/workspace` and run their turns at the same time (one turn per session); which sessions work on one disk, and when, is your app's call. Stop, reset, snapshot and restore wait until no turn runs (`409 agent_busy`). Deleting a session only detaches it. With `owner` set, a session of another owner is `403 agent_owner_mismatch` (a caller acting for a person gets the `404` of a missing Agent), checked when it opens and at every turn start. An Agent's view says what it runs (`manifest`, `resolvedVersion`, `tracking`), its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`), its compute (`compute.state`) and its slots. `client.agents.list({ labels, state, manifest })`, `page`, `get(id)`, `events(id, { types, since, until })` (its lifecycle, and `agent.egress` for every connection its sandbox opens, naming the turns that were running), `stop(id)`, `reset(id)` and `delete(id)` manage them, and `npx nylorun agents list | put | rm` does the same from the command line. Acting for a person (`app.as(...)`), changing an Agent or its secrets needs `agents:write`, and saving a manifest `agent-manifests:write`. A trusted issuer's token reaches only the Agents its issuer grants (the identity file's `agents` templates, exact ids or prefixes ending in `/*`), checked at every turn start. The Tenant holds at most `limits.environments` of them (`PUT /v1/tenant/sandbox`, default 100).
 
@@ -435,7 +373,7 @@ every later stage gets the previous stage's output. So each agent returns, throu
 `.output()` schema, what the next stage needs.
 
 ```ts
-import { Agent, VerdictSchema, http } from "@nylorun/agents";
+import { Agent, VerdictSchema } from "@nylorun/agents";
 import { z } from "zod";
 
 const planner = Agent({ id: "planner" })
@@ -454,14 +392,11 @@ const prWriter = Agent({ id: "pr-writer" })
   .instructions("Return the summaries you are given as { summaries }.")
   .output(z.object({ summaries: z.array(z.string()) }));
 
-// Your service serves POST /pull-requests and answers { url }.
-const openPr = http({
-  name: "open_pr",
-  input: z.object({ summaries: z.array(z.string()) }),
-  output: z.object({ url: z.string() }),
-  url: "https://ci.example.com/pull-requests",
-  credential: "github",
-});
+// Your CI's MCP server has the tool open_pr, which answers { url }.
+const prOpener = Agent({ id: "pr-opener" })
+  .instructions("Open a pull request with open_pr from the summaries you are given. Return { url }.")
+  .mcp({ ci: { type: "streamable-http", url: "https://ci.example.com/mcp", credential: "github" } })
+  .output(z.object({ url: z.string() }));
 
 const implementFeature = Agent({
   id: "implement-feature",
@@ -469,7 +404,7 @@ const implementFeature = Agent({
 })
   .pipe(planner)
   .map(Agent({ id: "code" }).loop(coder, { verify: reviewer, max: 2 }), { id: "implement" })
-  .pipe(prWriter, openPr);
+  .pipe(prWriter, prOpener);
 
 // The agent the person talks to: it calls the flow.
 export const shipFeature = Agent({ id: "ship-feature" })
@@ -479,9 +414,9 @@ export const shipFeature = Agent({ id: "ship-feature" })
 export const agents = [shipFeature];
 ```
 
-The Tenant's [tool policy](#tool-policy) decides a flow's HTTP stages as it decides an
-agent's HTTP tool calls: an `ask` rule on `open_pr` pauses the flow's turn until a person
-approves the call, and the flow session's `pending()` lists the wait.
+The Tenant's [tool policy](#tool-policy) decides the tool calls of a flow's agents as it
+decides any agent's: an `ask` rule on `open_pr` (server `ci`) pauses the turn of the agent that
+calls it until a person approves the call, and the flow session's `pending()` lists the wait.
 
 | Stage | Role |
 | --- | --- |
@@ -489,7 +424,7 @@ approves the call, and the flow session's `pending()` lists the wait.
 | **`.switch({ ...cases, default? })`** | Run the case the previous output names: a string, or its `route` field |
 | **`.parallel(branches)`** | Fixed named branches at once, same input; output is an object |
 | **`.map(each)`** | Run `each` once per item of the previous output: an array, or its `items`; output is an array |
-| **`.loop(body, { verify, max })`** | Run `body`, ask `verify` (an agent, or `http({ url })`), run again with its feedback until it passes, at most `max` times |
+| **`.loop(body, { verify, max })`** | Run `body`, ask the verifier agent `verify`, run again with its feedback until it passes, at most `max` times |
 
 Every stage takes `{ id }` to name it (`.loop` takes it beside `verify` and `max`).
 `flow()` builds a sequence with no id for a case, branch, map item or loop body that
@@ -500,51 +435,11 @@ sees the flow's input, as the original request, before its own input. Types flow
 each stage's `.output()` schema to the flow's output. `.step(x, { id })` is a
 deprecated alias for `.pipe(x.withId(id))`.
 
-An [HTTP tool](#http-tools) is a stage too: in `.pipe()`, a case, a Map item or a Loop
-body. Its input is the previous output, which must match the tool's `input` (an
-object); a mismatch the build can see, such as an agent with no `.output()` before it,
-is refused (`flow.input-mismatch`), and any other fails the stage when it runs
-(`tool.invalid-input`). The Runtime makes the request as for an agent's HTTP tool, with
-`Nylorun-Agent-Id` set to the flow's id and `credential` taken from the
-vault of the flow session's Agent (the calling agent's); its answer is the next stage's input. A failure status, a timeout or
-an answer that does not match `output` fails the stage with its code (`http.status`,
-`http.timeout`, `tool.invalid-output`, …). A Loop body that starts with an HTTP stage
-is retried with the Loop's input, not the feedback.
-
-A Loop may be judged by your service instead of an agent: `http({ url, method?,
-credential?, timeoutMs? })`, with no name or input, is an HTTP verifier. Its method is
-`POST`, `PUT` or `PATCH` and its URL has no `{field}` parameters, because the Runtime
-sends `{ input, output, iteration }` (the Loop's input, the attempt's output, its
-number) and reads a verdict, `{ pass, feedback? }`, from the answer; anything else, or a
-failed request, fails the Loop (`loop.verify-failed`). Its verdicts are recorded as
-`loop.verified`, as an agent's are.
-
-```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
-
-const order = Agent({ id: "order" })
-  .instructions("Name the order to refund as { orderId }.")
-  .output(z.object({ orderId: z.string() }));
-
-const refund = http({
-  name: "refund",
-  input: z.object({ orderId: z.string() }),
-  output: z.object({ refundId: z.string() }),
-  url: "https://billing.example.com/refunds",
-  credential: "billing",
-});
-
-const fixer = Agent({ id: "fixer" }).instructions("Fix the failing test.");
-
-// Two flows, each one a subagent of the agent that calls it.
-const refunds = Agent({ id: "refunds", description: "Refunds the order a request names." }).pipe(order, refund);
-const fixTests = Agent({ id: "fix-tests", description: "Fixes the failing tests until CI passes." }).loop(fixer, {
-  verify: http({ url: "https://ci.example.com/verify", credential: "ci" }),
-  max: 3,
-});
-export const desk = Agent({ id: "desk" }).instructions("Refund orders and fix tests when asked.").subagents(refunds, fixTests);
-```
+A flow calls your services through its agents: a stage that needs a tool is an agent whose
+remote MCP server has it, told what to call and to return the answer as its `.output()`. HTTP
+stages and HTTP verifiers are no longer supported: `agentManifests.save` refuses a flow with a
+tool stage that has `http` or a Loop whose `verify` is `{ http }` (`400 http_tools_removed`), and
+a Loop is judged by a verifier agent, which may call your service through an MCP server.
 
 Agents inside a flow keep their own sessions, linked from the flow's session and
 named by the agent: its id (or `.withId("…")`), with `[i]` for each Map item and a
@@ -553,7 +448,7 @@ wrapping a step in `.loop()` or moving it between cases keeps its session. An ag
 may appear once per flow; use it again under a new id with `writer.withId("final-writer")`
 (`flow.duplicate-leaf`). A code tool stage (`.pipe(tool({ run }))`) runs only in the local
 engine: the Runtime runs flows from their manifests alone, so `agentManifests.save` refuses a
-flow with one. Use an HTTP stage instead.
+flow with one. Use an agent stage whose MCP server has the tool instead.
 
 A flow runs on its caller's Agent: the flow's session and every linked session in the flow
 run on the Agent the calling session runs on, with its sandbox and vault; turns within one
@@ -574,7 +469,7 @@ link). Agents do not hash the manifest; a session pins the manifest version its 
 when it opens, and the digest of the loop manifest made from it. Model selection and model credentials belong to
 the Tenant.
 
-The Runtime sends a lost MCP or HTTP tool call again with the same key, then fails it to the
+The Runtime sends a lost MCP tool call again with the same key, then fails it to the
 model as `tool.interrupted` (see **How tool calls are delivered**).
 In the local engine (`@nylorun/harness/run`), `tool({ run })` tools receive state, info,
 identity, resume, signal, approval/response helpers and memoized `step`. Agent definitions

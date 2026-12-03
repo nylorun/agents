@@ -6,7 +6,7 @@ import { z } from "zod";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { compileAgentFolder, folderTextPaths, type AgentFolderDiagnostic, type AgentFolderEntry } from "../src/folder/index.js";
-import { Agent, DELEGATE_INPUT_SCHEMA, http } from "../src/define.js";
+import { Agent, DELEGATE_INPUT_SCHEMA } from "../src/define.js";
 import { harnessSectionOf, sectionGaps } from "../src/definition/sections.js";
 
 /** Flows, subagents and vendored plugins in an agent folder. */
@@ -34,20 +34,21 @@ function compile(files: Record<string, string | Uint8Array | undefined>, name?: 
 const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "error");
 const agentMd = (name: string, description: string, body = "", extra = "") => `---\nname: ${name}\ndescription: ${description}\n${extra}---\n${body}`;
 
-/** A small flow: draft, checked by an editor in a loop, then published by an HTTP stage. */
+/** A small flow: draft, checked by an editor in a loop, then published by an agent whose tool is a remote MCP server's. */
 const FLOW = {
   "AGENT.md": agentMd("brief", "Writes a brief.", "", "inputSchema: ./input.schema.json\n"),
   "input.schema.json": `{ "type": "object", "properties": { "topic": { "type": "string" } } }`,
   "flow.json": `{
   "chain": [
     { "id": "draft", "loop": { "run": { "agent": "writer" }, "verify": { "agent": "editor" }, "max": 3 } },
-    { "id": "publish", "tool": "publish" }
+    { "id": "publish", "agent": "publisher" }
   ]
 }
 `,
-  "tools/publish.json": `{ "description": "Publish it.", "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/publish", "credential": "CMS_TOKEN" } }`,
   "agents/writer/AGENT.md": agentMd("writer", "Writes the draft.", "Write it.\n"),
   "agents/editor/AGENT.md": agentMd("editor", "Checks the draft.", "Check it.\n"),
+  "agents/publisher/AGENT.md": agentMd("publisher", "Publishes the draft.", "Publish it.\n"),
+  "agents/publisher/mcp.json": `{ "mcpServers": { "cms": { "type": "streamable-http", "url": "https://cms.example.com/mcp" } } }`,
 };
 
 describe("agent folders: subagents", () => {
@@ -62,12 +63,12 @@ describe("agent folders: subagents", () => {
         required: ["answer"],
         additionalProperties: false,
       }),
-      "agents/research/tools/now.json": `{ "description": "The time.", "inputSchema": { "type": "object" }, "http": { "url": "https://tools.example.com/now" } }`,
+      "agents/research/mcp.json": `{ "mcpServers": { "clock": { "type": "streamable-http", "url": "https://tools.example.com/mcp" } } }`,
     });
     expect(errors(result.diagnostics)).toEqual([]);
     const research = Agent({ id: "research", description: "Researches one question." })
       .instructions("Research.")
-      .tools(http({ name: "now", description: "The time.", input: { type: "object" }, url: "https://tools.example.com/now" }))
+      .mcp({ clock: { type: "streamable-http", url: "https://tools.example.com/mcp" } })
       .output(z.object({ answer: z.string() }));
     const lead = Agent({ id: "lead", description: "Leads the work." }).instructions("Lead.").subagents(research).build();
     expect(result.manifest!.harness).toEqual(harnessSectionOf(lead.manifest));
@@ -87,20 +88,6 @@ describe("agent folders: subagents", () => {
     const research = Agent({ id: "research", description: "Researches a question and reports back." }).pipe(agent("searcher")).pipe(agent("summarizer"));
     const lead = Agent({ id: "lead", description: "Leads the work." }).instructions("Lead.").subagents(research).build();
     expect(result.manifest!.harness).toEqual(harnessSectionOf(lead.manifest));
-  });
-
-  it("derives a subagent's slot in the root's runtime section, named by its file, line and column", () => {
-    const result = compile({
-      "AGENT.md": agentMd("lead", "Leads.", "Lead.\n"),
-      "agents/shop/AGENT.md": agentMd("shop", "Looks up orders.", "Look.\n"),
-      "agents/shop/tools/order.json": `{\n  "inputSchema": { "type": "object" },\n  "http": { "url": "https://shop.example.com/orders", "credential": "SHOP" }\n}\n`,
-    });
-    expect(errors(result.diagnostics)).toEqual([]);
-    expect(result.manifest!.runtime).toEqual({ kind: "none", secrets: { SHOP: { type: "bearer", url: "https://shop.example.com/orders", required: true } } });
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({ code: "slot_derived", file: "agents/shop/tools/order.json", line: 3, column: 69, pointer: "/runtime/secrets/SHOP" }),
-    );
-    expect(sectionGaps(result.manifest!)).toEqual([]);
   });
 
   it("keeps file, line and column for a typo inside a subagent", () => {
@@ -132,11 +119,9 @@ describe("agent folders: subagents", () => {
     ]);
   });
 
-  it("refuses a credential an embedded agent cannot carry, an id that is no tool name, and a name used twice", () => {
+  it("refuses a credential an embedded agent cannot carry, and an id that is no tool name", () => {
     const result = compile({
       "AGENT.md": agentMd("lead", "Leads.", "Lead.\n"),
-      "tools/shop.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://shop.example.com/" } }`,
-      "agents/shop/AGENT.md": agentMd("shop", "Shops.", "Shop.\n"),
       "agents/gh/AGENT.md": agentMd("gh", "GitHub.", "Go.\n"),
       "agents/gh/mcp.json": `{\n  "mcpServers": {\n    "github": { "type": "sse", "url": "https://mcp.example.com/", "headers": { "Authorization": "Bearer \${GH}" } }\n  }\n}\n`,
       "agents/my.agent/AGENT.md": agentMd("my.agent", "Dotted.", "Go.\n"),
@@ -144,7 +129,6 @@ describe("agent folders: subagents", () => {
     expect(errors(result.diagnostics).map((item) => [item.code, item.file, item.line ?? null])).toEqual([
       ["credential_unsupported", "agents/gh/mcp.json", 3],
       ["agent_name", "agents/my.agent/AGENT.md", null],
-      ["tool_twice", "agents/shop/AGENT.md", null],
     ]);
   });
 
@@ -169,7 +153,7 @@ describe("agent folders: subagents", () => {
 });
 
 describe("agent folders: flows", () => {
-  it("compiles flow.json to the workflow harness, with the agents and tools its nodes name", () => {
+  it("compiles flow.json to the workflow harness, with the agents its nodes name", () => {
     const result = compile(FLOW);
     expect(errors(result.diagnostics)).toEqual([]);
     expect(result.manifest).toEqual({
@@ -182,23 +166,21 @@ describe("agent folders: flows", () => {
         root: {
           chain: [
             { id: "draft", loop: { run: { agent: "writer" }, verify: { agent: "editor" }, max: 3 } },
-            {
-              id: "publish",
-              tool: {
-                name: "publish",
-                description: "Publish it.",
-                inputSchema: { type: "object" },
-                http: { url: "https://cms.example.com/publish", credential: "CMS_TOKEN" },
-              },
-            },
+            { id: "publish", agent: "publisher" },
           ],
         },
         agents: {
           writer: { manifestSchemaVersion: 7, id: "writer", description: "Writes the draft.", instructions: ["Write it."] },
           editor: { manifestSchemaVersion: 7, id: "editor", description: "Checks the draft.", instructions: ["Check it."] },
+          publisher: {
+            manifestSchemaVersion: 7,
+            id: "publisher",
+            description: "Publishes the draft.",
+            instructions: ["Publish it."],
+            mcpServers: { cms: { name: "cms", type: "streamable-http", url: "https://cms.example.com/mcp" } },
+          },
         },
       },
-      runtime: { kind: "none", secrets: { CMS_TOKEN: { type: "bearer", url: "https://cms.example.com/publish", required: true } } },
     });
     expect(sectionGaps(result.manifest!)).toEqual([]);
   });
@@ -220,26 +202,32 @@ describe("agent folders: flows", () => {
     const built = Agent({ id: "brief", description: "Writes a brief." })
       .loop(agent("writer", "Writes the draft.", "Write it."), { verify: agent("editor", "Checks the draft.", "Check it."), max: 3, id: "draft" })
       .pipe(
-        http({ name: "publish", description: "Publish it.", input: { type: "object" }, url: "https://cms.example.com/publish", credential: "CMS_TOKEN" }),
+        agent("publisher", "Publishes the draft.", "Publish it.")
+          .mcp({ cms: { type: "streamable-http", url: "https://cms.example.com/mcp" } })
+          .withId("publish"),
       )
       .build();
-    const harness = harnessSectionOf(built.manifest) as { root: { chain: Record<string, unknown>[] } };
-    // The builder names a stage by its tool; the folder's node names it "publish" with id.
-    expect(result.manifest!.harness).toEqual({ ...harness, root: { chain: [harness.root.chain[0], { ...harness.root.chain[1], id: "publish" }] } });
+    expect(result.manifest!.harness).toEqual(harnessSectionOf(built.manifest));
   });
 
-  it("verifies with an HTTP tool: { tool } in the folder, { http } in the manifest", () => {
+  it("refuses a tool stage and a tool verifier: HTTP tools are no longer supported", () => {
     const result = compile({
       ...FLOW,
-      "flow.json": `{ "loop": { "run": { "agent": "writer" }, "verify": { "tool": "check" }, "max": 2 } }`,
-      "tools/publish.json": undefined,
-      "tools/check.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/check" } }`,
+      "flow.json": `{\n  "chain": [\n    { "loop": { "run": { "agent": "writer" }, "verify": { "tool": "check" }, "max": 2 } },\n    { "tool": "publish" }\n  ]\n}\n`,
       "agents/editor/AGENT.md": undefined,
+      "agents/publisher/AGENT.md": undefined,
+      "agents/publisher/mcp.json": undefined,
     });
-    expect(errors(result.diagnostics)).toEqual([]);
-    expect((result.manifest!.harness as { root: unknown }).root).toEqual({
-      loop: { run: { agent: "writer" }, verify: { http: { url: "https://cms.example.com/check" } }, max: 2 },
-    });
+    expect(result.manifest).toBeUndefined();
+    expect(errors(result.diagnostics)).toEqual([
+      expect.objectContaining({ code: "http_tool_removed", file: "flow.json", line: 3, message: expect.stringContaining('"verify": { "agent": "<id>" }') }),
+      expect.objectContaining({
+        code: "http_tool_removed",
+        file: "flow.json",
+        line: 4,
+        message: expect.stringMatching(/^HTTP tools are no longer supported: serve tool 'publish' from a remote MCP server.*mcp\.json/),
+      }),
+    ]);
   });
 
   it("compiles repo-brief as a folder: 26 files, an agent whose subagent is a flow with a sub-flow over one flat agents/", () => {
@@ -276,14 +264,12 @@ describe("agent folders: flows", () => {
       "AGENT.md": agentMd("top", "Top."),
       "flow.json": `{ "chain": [{ "agent": "research" }] }`,
       "agents/research/AGENT.md": agentMd("research", "Research."),
-      "agents/research/flow.json": `{\n  "chain": [\n    { "agent": "writter" },\n    { "tool": "publsh" }\n  ]\n}\n`,
-      "agents/research/tools/publish.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://x.example.com/p" } }`,
+      "agents/research/flow.json": `{\n  "chain": [\n    { "agent": "writter" },\n    { "agent": "editor" }\n  ]\n}\n`,
       "agents/writer/AGENT.md": agentMd("writer", "Writes.", "Write.\n"),
+      "agents/editor/AGENT.md": agentMd("editor", "Edits.", "Edit.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([
       expect.objectContaining({ code: "agent_unknown", file: "agents/research/flow.json", line: 3, column: 16, message: "No agent writter is in the flow root's agents/. Did you mean 'writer'?" }),
-      expect.objectContaining({ code: "tool_unknown", file: "agents/research/flow.json", line: 4, column: 15, message: expect.stringContaining("Did you mean 'publish'?") }),
-      expect.objectContaining({ code: "tool_unused", file: "agents/research/tools/publish.json" }),
     ]);
     expect(result.diagnostics).toContainEqual(expect.objectContaining({ severity: "warning", code: "agent_unused", file: "agents/writer/AGENT.md" }));
   });
@@ -294,7 +280,7 @@ describe("agent folders: flows", () => {
     expect(result.diagnostics).toContainEqual(
       expect.objectContaining({ severity: "warning", code: "agent_unused", file: "agents/reviewer/AGENT.md", message: expect.stringContaining("No flow.json under the flow root names reviewer") }),
     );
-    expect(Object.keys((result.manifest!.harness as { agents: object }).agents)).toEqual(["writer", "editor"]);
+    expect(Object.keys((result.manifest!.harness as { agents: object }).agents)).toEqual(["writer", "editor", "publisher"]);
   });
 
   it("refuses what a flow has none of", () => {
@@ -342,10 +328,10 @@ describe("agent folders: flows", () => {
       column: 83,
       message: expect.stringContaining("max"),
     });
-    expect(run(`{ "tool": { "name": "publish" } }`)[0]).toMatchObject({ code: "flow_invalid", message: expect.stringContaining("tools/<name>.json") });
+    expect(run(`{ "tool": { "name": "publish" } }`)[0]).toMatchObject({ code: "http_tool_removed", message: expect.stringContaining("remote MCP server") });
     expect(run(`{ "loop": { "run": { "agent": "writer" }, "verify": { "http": { "url": "https://x.example.com" } }, "max": 1 } }`)[0]).toMatchObject({
-      code: "flow_invalid",
-      message: expect.stringContaining('"verify": { "tool": "<name>" }'),
+      code: "http_tool_removed",
+      message: expect.stringContaining('"verify": { "agent": "<id>" }'),
     });
   });
 });

@@ -8,8 +8,8 @@
  *
  * The collector is `otel/opentelemetry-collector` with its file exporter, in the test stack's
  * `traces` profile (`NYLORUN_TEST_PROFILES=traces npm run test:stack:up`); without it this file
- * skips. One turn crosses an MCP server (with a bearer from the Agent's vault), an HTTP
- * tool and a sandbox command, which opens a tunnel through egress-gate.
+ * skips. One turn crosses an MCP server (with a bearer from the Agent's vault) and a sandbox
+ * command, which opens a tunnel through egress-gate.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { Agent, http } from "@nylorun/core/define";
+import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startEgressGate, storeEgressRecord, type EgressGate } from "../src/gates/egress.js";
 import type { SandboxBackend } from "../src/sandbox/types.js";
@@ -115,17 +115,6 @@ async function mcpServer(): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
 }
 
-/** An HTTP tool. */
-async function hookServer(): Promise<string> {
-  const server = createServer(async (req, res) => {
-    for await (const _ of req);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
-}
-
 /**
  * Opens one tunnel through egress-gate to `releases.test:443` (an echo server), sends a TLS
  * ClientHello for that host, as the gate requires on 443, and closes it.
@@ -162,7 +151,6 @@ const model: ModelProvider = async (effect) => {
   return {
     output: [
       { type: "tool-call", id: "c-mcp", name: "notes__lookup", args: { id: 7 } },
-      { type: "tool-call", id: "c-http", name: "hook", args: { n: 1 } },
       { type: "tool-call", id: "c-bash", name: "bash", args: { command: "curl https://releases.test" } },
     ],
   };
@@ -249,7 +237,6 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const manifest = Agent({ id: "bot", name: "Bot" })
       .instructions(PROMPT)
       .mcp({ notes: { name: "notes", type: "streamable-http", url: mcpUrl } })
-      .tools(http({ name: "hook", input: z.object({ n: z.number() }), url: await hookServer() }))
       .build().manifest;
     await deploy(runtime.url, headers, manifest, {
       id: "ws/s1",
@@ -291,7 +278,7 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const traceId = answered[0]!.traceId;
     const names = answered.map((span) => span.name).sort();
     expect(names).toEqual(
-      ["chat", "chat", "execute_tool bash", "execute_tool hook", "execute_tool notes__lookup", "invoke_agent bot"].sort(),
+      ["chat", "chat", "execute_tool bash", "execute_tool notes__lookup", "invoke_agent bot"].sort(),
     );
     await until("the turn's spans in the collector", () => collected().filter((span) => span.traceId === traceId).length >= answered.length, 30_000);
     const inCollector = collected().filter((span) => span.traceId === traceId);

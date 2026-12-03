@@ -65,7 +65,7 @@ Management keys are issued on the Tenant's machine only:
 | `admin.models` | `catalog()`, `providers()`, `get()`, `put(request)`, `select(request)`, `setInputs(request)`, `usage(query)`, `budgets.get()`, `budgets.put(request)` | `/v1/tenant/models`, `/providers`, `/model`, `/model/selection`, `/models/inputs`, `/usage`, `/budgets` |
 | `admin.coverage` | called directly: `admin.coverage({ agentId })`, an Agent's id | `POST /v1/tenant/credential-coverage` |
 | `admin.mcp` | `preview({ url, type?, name?, agentId? })` | `POST /v1/tenant/mcp/preview` |
-| `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP and HTTP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
+| `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
 | `admin.signingKeys` | `list()`, `rotate({ force? })`, `revoke(kid)` | `/v1/tenant/signing-keys…` |
 | `admin.settings` | `sandbox.get()`, `sandbox.put(request)`, `artifacts.get()`, `artifacts.put(request)`, `skills.get()`, `skills.put(request)`, `limits.get()`, `limits.put(request)` | `/v1/tenant/sandbox`, `/v1/tenant/artifacts`, `/v1/tenant/skills`, `/v1/tenant/limits` |
 
@@ -84,16 +84,16 @@ await admin.keys.list(); // [{ id, role, createdAt }]
 await admin.keys.delete("backend"); // true when it existed
 ```
 
-Credentials for MCP servers, HTTP tools and skills are not the Management
+Credentials for MCP servers and skills are not the Management
 API's: each Agent has one vault, whose secrets the app writes on the
 Runtime API (`client.agents.secrets.put` in
 [`@nylorun/agents`](../agents/README.md), `PUT /v1/agents/{id}/secrets/{name}`)
-and never reads back. See "MCP servers and HTTP tools" in
-[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools), with
+and never reads back. See "MCP servers" in
+[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), with
 gateway recipes.
 
 `admin.coverage` says what a session on an Agent would send for each MCP server
-and HTTP tool credential of the manifest version the Agent runs, from the
+of the manifest version the Agent runs, from the
 Agent's vault, before any session starts: `covered` (with the secret's name and
 `via`) or `missing`. It reads no secret and calls no server (Host feature
 `credential-coverage`).
@@ -181,8 +181,9 @@ the tool policy and budgets (`toolRules`, `toolRuleFieldChars`, `toolRuleTextCha
 `triggerRunRetentionMs`, `webhookBodyBytes`, `wakeMaxAheadMs`, `wakeNoteChars`), memory (`memoryBytes`, `memoriesPerAgent`, `memoryIndexLines`, `memoryIndexBytes`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
 `diskLeaseMs`, `diskPodWaitMs`), model calls (`modelRequestMs`, `modelIdleMs`,
 `modelAttempts`, `modelRetryDelayMs`, `modelProviderRetries`,
-`modelRetryDelayMaxMs`) and tools (`toolAttempts`, `httpToolTimeoutMs`,
-`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`). A limit left out takes
+`modelRetryDelayMaxMs`) and tools (`toolAttempts`,
+`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`; `httpToolTimeoutMs` is still
+accepted and returned, and no longer used: HTTP tools are no longer supported). A limit left out takes
 its default; one above its ceiling, which a dependency such as S2's 1 MiB record
 or a JavaScript timer sets, is refused with `400`. See DEPLOYMENT.md's Runtime
 limits for each one's default and ceiling.

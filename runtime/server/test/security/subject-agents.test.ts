@@ -18,7 +18,7 @@ import { APP, startSubjectTenant, type SubjectTenant } from "./subjects.js";
 const model: ModelProvider = async (effect: { input: unknown }) => {
   const input = effect.input as ModelCall;
   if (input.prompt.at(-1)?.kind === "tool-result") return { output: [{ type: "text", text: "shipped" }] };
-  return { output: [{ type: "tool-call", id: "call-1", name: "lookup_order", args: { orderId: "o1" } }] };
+  return { output: [{ type: "tool-call", id: "call-1", name: "tools__lookup_order", args: { orderId: "o1" } }] };
 };
 
 let tenant: SubjectTenant;
@@ -35,7 +35,7 @@ afterAll(async () => {
 it("pauses a subject's turn on its own Agent for a rule naming the manifest, and streams its events", async () => {
   const app = createClient({ url: tenant.runtime.url, key: APP });
   const desk = Agent({ id: "desk", name: "Desk" })
-    .tools(service.tool("lookup_order", { input: z.object({ orderId: z.string() }), output: z.object({ status: z.string() }) }))
+    .mcp(service.mcp({ lookup_order: { input: z.object({ orderId: z.string() }), output: z.object({ status: z.string() }) } }))
     .build();
   await app.agentManifests.save({ agent: desk });
   await setToolPolicy(tenant.runtime, [{ effect: "ask", tool: "lookup_order", agent: "desk" }]);

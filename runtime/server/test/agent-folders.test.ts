@@ -211,8 +211,9 @@ describe("saving a flow folder", () => {
   /** The flow, as a folder of its own: a flow root, with one flat `agents/`. */
   const FLOW = {
     "AGENT.md": md("brief", "Drafts and publishes a brief."),
-    "flow.json": `{ "chain": [{ "agent": "draft" }, { "tool": "publish" }] }`,
-    "tools/publish.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/publish", "credential": "CMS_TOKEN" } }`,
+    "flow.json": `{ "chain": [{ "agent": "draft" }, { "agent": "publisher" }] }`,
+    "agents/publisher/AGENT.md": md("publisher", "Publishes.", "Publish the brief with the cms server's publish tool.\n"),
+    "agents/publisher/mcp.json": `{ "mcpServers": { "cms": { "type": "streamable-http", "url": "https://cms.example.com/mcp" } } }`,
     "agents/draft/AGENT.md": md("draft", "Drafts until the editor passes it."),
     "agents/draft/flow.json": `{ "loop": { "run": { "agent": "writer" }, "verify": { "agent": "editor" }, "max": 2 } }`,
     "agents/writer/AGENT.md": md("writer", "Writes.", "Write the brief.\n"),
@@ -224,7 +225,7 @@ describe("saving a flow folder", () => {
     ...Object.fromEntries(Object.entries(FLOW).map(([path, text]) => [`agents/brief/${path}`, text])),
   };
 
-  it("saves an agent whose subagent is a flow, its sub-flow naming agents from the flow's agents/, with its HTTP stage's slot derived", async () => {
+  it("saves an agent whose subagent is a flow, its sub-flow naming agents from the flow's agents/", async () => {
     const saved = await saveFolder("desk", DESK);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const manifest = (await get("/v1/agent-manifests/desk")).body.manifest;
@@ -233,12 +234,31 @@ describe("saving a flow folder", () => {
         name: "brief",
         agent: expect.objectContaining({
           kind: "workflow",
-          root: { chain: [{ agent: "draft" }, { tool: expect.objectContaining({ name: "publish" }) }] },
-          agents: { draft: expect.objectContaining({ kind: "workflow", agents: { writer: expect.objectContaining({ id: "writer" }), editor: expect.objectContaining({ id: "editor" }) } }) },
+          root: { chain: [{ agent: "draft" }, { agent: "publisher" }] },
+          agents: {
+            draft: expect.objectContaining({ kind: "workflow", agents: { writer: expect.objectContaining({ id: "writer" }), editor: expect.objectContaining({ id: "editor" }) } }),
+            publisher: expect.objectContaining({ mcpServers: { cms: expect.objectContaining({ url: "https://cms.example.com/mcp" }) } }),
+          },
         }),
       }),
     ]);
-    expect(manifest.runtime.secrets.CMS_TOKEN).toMatchObject({ type: "bearer", url: "https://cms.example.com/publish" });
+  });
+
+  it("refuses a flow stage that names an HTTP tool, with the tool file, as no longer supported", async () => {
+    const refused = await saveFolder("desk-http", {
+      ...DESK,
+      "AGENT.md": md("desk-http", "Briefs the team.", "Call brief.\n"),
+      "agents/brief/flow.json": `{ "chain": [{ "agent": "draft" }, { "tool": "publish" }] }`,
+      "agents/brief/tools/publish.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/publish" } }`,
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body.details.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "http_tool_removed", file: "agents/brief/tools/publish.json" }),
+        expect.objectContaining({ code: "http_tool_removed", file: "agents/brief/flow.json" }),
+      ]),
+    );
+    expect((await get("/v1/agent-manifests/desk-http")).status).toBe(404);
   });
 
   it("refuses a flow at the folder's root: a flow runs only as a tool an agent calls", async () => {

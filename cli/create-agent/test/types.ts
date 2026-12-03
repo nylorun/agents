@@ -39,6 +39,8 @@ await client.saveAgent(agent);
 const linked = await createClient();
 await linked.agentManifests.save({ agent });
 await linked.agents.put("test", { manifest: "test" });
+// @ts-expect-error HTTP tools were removed: serve the tool from a remote MCP server.
+void sdk.http;
 // @ts-expect-error Action handlers were removed: the Runtime runs agents from their manifests alone.
 void sdk.createActionHandler;
 // @ts-expect-error Action sandboxes went with them.

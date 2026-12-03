@@ -42,7 +42,6 @@ export {
   isBuiltWorkflow,
   flow,
   tool,
-  http,
   defineSchema,
   ToolError,
   // The harness section `agentManifests.save` makes from a built agent or flow, and the gaps the
@@ -56,7 +55,6 @@ export type {
   Named,
   LoopOptions,
   StageOptions,
-  HttpTarget,
 } from "@nylorun/core/define";
 export type {
   AgentOptions,

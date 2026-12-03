@@ -4,7 +4,7 @@ This release supports one machine: the **local Tenant** that `nylorun start`
 runs for a project (the Runtime, its gateway and harness, Studio, Postgres, Restate,
 s2-lite and RustFS, as Docker Compose project `nylorun-<tenant>`), an installation that
 serves that one **Tenant**, and the services the application's agents call as
-tools (HTTP tools and remote MCP servers) on the same machine or reachable from it.
+tools (remote MCP servers) on the same machine or reachable from it.
 
 ```sh
 npx nylorun start
@@ -18,7 +18,7 @@ prints the Runtime and Studio URLs. `npm start` runs
 `node dist/src/main.js`, which saves the application's agent manifests to the
 Runtime and makes their Agents, using two variables: `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY`, or through
 the Project link. The Runtime runs no code of the application's during a session:
-an agent's tools are HTTP tools and remote MCP servers, whose URLs must be
+an agent's tools are remote MCP servers' (and agents used as tools), whose URLs must be
 reachable from the Runtime (the local Tenant's containers map `localhost` to
 this machine). In the project the SDK reads the Project link that `nylorun
 start` wrote; a supervisor that starts the app elsewhere sets the two variables
@@ -301,8 +301,8 @@ On the app server's machine:
   `npx nylorun tenant keys put app-server` there prints one once.
   Keep the key in the app server's secret store.
 - Set `NYLORUN_RUNTIME_URL` to the proxy's URL (`https://runtime.example.com`)
-  for the client; keep `NYLORUN_SERVER_KEY` as printed. The services the
-  agents' HTTP tools call must be at URLs the Runtime's machine can reach (the
+  for the client; keep `NYLORUN_SERVER_KEY` as printed. The MCP servers the
+  agents call must be at URLs the Runtime's machine can reach (the
   app server's address on the network, or a tunnel); allow that traffic.
 - To check a placement end to end, run the remote check from a checkout of this
   repository on the app server's machine, against an installation made for it:
@@ -347,7 +347,7 @@ which had agent definitions, environment manifests and Environments:
   `pod`, a container with its own volume on the Tenant's cluster, once sandbox pods are enabled
   (`nylorun local sandbox enable`), where its sessions' turns run; or `none` (also a manifest
   with no `runtime` section), a vault and no compute, for agents that use only remote MCP
-  servers and HTTP tools.
+  servers.
 - **What it runs** (`runtime` in its view): the manifest's runtime section, `image`,
   `resources` and `storage` (pods only), `network.allowedHosts`, `lifecycle`, `setup`, `files`,
   `limits` and `secrets` (slots), resolved against the Tenant's limits when it is made, with
@@ -563,15 +563,16 @@ too, and `v8.json` without `harness.model` too)
   once the session exists. Host feature `model-roles`.
 - **Its sections must fit.** The Runtime checks the two against each other and refuses every
   gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness needs
-  `runtime.kind` `pod` with an `image`; an MCP server's, HTTP tool's, flow HTTP stage's or HTTP
-  verifier's `credential` (an embedded agent's too) must name a `bearer` or `headers` slot of
-  `runtime.secrets` bound to its exact URL; a skill's `secrets`
+  `runtime.kind` `pod` with an `image`; an MCP server's `credential` must name a `bearer` or
+  `headers` slot of `runtime.secrets` bound to its exact URL; a skill's `secrets`
   must name `environment_secret` or `environment_variable` slots; skills need a sandbox
   (`virtual` or `pod`). It also refuses what the Tenant's limits do not allow, files it does not
-  hold, a tool that runs your code and a tool's `approval` (the Tenant's
-  [tool policy](#tool-policy) decides).
+  hold, a tool that runs your code, a tool's `approval` (the Tenant's
+  [tool policy](#tool-policy) decides), and an HTTP tool: a tool with `http`, a flow's HTTP
+  stage or a Loop's HTTP verifier, an embedded agent's included, is
+  `400 http_tools_removed` ([HTTP tools](#http-tools-are-no-longer-supported)).
 - **Flows are tools agents call** (Host feature `flows-as-tools`). A flow (workflow manifest v3:
-  a chain, Switch, Parallel, Map and Loop over agents, verifiers and HTTP stages) is a subagent
+  a chain, Switch, Parallel, Map and Loop over agents and verifier agents) is a subagent
   whose body is the flow: a `harness.tools` entry whose `agent` is the flow, `.subagents(flow)`
   in TypeScript, `agents/<id>/flow.json` in a folder. The agent calls it with `{ task }`, and the
   Runtime runs the flow itself, in its own process, in a session linked to the call on the
@@ -588,7 +589,7 @@ too, and `v8.json` without `harness.model` too)
   `roles`, the instructions below), `mcp.json` (Agent
   Plugins syntax; `Authorization: Bearer ${NAME}` names a `bearer` slot, derived for the server's
   URL when `runtime.json` declares none), `runtime.json` (which may `"extends"` a shared file),
-  `skills/<name>/`, HTTP `tools/<name>.json`, `triggers/<id>.md`, `files/**`, subagents in
+  `skills/<name>/`, `triggers/<id>.md`, `files/**`, subagents in
   `agents/<id>/` (a flow the agent calls is one, with its `flow.json`) and vendored Agent Plugins
   in `plugins/<name>/`, read as Agent Plugins 1.0.0 says (a `plugin.json` without its `$schema` is
   refused; a server or skill Nylorun cannot load is a warning and skipped); a
@@ -655,7 +656,7 @@ too, and `v8.json` without `harness.model` too)
   Summarize last week's numbers in /workspace/sales.csv in five lines.
   ```
 - **Three files (deprecated).** A manifest may still be authored as `agent.manifest.json`, naming a
-  `harness.manifest.json` (whose `credentials` maps a server or HTTP tool to its slot, and whose
+  `harness.manifest.json` (whose `credentials` maps a server to its slot, and whose
   `requires` the composer checks) and a `runtime.manifest.json` that many agents may share, by
   path. `nylorun apply <dir>` and `composeManifest(dir)` in `@nylorun/agents` compose them into
   one document and upload the files they name; their JSON Schemas are
@@ -811,7 +812,7 @@ developers and for operators; this section is the trace export's reference.
 
 Each turn is one OpenTelemetry trace, derived from the session log: a root span
 `invoke_agent <agent>` for the turn, and a child span for every model call (`chat <model>`)
-and tool call (`execute_tool <tool>`, a flow's HTTP stage too), plus a marker for each pause
+and tool call (`execute_tool <tool>`), plus a marker for each pause
 and answer. Egress connections are not in a turn's trace: each is an `agent.egress` event
 on its Agent's stream (`GET /v1/agents/{id}/events`), naming the turns running. Attribute names follow the OTel
 GenAI semantic conventions at one pinned commit (`nylorun.semconv.genai` on the resource); the
@@ -856,7 +857,7 @@ sampling and `/metrics`):
 - **Trace context.** A command, an AG-UI run or an A2A message sent with a `traceparent` joins the
   caller's trace: the turn's root span is a child of the caller's span, or, with an endpoint set,
   of the Runtime's server span for that request, itself the caller's child. The turn hands its own
-  context on: to the harness (`TurnStart.trace`), to HTTP tools and MCP servers as `traceparent`
+  context on: to the harness (`TurnStart.trace`), to MCP servers as `traceparent`
   on the call's requests, and to sandbox commands as `TRACEPARENT`.
 - **Lag** is not reported yet: watch `nylorun_trace_export` in `pg_replication_slots`.
 
@@ -904,7 +905,7 @@ a model credential.
     renewed while the advance runs) naming that session, its turn and agent,
     and its ownership lease. Model calls accept only a run token, and the
     gateway takes the call's session, turn and agent from it, never from the
-    request. Remote MCP and HTTP tool calls use it too. Once the turn is cancelled, a new turn
+    request. Remote MCP calls use it too. Once the turn is cancelled, a new turn
     starts or another runtime takes the session over, the gateway refuses calls
     under the old token with `409 run_stale`. A run token never reaches vault
     writes or token signing.
@@ -973,14 +974,14 @@ the runtime container never holds an MCP credential or calls a tool's server:
   shows one `mcp_request` line per request, never arguments, results or
   credentials. Nylorun accepts remote MCP servers only: there are no stdio
   servers to run.
-- **HTTP tools**: the gateway POSTs every HTTP tool call, so it carries
-  `NYLORUN_ENDPOINT_LOOPBACK` (and any other `NYLORUN_ENDPOINT_*` setting) and
-  reaches services on this machine at `host.docker.internal`.
+- The gateway carries `NYLORUN_ENDPOINT_LOOPBACK` (and any other
+  `NYLORUN_ENDPOINT_*` setting) and reaches MCP servers on this machine at
+  `host.docker.internal`.
 - A remote MCP call outlives the runtime that sent it, like a model call: a
   restarted runtime picks up its answer. The gateway records each call in the
   `tool_crossings` table before it reaches the server. A call a gateway restart
   interrupted is sent again with the same key, its effect id
-  (`_meta["nylorun/idempotency-key"]`, or `Idempotency-Key` for an HTTP tool), up
+  (`_meta["nylorun/idempotency-key"]`), up
   to three sends; then it fails to the model as `tool.interrupted`. Honor the key
   to make a side effect safe to repeat.
 
@@ -1013,7 +1014,7 @@ What a harness must respect, sent in `turn.start.limits`:
 | `recordEntryBytes` | One event's payload, or one effect outcome, in a session's record; a transcript edit fills events up to it | 960 KiB | 960 KiB: S2's 1 MiB record, less room for the event's envelope |
 | `modelCallBytes` | A model call's body at the Model Gate | 32 MiB | About 512 MiB: one JavaScript string |
 | `modelFileBytes` | One file the Model Gate sends a model | 8 MiB | About 384 MiB: its base64 in one string |
-| `toolAnswerBytes` | An MCP or HTTP tool's answer the Tool Gate keeps, and the tool bodies it reads | 8 MiB | 32 MiB: half a 64 MiB Harness API frame |
+| `toolAnswerBytes` | An MCP tool's answer the Tool Gate keeps, and the tool bodies it reads | 8 MiB | 32 MiB: half a 64 MiB Harness API frame |
 | `harnessStateBytes` | A custom harness's state per session | 256 KiB | 32 MiB: half a frame |
 | `chunkBytes` | One chunked Harness API answer or upload chunk (a skill file's range, an artifact's), and one range of a disk copy | 16 MiB | 48 MiB less 64 KiB: its base64 in one frame |
 | `folderEntries` | The files of one folder version a harness writes (our harness's `outputs` folder) | 10,000 files | About 5 million: entries of a manifest read as one string |
@@ -1029,7 +1030,7 @@ What only the Runtime checks:
 | `environmentEventItems` | Events one read of an Agent's events returns; `from` reads on | 1,000 | One response body |
 | `inlineFileBytes` | One file a message carries inline (AG-UI, A2A); such an endpoint reads one file's base64 and `requestBodyBytes` more | 20 MiB | About 384 MiB: its base64 in one string |
 | `a2aWaitMs` | How long a blocking A2A `SendMessage` waits before it answers `WORKING` | 5 min | About 24.8 days: a JavaScript timer |
-| `errorExcerptChars` | How much of a failed MCP server's or HTTP tool's answer an error quotes | 2,000 characters | About 160,000: one record entry, escaped |
+| `errorExcerptChars` | How much of a failed MCP server's answer an error quotes | 2,000 characters | About 160,000: one record entry, escaped |
 | `traceContentBytes` | One content attribute of an exported span | 8 KiB | 960 KiB: one record entry |
 | `environmentLabels` | Labels on one Agent, checked whenever they are set | 32 | One request body |
 | `artifactLabels` | Labels on one artifact, checked when it is uploaded | 32 | One request body |
@@ -1058,8 +1059,8 @@ What only the Runtime checks:
 | `modelRetryDelayMs` | The delay before the second attempt (doubling, with jitter) | 2 s | A JavaScript timer |
 | `modelProviderRetries` | Retries the provider SDK makes within one attempt | 2 | A JavaScript number |
 | `modelRetryDelayMaxMs` | The longest delay the provider SDK waits before one | 60 s | A JavaScript timer |
-| `toolAttempts` | Sends of an MCP or HTTP tool call, across crashes and lost hops, before `tool.interrupted` | 3 | A JavaScript number |
-| `httpToolTimeoutMs` | The longest `timeoutMs` an HTTP tool may ask for (a tool's default is 60 s), checked at deploy and at each call | 300 s | A JavaScript timer |
+| `toolAttempts` | Sends of an MCP tool call, across crashes and lost hops, before `tool.interrupted` | 3 | A JavaScript number |
+| `httpToolTimeoutMs` | No longer used: HTTP tools are no longer supported. Still accepted and returned, and ignored | 300 s | A JavaScript timer |
 | `mcpSnapshotBytes` | What a session pins of its MCP servers' tools and instructions, which every `turn.start.mcp` carries; a server past it is left out, with a diagnostic | 4 MiB | 16 MiB: a quarter of a Harness API frame |
 | `mcpPreviewMs` | How long an MCP tool preview may take | 15 s | A JavaScript timer |
 | `mcpMetadataBytes` | The protected-resource metadata document a preview reads | 64 KiB | One string |
@@ -1099,8 +1100,8 @@ is saved, an Agent's labels whenever they are set, and a secret's value and host
 written; an Agent made before a limit was lowered keeps running, within the lower limit where one
 applies at run time (a setup command's timeout, a disk version).
 
-Model calls and HTTP tools cross the gates, whose hop has its own timeout (host
-configuration): a `modelRequestMs` or `httpToolTimeoutMs` longer than it is cut there.
+Model calls cross the gates, whose hop has its own timeout (host
+configuration): a `modelRequestMs` longer than it is cut there.
 
 What stays fixed, because a dependency or a standard fixes it: S2's 1 MiB record, the Harness
 API's 64 MiB frame, the longest JavaScript string and timer; a token's size (a bearer or a
@@ -1414,11 +1415,11 @@ NYLORUN_CLI_TUNING='{"stack":{"healthWaitMs":120000},"compose":{"healthchecks":{
 | `compose` | `walKeepSizeMb` (4096: Postgres's `max_slot_wal_keep_size`), and `healthchecks.<service>` `{ intervalSeconds, timeoutSeconds, retries }` for `postgres`, `restate`, `rustfs` and `studio` (2, 5, 30), `gateway` and `runtime` (2, 5, 60), `harness` (2, 5, 90), `sandboxes` (5, 5, 24) |
 | `sandbox` | `kubectlTimeoutMs` (300 s) and `kubectlMarginMs` (20 s), `manifestDownloadMs` (60 s), `crdWaitSeconds` (60), `rolloutWaitSeconds` (180), `tokenWaitMs` (60 s), `pollMs` (1 s), `composeWaitSeconds` (120), `infoRequestMs` (5 s), `probeWgetSeconds` (3), `probeExecMs` (20 s), `probeReadySeconds` (180), `policyTimeoutMs` (30 s), `prepullMs` (300 s), `prepullPollMs` (2 s), the probe pods' `probeGraceSeconds` (1, 0 allowed), `probeCpu` (`200m`) and `probeMemory` (`64Mi`) |
 
-## MCP servers and HTTP tools
+## MCP servers
 
-An agent names its remote MCP servers and HTTP tools by URL, and its manifest never holds a
+An agent names its remote MCP servers by URL, and its manifest never holds a
 secret: at most a slot, its runtime section's `secrets` entry bound to that URL, which a server's
-or HTTP tool's `credential` names. Whoever makes an Agent decides, per URL, how its sessions
+`credential` names. Whoever makes an Agent decides, per URL, how its sessions
 reach each one, with a credential in the Agent's vault. The same manifest can then use a key on
 a laptop and an MCP gateway in production. For each server:
 
@@ -1431,7 +1432,7 @@ a laptop and an MCP gateway in production. For each server:
 4. **Open sessions on the Agent**: `agent` when your app server opens one. Check first that it
    covers its manifest ([Checking an agent's credentials](#checking-an-agents-credentials)).
 
-An agent with only remote MCP servers and HTTP tools needs no sandbox: save its manifest with no
+An agent with only remote MCP servers needs no sandbox: save its manifest with no
 runtime section (or kind `none`), and its Agents have a vault and no compute. Upgrading from
 protocol 15, which had Environments: [migration notes](../upgrading/migration.md#agents-from-one-manifest-protocol-16-harness-api-5);
 from protocol 10, which had user and installation vaults:
@@ -1439,10 +1440,27 @@ from protocol 10, which had user and installation vaults:
 from protocol 9, which had an MCP OAuth connect and a credential resolver:
 [migration notes](../upgrading/migration.md#mcp-credentials-from-vaults-only-protocol-10).
 
+### HTTP tools are no longer supported
+
+An agent reaches an API through a remote MCP server that serves it as tools, or through a skill
+that calls it from the sandbox. A manifest with an HTTP tool (a tool with `http`), a flow's HTTP
+stage (a tool node with `http`) or a Loop's HTTP verifier (`verify: { http }`), an embedded
+agent's included, is refused at save with `400 http_tools_removed`, whose message names the tool
+and says what to write instead; a dry run lists it among its `errors`. An agent folder's
+`tools/<name>.json`, and a `flow.json` stage or `verify` that names one (`{ "tool": "<name>" }`),
+is the compiler error `http_tool_removed`. A flow stage that called a tool becomes an agent stage
+whose agent has the MCP server, and a Loop's verifier a verifier agent.
+
+The protocol is unchanged: a manifest version saved with HTTP tools still reads, and so do the
+Agents made from it and their sessions, whose calls of such a tool fail to the model with
+`tool.unavailable` and the reason. The Runtime limit `httpToolTimeoutMs` is still accepted and
+ignored. [Migration notes](../upgrading/migration.md#http-tools-removed) show how to move a tool
+to a remote MCP server.
+
 ### Credentials
 
-A session's MCP and HTTP tool credentials come from the vault of the session's Agent: the slot
-a server or HTTP tool names (`credential`), else the credential bound to the URL the agent names.
+A session's MCP credentials come from the vault of the session's Agent: the slot
+a server names (`credential`), else the credential bound to the URL the agent names.
 Each Agent has exactly one vault, created and deleted with it; there is no vault shared between
 Agents, so a key many Agents use is written into each (a fork copies the ones its manifest
 declares).
@@ -1481,11 +1499,9 @@ Either kind may add:
   may add `via` (`{ "headers": { … }, "via": "http://localhost:4100/mcp/web" }`), with the same
   rules as above. At each request the secret's `via` wins, else the slot's `via` of the version
   the Agent runs, else none (the request goes to the slot's `url`); the slot's `url` still picks the
-  credential. So a folder holds no deployment's endpoints: its slot names the server's own URL (or,
-  for an HTTP tool, a fixed name such as `https://tools.bot.nylorun/delegate`), and each
-  installation routes it. An HTTP tool whose URL has `{field}` parameters still fails with
-  `http.credential` when its credential has a `via`. `GET .../secrets` shows the `via` and
-  `toolPrefix` in force.
+  credential. So a folder holds no deployment's endpoints: its slot names the server's own URL (or
+  a fixed name such as `https://tools.bot.nylorun/delegate`), and each installation routes it.
+  `GET .../secrets` shows the `via` and `toolPrefix` in force.
 - **`identity: { header }`**: a header that carries the session owner's subject, for a gateway
   that keeps each person's accounts ([Reaching a person's accounts](#reaching-a-persons-accounts)).
 
@@ -1509,8 +1525,7 @@ await client.agents.secrets.put("projects/acme", "tickets", {
 - The transport's own headers (`Content-Type`, `Accept`, `Mcp-Session-Id`, …), `Idempotency-Key`
   and `Nylorun-*` are refused. A credential header replaces a manifest header of the same name.
 - An MCP server with no credential in the Agent's vault is called without one: a server that
-  needs one answers `401`, and `mcp.discovered` reports it for that session. An HTTP tool that
-  names a `credential` the vault lacks fails with `http.credential`, and is not sent.
+  needs one answers `401`, and `mcp.discovered` reports it for that session.
 
 ### Reaching a person's accounts
 
@@ -1735,14 +1750,14 @@ for (const entry of coverage.entries) console.log(entry.status, entry.name, entr
 ```
 
 `POST /v1/tenant/credential-coverage` with `{ agentId }` (Host feature `credential-coverage`)
-lists every remote MCP server and every HTTP tool `credential` the version of the manifest the
-Agent runs declares: its own, its subagents' and a flow's stages and agents. For each one, the
+lists every remote MCP server the version of the manifest the Agent runs declares: its own and
+its subagents'. For each one, the
 Agent's vault decides as a call would (the slot it names, else the same URL comparison):
 
 | `status` | A session would |
 | --- | --- |
 | `covered` | Send `credential` (its Agent, its name and its `via`) |
-| `missing` | Call an MCP server without a credential, which only a public server accepts, or fail an HTTP tool with `http.credential` |
+| `missing` | Call an MCP server without a credential, which only a public server accepts |
 
 `complete` is true when every entry is `covered`. Nothing reads a secret or calls a server.
 Studio's **New session** runs this check for the Agent it picks.
@@ -1810,7 +1825,7 @@ an MCP call, `retryable`), and `tool.completed`'s `error` records the same:
 
 | Code | When | Retryable |
 | --- | --- | --- |
-| `credential_rejected` | The MCP server, the MCP gateway or the HTTP tool's service answered `401`, or the MCP gateway reported that the server behind it did | No, and never retried: rotate the key, or have the person connect again at the MCP gateway |
+| `credential_rejected` | The MCP server or the MCP gateway answered `401`, or the MCP gateway reported that the server behind it did | No, and never retried: rotate the key, or have the person connect again at the MCP gateway |
 | `mcp.unreachable` | The call was never sent: a refused address, DNS, a refused connection, TLS | Yes |
 | `mcp.forbidden` | `403` | No |
 | `mcp.error` | A JSON-RPC error, with its code in the message | No |
@@ -1820,14 +1835,13 @@ an MCP call, `retryable`), and `tool.completed`'s `error` records the same:
 
 A tool's own error result (`isError`) is `mcp.tool`. `tool_call` answers `tool.unknown` for a
 name no deferred tool has, and `tool.invalid-arguments` for arguments that do not match the
-tool's input schema, without running it. An HTTP tool's other failures are `http.status`,
-`http.timeout`, `http.refused`, `http.unreachable`, `http.lost`, `http.credential` and
-`http.too-large`. A `credential_rejected` error names the server (or the HTTP tool's
-`credential`), never a value.
+tool's input schema, without running it. A `credential_rejected` error names the server, never
+a value. A call of an HTTP tool, in a session pinned to a manifest version saved with one, is
+`tool.unavailable`: [HTTP tools are no longer supported](#http-tools-are-no-longer-supported).
 
 ### Tool policy
 
-Which MCP and HTTP tool calls run, wait for a person, or are refused is the Tenant's tool
+Which MCP tool calls run, wait for a person, or are refused is the Tenant's tool
 policy: yours to set, with a management key, for every agent and every harness at once.
 
 <!-- doc-test: tool-policy -->
@@ -1836,15 +1850,16 @@ curl -X PUT "$NYLORUN_RUNTIME_URL/v1/tenant/tool-policy" \
   -H "Authorization: Bearer $NYLORUN_MANAGEMENT_KEY" -H "Content-Type: application/json" \
   -d '{"rules": [
         {"effect": "ask", "server": "github", "tool": "create_issue", "reason": "A person files issues"},
-        {"effect": "deny", "kind": "http", "tool": "refund_*", "when": {"amount": {"gt": 10000}}},
+        {"effect": "deny", "server": "payments", "tool": "refund_*", "when": {"amount": {"gt": 10000}}},
         {"effect": "ask", "agent": "triage", "server": "github"}
       ]}'
 ```
 
 `admin.toolPolicy.get()` and `.put({ rules })` do the same from `@nylorun/admin`. A rule matches
 a call when every selector it sets matches: `tool` (the tool's own name: an MCP tool's name on
-its server, such as `create_issue`, or an HTTP tool's declared name; `*` matches any run of
-characters), `server` (an MCP server's name), `kind` (`mcp` or `http`), `agent` (the agent that
+its server, such as `create_issue`; `*` matches any run of characters), `server` (an MCP
+server's name), `kind` (`mcp`, or `runtime` for an operation the Runtime serves; a rule of kind
+`http`, from before HTTP tools were removed, still reads and matches no call), `agent` (the agent that
 calls it: its manifest's name, or a subagent's or a flow's id; the manifest's name also
 matches its subagents' calls, so a rule for an agent covers the agents it uses as tools), and `when` (fields of the input by dotted path, each tested with `equals`, `in`, `gt`,
 `gte`, `lt`, `lte` or `matches`). The strictest rule that matches decides, whatever their order;
@@ -1853,7 +1868,7 @@ a call no rule matches runs.
 Name an MCP tool by `server` and `tool`, never by the name the model knows it by: a harness
 chooses that name, and the policy never matches it. A `tool` with `__` in it (a model-facing
 `server__tool` name) is refused with `400`. A policy stored before protocol 15 with such a rule
-fails closed: every MCP and HTTP tool call is denied with a reason naming the rule, and
+fails closed: every MCP tool call is denied with a reason naming the rule, and
 `GET /v1/tenant/tool-policy` answers `409 request_rejected`, until you `PUT` the policy again
 with `{"server": "github", "tool": "create_issue"}` in place of `{"tool": "github__create_issue"}`.
 

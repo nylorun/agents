@@ -44,11 +44,6 @@ function compiled(files: Record<string, string>): AgentManifestV8 {
 
 const SKILL = "---\nname: pdf\ndescription: Fill PDF forms.\n---\nUse fill.py.\n";
 const SCOUT = "---\nname: scout\ndescription: Looks things up.\n{engine}---\nLook it up.\n";
-const TOOL = JSON.stringify({
-  description: "Find an order.",
-  inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-  http: { url: "https://orders.example.com/find" },
-});
 const MCP = JSON.stringify({
   mcpServers: { gh: { type: "streamable-http", url: "https://mcp.example.com/gh" } },
 });
@@ -60,7 +55,6 @@ const FOLDERS: Record<string, Record<string, string>> = {
       "---\nname: helper\ndescription: Helps.\nmemory:\n  instructions: Keep preferences.\nloop:\n  plan: true\n  connections: true\n---\nHelp the person.\n",
     "runtime.json": JSON.stringify({ kind: "virtual", selfWake: true }),
     "mcp.json": MCP,
-    "tools/find_order.json": TOOL,
     "skills/pdf/SKILL.md": SKILL,
     "skills/pdf/fill.py": "print(1)\n",
     "agents/scout/AGENT.md": SCOUT.replace("{engine}", ""),
@@ -97,7 +91,6 @@ const FOLDERS: Record<string, Record<string, string>> = {
       "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nmemory:\n  instructions: Keep preferences.\nloop:\n  plan: true\n  connections: true\nengine:\n  sandbox: [bash, read, write, edit, grep, glob]\n  artifacts: { read: true, save: true }\n  outputs: true\n  toolSearch: true\n---\nHelp the person.\n",
     "runtime.json": JSON.stringify({ kind: "virtual", selfWake: true }),
     "mcp.json": MCP,
-    "tools/find_order.json": TOOL,
     "skills/pdf/SKILL.md": SKILL,
     "skills/pdf/fill.py": "print(1)\n",
     "agents/scout/AGENT.md": SCOUT.replace(

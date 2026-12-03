@@ -146,20 +146,13 @@ Answer questions about orders.
       },
     },
   }),
-  "tools/get_order.json": JSON.stringify({
-    $schema: `${FOLDER_SCHEMAS}tool.json`,
-    description: "Look up an order by its id.",
-    inputSchema: "./schemas/order.json",
-    outputSchema: { type: "object", properties: { status: { type: "string" } } },
-    http: { url: "https://orders.example.com/orders/{id}", method: "GET", credential: "ORDERS_TOKEN", timeoutMs: 5000 },
-  }),
   "triggers/daily.md": "---\nschedule: 0 9 * * 1-5\ntimezone: Asia/Kolkata\nsession: daily\n---\nSummarize yesterday's orders.\n",
   "triggers/hook.md": "---\nwebhook: standard-webhooks\nsession: new\n---\nTriage the order in the event.\n",
   "triggers/once.md": "---\nat: 2026-11-01T09:00:00+05:30\nsession: launch\n---\nCheck the launch orders.\n",
   "skills/order-notes/SKILL.md": "---\nname: order-notes\ndescription: Notes on orders.\n---\nRead the notes.\n",
 };
 
-/** A flow with every kind of node, both kinds of verifier and an inline inputSchema. */
+/** A flow with every kind of node, a verifier agent and an inline inputSchema. */
 const PIPELINE = {
   "AGENT.md": `---\nname: pipeline\ndescription: Writes and publishes a brief.\ninputSchema:\n  type: object\n  properties:\n    topic:\n      type: string\n---\n`,
   "flow.json": JSON.stringify({
@@ -167,13 +160,10 @@ const PIPELINE = {
     chain: [
       { agent: "triage" },
       { id: "route", switch: { cases: { many: { map: { each: { agent: "writer" } } } }, default: { agent: "writer" } } },
-      { id: "review", parallel: { edit: { agent: "editor" }, publish: { tool: "publish" } } },
-      { loop: { run: { agent: "writer" }, verify: { tool: "check" }, max: 2 } },
+      { id: "review", parallel: { edit: { agent: "editor" }, draft: { agent: "writer" } } },
       { loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "judge" }, max: 1 } },
     ],
   }),
-  "tools/publish.json": JSON.stringify({ inputSchema: { type: "object" }, http: { url: "https://cms.example.com/publish" } }),
-  "tools/check.json": JSON.stringify({ inputSchema: { type: "object" }, http: { url: "https://cms.example.com/check", method: "POST" } }),
   "agents/triage/AGENT.md": "---\nname: triage\ndescription: Routes the request.\noutputSchema:\n  type: object\n  properties:\n    route:\n      type: string\n  required: [route]\n---\nRoute it.\n",
   "agents/writer/AGENT.md": "---\nname: writer\ndescription: Writes the brief.\n---\nWrite it.\n",
   "agents/editor/AGENT.md": "---\nname: editor\ndescription: Checks the brief.\n---\nCheck it.\n",
@@ -229,10 +219,27 @@ describe("agent folder JSON Schemas", () => {
       const results = validateFolder(files);
       for (const { path, errors } of results) expect(errors, path).toEqual([]);
     }
-    // An agent plugin's files have their own kinds, checked below.
+    // An agent plugin's files have their own kinds, checked below, and a tool file next.
     expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(
-      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-"))),
+      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-") && kind !== "tool")),
     );
+  });
+
+  it("keep the tool file's schema for files written before, which the compiler refuses", () => {
+    const files = {
+      "AGENT.md": "---\nname: orders\ndescription: Looks up orders.\n---\nLook it up.\n",
+      "tools/get_order.json": JSON.stringify({
+        $schema: `${FOLDER_SCHEMAS}tool.json`,
+        description: "Look up an order by its id.",
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        http: { url: "https://orders.example.com/orders/{id}", method: "GET", credential: "ORDERS_TOKEN", timeoutMs: 5000 },
+      }),
+    };
+    for (const { path, errors } of validateFolder(files)) expect(errors, path).toEqual([]);
+    expect(SCHEMAS.tool.description).toContain("no longer supported");
+    expect(compile(files).diagnostics.filter((item) => item.severity === "error").map((item) => [item.code, item.file])).toEqual([
+      ["http_tool_removed", "tools/get_order.json"],
+    ]);
   });
 
   it("validate an agent plugin's AGENT.md and runtime.json that compile, and refuse what the compiler refuses", () => {

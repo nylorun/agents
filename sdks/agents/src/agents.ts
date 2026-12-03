@@ -1,7 +1,7 @@
 /**
  * Agents (protocol 16): `client.agents`. An Agent is the live instance of one version of an agent
  * manifest (`client.agentManifests`): one environment of the manifest's runtime kind (`virtual`,
- * `pod` or `none`), one vault of secrets for its shell, MCP servers and HTTP tools, and the
+ * `pod` or `none`), one vault of secrets for its shell and MCP servers, and the
  * sessions that run on it. It is made only from a saved manifest, `name` (tracking) or `name@n`
  * (pinned), and runs one version of it at a time: `put` with another version moves it, and a save
  * moves every Agent that tracks the manifest. Its manifest, kind, harness and storage

@@ -3,6 +3,95 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# HTTP tools removed
+
+An agent reaches an API through a remote MCP server that serves it as tools, or through a skill
+that calls it from the sandbox. HTTP tools are no longer supported: `http()` is gone from
+`@nylorun/agents`, and so are an agent's tool with `http`, a flow's HTTP stage (a tool node with
+`http`), a Loop's HTTP verifier (`verify: { http }`) and an agent folder's `tools/<name>.json`.
+There is no protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version
+are as they were.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "http_tools_removed"` for a manifest with an HTTP tool, an HTTP stage or an HTTP
+  verifier, an embedded agent's included, and names the first: `HTTP tools are no longer
+  supported: serve tool 'lookup_order' from a remote MCP server, instead of the HTTP tool of
+  agent 'support'.` A dry run lists it among its `errors`, and `agentManifests.save` refuses it
+  before sending.
+- **A folder does not compile.** `tools/<name>.json` is the error `http_tool_removed`, and so is
+  a `flow.json` stage or a loop's `verify` that names one (`{ "tool": "<name>" }`).
+  `nylorun export --folder` no longer writes tool files: it notes each HTTP tool it leaves out.
+- **What was saved still reads.** A manifest version saved with HTTP tools, the Agents made from
+  it and their sessions read as before. Their calls of such a tool fail to the model with
+  `tool.unavailable` and the reason, and a flow's HTTP stage fails the same way (an HTTP
+  verifier as `loop.verify-failed`); nothing is sent. Sessions and call listings still show the
+  calls made before (`toolKind: "http"`), and a tool policy rule of `kind: "http"` still reads
+  and matches no call. The Runtime limit `httpToolTimeoutMs` is still accepted and returned, and
+  no longer used. Credential coverage lists MCP servers only, and the
+  `http.client.request.duration` metric is gone.
+- **Harness API.** An effect whose `target` is `{ kind: "http", tool }` still parses; core
+  answers it `completed` with a `tool.unavailable` failure instead of `execute`. The Tool Gate's
+  `POST /nylorun/v1/http-calls` answers `200 { ok: false, error: { code: "tool.unavailable" } }`
+  and makes no request.
+
+**Move a tool to a remote MCP server.** Serve the same operation as a tool of a Streamable HTTP
+MCP server (the MCP SDKs' `McpServer` with a Streamable HTTP transport, or a gateway in front of
+your API), and declare the server instead of the tool. Before:
+
+```ts
+const lookupOrder = http({
+  name: "lookup_order",
+  input: z.object({ orderId: z.string() }),
+  url: "https://orders.example.com/lookup",
+  credential: "ORDERS_TOKEN",
+});
+export const support = Agent({ id: "support" }).tools(lookupOrder);
+```
+
+After, with the server at `https://orders.example.com/mcp` listing `lookup_order`:
+
+<!-- doc-test: typescript -->
+```ts
+import { Agent } from "@nylorun/agents";
+
+export const support = Agent({ id: "support" }).mcp({
+  orders: { type: "streamable-http", url: "https://orders.example.com/mcp" },
+});
+```
+
+In a folder, delete `tools/lookup_order.json` and declare the server in `mcp.json`
+(`Bearer ${ORDERS_TOKEN}` names the slot it authenticates with):
+
+```json
+{
+  "mcpServers": {
+    "orders": {
+      "type": "streamable-http",
+      "url": "https://orders.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${ORDERS_TOKEN}" }
+    }
+  }
+}
+```
+
+- The model knows the tool as `<server>__<tool>` (`orders__lookup_order`): say so in the
+  instructions if they name it.
+- A tool policy rule names it by `server` and `tool`: `{"effect": "ask", "server": "orders",
+  "tool": "lookup_order"}` in place of `{"effect": "ask", "tool": "lookup_order"}` (a rule without
+  `server` still matches it).
+- The credential is the MCP server's: the Agent's vault entry bound to the server's URL (or, in
+  an agent manifest, the slot its `credential` names) is sent as for any MCP server, so write it
+  for the new URL.
+- **A flow's HTTP stage** becomes an agent stage: an agent whose MCP server has the tool, told to
+  call it with its input and return the answer (`.output(schema)` keeps the stage's output typed).
+  In a folder, `{ "tool": "publish" }` becomes `{ "agent": "publisher" }` with
+  `agents/publisher/AGENT.md` and its `mcp.json`.
+- **A Loop's HTTP verifier** becomes a verifier agent (`verify: editor`), which may call your
+  service through an MCP server to decide.
+
+The examples serve their tools this way: `examples/agents/shared/tools/service.ts` serves each
+group of tools as an MCP server at `/<group>/mcp`.
+
 # Agent Plugins are read as Agent Plugins 1.0.0 says
 
 Breaking for a plugin without `$schema`, and for a plugin's subagents. The agent folder compiler (`plugins/<name>/`) and the SDK
@@ -1655,8 +1744,8 @@ route that remains.
 
 The sections below go in order: what is removed, how to move your credentials, the new credential
 kinds, then the changes to tool names, errors, results, per-tool settings (manifest v6), deferred
-tools and previews. The operator's guide to all of it, with gateway recipes, is "MCP servers and
-HTTP tools" in [Docker Compose reference](../self-hosting/docker-compose.md#mcp-servers-and-http-tools).
+tools and previews. The operator's guide to all of it, with gateway recipes, is "MCP servers" in
+[Docker Compose reference](../self-hosting/docker-compose.md#mcp-servers).
 
 ## What is removed
 
@@ -2074,7 +2163,7 @@ tool error the model sees. What does not carry over:
   output, and `approval` is not supported on a flow stage yet.
 - The methods are `POST` (default), `PUT` and `PATCH`; the input is always the body.
 
-See [sdks/agents/README.md](../../sdks/agents/README.md#http-tools).
+See [sdks/agents/README.md](../../sdks/agents/README.md#tools-from-your-services).
 
 ## Skills are files the Runtime serves
 

@@ -25,7 +25,7 @@ type Step = { text?: string; call?: { name: string; args: object } };
 const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
   shop: {
     steps: [
-      { text: "Looking it up.", call: { name: "lookup", args: { orderId: "o-1" } } },
+      { text: "Looking it up.", call: { name: "tools__lookup", args: { orderId: "o-1" } } },
       {
         text: "Saving a note.",
         call: { name: "write", args: { path: "note.txt", content: "o-1" } },
@@ -34,11 +34,11 @@ const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
     closing: "All done.",
   },
   guarded: {
-    steps: [{ call: { name: "save", args: { note: "hi" } } }],
+    steps: [{ call: { name: "tools__save", args: { note: "hi" } } }],
     closing: "Saved.",
   },
   slow: {
-    steps: [{ text: "Starting.", call: { name: "wait", args: {} } }],
+    steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }],
     closing: "Finished.",
   },
   plain: { steps: [], closing: "Got it." },
@@ -82,26 +82,30 @@ function scriptedModel(): ModelProvider {
 let release: () => void = () => {};
 let held: Promise<void> = Promise.resolve();
 
-/** The agents' HTTP tools, answered by the app's own service. */
+/** The agents' tools: a remote MCP server the app serves itself. */
 function agents(service: ToolServer) {
   const shop = Agent({ id: "shop", name: "Shop" })
-    .tools(
-      service.tool("lookup", {
-        input: z.object({ orderId: z.string() }),
-        output: z.object({ status: z.string() }),
+    .mcp(
+      service.mcp({
+        lookup: {
+          input: z.object({ orderId: z.string() }),
+          output: z.object({ status: z.string() }),
+        },
       })
     )
     .build();
   const guarded = Agent({ id: "guarded", name: "Guarded" })
-    .tools(
-      service.tool("save", {
-        input: z.object({ note: z.string() }),
-        output: z.object({ saved: z.literal(true) }),
+    .mcp(
+      service.mcp({
+        save: {
+          input: z.object({ note: z.string() }),
+          output: z.object({ saved: z.literal(true) }),
+        },
       })
     )
     .build();
   const slow = Agent({ id: "slow", name: "Slow" })
-    .tools(service.tool("wait", { input: z.object({}) }))
+    .mcp(service.mcp({ wait: { input: z.object({}) } }))
     .build();
   const plain = Agent({ id: "plain", name: "Plain" }).build();
   return [shop, guarded, slow, plain];
@@ -258,7 +262,7 @@ describe("AG-UI handler against the Runtime", () => {
     ]);
     expect(live[1]).toMatchObject({
       content: "Looking it up.",
-      toolCalls: [{ function: { name: "lookup" } }],
+      toolCalls: [{ function: { name: "tools__lookup" } }],
     });
     expect(JSON.parse(String(live[2]!.content))).toEqual({ status: "shipped" });
     expect(live[5]).toMatchObject({ content: "All done." });
@@ -405,7 +409,7 @@ describe("AG-UI handler against the Runtime", () => {
     };
     expect(interrupt).toMatchObject({
       reason: "tool_approval",
-      message: "Approve save?",
+      message: "Approve tools / save?",
       toolCallId: call.toolCallId,
     });
 

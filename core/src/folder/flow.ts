@@ -6,8 +6,10 @@
  *
  * - `{ "agent": "<id>" }` names a folder of the flow root's `agents/`. The compiler embeds its
  *   manifest where v3 wants it: a sub-flow's agents in the sub-flow, not in the root.
- * - `{ "tool": "<name>" }` names `tools/<name>.json` beside that `flow.json`, and a loop's
- *   `verify` takes `{ "agent" }` or `{ "tool" }`, the folder form of `{ "http" }`.
+ * - `{ "tool": "<name>" }` named an HTTP tool, `tools/<name>.json` beside that `flow.json`, as a
+ *   stage or as a loop's `verify` (the folder form of `{ "http" }`). HTTP tools are no longer
+ *   supported, so either is an error (`http_tool_removed`): a stage that calls a tool is an agent
+ *   whose tool is a remote MCP server's, and a loop's `verify` is `{ "agent" }`.
  *
  * Every problem is reported with its place in `flow.json`; translating goes on past it, so one
  * pass names them all.
@@ -95,28 +97,22 @@ export function translateFlow(
     return value;
   };
 
-  /** `{ tool }`: the tool file beside this flow.json. */
-  const toolLeaf = (value: unknown, path: readonly PropertyKey[]): Record<string, unknown> | undefined => {
-    if (isObject(value)) {
-      fail("flow_invalid", 'A flow names a tool by its file: write "tool": "<name>" and keep the tool in tools/<name>.json beside this flow.json', path);
-      return undefined;
-    }
-    if (typeof value !== "string" || value === "") {
-      fail("flow_invalid", "tool names a file of tools/ beside this flow.json, without .json", path);
-      return undefined;
-    }
-    const tool = names.tools.get(value);
-    if (!tool) {
-      fail("tool_unknown", `No tool ${value} is in tools/ beside this flow.json (tools/${value}.json).${close(value, [...names.tools.keys()])}`, path);
-      return undefined;
-    }
-    toolsUsed.add(value);
-    if (tool.approval !== undefined) {
-      valid = false;
-      report("flow_invalid", "A flow's tool takes no approval: approvals are the Tenant's tool policy", `tools/${value}.json`, ["approval"], { key: true });
-      return undefined;
-    }
-    return tool;
+  /**
+   * `{ tool }`: an HTTP tool, `tools/<name>.json` beside this flow.json, which the Runtime no
+   * longer runs. It is an error that says what to write instead; the name counts as used, so its
+   * file is not also reported unused.
+   */
+  const toolLeaf = (value: unknown, path: readonly PropertyKey[], role: "stage" | "verify"): undefined => {
+    const name = typeof value === "string" && value !== "" ? value : "<name>";
+    if (typeof value === "string") toolsUsed.add(value);
+    fail(
+      "http_tool_removed",
+      role === "verify"
+        ? `HTTP tools are no longer supported: judge each attempt with a verifier agent, "verify": { "agent": "<id>" }, instead of the HTTP tool ${name}`
+        : `HTTP tools are no longer supported: serve tool '${name}' from a remote MCP server, and make this stage an agent, { "agent": "<id>" }, whose mcp.json declares it (see MIGRATION.md)`,
+      path,
+    );
+    return undefined;
   };
 
   const node = (value: unknown, path: readonly PropertyKey[]): Record<string, unknown> | undefined => {
@@ -148,10 +144,8 @@ export function translateFlow(
         const agent = agentLeaf(body, at);
         return withId(agent === undefined ? undefined : { agent });
       }
-      case "tool": {
-        const tool = toolLeaf(body, at);
-        return withId(tool === undefined ? undefined : { tool: stageTool(tool) });
-      }
+      case "tool":
+        return withId(toolLeaf(body, at, "stage"));
       case "chain": {
         if (!Array.isArray(body) || body.length === 0) {
           fail("flow_invalid", "chain is a list of one or more nodes, run in order", at);
@@ -211,14 +205,14 @@ export function translateFlow(
     }
   };
 
-  /** A loop's `verify`: `{ agent, id? }`, or `{ tool }` for an HTTP verifier (`{ http }` in v3). */
+  /** A loop's `verify`: `{ agent, id? }`; `{ tool }`, an HTTP verifier, is no longer supported. */
   const verifier = (value: unknown, path: readonly PropertyKey[]): Record<string, unknown> | undefined => {
     if (!isObject(value)) {
       fail("flow_invalid", "verify is { agent: <id> } or { tool: <name> }: what judges each attempt", path);
       return undefined;
     }
     if ("http" in value) {
-      fail("flow_invalid", 'An HTTP verifier is a tool file: write "verify": { "tool": "<name>" } with tools/<name>.json beside this flow.json', [...path, "http"], { key: true });
+      fail("http_tool_removed", 'HTTP tools are no longer supported: judge each attempt with a verifier agent, "verify": { "agent": "<id>" }', [...path, "http"], { key: true });
       return undefined;
     }
     checkKeys(value, VERIFY_KEYS, path);
@@ -226,11 +220,7 @@ export function translateFlow(
       fail("flow_invalid", "verify has exactly one of agent and tool", path);
       return undefined;
     }
-    if ("tool" in value) {
-      if (value.id !== undefined) fail("flow_invalid", "An HTTP verifier takes no id", [...path, "id"], { key: true });
-      const tool = toolLeaf(value.tool, [...path, "tool"]);
-      return tool === undefined || value.id !== undefined ? undefined : { http: tool.http };
-    }
+    if ("tool" in value) return toolLeaf(value.tool, [...path, "tool"], "verify");
     const id = value.id;
     if (id !== undefined && (typeof id !== "string" || id === "")) fail("flow_invalid", "id is a non-empty string", [...path, "id"]);
     const agent = agentLeaf(value.agent, [...path, "agent"]);
@@ -239,10 +229,4 @@ export function translateFlow(
 
   const root = node(flow, []);
   return { ...(valid && root !== undefined ? { root } : {}), agents, toolsUsed, complete };
-}
-
-/** An HTTP tool, compiled from its file, as a v3 stage: its name, schemas and request. */
-function stageTool(tool: Record<string, unknown>): Record<string, unknown> {
-  const { approval: _, ...stage } = tool;
-  return stage;
 }

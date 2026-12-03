@@ -45,6 +45,7 @@ import {
 import {
   approvalRefusal,
   codeToolRefusal,
+  httpToolRefusal,
   delegateOf,
   harnessSectionOf,
   isBuiltWorkflow,
@@ -230,7 +231,7 @@ function parseManifest(value: unknown): AgentManifestV8 {
 }
 
 function refuse(loop: AgentManifest | WorkflowManifest): void {
-  const refusal = codeToolRefusal(loop) ?? approvalRefusal(loop);
+  const refusal = httpToolRefusal(loop) ?? codeToolRefusal(loop) ?? approvalRefusal(loop);
   if (refusal) throw new Error(refusal);
 }
 

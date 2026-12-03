@@ -52,9 +52,9 @@ async function json(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-/** The child's HTTP tool, on the Tenant's tool server: answers `found <query>`. */
+/** The child's MCP server, the Tenant's tool server: `search_orders` answers `found <query>`. */
 const search = (service: ToolServer) =>
-  service.tool("search_orders", { input: z.object({ query: z.string() }) });
+  service.mcp({ search_orders: { input: z.object({ query: z.string() }) } });
 
 type Call = { name: string; args: Record<string, unknown> };
 type Prompt = { kind?: string; content?: { text?: string }[] }[];
@@ -185,15 +185,14 @@ it("runs the work of agents used as tools and journals it once", async () => {
         { name: "researcher", args: { task: "B" } },
       ],
     ],
-    child: (task) => [{ name: "search_orders", args: { query: task } }],
+    child: (task) => [{ name: "tools__search_orders", args: { query: task } }],
   });
   const runtime = await boot(directory, model);
   try {
     const researcher = Agent({
       id: "researcher",
       description: "Researches.",
-      tools: [search(runtime.service)],
-    });
+    }).mcp(search(runtime.service));
     await start(
       runtime,
       Agent({ id: "bot", tools: [researcher] }).build().manifest
@@ -231,7 +230,7 @@ it("runs the work of agents used as tools and journals it once", async () => {
       work.every(
         (item) =>
           item.payload.agent?.path === "bot/researcher" &&
-          item.payload.toolName === "search_orders"
+          item.payload.toolName === "tools__search_orders"
       )
     ).toBe(true);
     expect(work.map((item) => item.payload.output).sort()).toEqual(["found A", "found B"]);
@@ -299,7 +298,7 @@ it("fences a delegated agent's work when the session is cancelled", async () => 
   const directory = await mkdtemp(join(tmpdir(), "delegation-cancel-"));
   const model = script({
     root: [[{ name: "researcher", args: { task: "A" } }]],
-    child: (task) => [{ name: "search_orders", args: { query: task } }],
+    child: (task) => [{ name: "tools__search_orders", args: { query: task } }],
   });
   // The child's call is held open until the session is cancelled, then answers late.
   let release!: () => void;
@@ -312,8 +311,7 @@ it("fences a delegated agent's work when the session is cancelled", async () => 
     const researcher = Agent({
       id: "researcher",
       description: "Researches.",
-      tools: [search(runtime.service)],
-    });
+    }).mcp(search(runtime.service));
     await start(
       runtime,
       Agent({ id: "bot", tools: [researcher] }).build().manifest
@@ -339,7 +337,7 @@ it("fences a delegated agent's work when the session is cancelled", async () => 
     const completed = history.filter((item) => item.type === "tool.completed");
     expect(completed).toHaveLength(1);
     expect(completed[0]!.payload).toMatchObject({
-      toolName: "search_orders",
+      toolName: "tools__search_orders",
       status: "cancelled",
       error: { code: "tool.cancelled" },
     });
@@ -368,7 +366,7 @@ it("surfaces a child's empty answer as a failed tool result and filters history 
             {
               type: "tool-call",
               id: "c0",
-              name: "search_orders",
+              name: "tools__search_orders",
               args: { query: task },
             },
           ],
@@ -399,8 +397,7 @@ it("surfaces a child's empty answer as a failed tool result and filters history 
     const researcher = Agent({
       id: "researcher",
       description: "Researches.",
-      tools: [search(runtime.service)],
-    });
+    }).mcp(search(runtime.service));
     await start(
       runtime,
       Agent({ id: "bot", tools: [researcher] }).build().manifest
@@ -439,10 +436,10 @@ it("surfaces a child's empty answer as a failed tool result and filters history 
 
 it("runs an agent used as a tool that an Agent Plugin brought as it runs any other", async () => {
   const directory = await mkdtemp(join(tmpdir(), "delegation-"));
-  const model = script({ root: [[{ name: "researcher", args: { task: "A" } }]], child: (task) => [{ name: "search_orders", args: { query: task } }] });
+  const model = script({ root: [[{ name: "researcher", args: { task: "A" } }]], child: (task) => [{ name: "tools__search_orders", args: { query: task } }] });
   const runtime = await boot(directory, model);
   try {
-    const researcher = Agent({ id: "researcher", description: "Researches.", tools: [search(runtime.service)] });
+    const researcher = Agent({ id: "researcher", description: "Researches." }).mcp(search(runtime.service));
     const manifest = structuredClone(Agent({ id: "bot", tools: [researcher] }).build().manifest) as { tools: Record<string, unknown>[] };
     // The plugin label an agent used as a tool may carry (Host feature plugin-subagents): the run never reads it.
     manifest.tools.find((tool) => tool.name === "researcher")!.plugin = { name: "research", version: "1.0.0" };

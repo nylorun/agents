@@ -192,8 +192,8 @@ Which token:
   - `modelCallBytes`: a Model Gate call's body (default 32 MiB; past it, `400`).
   - `modelFileBytes`: one file the Model Gate sends a model, and the largest a harness should
     show it (default 8 MiB).
-  - `toolAnswerBytes`: an MCP or HTTP tool's answer the Tool Gate keeps (default 8 MiB; past it,
-    `mcp.too-large` or `http.too-large`), and the tool bodies it reads.
+  - `toolAnswerBytes`: an MCP tool's answer the Tool Gate keeps (default 8 MiB; past it,
+    `mcp.too-large`), and the tool bodies it reads.
   - `harnessStateBytes`: your state (§7), as JSON (default 256 KiB).
   - `chunkBytes`: one `definition.file` range, `artifact.read` answer or `artifact.write` chunk
     (§4b): ask for and send at most this many bytes (default 16 MiB).
@@ -213,7 +213,7 @@ Which token:
 Every effect is journaled before it runs.
 
 - **`effect.intent {runId, effect, requestHash}`** (`EffectIntentSchema`). Core decides the
-  Tenant's tool policy here, for MCP and HTTP tools: a denied call is answered `completed` with a
+  Tenant's tool policy here, for MCP tools: a denied call is answered `completed` with a
   `tool.denied` failure, and a call held for a person is answered `pending`. It answers:
   - `{status: "execute"}`: run it.
   - `{status: "execute", rejoin: true}`: a previous owner left this call running at a gate.
@@ -255,7 +255,7 @@ What an intent carries:
     | `target` | Runs when | Who runs it |
     | --- | --- | --- |
     | `{kind: "mcp", server, tool}` | the call's agent declares `server`, the session discovered `tool` (the server's raw name) on it, and the turn's manifest leaves it enabled | you, through the Tool Gate |
-    | `{kind: "http", tool}` | the call's agent declares an HTTP tool named `tool` | you, through the Tool Gate |
+    | `{kind: "http", tool}` | never: HTTP tools are no longer supported. The schema still takes it, for an HTTP tool of a manifest saved before, and core answers it `completed` with a `tool.unavailable` failure saying so | no one |
     | `{kind: "sandbox"}` | the session has a sandbox and `toolName` is one of `bash`, `read`, `write`, `edit`, `grep`, `glob` | you, in the session's sandbox |
     | `{kind: "harness"}` | always: your own process, whose egress gate is its only control | you |
     | `{kind: "runtime", operation: "schedule_wake"}` | the session's version sets `runtime.selfWake` (`turn.start.agent.selfWake`); input `{in \| at, note}` or `{cancel: true}` | core, in the intent's own transaction: answered `completed`, never `execute` |
@@ -271,13 +271,13 @@ What an intent carries:
     call of `update_plan`, `ask` or `request_connection` they don't list.
     Each refusal is answered `completed` with a failure and never runs: an MCP tool the session
     did not discover is `tool.unknown`, one the turn disabled `tool.disabled`, and a call with no
-    target, or an HTTP tool or sandbox the session lacks, `tool.unavailable`. Core runs no tool
+    target, an HTTP tool, or a sandbox the session lacks, `tool.unavailable`. Core runs no tool
     itself but `schedule_wake`, `memory`, `triggers`, `update_plan`, `ask` and `request_connection`: `tool_search` over deferred tools is yours (ours is a `harness` call), and the
     deferred tool's call names its own MCP target. A tool of yours may take any name; a name two
     of the model's tools share is yours to refuse. `skill` (optional) names the skill the call
     ran.
   - The tool policy matches the identity too: a rule's `server` and `tool` are the MCP server and
-    its raw tool name, or `tool` an HTTP tool's declared name, or, for a rule of `kind: "runtime"`,
+    its raw tool name, or, for a rule of `kind: "runtime"`,
     the operation core serves (`triggers`). The name you gave the model never matches.
   - `delegation` and `agent` belong to our engine's subagents: `agent` is the one effect of a
     subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers once the flow
@@ -296,8 +296,9 @@ What an intent carries:
 - **What the log records of a tool call.** Each one ends in one `tool.completed`, and a row at
   `GET /v1/sessions/{id}/calls/tool`:
   - `kind`: the target's kind;
-  - `server`: the MCP server, or the HTTP tool's URL host;
-  - `tool`: the target's identity, an MCP tool's raw name or an HTTP tool's declared name
+  - `server`: the MCP server (a call made before HTTP tools were removed: the HTTP tool's URL
+    host);
+  - `tool`: the target's identity, an MCP tool's raw name (before: an HTTP tool's declared name)
     (`toolName` stays the model's name);
   - `skill`: the skill the intent named, when the agent has it. Our engine names a skill tool's
     and a sandbox call's whose input names its folder, `/skills/<name>@<hash>/`;
@@ -416,8 +417,8 @@ The gates run on the gateway, at `NYLORUN_GATES_URL`, and hold every model and t
 A harness never sees one.
 
 - Send `Authorization: Bearer <run token>` and `Idempotency-Key: <effect id>` on every call.
-  The gate hands a tool the same key: `Idempotency-Key` to an HTTP tool, and
-  `_meta["nylorun/idempotency-key"]` on an MCP `tools/call`. A tool that must act once checks it.
+  The gate hands a tool the same key: `_meta["nylorun/idempotency-key"]` on an MCP
+  `tools/call`. A tool that must act once checks it.
 - A tool call must be journaled first (`effect.intent` answered `execute`), or the gate refuses
   it: `400 key_required` or `409 effect_not_journaled`.
 - Gate errors are `{error: {code, message}}` with `GATE_ERROR_CODES`. `409 run_stale` means the
@@ -448,11 +449,13 @@ The calls:
   body is `{server, effectId, name, arguments}`, with `name` the tool's raw name on the server,
   `target.tool`. The gate runs it only when the journaled row's target names the same agent,
   server and tool.
-- **HTTP tools.** `http-calls` (`HttpCallBodySchema`) names a manifest tool.
-- **Answers.** MCP and HTTP calls answer `200 {ok: true, result}` or `{ok: false, error}`; a
-  tool's failure is an answer, not a gate error. `tool-calls/{key}/cancel` aborts either. The
-  gate replaces the credential values it sent that an answer echoes with `[redacted]`, and
-  refuses an answer past `limits.toolAnswerBytes` (`mcp.too-large`, `http.too-large`). It shapes
+- **HTTP tools** are no longer supported. `http-calls` (`HttpCallBodySchema`) still takes its
+  body and answers `200 {ok: false, error: {code: "tool.unavailable", message}}`, the message
+  saying so; it makes no request.
+- **Answers.** MCP calls answer `200 {ok: true, result}` or `{ok: false, error}`; a tool's
+  failure is an answer, not a gate error. `tool-calls/{key}/cancel` aborts one. The gate replaces
+  the credential values it sent that an answer echoes with `[redacted]`, and refuses an answer
+  past `limits.toolAnswerBytes` (`mcp.too-large`). It shapes
   nothing else: the whole result is yours to fit (§5b). A re-send under the same key returns the
   same bytes.
 
@@ -473,7 +476,7 @@ A tool's answer can be far larger than one record entry. Fitting it is the harne
 - **Our shaping is reusable.** `@nylorun/harness` exports what our engine does:
   - `shapeToolOutcome(value, ctx)`: one outcome, shaped to a cap;
   - `StepBudget`: one step's budget, `stepBudgetBytes` (256 KiB) held under
-    `recordEntryBytes` less `entryEnvelopeBytes` (4 KiB). Each MCP or HTTP result gets at most
+    `recordEntryBytes` less `entryEnvelopeBytes` (4 KiB). Each MCP result gets at most
     `resultInlineBytes` (32 KiB), and a result once the budget is spent a 512-byte stub naming its
     artifact;
   - `spillKey(effectId, index | "whole", bytes)`: the store's key;

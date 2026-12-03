@@ -21,6 +21,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { ensureImages, eventually, runtimeHeaders, withStack } from "./lib/stack.mjs";
+import { startToolService } from "./lib/tool-service.mjs";
 
 const started = Date.now();
 const step = (message) => console.log(`\n[t4-exit ${Math.round((Date.now() - started) / 1000)}s] ${message}`);
@@ -34,14 +35,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * The manifest: a schedule every minute on session inbox, a webhook on session alerts, and a tool
  * the Tenant's tool policy holds for approval, which keeps a turn waiting (its session busy) for as
- * long as the check needs.
+ * long as the check needs: `hold`, of the remote MCP server `tools`, which this script serves (the
+ * Runtime in Docker reaches this machine's `localhost`). The call is never approved, so it never
+ * runs.
  */
+const service = await startToolService({ hold: { inputSchema: { type: "object", properties: {} }, run: () => ({ held: true }) } });
 const manifest = {
   manifestSchemaVersion: 8,
   name: "wake",
   harness: {
     instructions: ["Do what each message asks."],
-    tools: [{ name: "hold", inputSchema: { type: "object", properties: {} }, http: { url: "https://example.com/hold", method: "POST" } }],
+    mcpServers: { tools: { name: "tools", ...service.server() } },
   },
   runtime: {
     kind: "none",
@@ -145,7 +149,7 @@ await withStack({ name: "nylorun-t4-exit", images, startArgs: ["--no-studio"] },
 
   step("fires while the session is busy: one queued run, the rest skipped as overlap");
   // The turn waits for approval of `hold`, so the session stays busy across fires.
-  await send("inbox", "fixture:tool hold {}");
+  await send("inbox", "fixture:tool tools__hold {}");
   const held = await eventually(
     async () => (await view("inbox")).waits?.find((wait) => wait?.interaction?.kind === "approval")?.interaction,
     { timeout: 60_000, interval: 1000, message: "the inbox turn to wait for approval" },
@@ -196,6 +200,7 @@ await withStack({ name: "nylorun-t4-exit", images, startArgs: ["--no-studio"] },
   check(next.status === "started" || next.status === "queued", `the schedule goes on: ${next.dueAt} ${next.status}`);
   check((await tickRuns()).every((run) => run.sessionId === "inbox"), "every run of the schedule is on inbox");
 });
+await service.close();
 if (failed) {
   console.error("\nTriggers end-to-end test failed");
   process.exitCode = 1;

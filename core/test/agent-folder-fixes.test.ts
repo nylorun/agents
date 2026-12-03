@@ -83,9 +83,6 @@ describe("agent folders: fix-its on diagnostics", () => {
     expect(rename({ "skills/labels/SKILL.md": SKILL("licence: MIT\n") })).toEqual([
       { kind: "rename_key", file: "skills/labels/SKILL.md", line: 4, column: 1, from: "licence", to: "license" },
     ]);
-    expect(rename({ "tools/get_order.json": '{\n  "descripton": "One order.",\n  "inputSchema": { "type": "object" },\n  "http": { "url": "https://shop.example.com/o" }\n}\n' })).toEqual([
-      { kind: "rename_key", file: "tools/get_order.json", line: 2, column: 3, from: "descripton", to: "description" },
-    ]);
     expect(rename({ "runtime.json": '{ "knd": "none" }' })).toEqual([{ kind: "rename_key", file: "runtime.json", line: 1, column: 3, from: "knd", to: "kind" }]);
     expect(rename({ "mcp.json": '{ "mcpServers": { "docs": { "type": "sse", "ulr": "https://docs.example.com/sse" } } }' })).toEqual([
       { kind: "rename_key", file: "mcp.json", line: 1, column: 44, from: "ulr", to: "url" },
@@ -140,16 +137,16 @@ describe("agent folders: applyFolderFixes", () => {
   it("renames the key token only, keeping every other byte, in YAML and JSON", () => {
     const files = {
       "AGENT.md": "---\nname: shop   # the name\ndescription: Orders.\n'memmory' :   { access: read_only }  # memory\n---\nGo.\r\n",
-      "tools/t.json": '{\n  "inputSchema": {"type":"object"},\t"htp" : { "url": "https://shop.example.com/t" }\n}',
+      "mcp.json": '{\n  "mcpServers": {"docs":{"type":"sse",\t"ulr" : "https://docs.example.com/sse"}}\n}',
     };
     const result = fixed(files);
     expect(result.skipped).toEqual([]);
     expect(result.folder["AGENT.md"]).toBe("---\nname: shop   # the name\ndescription: Orders.\n'memory' :   { access: read_only }  # memory\n---\nGo.\n");
-    expect(result.folder["tools/t.json"]).toBe('{\n  "inputSchema": {"type":"object"},\t"http" : { "url": "https://shop.example.com/t" }\n}');
+    expect(result.folder["mcp.json"]).toBe('{\n  "mcpServers": {"docs":{"type":"sse",\t"url" : "https://docs.example.com/sse"}}\n}');
     expect(result.changes).toEqual([
       { file: "AGENT.md", change: "CRLF line ends made LF" },
       { file: "AGENT.md", change: "renamed 'memmory' to 'memory' at line 4" },
-      { file: "tools/t.json", change: "renamed 'htp' to 'http' at line 2" },
+      { file: "mcp.json", change: "renamed 'ulr' to 'url' at line 2" },
     ]);
     expect(compile(result.folder).diagnostics).toEqual([]);
     // Fixed once, there is nothing left to fix.

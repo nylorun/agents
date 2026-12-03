@@ -22,22 +22,21 @@ function compile(files: Record<string, string | undefined>) {
 
 const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "error");
 const md = (front: string, body = "") => `---\n${front}---\n${body}`;
-const tool = (name: string) => JSON.stringify({ description: `The ${name} tool.`, inputSchema: { type: "object" }, http: { url: `https://tools.example.com/${name}` } });
 /** The manifest a subagent is embedded as (agent manifest v7), by its tool's name. */
 const subagentTools = (manifest: unknown, id: string) => {
   const tools = (manifest as { harness: { tools?: { name: string; agent?: Record<string, unknown> }[] } }).harness.tools ?? [];
   return tools.find((item) => item.name === id)?.agent;
 };
 
-/** The bot's shape: a root with a computer and service tools, and three subagents. */
+/** The bot's shape: a root with a computer and the Runtime's plugins, and its subagents. */
 const ROOT = (format: number, extra = "") =>
   md(`name: bot\ndescription: A bot.\nformat: agent-folder/${format}\nplugins: [nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox]\n${extra}`, "Help the person.\n");
 const LIBRARY = {
   "runtime.json": JSON.stringify({ kind: "virtual" }),
-  "tools/search_work.json": tool("search_work"),
-  "tools/get_task.json": tool("get_task"),
-  "tools/start_task.json": tool("start_task"),
 };
+/** The sandbox tools an agent's `nylorun-sandbox` plugin offers, by its embedded manifest. */
+const sandboxTools = (harness: Record<string, unknown>) =>
+  ((harness.engine as { plugins?: { name: string; tools?: string[] }[] }).plugins ?? []).find((plugin) => plugin.name === "nylorun-sandbox")?.tools;
 
 describe("agent-folder/4: subagent files", () => {
   it("compiles to the same manifest as an agent-folder/3 folder holding copies", () => {
@@ -45,15 +44,13 @@ describe("agent-folder/4: subagent files", () => {
       "AGENT.md": ROOT(4),
       ...LIBRARY,
       "agents/reviewer.md": md("name: reviewer\ndescription: Checks a result.\ntools: []\n", "Review it.\n"),
-      "agents/history.md": md("name: history\ndescription: Searches past work.\ntools: [search_work, get_task]\n", "Search.\n"),
+      "agents/history.md": md("name: history\ndescription: Searches past work.\ntools: []\n", "Search.\n"),
     });
     const v3 = compile({
       "AGENT.md": ROOT(3),
       ...LIBRARY,
       "agents/reviewer/AGENT.md": md("name: reviewer\ndescription: Checks a result.\n", "Review it.\n"),
       "agents/history/AGENT.md": md("name: history\ndescription: Searches past work.\n", "Search.\n"),
-      "agents/history/tools/search_work.json": tool("search_work"),
-      "agents/history/tools/get_task.json": tool("get_task"),
     });
     expect(errors(v4.diagnostics)).toEqual([]);
     expect(errors(v3.diagnostics)).toEqual([]);
@@ -61,15 +58,17 @@ describe("agent-folder/4: subagent files", () => {
     expect(v4.manifest).toEqual(v3.manifest);
   });
 
-  it("inherits the library a subagent can use: HTTP tools, the sandbox and artifacts, never the root's plan or memory", () => {
+  it("inherits the library a subagent can use: MCP servers, the sandbox and artifacts, never the root's plan or memory", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...LIBRARY,
+      "mcp.json": JSON.stringify({ mcpServers: { wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp" } } }),
       "agents/planner.md": md("name: planner\ndescription: Plans.\n", "Plan.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
     const harness = subagentTools(result.manifest, "planner")!;
-    expect((harness.tools as { name: string }[]).map((item) => item.name).sort()).toEqual(["get_task", "search_work", "start_task"]);
+    expect(harness.tools).toBeUndefined();
+    expect(Object.keys(harness.mcpServers as object)).toEqual(["wiki"]);
     const plugins = ((harness.engine as { plugins: { name: string }[] }).plugins ?? []).map((plugin) => plugin.name);
     expect(plugins).toEqual(["nylorun-artifacts", "nylorun-sandbox"]);
   });
@@ -78,16 +77,16 @@ describe("agent-folder/4: subagent files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...LIBRARY,
-      "agents/a.md": md("name: a\ndescription: A.\ntools: Read, Grep, search_work\nmodel: sonnet\ncolor: blue\n", "A.\n"),
-      "agents/b.md": md("name: b\ndescription: B.\ndisallowedTools: [start_task, bash]\n", "B.\n"),
+      "agents/a.md": md("name: a\ndescription: A.\ntools: Read, Grep\nmodel: sonnet\ncolor: blue\n", "A.\n"),
+      "agents/b.md": md("name: b\ndescription: B.\ndisallowedTools: [bash]\n", "B.\n"),
       "agents/c.md": md("name: c\ndescription: C.\nreadonly: true\n", "C.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
     const a = subagentTools(result.manifest, "a")!;
-    expect((a.tools as { name: string }[]).map((item) => item.name)).toEqual(["search_work"]);
+    expect(a.tools).toBeUndefined();
     expect((a.engine as { plugins: { name: string; tools: string[] }[] }).plugins).toMatchObject([{ name: "nylorun-sandbox", tools: ["read", "grep"] }]);
     const b = subagentTools(result.manifest, "b")!;
-    expect((b.tools as { name: string }[]).map((item) => item.name).sort()).toEqual(["get_task", "search_work"]);
+    expect(sandboxTools(b)).toContain("read");
     expect((b.engine as { plugins: { name: string; tools: string[] }[] }).plugins.find((plugin) => plugin.name === "nylorun-sandbox")!.tools).not.toContain("bash");
     const c = subagentTools(result.manifest, "c")!;
     expect(c.tools).toBeUndefined();
@@ -100,24 +99,12 @@ describe("agent-folder/4: subagent files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...LIBRARY,
-      "agents/history.md": md("name: history\ndescription: Searches.\ntools: [search_work, get_tsak]\n", "Search.\n"),
+      "agents/history.md": md("name: history\ndescription: Searches.\ntools: [read, gerp]\n", "Search.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([
-      expect.objectContaining({ code: "library_unknown", file: "agents/history.md", line: 4, message: expect.stringContaining("Did you mean 'get_task'?") }),
+      expect.objectContaining({ code: "library_unknown", file: "agents/history.md", line: 4, message: expect.stringContaining("Did you mean 'grep'?") }),
     ]);
     expect(result.manifest).toBeUndefined();
-  });
-
-  it("keeps a tool out of the root's own model loop while its subagents inherit it", () => {
-    const result = compile({
-      "AGENT.md": ROOT(4, "disallowedTools: [get_task]\n"),
-      ...LIBRARY,
-      "agents/history.md": md("name: history\ndescription: Searches.\n", "Search.\n"),
-    });
-    expect(errors(result.diagnostics)).toEqual([]);
-    const root = (result.manifest!.harness as { tools: { name: string; agent?: unknown }[] }).tools.filter((item) => item.agent === undefined).map((item) => item.name);
-    expect(root.sort()).toEqual(["search_work", "start_task"]);
-    expect((subagentTools(result.manifest, "history")!.tools as { name: string }[]).map((item) => item.name)).toContain("get_task");
   });
 
   it("leaves servers with a credential out unless named, and refuses one named", () => {
@@ -178,11 +165,10 @@ describe("agent-folder/4: subagent files", () => {
 describe("agent-folder/4: flows", () => {
   const STAGES = {
     "agents/triage.md": md("name: triage\ndescription: Triage.\n", "Triage.\n"),
-    "agents/writer.md": md("name: writer\ndescription: Writes.\nskills: [brief]\ntools: [now]\n", "Write.\n"),
+    "agents/writer.md": md("name: writer\ndescription: Writes.\nskills: [brief]\n", "Write.\n"),
+    "agents/editor.md": md("name: editor\ndescription: Edits.\nskills: []\nmcpServers: {}\n", "Edit.\n"),
     "agents/research.md": md("name: research\ndescription: Researches, then writes.\nflow: ./research.flow.json\n"),
-    "agents/research.flow.json": JSON.stringify({ chain: [{ agent: "writer" }, { tool: "publish" }] }),
-    "tools/now.json": tool("now"),
-    "tools/publish.json": tool("publish"),
+    "agents/research.flow.json": JSON.stringify({ chain: [{ agent: "writer" }, { agent: "editor" }] }),
     "skills/brief/SKILL.md": md("name: brief\ndescription: How to write a brief.\n", "Write it well.\n"),
     "mcp.json": JSON.stringify({ mcpServers: { wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp" } } }),
   };
@@ -200,7 +186,10 @@ describe("agent-folder/4: flows", () => {
     // writer is a stage of research's sub-flow, embedded where that flow names it.
     const writer = (harness.agents.research as { agents: Record<string, Record<string, unknown>> }).agents.writer!;
     expect(Object.keys(writer.skills as object)).toEqual(["brief"]);
-    expect((writer.tools as { name: string }[]).map((item) => item.name)).toEqual(["now"]);
+    expect(Object.keys(writer.mcpServers as object)).toEqual(["wiki"]);
+    const editor = (harness.agents.research as { agents: Record<string, Record<string, unknown>> }).agents.editor!;
+    expect(editor.skills).toBeUndefined();
+    expect(editor.mcpServers).toBeUndefined();
     expect(Object.keys(harness.agents.triage!.mcpServers as object)).toEqual(["wiki"]);
   });
 

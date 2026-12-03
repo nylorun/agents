@@ -42,7 +42,7 @@ const model: ModelProvider = async (effect, signal) => {
     });
   if (last === "save" && !prompt.some((item) => item.kind === "tool-result"))
     return {
-      output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "save", args: { note: "hi" } }],
+      output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "tools__save", args: { note: "hi" } }],
     };
   return { output: [{ type: "text", text: `answered ${last}` }] };
 };
@@ -64,7 +64,7 @@ beforeAll(async () => {
     app,
     Agent({ id: "guarded", name: "Guarded" })
       .instructions("Save.")
-      .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+      .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
       .build(),
   );
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);

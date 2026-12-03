@@ -93,7 +93,7 @@ file, a YAML list of the trusted issuers whose JWTs the Runtime API accepts
 boot ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#trusted-issuers)). A process that runs `loop` sends its model
 calls to the gate at `NYLORUN_GATES_URL`; in a container it refuses to start
 without it and `NYLORUN_GATES_TOKEN`. That token is core's credential: the gate
-accepts only it for vault writes and token signing. Model, HTTP tool and
+accepts only it for vault writes and token signing. Model and
 remote MCP calls carry a run token instead, which the loop mints for each
 session it advances, and the gate takes the call's session, turn and agent from
 it; a token whose turn was cancelled or whose session another process took over
@@ -101,11 +101,11 @@ is refused with `409 run_stale`. A `gates` process needs only
 `NYLORUN_DATABASE_URL`, `NYLORUN_GATES_TOKEN`, its listener
 (`NYLORUN_GATES_LISTEN_HOST`, `NYLORUN_GATES_LISTEN_PORT`, default 4100, and
 `NYLORUN_GATES_ALLOWED_HOSTS`) and the Host's `tenant/` directory, which it
-never writes; it serves the database's one Tenant. A session's MCP servers and
-HTTP tools get their credentials from the vault of its Environment only: a `bearer` token
+never writes; it serves the database's one Tenant. A session's MCP servers
+get their credentials from the vault of its Environment only: a `bearer` token
 or a `headers` map per URL, sent to an MCP gateway instead when it has `via`,
 with the session owner in its identity header
-([Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools)); the credential resolver is gone
+([Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)); the credential resolver is gone
 (protocol 10), and a process that still sets a `NYLORUN_RESOLVER_*` variable logs
 `resolver_removed` and ignores it. With `egress`
 (`--service gates,keys,egress`, for pod sandboxes) the same process runs
@@ -259,13 +259,14 @@ const runtime = await startEphemeralRuntime({
 Save agents with `PUT /v1/agents/{agentId}` using the application principal (`saveAgent`
 in `@nylorun/agents`). The Runtime runs the agent from its manifest and never calls your
 code during a session: a definition with a tool that would (`tool({ run })`, a flow's tool
-stage) is refused. Your services are reached as tools: HTTP tools, POSTed from the Runtime,
-so their URLs must be reachable from it, and remote MCP servers. Each URL gets a
+stage) is refused, and so is an HTTP tool (`400 http_tools_removed`: HTTP tools are no longer
+supported). Your services are reached as tools through remote MCP servers, whose URLs must be
+reachable from the Runtime. Each URL gets a
 credential in the vault of the Environment a session names (`PUT
 /v1/environments/{id}/secrets/{name}`), the operator previews an MCP server's tools
 (`nylorun tenant mcp inspect --environment <id>`),
 and the manifest says which tools are enabled, and which to defer (a hint the harness
-follows; [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools)). Which calls wait for a
+follows; [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)). Which calls wait for a
 person, or are refused, is the Tenant's tool policy, which names an MCP tool by `server` and
 its own name ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#tool-policy)). Model gateway
 and sandbox backend are Tenant configuration (the Tenant's own vault, Tenant
@@ -281,7 +282,7 @@ Postgres transactions persist session checkpoints, command receipts, individual
 effects, waits and the record of session events — in the Tenant's database; history is
 read from Durable Streams (S2). An advance owns its session through a lease with
 an epoch; a Worker that takes over after a crash marks in-flight model effects
-`uncertain`, and sends an interrupted MCP or HTTP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
+`uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
 A session that names an Environment of kind `virtual` or `pod` gets a sandbox, its spec pinned
 on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes

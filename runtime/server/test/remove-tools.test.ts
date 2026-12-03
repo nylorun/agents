@@ -6,8 +6,7 @@
  * that is no variant of it keeps the turn on the version it pinned (`turn.version_kept`).
  */
 import { expect, it } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/agents";
+import { Agent } from "@nylorun/agents";
 import { loopManifestOf } from "@nylorun/core/define";
 import { startTestTenant } from "./support/tenant.js";
 import { testTenantPool, withTestSessionStore } from "./support/store.js";
@@ -18,15 +17,14 @@ import type { Session } from "../src/tenant/context.js";
 
 const APP = "remove-tools-token-aaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
-const input = z.object({ orderId: z.string() });
+/** An agent used as a tool, `refund` or `lookup`. */
+const subagent = (id: string, description = `${id[0]!.toUpperCase()}${id.slice(1)}s an order.`) =>
+  Agent({ id, description }).instructions(`Answer about ${id}.`);
 
 const bot = (instructions: string) =>
   Agent({ id: "bot", name: "bot" })
     .instructions(instructions)
-    .tools(
-      http({ name: "refund", input, url: "https://orders.example/refunds" }),
-      http({ name: "lookup", input, url: "https://orders.example/lookup" }),
-    )
+    .subagents(subagent("refund"), subagent("lookup"))
     .build();
 
 /** A model that answers `ok` and keeps the tools each call offered, and its input. */
@@ -143,7 +141,7 @@ it("validates a turn's variant again against the version it re-pins, and keeps t
     // version one, and says why.
     const three = Agent({ id: "bot", name: "bot" })
       .instructions("Three.")
-      .tools(http({ name: "lookup", description: "Changed.", input, url: "https://orders.example/lookup" }))
+      .subagents(subagent("lookup", "Changed."))
       .build();
     await saveManifest(runtime.url, headers, manifestOf(three));
     await move(runtime, 3);

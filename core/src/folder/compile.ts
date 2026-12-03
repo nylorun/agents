@@ -18,7 +18,8 @@
  *   `headers` slot); the header leaves the manifest, and a slot `runtime.json` does not declare
  *   is derived for the server's URL.
  * - `skills/<name>/`: Agent Skills; `SKILL.md` takes the spec's keys only.
- * - `tools/<name>.json`: an HTTP tool; its schemas inline or a path to a JSON Schema file.
+ * - `tools/<name>.json`: an HTTP tool, which is no longer supported: each is an error
+ *   (`http_tool_removed`) saying to serve the tool from a remote MCP server (`mcp.json`).
  * - `triggers/<id>.md`: frontmatter `schedule` and `timezone`, `at` or `webhook`, and `session`;
  *   the body is the prompt.
  * - `files/**`: copied under `/workspace` when a disk is made.
@@ -197,6 +198,7 @@ export const SERVER_KEYS = ["type", "url", "headers"] as const;
 export const SERVER_SETTING_KEYS = ["deferred", "tools"] as const;
 /** What `AGENT.md` may also set for a plugin's server, which cannot know the agent's slot names. */
 export const PLUGIN_SERVER_SETTING_KEYS = [...SERVER_SETTING_KEYS, "credential"] as const;
+/** The keys a `tools/<name>.json` held, for its JSON Schema: the compiler refuses the file. */
 export const TOOL_KEYS = ["description", "inputSchema", "outputSchema", "http"] as const;
 /**
  * The loop settings our harness reads from `loop`: `plan` (`true` offers the agent `update_plan`),
@@ -296,7 +298,7 @@ function classify(path: string): { kind: Kind } | { error: string; code: string 
   if (top === "tools")
     return segments.length === 2 && base.endsWith(".json")
       ? { kind: "tool" }
-      : { code: "reserved_directory", error: "tools/ holds one JSON file per HTTP tool, named <tool>.json" };
+      : { code: "reserved_directory", error: "tools/ held one JSON file per HTTP tool, which is no longer supported: serve the tool from a remote MCP server (mcp.json)" };
   if (top === "triggers")
     return segments.length === 2 && base.endsWith(".md")
       ? { kind: "trigger" }
@@ -1292,46 +1294,15 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   if (Object.keys(skills).length > 0) harness.skills = skills;
 
   // --- tools/ ----------------------------------------------------------------------------
+  // A tool file declared an HTTP tool, which the Runtime no longer runs: each is an error that
+  // says where the tool goes instead.
   const tools: Record<string, unknown>[] = [];
-  for (const path of [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path)) {
-    const toolName = path.slice("tools/".length, -".json".length);
-    if (!DELEGATE_NAME_PATTERN.test(toolName)) {
-      error("tool_invalid", `A tool's name comes from its file name: '${toolName}' may use only letters, digits, _ and -, up to 64 characters`, path);
-      continue;
-    }
-    const value = readJson(path);
-    if (!value) continue;
-    if ("name" in value) {
-      error("tool_invalid", "A tool file takes no name: its file name is the tool's name", path, ["name"], { key: true });
-      continue;
-    }
-    if ("agent" in value) {
-      error("tool_invalid", `A tool file declares an HTTP tool: an agent used as a tool is a folder, agents/${toolName}/, with its AGENT.md`, path, ["agent"], { key: true });
-      continue;
-    }
-    if ("$schema" in value) checkSchemaUrl(path, "tool", value.$schema);
-    checkKeys(path, value, [...TOOL_KEYS, "$schema"]);
-    if (!isObject(value.http)) {
-      error("tool_invalid", "A tool file declares an HTTP tool: http with its url", path, value.http === undefined ? [] : ["http"]);
-      continue;
-    }
-    const tool: Record<string, unknown> = { name: toolName };
-    const at = ["harness", "tools", tools.length];
-    if (value.description !== undefined) tool.description = value.description;
-    const input = value.inputSchema === undefined ? undefined : schemaAt(path, ["inputSchema"], value.inputSchema, [...at, "inputSchema"]);
-    if (value.inputSchema === undefined) error("tool_invalid", "inputSchema is required: the JSON Schema of the tool's input", path, []);
-    if (input) tool.inputSchema = input;
-    if (value.outputSchema !== undefined) {
-      const output = schemaAt(path, ["outputSchema"], value.outputSchema, [...at, "outputSchema"]);
-      if (output) tool.outputSchema = output;
-    }
-    tool.http = value.http;
-    const credential = value.http.credential;
-    if (typeof credential === "string" && typeof value.http.url === "string")
-      deriveSlot(credential, "bearer", value.http.url, path, ["http", "credential"]);
-    origins.push([["harness", "tools", tools.length], { file: path, path: [] }]);
-    tools.push(tool);
-  }
+  for (const path of [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path))
+    error(
+      "http_tool_removed",
+      `HTTP tools are no longer supported: serve tool '${path.slice("tools/".length, -".json".length)}' from a remote MCP server, declared in mcp.json, and delete ${path} (see MIGRATION.md)`,
+      path,
+    );
   if (tools.length > 0) harness.tools = tools;
   // agent-folder/4: what a subagent file, or the root, keeps of the library.
   if (narrowing)

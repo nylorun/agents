@@ -324,21 +324,13 @@ it("gives the agents a session uses as tools the same sandbox", async () => {
 it("saves a manifest with a tool named like a sandbox tool: no name is reserved (protocol 15)", async () => {
   const runtime = await boot();
   try {
-    const saved = await writeManifest(runtime.url, serverHeaders, {
-      manifestSchemaVersion: 8,
-      name: "clash",
-      harness: {
-        instructions: ["x"],
-        tools: [
-          {
-            name: "bash",
-            description: "Not the sandbox's bash.",
-            inputSchema: { type: "object", properties: {} },
-            http: { url: "https://tools.example.com/bash" },
-          },
-        ],
-      },
-    });
+    // An agent used as a tool, named bash.
+    const bash = Agent({ id: "bash", description: "Not the sandbox's bash." }).instructions("Answer.");
+    const saved = await writeManifest(
+      runtime.url,
+      serverHeaders,
+      manifestOf(Agent({ id: "clash" }).instructions("x").subagents(bash).build()),
+    );
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
   } finally {
     await runtime.close();

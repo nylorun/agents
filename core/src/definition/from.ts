@@ -9,7 +9,7 @@ import { schemaFromJSON } from "./schema-json.js";
 import { assertJson, deepFreeze } from "../utils/immutable.js";
 import type { DefinitionPart } from "./bound.js";
 import { delegateFromManifest, delegateOf } from "./delegate.js";
-import { httpToolFromManifest, httpToolOf } from "./http-tool.js";
+import { httpToolRemoved } from "./http-target.js";
 import { SESSION_PART_ID } from "./manifest.js";
 import { AgentManifestSchema } from "../contracts.js";
 
@@ -25,7 +25,7 @@ export interface SessionToolRef {
 
 /**
  * Rebuild an agent from its manifest and the code of its tools, by name. Agents used as
- * tools and HTTP tools need no code. A session tool (`sessionTools`) is offered in the session
+ * tools need no code. A session tool (`sessionTools`) is offered in the session
  * part, after the agent's own, with `sessionInstructions` (text not tied to one tool) before its
  * tools' own; it needs its code, and its name may not be one of the agent's tools.
  */
@@ -117,17 +117,16 @@ function assertSessionTools(manifest: AgentManifest, sessionTools: readonly Sess
 
 /**
  * An authored tool: the engine runs agents used as tools (an authored delegate keeps its local
- * child), the Runtime runs HTTP tools (a host's own keeps its routing), and any other tool is the
- * caller's code.
+ * child), and any other tool is the caller's code. An HTTP tool, from a manifest saved before HTTP
+ * tools were removed, runs only as a host routes it (its own tool here).
  */
 function authoredTool(declared: ToolManifest, live: ToolDefinition | undefined): ToolDefinition {
   if (declared.agent)
     return live && delegateOf(live)?.manifest.id === declared.agent.id
       ? live
       : delegateFromManifest(declared.agent, declared);
-  if (declared.http)
-    return live && httpToolOf(live) ? live : httpToolFromManifest({ ...declared, http: declared.http });
   if (live) return live;
+  if (declared.http) throw new HarnessError("agent.build-failed", httpToolRemoved(declared.name));
   throw new HarnessError("agent.build-failed", `Missing tool implementation '${declared.name}'`);
 }
 

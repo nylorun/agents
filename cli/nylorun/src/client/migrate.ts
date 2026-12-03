@@ -30,7 +30,7 @@ import {
   type RuntimeSection,
   type WorkflowManifest,
 } from "@nylorun/core/contracts";
-import { harnessSectionOf, sectionGaps } from "@nylorun/core/define";
+import { harnessSectionOf, httpToolRefusal, sectionGaps } from "@nylorun/core/define";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
 import { migrateFolderCommand, migrateFolderUsage } from "./convert.js";
@@ -158,7 +158,9 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     await writeFile(join(out, file), `${JSON.stringify(body, null, 2)}\n`);
   const where = relative(cwd, out) || ".";
   deps.out(`Wrote ${Object.keys(files).map((file) => join(where, file)).join(", ")}.`);
+  const http = httpToolRefusal(loop);
   const gaps = [
+    ...(http === undefined ? [] : [http]),
     ...requirementGaps(requires, runtime).map((gap) => `harness.${gap}`),
     ...sectionGaps({ harness, runtime }),
   ];

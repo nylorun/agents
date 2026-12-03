@@ -110,7 +110,7 @@ nylorun tenant calls [--after <cursor>] [--limit <n>] [--tenant <name>]   # ever
 nylorun tenant budgets [get | put <file|->] [--tenant <name>]       # the model spend caps: tenant, manifest (id: its name) or turn
 nylorun tenant tool-policy [get | put <file|->] [--tenant <name>]   # the Tool Gate's rules
 nylorun tenant settings sandbox|artifacts|skills|limits [get | put <file|->] [--tenant <name>]   # Agents' environments, artifact store and skill settings, Runtime limits
-nylorun tenant coverage --agent <id> [--tenant <name>] [--json]   # which secret of Agent <id>'s vault each MCP server and HTTP tool would get
+nylorun tenant coverage --agent <id> [--tenant <name>] [--json]   # which secret of Agent <id>'s vault each MCP server would get
 nylorun tenant mcp inspect <url> [--server <name>] [--agent <id>] [--sse] [--tenant <name>] [--json]
 
 # local: the Tenants on this machine (Docker and kubectl)
@@ -297,7 +297,7 @@ slot's, the slot's tool prefix over the write's),
 `client.agents.secrets.put(id, name, secret)` of `@nylorun/agents` (the
 Runtime API, an application key) or in Studio.
 The whole flow, with gateway recipes, is in
-[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools).
+[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers).
 
 `nylorun tenant mcp inspect <url>` shows what a remote MCP server offers before an
 agent names it, through the Tenant's Management API
@@ -548,12 +548,12 @@ slots). Author it as an agent folder, one folder per agent:
 agents/support/AGENT.md        # frontmatter (name, description), then the instructions
 agents/support/mcp.json        # MCP servers; "Authorization": "Bearer ${GITHUB_TOKEN}" names a slot
 agents/support/runtime.json    # kind, network, secrets (optional)
-agents/support/skills/<skill>/SKILL.md, tools/<tool>.json, triggers/<id>.md, files/**
+agents/support/skills/<skill>/SKILL.md, triggers/<id>.md, files/**
 agents/support/agents/<id>.md   # a subagent (agent-folder/4), offered to support as the tool its name names
 agents/support/plugins/<name>/ # a vendored Agent Plugin: its skills and mcp.json servers; its other files are mounted with it
 ```
 
-A small one, with an HTTP tool and GitHub's MCP server. `AGENT.md`:
+A small one, with two remote MCP servers: the orders service's and GitHub's. `AGENT.md`:
 
 <!-- doc-test: folder support AGENT.md -->
 ```markdown
@@ -565,30 +565,19 @@ Answer questions about the customer's orders. Look an order up with lookup_order
 answer a question about it. When the customer reports a bug, find the matching GitHub issue.
 ```
 
-`tools/lookup_order.json`, an HTTP tool named after its file. `credential` names
-the secret slot `ORDERS_TOKEN`, sent as a bearer token, never a value:
-
-<!-- doc-test: folder support tools/lookup_order.json -->
-```json
-{
-  "description": "Look up one order by its id: its status, items and total.",
-  "inputSchema": {
-    "type": "object",
-    "properties": { "orderId": { "type": "string", "description": "The order's id, such as A-1001." } },
-    "required": ["orderId"],
-    "additionalProperties": false
-  },
-  "http": { "url": "https://orders.example.com/lookup", "method": "POST", "credential": "ORDERS_TOKEN" }
-}
-```
-
-`mcp.json`, in Agent Plugins syntax; `${GITHUB_TOKEN}` names the slot the
-server authenticates with:
+`mcp.json`, in Agent Plugins syntax; `${ORDERS_TOKEN}` and `${GITHUB_TOKEN}` name the
+slots the servers authenticate with, sent as bearer tokens, never values. The model knows the
+orders server's tool as `orders__lookup_order`:
 
 <!-- doc-test: folder support mcp.json -->
 ```json
 {
   "mcpServers": {
+    "orders": {
+      "type": "streamable-http",
+      "url": "https://orders.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${ORDERS_TOKEN}" }
+    },
     "github": {
       "type": "streamable-http",
       "url": "https://api.githubcopilot.com/mcp/",
@@ -677,7 +666,7 @@ plugins that keep an `agent-folder/2` folder's tools and features.
 The loop from an empty folder to an answer:
 
 ```
-nylorun init agents/hello --example   # AGENT.md, tools/, mcp.json and triggers/, each explained in its README.md
+nylorun init agents/hello --example   # AGENT.md, mcp.json and triggers/, each explained in its README.md
 nylorun apply agents/hello --agent    # save it, then make the Agent hello from it (or move it to the new version)
 nylorun chat hello                    # send each line, print each reply; --message <text> sends one
 ```
@@ -702,11 +691,12 @@ in `.nylorun/origin.json`.
 
 A flow runs as a tool an agent calls: its folder is one of the agent's subagents,
 `agents/<id>/`. A folder with `flow.json` is a flow: its stages name agents of its own
-one `agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow),
-`"tool": "<name>"` names `tools/<name>.json` beside the `flow.json`, and its
+one `agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow), and its
 `AGENT.md` has frontmatter only (and may set `inputSchema`). The Runtime refuses a
 folder with `flow.json` at its root (`manifest_is_flow`): a flow is never an
-Agent's own manifest. The agent `desk` calls a two-stage chain, `brief`:
+Agent's own manifest. A stage that calls a tool is an agent whose `mcp.json` declares the
+server: HTTP tools are no longer supported, so `tools/<name>.json`, and a stage or a loop's
+`verify` that names one (`"tool": "<name>"`), is the error `http_tool_removed`. The agent `desk` calls a two-stage chain, `brief`:
 
 <!-- doc-test: folder desk AGENT.md -->
 ```markdown
@@ -750,10 +740,10 @@ Write a brief of at most 200 words from the facts you are given, for a reader ne
 
 [`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/)
 is an agent and the whole flow it calls as a folder: a switch, a map, a parallel stage,
-a loop and an HTTP tool stage. Each subagent is the agent's tool `<id>`, called with
+a loop, and remote MCP servers its researcher, writer and publisher call. Each subagent is the agent's tool `<id>`, called with
 `{ task }`, one level deep (a flow's stages are the flow's own). In `format: agent-folder/4` a subagent is one file,
 `agents/<id>.md`, named by its frontmatter `name` whatever the file is called, as Claude Code and
-Cursor name theirs: it gets the root's `tools/`, `skills/`, `mcp.json` servers and
+Cursor name theirs: it gets the root's `skills/`, `mcp.json` servers and
 Runtime plugins a subagent can use, and narrows them with `tools`,
 `disallowedTools`, `skills` and `mcpServers` (`tools: [read, grep, glob]`); a
 file with `flow: ./<id>.flow.json` is driven by that flow. Older formats write a
@@ -782,7 +772,7 @@ the skills and servers it brings and how many of its files are mounted.
 `nylorun pull support[@3] [--out <dir>]` writes back the folder a version was
 saved from, byte for byte. A version saved as JSON or from TypeScript has none:
 `nylorun export --folder support[@3] [--out <dir>]` writes its folder from the
-manifest instead (instructions as Markdown, tools, `mcp.json`, triggers,
+manifest instead (instructions as Markdown, `mcp.json`, triggers,
 `runtime.json`, subagents as `agents/<id>/`, and a flow as `flow.json` with its
 agents), says whether it compiles back to the same manifest, and notes what it
 writes differently (a skill's files, which the manifest names by hash only, are
@@ -911,9 +901,9 @@ nylorun tenant settings sandbox put sandbox.json
 
 `settings limits` is the Tenant's Runtime limits: the sizes, counts and
 deadlines the Runtime holds what crosses it to, such as `recordEntryBytes`,
-`requestBodyBytes`, `environmentLabels`, `pageItems`, `modelRequestMs` and
-`httpToolTimeoutMs` (each one, with its default and ceiling, in DEPLOYMENT.md's
-Runtime limits). A
+`requestBodyBytes`, `environmentLabels`, `pageItems` and `modelRequestMs` (each
+one, with its default and ceiling, in DEPLOYMENT.md's Runtime limits; `httpToolTimeoutMs` is
+still accepted and no longer used). A
 limit left out of a `put` takes its default; one above its ceiling (S2's 1 MiB
 record, the Harness API's 64 MiB frame, a JavaScript timer) is refused, and the
 error names the ceiling.

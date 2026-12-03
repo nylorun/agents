@@ -106,7 +106,7 @@ describe("nylorun export --folder", () => {
     expect(calls(deps)).toEqual(["GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage"]);
   });
 
-  it("reads one version into --out, says when it was saved from a folder, and notes what differs", async () => {
+  it("reads one version into --out, says when it was saved from a folder, and notes what it leaves out", async () => {
     const dir = await temporaryDir();
     const shop: AgentManifestV8 = {
       manifestSchemaVersion: 8,
@@ -123,13 +123,14 @@ describe("nylorun export --folder", () => {
       path === "/v1/agent-manifests/shop/versions/2" ? json(view(shop, 2, { compiler: "agent-folder/1", files: 3, bytes: 90 })) : undefined,
     );
     expect(await exportCommand(deps, ["--folder", "shop@2", "--out", "out/shop"])).toBe(0);
-    expect(deps.lines).toEqual(["Wrote 3 files to out/shop."]);
+    expect(deps.lines).toEqual(["Wrote 1 file to out/shop."]);
     expect(deps.errors).toEqual([
       "shop@2 was saved from a folder: nylorun pull shop@2 writes it as it was saved.",
-      "  note: harness.tools are listed in file name order (alpha, zeta), as tools/ gives them.",
+      "  note: Tool zeta is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
+      "  note: Tool alpha is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
       "It compiles to a different manifest: see the notes, then check it with nylorun check out/shop.",
     ]);
-    expect(existsSync(join(dir, "out", "shop", "tools", "alpha.json"))).toBe(true);
+    expect(existsSync(join(dir, "out", "shop", "tools"))).toBe(false);
   });
 
   it("writes a flow as flow.json and agents/, and refuses a call without --folder", async () => {
@@ -175,10 +176,9 @@ async function threeFile(root: string, skill = SKILL): Promise<string> {
     },
     "agents/support/harness.manifest.json": {
       instructions: ["Answer questions about invoices.", "Be brief."],
-      tools: [{ name: "lookup", inputSchema: { type: "object" }, http: { url: "https://billing.example.com/lookup", method: "POST" } }],
       skills: "./skills",
       mcpServers: "./mcp.json",
-      credentials: { lookup: "BILLING", billing: "BILLING_MCP" },
+      credentials: { billing: "BILLING_MCP" },
     },
     "agents/support/mcp.json": { $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { billing: { type: "sse", url: "https://mcp.billing.example.com/sse" } } },
     "agents/support/skills/labels/SKILL.md": skill,
@@ -186,7 +186,6 @@ async function threeFile(root: string, skill = SKILL): Promise<string> {
     "agents/support/runtime.manifest.json": {
       kind: "virtual",
       secrets: {
-        BILLING: { type: "bearer", url: "https://billing.example.com/lookup", required: true },
         BILLING_MCP: { type: "bearer", url: "https://mcp.billing.example.com/sse", description: "The billing MCP key" },
         LABELS_TOKEN: { type: "environment_secret", allowedHosts: ["labels.example.com"] },
       },
@@ -201,7 +200,7 @@ describe("nylorun migrate folder", () => {
     const source = await threeFile(dir);
     const deps = await remote(dir);
     expect(await migrateCommand(deps, ["folder", "agents/support", "--out", "folders/support"])).toBe(0);
-    expect(deps.lines).toEqual(["Wrote 7 files to folders/support."]);
+    expect(deps.lines).toEqual(["Wrote 6 files to folders/support."]);
     expect(deps.errors).toEqual([
       "It compiles back to the same manifest. Check it with nylorun check folders/support, and save it with nylorun apply folders/support.",
     ]);
@@ -210,7 +209,6 @@ describe("nylorun migrate folder", () => {
     expect(JSON.parse(await readFile(join(out, "mcp.json"), "utf8"))).toEqual({
       mcpServers: { billing: { type: "sse", url: "https://mcp.billing.example.com/sse", headers: { Authorization: "Bearer ${BILLING_MCP}" } } },
     });
-    // The lookup tool's slot is the one the compiler derives, so runtime.json leaves it out.
     expect(Object.keys(JSON.parse(await readFile(join(out, "runtime.json"), "utf8")).secrets)).toEqual(["BILLING_MCP", "LABELS_TOKEN"]);
     expect(await compiled(out)).toEqual((await composeManifest(source)).manifest);
     expect(deps.fetch.requests).toEqual([]);
