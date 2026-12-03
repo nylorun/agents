@@ -5,7 +5,7 @@ versions work together, read [Compatibility](https://docs.nylorun.com/docs/compa
 
 # Agent Plugins are read as Agent Plugins 1.0.0 says
 
-Breaking for a plugin without `$schema`. The agent folder compiler (`plugins/<name>/`) and the SDK
+Breaking for a plugin without `$schema`, and for a plugin's subagents. The agent folder compiler (`plugins/<name>/`) and the SDK
 (`.plugin()` and a `harness.manifest.json`'s `plugins`) read a plugin by the same checks, those of
 the [Agent Plugins 1.0.0](https://agent-plugins.org) specification.
 
@@ -31,6 +31,12 @@ the [Agent Plugins 1.0.0](https://agent-plugins.org) specification.
   (`plugin_skill_skipped`) instead of failing the folder.
 - **Other clients' parts are package files.** A plugin's hooks, commands, `.claude-plugin/` and other
   files get the same note as any file Nylorun does not read, and are mounted with the plugin.
+- **A plugin brings no subagents.** Agent Plugins has two kinds of component, skills and MCP
+  servers, so a plugin's `agents/*.md` are package files too: they compile to no subagent in any
+  format, get the same note, and are mounted with the plugin. `nylorun check` no longer lists
+  subagents on a plugin's line. To keep one as a subagent, copy its file to the agent folder's own
+  `agents/<name>.md` (`agent-folder/4`); it inherits the library, the plugin's skills and servers
+  included.
 
 # Flows run in the Runtime, as tools agents call
 
@@ -215,24 +221,19 @@ Additive. Nothing to do.
   Plugins 1.0.0, as other hosts read them, so a plugin published for Claude Code or Codex loads as it
   is. A `$schema` that names another format is still refused.
 
-# An Agent Plugin's subagents, and subagents named by `name`
+# Subagents named by `name`
 
-Additive. A manifest whose plugins hold no `agents/*.md` compiles to the same agent manifest.
+Additive. Nothing to do.
 
-- **A plugin's `agents/*.md` are subagents in `agent-folder/4`.** Each Agent Plugin under
-  `plugins/<name>/` brings its subagent files as the folder's own: the same library and narrowing
-  keys, the same checks, reported at the file in the plugin. Its tool in `harness.tools` carries
-  `plugin: { name, version }`, as the plugin's skills and MCP servers do. In formats 1 to 3 the
-  plugin's `agents/` stays a note, which now names `nylorun migrate folder <dir> --to 4`.
 - **A subagent file is named by its frontmatter `name`,** whatever the file is called, as in Claude
   Code and Cursor; it no longer has to match the file name. A name is the tool the model calls:
-  letters, digits, `_` and `-` (`name_invalid` otherwise). A name used by two subagent files, or by
-  a subagent file and a tool, is `plugin_duplicate` when a plugin's file is one of them and
-  `tool_twice` otherwise.
+  letters, digits, `_` and `-` (`name_invalid` otherwise). A name used by two subagent files is
+  `tool_twice`.
 - **`license`** in a subagent file is noted and ignored, like the other hosts' keys.
-- **Upgrade the Runtime with the packages.** A manifest carrying the label needs a Runtime with the
-  Host feature `plugin-subagents`; an older one refuses the field. The agent manifest's JSON Schema
-  is published as `agent-manifest/v8.6.json` and the harness file's as `harness-manifest/v1.6.json`.
+- **Schemas and Host feature:** an agent used as a tool may carry a plugin label, `plugin: { name,
+  version }` (Host feature `plugin-subagents`; an older Runtime refuses the field), published as
+  `agent-manifest/v8.6.json` and `harness-manifest/v1.6.json`. A folder no longer compiles one: a
+  plugin brings no subagents.
 
 # Subagents are files: `agent-folder/4`
 

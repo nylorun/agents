@@ -40,7 +40,7 @@ export interface LoadedPlugin {
   readonly skills: Readonly<Record<string, LoadedSkill>>;
   readonly mcpServers: Readonly<Record<string, McpServerManifest>>;
   /**
-   * When the plugin holds files beyond its plugin.json, servers, skills and subagent files: all its
+   * When the plugin holds files beyond its plugin.json, servers and skills: all its
    * files but secret-shaped ones, by path, as `sha256:<hex>`, mounted read-only in the sandbox at
    * `/plugins/<name>@<hash>/`; `fileSources` says where to read each one's bytes.
    */
@@ -49,9 +49,11 @@ export interface LoadedPlugin {
   readonly diagnostics: readonly PluginDiagnostic[];
 }
 
-/** A plugin file a manifest already carries: its plugin.json, servers, skills and subagent files. */
-const carried = (path: string) =>
-  path === "plugin.json" || path === "mcp.json" || path.startsWith("skills/") || /^agents\/[^/]+\.md$/.test(path);
+/**
+ * A plugin file a manifest already carries: its plugin.json, servers and skills. Anything else, its
+ * `agents/*.md` among them, is a package file: Agent Plugins brings skills and MCP servers only.
+ */
+const carried = (path: string) => path === "plugin.json" || path === "mcp.json" || path.startsWith("skills/");
 const isSecretShaped = (base: string) => base === ".env" || base.startsWith(".env.") || base.endsWith(".pem") || base.endsWith(".key");
 
 /** The plugin's files to mount, when it holds any a manifest doesn't carry. */

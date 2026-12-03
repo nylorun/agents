@@ -550,7 +550,7 @@ agents/support/mcp.json        # MCP servers; "Authorization": "Bearer ${GITHUB_
 agents/support/runtime.json    # kind, network, secrets (optional)
 agents/support/skills/<skill>/SKILL.md, tools/<tool>.json, triggers/<id>.md, files/**
 agents/support/agents/<id>.md   # a subagent (agent-folder/4), offered to support as the tool its name names
-agents/support/plugins/<name>/ # a vendored Agent Plugin: its skills, mcp.json servers and, in agent-folder/4, agents/*.md subagents
+agents/support/plugins/<name>/ # a vendored Agent Plugin: its skills and mcp.json servers; its other files are mounted with it
 ```
 
 A small one, with an HTTP tool and GitHub's MCP server. `AGENT.md`:
@@ -773,13 +773,11 @@ deprecation warning, and a plugin's headers are sent as written: `${NAME}` names
 slot only in the agent's own `mcp.json`, so give a plugin's server its slot with
 `credential` in `AGENT.md`'s `mcpServers` block. A skill that does not conform to
 Agent Skills is skipped with a warning. The plugin's other files (another client's
-hooks or commands, say) are kept with the source and mounted with it. In `agent-folder/4` a plugin's
-`agents/*.md` are subagents too, read by the same rules as the root's own files: each
-inherits the library and narrows it with its own keys, a name already taken by
-another subagent or a tool is `plugin_duplicate`, and its tool carries the plugin's
-label, `plugin: { name, version }`, as the plugin's skills and servers do. `nylorun
-check` prints a line per plugin with the subagents, skills and servers it brings.
-In older formats a plugin's `agents/` is a note naming `--to 4`.
+hooks or commands, say) are kept with the source and mounted with it. A plugin's
+`agents/*.md` are such files too: Agent Plugins brings skills and MCP servers, and
+subagents are the agent's own `agents/<id>.md`, which inherit the plugin's skills and
+servers with the rest of the library. `nylorun check` prints a line per plugin with
+the skills and servers it brings and how many of its files are mounted.
 
 `nylorun pull support[@3] [--out <dir>]` writes back the folder a version was
 saved from, byte for byte. A version saved as JSON or from TypeScript has none:

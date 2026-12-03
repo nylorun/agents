@@ -16,21 +16,19 @@
  * - Each skill of `skills/` is read as the agent's own skills are, and one that does not conform
  *   to Agent Skills is skipped with warnings.
  *
- * Its other files are the package's: kept with the source and mounted with the plugin. A plugin's
- * subagent files, `agents/*.md`, are the manifest's subagents in agent-folder/4: the format 4
- * expansion reads them as it reads the folder's own (`compileFormat4`), so they never reach this
- * fold. In older formats they are noted with the migration.
+ * Its other files are the package's: kept with the source and mounted with the plugin. Agent
+ * Plugins has two kinds of component, skills and MCP servers, so a plugin's `agents/*.md` are
+ * package files too: subagents are the agent's own (`agents/<name>.md`), never a plugin's.
  */
 import {
   AGENT_PLUGIN_MANIFEST_KEYS,
   checkAgentPluginManifest,
   checkAgentPluginMcp,
-  isAgentPluginName,
   type AgentPluginIssue,
   type AgentPluginIssueCode,
 } from "../definition/agent-plugins.js";
 import type { AgentFolderEntry } from "./compile.js";
-import { addInner, foldersUnder, isObject, jsonPosition, SECRET_HEADER, TOKEN_SHAPES, type FolderContext } from "./context.js";
+import { addInner, foldersUnder, jsonPosition, SECRET_HEADER, TOKEN_SHAPES, type FolderContext } from "./context.js";
 
 const PLUGIN_FILE = "plugin.json";
 const MCP_FILE = "mcp.json";
@@ -38,7 +36,6 @@ const MCP_FILE = "mcp.json";
 export const PLUGIN_KEYS: readonly string[] = AGENT_PLUGIN_MANIFEST_KEYS;
 /** What the compiler reads of a plugin: the rest is the package's, kept with the source. */
 const READ = new Set([PLUGIN_FILE, MCP_FILE, "skills"]);
-const SUBAGENTS_NOTE = "A plugin's subagents (agents/*.md) run in agent-folder/4: nylorun migrate folder <dir> --to 4";
 /** The agent the compiler wraps a plugin's skill in, to read it as an agent's. */
 const WRAPPER = new TextEncoder().encode("---\nname: plugin\ndescription: An Agent Plugin's skills.\n---\n");
 const isSecretShaped = (base: string) => base === ".env" || base.startsWith(".env.") || base.endsWith(".pem") || base.endsWith(".key");
@@ -64,36 +61,12 @@ export interface FoldedPlugins {
   readonly mounted: Map<string, { readonly name: string; readonly version?: string; readonly files: Record<string, string> }>;
 }
 
-/** A plugin file the manifest already carries: its plugin.json, servers, skills and subagent files. */
-const carried = (path: string) =>
-  path === PLUGIN_FILE || path === MCP_FILE || path.startsWith("skills/") || pluginSubagentFile(path) !== undefined;
+/** A plugin file the manifest already carries: its plugin.json, servers and skills. */
+const carried = (path: string) => path === PLUGIN_FILE || path === MCP_FILE || path.startsWith("skills/");
 
 /** The files of `plugins/<name>/` the compiler reads, relative to the plugin's folder. */
 export function pluginTextPaths(paths: readonly string[]): string[] {
-  return paths.filter(
-    (path) =>
-      path === PLUGIN_FILE ||
-      path === MCP_FILE ||
-      /^skills\/[^/]+\/SKILL\.md$/.test(path) ||
-      pluginSubagentFile(path) !== undefined ||
-      pluginSubagentFlow(path),
-  );
-}
-
-/** A plugin's subagent file, relative to the plugin's folder (`agents/<file>.md`): its file name, or undefined. */
-export function pluginSubagentFile(path: string): string | undefined {
-  return /^agents\/([^/]+)\.md$/.exec(path)?.[1];
-}
-
-/** A JSON file beside a plugin's subagent files, such as the flow file a subagent's `flow:` names. */
-export function pluginSubagentFlow(path: string): boolean {
-  return /^agents\/[^/]+\.json$/.test(path);
-}
-
-/** A plugin's label as its `plugin.json` gives it, read quietly: undefined when it names none. */
-export function pluginLabelOf(manifest: unknown): PluginLabel | undefined {
-  if (!isObject(manifest) || !isAgentPluginName(manifest.name)) return undefined;
-  return { name: manifest.name, ...(typeof manifest.version === "string" ? { version: manifest.version } : {}) };
+  return paths.filter((path) => path === PLUGIN_FILE || path === MCP_FILE || /^skills\/[^/]+\/SKILL\.md$/.test(path));
 }
 
 /** Folds every plugin under `plugins/`. */
@@ -106,18 +79,17 @@ export function foldPlugins(ctx: FolderContext): FoldedPlugins {
 function foldPlugin(ctx: FolderContext, folder: string, paths: readonly string[], folded: FoldedPlugins): void {
   const prefix = `plugins/${folder}/`;
   const file = prefix + PLUGIN_FILE;
-  // Its other files, one note per top-level part. In agent-folder/4 a plugin's agents/*.md are
-  // subagents, read by the format 4 expansion.
+  // Its other files, one note per top-level part: agents/ among them, as a plugin brings no
+  // subagents.
   const noted = new Set<string>();
-  const v4 = ctx.engineFacts().v4 !== undefined;
   for (const path of paths) {
     const top = path.split("/")[0]!;
-    if (READ.has(top) || isSecretShaped(path.split("/").at(-1)!) || noted.has(top) || (v4 && top === "agents")) continue;
+    if (READ.has(top) || isSecretShaped(path.split("/").at(-1)!) || noted.has(top)) continue;
     noted.add(top);
     ctx.report(
       "note",
       "plugin_part_ignored",
-      top === "agents" ? SUBAGENTS_NOTE : "A file of the plugin's package, kept with the source and mounted with the plugin: Nylorun reads a plugin's plugin.json, mcp.json and skills/",
+      "A file of the plugin's package, kept with the source and mounted with the plugin: Nylorun reads a plugin's plugin.json, mcp.json and skills/",
       `${prefix}${top}${path.includes("/") ? "/" : ""}`,
     );
   }

@@ -14,8 +14,8 @@
  * ```
  *
  * A subagent is named by its frontmatter `name`, whatever its file is called, as Claude Code and
- * Cursor name theirs. An Agent Plugin's `agents/*.md` under `plugins/<name>/` are subagents too, read
- * by the same rules and labelled with the plugin; no subagent inherits another.
+ * Cursor name theirs. No subagent inherits another. An Agent Plugin's `agents/*.md` under
+ * `plugins/<name>/` are package files, not subagents: Agent Plugins brings skills and MCP servers.
  *
  * The compiler keeps every check it has by **expanding** format 4 into the layout format 3 already
  * compiles: each subagent file becomes a virtual `agents/<name>/` holding the file's bytes as its
@@ -29,7 +29,6 @@ import { parseMarkdown } from "./frontmatter.js";
 import { PLUGIN_NAMES, pluginOfTool, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { suggestion } from "./suggest.js";
 import type { ReportOptions } from "./context.js";
-import { pluginLabelOf, pluginSubagentFile, pluginSubagentFlow, type PluginLabel } from "./plugins.js";
 
 /** The format name a v4 folder writes. */
 export const AGENT_FOLDER_V4 = "agent-folder/4";
@@ -139,21 +138,15 @@ function flowNames(tree: unknown): { agents: Set<string>; tools: Set<string> } {
   return { agents, tools };
 }
 
-/**
- * A plugin's subagent folder: `plugins/<name>/agents/`, with what it holds. Its files stay in the
- * library as the plugin's files (mounted with the plugin), but a subagent's compile never reads them
- * as subagents: no subagent inherits another.
- */
-const PLUGIN_AGENTS = /^plugins\/([^/]+)\/agents\/(.+)$/;
+/** The library each subagent's expansion copies: `plugins/` whole, as each plugin is mounted whole. */
 const isLibrary = (path: string) => path === "mcp.json" || /^(tools|skills|plugins)\//.test(path);
 /** A name a subagent can go by: the tool the model calls. */
 const SUBAGENT_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** One subagent file: the name it compiles to, where it was written, and the plugin it came from. */
+/** One subagent file: the name it compiles to, and where it was written. */
 interface SubagentSource {
   readonly name: string;
   readonly path: string;
-  readonly plugin?: PluginLabel;
 }
 
 /**
@@ -170,56 +163,26 @@ export function compileFormat4(input: CompileAgentFolderInput, compile: (input: 
   /** Where each subagent's flow file is, by name. */
   const flows = new Map<string, string>();
 
-  // Every subagent file, the folder's own and its plugins', by the name it goes by.
+  // Every subagent file, by the name it goes by.
   const sources = new Map<string, SubagentSource>();
   const fronts = new Map<string, Record<string, unknown>>();
-  const labels = new Map<string, PluginLabel>();
   const nameOf = (front: Record<string, unknown>, fallback: string) => (typeof front.name === "string" && SUBAGENT_NAME.test(front.name) ? front.name : fallback);
-  const take = (source: SubagentSource, front: Record<string, unknown>) => {
-    const other = sources.get(source.name);
-    const tool = byPath.has(`tools/${source.name}.json`) ? `tools/${source.name}.json` : undefined;
-    if (other || (tool && source.plugin)) {
-      const where = other?.path ?? tool!;
-      extra.push(
-        source.plugin || other?.plugin
-          ? { severity: "error", code: "plugin_duplicate", message: `${source.name} is also ${where}: an agent has one subagent or tool of a name`, file: source.path }
-          : { severity: "error", code: "tool_twice", message: `${other!.path} and ${source.path} both name the subagent ${source.name}: rename one`, file: source.path },
-      );
-      return;
-    }
-    sources.set(source.name, source);
-    fronts.set(source.name, front);
-    if (source.plugin) labels.set(source.name, source.plugin);
-  };
   for (const entry of [...input.entries].sort((a, b) => compare(a.path, b.path))) {
     const id = subagentFileId(entry.path);
     if (id === undefined) continue;
     const front = frontOf(input.files.get(entry.path)) ?? {};
-    take({ name: nameOf(front, id), path: entry.path }, front);
-  }
-  const pluginLabels = new Map<string, PluginLabel | undefined>();
-  for (const entry of [...input.entries].sort((a, b) => compare(a.path, b.path))) {
-    const match = PLUGIN_AGENTS.exec(entry.path);
-    if (!match) continue;
-    const [, plugin, rest] = match as unknown as [string, string, string];
-    const file = pluginSubagentFile(`agents/${rest}`);
-    // A flow file a subagent's `flow:` names is read from where it is when it is named.
-    if (file === undefined && pluginSubagentFlow(`agents/${rest}`)) continue;
-    if (file === undefined) {
-      extra.push({ severity: "note", code: "plugin_part_ignored", message: "Kept with the source: a plugin's subagents are its agents/*.md files", file: entry.path });
+    const source = { name: nameOf(front, id), path: entry.path };
+    const other = sources.get(source.name);
+    if (other) {
+      extra.push({ severity: "error", code: "tool_twice", message: `${other.path} and ${source.path} both name the subagent ${source.name}: rename one`, file: source.path });
       continue;
     }
-    if (!pluginLabels.has(plugin)) pluginLabels.set(plugin, pluginLabelOf(jsonOf(input.files.get(`plugins/${plugin}/plugin.json`))));
-    // A plugin whose plugin.json names it nothing is refused by the plugin's own checks.
-    const label = pluginLabels.get(plugin);
-    if (!label) continue;
-    const front = frontOf(input.files.get(entry.path)) ?? {};
-    take({ name: nameOf(front, file), path: entry.path, plugin: label }, front);
+    sources.set(source.name, source);
+    fronts.set(source.name, front);
   }
   const names = [...sources.keys()].sort(compare);
 
-  // A folder under agents/ is format 3's: refused, and left out of the expansion. A plugin's
-  // subagent files are read above as subagents, and stay in the entries as the plugin's files.
+  // A folder under agents/ is format 3's: refused, and left out of the expansion.
   const folders = new Set<string>();
   for (const entry of input.entries) {
     const segments = entry.path.split("/");
@@ -313,18 +276,7 @@ export function compileFormat4(input: CompileAgentFolderInput, compile: (input: 
     (a, b) => order[a.severity] - order[b.severity] || compare(a.file ?? "", b.file ?? "") || (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0),
   );
   const failed = diagnostics.some((item) => item.severity === "error");
-  return { ...(failed || !compiled.manifest ? {} : { manifest: labelled(compiled.manifest, labels) }), diagnostics, compiler: AGENT_FOLDER_V4 };
-}
-
-/** The manifest with each plugin subagent's tool labelled with its plugin, as a plugin's skills and servers are. */
-function labelled<T extends CompiledAgentFolder["manifest"]>(manifest: T, labels: ReadonlyMap<string, PluginLabel>): T {
-  const harness = (manifest as { harness?: { tools?: unknown } } | undefined)?.harness;
-  if (labels.size === 0 || !harness || !Array.isArray(harness.tools)) return manifest;
-  const tools = (harness.tools as Record<string, unknown>[]).map((tool) => {
-    const label = typeof tool.name === "string" && tool.agent !== undefined ? labels.get(tool.name) : undefined;
-    return label ? { ...tool, plugin: label } : tool;
-  });
-  return { ...manifest, harness: { ...harness, tools } } as T;
+  return { ...(failed || !compiled.manifest ? {} : { manifest: compiled.manifest }), diagnostics, compiler: AGENT_FOLDER_V4 };
 }
 
 /** What a subagent file, or a format 4 root, keeps of what it inherits. Undefined: everything. */

@@ -185,7 +185,7 @@ describe("saving an agent folder", () => {
   });
 });
 
-describe("saving an agent-folder/4 folder with an Agent Plugin's subagents", () => {
+describe("saving an agent-folder/4 folder whose Agent Plugin holds agents/", () => {
   const md = (front: string, body: string) => `---\n${front}---\n${body}`;
   const BOT = {
     "AGENT.md": md("name: reviewer-bot\ndescription: Reviews documents.\nformat: agent-folder/4\n", "Review what the person shares.\n"),
@@ -193,12 +193,13 @@ describe("saving an agent-folder/4 folder with an Agent Plugin's subagents", () 
     "plugins/review/agents/design_critic.md": md("name: review-design\ndescription: Critiques a design.\nlicense: Apache-2.0\n", "Critique the design.\n"),
   };
 
-  it("saves each as an agent used as a tool, labelled with its plugin, and keeps the plugin's file in the source", async () => {
+  it("saves no subagent from them, mounts them with the plugin, and keeps the plugin's file in the source", async () => {
     const saved = await saveFolder("reviewer-bot", BOT);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const manifest = (await get("/v1/agent-manifests/reviewer-bot")).body.manifest;
-    expect(manifest.harness.tools).toEqual([
-      expect.objectContaining({ name: "review-design", description: "Critiques a design.", agent: expect.objectContaining({ id: "review-design" }), plugin: { name: "review", version: "1.2.0" } }),
+    expect(manifest.harness.tools).toBeUndefined();
+    expect(manifest.harness.plugins).toEqual([
+      expect.objectContaining({ name: "review", version: "1.2.0", files: expect.objectContaining({ "agents/design_critic.md": expect.stringMatching(/^sha256:/) }) }),
     ]);
     const source = await get("/v1/agent-manifests/reviewer-bot/versions/1/source");
     expect(source.body.entries.map((entry: { path: string }) => entry.path)).toContain("plugins/review/agents/design_critic.md");
