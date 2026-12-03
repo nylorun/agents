@@ -184,7 +184,7 @@ describe("nylorun migrate folder --to plugin", () => {
     });
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);
     const root = join(dir, "helper");
-    expect(JSON.parse(await readFile(join(root, "plugin.json"), "utf8"))).toEqual({ name: "helper", description: "Helps." });
+    expect(JSON.parse(await readFile(join(root, "plugin.json"), "utf8"))).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "helper", description: "Helps." });
     const agent = await readFile(join(root, "AGENT.md"), "utf8");
     expect(agent).not.toContain("format:");
     expect(agent).toContain("nylorun-sandbox: { tools: [ read, write, edit, grep, glob ] }");
