@@ -25,7 +25,8 @@ import {
   runtimeToolOf,
 } from "../src/engine/index.js";
 import { withoutTools } from "../src/define.js";
-import { AGENT_PLUGINS_MCP_SCHEMA, AGENT_PLUGINS_PLUGIN_SCHEMA, PLUGIN_KEYS } from "../src/folder/plugins.js";
+import { AGENT_PLUGINS_MCP_SCHEMA, AGENT_PLUGINS_PLUGIN_SCHEMA } from "../src/definition/agent-plugins.js";
+import { PLUGIN_KEYS } from "../src/folder/plugins.js";
 import { PLUGIN_BUILTINS } from "../src/plugins/builtins.js";
 import { PLUGIN_BUNDLE } from "../src/plugins/bundle.generated.js";
 import { AgentManifestV8Schema } from "../src/contracts.js";

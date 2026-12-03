@@ -11,6 +11,7 @@ import { loopManifestOf } from "../src/definition/sections.js";
 
 /** An Agent Plugin holding files beyond its parts carries them all, mounted at /plugins/<name>@<hash>/. */
 
+const PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const encoder = new TextEncoder();
 const hex = (data: Uint8Array) => bytesToHex(sha256(data));
 
@@ -53,12 +54,12 @@ describe("a plugin's files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...RUNTIME,
-      "plugins/review/plugin.json": JSON.stringify({ name: "review", version: "1.0.0" }),
+      "plugins/review/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "review", version: "1.0.0" }),
       "plugins/review/skills/checklist/SKILL.md": SKILL,
       "plugins/review/resources/standard.md": "# The standard\n",
       "plugins/review/.env": "TOKEN=x\n",
       "plugins/review/key.pem": "-----BEGIN-----\n",
-      "plugins/plain/plugin.json": JSON.stringify({ name: "plain" }),
+      "plugins/plain/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "plain" }),
       "plugins/plain/skills/notes/SKILL.md": md("name: notes\ndescription: Notes.\n", "Notes.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
@@ -75,7 +76,7 @@ describe("a plugin's files", () => {
       "AGENT.md": ROOT(4),
       ...RUNTIME,
       "agents/history.md": md("name: history\ndescription: Searches.\n", "Search.\n"),
-      "plugins/review/plugin.json": JSON.stringify({ name: "review" }),
+      "plugins/review/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "review" }),
       "plugins/review/skills/checklist/SKILL.md": SKILL,
       "plugins/review/resources/standard.md": "# The standard\n",
     });
@@ -93,7 +94,7 @@ describe("a plugin's files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...RUNTIME,
-      "plugins/plain/plugin.json": JSON.stringify({ name: "plain" }),
+      "plugins/plain/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "plain" }),
       "plugins/plain/skills/notes/SKILL.md": md("name: notes\ndescription: Notes.\n", "Notes.\n"),
       "plugins/plain/agents/helper.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
     });

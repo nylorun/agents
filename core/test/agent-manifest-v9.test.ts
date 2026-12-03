@@ -308,7 +308,7 @@ describe("agent plugin folders", () => {
 
   it("lists its vendored plugins, and refuses one it does not list", () => {
     const kit = {
-      "plugins/kit/plugin.json": JSON.stringify({ name: "kit", version: "1.0.0" }),
+      "plugins/kit/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "kit", version: "1.0.0" }),
       "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Take notes.\n"),
     };
     const listed = compile({
@@ -388,6 +388,12 @@ describe("migrating a folder to an agent plugin", () => {
     return { ...files, "AGENT.md": edit.agentMd, ...(edit.runtimeJson === undefined ? {} : { "runtime.json": edit.runtimeJson }), "plugin.json": edit.pluginJson };
   };
 
+  it("writes a plugin.json that names the Agent Plugins 1.0.0 schema", () => {
+    const edit = folderPluginEdit({ agentMd: "---\nname: support\ndescription: Answers tickets.\n---\nHelp.\n", format: 4, computer: false, vendored: [] });
+    if (!edit.ok) throw new Error(edit.reason);
+    expect(JSON.parse(edit.pluginJson)).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "support", description: "Answers tickets." });
+  });
+
   it("keeps an agent-folder/4 folder's manifest exactly", () => {
     const before = {
       "AGENT.md": V4_ROOT(
@@ -438,7 +444,7 @@ describe("migrating a folder to an agent plugin", () => {
     const before = {
       "AGENT.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
       "runtime.json": JSON.stringify({ kind: "virtual" }),
-      "plugins/kit/plugin.json": JSON.stringify({ name: "kit" }),
+      "plugins/kit/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "kit" }),
       "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Notes.\n"),
     };
     const now = compile(migrated(before, 1, true, ["kit"]));

@@ -11,10 +11,11 @@ export interface PluginPart extends PartDeclaration {
 }
 
 /**
- * Read an Agent Plugin package as one part of an agent, for `.plugin()`. Each part it skips
- * (an invalid MCP server or skill) is a process warning, so building or saving its manifest
- * says why the agent has less than the package declares. A stdio MCP server throws: Nylorun
- * accepts remote servers only.
+ * Read an Agent Plugin package as one part of an agent, for `.plugin()`. Each part it skips (a
+ * skill or MCP server that is not valid, a stdio server, which Nylorun does not run, or an
+ * `mcp.json` that is not Agent Plugins 1.0.0) is a process warning, so building or saving its
+ * manifest says why the agent has less than the package declares. Only an invalid `plugin.json`
+ * throws (`PluginError`).
  */
 export function plugin(directory: string): PluginPart {
   const loaded = loadPlugin(directory);

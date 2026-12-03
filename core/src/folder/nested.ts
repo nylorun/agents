@@ -101,10 +101,6 @@ export function folderParts(ctx: FolderContext) {
         ctx.report("error", "credential_name", "credential names a secret slot: 1-64 letters, digits, '.', '_' and '-'", AGENT_FILE, path);
         return true;
       }
-      if (server.credential !== undefined) {
-        ctx.report("error", "credential_twice", `The plugin's mcp.json already names ${String(server.credential)} for ${key}: a server authenticates with one credential`, AGENT_FILE, path);
-        return true;
-      }
       server.credential = credential;
       ctx.deriveSlot(credential, "bearer", String(server.url), AGENT_FILE, path);
       ctx.origins.push([["harness", "mcpServers", key, "credential"], { file: AGENT_FILE, path }]);

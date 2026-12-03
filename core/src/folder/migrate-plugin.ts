@@ -23,6 +23,7 @@ import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { PLUGIN_NAMES, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { v3Declarations } from "./v3.js";
 import { PLUGIN_LOOP_SETTINGS } from "../definition/agent-plugin.js";
+import { AGENT_PLUGINS_PLUGIN_SCHEMA } from "../definition/agent-plugins.js";
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -168,6 +169,7 @@ export function folderPluginEdit(input: {
   const agentMd = parts.bom + ["---", ...front.split("\n"), "---"].join(parts.eol) + parts.eol + parts.body;
   const pluginJson = `${JSON.stringify(
     {
+      $schema: AGENT_PLUGINS_PLUGIN_SCHEMA,
       name: data.name,
       ...(typeof data.description === "string" ? { description: data.description } : {}),
     },

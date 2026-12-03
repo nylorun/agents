@@ -52,6 +52,18 @@ export {
   normalizeMcpServers,
   stdioMcpRefusal,
 } from "./definition/mcp.js";
+export {
+  AGENT_PLUGIN_MANIFEST_KEYS,
+  AGENT_PLUGINS_MCP_SCHEMA,
+  AGENT_PLUGINS_PLUGIN_SCHEMA,
+  checkAgentPluginManifest,
+  checkAgentPluginMcp,
+  checkAgentPluginMcpServer,
+  isAgentPluginName,
+  type AgentPluginIdentity,
+  type AgentPluginIssue,
+  type AgentPluginIssueCode,
+} from "./definition/agent-plugins.js";
 export { codeToolRefusal, codeToolsOf } from "./definition/code-tools.js";
 export { pluginOf, type ToolCallTrace } from "./definition/trace.js";
 export { approvalRefusal, approvalsOf } from "./definition/approval.js";

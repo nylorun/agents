@@ -590,7 +590,8 @@ too, and `v8.json` without `harness.model` too)
   URL when `runtime.json` declares none), `runtime.json` (which may `"extends"` a shared file),
   `skills/<name>/`, HTTP `tools/<name>.json`, `triggers/<id>.md`, `files/**`, subagents in
   `agents/<id>/` (a flow the agent calls is one, with its `flow.json`) and vendored Agent Plugins
-  in `plugins/<name>/`; a
+  in `plugins/<name>/`, read as Agent Plugins 1.0.0 says (a `plugin.json` without its `$schema` is
+  refused; a server or skill Nylorun cannot load is a warning and skipped); a
   `.nyloignore` leaves files out. The [CLI's README](../../cli/nylorun/README.md#agent-manifests-apply)
   shows each. Each kind of file has a JSON Schema at
   `https://docs.nylorun.com/schemas/agent-folder/v1/<kind>.json` (`runtime.2`, `tool`, `mcp` and
