@@ -1,5 +1,37 @@
 # @nylorun/agents
 
+## 0.44.0-beta
+
+### Minor Changes
+
+- ede19f8: `.plugin(path)` and a `harness.manifest.json`'s `plugins` read an Agent Plugin as the Agent Plugins 1.0.0 specification says, by the checks the agent folder compiler applies (`checkAgentPluginManifest` and `checkAgentPluginMcp` of `@nylorun/core/define`), so a plugin folds the same way in TypeScript and in a folder.
+
+  - **Refused** (`PluginError`): a `plugin.json` without `"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"` (code `plugin.schema-missing`; it was read as 1.0.0 before) or with another one (`plugin.schema-unsupported`), an invalid `name` (`plugin.name-invalid`), or a field of the wrong type (`plugin.manifest-invalid`).
+  - **No longer refused**: a `stdio` server in a plugin's `mcp.json` is skipped with a warning instead of throwing `plugin.mcp-stdio`, and so are an invalid server, `ws` and Claude Code's `"type": "http"` (the warning says to write `streamable-http`), all `plugin.mcp-server-skipped`. `sse` loads with a `plugin.mcp-sse-deprecated` warning. A `harness.manifest.json`'s own `mcp.json` still throws for `stdio` (`harness.mcp-stdio`).
+  - **Disabled with a warning**: an `mcp.json` without `"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"` leaves the plugin without servers (`plugin.mcp-invalid`); it was read as 1.0.0 before. A plugin's headers are sent as written; one holding `${…}` warns (`plugin.mcp-header-literal`).
+  - Skipped messages read `MCP server '<name>' is skipped: <reason>`. `loadMcpServers` no longer takes `schemaOptional`.
+
+- 431e357: HTTP tools are removed. An agent reaches an API through a remote MCP server that serves it as tools (`.mcp({ orders: { type: "streamable-http", url } })`, or `mcp.json` in an agent folder), or through a skill that calls it from the sandbox. No protocol changes.
+
+  - `http()` is gone from `@nylorun/agents` and `@nylorun/core/define`, with `isHttpTarget` and the `HttpTarget` and `HttpToolOptions` types. A flow's `.loop({ verify })` takes a verifier agent only.
+  - `PUT /v1/agent-manifests/{name}` refuses a new version with an HTTP tool, a flow's HTTP stage or a Loop's HTTP verifier, an embedded agent's included, with `400 http_tools_removed`: `HTTP tools are no longer supported: serve tool '<name>' from a remote MCP server, instead of the HTTP tool of agent '<agent>'. See MIGRATION.md.` A dry run lists it among its `errors`, and `agentManifests.save` refuses it before sending. `httpToolRefusal` and `httpToolsOf` in `@nylorun/core/define` say the same.
+  - In an agent folder, `tools/<name>.json` is the error `http_tool_removed`, and so is a `flow.json` stage or Loop `verify` naming one (`{ "tool": "<name>" }`). `folderOfManifest` and `nylorun export --folder` write no tool files and note each HTTP tool they leave out. `nylorun init --example` writes an MCP server and a trigger, and `nylorun migrate v8` names an HTTP tool as something to fix before `apply`.
+  - A version saved before still reads: the manifest schemas still parse `tools[].http`, a flow tool's `http` and a Loop's `verify.http`. The section gaps no longer check an HTTP tool's `credential`.
+  - The Runtime limit `httpToolTimeoutMs` is still accepted and returned, and no longer used.
+
+  To migrate, serve each tool from a Streamable HTTP MCP server and declare the server instead of the tool: the model knows it as `<server>__<tool>`, a tool policy rule names it by `server` and `tool`, and the Agent's vault credential for the server's URL is sent as for any MCP server. A flow's HTTP stage becomes an agent stage whose agent has that MCP server; a Loop's HTTP verifier becomes a verifier agent.
+
+### Patch Changes
+
+- 5b0e7c6: A plugin brings no subagents. Agent Plugins has two kinds of component, skills and MCP servers, so a vendored plugin's `agents/*.md` (`plugins/<name>/agents/`) are package files in every agent folder format: they compile to no subagent, get the `plugin_part_ignored` note any package file gets, and are mounted with the plugin. A plugin holding `agents/` is now mounted whole, in a folder and with the SDK's `.plugin()`. `nylorun check` lists a plugin's skills, servers and mounted files, no longer subagents. To keep one as a subagent, copy its file to the agent folder's own `agents/<name>.md` (`agent-folder/4`): it inherits the library, the plugin's skills and servers included. A manifest that carries a plugin label on an agent used as a tool (Host feature `plugin-subagents`) still runs.
+- Pin core to the tested release.
+- Updated dependencies [ede19f8]
+- Updated dependencies [2e3b9a5]
+- Updated dependencies [431e357]
+- Updated dependencies [431e357]
+- Updated dependencies [5b0e7c6]
+  - @nylorun/core@0.57.0-beta
+
 ## 0.43.6-beta
 
 ### Patch Changes

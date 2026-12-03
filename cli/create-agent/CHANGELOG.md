@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.66-beta
+
+### Patch Changes
+
+- 431e357: The starter's assistant shows how to add tools from a remote MCP server (`.mcp({ orders: { type: "streamable-http", url } })`), and its README describes a tool as one of a remote MCP server's or another agent used as a tool.
+- Update the tested Harness, SDK, Admin and Runtime compatibility combination.
+
 ## 0.16.65-beta
 
 ### Patch Changes
