@@ -88,6 +88,18 @@ it("reads MCP servers from mcp.json only, not Claude Code's .mcp.json", () => {
   expect(Object.keys(loaded.files ?? {})).toEqual([".mcp.json", "plugin.json"]);
 });
 
+it("reads a plugin's agents/*.md as package files, mounted with it, not as subagents", () => {
+  const directory = root();
+  write(directory, "plugin.json", manifest("review"));
+  write(directory, "agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews.\n---\nReview.\n");
+  const loaded = loadPlugin(directory);
+  expect(loaded.diagnostics).toEqual([]);
+  expect(Object.keys(loaded.files ?? {})).toEqual(["agents/reviewer.md", "plugin.json"]);
+  const built = Agent({ id: "bot" }).plugin(directory).build().manifest;
+  expect(built.tools).toBeUndefined();
+  expect(built.plugins).toEqual([{ name: "review", files: loaded.files }]);
+});
+
 it("carries a plugin's files whole when it holds any beyond its parts, leaving secret-shaped ones out", () => {
   const directory = root();
   write(directory, "plugin.json", manifest("review", { version: "1.0.0" }));

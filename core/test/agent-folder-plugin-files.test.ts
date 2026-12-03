@@ -96,14 +96,13 @@ describe("a plugin's files", () => {
       ...RUNTIME,
       "plugins/plain/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "plain" }),
       "plugins/plain/skills/notes/SKILL.md": md("name: notes\ndescription: Notes.\n", "Notes.\n"),
-      "plugins/plain/agents/helper.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
     expect(pluginsOf(result.manifest)).toEqual([{ name: "plain" }]);
     expect((loopManifestOf(result.manifest as never) as { plugins?: unknown }).plugins).toBeUndefined();
   });
 
-  it("mount EGM as published: its personas and standards, with its subagents read from the same files", () => {
+  it("mount EGM as published: its personas and standards, as package files", () => {
     const root = fileURLToPath(new URL("./support/egm-plugin/", import.meta.url));
     const result = compile({ "AGENT.md": ROOT(4), ...RUNTIME, ...folder(root, "plugins/egm/") });
     expect(errors(result.diagnostics)).toEqual([]);
@@ -111,6 +110,9 @@ describe("a plugin's files", () => {
     expect(Object.keys(egm.files!)).toEqual(
       expect.arrayContaining(["plugin.json", "LICENSE", "agents/design_critic.md", "resources/document_standards/feature-spec-standard.md"]),
     );
-    expect(result.diagnostics.filter((item) => item.code === "plugin_part_ignored" && item.file?.startsWith("plugins/egm/agents"))).toEqual([]);
+    expect(result.diagnostics.filter((item) => item.code === "plugin_part_ignored" && item.file?.startsWith("plugins/egm/agents"))).toEqual([
+      expect.objectContaining({ severity: "note", file: "plugins/egm/agents/" }),
+    ]);
+    expect(((result.manifest as { harness: { tools?: { agent?: unknown }[] } }).harness.tools ?? []).filter((tool) => tool.agent !== undefined)).toEqual([]);
   });
 });

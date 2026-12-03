@@ -444,7 +444,7 @@ it("runs an agent used as a tool that an Agent Plugin brought as it runs any oth
   try {
     const researcher = Agent({ id: "researcher", description: "Researches.", tools: [search(runtime.service)] });
     const manifest = structuredClone(Agent({ id: "bot", tools: [researcher] }).build().manifest) as { tools: Record<string, unknown>[] };
-    // The label a folder's compiler gives a plugin's subagent: the run never reads it.
+    // The plugin label an agent used as a tool may carry (Host feature plugin-subagents): the run never reads it.
     manifest.tools.find((tool) => tool.name === "researcher")!.plugin = { name: "research", version: "1.0.0" };
     await start(runtime, manifest);
     const done = await until(runtime, ["completed", "failed", "uncertain"]);

@@ -136,23 +136,21 @@ async function fixFolder(pack: PackedFolder, diagnostics: readonly AgentFolderDi
 
 /**
  * `check`'s lines for the Agent Plugins a compiled manifest holds: one per plugin, with the
- * subagents, skills and MCP servers it brings, as each is labelled in the manifest, and how many
+ * skills and MCP servers it brings, as each is labelled in the manifest, and how many
  * of its files are mounted in the sandbox when it is mounted whole.
  */
 export function pluginLines(manifest: unknown): string[] {
   const harness = (manifest as { harness?: Record<string, unknown> } | undefined)?.harness ?? {};
   type Label = { name: string; version?: string };
-  const plugins = new Map<string, { subagents: string[]; skills: string[]; servers: string[] }>();
-  const add = (label: unknown, part: "subagents" | "skills" | "servers", name: string) => {
+  const plugins = new Map<string, { skills: string[]; servers: string[] }>();
+  const add = (label: unknown, part: "skills" | "servers", name: string) => {
     if (typeof label !== "object" || label === null || typeof (label as Label).name !== "string") return;
     const { name: plugin, version } = label as Label;
     const key = typeof version === "string" ? `${plugin} ${version}` : plugin;
-    const parts = plugins.get(key) ?? { subagents: [], skills: [], servers: [] };
+    const parts = plugins.get(key) ?? { skills: [], servers: [] };
     parts[part].push(name);
     plugins.set(key, parts);
   };
-  for (const tool of Array.isArray(harness.tools) ? (harness.tools as Record<string, unknown>[]) : [])
-    if (tool.agent !== undefined && typeof tool.name === "string") add(tool.plugin, "subagents", tool.name);
   for (const [name, skill] of Object.entries((harness.skills ?? {}) as Record<string, { plugin?: unknown }>)) add(skill?.plugin, "skills", name);
   for (const [name, server] of Object.entries((harness.mcpServers ?? {}) as Record<string, { plugin?: unknown }>)) add(server?.plugin, "servers", name);
   const mounted = new Map<string, number>();
@@ -160,12 +158,12 @@ export function pluginLines(manifest: unknown): string[] {
     if (typeof plugin.name === "string" && plugin.files) {
       const key = typeof plugin.version === "string" ? `${plugin.name} ${plugin.version}` : plugin.name;
       mounted.set(key, Object.keys(plugin.files).length);
-      if (!plugins.has(key)) plugins.set(key, { subagents: [], skills: [], servers: [] });
+      if (!plugins.has(key)) plugins.set(key, { skills: [], servers: [] });
     }
   return [...plugins.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([plugin, parts]) => {
-      const listed = (["subagents", "skills", "servers"] as const).filter((part) => parts[part].length > 0).map((part) => `${part} ${parts[part].sort().join(", ")}`);
+      const listed = (["skills", "servers"] as const).filter((part) => parts[part].length > 0).map((part) => `${part} ${parts[part].sort().join(", ")}`);
       const files = mounted.get(plugin);
       if (files !== undefined) listed.push(`${files} ${files === 1 ? "file" : "files"} mounted at /plugins/`);
       return `  plugin ${plugin}: ${listed.join("; ")}`;

@@ -38,7 +38,7 @@ async function write(root: string, files: Record<string, string>): Promise<void>
 }
 
 describe("nylorun init and check", () => {
-  it("lists what each plugin brings under its plugin: subagents, skills and servers", async () => {
+  it("lists what each plugin brings under its plugin: skills, servers and its mounted files", async () => {
     const dir = await temporaryDir();
     const deps = await remote(dir);
     const md = (front: string, body: string) => `---\n${front}---\n${body}`;
@@ -54,7 +54,7 @@ describe("nylorun init and check", () => {
     expect(await checkCommand(deps, ["bot"])).toBe(0);
     expect(deps.lines.slice(-2)).toEqual([
       "bot: ok, agent manifest bot (7 files, agent-folder/4)",
-      "  plugin review 1.2.0: subagents review-design, review-zoom-out; skills checklist",
+      "  plugin review 1.2.0: skills checklist; 4 files mounted at /plugins/",
     ]);
   });
 
