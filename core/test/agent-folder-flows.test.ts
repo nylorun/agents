@@ -383,7 +383,7 @@ describe("agent folders: vendored Agent Plugins", () => {
     });
   });
 
-  it("notes what Nylorun does not run, and reads the plugin's files by the folder's rules", () => {
+  it("keeps a plugin's other files as the package's, and gives its server the credential AGENT.md names", () => {
     const files = {
       "AGENT.md": agentMd("parent", "P.", "Parent.\n", "mcpServers:\n  github: { deferred: true, credential: GH_TOKEN }\n"),
       "runtime.json": `{ "kind": "virtual" }`,
@@ -404,6 +404,9 @@ describe("agent folders: vendored Agent Plugins", () => {
       ["note", "plugin_part_ignored", "plugins/docs/commands/"],
       ["note", "plugin_part_ignored", "plugins/docs/hooks/"],
     ]);
+    // Another client's parts are files of the package like any other.
+    const hooks = result.diagnostics.find((item) => item.file === "plugins/docs/hooks/")!;
+    expect(hooks.message).toMatch(/^A file of the plugin's package, kept with the source and mounted with the plugin/);
   });
 
   it("refuses a plugin with a bad name, a server named twice, and a credential for the agent's own server", () => {
@@ -411,36 +414,128 @@ describe("agent folders: vendored Agent Plugins", () => {
       "AGENT.md": agentMd("parent", "P.", "Parent.\n", "mcpServers:\n  own: { credential: OWN }\n"),
       "mcp.json": JSON.stringify({ mcpServers: { github: { type: "sse", url: "https://a.example.com/" }, own: { type: "sse", url: "https://b.example.com/" } } }),
       ...PLUGIN,
-      "plugins/docs/mcp.json": `{\n  "mcpServers": {\n    "github": { "type": "sse", "url": "https://c.example.com/" }\n  }\n}\n`,
-      "plugins/bare/plugin.json": JSON.stringify({ name: "Bare" }),
+      "plugins/docs/mcp.json": `{\n  "$schema": "${MCP_SCHEMA}",\n  "mcpServers": {\n    "github": { "type": "streamable-http", "url": "https://c.example.com/" }\n  }\n}\n`,
+      "plugins/bare/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "Bare" }),
     });
     expect(errors(result.diagnostics).map((item) => [item.code, item.file, item.line ?? null])).toEqual([
       ["unknown_key", "AGENT.md", 5],
       ["plugin_invalid", "plugins/bare/plugin.json", 1],
-      ["plugin_duplicate", "plugins/docs/mcp.json", 3],
+      ["plugin_duplicate", "plugins/docs/mcp.json", 4],
     ]);
   });
 
-  it("reads a plugin without $schema as Agent Plugins 1.0.0, and refuses one naming another format", () => {
-    const plain = compile({
+  it("refuses a plugin.json without $schema or naming another format, and only that plugin", () => {
+    const result = compile({
       "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
       "runtime.json": JSON.stringify({ kind: "virtual" }),
-      "plugins/docs/plugin.json": JSON.stringify({ name: "docs", version: "1.2.0" }),
-      "plugins/docs/mcp.json": JSON.stringify({ mcpServers: { wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp" } } }),
-      "plugins/docs/skills/triage/SKILL.md": "---\nname: triage\ndescription: Triage an issue.\n---\nBody.\n",
+      "plugins/plain/plugin.json": JSON.stringify({ name: "plain", version: "1.2.0" }),
+      "plugins/plain/skills/triage/SKILL.md": "---\nname: triage\ndescription: Triage an issue.\n---\nBody.\n",
+      "plugins/newer/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", name: "newer" }),
+      "plugins/wiki/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "wiki" }),
+      "plugins/wiki/skills/search/SKILL.md": "---\nname: search\ndescription: Search the wiki.\n---\nBody.\n",
     });
-    expect(errors(plain.diagnostics)).toEqual([]);
-    const harness = plain.manifest!.harness as { skills: Record<string, { plugin?: unknown }>; mcpServers: Record<string, { plugin?: unknown }> };
-    expect(harness.skills.triage!.plugin).toEqual({ name: "docs", version: "1.2.0" });
-    expect(harness.mcpServers.wiki!.plugin).toEqual({ name: "docs", version: "1.2.0" });
+    expect(errors(result.diagnostics).map((item) => [item.code, item.file, item.message])).toEqual([
+      ["plugin_invalid", "plugins/newer/plugin.json", expect.stringContaining("Nylorun reads Agent Plugins 1.0.0")],
+      ["plugin_invalid", "plugins/plain/plugin.json", expect.stringContaining("plugin.json needs $schema")],
+    ]);
+    // Nothing of a refused plugin is read: its skill is neither checked nor folded.
+    expect(result.diagnostics.some((item) => item.file?.startsWith("plugins/plain/skills/"))).toBe(false);
+  });
 
-    const newer = compile({
+  it("reads a plugin's servers from mcp.json only, and an mcp.json that is not Agent Plugins 1.0.0 is a warning", () => {
+    const skill = "---\nname: triage\ndescription: Triage an issue.\n---\nBody.\n";
+    const result = compile({
       "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
-      "plugins/docs/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", name: "docs" }),
-      "plugins/wiki/plugin.json": JSON.stringify({ name: "wiki" }),
-      "plugins/wiki/mcp.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/2.0.0/mcp.schema.json", mcpServers: {} }),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      // Claude Code's server file is a file of the package, not read.
+      "plugins/claude/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "claude" }),
+      "plugins/claude/.mcp.json": JSON.stringify({ mcpServers: { cc: { type: "http", url: "https://cc.example.com/mcp" } } }),
+      "plugins/bare/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "bare" }),
+      "plugins/bare/mcp.json": JSON.stringify({ mcpServers: { bare: { type: "streamable-http", url: "https://bare.example.com/mcp" } } }),
+      "plugins/bare/skills/triage/SKILL.md": skill,
+      "plugins/newer/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "newer" }),
+      "plugins/newer/mcp.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/2.0.0/mcp.schema.json", mcpServers: {} }),
+      "plugins/broken/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "broken" }),
+      "plugins/broken/mcp.json": "{",
     });
-    expect(errors(newer.diagnostics).map((item) => item.file)).toEqual(["plugins/docs/plugin.json", "plugins/wiki/mcp.json"]);
+    expect(errors(result.diagnostics)).toEqual([]);
+    const harness = result.manifest!.harness as { mcpServers?: unknown; skills: Record<string, unknown> };
+    expect(harness.mcpServers).toBeUndefined();
+    expect(Object.keys(harness.skills)).toEqual(["triage"]);
+    expect(result.diagnostics.filter((item) => item.code === "plugin_mcp_invalid").map((item) => [item.severity, item.file])).toEqual([
+      ["warning", "plugins/bare/mcp.json"],
+      ["warning", "plugins/broken/mcp.json"],
+      ["warning", "plugins/newer/mcp.json"],
+    ]);
+    expect(result.diagnostics.find((item) => item.file === "plugins/claude/.mcp.json")).toMatchObject({ severity: "note", code: "plugin_part_ignored" });
+  });
+
+  it("skips a plugin's server that is not valid or that the Runtime does not run, and uses headers as written", () => {
+    const result = compile({
+      "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
+      "plugins/tools/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "tools", version: "2.0.0" }),
+      "plugins/tools/mcp.json": JSON.stringify({
+        $schema: MCP_SCHEMA,
+        mcpServers: {
+          local: { type: "stdio", command: "./bin/server" },
+          claude: { type: "http", url: "https://claude.example.com/mcp" },
+          socket: { type: "ws", url: "wss://ws.example.com/mcp" },
+          lan: { type: "streamable-http", url: "http://192.168.1.20/mcp" },
+          extra: { type: "streamable-http", url: "https://extra.example.com/mcp", cwd: "./" },
+          events: { type: "sse", url: "https://events.example.com/sse" },
+          wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp", headers: { Authorization: "Bearer ${WIKI_TOKEN}", "X-Team": "docs" } },
+        },
+      }),
+    });
+    expect(errors(result.diagnostics)).toEqual([]);
+    const label = { name: "tools", version: "2.0.0" };
+    expect(result.manifest!.harness.mcpServers).toEqual({
+      events: { name: "events", type: "sse", url: "https://events.example.com/sse", plugin: label },
+      wiki: { name: "wiki", type: "streamable-http", url: "https://wiki.example.com/mcp", headers: { Authorization: "Bearer ${WIKI_TOKEN}", "X-Team": "docs" }, plugin: label },
+    });
+    // No slot is derived from a plugin's header: Agent Plugins expands no placeholder.
+    expect(result.manifest!.runtime).toBeUndefined();
+    expect(result.diagnostics.some((item) => item.code === "slot_derived")).toBe(false);
+    const plugin = result.diagnostics.filter((item) => item.code.startsWith("plugin_")).map((item) => [item.severity, item.code, item.message]);
+    expect(plugin).toEqual([
+      ["warning", "plugin_mcp_server_skipped", expect.stringMatching(/^MCP server 'local' is skipped: it uses stdio, and Nylorun runs remote MCP servers only/)],
+      ["warning", "plugin_mcp_server_skipped", expect.stringContaining('Agent Plugins writes "streamable-http"')],
+      ["warning", "plugin_mcp_server_skipped", "MCP server 'socket' is skipped: type 'ws' is not an Agent Plugins transport that Nylorun runs: streamable-http or sse"],
+      ["warning", "plugin_mcp_server_skipped", "MCP server 'lan' is skipped: plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https for 192.168.1.20"],
+      ["warning", "plugin_mcp_server_skipped", "MCP server 'extra' is skipped: a streamable-http server takes only type, url and headers, not cwd"],
+      ["warning", "plugin_mcp_sse_deprecated", expect.stringContaining("deprecated HTTP+SSE transport")],
+      ["warning", "plugin_mcp_header_literal", expect.stringContaining("header 'Authorization' is sent as written")],
+    ]);
+  });
+
+  it("warns of a secret in a plugin's header, which is sent as written", () => {
+    const result = compile({
+      "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
+      "plugins/tools/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "tools" }),
+      "plugins/tools/mcp.json": JSON.stringify({
+        $schema: MCP_SCHEMA,
+        mcpServers: { api: { type: "streamable-http", url: "https://api.example.com/mcp", headers: { "X-Api-Key": "sk-abcdefghijklmnopqrstu" } } },
+      }),
+    });
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect(result.diagnostics.filter((item) => item.code === "secret_literal").map((item) => [item.severity, item.file, item.message])).toEqual([
+      ["warning", "plugins/tools/mcp.json", expect.stringContaining("give the server its credential in AGENT.md (mcpServers: { api: { credential: NAME } })")],
+    ]);
+  });
+
+  it("skips a plugin's skill that does not conform to Agent Skills, with warnings, and loads its siblings", () => {
+    const result = compile({
+      "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
+      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      ...PLUGIN,
+      "plugins/docs/skills/broken/SKILL.md": "---\nname: other\ndescription: Named for another folder.\n---\nBody.\n",
+      "plugins/docs/skills/notes.md": "A file beside the skills.\n",
+    });
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect(Object.keys(result.manifest!.harness.skills ?? {})).toEqual(["triage"]);
+    expect(result.diagnostics.filter((item) => item.code === "plugin_skill_skipped").map((item) => [item.severity, item.file, item.message])).toEqual([
+      ["warning", "plugins/docs/skills/broken/SKILL.md", "Skill broken is skipped, as it does not conform to Agent Skills: name is other, and the skill's folder is broken: they must match"],
+    ]);
   });
 
   it("reads the files of nested folders and plugins, and only those the compiler needs", () => {
@@ -455,6 +550,7 @@ describe("agent folders: vendored Agent Plugins", () => {
       "agents/a/skills/s/run.sh": "x",
       ...PLUGIN,
       "plugins/docs/hooks/hooks.json": "{}",
+      "plugins/docs/.mcp.json": "{}",
     });
     expect(folderTextPaths(entries)).toEqual([
       "AGENT.md",

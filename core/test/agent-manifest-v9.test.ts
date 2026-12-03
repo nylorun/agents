@@ -308,7 +308,7 @@ describe("agent plugin folders", () => {
 
   it("lists its vendored plugins, and refuses one it does not list", () => {
     const kit = {
-      "plugins/kit/plugin.json": JSON.stringify({ name: "kit", version: "1.0.0" }),
+      "plugins/kit/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "kit", version: "1.0.0" }),
       "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Take notes.\n"),
     };
     const listed = compile({
@@ -438,7 +438,7 @@ describe("migrating a folder to an agent plugin", () => {
     const before = {
       "AGENT.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
       "runtime.json": JSON.stringify({ kind: "virtual" }),
-      "plugins/kit/plugin.json": JSON.stringify({ name: "kit" }),
+      "plugins/kit/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "kit" }),
       "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Notes.\n"),
     };
     const now = compile(migrated(before, 1, true, ["kit"]));

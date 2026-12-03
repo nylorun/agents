@@ -3,6 +3,35 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Agent Plugins are read as Agent Plugins 1.0.0 says
+
+Breaking for a plugin without `$schema`. The agent folder compiler (`plugins/<name>/`) and the SDK
+(`.plugin()` and a `harness.manifest.json`'s `plugins`) read a plugin by the same checks, those of
+the [Agent Plugins 1.0.0](https://agent-plugins.org) specification.
+
+- **`plugin.json` needs `$schema`.** Add `"$schema":
+  "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`. Without it, or with another one, the
+  plugin is refused (`plugin_invalid`, `PluginError` with code `plugin.schema-missing` or
+  `plugin.schema-unsupported`). Only `plugin.json` refuses a plugin: bad JSON, an invalid `name`, a
+  field of the wrong type. An unknown field and a non-object `extensions` are warnings, and an
+  extension namespace is ignored.
+- **A plugin's servers are in its root `mcp.json`, with its `$schema`.** Claude Code's `.mcp.json`
+  is no longer read: move its servers to `mcp.json` with `"$schema":
+  "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`. An `mcp.json` without that `$schema`, or
+  that is not valid, is a warning and the plugin has no servers; it is no longer a folder error.
+- **A server Nylorun cannot load is skipped with a warning.** A `stdio` server no longer throws
+  (`plugin.mcp-stdio`) or fails the folder: it is skipped, as are an invalid server, Claude Code's
+  `"type": "http"` (write `streamable-http`) and `ws`. `sse` still loads, with a deprecation
+  warning. A `harness.manifest.json`'s own `mcp.json` still refuses a `stdio` server.
+- **A plugin's headers are sent as written.** `${NAME}` or `Bearer ${NAME}` in a plugin's header no
+  longer derives a secret slot in an agent folder: Agent Plugins expands no placeholder there. Give
+  the server its slot in `AGENT.md` instead: `mcpServers: { github: { credential: GITHUB_TOKEN } }`.
+  The agent folder's own `mcp.json` keeps its `${NAME}` slots.
+- **A plugin's skill that does not conform to Agent Skills is skipped** with a warning
+  (`plugin_skill_skipped`) instead of failing the folder.
+- **Other clients' parts are package files.** A plugin's hooks, commands, `.claude-plugin/` and other
+  files get the same note as any file Nylorun does not read, and are mounted with the plugin.
+
 # Flows run in the Runtime, as tools agents call
 
 Nylorun is a runtime for agents, not a workflow orchestrator: a flow (workflow manifest v3, with

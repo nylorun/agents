@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { loadPlugin, PluginError } from "../src/plugins/load.js";
+import { loadMcpServers, loadPlugin, PluginError, type PluginDiagnostic } from "../src/plugins/load.js";
 import { plugin } from "../src/plugins/plugin.js";
 import { Agent } from "../src/builder.js";
 
@@ -28,21 +28,69 @@ function manifest(name: string, extra: Record<string, unknown> = {}): string {
   });
 }
 
-it("reads a plugin.json and mcp.json without $schema as Agent Plugins 1.0.0", () => {
+it("rejects a plugin.json without $schema before discovering components", () => {
   const directory = root();
   write(directory, "plugin.json", JSON.stringify({ name: "demo", version: "0.1.1", displayName: "Demo" }));
+  write(directory, "skills/triage/SKILL.md", "not a skill");
+  expect(() => loadPlugin(directory)).toThrow(PluginError);
+  try {
+    loadPlugin(directory);
+  } catch (error) {
+    expect((error as PluginError).code).toBe("plugin.schema-missing");
+    expect((error as PluginError).message).toBe(
+      `plugin.json needs $schema, the Agent Plugins version it targets: "$schema": "${PLUGIN_SCHEMA}"`
+    );
+    // An unknown field is still only reported.
+    expect((error as PluginError).diagnostics.map((item) => item.code)).toEqual(["plugin.unknown-field"]);
+  }
+});
+
+it("rejects an invalid name or a field of the wrong type, and only those", () => {
+  const rejected = (extra: Record<string, unknown>) => {
+    const directory = root();
+    write(directory, "plugin.json", JSON.stringify({ $schema: PLUGIN_SCHEMA, ...extra }));
+    try {
+      loadPlugin(directory);
+    } catch (error) {
+      return (error as PluginError).code;
+    }
+    return "loaded";
+  };
+  for (const name of ["my-plugin", "acme.tools", "lint3r", "a"]) expect(rejected({ name })).toBe("loaded");
+  for (const name of ["My-Plugin", "-start", "has--double", "too.many..dots", "", "a".repeat(65), 7])
+    expect(rejected({ name })).toBe("plugin.name-invalid");
+  expect(rejected({ name: "ok", version: 1 })).toBe("plugin.manifest-invalid");
+  expect(rejected({ name: "ok", keywords: "x" })).toBe("plugin.manifest-invalid");
+  expect(rejected({ name: "ok", author: { name: "A", twitter: "@a" } })).toBe("plugin.manifest-invalid");
+  // Metadata is checked by type only.
+  expect(rejected({ name: "ok", version: "next", homepage: "not a url", author: { email: "nobody" } })).toBe("loaded");
+});
+
+it("disables MCP for an mcp.json without $schema and still loads the plugin's skills", () => {
+  const directory = root();
+  write(directory, "plugin.json", manifest("demo"));
   write(directory, "mcp.json", JSON.stringify({ mcpServers: { github: { type: "streamable-http", url: "https://mcp.example.com/github" } } }));
   write(directory, "skills/triage/SKILL.md", "---\nname: triage\ndescription: Triage.\n---\nBody.\n");
   const loaded = loadPlugin(directory);
-  expect(loaded.name).toBe("demo");
   expect(loaded.skills.triage?.name).toBe("triage");
-  expect(Object.keys(loaded.mcpServers)).toEqual(["github"]);
-  expect(loaded.diagnostics.map((item) => item.code)).toEqual(["plugin.unknown-field"]);
+  expect(loaded.mcpServers).toEqual({});
+  expect(loaded.diagnostics.map((item) => [item.severity, item.code])).toEqual([["warning", "plugin.mcp-invalid"]]);
+});
+
+it("reads MCP servers from mcp.json only, not Claude Code's .mcp.json", () => {
+  const directory = root();
+  write(directory, "plugin.json", manifest("demo"));
+  write(directory, ".mcp.json", JSON.stringify({ mcpServers: { github: { type: "http", url: "https://mcp.example.com/github" } } }));
+  const loaded = loadPlugin(directory);
+  expect(loaded.mcpServers).toEqual({});
+  expect(loaded.diagnostics).toEqual([]);
+  // It is a file of the package, mounted with it.
+  expect(Object.keys(loaded.files ?? {})).toEqual([".mcp.json", "plugin.json"]);
 });
 
 it("carries a plugin's files whole when it holds any beyond its parts, leaving secret-shaped ones out", () => {
   const directory = root();
-  write(directory, "plugin.json", JSON.stringify({ name: "review", version: "1.0.0" }));
+  write(directory, "plugin.json", manifest("review", { version: "1.0.0" }));
   write(directory, "skills/checklist/SKILL.md", "---\nname: checklist\ndescription: A checklist.\n---\nRead resources/standard.md.\n");
   write(directory, "resources/standard.md", "# The standard\n");
   write(directory, ".env", "TOKEN=x\n");
@@ -50,11 +98,11 @@ it("carries a plugin's files whole when it holds any beyond its parts, leaving s
   const loaded = loadPlugin(directory);
   expect(Object.keys(loaded.files ?? {}).sort()).toEqual(["plugin.json", "resources/standard.md", "skills/checklist/SKILL.md"]);
   expect(Object.keys(loaded.fileSources ?? {})).toHaveLength(3);
-  const manifest = Agent({ id: "bot" }).plugin(directory).build().manifest;
-  expect(manifest.plugins).toEqual([{ name: "review", version: "1.0.0", files: loaded.files }]);
+  const built = Agent({ id: "bot" }).plugin(directory).build().manifest;
+  expect(built.plugins).toEqual([{ name: "review", version: "1.0.0", files: loaded.files }]);
 
   const plain = root();
-  write(plain, "plugin.json", JSON.stringify({ name: "plain" }));
+  write(plain, "plugin.json", manifest("plain"));
   write(plain, "skills/notes/SKILL.md", "---\nname: notes\ndescription: Notes.\n---\nNotes.\n");
   expect(loadPlugin(plain).files).toBeUndefined();
   expect(Agent({ id: "bot" }).plugin(plain).build().manifest.plugins).toBeUndefined();
@@ -175,9 +223,9 @@ it("skips an invalid skill and keeps its sibling and MCP servers", async () => {
     .filter((item) => item.code === "plugin.mcp-server-skipped")
     .map((item) => item.message);
   expect(skipped).toEqual([
-    "Skipped invalid MCP server 'bad': type 'websocket' is not streamable-http or sse",
-    "Skipped invalid MCP server 'insecure': plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https for example.com",
-    "Skipped invalid MCP server 'secret': url must not carry credentials; use headers",
+    "MCP server 'bad' is skipped: type 'websocket' is not an Agent Plugins transport that Nylorun runs: streamable-http or sse",
+    "MCP server 'insecure' is skipped: plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https for example.com",
+    "MCP server 'secret' is skipped: url must not carry credentials",
   ]);
 });
 
@@ -206,10 +254,13 @@ it("checks a plugin's MCP server as a manifest does, then its URL and headers", 
     .filter((item) => item.code === "plugin.mcp-server-skipped")
     .map((item) => item.message);
   expect(skipped).toEqual([
-    expect.stringMatching(/^Skipped invalid MCP server 'github\.com': name: MCP server name 'github\.com' may use only/),
-    "Skipped invalid MCP server 'nameless': header 'bad header' is not a valid header",
-    "Skipped invalid MCP server 'twice': header 'x-a' is repeated",
-    expect.stringMatching(/^Skipped invalid MCP server 'typed': url: /),
+    "MCP server 'github.com' is skipped: its name may use only letters, digits, _ and -, up to 64 characters, so that every model provider accepts it",
+    "MCP server 'nameless' is skipped: header 'bad header' is not a valid header name",
+    "MCP server 'twice' is skipped: header 'x-a' is repeated: header names are case-insensitive",
+    "MCP server 'typed' is skipped: url is a string, the server's own URL",
+  ]);
+  expect(loaded.diagnostics.filter((item) => item.code === "plugin.mcp-sse-deprecated").map((item) => item.message)).toEqual([
+    "MCP server 'loopback' uses sse, MCP's deprecated HTTP+SSE transport: it is loaded, and streamable-http is its successor",
   ]);
 });
 
@@ -234,7 +285,7 @@ it("warns when the agent is built that a plugin's MCP server was skipped, and wh
     expect(Object.keys(servers ?? {})).toEqual(["local"]);
     expect(warnings).toHaveBeenCalledTimes(1);
     expect(warnings).toHaveBeenCalledWith(
-      "Plugin 'tools': Skipped invalid MCP server 'lan': plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https for 192.168.1.20",
+      "Plugin 'tools': MCP server 'lan' is skipped: plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https for 192.168.1.20",
       expect.objectContaining({ type: "NylorunPluginWarning", code: "plugin.mcp-server-skipped" })
     );
   } finally {
@@ -380,7 +431,7 @@ it("rejects duplicate skill names across plugins", () => {
   ).toThrow(/Duplicate skill 'triage'/);
 });
 
-it("refuses a stdio MCP server when the plugin is read", () => {
+it("skips a stdio server, Claude Code's http and a websocket, and loads the plugin's other servers", () => {
   const directory = root();
   write(directory, "plugin.json", manifest("local-tools"));
   write(
@@ -391,16 +442,57 @@ it("refuses a stdio MCP server when the plugin is read", () => {
       mcpServers: {
         github: { type: "streamable-http", url: "https://mcp.example.com/github" },
         local: { type: "stdio", command: "./server.mjs" },
+        claude: { type: "http", url: "https://mcp.example.com/claude" },
+        socket: { type: "ws", url: "wss://mcp.example.com/ws" },
       },
     })
   );
-  const refusal =
-    "MCP server 'local' uses stdio; Nylorun accepts remote MCP servers only (streamable-http or sse). Run the server behind an HTTP transport and declare its URL.";
-  expect(() => loadPlugin(directory)).toThrow(refusal);
-  expect(() => Agent({ id: "bot", name: "Bot" }).plugin(directory)).toThrow(PluginError);
+  const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
   try {
-    loadPlugin(directory);
+    const agent = Agent({ id: "bot", name: "Bot" }).plugin(directory).build();
+    expect(Object.keys(agent.manifest.mcpServers ?? {})).toEqual(["github"]);
+    expect(warnings.mock.calls.map(([message]) => message)).toEqual([
+      "Plugin 'local-tools': MCP server 'local' is skipped: it uses stdio, and Nylorun runs remote MCP servers only (streamable-http or sse). Run the server behind an HTTP transport and declare its URL",
+      `Plugin 'local-tools': MCP server 'claude' is skipped: type "http" is Claude Code's name: Agent Plugins writes "streamable-http". Fix: change it to "streamable-http"`,
+      "Plugin 'local-tools': MCP server 'socket' is skipped: type 'ws' is not an Agent Plugins transport that Nylorun runs: streamable-http or sse",
+    ]);
+  } finally {
+    warnings.mockRestore();
+  }
+});
+
+it("sends a plugin's headers as written, with no placeholder expanded", () => {
+  const directory = root();
+  write(directory, "plugin.json", manifest("wiki"));
+  write(
+    directory,
+    "mcp.json",
+    JSON.stringify({
+      $schema: MCP_SCHEMA,
+      mcpServers: {
+        wiki: { type: "streamable-http", url: "https://wiki.example.com/mcp", headers: { Authorization: "Bearer ${WIKI_TOKEN}" } },
+      },
+    })
+  );
+  const loaded = loadPlugin(directory);
+  expect(loaded.mcpServers.wiki?.headers).toEqual({ Authorization: "Bearer ${WIKI_TOKEN}" });
+  expect(loaded.diagnostics.map((item) => item.code)).toEqual(["plugin.mcp-header-literal"]);
+});
+
+it("still refuses a stdio server in a harness.manifest.json's own mcp.json", () => {
+  const directory = root();
+  write(
+    directory,
+    "mcp.json",
+    JSON.stringify({ $schema: MCP_SCHEMA, mcpServers: { local: { type: "stdio", command: "./server.mjs" } } })
+  );
+  const diagnostics: PluginDiagnostic[] = [];
+  expect(() => loadMcpServers(join(directory, "mcp.json"), diagnostics, { codePrefix: "harness" })).toThrow(
+    "MCP server 'local' uses stdio; Nylorun accepts remote MCP servers only (streamable-http or sse). Run the server behind an HTTP transport and declare its URL."
+  );
+  try {
+    loadMcpServers(join(directory, "mcp.json"), diagnostics, { codePrefix: "harness" });
   } catch (error) {
-    expect((error as PluginError).code).toBe("plugin.mcp-stdio");
+    expect((error as PluginError).code).toBe("harness.mcp-stdio");
   }
 });

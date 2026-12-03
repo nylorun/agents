@@ -759,8 +759,21 @@ Runtime plugins a subagent can use, and narrows them with `tools`,
 file with `flow: ./<id>.flow.json` is driven by that flow. Older formats write a
 subagent as a folder, `agents/<id>/`, and `nylorun migrate folder <dir> --to 4`
 turns each into a file. `plugins/<name>/`
-folds a plugin's skills and `mcp.json` servers in as `.plugin()` does, and notes
-what Nylorun does not run (hooks, commands). In `agent-folder/4` a plugin's
+folds a plugin's skills and `mcp.json` servers in as `.plugin()` does, read as
+[Agent Plugins 1.0.0](https://agent-plugins.org) says. Only `plugin.json` refuses
+a plugin (`plugin_invalid`): it needs `"$schema":
+"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`, a valid `name` and
+fields of the right types; an unknown field is a warning. Servers come from the
+plugin's root `mcp.json` only (Claude Code's `.mcp.json` is not read), which needs
+`"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`: without
+it, the plugin has no servers and a warning. A server that is not valid or that
+the Runtime does not run (`stdio`, Claude Code's `"type": "http"`, which Agent
+Plugins writes `streamable-http`) is skipped with a warning, `sse` loads with a
+deprecation warning, and a plugin's headers are sent as written: `${NAME}` names a
+slot only in the agent's own `mcp.json`, so give a plugin's server its slot with
+`credential` in `AGENT.md`'s `mcpServers` block. A skill that does not conform to
+Agent Skills is skipped with a warning. The plugin's other files (another client's
+hooks or commands, say) are kept with the source and mounted with it. In `agent-folder/4` a plugin's
 `agents/*.md` are subagents too, read by the same rules as the root's own files: each
 inherits the library and narrows it with its own keys, a name already taken by
 another subagent or a tool is `plugin_duplicate`, and its tool carries the plugin's

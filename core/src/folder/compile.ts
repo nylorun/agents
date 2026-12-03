@@ -72,7 +72,7 @@ import { parseMarkdown } from "./frontmatter.js";
 import { parseJson, pointerOf, type Located, type Position } from "./json.js";
 import { jsonSchemaIssues } from "./json-schema.js";
 import { naturalCompare, suggestion, suggestions } from "./suggest.js";
-import type { ReportOptions } from "./context.js";
+import { SECRET_HEADER, TOKEN_SHAPES, type ReportOptions } from "./context.js";
 import { folderParts, nestedTextPaths, scopedSchema, type FolderScope } from "./nested.js";
 import {
   ENGINE_TEXT_DIR,
@@ -211,16 +211,6 @@ const LOOP_TOOLS: Readonly<Record<string, string>> = { plan: "update_plan", conn
 /** The runtime fields only a sandbox has, and the ones only a pod has. */
 const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "files"] as const;
 const POD_FIELDS = ["image", "storage", "setup", "files"] as const;
-/** Headers that authenticate, whose value is a secret. */
-const SECRET_HEADER = /^(?:authorization|x-api-key|api-key|cookie|.+-token)$/i;
-/** Strings shaped like a token, by what they look like. */
-const TOKEN_SHAPES: readonly [RegExp, string][] = [
-  [/\bghp_[A-Za-z0-9]{20,}/, "a GitHub token (ghp_…)"],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}/, "a GitHub token (github_pat_…)"],
-  [/\bsk-[A-Za-z0-9_-]{16,}/, "an API key (sk-…)"],
-  [/\bxox[abp]-[A-Za-z0-9-]{10,}/, "a Slack token (xox…-)"],
-  [/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+/, "a JSON Web Token (eyJ…)"],
-];
 /** What every secret warning says about where the folder goes, and where secrets usually go. */
 const KEPT_AS_SOURCE =
   "The folder is kept byte-exact as the version's source, readable by anyone with agents:read";
