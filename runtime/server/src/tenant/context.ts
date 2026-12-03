@@ -256,7 +256,7 @@ export interface TenantContext {
    */
   readonly modelGate: ModelGate;
   /**
-   * Serves remote MCP servers and HTTP tools: in this process, or the
+   * Serves remote MCP servers: in this process, or the
    * gates service.
    */
   readonly toolGate: ToolGate;

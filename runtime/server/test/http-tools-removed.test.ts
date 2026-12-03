@@ -2,22 +2,49 @@
  * HTTP tools are no longer supported. Saving a new agent manifest version with one is
  * `400 http_tools_removed`, naming it and saying to serve it from a remote MCP server: an agent's
  * tool with `http`, an embedded agent's, a flow's HTTP stage and a Loop's HTTP verifier alike, and
- * a dry run lists it among its errors. No protocol changes: a version saved before still reads.
+ * a dry run lists it among its errors. No protocol changes: a version saved before still reads,
+ * and a session on it calls its HTTP tool only to have the record fail the call, saying why:
+ * nothing is sent.
  */
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createClient } from "@nylorun/agents";
+import type { HostEffect } from "@nylorun/harness/run";
+import type { ModelProvider } from "../src/core/provider.js";
 import { DELEGATE_INPUT_SCHEMA } from "@nylorun/core/define";
 import type { AgentManifestV8 } from "@nylorun/core/contracts";
 import { startTestTenant } from "./support/tenant.js";
-import { writeManifest } from "./support/agents.js";
+import { putAgent, writeManifest } from "./support/agents.js";
 import { storeFlowVersion } from "./support/flows.js";
+
+/** Calls `lookup_order` on a turn's first step, then quotes what came back. */
+const model = (async (effect: HostEffect) => {
+  const prompt = (effect.input as { prompt?: { kind?: string; content?: unknown }[] }).prompt ?? [];
+  const result = prompt.find((item) => item.kind === "tool-result");
+  if (result) return { output: [{ type: "text", text: `got: ${JSON.stringify(result.content)}` }] };
+  return { output: [{ type: "tool-call", id: "c1", name: "lookup_order", args: { orderId: "o1" } }] };
+}) as ModelProvider;
 
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 let headers: Record<string, string>;
+/** The service an HTTP tool of a version saved before names: nothing may reach it. */
+let service: Server;
+let hits = 0;
+let serviceUrl: string;
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: "http-tools-removed-app-key-aaaaaaa" });
+  runtime = await startTestTenant({ applicationKey: "http-tools-removed-app-key-aaaaaaa", modelProvider: model });
   headers = runtime.headers();
+  service = createServer((_req, res) => {
+    hits += 1;
+    res.writeHead(200, { "content-type": "application/json" }).end('{"status":"shipped"}');
+  });
+  await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  serviceUrl = `http://127.0.0.1:${(service.address() as AddressInfo).port}/lookup`;
 });
 afterAll(async () => {
+  service?.closeAllConnections();
+  await new Promise((resolve) => service?.close(resolve));
   await runtime?.close();
 });
 
@@ -117,5 +144,37 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
     const read = await call("GET", `/v1/agent-manifests/legacy/versions/${version}`);
     expect(read.status, JSON.stringify(read.body)).toBe(200);
     expect(read.body.manifest.harness.tools).toEqual([lookup]);
+  });
+
+  it("in a session on a version saved before fail to the model as tool.unavailable, and nothing is sent", async () => {
+    await storeFlowVersion(
+      runtime,
+      manifest("pinned", { instructions: ["Look orders up."], tools: [{ ...lookup, http: { url: serviceUrl } }] }),
+    );
+    await putAgent(runtime.url, headers, "pinned", { manifest: "pinned" });
+    const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
+    const session = await client.createSession({ id: "pinned-1", agent: "pinned", ownerUserId: "user-1" });
+    await session.input("Where is o1?", { idempotencyKey: "m1" });
+    const events: { type: string; payload: any }[] = [];
+    for await (const event of session.observe({ follow: true })) {
+      if (event.sessionId !== session.id) continue;
+      events.push({ type: event.type, payload: event.payload });
+      if (event.type === "turn.completed" || event.type === "turn.failed") break;
+    }
+    expect(events.at(-1)?.type, JSON.stringify(events.at(-1)?.payload)).toBe("turn.completed");
+    const completed = events.find((event) => event.type === "tool.completed")?.payload;
+    expect(completed).toMatchObject({
+      toolName: "lookup_order",
+      status: "failed",
+      kind: "http",
+      tool: "lookup_order",
+      attempts: 0,
+      error: {
+        code: "tool.unavailable",
+        message: "HTTP tools are no longer supported: serve tool 'lookup_order' from a remote MCP server (see MIGRATION.md)",
+      },
+    });
+    expect(String(events.at(-1)?.payload.output)).toContain("HTTP tools are no longer supported");
+    expect(hits).toBe(0);
   });
 });

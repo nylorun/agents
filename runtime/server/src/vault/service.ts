@@ -29,7 +29,7 @@
  * environmentVariables(t: Tx, environmentId: string | undefined): Promise<Record<string, string>>
  *
  * // Use: opens its own transactions; never call it inside one. `sessionCredentials`
- * // (`vault/sources.ts`) calls it for a session's MCP servers and HTTP tools; a tool preview
+ * // (`vault/sources.ts`) calls it for a session's MCP servers; a tool preview
  * // (`mcp/preview.ts`) for no session; egress-gate releases shell secrets.
  * authorize(input: { sessionId?; environmentId?; url }): Promise<AuthorizeResult>
  * releaseEnvironmentSecret(input: { environmentId; host }): Promise<…>
@@ -1173,7 +1173,6 @@ function coverageEntry(
   environmentId: string | undefined,
   invalid?: string,
 ): CredentialCoverageEntry {
-  const required = need.kind === "http";
   const where =
     environmentId === undefined
       ? "Without an Agent, no credential is sent"
@@ -1183,17 +1182,14 @@ function coverageEntry(
       ? `No credential can be bound to this URL (${invalid}).`
       : credential !== undefined
         ? `Sends '${credential.name}' from Agent ${credential.agentId}${credential.via ? ` through ${credential.via}` : ""}.`
-        : required
-          ? `${where}: each call fails with http.credential.`
-          : `${where}: the server is called without one, which only a public server accepts.`;
+        : `${where}: the server is called without one, which only a public server accepts.`;
   return {
     kind: need.kind,
     ...(need.agentId === undefined ? {} : { agentId: need.agentId }),
-    ...(need.stage === undefined ? {} : { stage: need.stage }),
     name: need.name,
     serverName: need.serverName,
     url,
-    required,
+    required: false,
     status: credential === undefined ? "missing" : "covered",
     ...(credential === undefined ? {} : { credential }),
     message,

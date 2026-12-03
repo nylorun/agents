@@ -40,10 +40,10 @@ export interface TenantVault {
   readHostModel(sessionId?: string): Promise<HostModelSecret | undefined>;
   /** Writes back a credential pi-ai refreshed (OAuth) to `provider`'s, else the active one's. */
   writeHostCredential(credential: Credential, provider?: string): Promise<void>;
-  /** A session, for the remote MCP servers and HTTP tools its pinned manifest declares. */
+  /** A session, for the remote MCP servers its pinned manifest declares. */
   session(sessionId: string): Promise<Session | undefined>;
   /**
-   * The authorization of one request to a session's remote MCP server or HTTP tool: its
+   * The authorization of one request to a session's remote MCP server: its
    * credential from the vault of the session's Agent.
    */
   authorizeMcp(sessionId: string, request: McpCredentialRequest): Promise<AuthorizeResult>;

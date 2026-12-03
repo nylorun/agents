@@ -39,7 +39,7 @@ type Effect = ToolRule["effect"];
 type Editing = { index: number } | "new";
 
 /**
- * The Tenant's tool policy: rules the Tool Gate applies to every MCP and HTTP tool call of every
+ * The Tenant's tool policy: rules the Tool Gate applies to every MCP tool call of every
  * Agent, strictest first. A rule names a manifest, so it covers every Agent made from it. A row
  * opens it to edit; the whole policy is saved at once (`PUT /v1/tenant/tool-policy`).
  */
@@ -162,7 +162,7 @@ export function TenantPolicy({ tenantId, manifests }: { tenantId: string; manife
             </tbody>
           </TableFrame>
           <TableNote>
-            Every MCP and HTTP tool call of every Agent is checked against these rules, and the strictest rule that
+            Every MCP tool call of every Agent is checked against these rules, and the strictest rule that
             matches decides: <em>deny</em> refuses the call, <em>ask</em> holds it until a person approves it in the
             session, <em>allow</em> runs it. A call no rule matches runs. A rule names a manifest, so it covers every
             Agent made from it.
@@ -239,7 +239,7 @@ function RulePanel({
   return (
     <SidePanel
       title={rule ? `${EFFECT_LABELS[rule.effect]} · ${ruleTool(rule)}` : "New rule"}
-      description={rule ? `Manifest ${ruleManifest(rule)}` : "Checked on every MCP and HTTP tool call"}
+      description={rule ? `Manifest ${ruleManifest(rule)}` : "Checked on every MCP tool call"}
       actions={onDelete ? [{ label: "Delete", onSelect: onDelete, destructive: true }] : []}
       onClose={onClose}
       footer={
@@ -273,7 +273,7 @@ function RulePanel({
             ))}
           </div>
         </fieldset>
-        <FormField label="Tool" hint="An MCP tool's own name on its server, or an HTTP tool's name; * matches any run of characters.">
+        <FormField label="Tool" hint="An MCP tool's own name on its server; * matches any run of characters.">
           {(props) => (
             <Input {...props} className="font-mono" placeholder="Any tool" value={tool} onChange={(event) => setTool(event.target.value)} />
           )}

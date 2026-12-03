@@ -9,7 +9,7 @@
  * below, so a pinned version, an Agent made from it and its sessions keep their identity. A call
  * of such a tool fails to the model with `tool.unavailable`, saying why.
  */
-import type { HttpToolMethod, HttpToolTarget } from "../types/manifest.js";
+import type { ApprovalMode, HttpToolMethod, HttpToolTarget } from "../types/manifest.js";
 import type { JsonObject } from "../types/shared.js";
 import type { AgentManifest } from "../types/manifest.js";
 import type { WorkflowManifest } from "../types/workflow.js";
@@ -18,6 +18,37 @@ import { forEachFlowNode } from "./flow/paths.js";
 export const HTTP_TOOL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const satisfies readonly HttpToolMethod[];
 /** The methods that sent the input as a JSON body; the others sent it as the query string. */
 export const HTTP_BODY_METHODS = ["POST", "PUT", "PATCH"] as const satisfies readonly HttpToolMethod[];
+
+/** Survives duplicate installed copies of core, like the delegate brand. */
+const STORED = Symbol.for("@nylorun/core/http-tool");
+
+/** What a tool of a manifest saved before declared besides its name and schemas. */
+export interface StoredHttpTool {
+  readonly http: HttpToolTarget;
+  /** The `approval` it was saved with, from before the Tenant's tool policy. */
+  readonly approval?: ApprovalMode;
+}
+
+/**
+ * `tool`, rebuilt from a manifest saved before, carrying the HTTP target it declared, so the
+ * rebuilt definition hashes as the pinned manifest does. A host routes its calls by its own
+ * means (our harness names the `http` target, which the record refuses); nothing here runs it.
+ */
+export function withStoredHttpTarget<T extends object>(tool: T, stored: StoredHttpTool): T {
+  const definition = { ...tool };
+  Object.defineProperty(definition, STORED, {
+    value: Object.freeze({ http: Object.freeze({ ...stored.http }), ...(stored.approval ? { approval: stored.approval } : {}) }),
+    enumerable: false,
+  });
+  return Object.freeze(definition);
+}
+
+/** The stored HTTP target behind a tool definition, or behind the bound snapshot of one. */
+export function storedHttpTargetOf(tool: unknown): StoredHttpTool | undefined {
+  if (tool === null || typeof tool !== "object") return undefined;
+  const value = tool as Record<symbol, StoredHttpTool | undefined> & { source?: unknown };
+  return value[STORED] ?? (value.source === tool ? undefined : storedHttpTargetOf(value.source));
+}
 
 /** Why an HTTP tool cannot run, as the model and a person read it, for the tool `name`. */
 export function httpToolRemoved(name: string): string {

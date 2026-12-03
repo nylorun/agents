@@ -31,8 +31,8 @@ are as they were.
   `http.client.request.duration` metric is gone.
 - **Harness API.** An effect whose `target` is `{ kind: "http", tool }` still parses; core
   answers it `completed` with a `tool.unavailable` failure instead of `execute`. The Tool Gate's
-  `POST /nylorun/v1/http-calls` answers `200 { ok: false, error: { code: "tool.unavailable" } }`
-  and makes no request.
+  `POST /nylorun/v1/http-calls` answers `200 { ok: true, result: { kind: "failed", code:
+  "tool.unavailable", message } }` and makes no request.
 
 **Move a tool to a remote MCP server.** Serve the same operation as a tool of a Streamable HTTP
 MCP server (the MCP SDKs' `McpServer` with a Streamable HTTP transport, or a gateway in front of

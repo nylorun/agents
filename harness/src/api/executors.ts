@@ -88,8 +88,8 @@ export interface HarnessFiles {
 }
 
 /**
- * What runs the effects the harness executes: model calls (always through the Model Gate), MCP,
- * HTTP and sandbox tools, and the sandbox files our engine uses. Our engine runs its own tools (`harness` calls:
+ * What runs the effects the harness executes: model calls (always through the Model Gate), MCP
+ * and sandbox tools, and the sandbox files our engine uses. Our engine runs its own tools (`harness` calls:
  * the skill tools over `definition.file`, the artifact tools over the artifact seam,
  * `tool_search` over the run's MCP tools) and shapes every tool result before it is recorded;
  * core runs flow work and linked sessions.
@@ -98,8 +98,8 @@ export interface HarnessExecutors {
   /** A model call. A provider failure is a failure outcome; only an abort throws. */
   model(effect: HostEffect, signal: AbortSignal, run: HarnessRun): Promise<unknown>;
   /**
-   * An MCP, HTTP or sandbox tool call, routed by its `target` and `run.start.routing`: an MCP
-   * call names its server and the server's own tool name, an HTTP call the declared tool, and a
+   * An MCP or sandbox tool call, routed by its `target` and `run.start.routing`: an MCP
+   * call names its server and the server's own tool name, and a
    * `sandbox` call runs in the sandbox `routing.sandbox.spec` names. What it answers is the
    * tool's whole result: our engine shapes it before it is recorded. `call.traceparent` is the
    * call's span context from core's `execute` answer: a sandbox command gets it as
@@ -117,7 +117,7 @@ export interface HarnessExecutors {
    */
   readonly recovers: {
     readonly model: boolean;
-    /** True for a tool call at a gate that outlives this process (remote MCP, HTTP tools). */
+    /** True for a tool call at a gate that outlives this process (remote MCP). */
     tool(effect: HostEffect, run: HarnessRun): boolean;
   };
   /** Stops a recoverable tool call at its gate after a user cancel. Never rejects. */

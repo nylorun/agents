@@ -118,7 +118,7 @@ export type TenantOpenHooks = {
    */
   modelGate?: ModelGate;
   /**
-   * Serves the Tenant's remote MCP servers and HTTP tools (the gates service's client).
+   * Serves the Tenant's remote MCP servers (the gates service's client).
    * Without one, the Tenant opens and calls them in this process.
    */
   toolGate?: ToolGate;

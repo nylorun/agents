@@ -10,7 +10,7 @@ import type { LiveConnection, McpClient } from "../../src/mcp/connect.js";
 import { McpPool, type McpServerRef } from "../../src/mcp/pool.js";
 import { createMcpHandler } from "../../src/gates/mcp-handler.js";
 import { httpToolGate } from "../../src/gates/tool-client.js";
-import { MCP_CONNECT_PATH, TOOL_CALLS_PATH } from "../../src/gates/tool-contract.js";
+import { HTTP_CALLS_PATH, MCP_CONNECT_PATH, TOOL_CALLS_PATH } from "../../src/gates/tool-contract.js";
 import type { TenantVaults } from "../../src/gates/tenant-vaults.js";
 import { noLimitsStore } from "../support/limits.js";
 import { startGates, type GatesServer } from "../../src/host/gates.js";
@@ -266,6 +266,25 @@ describe("a session's MCP requests under its run token", () => {
     // Without a grant the client falls back to core's credential.
     const tools = httpToolGate({ url: server.url, token, runTokens: createRunGrants() });
     await expect(tools.openMcp!({ sessionId: "mcp-d", serverName: "github" })).resolves.toBeDefined();
+  });
+
+  it("answers an HTTP tool's call as failed, sending nothing: HTTP tools are no longer supported", async () => {
+    const { server, authorizeMcp } = await gate();
+    const mine = await runs.run("mcp-h", { manifest: agent.manifest });
+    const body = { tool: { toolName: "refund" }, effectId: "turn-1:0:tool:h", turnId: "turn-1", input: { orderId: "o1" } };
+    const answered = await send(server.url, HTTP_CALLS_PATH, mine.token, body, body.effectId);
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual({
+      ok: true,
+      result: {
+        kind: "failed",
+        code: "tool.unavailable",
+        message: "HTTP tools are no longer supported: serve tool 'refund' from a remote MCP server (see MIGRATION.md)",
+      },
+    });
+    // Still under the gate's credential: no token, no answer.
+    expect((await send(server.url, HTTP_CALLS_PATH, undefined, body)).status).toBe(401);
+    expect(authorizeMcp).not.toHaveBeenCalled();
   });
 
   it("refuses a keyed cancel of another session's call", async () => {

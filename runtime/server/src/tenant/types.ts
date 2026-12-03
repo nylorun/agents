@@ -68,7 +68,7 @@ export interface TenantConfig {
    */
   rollover?: { steps?: number; ms?: number };
   /**
-   * How the Runtime may call MCP servers and HTTP tools (Host settings). Default: http and
+   * How the Runtime may call MCP servers (Host settings). Default: http and
    * private addresses allowed.
    */
   delivery?: OutboundPolicy;

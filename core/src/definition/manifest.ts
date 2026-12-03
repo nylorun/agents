@@ -12,6 +12,7 @@ import type { JsonObject } from "../types/shared.js";
 import type { ToolSchemaSource } from "../types/tool.js";
 import { bindOutputContract } from "./output-contract.js";
 import { normalizedSchemasFor } from "./schema.js";
+import { storedHttpTargetOf } from "./http-target.js";
 import { delegateOf } from "./delegate.js";
 
 import { copyJsonObject, deepFreeze } from "../utils/immutable.js";
@@ -86,6 +87,8 @@ function projectTool(
 ): ToolManifest {
   const schemas = normalizedSchemasFor(tool);
   const delegate = delegateOf(tool);
+  // A tool of a manifest saved before keeps its HTTP target and approval: identity only.
+  const stored = storedHttpTargetOf(tool);
   return {
     name: tool.name,
     ...(tool.description === undefined
@@ -96,6 +99,8 @@ function projectTool(
       ? {}
       : { outputSchema: schemas.outputSchema.jsonSchema }),
     ...(delegate === undefined ? {} : { agent: delegate.manifest }),
+    ...(stored === undefined ? {} : { http: { ...stored.http } }),
+    ...(stored?.approval === undefined ? {} : { approval: stored.approval }),
     // The Agent Plugin an agent used as a tool came from: identity only.
     ...(delegate?.plugin === undefined ? {} : { plugin: delegate.plugin }),
   };

@@ -5,14 +5,10 @@
  * and queue points from what commits. The egress counters are tested with egress-gate itself
  * (`test/gates/egress-gate.test.ts`).
  */
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { Agent } from "@nylorun/agents";
 import { newTenantId } from "@nylorun/core/compatibility";
-import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
-import { callHttpTarget } from "../../src/gates/http-tool.js";
 import { createMeter } from "../../src/gates/meter.js";
 import { createMcpHandler } from "../../src/gates/mcp-handler.js";
 import type { ModelGateOutcome, ModelGateRequest } from "../../src/gates/model-gate.js";
@@ -154,37 +150,6 @@ describe("a remote MCP request's metrics", () => {
     expect(spans[1]!.status.code).toBe(SpanStatusCode.ERROR);
     expect(spans[1]!.attributes["error.type"]).toBe("mcp.error");
     await handler.closeAll();
-  });
-});
-
-describe("an HTTP tool's metrics", () => {
-  it("records each request's duration by method and status, an error answer with its status", async () => {
-    test = startTestTelemetry();
-    const server = createServer((req, res) => {
-      req.resume();
-      req.on("end", () =>
-        req.url === "/fail"
-          ? res.writeHead(503).end("down")
-          : res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}'),
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    try {
-      const options = { headers: {}, policy: {}, signal: new AbortController().signal, limits: RUNTIME_LIMIT_DEFAULTS };
-      expect(await callHttpTarget({ url: `${origin}/ok` }, {}, options)).toEqual({ kind: "completed", output: { ok: true } });
-      expect((await callHttpTarget({ url: `${origin}/fail`, method: "GET" }, {}, options)).kind).toBe("failed");
-      const points = (await test.points("http.client.request.duration")).map((point) => [point.attributes, countOf(point)]);
-      expect(points).toEqual([
-        [{ "http.request.method": "POST", "http.response.status_code": 200 }, 1],
-        [{ "http.request.method": "GET", "http.response.status_code": 503, "error.type": "503" }, 1],
-      ]);
-      // Never the URL or its host.
-      expect(JSON.stringify(points)).not.toContain("127.0.0.1");
-    } finally {
-      server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
-    }
   });
 });
 

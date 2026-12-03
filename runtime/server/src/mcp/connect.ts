@@ -136,7 +136,7 @@ export type McpToolOutcome =
  * - `mcp.lost`: sent, and the answer was lost, so the tool may have run. The model sees it, and
  *   decides whether to call again (it replaced an earlier read-only and idempotent exception).
  * - `mcp.too-large`: the answer passed the Tenant's Runtime limit `toolAnswerBytes`,
- *   as an HTTP tool's answer is `http.too-large`. The tool ran; its answer was not kept.
+ *   The tool ran; its answer was not kept.
  */
 export type McpFailureCode =
   | "mcp.unreachable"

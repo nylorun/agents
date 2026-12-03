@@ -10,8 +10,10 @@
  * call has finished, a model candidate or a failure outcome. `POST
  * /nylorun/v1/model-calls/{key}/cancel` aborts a keyed call (`204`).
  *
- * Tool Gate. Remote MCP servers by name (`mcp/connect`, `mcp/list`, `tool-calls`, `mcp/close`)
- * and HTTP tools by tool (`http-calls`); `tool-calls/{key}/cancel` aborts either. Each answers
+ * Tool Gate. Remote MCP servers by name (`mcp/connect`, `mcp/list`, `tool-calls`, `mcp/close`);
+ * `tool-calls/{key}/cancel` aborts a call. `http-calls`, which called an HTTP tool, answers
+ * `{ok: true, result: {kind: "failed", code: "tool.unavailable", message}}` and makes no request: HTTP tools are no longer
+ * supported. Each answers
  * `200 {ok: true, result}` or `200 {ok: false, error}`: a tool's failure is an answer, not a
  * gate error.
  *
@@ -100,10 +102,10 @@ export const ToolCallBodySchema = z.object({
 export type ToolCallBody = z.infer<typeof ToolCallBodySchema>;
 
 /**
- * `http-calls`: one call of an HTTP tool, named by its agent and tool, or a flow's
- * HTTP stage or verifier by its stage key. The gate finds its URL, method and credential in the
- * session's pinned manifest. A run token's turn is the call's; `turnId` counts only under core's
- * credential.
+ * `http-calls`: one call of an HTTP tool, named by its agent and tool, or a flow's HTTP stage or
+ * verifier by its stage key. HTTP tools are no longer supported: the gate still reads the body,
+ * and answers every call `{ok: true, result: {kind: "failed", code: "tool.unavailable", message}}`,
+ * a failed outcome the model sees, without sending it.
  */
 export const HttpCallBodySchema = z.object({
   tool: z.union([

@@ -13,7 +13,7 @@
  * - **Both sections at once.** The Runtime sees both sections, so it checks them against each
  *   other (`sectionGaps`): every gap is named in one `422 manifest_inconsistent`, which is what
  *   `requires` checked when a session opened before protocol 16. Each section's own checks run
- *   too: the harness's (no code tools, no approvals, HTTP tool timeouts, the skill files) and the
+ *   too: the harness's (no HTTP tools, no code tools, no approvals, the skill files) and the
  *   runtime's (the Tenant's limits, its files).
  * - **Plan and drift.** `?dryRun=true` answers what a save would do and saves nothing: the
  *   changes from the latest by section, every reason the Runtime would refuse it, warnings, the

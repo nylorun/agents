@@ -55,10 +55,10 @@ export interface HarnessServiceOptions {
   /** Every model call (the gates service's client; a scripted model's gate in tests). */
   readonly modelGate: ModelGate;
   /**
-   * Remote MCP servers (`openMcp`), HTTP tools and keyed cancels: the gates service's client. A
+   * Remote MCP servers (`openMcp`) and keyed cancels: the gates service's client. A
    * harness process has no vault: it opens MCP servers only through the Tool Gate.
    */
-  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp" | "callHttp">;
+  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp">;
   /** Default: the virtual backend under `paths.sandboxes`. */
   readonly sandboxBackends?: readonly SandboxBackend[];
   /** Delete the workspaces on stop (an ephemeral Runtime's loopback harness). */

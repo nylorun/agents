@@ -25,15 +25,9 @@ export {
 export type { Delegate } from "./definition/delegate.js";
 export { tool } from "./definition/helpers.js";
 export {
-  HTTP_TOOL_DEFAULT_TIMEOUT_MS,
-  httpToolOf,
-  httpToolRequest,
-  withHttpTarget,
-  type HttpTool,
-  type HttpToolRequest,
-} from "./definition/http-tool.js";
-export {
-  httpPathParameters,
+  storedHttpTargetOf,
+  withStoredHttpTarget,
+  type StoredHttpTool,
   httpToolRefusal,
   httpToolRemoved,
   httpToolsOf,
@@ -74,7 +68,6 @@ export {
   ROOT_POSITION,
   childPosition,
   embeddedAgent,
-  flowHttpTarget,
   forEachFlowNode,
   indexSuffix,
   isLeafNode,
@@ -93,7 +86,6 @@ export type {
   StageOptions,
   FlowNodeVisit,
   FlowVisitNode,
-  FlowHttpTarget,
   FlowImplementations,
 } from "./definition/flow/index.js";
 export type {

@@ -7,7 +7,7 @@
  * folders of the turn's tree (`mountSkills`); the host only writes them.
  *
  * Every tool outcome is shaped before it is reported (`shapeToolOutcome`, protocol 15): the
- * record refuses an entry past `limits.recordEntryBytes`, so a large or binary MCP or HTTP result,
+ * record refuses an entry past `limits.recordEntryBytes`, so a large or binary MCP result,
  * or a sandbox result past what its step has left, is stored with `artifact.write` (keyed by the
  * effect) and the outcome carries a preview. One step's results share a budget (`StepBudget`),
  * which replayed outcomes count toward. A cancel skips the shaping: its outcome is discarded.
@@ -152,8 +152,8 @@ export function apiHost(
   };
 
   /**
-   * A tool call's outcome as it is recorded: shaped to fit what its step has left (an MCP or
-   * HTTP tool also to the inline cap), its stored parts written as artifacts of the call. Our
+   * A tool call's outcome as it is recorded: shaped to fit what its step has left (an MCP
+   * tool also to the inline cap), its stored parts written as artifacts of the call. Our
    * engine's own tools are sized by their own configuration and go as they are; after a cancel
    * nothing is stored, since the outcome is discarded.
    */
@@ -168,7 +168,7 @@ export function apiHost(
     return budget.serialize(effect, async () => {
       const result = await shapeToolOutcome(value, {
         effect,
-        limit: budget.reserve(effect, kind === "mcp" || kind === "http"),
+        limit: budget.reserve(effect, kind === "mcp"),
         ...(run.start.model ? { model: run.start.model } : {}),
         limits,
         config: engine.toolResults,

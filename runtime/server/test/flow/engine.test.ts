@@ -623,3 +623,40 @@ describe("engine versions", () => {
     ).toThrow(/workflowSchemaVersion 2 is no longer supported: flows run no code/);
   });
 });
+
+describe("an HTTP stage and an HTTP verifier of a flow saved before", () => {
+  /** A flow as a manifest saved before holds it: HTTP tools are no longer accepted at save. */
+  const saved = (root: unknown) => ({
+    manifest: {
+      kind: "workflow",
+      workflowSchemaVersion: 3,
+      id: "pipeline",
+      root,
+      agents: { writer: { manifestSchemaVersion: 7, id: "writer", instructions: ["Write."] } },
+    } as unknown as WorkflowManifest,
+    getBinding: () => ({ nodes: {} }),
+  });
+
+  it("fail the stage as tool.unavailable, saying why, and send nothing", async () => {
+    const stage = await run(
+      saved({ chain: [{ agent: "writer" }, { tool: { name: "publish", http: { url: "https://cms.example.com/publish" } } }] }),
+      "go",
+    );
+    expect(stage.result.status).toBe("failed");
+    expect(failure(stage)).toMatchObject({
+      code: "tool.unavailable",
+      message: "HTTP tools are no longer supported: serve tool 'publish' from a remote MCP server (see MIGRATION.md)",
+    });
+    expect(stage.seen.map((effect) => effect.kind)).toEqual(["agent"]);
+  });
+
+  it("fail the Loop as loop.verify-failed, and send nothing", async () => {
+    const loop = await run(
+      saved({ loop: { run: { agent: "writer" }, verify: { http: { url: "https://checks.example.com/verify" } }, max: 2 } }),
+      "go",
+    );
+    expect(loop.result.status).toBe("failed");
+    expect(failure(loop)).toMatchObject({ code: "loop.verify-failed", message: expect.stringContaining("HTTP tools are no longer supported") });
+    expect(loop.seen.map((effect) => effect.kind)).toEqual(["agent"]);
+  });
+});

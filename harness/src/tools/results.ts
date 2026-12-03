@@ -2,7 +2,7 @@
  * Tool results that fit (protocol 15): our engine shapes what a tool returned
  * before it reports the outcome (`effect.outcome`), since the record refuses an entry past the
  * Runtime limit `recordEntryBytes` and a step's results are one transcript entry. The Tool Gate
- * already refused an answer past `toolAnswerBytes` (`mcp.too-large`, `http.too-large`) and
+ * already refused an answer past `toolAnswerBytes` (`mcp.too-large`) and
  * scrubbed the credential values it echoed. A harness of your own may use these as they are.
  *
  * - An `image`, `audio` or blob `resource` part of an MCP result becomes a file artifact of the
@@ -19,7 +19,7 @@
  *   `dropped` says why the rest is gone: a result never passes its cap. Only an abort throws.
  * - **One step's results share a budget** (`StepBudget`): `stepBudgetBytes`, or the record entry
  *   limit less `entryEnvelopeBytes` when that is less. Each result's cap is what the step's other
- *   results left of it, at most `resultInlineBytes` for an MCP or HTTP tool; once it is spent, a
+ *   results left of it, at most `resultInlineBytes` for an MCP tool; once it is spent, a
  *   result becomes a stub naming its artifact, its preview cut to fit `stubBytes`.
  *
  * Each stored result's key (`spillKey`) is the call's effect id with the bytes' hash: a call run
@@ -45,7 +45,7 @@ export { jsonBytes, utf8Boundary } from "./text-page.js";
 
 /** The harness's configuration of how our engine shapes tool results. */
 export interface ToolResultConfig {
-  /** The most of one MCP or HTTP tool result kept inline, as JSON. Default 32 KiB. */
+  /** The most of one MCP tool result kept inline, as JSON. Default 32 KiB. */
   readonly resultInlineBytes: number;
   /** How much of a stored result's start the preview keeps. Default 4 KiB. */
   readonly previewHeadBytes: number;
@@ -168,7 +168,7 @@ export function mayNeedShaping(
 export class StepBudget {
   /** The step budget: `stepBudgetBytes`, held under the record entry limit. */
   readonly budget: number;
-  /** The most an MCP or HTTP tool result keeps inline: `resultInlineBytes`, held to the budget. */
+  /** The most an MCP tool result keeps inline: `resultInlineBytes`, held to the budget. */
   readonly inline: number;
   private readonly used = new Map<string, Map<string, number>>();
   private readonly chains = new Map<string, Promise<unknown>>();
@@ -195,7 +195,7 @@ export class StepBudget {
 
   /**
    * The cap of `effect`'s result: what its step's other results left of the budget, at most
-   * `inline` when `capped` (an MCP or HTTP tool), and never under a stub.
+   * `inline` when `capped` (an MCP tool), and never under a stub.
    */
   reserve(effect: HostEffect, capped: boolean): number {
     const step = stepOf(effect);

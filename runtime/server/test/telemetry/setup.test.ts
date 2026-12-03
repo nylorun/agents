@@ -59,7 +59,6 @@ describe("startTelemetry", () => {
     meters.outputTokens.add(80, model);
     meters.invokeAgentDuration.record(12, { "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "coder" });
     meters.mcpDuration.record(0.3, { "mcp.method.name": "tools/call", "gen_ai.tool.name": "search" });
-    meters.httpClientDuration.record(0.2, { "http.request.method": "POST", "http.response.status_code": 200 });
     meters.egressConnections.add(1, { "nylorun.egress.outcome": "refused", "nylorun.egress.reason": "host_not_allowed" });
     meters.egressBytes.add(512, { "network.io.direction": "receive" });
     meters.queueWait.record(1.5, { "nylorun.queue.outcome": "taken" });
@@ -82,7 +81,6 @@ describe("startTelemetry", () => {
       "# TYPE gen_ai_client_inference_usage_output_tokens_total counter",
       "# TYPE gen_ai_invoke_agent_duration histogram",
       "# TYPE mcp_client_operation_duration histogram",
-      "# TYPE http_client_request_duration histogram",
       `nylorun_egress_connections_total{nylorun_egress_outcome="refused",nylorun_egress_reason="host_not_allowed",${scope}`,
       `nylorun_egress_bytes_total{network_io_direction="receive",${scope}`,
       "# TYPE nylorun_queue_wait histogram",

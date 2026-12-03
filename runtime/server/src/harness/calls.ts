@@ -13,7 +13,6 @@ import type { AbortReason } from "@nylorun/core/harness-api";
 import type { RuntimeModelCall } from "../contracts.js";
 import type { ModelGate } from "../gates/model-gate.js";
 import type { ToolGate } from "../gates/tool-gate.js";
-import { httpToolRefOf } from "../gates/http-tool.js";
 import { classifyThrown } from "../model/classify.js";
 import { findServer, type McpPool } from "../mcp/pool.js";
 import type { SandboxManager } from "../sandbox/manager.js";
@@ -128,31 +127,6 @@ export async function callMcpTool(
     maxResultBytes,
     signal,
   });
-}
-
-/**
- * Calls an HTTP tool through the Tool Gate, keyed by the effect id: an agent's (the
- * effect's agent used as a tool, or the root), or a flow's HTTP stage or HTTP verifier. Its
- * outcome is the effect's value; a throw leaves the effect `uncertain`.
- */
-export async function callHttpTool(
-  gate: Pick<ToolGate, "callHttp">,
-  request: HostEffect,
-  signal: AbortSignal,
-  /** The call's span context; the gates service reads its own from the journal. */
-  traceparent?: string
-): Promise<unknown> {
-  if (!gate.callHttp) throw new Error("This Runtime has no Tool Gate for HTTP tools");
-  return gate.callHttp(
-    {
-      tool: httpToolRefOf(request),
-      effectId: request.effectId,
-      turnId: request.turnId,
-      input: request.input,
-      ...(traceparent ? { traceparent } : {}),
-    },
-    signal
-  );
 }
 
 /**

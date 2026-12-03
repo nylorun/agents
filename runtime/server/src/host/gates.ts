@@ -18,7 +18,6 @@ import { createModelCallHandler } from "../gates/handler.js";
 import { createInflightCalls, type InflightCallsOptions } from "../gates/inflight.js";
 import { createMcpHandler } from "../gates/mcp-handler.js";
 import { createToolCalls } from "../gates/tool-calls.js";
-import { gateHttpTools } from "../gates/http-tool.js";
 import type { openMcpServer } from "../mcp/connect.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import { existsSync } from "node:fs";
@@ -60,7 +59,7 @@ export interface StartGatesOptions {
   /** How long keyed outcomes are kept, and how many (tests). */
   readonly inflight?: InflightCallsOptions;
   /**
-   * How the gate may call MCP servers and HTTP tools (`NYLORUN_ENDPOINT_*`).
+   * How the gate may call MCP servers (`NYLORUN_ENDPOINT_*`).
    * Default: no limits.
    */
   readonly delivery?: OutboundPolicy;
@@ -167,7 +166,6 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
     // The Runtime limits of the request's Tenant, read from its database for each call.
     limits: async (tenantId) => (await vaults.open(tenantId)).store.tx((t) => readRuntimeLimits(t)),
     mcp,
-    http: gateHttpTools(vaults, options.delivery ?? {}, logger),
     toolCalls,
     journal: journalCheck(vaults),
     logger,

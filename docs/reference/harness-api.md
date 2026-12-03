@@ -450,8 +450,8 @@ The calls:
   `target.tool`. The gate runs it only when the journaled row's target names the same agent,
   server and tool.
 - **HTTP tools** are no longer supported. `http-calls` (`HttpCallBodySchema`) still takes its
-  body and answers `200 {ok: false, error: {code: "tool.unavailable", message}}`, the message
-  saying so; it makes no request.
+  body and answers `200 {ok: true, result: {kind: "failed", code: "tool.unavailable", message}}`,
+  a failed outcome whose message says so; it makes no request.
 - **Answers.** MCP calls answer `200 {ok: true, result}` or `{ok: false, error}`; a tool's
   failure is an answer, not a gate error. `tool-calls/{key}/cancel` aborts one. The gate replaces
   the credential values it sent that an answer echoes with `[redacted]`, and refuses an answer

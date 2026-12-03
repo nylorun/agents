@@ -20,7 +20,7 @@ const effect = {
   agentId: "bot",
   manifestHash: "h",
   toolName: "refund",
-  target: { kind: "http", tool: "refund" },
+  target: { kind: "mcp", server: "billing", tool: "refund" },
   input: { charge: "ch_1" },
   context: { callId: "call-1", invocationId: "inv-1" },
 } as unknown as HostEffect;

@@ -16,7 +16,7 @@ import type { AgentRef, ModelAdapter } from "@nylorun/core/define";
 import type { DelegationHost } from "../loop/delegation.js";
 import type { AgentDefinition } from "../definition/agent-definition.js";
 import { AgentManifestSchema, checkMemoryCall } from "@nylorun/core/contracts";
-import { agentFrom, withHttpTarget } from "@nylorun/core/define";
+import { agentFrom, withStoredHttpTarget } from "@nylorun/core/define";
 import { TOOL_CALL_TOOL } from "../tools/tool-search.js";
 import type { McpToolSet } from "../tools/mcp.js";
 import { definitionFor } from "../definition/agent-definition.js";
@@ -63,9 +63,9 @@ export interface HostEffect {
   readonly toolName?: string;
   /**
    * What runs a tool call (protocol 15): an `mcp` tool by its identity (`server`, and `tool`, its
-   * name on the server), an `http` tool by its declared name, a `sandbox` operation, or a
-   * `harness` tool (ours, run here). An author's code tool has none: the record fails it to the
-   * model.
+   * name on the server), a `sandbox` operation, or a `harness` tool (ours, run here). An author's
+   * code tool has none, and an HTTP tool of a manifest saved before names `http`: the record fails
+   * either to the model.
    */
   readonly target?: EffectTarget;
   /** The skill the call ran, which the record keeps when the agent has that skill. */
@@ -315,12 +315,12 @@ export async function runDurable(options: {
     const deferred = new Map(mine.filter((tool) => tool.deferred).map((tool) => [tool.name, tool]));
     const tools: Record<string, any> = {};
     // Agents used as tools are rebuilt from their manifest body; the engine runs them. An
-    // HTTP tool keeps its target (the manifest's hash covers it) and runs as a host effect.
-    // An author's code tool names no target: the record fails it to the model.
+    // author's code tool names no target, and an HTTP tool of a manifest saved before names its
+    // `http` target: the record fails either to the model, saying why. The HTTP tool keeps its
+    // target and pinned `approval` so the rebuilt definition hashes as pinned.
     for (const tool of agent.tools ?? [])
       if (tool.http)
-        // A pinned `approval` stays for the definition's hash; the Tool Gate holds the call.
-        tools[tool.name] = withHttpTarget(
+        tools[tool.name] = withStoredHttpTarget(
           hostedTool({ ...tool, target: { kind: "http", tool: tool.name } }),
           {
             http: tool.http,

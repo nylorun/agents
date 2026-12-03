@@ -8,7 +8,7 @@
  * | `turn.completed`, `turn.failed`, `turn.cancelled` | `invoke_agent {manifest name}`, the turn's root (INTERNAL) |
  * | `message.assistant`, `model.failed`, `context.compacted` | `chat {model}` (CLIENT) |
  * | `tool.completed` | `execute_tool {toolName}` (INTERNAL) |
- * | `node.completed` | `execute_tool {key}`, a flow's HTTP stage (INTERNAL) |
+ * | `node.completed` | `execute_tool {key}`, a flow's tool stage (INTERNAL) |
  * | `effect.uncertain` | the call's span, with an error status |
  * | `turn.paused`, `command.approve`, `command.respond` | a marker with no length |
  *

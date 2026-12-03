@@ -245,7 +245,7 @@ function harnessSections(harness: Json, add: Add): void {
     "harness",
     "tools",
     "Tools",
-    "The Runtime makes an HTTP tool's request",
+    "Subagents, and the tools a version saved before declares",
     view.tools.map((tool) => {
       const raw = tools.find((item) => item.name === tool.name) ?? {};
       return {
@@ -253,7 +253,7 @@ function harnessSections(harness: Json, add: Add): void {
         label: tool.name,
         mono: true,
         value: tool.http
-          ? `HTTP · ${tool.http.method} ${tool.http.url}`
+          ? "HTTP tool · no longer supported: its calls fail"
           : tool.kind === "subagent"
             ? `Subagent${tool.description ? ` · ${tool.description}` : ""}`
             : tool.kind === "flow-subagent"

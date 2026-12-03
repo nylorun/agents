@@ -4,7 +4,7 @@ import type { FlowCheckpoint } from "./checkpoint.js";
 
 /**
  * What the flow engine asks for each effect: the Runtime's journal (`flows/host.ts`) resolves it
- * from the record, runs it (an HTTP stage through the Tool Gate) or starts it (a linked session),
+ * from the record, or starts it (a linked session),
  * and answers its outcome or that it is still pending.
  */
 export interface FlowHost {

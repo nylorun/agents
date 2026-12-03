@@ -1,6 +1,6 @@
 /**
  * `@nylorun/harness/api`: a harness over the Harness API (v4). It leases runs from core, resumes
- * the engine with a DurableHost over the record, and runs model, MCP, HTTP and sandbox calls
+ * the engine with a DurableHost over the record, and runs model, MCP and sandbox calls
  * through the executors it is given, and our engine's own tools (skills, artifacts) over the
  * Harness API's seams. Our engine writes the model's instructions and defines its tools from the
  * turn's facts (`engineToolsFor`); a harness of your own may use the same helpers.

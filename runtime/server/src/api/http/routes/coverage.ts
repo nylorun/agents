@@ -33,7 +33,7 @@ export function coverageRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Agents"],
       summary: "Check an Agent's credentials",
       description:
-        "For each remote MCP server and each HTTP tool with a `credential` that Agent `agentId`'s manifest version declares (its own, its agents used as tools' and a flow's), the credential its sessions would send: the Agent's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
+        "For each remote MCP server that Agent `agentId`'s manifest version declares (its own, its agents used as tools' and a flow's agents'), the credential its sessions would send: the Agent's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
       request: {
         body: { required: true, content: { "application/json": { schema: CredentialCoverageRequest } } },
       },

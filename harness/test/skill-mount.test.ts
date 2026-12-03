@@ -187,7 +187,7 @@ describe("skill folders", () => {
 
   it("are not mounted for a call that is not a sandbox call", async () => {
     const h = setup();
-    await h.host.resolveEffect(call("lookup", { kind: "http", tool: "lookup" }));
+    await h.host.resolveEffect(call("lookup", { kind: "mcp", server: "orders", tool: "lookup" }));
     expect(h.order).toEqual(["run lookup"]);
   });
 
