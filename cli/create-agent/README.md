@@ -22,7 +22,7 @@ Creates a Node 24 project whose only Nylorun dependency is `@nylorun/agents`
 `runtime/scratch.runtime.json`) and makes its Agent (`client.agents.put`, id the
 agent's): on every source edit under `npm run dev`, once under `npm start`. No
 code of the project runs during a session; the starter's assistant has no
-tools, and a comment shows how to add an `http()` tool.
+tools, and a comment shows how to add a remote MCP server's.
 
 Creation installs the project's dependencies and prints the next steps. If a
 prerequisite is missing (Node older than 24, no `docker`, an engine that does

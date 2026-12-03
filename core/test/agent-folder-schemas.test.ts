@@ -220,7 +220,7 @@ describe("agent folder JSON Schemas", () => {
         checked.add(kind);
       }
     }
-    expect([...checked].sort()).toEqual(["agent-md", "flow", "mcp", "runtime", "tool"]);
+    expect([...checked].sort()).toEqual(["agent-md", "flow", "mcp", "runtime"]);
   });
 
   it("validate a folder with every key, and a flow with every kind of node, that compile", () => {

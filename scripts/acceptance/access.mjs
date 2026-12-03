@@ -12,7 +12,7 @@
  *     through `app.as(...)`: a session on the person's own Agent (made from the
  *     agent manifest `desk`, kind `none`, owner-guarded, with a bearer secret;
  *     made with the application key: Agents are the Runtime API's, protocol 16)
- *     and a turn that pauses for approval of an HTTP tool, which the Runtime then
+ *     and a turn that pauses for approval of an MCP tool, which the Runtime then
  *     calls on a service of this script, and completes
  * A2  concurrent event streams: each subject receives only its own events
  * A3  every Tenant route, called by each subject against the others'
@@ -29,7 +29,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { z } from "zod";
 import { Agent, createClient } from "@nylorun/agents";
 import { startToolService } from "../lib/tool-service.mjs";
 import { ensureImages, eventually, runtimeHeaders, withStack } from "../lib/stack.mjs";
@@ -49,18 +48,12 @@ function pass(id, message) {
 }
 
 /**
- * The fixture model calls `lookup_order` on a turn's first step, then answers. The tool is an
- * HTTP tool of `service`; the Tenant's tool policy (`DESK_APPROVAL`) holds every call for approval.
+ * The fixture model calls `lookup_order` on a turn's first step, then answers. The tool is a
+ * tool of `service`, the remote MCP server `orders`; the Tenant's tool policy (`DESK_APPROVAL`)
+ * holds every call for approval.
  */
 function deskAgent(service) {
-  return Agent({ id: "desk", name: "Desk" })
-    .tools(
-      service.tool("lookup_order", {
-        input: z.object({ orderId: z.string() }),
-        output: z.object({ status: z.string() }),
-      }),
-    )
-    .build();
+  return Agent({ id: "desk", name: "Desk" }).mcp({ orders: service.server() }).build();
 }
 
 /** The Tenant's tool policy rule that holds each of the desk's lookups for a person. */
@@ -370,7 +363,12 @@ try {
         (await app.hostFeatures()).includes("subject-headers"),
         "the Runtime advertises subject-headers",
       );
-      const service = await startToolService({ lookup_order: () => ({ status: "shipped" }) });
+      const service = await startToolService({
+        lookup_order: {
+          inputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] },
+          run: () => ({ status: "shipped" }),
+        },
+      });
       try {
         await app.agentManifests.save({ agent: deskAgent(service) });
         await setToolPolicy(runtime, tenant.managementKey, [DESK_APPROVAL]);
@@ -397,9 +395,9 @@ try {
           assert.equal(
             service.calls.filter((call) => call.name === "lookup_order").length,
             Object.keys(people).length,
-            "the Runtime called the approved HTTP tool once per turn",
+            "the Runtime called the approved MCP tool once per turn",
           );
-          pass("A1", "admin, builder and member each ran a turn with an approved HTTP tool call in their own session");
+          pass("A1", "admin, builder and member each ran a turn with an approved MCP tool call in their own session");
           await eventually(
             () =>
               Object.values(people).every((person) =>

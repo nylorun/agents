@@ -2,8 +2,9 @@
  * The Repo brief agent, end to end against an in-process Runtime: one turn calls its subagent
  * `brief`, a flow the Runtime runs in a linked session, which runs a pipe, a switch, a map over
  * remote MCP calls, a parallel review, a loop whose writer runs a skill's script in the sandbox
- * and calls an HTTP tool, and an HTTP stage that publishes the brief. Nothing of the agent's runs in this process except the services it
- * calls over HTTP: the Tenant's model is a stub OpenAI-compatible server, set as the Tenant's
+ * and calls a tool of the tools service's MCP server `clock`, and a publisher that publishes the
+ * brief through its MCP server `briefs`. Nothing of the agent's runs in this process except the
+ * services it calls over HTTP: the Tenant's model is a stub OpenAI-compatible server, set as the Tenant's
  * model like any provider, DeepWiki is a fake MCP server, and the tools service is the
  * examples' own.
  */
@@ -71,7 +72,7 @@ const script: Record<string, Answer> = {
   "Write the repo brief": {
     calls: [
       { name: "load_skill", args: { name: "repo-brief" } },
-      { name: "now", args: {} },
+      { name: "clock__now", args: {} },
       {
         name: "bash",
         args: {
@@ -82,6 +83,10 @@ const script: Record<string, Answer> = {
     final: () => ({ title: `${REPO} brief`, markdown: BRIEF }),
   },
   "You check a repo brief": { calls: [], final: () => ({ pass: true }) },
+  "Publish it with the publish_brief tool": {
+    calls: [{ name: "briefs__publish_brief", args: { title: `${REPO} brief`, markdown: BRIEF } }],
+    final: ([published]) => JSON.parse(published!),
+  },
 };
 
 type Message = { role: string; content?: unknown; tool_calls?: unknown };
@@ -192,7 +197,7 @@ beforeAll(async () => {
   runtime = await startEphemeralRuntime({ hostRoot, model: { kind: "vault" }, database: database.url });
   const model = stubModel();
   const deepwiki = fakeDeepWiki(asked);
-  const tools = createServer(toNodeListener({ fetch: toolsService([publishBriefCode, ...clock]) }));
+  const tools = createServer(toNodeListener({ fetch: toolsService({ briefs: [publishBriefCode], clock }) }));
   servers.push(model, deepwiki, tools);
   const modelUrl = await listen(model);
   mcpUrl = `${await listen(deepwiki)}/mcp`;
@@ -277,12 +282,12 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
   expect(own.filter((e) => e.type === "node.agent").map((e) => e.payload.path)).toEqual(["repo-brief/brief"]);
   const last = events.at(-1)!;
   expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
-  // The flow's output is the publish stage's answer.
+  // The flow's output is what the publisher published.
   expect(last.payload.output).toEqual({ id: expect.stringMatching(/^brief-/), title: `${REPO} brief`, words: 27 });
   expect(publishedBriefs.at(-1)).toMatchObject({ title: `${REPO} brief`, markdown: BRIEF });
 
   // The switch took the repo case; the map ran a researcher per question, the parallel both
-  // reviews, the loop one draft that passed, and the HTTP stage published it.
+  // reviews, the loop one draft that passed, and the publisher published it.
   const agents = events.filter((e) => e.type === "node.agent");
   expect(agents.map((e) => e.payload.path).sort()).toEqual(
     [
@@ -293,20 +298,17 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
       "research/risks",
       "research/writer",
       "research/editor",
+      "research/publisher",
     ].sort(),
   );
   expect(events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
     { path: "research/draft", n: 1, pass: true },
   ]);
-  expect(events.find((e) => e.type === "node.started")?.payload).toMatchObject({
-    path: "research/publish_brief",
-    kind: "http",
-  });
   // Each researcher asked DeepWiki its question, through the Runtime's MCP connection.
   expect(asked.map((call) => call.question).sort()).toEqual([...QUESTIONS].sort());
   expect(asked.every((call) => call.repoName === REPO)).toBe(true);
 
-  // The writer loaded the skill, dated the brief through the tools service, and ran the
+  // The writer loaded the skill, dated the brief through the tools service's MCP server, and ran the
   // skill's check script in the session's sandbox, where it passed.
   const writer = agents.find((e) => e.payload.path === "research/writer")!.payload.sessionId as string;
   const response = await fetch(`${runtime.url}/v1/sessions/${writer}/items`, {

@@ -1,6 +1,5 @@
-import { Agent, createClient, http } from "@nylorun/agents";
+import { Agent, createClient } from "@nylorun/agents";
 import * as sdk from "@nylorun/agents";
-import { z } from "zod";
 import { startEphemeralRuntime } from "@nylorun/runtime";
 import { piModel } from "@nylorun/runtime/node";
 import type { ModelAdapter } from "@nylorun/core/define";
@@ -26,15 +25,12 @@ await client.createSession({ agentId: agent.manifest.id, ownerUserId: "local", e
 await session.input("hello", { idempotencyKey: "input-1" });
 await session.history();
 await session.cancel({ idempotencyKey: "cancel-1" });
-// Definitions are saved, never served: tools are HTTP tools the Runtime calls itself.
-const lookupOrder = http({
-  name: "lookup_order",
-  input: z.object({ orderId: z.string() }),
-  url: "https://orders.example.com/lookup",
-  method: "POST",
-  timeoutMs: 10_000,
+// Definitions are saved, never served: tools are remote MCP servers the Runtime calls itself.
+await client.agentManifests.save({
+  agent: Agent({ id: "orders", name: "Orders" })
+    .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } })
+    .build(),
 });
-await client.agentManifests.save({ agent: Agent({ id: "orders", name: "Orders" }).tools(lookupOrder).build() });
 await client.agentManifests.save({ agent, runtime: { kind: "virtual" } }, { ifMatch: 0, requestId: "save-1" });
 await client.agentManifests.plan({ agent });
 // @ts-expect-error saveAgent was removed in protocol 16: save an agent manifest.
@@ -43,8 +39,6 @@ await client.saveAgent(agent);
 const linked = await createClient();
 await linked.agentManifests.save({ agent });
 await linked.agents.put("test", { manifest: "test" });
-// @ts-expect-error Approval is the Tenant's tool policy, not the tool's.
-http({ name: "x", input: z.object({}), url: "https://example.com", approval: "always" });
 // @ts-expect-error Action handlers were removed: the Runtime runs agents from their manifests alone.
 void sdk.createActionHandler;
 // @ts-expect-error Action sandboxes went with them.

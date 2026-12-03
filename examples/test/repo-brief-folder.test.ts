@@ -1,5 +1,5 @@
 /**
- * The Repo brief agent and its flow as an agent folder: the 24 Markdown and JSON files of
+ * The Repo brief agent and its flow as an agent folder: the 26 Markdown and JSON files of
  * `agents/repo-brief-folder/` compile to the manifest the TypeScript `agents/repo-brief` saves.
  * The agent is the folder's root, and its subagent `brief`, the flow, is `agents/brief/`: a flow
  * root, with one flat `agents/` of its own.
@@ -24,7 +24,7 @@ import { DEEPWIKI_MCP_URL } from "../agents/mcp/agent.js";
 import { EXAMPLES_ROOT } from "../agents/shared/root.js";
 
 const FOLDER = join(EXAMPLES_ROOT, "agents/repo-brief-folder");
-/** Where the folder's tools call the examples' tools service: TOOLS_URL's default. */
+/** Where the folder's MCP servers reach the examples' tools service: TOOLS_URL's default. */
 const TOOLS_URL = "http://localhost:3001";
 
 type Json = Record<string, unknown>;
@@ -62,7 +62,7 @@ const briefOf = (manifest: Json) =>
 
 it("compiles the folder to the manifest the TypeScript agent saves", async () => {
   const folder = await packFolder(FOLDER);
-  expect(folder.entries).toHaveLength(24);
+  expect(folder.entries).toHaveLength(26);
   const compiled = await checkFolder(folder);
   expect(compiled.diagnostics).toEqual([]);
   const typescript = agentManifest({
@@ -75,7 +75,7 @@ it("compiles the folder to the manifest the TypeScript agent saves", async () =>
   const brief = briefOf(compiled.manifest as unknown as Json);
   expect(brief.kind).toBe("workflow");
   expect(Object.keys(brief.agents)).toEqual(["triage", "research", "decline"]);
-  expect(Object.keys(brief.agents.research!.agents!)).toEqual(["researcher", "overview", "risks", "writer", "editor"]);
+  expect(Object.keys(brief.agents.research!.agents!)).toEqual(["researcher", "overview", "risks", "writer", "editor", "publisher"]);
 });
 
 /** Each embedded agent without its display name, which a folder does not keep. */
@@ -109,6 +109,7 @@ it("writes the TypeScript agent's manifest as a folder that compiles back to it,
       ["brief/agents/risks", "Risk reviewer"],
       ["brief/agents/writer", "Brief writer"],
       ["brief/agents/editor", "Editor"],
+      ["brief/agents/publisher", "Publisher"],
       ["brief/agents/decline", "Decline"],
     ].map(([id, name]) => `agents/${id}/: The agent's display name "${name}" is left out: in a folder an agent's name is its id.`),
   );
@@ -120,9 +121,11 @@ it("writes the TypeScript agent's manifest as a folder that compiles back to it,
     "agents/brief/agents/editor/output.schema.json",
     "agents/brief/agents/overview/AGENT.md",
     "agents/brief/agents/overview/output.schema.json",
+    "agents/brief/agents/publisher/AGENT.md",
+    "agents/brief/agents/publisher/mcp.json",
+    "agents/brief/agents/publisher/output.schema.json",
     "agents/brief/agents/research/AGENT.md",
     "agents/brief/agents/research/flow.json",
-    "agents/brief/agents/research/tools/publish_brief.json",
     "agents/brief/agents/researcher/AGENT.md",
     "agents/brief/agents/researcher/mcp.json",
     "agents/brief/agents/researcher/output.schema.json",
@@ -131,10 +134,10 @@ it("writes the TypeScript agent's manifest as a folder that compiles back to it,
     "agents/brief/agents/triage/AGENT.md",
     "agents/brief/agents/triage/output.schema.json",
     "agents/brief/agents/writer/AGENT.md",
+    "agents/brief/agents/writer/mcp.json",
     "agents/brief/agents/writer/output.schema.json",
     "agents/brief/agents/writer/skills/repo-brief/SKILL.md",
     "agents/brief/agents/writer/skills/repo-brief/scripts/check.sh",
-    "agents/brief/agents/writer/tools/now.json",
     "agents/brief/flow.json",
     "runtime.json",
   ]);

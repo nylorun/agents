@@ -1,19 +1,19 @@
-import { http } from "@nylorun/agents";
 import { tool } from "@nylorun/agents/define";
 import { z } from "zod";
-import { TOOLS_URL } from "../shared/tools/service.js";
 
 export const Brief = z.object({ title: z.string(), markdown: z.string() });
-const Published = z.object({ id: z.string(), title: z.string(), words: z.number() });
-const description = "Publish a checked repo brief.";
+export const Published = z.object({ id: z.string(), title: z.string(), words: z.number() });
 
 /** What the tools service has published, oldest first. It stands in for your CMS. */
 export const publishedBriefs: (z.infer<typeof Brief> & { id: string })[] = [];
 
-/** The publish step's code, which the tools service runs (`POST /publish_brief`). */
+/**
+ * The publish step's code, which the tools service serves as the MCP server `briefs`
+ * (`<TOOLS_URL>/briefs/mcp`): the brief's publisher calls it with the writer's brief.
+ */
 export const publishBriefCode = tool({
   name: "publish_brief",
-  description,
+  description: "Publish a checked repo brief.",
   input: Brief,
   output: Published,
   async run(brief) {
@@ -22,17 +22,3 @@ export const publishBriefCode = tool({
     return { id, title: brief.title, words: brief.markdown.split(/\s+/).filter(Boolean).length };
   },
 });
-
-/**
- * The flow's last stage, an HTTP tool: the Runtime POSTs the writer's `{ title, markdown }` to
- * `<url>/publish_brief` (default TOOLS_URL, the tools service) and the answer is the flow's output.
- */
-export function publishBrief(url: string = TOOLS_URL) {
-  return http({
-    name: "publish_brief",
-    description,
-    input: Brief,
-    output: Published,
-    url: `${url.replace(/\/$/, "")}/publish_brief`,
-  });
-}

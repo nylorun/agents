@@ -1,19 +1,11 @@
 import { Agent } from "@nylorun/agents";
 
-// To give the assistant a tool, describe an HTTP service the Runtime calls (it runs no code
-// of yours during a session), or serve it from a remote MCP server:
+// To give the assistant tools, serve them from a remote MCP server of yours, which the Runtime
+// calls (it runs no code of yours during a session):
 //
-//   import { http } from "@nylorun/agents";
-//   import { z } from "zod";
+//   .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } })
 //
-//   const lookupOrder = http({
-//     name: "lookup_order",
-//     description: "Look up an order by ID.",
-//     input: z.object({ orderId: z.string() }),
-//     url: "https://orders.example.com/lookup",
-//   });
-//
-// and add `.tools(lookupOrder)` below.
+// added below; the model then sees its tools as `orders__<tool>`.
 
 export const assistant = Agent({ id: "assistant", name: "Assistant" })
   .instructions("You are a helpful assistant. Answer concisely and remember conversation context.")

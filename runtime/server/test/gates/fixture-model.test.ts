@@ -109,6 +109,11 @@ describe("fixture model", () => {
     expect(await fixtureAnswer(call([user("Where is my order?")], [lookup]))).toMatchObject({
       output: [{ type: "tool-call", name: "lookup_order", args: { orderId: "demo-123" } }],
     });
+    // An MCP server's lookup_order, by the name the model is given.
+    const mcp = { name: "orders__lookup_order", inputSchema: { type: "object" } };
+    expect(await fixtureAnswer(call([user("Where is my order?")], [mcp]))).toMatchObject({
+      output: [{ type: "tool-call", name: "orders__lookup_order", args: { orderId: "demo-123" } }],
+    });
     expect(await fixtureAnswer(call([user("hi")]))).toMatchObject({
       output: [{ type: "text", text: "Hello from the fixture model." }],
     });
