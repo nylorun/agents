@@ -9,9 +9,9 @@ when changing it. Setup and the contributor loop are in [CONTRIBUTING.md](CONTRI
 
 | Folder | Holds |
 | --- | --- |
-| `core/` | `@nylorun/core`: shared definitions, contracts, manifest identity and agent folders. `core/scripts/build-plugins.mjs` compiles `plugins/` into `core/src/plugins/bundle.generated.ts` |
+| `core/` | `@nylorun/core`: shared definitions, contracts, manifest identity and agent folders. `core/scripts/build-plugins.mjs` compiles `plugins/` into `core/src/plugins/bundle.generated.ts`; the plugins' tools, requirements and instructions are code, in `core/src/plugins/builtins.ts` |
 | `harness/` | `@nylorun/harness`: the agent loop. `HOST_CONTRACT.md` is its public host contract |
-| `plugins/` | The Runtime's own Agent Plugins, one folder per capability (`nylorun-memory`, `nylorun-sandbox`, ...) |
+| `plugins/` | The Runtime's own Agent Plugins, one folder per capability (`nylorun-memory`, `nylorun-sandbox`, ...), each a plain Agent Plugins 1.0 package: `plugin.json`, `mcp.json` and `skills/` |
 | `runtime/` | The runtime image (`runtime/Dockerfile`): the `runtime`, `gateway` and `harness` containers |
 | `runtime/server/` | `@nylorun/runtime`: the Runtime Host, execution and persistence. Session Store migrations are in `src/store/postgres/drizzle/` |
 | `studio/` | Studio server and dashboard (the `studio` image; a private workspace) |

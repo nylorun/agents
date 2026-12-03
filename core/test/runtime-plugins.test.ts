@@ -5,7 +5,7 @@
  * `nylorun`, each keeping its effect.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,9 @@ import {
   runtimeToolOf,
 } from "../src/engine/index.js";
 import { withoutTools } from "../src/define.js";
+import { AGENT_PLUGINS_MCP_SCHEMA, AGENT_PLUGINS_PLUGIN_SCHEMA, PLUGIN_KEYS } from "../src/folder/plugins.js";
+import { PLUGIN_BUILTINS } from "../src/plugins/builtins.js";
+import { PLUGIN_BUNDLE } from "../src/plugins/bundle.generated.js";
 import { AgentManifestV8Schema } from "../src/contracts.js";
 import type { AgentManifest } from "../src/types/manifest.js";
 
@@ -78,11 +81,36 @@ describe("the plugin bundle", () => {
 
   it("keeps the memory rule that outside text is data, verbatim", () => {
     expect(pluginOf("nylorun-memory").instructions.memory).toContain(MEMORY_DATA_RULE);
+  });
+
+  it("keeps each plugin's folder a plain Agent Plugins 1.0 package: plugin.json, mcp.json and skills/", () => {
+    const walk = (dir: string, at = ""): string[] =>
+      readdirSync(join(dir, at), { withFileTypes: true }).flatMap((item) =>
+        item.isDirectory() ? walk(dir, join(at, item.name)) : [join(at, item.name)],
+      );
     for (const name of PLUGIN_NAMES) {
-      const manifest = JSON.parse(readFileSync(join(core, "..", "plugins", name, "plugin.json"), "utf8"));
+      const dir = join(core, "..", "plugins", name);
+      for (const path of walk(dir)) expect(path, `${name}/${path}`).toMatch(/^(plugin\.json|mcp\.json|skills\/[^/]+\/SKILL\.md)$/);
+      const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
+      expect(manifest.$schema).toBe(AGENT_PLUGINS_PLUGIN_SCHEMA);
       expect(manifest.name).toBe(name);
-      expect(JSON.parse(readFileSync(join(core, "..", "plugins", name, "mcp.json"), "utf8")).mcpServers.nylorun.type).toBe("streamable-http");
+      expect(manifest.description).toBe(pluginOf(name).description);
+      // Every key is one Agent Plugins defines, and none is a host's own extension.
+      expect(Object.keys(manifest).filter((key) => !PLUGIN_KEYS.includes(key) || key === "extensions"), name).toEqual([]);
+      const mcp = JSON.parse(readFileSync(join(dir, "mcp.json"), "utf8"));
+      expect(mcp.$schema).toBe(AGENT_PLUGINS_MCP_SCHEMA);
+      expect(Object.keys(mcp.mcpServers)).toEqual(["nylorun"]);
+      expect(mcp.mcpServers.nylorun.type).toBe("streamable-http");
     }
+  });
+
+  it("hashes each plugin's built-ins with its files, so a change to its tools or words is a new version", () => {
+    for (const name of PLUGIN_NAMES) {
+      expect(pluginOf(name).sha256).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(pluginOf(name).sha256).not.toBe(PLUGIN_BUNDLE[name].filesSha256);
+      expect(pluginOf(name).tools).toEqual(PLUGIN_BUILTINS[name].tools);
+    }
+    expect(new Set(PLUGIN_NAMES.map((name) => pluginOf(name).sha256)).size).toBe(PLUGIN_NAMES.length);
   });
 });
 
