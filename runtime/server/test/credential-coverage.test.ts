@@ -156,7 +156,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
     expect(some.body.entries.find((entry: { name: string }) => entry.name === "docs")).toMatchObject({
       agentId: "researcher",
       url: DOCS,
-      message: "Sends 'docs' from Agent support/triage.",
+      message: "Sends 'docs' from workspace support/triage.",
     });
     expect(some.body.entries.find((entry: { name: string }) => entry.name === "billing").message).toContain(
       "only a public server accepts",
@@ -169,7 +169,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
     expect(all.body.entries.find((entry: { name: string }) => entry.name === "billing")).toMatchObject({
       status: "covered",
       credential: { workspace: "support/triage", name: "billing", via: GATEWAY },
-      message: `Sends 'billing' from Agent support/triage through ${GATEWAY}.`,
+      message: `Sends 'billing' from workspace support/triage through ${GATEWAY}.`,
     });
 
     // Another workspace's secrets are not this one's.

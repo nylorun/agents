@@ -17,10 +17,10 @@ import {
   isWorkspaceId,
   parseAgentRef,
   type DeleteSessionsResponse,
-  type PutSessionRequestV19,
-  type SessionListItemV19,
-  type SessionSummaryV19,
-  type SessionViewV19,
+  type PutSessionRequest,
+  type SessionListItem,
+  type SessionSummary,
+  type SessionView,
   VIRTUAL_KIND_REMOVED,
   virtualKindRefusal,
 } from "@nylorun/core/contracts";
@@ -44,12 +44,12 @@ import { labelIssues, limitsInForce, readTenantLimits } from "./limits.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { deleteSession } from "./session-delete.js";
 import { agentModelOf, noteSessionModel, sessionModelRecordOf } from "./session-model.js";
-import { sessionView } from "./sessions.js";
+import { sessionStateView } from "./sessions.js";
 import { pointWorkspace, type SessionRuntime } from "./workspace-sandbox.js";
 import { createWorkspaceIn } from "./workspaces.js";
 
 /** The owner a session of `body` has: the one it names, else the subject's, else the application's. */
-function ownerOf(body: PutSessionRequestV19, access: SessionAccess | undefined): string {
+function ownerOf(body: PutSessionRequest, access: SessionAccess | undefined): string {
   if (access !== undefined && body.ownerUserId !== undefined && body.ownerUserId !== access.owner)
     fail(403, "ownerUserId must be the subject");
   return body.ownerUserId ?? access?.owner ?? "application";
@@ -67,16 +67,16 @@ const sessionIdentity = (value: unknown): string => {
  * (an A2A context's or an AG-UI thread's session, whose id the caller's own ids derive): one
  * already open for the same owner is answered as it is, whatever it was opened with.
  */
-export async function putSessionV19(
+export async function putSession(
   ctx: TenantContext,
   id: string,
-  body: PutSessionRequestV19,
+  body: PutSessionRequest,
   scope: AuthScope,
   options: { createOnly?: boolean } = {},
 ): Promise<Session> {
   const access = accessOf(scope);
   const ownerUserId = ownerOf(body, access);
-  return ctx.store.tx((t) => openSessionV19In(ctx, t, id, body, ownerUserId, scope, options));
+  return ctx.store.tx((t) => openSessionIn(ctx, t, id, body, ownerUserId, scope, options));
 }
 
 /** The agent version `ref` names: `404 agent_not_found` or `agent_version_not_found`. */
@@ -138,12 +138,12 @@ function checkWorkspaceOwner(workspace: Environment, ownerUserId: string, opaque
   });
 }
 
-/** `putSessionV19`'s work in transaction `t`. */
-async function openSessionV19In(
+/** `putSession`'s work in transaction `t`. */
+async function openSessionIn(
   ctx: TenantContext,
   t: Tx,
   id: string,
-  body: PutSessionRequestV19,
+  body: PutSessionRequest,
   ownerUserId: string,
   scope: AuthScope,
   options: { createOnly?: boolean } = {},
@@ -282,8 +282,8 @@ async function checkSkillLimit(
   );
 }
 
-/** What a protocol 19 read says of a session in place of `agentId` and `manifest`. */
-function v19Fields(s: Session): Pick<SessionSummaryV19, "agent" | "workspace" | "metadata"> {
+/** What a session read says of the agent version it pinned and the workspace it runs in. */
+function agentAndWorkspaceOf(s: Session): Pick<SessionSummary, "agent" | "workspace" | "metadata"> {
   const agent = s.runtime?.agent ?? (s.definition ? { ...s.definition, hash: s.manifestHash } : undefined);
   return {
     agent: agent ? { name: agent.name, version: agent.version, hash: agent.hash } : null,
@@ -292,14 +292,13 @@ function v19Fields(s: Session): Pick<SessionSummaryV19, "agent" | "workspace" | 
   };
 }
 
-/** `PUT` and `GET /v1/sessions/{id}` (protocol 19). */
-export async function sessionViewV19(t: Tx, s: Session): Promise<SessionViewV19> {
-  const { agentId: _agentId, manifest: _manifest, ...view } = (await sessionView(t, s)) as Record<string, unknown>;
-  return { ...view, ...v19Fields(s) } as SessionViewV19;
+/** `PUT` and `GET /v1/sessions/{id}`. */
+export async function sessionView(t: Tx, s: Session): Promise<SessionView> {
+  return { ...(await sessionStateView(t, s)), ...agentAndWorkspaceOf(s) } as SessionView;
 }
 
-/** What `GET /v1/sessions` filters on (protocol 19): all must hold. */
-export interface SessionFiltersV19 {
+/** What `GET /v1/sessions` filters on: all must hold. */
+export interface SessionListFilters {
   agent?: string;
   workspace?: string;
   status?: string;
@@ -307,19 +306,19 @@ export interface SessionFiltersV19 {
 }
 
 /** Whether `s` holds every filter. */
-function matches(s: Session, filters: SessionFiltersV19): boolean {
+function matches(s: Session, filters: SessionListFilters): boolean {
   if (filters.agent !== undefined && s.definition?.name !== filters.agent) return false;
   if (filters.workspace !== undefined && (s.workspaceId ?? s.environmentId) !== filters.workspace) return false;
   if (filters.status !== undefined && s.status !== filters.status) return false;
   return Object.entries(filters.metadata).every(([key, value]) => s.metadata?.[key] === value);
 }
 
-/** `GET /v1/sessions` (protocol 19): the sessions the caller reaches that hold every filter, by id. */
-export async function listSessionsV19(
+/** `GET /v1/sessions`: the sessions the caller reaches that hold every filter, by id. */
+export async function listSessions(
   ctx: TenantContext,
-  filters: SessionFiltersV19,
+  filters: SessionListFilters,
   scope: AuthScope,
-): Promise<{ sessions: SessionSummaryV19[] }> {
+): Promise<{ sessions: SessionSummary[] }> {
   const access = accessOf(scope);
   const sessions = await ctx.store.tx((t) =>
     t.listSessions<Session>(access === undefined ? {} : { ownerUserId: access.owner }),
@@ -330,24 +329,24 @@ export async function listSessionsV19(
       .map((s) => ({
         id: s.id,
         ownerUserId: s.ownerUserId,
-        status: s.status as SessionSummaryV19["status"],
+        status: s.status as SessionSummary["status"],
         activeTurnId: s.activeTurnId,
-        ...v19Fields(s),
+        ...agentAndWorkspaceOf(s),
       })),
   };
 }
 
-/** A page of the session list (protocol 16–18's shape) as protocol 19 reads it. */
-export async function sessionPageV19(
+/** A page of the session list, each with its agent version and workspace. */
+export async function sessionPageView(
   ctx: TenantContext,
   page: { sessions: readonly { id: string; agentId: string }[]; nextCursor: string | null },
-): Promise<{ sessions: SessionListItemV19[]; nextCursor: string | null }> {
+): Promise<{ sessions: SessionListItem[]; nextCursor: string | null }> {
   return ctx.store.tx(async (t) => {
-    const sessions: SessionListItemV19[] = [];
+    const sessions: SessionListItem[] = [];
     for (const item of page.sessions) {
       const s = await t.get<Session>("sessions", item.id);
       const { agentId: _agentId, ...rest } = item as Record<string, unknown> & { agentId: string };
-      sessions.push({ ...rest, ...(s ? v19Fields(s) : { agent: null, workspace: item.agentId, metadata: {} }) } as SessionListItemV19);
+      sessions.push({ ...rest, ...(s ? agentAndWorkspaceOf(s) : { agent: null, workspace: item.agentId, metadata: {} }) } as SessionListItem);
     }
     return { sessions, nextCursor: page.nextCursor };
   });
@@ -368,7 +367,7 @@ export async function deleteSessionsByMetadata(
       code: "query_invalid",
       fix: "Add metadata.<key>=<value> to the query, or delete one session with DELETE /v1/sessions/{id}.",
     });
-  const { sessions } = await listSessionsV19(ctx, { metadata }, scope);
+  const { sessions } = await listSessions(ctx, { metadata }, scope);
   const deleted: string[] = [];
   const skipped: { id: string; code: string }[] = [];
   for (const session of sessions) {

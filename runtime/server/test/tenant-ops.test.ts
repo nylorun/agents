@@ -10,7 +10,7 @@ import {
 } from "@nylorun/core/compatibility";
 import {
   SeedTenantConfigResponseSchema,
-  TenantStatusV19Schema,
+  TenantStatusSchema,
 } from "@nylorun/core/contracts";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession } from "./support/agents.js";
@@ -34,7 +34,7 @@ async function tempRoot(prefix: string): Promise<string> {
 const agentReset = Agent({ id: "agent-reset", name: "Reset" }).build();
 const agentAll = Agent({ id: "agent-all", name: "All" }).build();
 
-it("GET /v1/tenant returns TenantStatusV19Schema with secrets redacted", async () => {
+it("GET /v1/tenant returns TenantStatusSchema with secrets redacted", async () => {
   const runtime = await startTestTenant({
     applicationKey: "status-app-key-16chars",
   });
@@ -45,7 +45,7 @@ it("GET /v1/tenant returns TenantStatusV19Schema with secrets redacted", async (
   });
   expect(response.status).toBe(200);
   const body = await response.json();
-  const parsed = TenantStatusV19Schema.parse(body);
+  const parsed = TenantStatusSchema.parse(body);
   expect(parsed.tenant.id).toBe(runtime.tenantId);
   expect(parsed.path).toMatch(/\/tenant$/);
   expect(parsed.checks.store).toBe(true);
@@ -113,7 +113,7 @@ it("POST /v1/tenant/reset sessions preserves principals and clears sessions", as
   const status = await fetch(`${runtime.url}/v1/tenant`, {
     headers: runtime.managementHeaders(),
   });
-  const body = TenantStatusV19Schema.parse(await status.json());
+  const body = TenantStatusSchema.parse(await status.json());
   expect(body.counts.sessions).toBe(0);
   expect(
     body.workspaces.some(
@@ -209,7 +209,7 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
     },
   });
   expect(status.status).toBe(200);
-  TenantStatusV19Schema.parse(await status.json());
+  TenantStatusSchema.parse(await status.json());
 });
 
 it("reset workspaces deletes the workspaces, then renames and clears the sandboxes directory", async () => {
@@ -295,7 +295,7 @@ it("reset all clears agents, workspaces with their secrets, and tenant log", asy
   });
   expect(reset.status).toBe(200);
 
-  const status = TenantStatusV19Schema.parse(
+  const status = TenantStatusSchema.parse(
     await (
       await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })
     ).json(),

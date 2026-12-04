@@ -31,7 +31,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
-import { PutSessionRequestV19Schema, type LiveEvent } from "@nylorun/core/contracts";
+import { PutSessionRequestSchema, type LiveEvent } from "@nylorun/core/contracts";
 import { messagesFromEvents, NYLORUN_FILE_PROVIDER } from "./history.js";
 import {
   discardFiles,
@@ -62,8 +62,8 @@ import {
   streamHolderOf,
   type StreamHolder,
 } from "../../tenant/session-streams.js";
-import { sessionView } from "../../tenant/sessions.js";
-import { putSessionV19 } from "../../tenant/sessions-v19.js";
+import { sessionStateView } from "../../tenant/sessions.js";
+import { putSession } from "../../tenant/session-open.js";
 import { mayUseAgent } from "../../tenant/auth.js";
 import type { TraceContext } from "../../traces/ids.js";
 import { hostTuning } from "../../tuning.js";
@@ -166,7 +166,7 @@ function sessionOptions(
   const raw = (input.forwardedProps as { nylorun?: { session?: unknown } } | undefined)
     ?.nylorun?.session;
   if (raw === undefined) return {};
-  const parsed = PutSessionRequestV19Schema.pick({ info: true, workspace: true, metadata: true })
+  const parsed = PutSessionRequestSchema.pick({ info: true, workspace: true, metadata: true })
     .strict()
     .safeParse(raw);
   if (!parsed.success)
@@ -202,7 +202,7 @@ async function submit(
   if (input.resume?.length) {
     // The interaction's kind is on the session's pending view, not in its id.
     const view = (await ctx.store.tx(async (t) =>
-      sessionView(t, await sessionOf(t, id, accessOf(scope)))
+      sessionStateView(t, await sessionOf(t, id, accessOf(scope)))
     )) as { waits?: unknown };
     const waits = Array.isArray(view.waits) ? view.waits : [];
     let cursor: string | null = null;
@@ -411,7 +411,7 @@ export async function startRun(
   if (input.tools?.length)
     return fail(400, "Frontend tools are not supported", { code: "invalid_request" });
   const id = sessionIdFor(caller.subject, agentId, input.threadId);
-  await putSessionV19(
+  await putSession(
     ctx,
     id,
     {

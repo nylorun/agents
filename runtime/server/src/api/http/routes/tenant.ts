@@ -24,7 +24,7 @@ import {
   PutTenantLimitsRequestSchema,
   RUNTIME_LIMIT_CEILINGS,
   RUNTIME_LIMIT_DEFAULTS,
-  ResetTenantRequestV19Schema,
+  ResetTenantRequestSchema,
   runtimeLimitIssues,
   runtimeLimitsOf,
   SeedTenantConfigRequestSchema,
@@ -45,8 +45,8 @@ import {
   PutHostModelRequest,
   PutTenantEnvironmentsRequest,
   PutTenantLimitsRequest,
-  ResetTenantRequestV19,
-  TenantStatusV19,
+  ResetTenantRequest,
+  TenantStatus,
   ResetTenantResponse,
   SeedTenantConfigRequest,
   SeedTenantConfigResponse,
@@ -182,7 +182,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Get the Tenant's status",
       responses: {
-        200: json(TenantStatusV19, "Readiness, model, sandboxes, streams and counts"),
+        200: json(TenantStatus, "Readiness, model, sandboxes, streams and counts"),
       },
     },
     async (c) => {
@@ -219,7 +219,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       summary: "Reset the Tenant",
       description:
         "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
-      request: { body: body(ResetTenantRequestV19) },
+      request: { body: body(ResetTenantRequest) },
       responses: { 200: json(ResetTenantResponse, "Reset") },
     },
     async (c) => {
@@ -230,7 +230,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           code: "request_rejected",
           fix: 'Reset "workspaces" to delete every workspace with its sessions, or "sessions" to delete the sessions.',
         });
-      const request = ResetTenantRequestV19Schema.parse(raw);
+      const request = ResetTenantRequestSchema.parse(raw);
       await drain(ctx, request.activeWork, hostTuning().tenant.drainTimeoutMs);
       // A sessions reset moves the Tenant to a new basin generation, so a session created
       // again with the same id, during or after the reset, starts in an empty basin at 0.

@@ -275,9 +275,9 @@ beforeAll(async () => {
     });
   }
   // Through a gateway that prefixes tool names (#494): an allowlist of the server's own names, with
-  // the prefix on the workspace's secret; and a manifest slot's via. A workspace whose sessions run
-  // kind `none` is never pointed at a version, so it has no slots to fill: its secrets are written
-  // whole, as the slot and the value write would make them.
+  // the prefix on the workspace's secret; and a manifest slot's via. Each workspace's secrets are
+  // written before a session opens in it, when it has no slots to fill: whole, as the slot and the
+  // value write would make them.
   await register(
     Agent({ id: "prefixed" }).mcp({ x: { type: "streamable-http", url: X_URL, tools: { "*": { enabled: false }, echo: { enabled: true } } } }).build(),
     {

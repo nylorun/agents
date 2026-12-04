@@ -433,7 +433,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       });
     }
     if (path.startsWith("/v1/agents/"))
-      return send(404, { code: "manifest_not_found", message: "Agent manifest not found" });
+      return send(404, { code: "agent_not_found", message: "No agent has this name" });
     if (path === "/v1/workspaces/team%2Fbuild" && req.method === "GET") return send(200, build);
     if (path === "/v1/workspaces/team%2Fpod" && req.method === "GET") return send(200, pod);
     if (path === "/v1/workspaces/z-last" && req.method === "GET") return send(200, asking);

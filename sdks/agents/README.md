@@ -271,7 +271,7 @@ await client.agents.publishFolder(await packFolder("agents/triage"), { ifMatch: 
 
 The three-file form is deprecated in favour of agent folders: `composeManifest` and `nylorun apply` still read it, and warn, and `npx nylorun migrate folder <dir>` writes the agent folder of a three-file folder, with its skills, offline. A folder's `runtime.json` shares a runtime between agents with `"extends"`.
 
-A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agents.publish` takes it as it is and uploads `files`. `npx nylorun apply <dir>` does the same from the command line.
+A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agents.publish` takes it is and uploads `files`. `npx nylorun apply <dir>` does the same from the command line.
 
 ```jsonc
 // agents/triage/agent.manifest.json

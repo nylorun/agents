@@ -7,7 +7,6 @@ import type {
   ModelCallsPage,
   ToolCallsPage,
   SessionManifestView,
-  SessionPage,
   SessionListItem,
   SessionUsageTotals,
   LiveEvent,
@@ -16,14 +15,20 @@ import type { TurnRow } from "../store/types.js";
 
 export type ReadAccess = {
   owner?: string;
-  /** The Agents (protocol 19: workspaces) whose sessions it reaches; undefined: every one. */
+  /** The workspaces whose sessions it reaches (ids and `p/*` prefixes); undefined: every one. */
   agents?: readonly string[];
   /**
-   * Protocol 19, a token caller: the agents whose sessions it reaches, by name (undefined: every
-   * one); and it reaches sessions in workspaces whose owner guard was `owner` when they opened.
+   * A token caller: the agents whose sessions it reaches, by name (undefined: every one); and it
+   * reaches sessions in workspaces whose owner guard was `owner` when they opened.
    */
-  v19?: { names?: readonly string[] };
+  token?: { names?: readonly string[] };
 };
+/**
+ * A session list row as the store reads it: the sessions route adds its agent version, workspace
+ * and metadata (`sessionPageView`).
+ */
+export type SessionRow = Omit<SessionListItem, "agent" | "workspace" | "metadata"> & { agentId: string };
+export type SessionRowPage = { sessions: SessionRow[]; nextCursor: string | null };
 export type SessionFilters = {
   agentId?: string;
   status?: SessionListItem["status"];
@@ -48,7 +53,7 @@ export type ArtifactFilters = {
 /** Public projections only. No execution-state methods or mutable transactions. */
 export interface ReadStore {
   artifacts(filters: ArtifactFilters, page: PageOptions, access: ReadAccess): Promise<ArtifactPage>;
-  sessions(filters: SessionFilters, page: PageOptions, access: ReadAccess): Promise<SessionPage>;
+  sessions(filters: SessionFilters, page: PageOptions, access: ReadAccess): Promise<SessionRowPage>;
   manifest(id: string, access: ReadAccess): Promise<SessionManifestView>;
   usage(id: string, turnId: string | undefined, access: ReadAccess): Promise<SessionUsageTotals>;
   modelCalls(

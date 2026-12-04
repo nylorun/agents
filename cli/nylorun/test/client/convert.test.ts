@@ -125,7 +125,7 @@ describe("nylorun export --folder", () => {
     expect(await exportCommand(deps, ["--folder", "shop@2", "--out", "out/shop"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 1 file to out/shop."]);
     expect(deps.errors).toEqual([
-      "shop@2 was saved from a folder: nylorun pull shop@2 writes it as it was saved.",
+      "shop@2 was saved from a folder: nylorun pull shop@2 writes it was saved.",
       "  note: Tool zeta is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
       "  note: Tool alpha is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
       "It compiles to a different manifest: see the notes, then check it with nylorun check out/shop.",
@@ -133,7 +133,7 @@ describe("nylorun export --folder", () => {
     expect(existsSync(join(dir, "out", "shop", "tools"))).toBe(false);
   });
 
-  it("writes a flow as flow.json and agents/, and refuses a call without --folder", async () => {
+  it("writes a flow.json and agents/, and refuses a call without --folder", async () => {
     const dir = await temporaryDir();
     const flow = {
       manifestSchemaVersion: 8,

@@ -259,7 +259,7 @@ describe("checkCompatibility", () => {
 });
 
 describe("protocol 19 range", () => {
-  it("adds the workspace and agent error codes, keeping protocol 18's", () => {
+  it("names workspaces and agents in its error codes, and drops the Agent instance codes", () => {
     for (const code of [
       "workspace_sandbox_mismatch",
       "workspace_busy",
@@ -270,12 +270,24 @@ describe("protocol 19 range", () => {
       "workspace_not_found",
       "agent_not_found",
       "agent_version_not_found",
+      "agent_in_use",
       "builtin_unavailable",
     ])
       expect(ERROR_CODES).toContain(code);
-    // Protocol 16–18 Hosts still send the Agent codes.
-    for (const code of ["agent_busy", "agent_lost", "agent_unavailable", "agent_owner_mismatch", "agent_not_granted", "agent_fixed_field"])
-      expect(ERROR_CODES).toContain(code);
+    for (const code of [
+      "agent_busy",
+      "agent_lost",
+      "agent_unavailable",
+      "agent_owner_mismatch",
+      "agent_not_granted",
+      "agent_fixed_field",
+      "manifest_not_found",
+      "manifest_in_use",
+      "trigger_expired",
+      "trigger_paused",
+      "memory_conflict",
+    ])
+      expect(ERROR_CODES).not.toContain(code);
     expect(RejectedResponseSchema.parse({
       status: "rejected",
       code: "workspace_sandbox_mismatch",

@@ -575,7 +575,7 @@ describe("a queued task while the session stream lags behind the record", () => 
 });
 
 describe("a queued task whose turn the workspace refuses to start", () => {
-  /** Holds workspace `agent`'s disk as a snapshot does (`agent_busy`), or lets it go. */
+  /** Holds workspace `agent`'s disk as a snapshot does (`workspace_busy`), or lets it go. */
   const copying = (agent: string, on: boolean) =>
     withTestSessionStore(runtime, (store) =>
       store.tx(async (t) => {
@@ -668,7 +668,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       const event = items.find((item) => item.type === "queue.failed");
       expect(event?.payload).toMatchObject({
         queuedMessageIds: [queued.id.split(".").at(-1)],
-        error: { code: "queue.start_expired", reason: "agent_busy" },
+        error: { code: "queue.start_expired", reason: "workspace_busy" },
       });
       // Once the disk is free again, nothing starts: the message is gone from the queue.
       await copying("disked", false);

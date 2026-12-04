@@ -341,7 +341,7 @@ export interface TenantContext {
   abortLocal(sessionId: string, turnId?: string): void;
   /**
    * Sandbox pods: the sandboxes service and the Runtime image pods copy the engine from.
-   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `agent_unavailable`.
+   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `workspace_unavailable`.
    */
   readonly pods?: TenantPods;
   /**
@@ -377,13 +377,13 @@ export interface TenantContext {
  */
 export interface SessionAccess {
   readonly owner: string;
-  /** The Agents (protocol 19: workspaces) whose sessions it reaches; undefined: every one. */
+  /** The workspaces whose sessions it reaches (ids and `p/*` prefixes); undefined: every one. */
   readonly agents?: readonly string[];
   /**
-   * Protocol 19, a token caller: the agents whose sessions it reaches, by name (undefined: every
-   * one); and it reaches a session in a workspace whose owner guard was its subject.
+   * A token caller: the agents whose sessions it reaches, by name (undefined: every one); and it
+   * reaches a session in a workspace whose owner guard was its subject.
    */
-  readonly v19?: { readonly names?: readonly string[] };
+  readonly token?: { readonly names?: readonly string[] };
 }
 
 /** Whether `access` reaches sessions on Agent `agentId`. */
@@ -399,8 +399,8 @@ export function reachesSession(
   access: SessionAccess | undefined,
   session: Pick<Session, "agentId" | "definition" | "workspaceOwner">,
 ): boolean {
-  if (access?.v19 === undefined) return reachesAgent(access, session.agentId);
-  const names = access.v19.names;
+  if (access?.token === undefined) return reachesAgent(access, session.agentId);
+  const names = access.token.names;
   if (names !== undefined && !agentNameGranted(names, session.definition?.name ?? "")) return false;
   return reachesAgent(access, session.agentId) || session.workspaceOwner === access.owner;
 }

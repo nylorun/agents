@@ -22,11 +22,11 @@
 //   `lifecycle.deleteAfter: 45s` → a session's own workspace deleted by the Tenant sweep;
 // - the sandboxes container restarted (`docker restart`) right after a create;
 // - reset → a new, empty volume; PVC and pod deleted → `workspace.lost`, turns refused
-//   (`agent_lost`) until a reset;
+//   (`workspace_lost`) until a reset;
 // - credentials for skills: an `environment_secret` slot of the runtime, its value written
 //   into the workspace's vault, is `nylorun_managed` in the pod, and a public header-echo host it is
 //   bound to receives the real header through egress-gate;
-// - no pod mounts a host path; `nylorun sandbox disable` → kind pod is `agent_unavailable`
+// - no pod mounts a host path; `nylorun sandbox disable` → kind pod is `workspace_unavailable`
 //   (`workspace_unavailable` for a new session's workspace).
 //
 // Needs kubectl, a context with agent-sandbox v1.0.10 or none, the workspace builds (`npm run
@@ -430,11 +430,11 @@ try {
       await observed("pods/one", "lost", 300_000);
       assert.ok((await events("pods/one")).includes("workspace.lost"));
       const lost = await message("s1");
-      assert.equal(lost.body.code, "agent_lost", JSON.stringify(lost.body));
+      assert.equal(lost.body.code, "workspace_lost", JSON.stringify(lost.body));
       await api("POST", `${workspacePath("pods/one")}/reset`);
       await observed("pods/one", "running", 420_000);
 
-      step("nylorun sandbox disable → kind pod is agent_unavailable");
+      step("nylorun sandbox disable → kind pod is workspace_unavailable");
       // The agent is published while pods are on; a session on it needs them.
       const after = await publish("pods/after", { kind: "pod" });
       await stack.nylorun(["local", "sandbox", "disable", "--delete-namespace"], { timeout: 600_000 });
@@ -448,7 +448,7 @@ try {
       assert.equal(unavailable.status, 409);
       assert.match(unavailable.body.code, /^(agent|workspace)_unavailable$/, JSON.stringify(unavailable.body));
       const stopped = await message("s1");
-      assert.equal(stopped.body.code, "agent_unavailable", JSON.stringify(stopped.body));
+      assert.equal(stopped.body.code, "workspace_unavailable", JSON.stringify(stopped.body));
     } catch (error) {
       await kubectl(["get", "sandbox,pod,pvc,secret", "-n", namespace, "-o", "wide"], { check: false }).then((out) => out && console.error(out));
       await kubectl(["describe", "pods", "-n", namespace], { check: false }).then((out) => out && console.error(out));

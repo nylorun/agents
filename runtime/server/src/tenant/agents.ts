@@ -311,14 +311,14 @@ async function wantRunning(t: Tx, environment: PodEnvironment, now: string): Pro
  * running, or not running yet.
  */
 export async function wakePod(ctx: TenantContext, id: string): Promise<boolean> {
-  if (!ctx.pods) fail(409, `Agent ${id} runs on a pod, and this Runtime has no sandbox pods.`, { code: "agent_unavailable" });
+  if (!ctx.pods) fail(409, `Workspace ${id} runs on a pod, and this Runtime has no sandbox pods.`, { code: "workspace_unavailable" });
   return ctx.store.tx(async (t) => {
     const environment = await liveEnvironment(t, id, { lock: true });
     const pod = environment?.pod;
     if (!environment || !pod) return false;
     if (pod.observed === "lost")
-      fail(409, `Agent ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset or restore it.`, {
-        code: "agent_lost",
+      fail(409, `Workspace ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset or restore it.`, {
+        code: "workspace_lost",
       });
     const now = new Date().toISOString();
     if (pod.desired !== "running" || pod.observed === "failed") {
@@ -337,7 +337,7 @@ export function diskHeld(environment: Environment, now = Date.now()): boolean {
 /** Refused while a snapshot or restore copies the disk (a pending seed does not count). */
 export function refuseDiskCopy(environment: Environment): void {
   if (diskHeld(environment) && environment.diskOp!.kind !== "seed")
-    failRetryLater(`Agent ${environment.id}'s disk is being copied (${environment.diskOp!.kind}). Try again shortly.`, "agent_busy");
+    failRetryLater(`Workspace ${environment.id}'s disk is being copied (${environment.diskOp!.kind}). Try again shortly.`, "workspace_busy");
 }
 
 /** Refused while a session that names Environment `id` has a turn running. */
@@ -346,7 +346,7 @@ async function refuseBusy(t: Tx, id: string): Promise<void> {
     (session) => session.activeTurnId !== null,
   );
   if (busy)
-    failRetryLater(`Agent ${id} has a turn running. Cancel it, or wait for it to end.`, "agent_busy");
+    failRetryLater(`Workspace ${id} has a turn running. Cancel it, or wait for it to end.`, "workspace_busy");
 }
 
 /**
@@ -423,7 +423,7 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
 async function podEnvironment(t: Tx, id: string): Promise<PodEnvironment> {
   const environment = (await liveEnvironment(t, id, { lock: true })) ?? notFound();
   if (!environment.pod)
-    return fail(400, `Agent ${id} is of kind ${environment.kind}: only a pod Agent stops and resets`);
+    return fail(400, `Workspace ${id} is of kind ${environment.kind}: only a pod workspace stops and resets`);
   return environment as PodEnvironment;
 }
 
@@ -676,7 +676,7 @@ export async function resetAgent(ctx: TenantContext, id: string, scope: AuthScop
     refuseDiskCopy(environment);
     const pod = environment.pod;
     if (pod.retiring !== undefined)
-      failRetryLater(`Agent ${id} is still deleting its previous volume. Try again shortly.`, "agent_busy");
+      failRetryLater(`Workspace ${id} is still deleting its previous volume. Try again shortly.`, "workspace_busy");
     await newVolume(ctx, t, environment);
   });
 }
@@ -732,8 +732,8 @@ export async function recordAttachment(t: Tx, sessionId: string, agentId: string
  * do not stop it. Holds the Environment row's lock until the transaction ends, so a turn
  * start and disk work on one Environment are decided one after the other.
  *
- * A pod Environment must also be usable: not lost (`agent_lost`), on a Runtime with
- * sandbox pods (`agent_unavailable`). A stopped or failed pod is asked to run again, with
+ * A pod Environment must also be usable: not lost (`workspace_lost`), on a Runtime with
+ * sandbox pods (`workspace_unavailable`). A stopped or failed pod is asked to run again, with
  * its recipe applied, after the commit. A computer is not: it wakes on the run's
  * first command; only a failed one is asked to run, and a running one's turn counts as use.
  *
@@ -774,15 +774,15 @@ export async function checkAgentTurn(
   if (id === undefined) return;
   const grants = agentGrantsOf(scope);
   if (grants !== undefined && !agentGranted(grants, id))
-    fail(403, `This token does not reach Agent ${id}.`, { code: "agent_not_granted" });
+    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
   const environment = await liveEnvironment(t, id, { lock: true });
   if (!environment)
-    return fail(409, `Agent ${id} was deleted. Create it again to continue this session.`, {
-      code: "agent_unavailable",
+    return fail(409, `Workspace ${id} was deleted. Create it again to continue this session.`, {
+      code: "workspace_unavailable",
     });
   if (environment.ownerUserId !== undefined && environment.ownerUserId !== session.ownerUserId)
-    fail(403, `Agent ${id} is for another owner's sessions (its owner guard).`, {
-      code: "agent_owner_mismatch",
+    fail(403, `Workspace ${id} is for another owner's sessions (its owner guard).`, {
+      code: "workspace_owner_mismatch",
     });
   // The harness the turn would run on: a pod about to wake runs its recipe's. A
   // session never moves to another harness: its state is that harness's. An Environment's
@@ -792,7 +792,7 @@ export async function checkAgentTurn(
   const waking = environment.pod !== undefined && (environment.pod.desired !== "running" || environment.pod.observed === "failed");
   const runs = waking ? environment.recipe.harness : environment.applied.harness;
   if (!isWorkflowManifest(session.manifest) && runs !== harnessOf(session))
-    fail(409, `Agent ${id} runs the ${runs} harness, and this session runs ${harnessOf(session)}: open a new session to run on it.`, {
+    fail(409, `Workspace ${id} runs the ${runs} harness, and this session runs ${harnessOf(session)}: open a new session to run on it.`, {
       code: "harness_mismatch",
       details: { harness: harnessOf(session), agentHarness: runs },
     });
@@ -845,12 +845,12 @@ export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantC
   const pod = environment.pod;
   if (!pod) return;
   if (!ctx?.pods)
-    fail(409, `Agent ${id} runs on a pod, and this Runtime has no sandbox pods: ${ENABLE_PODS}.`, {
-      code: "agent_unavailable",
+    fail(409, `Workspace ${id} runs on a pod, and this Runtime has no sandbox pods: ${ENABLE_PODS}.`, {
+      code: "workspace_unavailable",
     });
   if (pod.observed === "lost")
-    fail(409, `Agent ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset it to continue.`, {
-      code: "agent_lost",
+    fail(409, `Workspace ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset it to continue.`, {
+      code: "workspace_lost",
     });
   const now = new Date().toISOString();
   // A computer wakes on its first command: its run goes to the harness container,
@@ -961,7 +961,7 @@ async function awaitComputerSeed(ctx: TenantContext, id: string, signal: AbortSi
     const environment = await ctx.store.tx((t) => t.environment(id));
     if (!environment?.diskSeed || environment.diskSeed.written || environment.kind !== "pod") return;
     void runPendingSeed(ctx, id);
-    if (Date.now() > deadline) failRetryLater(`Agent ${id}'s disk is still being copied.`, "agent_busy");
+    if (Date.now() > deadline) failRetryLater(`Workspace ${id}'s disk is still being copied.`, "workspace_busy");
     if (signal.aborted) throw signal.reason;
     await new Promise((resolve) => setTimeout(resolve, hostTuning().pods.enginePollMs));
   }

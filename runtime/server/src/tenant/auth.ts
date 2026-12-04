@@ -19,7 +19,6 @@ import {
   parseAgentRef,
   parseSubjectHeaders,
   TOKEN_SCOPES,
-  TOKEN_SCOPES_19,
   type SubjectScope,
 } from "@nylorun/core/contracts";
 import { hashToken } from "../core/bearer.js";
@@ -179,7 +178,7 @@ export function requireScopes(
     // Any one of the route's scopes reaches it, but OAuth's list is of scopes held together:
     // the challenge names the first a token can carry, or none when no token reaches the route.
     const askable = (access as readonly string[]).find(
-      (name) => (TOKEN_SCOPES as readonly string[]).includes(name) || (TOKEN_SCOPES_19 as readonly string[]).includes(name),
+      (name) => (TOKEN_SCOPES as readonly string[]).includes(name),
     );
     fail(
       403,
@@ -213,7 +212,7 @@ export function accessOf(scope: AuthScope): SessionAccess | undefined {
       return {
         owner: scope.subject,
         ...(workspaces === "*" ? {} : { agents: workspaces }),
-        v19: scope.agents === "*" ? {} : { names: scope.agents },
+        token: scope.agents === "*" ? {} : { names: scope.agents },
       };
     }
     // A request with no credential, on a route that serves public data, owns nothing.

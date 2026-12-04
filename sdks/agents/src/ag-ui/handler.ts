@@ -115,7 +115,7 @@ export function createAgUiHandler(options: AgUiHandlerOptions): AgUiHandler {
   );
   const base = normalizeBase(options.basePath);
   const scopes = options.scopes ?? DEFAULT_SCOPES;
-  const checked = parseSubjectHeaders("probe", scopes.join(" "), 19);
+  const checked = parseSubjectHeaders("probe", scopes.join(" "));
   if (!checked.ok) throw new TypeError(`createAgUiHandler: ${checked.message}`);
   let ready: Promise<AgentsClient> | undefined;
 

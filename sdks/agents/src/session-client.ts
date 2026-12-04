@@ -11,8 +11,8 @@ import {
   SessionModelViewSchema,
   DeleteSessionResponseSchema,
   DeleteSessionsResponseSchema,
-  ListSessionsResponseV19Schema,
-  type ListSessionsResponseV19,
+  ListSessionsResponseSchema,
+  type ListSessionsResponse,
   type SessionAgent,
   type SessionModelChoice,
   type SessionModelRecord,
@@ -161,7 +161,7 @@ export class AgentsClient {
     if (this.subject !== undefined)
       throw new Error(`This client already acts for ${this.subject}`);
     const scopes = [...(options.scopes ?? ["sessions:own"])].join(" ");
-    const parsed = parseSubjectHeaders(subject, scopes, 19);
+    const parsed = parseSubjectHeaders(subject, scopes);
     if (!parsed.ok) throw new TypeError(parsed.message);
     const client = Object.create(AgentsClient.prototype) as AgentsClient;
     return Object.assign(client, {
@@ -207,9 +207,9 @@ export class AgentsClient {
     return new SessionsReadClient(this.transport);
   }
   /** The sessions this client reaches, of the agent, in the workspace, with the status and metadata given. */
-  async listSessions(options: SessionFilter & { signal?: AbortSignal } = {}): Promise<ListSessionsResponseV19> {
+  async listSessions(options: SessionFilter & { signal?: AbortSignal } = {}): Promise<ListSessionsResponse> {
     const search = sessionQuery(options).toString();
-    return ListSessionsResponseV19Schema.parse(
+    return ListSessionsResponseSchema.parse(
       await this.transport.json(`/v1/sessions${search ? `?${search}` : ""}`, "GET", undefined, options.signal),
     );
   }

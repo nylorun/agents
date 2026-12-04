@@ -137,7 +137,7 @@ describe("disk versions of a pod workspace", { timeout: 60_000 }, () => {
     expect(refused.status).toBe(413);
     expect(refused.body).toMatchObject({
       code: "limit_exceeded",
-      message: "Agent disk/tight's artifacts may hold at most 10 bytes; this version adds 20 to 0.",
+      message: "Workspace disk/tight's artifacts may hold at most 10 bytes; this version adds 20 to 0.",
       details: { limit: "environment_total", max: 10 },
     });
     expect((await call("GET", path("disk/tight"))).body.disk).toEqual({ latestVersion: null, operation: null });
@@ -179,8 +179,8 @@ describe("disk versions of a pod workspace", { timeout: 60_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     expect(busy!.status).toBe(409);
-    expect(busy!.body.code).toBe("agent_busy");
-    expect((await call("POST", `${path("disk/a")}/restore`, { version: 1 })).body.code).toBe("agent_busy");
+    expect(busy!.body.code).toBe("workspace_busy");
+    expect((await call("POST", `${path("disk/a")}/restore`, { version: 1 })).body.code).toBe("workspace_busy");
     open();
     gate = undefined;
     for (let attempt = 0; attempt < 400; attempt += 1) {

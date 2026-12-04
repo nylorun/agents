@@ -97,7 +97,7 @@ runs agents from their manifests alone.
 
 An agent can also be a folder of Markdown and JSON, with no TypeScript: its
 instructions in `AGENT.md`, and `mcp.json`, `skills/` and `runtime.json`
-beside it as it needs them, or a flow of agents (`flow.json`). `nylorun`
+beside it needs them, or a flow of agents (`flow.json`). `nylorun`
 writes, checks and publishes one, and talks to it:
 
 ```sh

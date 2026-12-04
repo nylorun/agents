@@ -72,10 +72,10 @@ export interface AgentRoutesAt {
   };
 }
 
-/** The path's Agent id, or a 400 naming the rule. */
+/** The path's workspace id, or a 400 naming the rule. */
 function idOf(value: string | undefined): string {
   if (!isAgentId(value))
-    return fail(400, "An Agent id is up to 200 characters: /-separated segments of letters, digits, '.', '_' and '-'");
+    return fail(400, "A workspace id is up to 200 characters: /-separated segments of letters, digits, '.', '_' and '-'");
   return value;
 }
 
@@ -151,14 +151,14 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
   for (const [action, summary, description, run] of [
     [
       "stop",
-      "Stop a pod Agent",
-      "Suspends the pod: its volume is kept, and the next turn of one of its sessions starts it again. Refused during a turn (`agent_busy`).",
+      "Stop a pod workspace",
+      "Suspends the pod: its volume is kept, and the next turn of one of its sessions starts it again. Refused during a turn (`workspace_busy`).",
       stopAgent,
     ],
     [
       "reset",
-      "Reset a pod Agent",
-      "A new pod on a new, empty volume with the recipe applied; the old pod and volume are deleted. The way out of `agent_lost`. Refused during a turn (`agent_busy`).",
+      "Reset a pod workspace",
+      "A new pod on a new, empty volume with the recipe applied; the old pod and volume are deleted. The way out of `workspace_lost`. Refused during a turn (`workspace_busy`).",
       resetAgent,
     ],
   ] as const)
@@ -176,7 +176,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
           200: json(at.view.schema, `The ${at.noun}`),
           400: { description: `The ${at.noun} is not of kind pod` },
           409: {
-            description: "A turn holds it (`agent_busy`), or no sandbox pods (`agent_unavailable`)",
+            description: "A turn holds it (`workspace_busy`), or no sandbox pods (`workspace_unavailable`)",
           },
         },
       },
@@ -194,14 +194,14 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "post",
       path: `${at.base}/{${at.param}}/snapshot`,
       tags: [at.tag],
-      summary: "Snapshot an Agent's disk",
+      summary: "Snapshot a workspace's disk",
       description:
-        "Between turns, a new version of the Agent's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the Agent owns. Unchanged files are stored once; an unchanged disk makes no version (`unchanged`). A stopped pod is started first. Refused during a turn or another copy (`agent_busy`).",
+        "Between turns, a new version of the workspace's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the workspace owns. Unchanged files are stored once; an unchanged disk makes no version (`unchanged`). A stopped pod is started first. Refused during a turn or another copy (`workspace_busy`).",
       request: { params: idPath },
       responses: {
         201: json(AgentSnapshot, "The version"),
-        400: { description: "The Agent is of kind none" },
-        409: { description: "A turn or another copy holds the disk (`agent_busy`), or the pod could not start (`agent_unavailable`)" },
+        400: { description: "The workspace is of kind none" },
+        409: { description: "A turn or another copy holds the disk (`workspace_busy`), or the pod could not start (`workspace_unavailable`)" },
         413: { description: "Past the entries, bytes or Tenant total a version may hold (`limit_exceeded`)" },
       },
     },
@@ -216,17 +216,17 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "post",
       path: `${at.base}/{${at.param}}/restore`,
       tags: [at.tag],
-      summary: "Restore a version of an Agent's disk",
+      summary: "Restore a version of a workspace's disk",
       description:
-        "Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The Agent keeps its id, vault and sessions. Refused during a turn or another copy (`agent_busy`).",
+        "Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The workspace keeps its id, vault and sessions. Refused during a turn or another copy (`workspace_busy`).",
       request: {
         params: idPath,
         body: { required: true, content: { "application/json": { schema: RestoreAgentRequest } } },
       },
       responses: {
         200: json(AgentRestore, "Restored, or being restored"),
-        404: { description: "No such Agent, or no such version" },
-        409: { description: "A turn or another copy holds the disk (`agent_busy`)" },
+        404: { description: "No such workspace, or no such version" },
+        409: { description: "A turn or another copy holds the disk (`workspace_busy`)" },
       },
     },
     async (c) => {
@@ -245,7 +245,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "get",
       path: `${at.base}/{${at.param}}/versions`,
       tags: [at.tag],
-      summary: "List an Agent's disk versions",
+      summary: "List a workspace's disk versions",
       description:
         "Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`.",
       request: { params: idPath },
@@ -262,12 +262,12 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "delete",
       path: `${at.base}/{${at.param}}/versions/{version}`,
       tags: [at.tag],
-      summary: "Delete an Agent's disk version",
+      summary: "Delete a workspace's disk version",
       description: "Deletes the version, and the stored files no other version names. Refused while a seed reads it.",
       request: { params: idPath.extend({ version: z.string() }) },
       responses: {
         200: json(z.object({ agentId: z.string(), version: z.number(), deleted: z.boolean() }), "Deleted, or there was none"),
-        409: { description: "A new volume is being seeded from it (`agent_busy`)" },
+        409: { description: "A new volume is being seeded from it (`workspace_busy`)" },
       },
     },
     async (c) => {
@@ -287,7 +287,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "get",
       path: `${at.base}/{${at.param}}/secrets`,
       tags: [at.tag],
-      summary: "List an Agent's secrets",
+      summary: "List a workspace's secrets",
       description: "Each secret's name, type and binding (its URL, or its hosts and header). Never a value.",
       request: { params: idPath },
       responses: { 200: json(ListAgentSecretsResponse, "The secrets") },
@@ -306,7 +306,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "get",
       path: `${at.base}/{${at.param}}/secrets/{name}`,
       tags: [at.tag],
-      summary: "Get an Agent's secret",
+      summary: "Get a workspace's secret",
       description: "Its name, type and binding. Never its value.",
       request: { params: secretPath },
       responses: { 200: json(AgentSecretView, "The secret") },
@@ -325,9 +325,9 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "put",
       path: `${at.base}/{${at.param}}/secrets/{name}`,
       tags: [at.tag],
-      summary: "Write an Agent's secret",
+      summary: "Write a workspace's secret",
       description:
-        "Creates or replaces one credential of the Agent's vault: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the Agent's manifest declares secret slots (while it moves to another version, that version's), send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
+        "Creates or replaces one credential of the workspace's vault: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the agent version the workspace follows declares secret slots, send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
       request: {
         params: secretPath,
         body: {
@@ -364,7 +364,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt): voi
       method: "delete",
       path: `${at.base}/{${at.param}}/secrets/{name}`,
       tags: [at.tag],
-      summary: "Delete an Agent's secret",
+      summary: "Delete a workspace's secret",
       description: "The next request that would have used it gets none.",
       request: { params: secretPath },
       responses: { 200: json(DeletedResponse, "Deleted") },

@@ -450,8 +450,6 @@ export const ERROR_CODES = [
   "invalid_request",
   /** A route that acts for a person was called without one (`Nylorun-Subject`). */
   "subject_required",
-  /** A token caller's Agent grants do not reach the Agent. */
-  "agent_not_granted",
   /**
    * A message to a session whose turn runs, or that waits on an approval, an answer or an
    * uncertain call, sent with `delivery: "reject"` (protocol 17): `409`. Without it the message is
@@ -464,22 +462,6 @@ export const ERROR_CODES = [
    */
   "queue_full",
   /**
-   * `POST /v1/agents/{id}/triggers/{triggerId}/resume` on an `at` trigger whose time has passed:
-   * `409`. Save a manifest version with a new time.
-   */
-  "trigger_expired",
-  /** A signed delivery to a paused webhook trigger: `409`; nothing runs. */
-  "trigger_paused",
-  /**
-   * A memory write whose `content_sha256` precondition no longer holds, or a path a folder or
-   * another memory already holds: `409`. Read the memory again and write on top.
-   */
-  "memory_conflict",
-  /** Disk work (snapshot, restore, stop, reset) while a turn runs, or a turn while a disk copy runs. */
-  "agent_busy",
-  /** The Agent is gone, or its kind cannot run on this Runtime. */
-  "agent_unavailable",
-  /**
    * Kind `virtual` was removed: every sandbox runs as a pod on Kubernetes. `400` when a manifest
    * that names it is saved (set `runtime.kind` to `pod` or `none`); `409` when an Agent saved with
    * it is made, forked or opens a session or a turn (move it to a `pod` version with
@@ -488,13 +470,6 @@ export const ERROR_CODES = [
   "virtual_sandbox_removed",
   /** The Tenant's placement keeps this session's harness off the host its Agent needs. */
   "placement_refused",
-  /** A pod Agent's volume or node is gone: only `POST /v1/agents/{id}/reset` brings it back. */
-  "agent_lost",
-  /**
-   * The Agent names an owner (`owner`) other than the session's owner: `403` to an
-   * application key; a caller acting for a person gets the opaque `404`.
-   */
-  "agent_owner_mismatch",
   /**
    * The session's Agent runs another harness than the one the session pinned when it opened: an
    * Agent's harness is fixed for its life, so its id was deleted and made again from a manifest
@@ -535,14 +510,9 @@ export const ERROR_CODES = [
    */
   "credential_conflict",
   /**
-   * A move of an existing Agent (`PUT /v1/agents/{id}`) would change what is fixed for
-   * its life: its manifest's name, its kind, its harness or its storage. `409`, with each in
-   * `details.fields`. Fork it into a new Agent (`POST /v1/agents/{id}/fork`) instead.
-   */
-  "agent_fixed_field",
-  /**
-   * A secret write named a secret the Agent's manifest does not declare: `409`. Add the
-   * slot to the manifest's runtime section and move the Agent to the new version.
+   * A secret write named a secret the agent version its workspace follows does not declare:
+   * `409`. Add the slot to the version's runtime section, publish it, and open a session on the
+   * new version in the workspace.
    */
   "secret_not_in_manifest",
   /**
@@ -551,10 +521,6 @@ export const ERROR_CODES = [
    * credential that is no declared slot of the right type, a sandbox the runtime does not give.
    */
   "manifest_inconsistent",
-  /** No agent manifest has this name, or no version with this number. */
-  "manifest_not_found",
-  /** An agent manifest some Agent was made from cannot be deleted: `409`. */
-  "manifest_in_use",
   /**
    * `If-Match` named a version that is no longer the latest: `412`. Read the manifest
    * again, or save without `If-Match` (the CLI's `--if-match`, the SDK's `ifMatch`).
@@ -582,7 +548,10 @@ export const ERROR_CODES = [
    * for them, or to open the session in another workspace.
    */
   "workspace_sandbox_mismatch",
-  /** Disk work (snapshot, restore, stop, reset) while a turn runs in the workspace (protocol 19). */
+  /**
+   * Disk work (snapshot, restore, stop, reset) or a delete while a turn runs in the workspace,
+   * or a turn while a disk copy runs (protocol 19).
+   */
   "workspace_busy",
   /** A workspace's volume or node is gone (protocol 19): only a reset brings it back. */
   "workspace_lost",
@@ -601,6 +570,8 @@ export const ERROR_CODES = [
   "agent_not_found",
   /** The agent has no version with this number (protocol 19). */
   "agent_version_not_found",
+  /** An agent a session pins one of whose versions cannot be deleted (protocol 19): `409`. */
+  "agent_in_use",
   /**
    * A definition that uses a built-in this Runtime does not serve, such as memory or triggers:
    * `400` when it is saved. `fix` names what to remove.

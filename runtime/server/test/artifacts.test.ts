@@ -306,7 +306,7 @@ it("holds a workspace's artifacts to its version's limits, within the Tenant's",
   const full = await upload(runtime, "name=c.bin&sessionId=s1", new Uint8Array(1));
   expect(full.status).toBe(413);
   expect(await full.json()).toMatchObject({
-    message: "Agent small's artifacts hold 1000 of 1000 bytes; delete some first",
+    message: "Workspace small's artifacts hold 1000 of 1000 bytes; delete some first",
     details: { limitBytes: 1000 },
   });
 

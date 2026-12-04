@@ -6,8 +6,8 @@
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
-import { McpPreviewRequestV19Schema } from "@nylorun/core/contracts";
-import { McpPreview, McpPreviewRequestV19, Rejected } from "../../components.js";
+import { McpPreviewRequestSchema } from "@nylorun/core/contracts";
+import { McpPreview, McpPreviewRequest, Rejected } from "../../components.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
@@ -32,7 +32,7 @@ export function mcpRoutes(api: OpenAPIHono<TenantEnv>): void {
       description:
         "Connects to the remote MCP server at `url` with the credential for that URL in the vault of workspace `workspace`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
       request: {
-        body: { required: true, content: { "application/json": { schema: McpPreviewRequestV19 } } },
+        body: { required: true, content: { "application/json": { schema: McpPreviewRequest } } },
       },
       responses: {
         200: json(McpPreview, "The server's tools, or that it needs a credential (`authRequired`)"),
@@ -45,11 +45,7 @@ export function mcpRoutes(api: OpenAPIHono<TenantEnv>): void {
     },
     async (c) => {
       // The vault the preview reads is the workspace's, by its id.
-      const { workspace, ...request } = McpPreviewRequestV19Schema.parse(await readJson(c));
-      return jsonResponse(
-        200,
-        await c.env.tenant.keys.previewMcp({ ...request, ...(workspace === undefined ? {} : { agentId: workspace }) }),
-      );
+      return jsonResponse(200, await c.env.tenant.keys.previewMcp(McpPreviewRequestSchema.parse(await readJson(c))));
     },
   );
 }

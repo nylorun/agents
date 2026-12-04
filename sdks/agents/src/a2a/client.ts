@@ -207,8 +207,7 @@ export function createA2aClient(options: A2aClientOptions): A2aClient {
   if (options.subject !== undefined) {
     const parsed = parseSubjectHeaders(
       options.subject,
-      [...(options.scopes ?? ["sessions:own"])].join(" "),
-      19
+      [...(options.scopes ?? ["sessions:own"])].join(" ")
     );
     if (!parsed.ok) throw new TypeError(parsed.message);
     base[SUBJECT_HEADER] = options.subject;
@@ -417,8 +416,7 @@ export async function listTurnChanges(options: ListTurnChangesOptions): Promise<
   if (options.subject !== undefined) {
     const parsed = parseSubjectHeaders(
       options.subject,
-      [...(options.scopes ?? ["sessions:own"])].join(" "),
-      19
+      [...(options.scopes ?? ["sessions:own"])].join(" ")
     );
     if (!parsed.ok) throw new TypeError(parsed.message);
     headers[SUBJECT_HEADER] = options.subject;

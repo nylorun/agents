@@ -3,7 +3,7 @@
 "@nylorun/core": patch
 ---
 
-The Runtime serves protocol 19 behind a switch: `NYLORUN_RUNTIME_PROTOCOL=19` (or `startEphemeralRuntime({ protocol: 19 })`). The default stays 18, and protocol 18 is unchanged. A Host speaks one protocol; a client of the other gets `426`.
+The Runtime serves protocol 19: agents at `/v1/agents/{name}`, workspaces at `/v1/workspaces/{id}`, and sessions that name an agent version and a workspace, pin the version when they open, and run in a workspace whose sandbox follows them. A Host speaks one protocol; a client of another gets `426`.
 
 - Agents are definitions at `/v1/agents/{name}`, with the routes agent manifests have at `/v1/agent-manifests`. A publish moves no session, and a delete is refused while a session runs a version.
 - Workspaces at `/v1/workspaces`: create (`POST`, or `PUT` with an id), read, list by metadata, `keep` and state, change (`PATCH`), and delete with every session in it. Stop, reset, events, disk versions and secrets keep their routes under `/v1/workspaces/{id}`.

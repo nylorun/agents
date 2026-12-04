@@ -102,7 +102,7 @@ import {
 import { currentModelDescriptor } from "../../model/descriptor.js";
 import { decodeCursor, encodeCursor } from "../../record/cursor.js";
 import { accessOf, mayUseAgent } from "../../tenant/auth.js";
-import { putSessionV19 } from "../../tenant/sessions-v19.js";
+import { putSession } from "../../tenant/session-open.js";
 import { cancelQueuedMessage, command } from "../../tenant/commands.js";
 import {
   loadSession,
@@ -497,7 +497,7 @@ async function openContext(
     });
   }
   try {
-    return await putSessionV19(
+    return await putSession(
       caller.ctx,
       sessionId,
       {

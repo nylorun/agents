@@ -88,7 +88,7 @@ describe("saving", () => {
     expect(versions.body).toMatchObject({ name: "box", latest: 2 });
     expect(versions.body.versions.map((v: { version: number }) => v.version)).toEqual([2, 1]);
     expect((await call("GET", "/v1/agents")).body.manifests.map((m: { name: string }) => m.name)).toContain("box");
-    expect((await call("GET", manifests("box", "/versions/9"))).body).toMatchObject({ code: "manifest_not_found" });
+    expect((await call("GET", manifests("box", "/versions/9"))).body).toMatchObject({ code: "agent_version_not_found" });
     expect((await call("GET", manifests("missing"))).status).toBe(404);
   });
 

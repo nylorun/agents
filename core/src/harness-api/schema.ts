@@ -288,7 +288,7 @@ export const RunRoutingSchema = z
     /** The session's pinned manifest: an effect's agent resolves against it. */
     rootManifest: document,
     /**
-     * The session's sandbox: the session, and the Environment whose sandbox it is. `spec` is the
+     * The session's sandbox: the session, and the workspace whose sandbox it is. `spec` is the
      * sandbox spec the session pinned when it opened (`SandboxManifest`); absent, the session has
      * no sandbox, and a `sandbox` call fails.
      */
@@ -363,10 +363,11 @@ export const ModelDescriptorSchema = z
   .strict();
 
 /**
- * The Agent a turn runs on (Harness API 5, protocol 16): its id and kind and, when it has a
- * sandbox, the workspace its commands start in. A harness writes the model's instructions and
- * defines its sandbox tools from it; the sandbox's spec is the routing's (`routing.sandbox.spec`).
- * The Agent's runtime section never reaches the harness.
+ * Where a turn runs (Harness API 5): since protocol 19 `id` is the session's workspace's (an
+ * Agent's in protocol 16–18), with its sandbox's kind and, when it has a sandbox, the directory
+ * its commands start in. A harness writes the model's instructions and defines its sandbox tools
+ * from it; the sandbox's spec is the routing's (`routing.sandbox.spec`). The version's runtime
+ * section never reaches the harness.
  */
 export const TurnAgentSchema = z
   .object({
@@ -486,8 +487,8 @@ export const TurnStartSchema = z
      */
     model: ModelDescriptorSchema.optional(),
     /**
-     * The Agent the session runs on (Harness API 5; `environment` before): what our engine writes
-     * the sandbox notes and defines the sandbox tools from. Absent for a flow.
+     * The workspace the session runs in (Harness API 5; `environment` before): what our engine
+     * writes the sandbox notes and defines the sandbox tools from. Absent for a flow.
      */
     agent: TurnAgentSchema.optional(),
   })

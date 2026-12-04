@@ -524,6 +524,46 @@ describe("workspace secrets, through MCP", () => {
     expect(attached.body.code).toBe("workspace_owner_mismatch");
   });
 
+  it("fills a slot of a version with no sandbox from a value write, and sends it", async () => {
+    const remote = await remoteServer();
+    const runtime = await boot();
+    const agent = Agent({ id: "bot", name: "Bot" }).mcp({ remote: { type: "streamable-http", url: remote.url } }).build();
+    await saveManifest(
+      runtime.url,
+      server,
+      manifestOf(agent, { name: "slotted", runtime: { kind: "none", secrets: { token: { type: "bearer", url: remote.url } } } }),
+    );
+    await makeAgent(runtime, "slotted-ws");
+    const opened = await call(runtime, "PUT", "/v1/sessions/s-slot", {
+      body: { requestId: "open-s-slot", agent: "slotted", workspace: "slotted-ws", ownerUserId: "u:a" },
+    });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    // The workspace now has the version's slots: a value takes its type and URL from the slot.
+    expect((await call(runtime, "GET", "/v1/workspaces/slotted-ws")).body).toMatchObject({
+      kind: "none",
+      sandbox: null,
+      sandboxAgent: { name: "slotted", version: 1 },
+    });
+    const written = await put(runtime, "slotted-ws", "token", { value: SHARED_TOKEN });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    expect(written.body).toMatchObject({ name: "token", type: "bearer", binding: { url: remote.url } });
+    const undeclared = await put(runtime, "slotted-ws", "other", { value: "x" });
+    expect(undeclared.status).toBe(409);
+    expect(undeclared.body.code).toBe("secret_not_in_manifest");
+
+    const sent = await call(runtime, "POST", "/v1/sessions/s-slot/commands", {
+      body: { type: "message", requestId: "m-s-slot", idempotencyKey: "m-s-slot", content: "go" },
+    });
+    expect(sent.status).toBe(200);
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const view = await call(runtime, "GET", "/v1/sessions/s-slot");
+      if (["completed", "failed", "uncertain"].includes(view.body.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(remote.requests.filter((item) => item.method === "tools/call")).toHaveLength(1);
+    expect(remote.requests.every((item) => item.authorization === `Bearer ${SHARED_TOKEN}`)).toBe(true);
+  });
+
   it("sends a rotated value from the next request, and nothing once the secret is deleted", async () => {
     const remote = await remoteServer();
     const runtime = await boot({ mcpUrl: remote.url });

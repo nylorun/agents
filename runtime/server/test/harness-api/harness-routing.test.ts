@@ -192,6 +192,6 @@ it("never serves a custom harness's session from our harness's workspaces", asyn
   // Only the pod's host serves its workspace, and none is connected: the request is refused,
   // never sent to ours.
   expect(read.status).toBe(409);
-  expect(read.body).toMatchObject({ code: "agent_unavailable" });
+  expect(read.body).toMatchObject({ code: "workspace_unavailable" });
   expect(asked).toEqual([]);
 });

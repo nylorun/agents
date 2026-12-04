@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { MeResponseV19Schema, SessionViewV19Schema } from "@nylorun/core/contracts";
+import { MeResponseSchema, SessionViewSchema } from "@nylorun/core/contracts";
 import type { IncomingMessage } from "node:http";
 import { createTrustedIssuers } from "../src/tenant/issuers.js";
 import { protectedResourceMetadata } from "../src/tenant/resource-server.js";
@@ -48,7 +48,7 @@ describe("a token caller", () => {
     const alice = await as("alice", "sessions:own workspaces:read");
     const opened = await api.open("a-1", { agent: "bot" }, alice);
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-    const view = SessionViewV19Schema.parse(opened.body);
+    const view = SessionViewSchema.parse(opened.body);
     expect(view.ownerUserId).toBe("alice");
     own = view.workspace;
     expect((await call("GET", "/v1/sessions/a-1", undefined, alice)).status).toBe(200);
@@ -125,7 +125,7 @@ describe("a token caller", () => {
   it("reports its agent and workspace grants at /v1/me", async () => {
     const me = await call("GET", "/v1/me", undefined, await as("alice", "sessions:own workspaces:read"));
     expect(me.status).toBe(200);
-    expect(MeResponseV19Schema.parse(me.body)).toEqual({
+    expect(MeResponseSchema.parse(me.body)).toEqual({
       subject: "alice",
       scopes: ["workspaces:read", "sessions:own"],
       agents: ["bot"],

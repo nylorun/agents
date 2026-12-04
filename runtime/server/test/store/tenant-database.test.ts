@@ -134,7 +134,7 @@ it("applies the migrations to an empty database once: migrating again changes no
   expect(publication).toEqual({ pubinsert: true, pubupdate: false, pubdelete: false });
 });
 
-it("refuses a database with Tenant schemas of the old layout, and leaves it as it is", async () => {
+it("refuses a database with Tenant schemas of the old layout, and leaves it is", async () => {
   const { sql } = await emptyTestDatabase();
   const old = `tenant_${newTenantId()}`;
   await sql.unsafe(`CREATE SCHEMA ${old}; CREATE TABLE ${old}.tenant (id text)`);
@@ -156,7 +156,7 @@ it("refuses a database whose record is keyed by Tenant (the old layout)", async 
   expect(await version(sql)).toBeUndefined();
 });
 
-it("refuses a database created by the pre-release hand-written migrations, and leaves it as it is", async () => {
+it("refuses a database created by the pre-release hand-written migrations, and leaves it is", async () => {
   const { sql } = await emptyTestDatabase();
   await sql.unsafe(`
     CREATE SCHEMA nylorun;

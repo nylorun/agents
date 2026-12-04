@@ -32,12 +32,12 @@ import { createPublicKey, type KeyObject } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import {
-  ISSUER_SCOPES_19,
+  ISSUER_SCOPES,
   isAgentGrant,
   isAgentNameGrant,
-  RENAMED_SCOPES_19,
+  RENAMED_SCOPES,
   TIMER_MAX_MS,
-  TOKEN_SCOPES_19,
+  TOKEN_SCOPES,
   type IssuerScope,
 } from "@nylorun/core/contracts";
 
@@ -48,7 +48,7 @@ export type IssuerAlgorithm = (typeof ISSUER_ALGORITHMS)[number];
 /** An entry's defaults: the `sub` claim, the RFC 9068 `scope` claim, every token scope but `studio`. */
 const DEFAULT_SUBJECT = "{sub}";
 const DEFAULT_SCOPES = { claim: "scope" } as const;
-const DEFAULT_ALLOWED_SCOPES: readonly IssuerScope[] = TOKEN_SCOPES_19;
+const DEFAULT_ALLOWED_SCOPES: readonly IssuerScope[] = TOKEN_SCOPES;
 /**
  * An issuer's name, 1–32 characters as an application key's id: an identifier's grammar is the
  * protocol's (it names the issuer in tokens and principals), so its length is a constant.
@@ -190,7 +190,7 @@ const grants = (what: string, valid: (value: unknown) => boolean, rule: string) 
   z.array(template(what).refine((value) => valid(renderTemplate(value, () => "x")), rule)).optional();
 
 const IssuerScopeSchema = issuerScopeSchema(
-  ISSUER_SCOPES_19 as unknown as readonly [IssuerScope, ...IssuerScope[]],
+  ISSUER_SCOPES as unknown as readonly [IssuerScope, ...IssuerScope[]],
 );
 
 /** An identity file entry. */
@@ -317,14 +317,14 @@ export function parseIdentityFile(
       (entry as { scopes?: unknown } | null)?.scopes,
     ]);
     if (scopesNamed.includes('"sandboxes:write"'))
-      return fail(`${where}: sandboxes:write: renamed agents:write (environments:write in protocol 11)`);
+      return fail(`${where}: sandboxes:write: renamed workspaces:write (environments:write in protocol 11, agents:write in protocol 16)`);
     // Protocol 16 renamed these: refused, never read as no grants.
     if (entry && typeof entry === "object" && "environments" in entry)
-      return fail(`${where}: environments: Environments are Agents in protocol 16: move the grants to agents`);
+      return fail(`${where}: environments: Environments are workspaces in protocol 19: move the grants to workspaces`);
     if (scopesNamed.includes('"environments:write"'))
-      return fail(`${where}: environments:write: renamed agents:write in protocol 16`);
+      return fail(`${where}: environments:write: renamed workspaces:write (agents:write in protocol 16)`);
     const has = (key: string) => !!entry && typeof entry === "object" && key in entry;
-    for (const [old, now] of Object.entries(RENAMED_SCOPES_19))
+    for (const [old, now] of Object.entries(RENAMED_SCOPES))
       if (scopesNamed.includes(`"${old}"`))
         return fail(`${where}: ${old}: renamed ${now} in protocol 19, where agents:* scopes name agents (definitions)`);
     const agents = (entry as { agents?: unknown }).agents;

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
-import { TenantStatusV19Schema } from "@nylorun/core/contracts";
+import { TenantStatusSchema } from "@nylorun/core/contracts";
 import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { MemoryExecution } from "../../src/execution/memory.js";
@@ -80,7 +80,7 @@ async function items(runtime: Started) {
 
 async function modelCheck(runtime: Started): Promise<boolean> {
   const response = await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() });
-  return TenantStatusV19Schema.parse(await response.json()).checks.model;
+  return TenantStatusSchema.parse(await response.json()).checks.model;
 }
 
 it("advertises the tenant-fixture-model Host feature", () => {
