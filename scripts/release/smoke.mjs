@@ -12,7 +12,10 @@
  *   creates and starts its Tenant on the images it pins
  *   (`ghcr.io/nylorun/{runtime,studio}:<pin>`, pulled from GHCR, never built
  *   here), and links the project to it;
- *   the project's `npm run dev` saves its agent.
+ *   the project's `npm run dev` saves its agent and opens a session on it. The starter's agent
+ *   has a sandbox, a pod: the Tenant's sandboxes run on the machine's local cluster
+ *   (`nylorun local sandbox enable`, `stack.enableSandboxes`), which must hold the pinned
+ *   Runtime image.
  * - Checks: the Tenant runs exactly the pinned images; `nylorun status` reports
  *   the linked Tenant open, and `nylorun status` (also through `@nylorun/cli`)
  *   reads it; `assistant` is saved; the login from
@@ -213,6 +216,8 @@ export async function publicCreatorSmoke(versions, pins) {
               `${entry ? "@nylorun/cli" : "nylorun"} status reports the Project's Tenant open`,
             );
           }
+          // The starter's agent has a sandbox, a pod: the Tenant's sandboxes run on the local cluster.
+          await stack.enableSandboxes();
           group.start("dev", process.execPath, [npmCli(), "run", "dev"], {
             cwd: project,
             env: stack.env,
