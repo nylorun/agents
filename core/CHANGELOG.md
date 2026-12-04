@@ -1,5 +1,101 @@
 # @nylorun/core
 
+## 0.58.0-beta
+
+### Minor Changes
+
+- 909016f: The Runtime no longer saves new versions that use the memory or triggers built-ins. No protocol change: versions saved before still read and run, with their memory, triggers and wakes.
+
+  - `PUT /v1/agent-manifests/{name}` answers `400 builtin_unavailable` for a manifest with `harness.memory`, `harness.engine.triggers`, `runtime.triggers` or `runtime.selfWake: true`, which is also what an agent manifest v9 or a folder that lists `nylorun-memory` or `nylorun-triggers` lowers to. `details.fields` names them, and the refusal's new `fix` says what to remove. A dry run lists it among its errors.
+  - `@nylorun/core/define`: `removedBuiltinRefusal(manifest)` and `BUILTIN_UNAVAILABLE`. Folders that use them still compile.
+  - `@nylorun/agents`: `agentManifests.save` and `saveFolder` refuse such a manifest before sending anything; `plan` and `planFolder` send it, and the Runtime lists the refusal. `nylorun apply` refuses it the same way.
+  - A Runtime refusal may carry `fix`, what to do about it.
+
+  To keep saving an agent, remove its memory, triggers and `selfWake` (or `nylorun-memory` and `nylorun-triggers`), then save it again.
+
+- 5ea7ecb: Protocols 16–18 are removed: a Host serves protocol 19 only, and a protocol 16–18 client gets `426`.
+
+  - `@nylorun/core/compatibility` drops `HOST_PROTOCOL_18`, `PROTOCOL_18_FEATURES`, `HOST_PROTOCOL_19` and `PROTOCOL_19_FEATURES`: `HOST_PROTOCOL` and `PROTOCOL_FEATURES` are protocol 19's. The optional Host features `agent-triggers`, `api-triggers` and `computer-move` are gone.
+  - The Runtime no longer reads `NYLORUN_RUNTIME_PROTOCOL`, and `startEphemeralRuntime` takes no `protocol`. The protocol 16–18 routes are gone: `/v1/agent-manifests`, Agents at `/v1/agents/{id}` (with their moves, `restart` and `fork`), `/v1/agents/{id}/triggers`, `/runs` and `/memories`, `/v1/webhooks/{id}`, `/v1/runs/stream` and `/v1/tenant/agent-events`. The OpenAPI snapshots `openapi-18.json` and `management-openapi-18.json` are gone.
+  - A session keeps the version it opened on: no turn re-pins it. A session opened before on a version that uses memory, triggers or `selfWake` keeps its history, and its next turn is refused with `409 builtin_unavailable`.
+  - Migration `0058_protocol_19_cleanup` drops the columns a workspace kept of the Agent it was (its manifest, tracking or pinned reference, move target, failed version, start check and fork source). The memory and trigger tables stay.
+  - `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are no longer Host tuning keys.
+  - Fix: a secret written as `{ "value": "…" }` to a workspace whose sandbox runs no version with secret slots (a new workspace, say) is an `environment_variable`, where it was `400`.
+  - Fix: opening a session in a workspace guarded for another owner, acting for a subject, answers the same `404 workspace_not_found` as a workspace that is not there.
+
+- f98b697: Protocol 19 drops the names protocols 16–18 left behind. See "Protocol 16–18 removed" in `docs/upgrading/migration.md`.
+
+  - `@nylorun/core/contracts`: the Agent instance schemas (`AgentViewSchema`, `PutAgentRequestSchema`, `ListAgentsResponseSchema`, `AgentPageSchema`, `DeleteAgentResponseSchema`, `ForkAgent*`, `AgentForkPlanSchema`, `AgentMovePlanSchema`, `RestartAgentRequestSchema`, `PutAgentDryRunResponseSchema`) and the trigger route schemas (`TriggerViewSchema`, `TriggerListSchema`, `TriggerPutSchema`, `TriggerRunSchema`, `TriggerRunPageSchema`, `TenantRunSchema`, `TenantRunEventSchema`, `WebhookSecretResponseSchema`, `WebhookAcceptedResponseSchema`, `RunTriggerResponseSchema`, `TRIGGER_ORIGINS`, `TRIGGER_RUN_STATUSES`) are gone. The protocol 19 schemas lose their `V19` suffix and replace protocol 18's: `PutSessionRequestSchema`, `SessionViewSchema`, `SessionSummarySchema`, `ListSessionsResponseSchema`, `SessionListItemSchema`, `SessionPageSchema`, `MeResponseSchema`, `ResetTenantRequestSchema`, `CredentialCoverageRequestSchema`, `CredentialCoverageSchema` (with `CoverageCredentialSchema` and `CredentialCoverageEntrySchema`), `TenantStatusSchema` and `McpPreviewRequestSchema` (`workspace` in place of `agentId`). So do the scopes: `SUBJECT_SCOPES`, `TOKEN_SCOPES`, `ISSUER_SCOPES`, `CALLER_SCOPES` and `RENAMED_SCOPES` are protocol 19's, and `parseSubjectHeaders(subject, scopes)` takes no protocol.
+  - `@nylorun/core/compatibility`: the error codes `agent_busy`, `agent_lost`, `agent_unavailable`, `agent_owner_mismatch`, `agent_not_granted`, `agent_fixed_field`, `manifest_not_found`, `manifest_in_use`, `trigger_expired`, `trigger_paused` and `memory_conflict` are gone, and `agent_in_use` is listed.
+  - `@nylorun/runtime`: a workspace's refusals say workspace (`workspace_busy`, `workspace_lost`, `workspace_unavailable`, `workspace_owner_mismatch`, `workspace_not_granted`), and a missing agent or version is `404 agent_not_found` or `agent_version_not_found`. `sandboxes:write` and `environments:write`, in `Nylorun-Scopes` or an identity file, are refused naming `workspaces:write` (they named `agents:write`, itself refused). The OpenAPI components lose their `V19` suffix (`SessionView`, `PutSessionRequest`, `ListSessionsResponse`, `SessionPage`, `MeResponse`, `ResetTenantRequest`, `CredentialCoverageRequest`, `CredentialCoverage`, `TenantStatus`, `McpPreviewRequest`).
+  - Fix (`@nylorun/runtime`): a session on a version with no sandbox (`kind: none`) points a workspace with no sandbox at its version, so the version's secret slots apply there: a `{ "value": "…" }` write takes the slot's type and URL, and the MCP server gets the credential. It was written as a plain variable and never sent. A workspace with a pod is left as it is.
+  - `nylorun`: `--scopes` takes protocol 19's scopes, and `nylorun export` tells a missing agent from a version saved as JSON by the new codes.
+  - `@nylorun/harness`: `HOST_CONTRACT.md` describes protocol 19.
+
+- 59b2447: **Breaking: protocol 19, agents, sessions and workspaces.** Clients speak protocol 19 and a Runtime serves it by default; a protocol 16–18 client gets `426`. Upgrade the Runtime, the SDKs, the CLI and Studio together, and start from an empty database: protocol 18 data is not migrated. Custom harnesses need no change (Harness API 5). See "Agents, sessions and workspaces (protocol 19)" in `docs/upgrading/migration.md`.
+
+  - `@nylorun/core`: `PROTOCOL_VERSION` is 19, `PROTOCOL_FEATURES` and `HOST_PROTOCOL` are protocol 19's, and `parseSubjectHeaders` reads protocol 19 scopes.
+  - `@nylorun/runtime`: serves protocol 19, and so do `startEphemeralRuntime` and the OpenAPI documents. The protected resource metadata names the workspace scopes.
+  - `@nylorun/agents`: `client.agents` is agents (definitions) at `/v1/agents/{name}`: `publish`, `publishFolder`, `plan`, `planFolder`, `get`, `list`, `versions`, `source`, `sourceDiff` and `delete` (`client.agentManifests` and `save` are gone). `client.workspaces` replaces the Agents client: `create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `snapshot`, `restore`, `versions`, `delete`, `events` and `secrets`; fork, restart, triggers, memories and `client.runs` are gone. `createSession({ agent, workspace?, metadata?, message? })` opens a session on `name` or `name@n`, in a workspace or one of its own, and sends its first message; `listSessions` and `sessions.page` filter on `agent`, `workspace`, `status` and `metadata`, and `deleteSessions({ metadata })` deletes by metadata. Session views carry `agent`, `workspace` and `metadata` in place of `agentId`. The AG-UI and A2A handlers take agent names, and AG-UI's `session` may name a `workspace` and `metadata`.
+  - `@nylorun/admin`: `tenant.reset` takes `sessions`, `workspaces` or `all`; `tenant.exportWorkspaceEvents` replaces `exportAgentEvents`; `coverage({ agent, workspace })`; `mcp.preview({ workspace })`; `tenant.status()` lists `workspaces`.
+  - `nylorun`: `apply` publishes (`--agent` is refused); `nylorun agents` is agents (definitions: `list`, `get`, `versions`, `diff`, `rm`); `nylorun workspaces` replaces the Agent verbs; `sessions create --agent [--workspace] [--message]`, `sessions list` filters and `sessions rm`; `chat <agent>[@n] [--workspace]`; `tenant reset --sessions|--workspaces|--all`. The old verbs and `agent-manifests` are refused with what to run instead, and the scopes `agents:write` and `agent-manifests:write` with their new names.
+  - `@nylorun/create-agent`: the starter publishes its agents, then opens one session with a first message and prints the reply.
+  - Studio: works on protocol 19; its Agent pages show workspaces, and the Triggers, Memory and Fork tabs are gone.
+
+- 1188e61: `@nylorun/core/contracts` and `@nylorun/core/compatibility` add the contracts of protocol 19 (agents, sessions and workspaces).
+
+  - Workspaces: `WorkspaceIdSchema`, `isWorkspaceId`, `workspaceGranted`, `WorkspaceMetadataSchema`, `PutWorkspaceRequestSchema` (`metadata`, `keep`, `owner`, `from`, `idempotencyKey`), `PatchWorkspaceRequestSchema`, `WorkspaceViewSchema` (with `keep`, `kind`, `sandbox`, `sandboxAgent` and `deleteAt`, and no manifest), `ListWorkspacesResponseSchema`, `WorkspacePageSchema`, `DeleteWorkspaceResponseSchema`, and the workspace events (`WORKSPACE_EVENT_TYPES`, `WORKSPACE_EVENT_PAYLOADS`, `WorkspaceEventSchema`, including `workspace.repointed`). `newWorkspaceId()` makes `ws_` ids.
+  - Sessions that name an agent and version and a workspace: `AgentVersionRefSchema` and `parseAgentRef` (`name` or `name@n`), `PutSessionRequestSchema` (`agent`, `workspace`, `metadata`, optional `ownerUserId`), `SessionViewSchema`, `SessionSummarySchema`, `ListSessionsResponseSchema`, `SessionPageSchema`, and the delete answers `DeleteSessionResponseSchema` and `DeleteSessionsResponseSchema`.
+  - The protocol 19 features `workspaces` and `session-pinned`, in place of `agents`.
+  - Error codes `workspace_sandbox_mismatch`, `workspace_busy`, `workspace_lost`, `workspace_unavailable`, `workspace_owner_mismatch`, `workspace_not_granted`, `workspace_not_found`, `agent_not_found`, `agent_version_not_found` and `builtin_unavailable`.
+  - `RejectedResponseSchema` takes optional `fix` (what to do) and `docs` (a URL).
+
+- 315dd3b: Protocol 19, continued:
+
+  - A2A and AG-UI name an agent (`name`, or `name@n`): each context or thread opens a session on it in a workspace of its own, unless its first message names one (A2A `message.metadata.workspace`, AG-UI `forwardedProps.nylorun.session.workspace`).
+  - Scopes: `agents:read` and `agents:publish` for agents, `workspaces:read` and `workspaces:write` for workspaces; `agents:write` and `agent-manifests:write` are refused with their new names.
+  - The identity file's `agents` names agents and `workspaces` holds the workspace grants; a protocol 18 file is refused at boot. A token caller reaches the workspaces whose owner guard is its subject, such as the one its session made for itself. `GET /v1/me` reports both grants.
+  - Workspace events (`workspace.*`, with `workspace.created` and `workspace.repointed`) on `GET /v1/workspaces/{id}/events` and `GET /v1/tenant/workspace-events`.
+  - Management API: reset `sessions`, `workspaces` or `all`; credential coverage of `{agent, workspace}`; MCP preview with `workspace`; the Tenant status lists `workspaces`.
+  - Deleting an agent a session pins is `409 agent_in_use`.
+  - core: the protocol 19 scopes (`SUBJECT_SCOPES_19`, `TOKEN_SCOPES_19`), `parseSubjectHeaders(subject, scopes, 19)`, agent name grants, and the schemas of these answers and requests.
+
+- 55d7a32: The virtual sandbox is removed: every sandbox is a pod on Kubernetes, locally too. An Agent's kind is `pod` (a sandbox with its own `/workspace` volume) or `none`. No protocol change: `virtual` still parses in what was saved before.
+
+  - `PUT /v1/agent-manifests/{name}` refuses `runtime.kind: "virtual"` with `400 virtual_sandbox_removed`, saying to set it to `pod` or `none`; `agentManifests.save` refuses it before sending, and an agent folder whose `runtime.json` names it does not compile (`virtual_sandbox_removed`). `virtualKindRefusal`, `RUNTIME_KINDS` and `VIRTUAL_KIND_REMOVED` in `@nylorun/core/contracts` say the same. Skills need kind `pod`.
+  - An Agent saved with kind `virtual` still reads (`compute.state: "stopped"`) and runs nothing: a session, a turn, a snapshot or a restore on it, and a new Agent or fork from such a version, is `409 virtual_sandbox_removed`, naming the move. `PUT /v1/agents/{id}` with a `pod` version of its manifest gives it a pod in place on any Runtime with sandbox pods (Host feature `computer-move`), keeping its id, sessions, memory, vault and triggers; `from` may name one of its own disk versions.
+  - On a Runtime whose pods are computers, an app's sandbox tool call (`POST /v1/sessions/{id}/sandbox/{tool}`) waits for the Agent's pending disk seed (a restore's, a fork's, `from`'s), as a turn's does, instead of reaching the new, empty volume; past `pods.readyDeadlineMs` it is `409 agent_busy`. The Tenant's in-process harness now reaches computers too.
+  - `NYLORUN_SANDBOX` and the seed's `sandbox.backend` are accepted and ignored. `GET /v1/tenant/sandbox` and the Tenant status report `backend: "local"` while the Tenant's sandboxes service is ready, else none with the reason.
+  - `@nylorun/runtime`: the virtual backend and its `just-bash` dependency are gone from the package and the image, and so is `probeSandboxBackends` (`@nylorun/runtime/node`). `startEphemeralRuntime` takes `pods` instead of `sandboxBackend`. `@nylorun/runtime/testing` exports `localComputers()`, pod Agents for tests without a cluster (it isolates nothing), and `fakeSandboxes()`.
+  - `nylorun local sandbox enable` takes `--context` optionally: without it, it uses `kind-nylorun`, else `orbstack`, else `docker-desktop`, and says how to make a cluster when there is none. `nylorun doctor` reports the cluster sandboxes run on, `nylorun start` says when the Tenant has none, and `nylorun migrate pod` rewrites `"kind": "virtual"` to `"pod"` in a project's JSON files. `nylorun migrate v8` writes kind `pod` where it wrote `virtual`.
+
+  To migrate: snapshot each virtual Agent's disk before upgrading, make a local cluster (`kind create cluster --name nylorun`) and run `nylorun local sandbox enable`, run `nylorun migrate pod`, save the agents again, and move each virtual Agent with `nylorun agents put <id> --manifest <name>`.
+
+- ae281f2: Operators can set a retention for unkept workspaces: `PUT /v1/tenant/sandbox` takes `lifecycle.deleteAfter`, and the setting is off by default.
+
+  - The Tenant sweep deletes an Agent made with `keep: false` once it has gone that long unused. Its sessions and their history, its vault and its disk go with it.
+  - An Agent with `keep: true`, the default, is never deleted by retention.
+  - `PUT /v1/agents/{id}` takes `keep`, both when it creates an Agent and on an existing one.
+  - `GET /v1/tenant/sandbox` reports `effective.lifecycle.deleteAfter` when it is set.
+  - A manifest's own `runtime.lifecycle.deleteAfter` works as before.
+
+### Patch Changes
+
+- a907616: The Runtime serves protocol 19: agents at `/v1/agents/{name}`, workspaces at `/v1/workspaces/{id}`, and sessions that name an agent version and a workspace, pin the version when they open, and run in a workspace whose sandbox follows them. A Host speaks one protocol; a client of another gets `426`.
+
+  - Agents are definitions at `/v1/agents/{name}`, with the routes agent manifests have at `/v1/agent-manifests`. A publish moves no session, and a delete is refused while a session runs a version.
+  - Workspaces at `/v1/workspaces`: create (`POST`, or `PUT` with an id), read, list by metadata, `keep` and state, change (`PATCH`), and delete with every session in it. Stop, reset, events, disk versions and secrets keep their routes under `/v1/workspaces/{id}`.
+  - `PUT /v1/sessions/{id}` takes `agent` (`name` or `name@n`) and an optional `workspace` (a workspace id, or a session id meaning its workspace). Without one, the session gets a workspace of its own with `keep: false`. The session pins its version when it opens and keeps it.
+  - A workspace's sandbox follows its sessions' versions. Sessions running at once need the same sandbox settings (`409 workspace_sandbox_mismatch` with a `fix`); with no turn running, the workspace is repointed and keeps `/workspace`.
+  - Session reads carry `agent`, `workspace` and `metadata`. `GET /v1/sessions` filters on them, and `DELETE /v1/sessions?metadata.<key>=<value>` deletes every match.
+  - Uploads and session outputs are in a workspace: `POST` and `GET /v1/artifacts` take `workspace`.
+  - core: the answer of `DELETE /v1/sessions?metadata.…` may name the sessions it left (`skipped`).
+
+- c7713b7: Sessions can be deleted with their history (Host feature `session-delete`).
+
+  - `DELETE /v1/sessions/{id}` (`session.delete()` in `@nylorun/agents`) deletes the session, its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The answer is `{ id, deleted, workspaceDeleted }`. The usage ledger keeps the session's model calls, a running turn refuses the delete (`409 session_busy`), and a caller acting for a person deletes only its own sessions. The Tenant's audit records `session.deleted`, and the Agent's stream records `agent.detached` with reason `delete`.
+  - Object store keys and session streams that a delete frees go through a new deletion outbox (`nylorun.deletions`, migration `0057_deletions`). They are deleted after the commit, and the Tenant sweep retries failures with backoff. Deleting an Agent, an artifact, a disk version or the Tenant's sessions no longer ignores a failed Object store delete.
+
 ## 0.57.0-beta
 
 ### Minor Changes
