@@ -6,10 +6,9 @@
  * Default: both. `"*": { hosts: [] }` refuses every harness the map does not name.
  *
  * A session on a pod Environment runs on `sandbox` (on `harness-container` when pod Agents are
- * computers); every other session (a virtual or `none`
- * Environment, or none) on `harness-container`. A host the Tenant does not allow is
+ * computers); every other session (a `none` Environment, or none) on `harness-container`. A host the Tenant does not allow is
  * `409 placement_refused`. A pod Environment needs sandbox pods: without a cluster (`nylorun
- * sandbox enable`), or with the sandboxes service not ready, it is `409 agent_unavailable`.
+ * sandbox enable`), or with the sandboxes service not ready, it is `409 workspace_unavailable`.
  */
 import {
   DEFAULT_HARNESS,
@@ -20,6 +19,8 @@ import type { TenantSandboxConfig } from "./tenant-config.js";
 import type { TenantPods } from "../tenant/context.js";
 import { fail, failRetryLater } from "../tenant/http.js";
 import { hostTuning } from "../tuning.js";
+import { DEFAULT_SANDBOX_IMAGE } from "./policy.js";
+import type { SandboxSelectionReport } from "./select.js";
 
 /** Our harness's id: what a session runs unless its Environment names another. */
 export const HARNESS_ID = DEFAULT_HARNESS;
@@ -36,7 +37,8 @@ export function placementOf(
 }
 
 /** How to enable sandbox pods, for the messages that need them. */
-export const ENABLE_PODS = "run `nylorun local sandbox enable --context <name>` to give this Tenant a cluster";
+export const ENABLE_PODS =
+  "every sandbox runs as a pod on Kubernetes: create a cluster (`kind create cluster --name nylorun`, or Kubernetes in Docker Desktop or OrbStack) and run `nylorun local sandbox enable` to give this Tenant one";
 
 /** Refuses a session whose harness, on the host its Environment needs, the Tenant does not allow. */
 export function checkPlacement(
@@ -61,6 +63,33 @@ export function checkPlacement(
   );
 }
 
+/**
+ * The Tenant's sandbox backend, as `GET /v1/tenant/sandbox` and the Tenant status report it:
+ * `local` (pods, the sandbox the engine runs in) while the sandboxes service is ready, else
+ * none, with why. Every sandbox is a pod, so there is nothing to probe or choose.
+ */
+export async function podSandboxReport(pods: TenantPods | undefined): Promise<SandboxSelectionReport & { readonly defaultImage: string }> {
+  const none = (reason: string) => ({
+    preference: "auto" as const,
+    backend: null,
+    isolation: null,
+    reason,
+    probes: [],
+    defaultImage: DEFAULT_SANDBOX_IMAGE,
+  });
+  if (!pods) return none(`this Tenant has no sandbox pods: ${ENABLE_PODS}`);
+  if (!(await podsReady(pods).catch(() => false)))
+    return none("the sandboxes service is not ready: check `nylorun local sandbox status`");
+  return {
+    preference: "auto",
+    backend: "local",
+    isolation: "container",
+    reason: "every sandbox is a pod on the Tenant's cluster",
+    probes: [],
+    defaultImage: DEFAULT_SANDBOX_IMAGE,
+  };
+}
+
 const ready = new WeakMap<TenantPods, { at: number; ready: boolean }>();
 
 /** Whether the sandboxes service is up, the answer reused for `pods.readyCacheMs` (Host tuning). */
@@ -76,12 +105,12 @@ export async function podsReady(pods: TenantPods): Promise<boolean> {
 export async function requirePods(pods: TenantPods | undefined, what: string): Promise<TenantPods> {
   if (!pods)
     return fail(409, `${what} needs sandbox pods, and this Runtime has no cluster: ${ENABLE_PODS}.`, {
-      code: "agent_unavailable",
+      code: "workspace_unavailable",
     });
   if (!(await podsReady(pods)))
     failRetryLater(
       `${what} needs sandbox pods, and the sandboxes service is not ready. Check \`nylorun local sandbox status\`.`,
-      "agent_unavailable",
+      "workspace_unavailable",
     );
   return pods;
 }

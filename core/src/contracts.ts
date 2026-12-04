@@ -26,14 +26,14 @@ import {
 } from "./definition/removed.js";
 import { DELEGATE_INPUT_SCHEMA, DELEGATE_NAME_PATTERN, delegateInputIssue } from "./definition/delegate.js";
 import { stdioMcpRefusal } from "./definition/mcp.js";
+import { APPROVAL_MODES } from "./definition/approval.js";
 import {
-  APPROVAL_MODES,
   HTTP_TOOL_METHODS,
   httpInputIssue,
   httpUrlIssue,
   httpUrlTemplateIssue,
   httpVerifierIssue,
-} from "./definition/http-tool.js";
+} from "./definition/http-target.js";
 import { canonical } from "./utils/canonical.js";
 import { ENGINE_BLOCK_NAMES } from "./engine/names.js";
 import { FILE_NAME_MAX, FILE_PATH_MAX, LINK_TARGET_MAX } from "./utils/file-systems.js";
@@ -280,7 +280,11 @@ const httpToolTargetSchema = z
     timeoutMs: z.number().int().positive().max(TIMER_MAX_MS).optional(),
   })
   .strict();
-/** An HTTP tool's request: its `url` (a template of the input's fields), `method`, `credential` and `timeoutMs`. */
+/**
+ * An HTTP tool's request: its `url` (a template of the input's fields), `method`, `credential` and
+ * `timeoutMs`. HTTP tools are no longer accepted (`httpToolRefusal`): it parses so that a
+ * manifest saved before, and the sessions pinned to it, still read.
+ */
 export const HttpToolTargetSchema = httpToolTargetSchema;
 /** A name kept for a later kind of `what` (tool, verifier), refused for now. */
 const reservedKind = (what: string) =>
@@ -301,6 +305,7 @@ const toolManifestSchema = z
       .lazy(() => z.union([workflowManifestSchema, AgentManifestSchema]))
       .meta({ id: "ToolAgentManifest" })
       .optional(),
+    // No longer accepted at save (`httpToolRefusal`); read from a manifest saved before.
     http: httpToolTargetSchema.optional(),
     approval: z.enum(APPROVAL_MODES).optional(),
     /** The Agent Plugin an agent used as a tool came from (Host feature `plugin-subagents`). */
@@ -346,8 +351,8 @@ const removedFieldError =
 export const ENVIRONMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * What an agent needs of the Environment its session opens on (protocol 14), checked when a
- * session opens (`409 environment_unsuitable`). `sandbox`: `any` needs kind `virtual` or `pod`,
- * `pod` needs kind `pod`, `none` needs nothing. `secrets`: names its skills' scripts read, which
+ * session opens (`409 environment_unsuitable`). `sandbox`: `any` and `pod` need kind `pod`,
+ * `none` needs nothing. `secrets`: names its skills' scripts read, which
  * the Environment's vault must hold. The agent names no Environment: the app still maps.
  */
 const agentRequirementsSchema = z
@@ -495,8 +500,9 @@ const workflowAgentNodeSchema = z
   .object({ agent: z.string().min(1), ...workflowNodeOptions })
   .strict();
 /**
- * What judges a Loop attempt: a verifier agent (`{ agent, id? }`) or an HTTP verifier
- * (`{ http }`). `fn` and `command` are reserved for later kinds of verifier.
+ * What judges a Loop attempt: a verifier agent (`{ agent, id? }`), or an HTTP verifier
+ * (`{ http }`), which is no longer accepted at save (`httpToolRefusal`) and parses only so that a
+ * manifest saved before still reads. `fn` and `command` are reserved for later kinds of verifier.
  */
 const workflowLoopVerifySchema = z
   .object({
@@ -531,7 +537,10 @@ const workflowNodeKinds = z.lazy(() =>
             description: z.string().optional(),
             inputSchema: definitionJson.optional(),
             outputSchema: definitionJson.optional(),
-            /** An HTTP stage: the Runtime makes the request, as for an agent's HTTP tool. */
+            /**
+             * An HTTP stage: no longer accepted at save (`httpToolRefusal`); read from a manifest
+             * saved before.
+             */
             http: httpToolTargetSchema.optional(),
           })
           .strict()
@@ -782,14 +791,51 @@ export const AgentGrantSchema = z.string().refine(isAgentGrant, {
 });
 
 /**
- * `virtual`: a just-bash workspace in the harness container, no cluster (a local convenience).
- * `pod`: an agent-sandbox pod with its own volume (Host feature `sandbox-pods`). `none`: no
- * compute, only the vault, for agents whose tools are remote MCP servers and HTTP tools.
+ * A workspace id: the grammar of an Agent id (protocol 16–18), so a grant can name a family of
+ * them (`users/alice/*`). The ids the Runtime makes start with `ws_` (`newWorkspaceId`).
+ */
+export function isWorkspaceId(value: unknown): value is string {
+  return isAgentId(value);
+}
+/**
+ * Whether `grants` (a token caller's workspace grants) reach workspace `id`: `*`, an exact entry,
+ * or a prefix entry `p/*` for any id below `p/`. No grants reach no workspace.
+ */
+export const workspaceGranted: (grants: readonly string[] | undefined, id: string) => boolean = agentGranted;
+export const WorkspaceIdSchema = z
+  .string()
+  .refine(isWorkspaceId, {
+    message: "A workspace id is up to 200 characters: /-separated segments of letters, digits, '.', '_' and '-'",
+  })
+  .meta({ description: "A workspace id, such as `ws_01jd8x3k5v4m2q7r9t0w6y8z1a` or `users/alice/build`" });
+
+/**
+ * The kinds an Agent has. `pod`: its sandbox, a pod on Kubernetes with its own volume (Host
+ * feature `sandbox-pods`). `none`: no compute, only the vault, for agents whose tools are remote
+ * MCP servers.
+ *
+ * `virtual` (an emulated shell in the harness container) was removed: a manifest that names it is
+ * refused at save (`virtual_sandbox_removed`, `virtualKindRefusal`). It parses only so that
+ * versions and Agents saved before still read; such an Agent runs no turn until a `PUT` moves it
+ * to a `pod` version.
  */
 export const ENVIRONMENT_KINDS = ["virtual", "pod", "none"] as const;
 export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
+/** The kinds a manifest may name when it is saved. */
+export const RUNTIME_KINDS = ["pod", "none"] as const;
 /** The kinds with a sandbox (a disk and the sandbox tools). */
 export type SandboxKind = Exclude<EnvironmentKind, "none">;
+/** The error code of a manifest or Agent with kind `virtual`. */
+export const VIRTUAL_KIND_REMOVED = "virtual_sandbox_removed";
+
+/**
+ * Why kind `kind` is refused (kind `virtual`, which was removed), naming the fix; undefined for
+ * any other kind. `where` names the field in the message, default `runtime.kind`.
+ */
+export function virtualKindRefusal(kind: unknown, where = "runtime.kind"): string | undefined {
+  if (kind !== "virtual") return undefined;
+  return `${where} "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod" (the Runtime needs a cluster: \`nylorun local sandbox enable\`) or to "none" for an agent with no sandbox.`;
+}
 
 const LABEL_KEY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?$/;
 const LABEL_VALUE_PATTERN = /^[\x20-\x7e]*$/;
@@ -995,7 +1041,10 @@ export type EnvironmentLimits = z.infer<typeof EnvironmentLimitsSchema>;
  * around an Agent's loop. Environment manifest v1's fields, which they were until protocol 16.
  */
 const runtimeFields = {
-  /** `virtual`, `pod` (needs sandbox pods, `nylorun local sandbox enable`) or `none`. Fixed. */
+  /**
+   * `pod` (needs sandbox pods, `nylorun local sandbox enable`) or `none`. Fixed. `virtual` parses
+   * only in what was saved before it was removed (`virtualKindRefusal`).
+   */
   kind: z.enum(ENVIRONMENT_KINDS),
   /** Pods only: the workload image, by digest (default `python:3.13-slim`). */
   image: z.string().min(1).optional(),
@@ -1021,48 +1070,6 @@ const runtimeFields = {
   limits: EnvironmentLimitsSchema.optional(),
 };
 
-/**
- * `PUT /v1/agents/{agentId}` (protocol 16): creates the Agent, its vault and its compute from a
- * saved agent manifest, or finds the one with this id, so "get or create" is one call. An Agent is
- * the live instance of one version of an agent manifest: `manifest: "name"` records that it
- * tracks the manifest (its latest version, and every version saved later) and `"name@n"` that it
- * is pinned to one; the version it runs is `resolvedVersion`. On an existing Agent, `labels`
- * replace its labels, `owner` sets or clears its owner guard, and `manifest` moves it:
- * to another version of its manifest, tracking or pinned. A move changes no data: its id,
- * disk, vault and sessions stay. A harness-only change applies at once; a runtime change of a pod
- * waits for its next start; one that adds a required secret waits for its value. Its manifest's
- * name, kind, harness and storage are fixed (`409 agent_fixed_field`); fork it to change them. One
- * kind change is not: on a Runtime whose pods are computers, a `PUT` that moves a `virtual` Agent to
- * a `pod` version makes it a computer in place, with its id, sessions, memory, vault and
- * triggers. `?dryRun=true` answers the move's plan (`AgentMovePlan`) and changes nothing.
- */
-export const PutAgentRequestSchema = z
-  .object({
-    requestId: RequestIdSchema.optional(),
-    /** The agent manifest it is made from: `name` (tracking) or `name@n` (pinned). */
-    manifest: AgentManifestRefSchema,
-    /**
-     * The owner guard: when set, only sessions of this owner may run on the Agent (checked when
-     * a session opens and at every turn start). `null` clears it.
-     */
-    owner: z.string().min(1).nullable().optional(),
-    labels: EnvironmentLabelsSchema.optional(),
-    /**
-     * Only when the `PUT` creates the Agent (Host feature `environment-disk-versions`): its disk
-     * starts from this version of another Agent's disk. Its vault starts empty. Or when it makes a
-     * `virtual` Agent a computer (Host feature `computer-move`): its new volume starts from this
-     * version of another Agent's disk, an Agent with the same owner.
-     */
-    from: z
-      .object({
-        agent: AgentIdSchema,
-        version: z.union([z.number().int().positive(), z.literal("latest")]),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PutAgentRequest = z.infer<typeof PutAgentRequestSchema>;
 
 /**
  * What an Agent's environment runs: the runtime section of the manifest version it runs, resolved
@@ -1129,8 +1136,8 @@ export const AgentPodViewSchema = z
 export type AgentPodView = z.infer<typeof AgentPodViewSchema>;
 
 /**
- * The compute states an Agent's environment reports (`compute.state`): `ready` until a tool
- * first runs in a virtual one, then `creating`, `running` or `stopped`. An open set: clients must
+ * The compute states an Agent's environment reports (`compute.state`): `ready` (no compute to
+ * start), `creating`, `running` or `stopped`. An open set: clients must
  * accept values they do not know.
  */
 export const COMPUTE_STATES = ["ready", "creating", "running", "stopped"] as const;
@@ -1161,114 +1168,6 @@ export const AgentAttentionSchema = z
   .strict();
 export type AgentAttention = z.infer<typeof AgentAttentionSchema>;
 
-/** `PUT` and `GET /v1/agents/{agentId}`. */
-export const AgentViewSchema = z
-  .object({
-    id: z.string(),
-    /** How it names its manifest: `name` (tracking) or `name@n` (pinned). */
-    manifest: z.string(),
-    /** The version of the manifest it runs: each turn takes it when the turn starts. */
-    resolvedVersion: z.number().int().positive(),
-    /** The hash of that version. */
-    manifestHash: z.string(),
-    /** Whether `manifest` tracks the manifest's latest version or pins one. */
-    tracking: z.enum(["tracking", "pinned"]),
-    /**
-     * The version it moves to while it is outdated, else `null`. It waits for a value of
-     * each required secret the version adds (`waitingFor: "secrets"`) or for its pod's next start
-     * (`"start"`); turns run `resolvedVersion` meanwhile.
-     */
-    targetVersion: z.number().int().positive().nullable(),
-    /** What the move to `targetVersion` waits for, else `null`. */
-    waitingFor: z.enum(["secrets", "start"]).nullable(),
-    /**
-     * A version that failed to start: the Agent went back to the one it ran, and a tracking Agent
-     * does not move to it again on its own. `null` once a start on a new version succeeds.
-     */
-    failedVersion: z.number().int().positive().nullable(),
-    /**
-     * While its pod starts on a new version: the version it ran before, which a failed start
-     * goes back to, and since when it starts. `null` otherwise.
-     */
-    startCheck: z
-      .object({ from: z.number().int().positive(), startedAt: z.string() })
-      .strict()
-      .nullable(),
-    kind: z.enum(ENVIRONMENT_KINDS),
-    /** The harness that runs its loop: its manifest's `harness.id`, else `nylorun`. */
-    harness: z.string(),
-    /** The owner guard, or `null`. */
-    owner: z.string().nullable(),
-    labels: z.record(z.string(), z.string()),
-    /** See `AGENT_STATES`: an open set. */
-    state: z.string().meta({ description: "working, sleeping, input_required, failing or paused; an open set" }),
-    /** Every state that holds, with the session behind each: what made `state` first. */
-    attention: z.array(AgentAttentionSchema),
-    /** `on`, or `off` once paused. */
-    desired: z.enum(["on", "off"]),
-    /** When its next trigger fires: the earliest next run of its active triggers, or `null`. */
-    nextWakeAt: z.string().nullable(),
-    compute: z
-      .object({
-        /** See `COMPUTE_STATES`: an open set. */
-        state: z.string().meta({ description: "ready, creating, running or stopped; an open set" }),
-        /** Kind `pod`: what the Runtime wants of the pod and what it last saw. */
-        pod: AgentPodViewSchema.optional(),
-      })
-      .strict(),
-    /** What its environment runs: the runtime section of `resolvedVersion`, resolved. */
-    runtime: EnvironmentRecipeSchema,
-    /** The limits in force now: its manifest's, else the Tenant's, never above the Tenant's. */
-    limits: z
-      .object({
-        artifacts: z.object({ fileBytes: z.number().int(), totalBytes: z.number().int() }).strict(),
-        skills: z.object({ totalBytes: z.number().int() }).strict(),
-        disk: z.object({ versionBytes: z.number().int(), versionEntries: z.number().int() }).strict(),
-      })
-      .strict(),
-    /** Its sessions (acting for a subject, only the subject's own). */
-    sessions: z.array(AgentSessionSchema),
-    /** Each secret slot its manifest declares, and whether its vault holds a value for it. */
-    slots: z.array(
-      z
-        .object({
-          name: z.string(),
-          type: z.string(),
-          required: z.boolean(),
-          set: z.boolean(),
-        })
-        .strict(),
-    ),
-    /**
-     * Its disk versions (Host feature `environment-disk-versions`): the latest, and the copy
-     * that holds the disk now, if one does. Absent for kind `none`.
-     */
-    disk: z
-      .object({
-        latestVersion: z.number().int().positive().nullable(),
-        operation: z
-          .object({
-            kind: z.enum(["snapshot", "restore", "seed"]),
-            version: z.number().int().positive().optional(),
-            startedAt: z.string(),
-          })
-          .strict()
-          .nullable(),
-      })
-      .strict()
-      .optional(),
-    /** The Agent it was forked from (`POST .../fork`), and the disk version it started from. */
-    forkedFrom: z
-      .object({ agent: z.string(), disk: z.number().int().positive().nullable() })
-      .strict()
-      .nullable(),
-    /** When it was last used: a turn, a secret write, a stop or a reset. */
-    lastUsedAt: z.string(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .strict();
-export type AgentView = z.infer<typeof AgentViewSchema>;
 
 /** `POST /v1/agents/{id}/snapshot`: a new version of the Agent's disk. */
 export const AgentSnapshotSchema = z
@@ -1303,7 +1202,7 @@ export const AgentRestoreSchema = z
     agentId: z.string(),
     restored: z.number().int().positive(),
     /**
-     * `done` once the version is back (a virtual Agent); `pending` while a pod's new volume is
+     * `done` once the version is back; `pending` while a pod's new volume is
      * seeded (`disk.operation` in the view until it ends; turns wait for it).
      */
     status: z.enum(["done", "pending"]),
@@ -1331,10 +1230,6 @@ export const AgentDiskVersionsSchema = z
   .strict();
 export type AgentDiskVersions = z.infer<typeof AgentDiskVersionsSchema>;
 
-export const DeleteAgentResponseSchema = z
-  .object({ id: z.string(), deleted: z.boolean() })
-  .strict();
-export type DeleteAgentResponse = z.infer<typeof DeleteAgentResponseSchema>;
 
 /** A turn that was running on an Agent when one of its connections opened. */
 export const EgressRunningTurnSchema = z
@@ -1468,7 +1363,7 @@ export const AGENT_EVENT_PAYLOADS = {
     .passthrough(),
   "agent.attached": z.object({ sessionId: z.string() }).passthrough(),
   "agent.detached": z
-    .object({ sessionId: z.string(), reason: z.enum(["reset"]) })
+    .object({ sessionId: z.string(), reason: z.enum(["reset", "delete"]) })
     .passthrough(),
   /** Deleted by a `DELETE`, or by the sweep once `lifecycle.deleteAfter` passed (`reason`). */
   "agent.deleted": z
@@ -1522,7 +1417,7 @@ export const AGENT_EVENT_PAYLOADS = {
     .passthrough(),
   /**
    * Runs version `to` of its manifest now: turns that start from here run it. `kindFrom` and
-   * `kindTo` when the move changed its kind: a `virtual` Agent became a computer.
+   * `kindTo` when the move changed its kind: a `virtual` Agent moved to a pod.
    */
   "agent.version_changed": z
     .object({
@@ -1546,7 +1441,7 @@ export const AGENT_EVENT_PAYLOADS = {
     .passthrough(),
   /** A connection through egress-gate, with the turns running as it opened. */
   "agent.egress": EgressConnectionPayloadSchema,
-  /** A trigger fired, or was run by hand: the run and what came of it (`TriggerRunSchema`). */
+  /** A trigger fired, or was run by hand: the run and what came of it. */
   "agent.run": z
     .object({
       runId: z.string(),
@@ -1634,6 +1529,8 @@ export const TENANT_EVENT_TYPES = [
   "credential.used",
   // A person signed in to Studio (Studio records it with its own key).
   "studio.signed_in",
+  // A session was deleted with its history (`DELETE /v1/sessions/{id}`).
+  "session.deleted",
 ] as const;
 export type TenantEventType = (typeof TENANT_EVENT_TYPES)[number];
 /**
@@ -1701,6 +1598,18 @@ export const TENANT_EVENT_PAYLOADS = {
   "studio.signed_in": z
     .object({ method: z.enum(STUDIO_SIGN_IN_METHODS), subject: z.string().optional() })
     .strict(),
+  /**
+   * Session `sessionId` was deleted with its history, and with it the sessions of flows it
+   * opened (`linked`) and the workspace it ran in when that was its own (`workspaceId`).
+   */
+  "session.deleted": z
+    .object({
+      sessionId: z.string(),
+      linked: z.array(z.string()),
+      workspaceId: z.string().optional(),
+      workspaceDeleted: z.boolean(),
+    })
+    .strict(),
 } as const satisfies Record<TenantEventType, z.ZodType>;
 export type TenantEventPayload<T extends TenantEventType> = z.infer<(typeof TENANT_EVENT_PAYLOADS)[T]>;
 /**
@@ -1744,28 +1653,6 @@ export const AgentRoleNameSchema = z
   .string()
   .regex(AGENT_ROLE_PATTERN, "a role is a lowercase letter, then up to 31 lowercase letters, digits and '-', such as builder")
   .meta({ description: "A model role's name, such as builder" });
-/**
- * `PUT /v1/sessions/{id}` (protocol 16): the session's Agent, owner and info. The session runs on
- * the Agent for its life (its sandbox, its vault's credentials) and pins the manifest version the
- * Agent runs when it opens. No session is special: an app that keeps one conversation
- * going reuses its id.
- */
-export const PutSessionRequestSchema = z
-  .object({
-    requestId: RequestIdSchema,
-    /** The Agent the session runs on. Fixed once the session exists. */
-    agent: AgentIdSchema,
-    ownerUserId: z.string().min(1),
-    info: jsonObject.optional(),
-    /**
-     * The model role the session runs on (Host feature `model-roles`): its model is the one the
-     * Agent's version names for it (`harness.roles`), checked as `harness.model` is. A role the
-     * version does not declare is `400 unknown_role`. Fixed once the session exists.
-     */
-    role: AgentRoleNameSchema.optional(),
-  })
-  .strict();
-export type PutSessionRequest = z.infer<typeof PutSessionRequestSchema>;
 /** The hosts a harness can run on. */
 export const PLACEMENT_HOSTS = ["harness-container", "sandbox"] as const;
 export type PlacementHost = (typeof PLACEMENT_HOSTS)[number];
@@ -1791,11 +1678,18 @@ export const TenantEnvironmentsConfigSchema = z
       })
       .strict()
       .optional(),
-    /** Pods: how long a pod has to stop. Read at every timer. */
+    /** Pods: how long a pod has to stop. Read at every timer. Retention of unkept workspaces. */
     lifecycle: z
       .object({
         /** The pod's grace period to stop (its `terminationGracePeriodSeconds`). Default 10s. */
         stopGrace: durationSchema("lifecycle.stopGrace").optional(),
+        /**
+         * Retention: a workspace (an Agent) with `keep: false` that has gone this long unused (no
+         * turn, change, secret write, stop or reset) is deleted with every session in it and
+         * their history, its vault and its disk, by the Tenant sweep. Unset: never. A workspace
+         * with `keep: true` is never deleted by it.
+         */
+        deleteAfter: durationSchema("lifecycle.deleteAfter").optional(),
       })
       .strict()
       .optional(),
@@ -2404,66 +2298,10 @@ export function triggerKindOf(trigger: Trigger): Exclude<TriggerKind, "wake"> {
  * `manual`, or `new` for one an upgrade added), `completed` is an `at` that ran.
  */
 export const TRIGGER_STATUSES = ["active", "paused", "completed"] as const;
-/**
- * Where a trigger's definition comes from: `manifest` (the version's `runtime.triggers`),
- * `agent` (made by an agent of the Agent's sessions with the `triggers` tool, kept by the Agent),
- * `api` (put on the Agent by a client, `PUT /v1/agents/{id}/triggers/{triggerId}`, kept by the
- * Agent with the principal that put it) or `wake` (a session's booked wake, never listed).
- */
-export const TRIGGER_ORIGINS = ["manifest", "agent", "api", "wake"] as const;
-export type TriggerOrigin = (typeof TRIGGER_ORIGINS)[number];
-/**
- * `GET /v1/agents/{id}/triggers`: one trigger, from its manifest entry (or, for one an agent made,
- * its own definition) and the Agent's state.
- */
-export const TriggerViewSchema = z
-  .object({
-    id: z.string(),
-    kind: z.enum(TRIGGER_KINDS),
-    origin: z.enum(TRIGGER_ORIGINS),
-    /** The title an agent or a client gave a trigger it made; null for a manifest's. */
-    title: z.string().nullable(),
-    /** The session whose agent made it; null for a manifest's or an `api` trigger. */
-    createdSessionId: z.string().nullable(),
-    /** Who put an `api` trigger; null for every other origin. Absent from a Runtime without API triggers. */
-    principal: z.string().nullable().optional(),
-    status: z.enum(TRIGGER_STATUSES),
-    /** `manual`, `new` for one an upgrade added, `undeclared` for an agent's while the version lacks `engine.triggers`. */
-    pausedReason: z.string().nullable(),
-    schedule: z.string().optional(),
-    timezone: z.string().optional(),
-    at: z.string().optional(),
-    /** The session each run goes to: a session id, or `new`. */
-    session: z.string(),
-    /** When it fires next, or `null` while paused or completed. */
-    nextRunAt: z.string().nullable(),
-    lastRunAt: z.string().nullable(),
-    /**
-     * A webhook trigger's endpoint: `POST` Standard Webhooks deliveries to it. The origin is
-     * the one this read reached.
-     */
-    webhookUrl: z.string().optional(),
-    /** Whether a webhook trigger has a signing secret (`POST .../secret` makes one). */
-    secretSet: z.boolean().optional(),
-    /** What each run sends as its message: the definition's prompt. */
-    prompt: z.string().optional(),
-  })
-  .strict();
-export type TriggerView = z.infer<typeof TriggerViewSchema>;
-export const TriggerListSchema = z.object({ triggers: z.array(TriggerViewSchema) }).strict();
 
 /** The longest title an agent or a client gives a trigger it makes. */
 export const TRIGGER_TITLE_MAX = 80;
 
-/**
- * The body of `PUT /v1/agents/{agentId}/triggers/{triggerId}`: a `Trigger`, exactly as a
- * definition's `runtime.triggers` entry holds it, and an optional `title`. It creates the Agent's
- * `api` trigger with that id, or replaces it; the same body again changes nothing.
- */
-export const TriggerPutSchema = z
-  .strictObject({ ...TRIGGER_FIELDS, title: z.string().min(1).max(TRIGGER_TITLE_MAX).optional() })
-  .superRefine(checkTriggerKind);
-export type TriggerPut = z.infer<typeof TriggerPutSchema>;
 
 /** `in` of the `triggers` tool: a delay in minutes, hours or days, such as `30m`, `2h`, `1d`. */
 export const TRIGGER_DELAY_PATTERN = /^[1-9][0-9]*(m|h|d)$/;
@@ -2527,79 +2365,6 @@ export const TriggerToolOutputSchema = z.union([
   z.strictObject({ id: z.string(), deleted: z.literal(true) }),
 ]);
 export type TriggerToolOutput = z.infer<typeof TriggerToolOutputSchema>;
-/**
- * What a run came to: `started` a turn, `queued` a message behind a running turn,
- * `skipped` (nothing started: `overlap`, `rate_limited`, `paused`) or `failed` (`queue_full`,
- * `session_conflict`, `agent_unavailable`).
- */
-export const TRIGGER_RUN_STATUSES = ["started", "queued", "skipped", "failed"] as const;
-/** One run: a trigger fired, or was run by hand. */
-export const TriggerRunSchema = z
-  .object({
-    id: z.string(),
-    triggerId: z.string(),
-    kind: z.enum(TRIGGER_KINDS),
-    /** When it was due; for a run by hand or a webhook, when it arrived. */
-    dueAt: z.string(),
-    firedAt: z.string(),
-    /** Fired more than the Host's `triggers.lateGraceMs` after it was due (after downtime). */
-    late: z.boolean(),
-    status: z.enum(TRIGGER_RUN_STATUSES),
-    reason: z.string().nullable(),
-    sessionId: z.string().nullable(),
-    turnId: z.string().nullable(),
-    queuedMessageId: z.string().nullable(),
-  })
-  .strict();
-export type TriggerRun = z.infer<typeof TriggerRunSchema>;
-/**
- * One run on the Tenant's runs stream (`GET /v1/runs/stream`): a run of any Agent's
- * triggers, as `TriggerRunSchema` has it, with its Agent and its trigger's origin and title. A
- * run may arrive twice (after a crash between append and mark); a reader drops a `runId` it has
- * seen.
- */
-export const TenantRunSchema = z
-  .object({
-    runId: z.string(),
-    agentId: z.string(),
-    triggerId: z.string(),
-    kind: z.enum(TRIGGER_KINDS),
-    status: z.enum(TRIGGER_RUN_STATUSES),
-    reason: z.string().nullable(),
-    sessionId: z.string().nullable(),
-    turnId: z.string().nullable(),
-    queuedMessageId: z.string().nullable(),
-    dueAt: z.string(),
-    firedAt: z.string(),
-    late: z.boolean(),
-    origin: z.enum(TRIGGER_ORIGINS),
-    /** The title an agent gave the trigger; null for a manifest's or a wake. */
-    title: z.string().nullable(),
-  })
-  .strict();
-export type TenantRun = z.infer<typeof TenantRunSchema>;
-/** One event of `GET /v1/runs/stream` (`event: run`): the run, and the cursor to resume after it. */
-export const TenantRunEventSchema = z.object({ cursor: z.string(), run: TenantRunSchema }).strict();
-export type TenantRunEvent = z.infer<typeof TenantRunEventSchema>;
-/** `GET /v1/agents/{id}/runs`: runs, newest first. */
-export const TriggerRunPageSchema = z
-  .object({ runs: z.array(TriggerRunSchema), nextCursor: z.string().nullable() })
-  .strict();
-export type TriggerRunPage = z.infer<typeof TriggerRunPageSchema>;
-/**
- * `POST /v1/agents/{id}/triggers/{triggerId}/secret`: a webhook trigger's new signing secret,
- * in the Standard Webhooks format (`whsec_` and 32 random bytes in base64), shown this once. It
- * replaces the one before at once.
- */
-export const WebhookSecretResponseSchema = z
-  .object({ triggerId: z.string(), webhookUrl: z.string(), secret: z.string() })
-  .strict();
-/** `POST /v1/webhooks/{endpointId}`: the run a delivery made, or the run a repeated delivery made. */
-export const WebhookAcceptedResponseSchema = z
-  .object({ runId: z.string(), status: z.enum(TRIGGER_RUN_STATUSES), reason: z.string().nullable() })
-  .strict();
-/** `POST /v1/agents/{id}/triggers/{triggerId}/run`: the run it made. */
-export const RunTriggerResponseSchema = z.object({ run: TriggerRunSchema }).strict();
 
 /**
  * One of an Agent's memories, as `GET /v1/agents/{id}/memories` lists it: its
@@ -2680,7 +2445,7 @@ const runtimeSectionObject = z
   .strictObject(
     {
       kind: z.enum(ENVIRONMENT_KINDS, {
-        error: () => `runtime.kind is required: ${ENVIRONMENT_KINDS.join(", ")}`,
+        error: () => `runtime.kind is required: ${RUNTIME_KINDS.join(" or ")}`,
       }),
       image: runtimeFields.image,
       resources: runtimeFields.resources,
@@ -2731,7 +2496,7 @@ export type AgentManifestV8 = z.infer<typeof AgentManifestV8Schema>;
 /**
  * `harness.manifest.json`, an authoring file `nylorun apply` and the SDK's `composeManifest`
  * read: the harness section, whose `skills`, `mcpServers` and `plugins` may be paths relative to
- * the file, with a `credentials` map from MCP server or HTTP tool names to `runtime.secrets`
+ * the file, with a `credentials` map from MCP server names to `runtime.secrets`
  * slots, and `requires`, a portable contract the composer checks against the runtime section.
  * The API never sees it.
  */
@@ -2756,7 +2521,7 @@ export const HarnessManifestFileSchema = z
     model: harnessModelField,
     roles: harnessRolesField,
     engine: harnessEngineField,
-    /** MCP server or HTTP tool name → the `runtime.secrets` slot it authenticates with. */
+    /** MCP server name → the `runtime.secrets` slot it authenticates with. */
     credentials: z.record(z.string().min(1), z.string().min(1)).optional(),
     /** What this harness needs of any runtime it is combined with; checked by the composer only. */
     requires: agentRequirementsSchema.optional(),
@@ -2797,11 +2562,255 @@ export const AgentManifestFileSchema = z
   .strict();
 export type AgentManifestFile = z.infer<typeof AgentManifestFileSchema>;
 
+/**
+ * Agent manifest v9: an agent is an Agent Plugin (`plugin`: its instructions, model, output
+ * schema, tools, skills, MCP servers, and one `plugins` list of the Runtime's own `nylorun-*`
+ * plugins and the bundled plugins it was composed with), and where it runs is its Runtime
+ * Configuration (`runtime`: the runtime section of agent manifest v8, plus the harness that runs
+ * the loop with its settings, and the models of its roles). The Runtime lowers it to the agent
+ * manifest v8 body it runs (`lowerManifestV9`, `@nylorun/core/define`) when it is saved, so the
+ * engine features an agent gets are always declared, by its Runtime plugins. A flow is not an
+ * agent manifest v9: it stays an agent manifest v8 (`harness.kind: "workflow"`).
+ */
+export const AGENT_MANIFEST_V9_SCHEMA_VERSION = 9;
+/** The Runtime's plugins, by name: the `nylorun-*` entries of `plugin.plugins`. */
+export const RUNTIME_PLUGIN_NAMES = [
+  "nylorun-memory",
+  "nylorun-triggers",
+  "nylorun-plan",
+  "nylorun-interactions",
+  "nylorun-artifacts",
+  "nylorun-sandbox",
+] as const;
+/** What a Runtime plugin's name begins with. A bundled plugin may share it, but never take one of their names. */
+export const RUNTIME_PLUGIN_PREFIX = "nylorun-";
 
-/** `PUT /v1/agent-manifests/{name}`: the manifest, whose `name` is the path's. */
-export const PutAgentManifestRequestSchema = AgentManifestV8Schema.extend({
-  requestId: RequestIdSchema.optional(),
-}).strict();
+/** The Levenshtein distance between two short names. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1)
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
+/**
+ * One of the Runtime's plugins an agent uses: `tools` leaves only those of its tools on (all,
+ * when left out), and `settings` are the plugin's own: `nylorun-memory` takes the memory settings
+ * (`access`, `instructions`, `index`) that agent manifest v8 keeps in `harness.memory`.
+ */
+export const RuntimePluginEntrySchema = z
+  .strictObject({
+    name: z.enum(RUNTIME_PLUGIN_NAMES).meta({ description: "One of the Runtime's plugins" }),
+    tools: z
+      .array(z.string().min(1))
+      .optional()
+      .meta({ description: "The plugin's tools left on, by name: every one when left out, none when empty" }),
+    settings: HarnessMemorySchema.optional().meta({
+      description: "The plugin's settings: nylorun-memory takes access (read_write, the default, or read_only), instructions and index",
+    }),
+  })
+  .meta({ id: "RuntimePluginEntry" });
+export type RuntimePluginEntry = z.infer<typeof RuntimePluginEntrySchema>;
+/** One entry of `plugin.plugins`: a Runtime plugin, or a bundled Agent Plugin (`PluginManifest`). */
+const agentPluginEntrySchema = z.union([RuntimePluginEntrySchema, pluginManifestSchema]);
+export type AgentPluginEntry = z.infer<typeof agentPluginEntrySchema>;
+/** Whether a `plugin.plugins` entry is one of the Runtime's plugins. */
+export function isRuntimePluginEntry(entry: AgentPluginEntry): entry is RuntimePluginEntry {
+  return (RUNTIME_PLUGIN_NAMES as readonly string[]).includes(entry.name) && !("version" in entry) && !("files" in entry);
+}
+/** Fields agent manifest v8's harness section has that agent manifest v9's plugin section refuses, with where they went. */
+const REMOVED_PLUGIN_SECTION_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+  engine:
+    "plugin.engine is not part of agent manifest v9: the Runtime plugins in plugin.plugins declare the engine features an agent gets, and runtime.harness sets toolSearch and outputs",
+  loop: "plugin.loop is not part of agent manifest v9: the harness's settings are runtime.harness.loop, and plan, connections and ask are the Runtime plugins nylorun-plan and nylorun-interactions",
+  memory: "plugin.memory is not part of agent manifest v9: list nylorun-memory in plugin.plugins, with its settings",
+  roles: "plugin.roles is not part of agent manifest v9: the models of roles are runtime.roles",
+  id: "plugin.id is not part of agent manifest v9: the harness that runs the loop is runtime.harness.id",
+  kind: "A flow is not an agent manifest v9: save it as agent manifest v8, with harness.kind workflow",
+});
+/** The `loop` keys our harness reads that are Runtime plugins in agent manifest v9. */
+const PLUGIN_LOOP_KEYS: Readonly<Record<string, string>> = { plan: "nylorun-plan", connections: "nylorun-interactions", ask: "nylorun-interactions" };
+/**
+ * Every agent the tools embed, with where it is, that declares no engine features (`engine`): in
+ * agent manifest v9 none may be left to the defaults of `agent-folder/1`.
+ */
+function undeclaredEngines(
+  tools: readonly z.infer<typeof toolManifestSchema>[] | undefined,
+  path: readonly (string | number)[],
+): { path: (string | number)[]; name: string }[] {
+  const found: { path: (string | number)[]; name: string }[] = [];
+  const visit = (agent: AgentManifest | WorkflowManifest, at: (string | number)[], name: string): void => {
+    if ("kind" in agent) {
+      for (const [id, inner] of Object.entries(agent.agents)) visit(inner, [...at, "agents", id], id);
+      return;
+    }
+    if (agent.engine === undefined) found.push({ path: at, name });
+    for (const [index, tool] of (agent.tools ?? []).entries())
+      if (tool.agent !== undefined) visit(tool.agent, [...at, "tools", index, "agent"], tool.name);
+  };
+  for (const [index, tool] of (tools ?? []).entries())
+    if (tool.agent !== undefined) visit(tool.agent as AgentManifest | WorkflowManifest, [...path, index, "agent"], tool.name);
+  return found;
+}
+/**
+ * The `plugin` section of agent manifest v9: the agent as an Agent Plugin. Its parts are those of
+ * agent manifest v8's harness section (`tools` holds subagents, each subagent a loop
+ * manifest that declares its own `engine`), and `plugins` lists the Runtime's plugins the agent
+ * uses and the bundled plugins its skills, servers and subagents came from.
+ */
+export const AgentPluginSectionSchema = z
+  .strictObject(
+    {
+      instructions: z.array(z.string()).meta({ description: "The agent's instructions, in order" }),
+      model: harnessModelField,
+      outputSchema: definitionJson.optional(),
+      tools: z.array(toolManifestSchema).optional().meta({ description: "Subagents (agents used as tools). A tool with http is no longer accepted: serve it from a remote MCP server" }),
+      skills: z.record(z.string(), harnessSkillSchema).optional(),
+      mcpServers: z.record(z.string(), harnessMcpServerSchema).optional(),
+      plugins: z.array(agentPluginEntrySchema).optional().meta({
+        description:
+          "The Runtime's plugins the agent uses (nylorun-*, each with the tools left on and its settings), and the bundled Agent Plugins it was composed with",
+      }),
+    },
+    { error: removedFieldError(REMOVED_PLUGIN_SECTION_FIELDS) },
+  )
+  .superRefine((plugin, ctx) => {
+    const bundled = (plugin.plugins ?? []).filter((entry) => !isRuntimePluginEntry(entry));
+    // The parts agent manifest v8's harness section checks, checked the same way.
+    const harness = agentHarnessObject.safeParse({
+      instructions: plugin.instructions,
+      ...(plugin.tools === undefined ? {} : { tools: plugin.tools }),
+      ...(plugin.skills === undefined ? {} : { skills: plugin.skills }),
+      ...(plugin.mcpServers === undefined ? {} : { mcpServers: plugin.mcpServers }),
+      ...(bundled.length === 0 ? {} : { plugins: bundled }),
+    });
+    if (!harness.success)
+      for (const issue of harness.error.issues)
+        if (issue.code === "custom") ctx.addIssue({ code: "custom", path: issue.path, message: issue.message.replace(/^harness\./, "plugin.") });
+    const seen = new Set<string>();
+    for (const [index, entry] of (plugin.plugins ?? []).entries()) {
+      const at = ["plugins", index];
+      if (seen.has(entry.name)) ctx.addIssue({ code: "custom", path: [...at, "name"], message: `plugin.plugins lists ${entry.name} twice` });
+      seen.add(entry.name);
+      if (!isRuntimePluginEntry(entry)) {
+        // Only the Runtime's six names are reserved: an author's own plugins may share the
+        // prefix (Nylorun Bot's are nylorun-bot-*). A name a typo or two from one of the six is
+        // taken for a mistyped Runtime plugin, not a bundled plugin of that name.
+        const near = RUNTIME_PLUGIN_NAMES.find((name) => editDistance(name, entry.name) <= 2);
+        if ((RUNTIME_PLUGIN_NAMES as readonly string[]).includes(entry.name))
+          ctx.addIssue({
+            code: "custom",
+            path: [...at, "name"],
+            message: `${entry.name} is one of the Runtime's plugins, which take no version or files: a bundled plugin takes another name`,
+          });
+        else if (near !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: [...at, "name"],
+            message: `${entry.name} is not one of the Runtime's plugins (${RUNTIME_PLUGIN_NAMES.join(", ")}): did you mean ${near}? A bundled plugin takes a name further from theirs`,
+          });
+        continue;
+      }
+      if (entry.settings !== undefined && entry.name !== "nylorun-memory")
+        ctx.addIssue({ code: "custom", path: [...at, "settings"], message: `${entry.name} takes no settings: only nylorun-memory does` });
+      const tools = new Set<string>();
+      for (const [position, tool] of (entry.tools ?? []).entries()) {
+        if (tools.has(tool)) ctx.addIssue({ code: "custom", path: [...at, "tools", position], message: `${entry.name}'s tools name ${tool} twice` });
+        tools.add(tool);
+      }
+    }
+    for (const { path, name } of undeclaredEngines(plugin.tools, ["tools"]))
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: `Subagent '${name}' declares no engine features (engine): in agent manifest v9 every agent declares the ones it uses, as an agent folder compiles them, so none gets the defaults of agent-folder/1`,
+      });
+  })
+  .meta({ id: "AgentPluginSection" });
+export type AgentPluginSection = z.infer<typeof AgentPluginSectionSchema>;
+/**
+ * `runtime.harness` of agent manifest v9: the harness that runs the loop (`id`), its own settings
+ * (`loop`, passed to it each turn; plan, connections and ask are Runtime plugins instead), and the
+ * engine settings no plugin holds: `toolSearch` and `outputs`.
+ */
+export const RuntimeHarnessSchema = z
+  .strictObject({
+    id: harnessIdField,
+    loop: definitionJson
+      .optional()
+      .superRefine((loop, ctx) => {
+        for (const key of Object.keys(loop ?? {}))
+          if (PLUGIN_LOOP_KEYS[key] !== undefined)
+            ctx.addIssue({
+              code: "custom",
+              path: [key],
+              message: `loop.${key} is the Runtime plugin ${PLUGIN_LOOP_KEYS[key]} in agent manifest v9: list it in plugin.plugins`,
+            });
+      })
+      .meta({ description: "The harness's own settings, passed to it each turn (ours reads compaction); the Runtime never reads them" }),
+    toolSearch: z.boolean().optional().meta({ description: "Defer MCP tools behind tool_search when their schemas pass the threshold" }),
+    outputs: z.boolean().optional().meta({ description: "Save /workspace/outputs when a turn ends; needs a computer" }),
+  })
+  .meta({ id: "RuntimeHarness" });
+export type RuntimeHarness = z.infer<typeof RuntimeHarnessSchema>;
+/**
+ * The Runtime Configuration of agent manifest v9 (`runtime`): where the agent runs. The runtime
+ * section of agent manifest v8 (`kind` required), with the harness that runs the loop and its
+ * settings (`harness`), and the model of each role a session may be opened with (`roles`).
+ */
+export const RuntimeConfigurationSchema = runtimeSectionObject
+  .extend({
+    harness: RuntimeHarnessSchema.optional(),
+    roles: harnessRolesField,
+  })
+  .meta({ id: "RuntimeConfiguration" });
+export type RuntimeConfiguration = z.infer<typeof RuntimeConfigurationSchema>;
+/** Agent manifest v9: `{ manifestSchemaVersion: 9, name, description?, metadata?, plugin, runtime? }`. */
+export const AgentManifestV9Schema = z
+  .strictObject({
+    manifestSchemaVersion: z.literal(AGENT_MANIFEST_V9_SCHEMA_VERSION, {
+      error: (issue) => agentManifestVersionIssue(issue.input),
+    }),
+    name: AgentManifestNameSchema,
+    /** At most the Tenant's Runtime limit `manifestDescriptionChars`, checked when it is saved. */
+    description: z.string().optional(),
+    metadata: definitionJson.optional(),
+    plugin: AgentPluginSectionSchema,
+    runtime: RuntimeConfigurationSchema.optional(),
+  })
+  .meta({ id: "AgentManifestV9" });
+export type AgentManifestV9 = z.infer<typeof AgentManifestV9Schema>;
+/** Why a document is neither agent manifest v8 nor v9, from its `manifestSchemaVersion`. */
+function anyVersionError(issue: { code?: string; input?: unknown }): string | undefined {
+  if (issue.code !== "invalid_union") return undefined;
+  const input = issue.input as { manifestSchemaVersion?: unknown } | undefined;
+  return agentManifestVersionIssue(input?.manifestSchemaVersion);
+}
+/** An agent manifest the Runtime saves: v8, or v9, which it lowers to v8. */
+export const AgentManifestSchemaAny = z.discriminatedUnion("manifestSchemaVersion", [AgentManifestV8Schema, AgentManifestV9Schema], {
+  error: anyVersionError,
+});
+export type AgentManifestAny = z.infer<typeof AgentManifestSchemaAny>;
+/** Whether an agent manifest is v9. */
+export function isAgentManifestV9(manifest: { readonly manifestSchemaVersion: number }): manifest is AgentManifestV9 {
+  return manifest.manifestSchemaVersion === AGENT_MANIFEST_V9_SCHEMA_VERSION;
+}
+
+/**
+ * `PUT /v1/agent-manifests/{name}`: the manifest, whose `name` is the path's: agent manifest v8,
+ * or v9 (Host feature `agent-manifest-v9`), which the Runtime lowers to v8 and keeps as saved.
+ */
+export const PutAgentManifestRequestSchema = z.discriminatedUnion(
+  "manifestSchemaVersion",
+  [
+    AgentManifestV8Schema.extend({ requestId: RequestIdSchema.optional() }).strict(),
+    AgentManifestV9Schema.extend({ requestId: RequestIdSchema.optional() }).strict(),
+  ],
+  { error: anyVersionError },
+);
 export type PutAgentManifestRequest = z.infer<typeof PutAgentManifestRequestSchema>;
 /** Who saved a version: the subject a request acted for, else `application`. */
 export const AgentManifestSavedBySchema = z.object({ actor: z.string() }).strict();
@@ -2862,7 +2871,7 @@ export const AgentManifestViewSchema = z
   .object({
     name: z.string(),
     version: z.number().int().positive(),
-    /** The hash of `manifest`: equal manifests have equal hashes. */
+    /** The hash of `manifest` (of `document`, when there is one): equal manifests have equal hashes. */
     hash: z.string(),
     manifest: AgentManifestV8Schema,
     savedBy: AgentManifestSavedBySchema,
@@ -2871,6 +2880,12 @@ export const AgentManifestViewSchema = z
     agents: z.number().int().nonnegative(),
     /** The folder it was compiled from; absent for a version saved as JSON. */
     source: AgentManifestSourceSummarySchema.optional(),
+    /**
+     * The manifest as it was saved, when that was agent manifest v9 (a v9 document, or an agent
+     * plugin folder): `manifest` is then the agent manifest v8 the Runtime lowered it to and runs,
+     * and `hash` is this document's.
+     */
+    document: AgentManifestV9Schema.optional(),
   })
   .strict();
 /** One file of an agent folder: its path, size and SHA-256 (lowercase hex). */
@@ -3012,8 +3027,10 @@ export const AgentManifestPlanSchema = z
         secrets: z.number().int().nonnegative(),
       })
       .strict(),
-    /** An agent folder's only: the manifest it compiles to. */
+    /** An agent folder's, or an agent manifest v9's: the agent manifest v8 it compiles or lowers to. */
     manifest: AgentManifestV8Schema.optional(),
+    /** An agent manifest v9's, or an agent plugin folder's: the document the version would keep as saved. */
+    document: AgentManifestV9Schema.optional(),
     /** An agent folder's only: what the compiler noted, none of them errors. */
     diagnostics: z.array(AgentFolderDiagnosticSchema).optional(),
     /** An agent folder's only: the compiler format, such as `agent-folder/1`. */
@@ -3036,124 +3053,6 @@ export const DeleteAgentManifestResponseSchema = z
   .object({ name: z.string(), deleted: z.boolean() })
   .strict();
 export type DeleteAgentManifestResponse = z.infer<typeof DeleteAgentManifestResponseSchema>;
-/**
- * `POST /v1/agents/{id}/fork`: copies an Agent, with its disk and vault, into a new one,
- * made from `manifest` (default the source's manifest at its latest version): how an Agent
- * changes what is fixed for its life (its kind, harness, storage or manifest). The source keeps
- * what it runs, its disk and its sessions.
- */
-export const ForkAgentRequestSchema = z
-  .object({
-    requestId: RequestIdSchema.optional(),
-    /** The new Agent's id. */
-    id: AgentIdSchema,
-    /** `name` or `name@n`; default the source's manifest name (tracking). */
-    manifest: AgentManifestRefSchema.optional(),
-    /** Where its disk starts: `latest` (a snapshot taken first; the default), a version, or `empty`. */
-    disk: z.union([z.literal("latest"), z.literal("empty"), z.number().int().positive()]).optional(),
-    /** `copy` (the default): the source's secrets the new manifest declares. */
-    secrets: z.enum(["copy", "none"]).optional(),
-    labels: EnvironmentLabelsSchema.optional(),
-    owner: z.string().min(1).nullable().optional(),
-    /** Answer the plan and make nothing. */
-    dryRun: z.boolean().optional(),
-  })
-  .strict();
-export type ForkAgentRequest = z.infer<typeof ForkAgentRequestSchema>;
-/** What a fork does (or, with `dryRun`, would do). */
-export const AgentForkPlanSchema = z
-  .object({
-    source: z.string(),
-    id: z.string(),
-    kind: z.enum(ENVIRONMENT_KINDS),
-    /** The manifest version it is made from. */
-    manifest: z.object({ name: z.string(), version: z.number().int().positive() }).strict(),
-    /** The disk version it starts from: `latest` in a dry run (the snapshot is taken at the fork); `null` for an empty disk. */
-    disk: z.union([z.number().int().positive(), z.literal("latest")]).nullable(),
-    /** Whether the new manifest's setup runs on the copied disk: it differs from what the source runs. */
-    setup: z.boolean(),
-    secrets: z
-      .object({
-        /** Copied, by name. */
-        copied: z.array(z.string()),
-        /** The source's secrets the new manifest does not declare: left behind. */
-        dropped: z.array(z.string()),
-        /** Required slots of the new manifest no copied secret fills. */
-        missing: z.array(z.string()),
-      })
-      .strict(),
-    /** How what it runs differs from what the source runs. */
-    changes: z.array(
-      z.object({ path: z.string(), from: z.unknown().optional(), to: z.unknown().optional() }).strict(),
-    ),
-    /** The source's sessions: they stay on it. */
-    sessions: z.number().int().nonnegative(),
-    /** The source's memories: copied as they are now, each at version 1, with no history. */
-    memories: z.number().int().nonnegative(),
-  })
-  .strict();
-export type AgentForkPlan = z.infer<typeof AgentForkPlanSchema>;
-/** `POST /v1/agents/{id}/fork`: the new Agent and the plan it ran, or with `dryRun` the plan only. */
-export const ForkAgentResponseSchema = z.union([
-  z.object({ dryRun: z.literal(true), plan: AgentForkPlanSchema }).strict(),
-  z.object({ agent: AgentViewSchema, plan: AgentForkPlanSchema }).strict(),
-]);
-export type ForkAgentResponse = z.infer<typeof ForkAgentResponseSchema>;
-/**
- * `PUT /v1/agents/{id}?dryRun=true` on an existing Agent: what moving it to the
- * version `manifest` names would do, with nothing changed. `applies`: `none` (it runs that
- * version), `now` (turns that start from here run it), `next_start` (a runtime change: its pod's
- * next start applies it), `secrets` (it waits for a value of each of `missingSecrets`), or
- * `refused` (`refusals` names each fixed field it would change: `409 agent_fixed_field`).
- */
-export const AgentMovePlanSchema = z
-  .object({
-    agent: z.string(),
-    manifest: z.string(),
-    /** The version it runs now, and the one it would run. */
-    from: z.number().int().positive(),
-    to: z.number().int().positive(),
-    /** How it names its manifest after the move. */
-    tracking: z.enum(["tracking", "pinned"]),
-    applies: z.enum(["none", "now", "next_start", "secrets", "refused"]),
-    /** How the version differs from the one it runs, by section. */
-    changes: z.array(
-      z
-        .object({
-          section: z.enum(["manifest", "harness", "runtime"]),
-          path: z.string(),
-          op: z.enum(["add", "remove", "replace"]),
-          from: z.unknown().optional(),
-          to: z.unknown().optional(),
-        })
-        .strict(),
-    ),
-    /** Required secrets of the version with no value the version can use. */
-    missingSecrets: z.array(z.string()),
-    /** Its secrets the version does not declare: kept, and unused while it runs the version. */
-    dormantSecrets: z.array(z.string()),
-    /** What is fixed for its life that the version would change: kind, harness, storage. */
-    refusals: z.array(
-      z.object({ field: z.string(), from: z.unknown().optional(), to: z.unknown().optional() }).strict(),
-    ),
-    /** Its sessions: each takes the version at its next turn once it applies. */
-    sessions: z.number().int().nonnegative(),
-  })
-  .strict();
-export type AgentMovePlan = z.infer<typeof AgentMovePlanSchema>;
-/**
- * `POST /v1/agents/{id}/restart`: applies a pending version now. A running pod stops,
- * so the next turn starts it on the version (a stopped one starts at once); `retry` first moves
- * it to the version that failed to start (`failedVersion`) again.
- */
-export const RestartAgentRequestSchema = z
-  .object({ requestId: RequestIdSchema.optional(), retry: z.boolean().optional() })
-  .strict();
-export type RestartAgentRequest = z.infer<typeof RestartAgentRequestSchema>;
-export const PutAgentDryRunResponseSchema = z
-  .object({ dryRun: z.literal(true), plan: AgentMovePlanSchema })
-  .strict();
-export type PutAgentDryRunResponse = z.infer<typeof PutAgentDryRunResponseSchema>;
 /**
  * What a model may read (protocol 12): `text` always; `image`, `pdf`, `office` (Word, Excel,
  * PowerPoint), `audio` and `video` when its catalog entry or the operator says so. In this order.
@@ -3315,8 +3214,9 @@ export type ListAgentSecretsResponse = z.infer<typeof ListAgentSecretsResponseSc
 export const MCP_PREVIEW_TYPES = ["streamable-http", "sse"] as const;
 /**
  * `POST /v1/tenant/mcp/preview`: what a remote MCP server offers, before an agent
- * names it. The Runtime connects with the credential for `url` in the vault of Agent `agentId`
- * (none without one), lists the tools and closes the connection; it never calls a tool.
+ * names it. The Runtime connects with the credential for `url` in the vault of workspace
+ * `workspace` (none without one), lists the tools and closes the connection; it never calls a
+ * tool.
  */
 export const McpPreviewRequestSchema = z
   .object({
@@ -3342,8 +3242,8 @@ export const McpPreviewRequestSchema = z
      * host's name before its top-level domain (`linear` for `mcp.linear.app`).
      */
     name: modelFacingName("MCP server").optional(),
-    /** The Environment whose vault's credential for `url` to send. Default: none is sent. */
-    agentId: AgentIdSchema.optional(),
+    /** The workspace whose vault's credential for `url` to send. Default: none is sent. */
+    workspace: WorkspaceIdSchema.optional(),
   })
   .strict();
 export type McpPreviewRequest = z.infer<typeof McpPreviewRequestSchema>;
@@ -3398,24 +3298,11 @@ export const McpPreviewSchema = z
   })
   .strict();
 export type McpPreview = z.infer<typeof McpPreviewSchema>;
-/**
- * `POST /v1/tenant/credential-coverage`: which credential each of an Agent's remote MCP servers
- * and HTTP tools (those of the manifest version it runs) would get in its sessions, decided as the
- * session's tool calls decide it (by URL) from the Agent's vault. It reads no secret and calls no
- * server.
- */
-export const CredentialCoverageRequestSchema = z
-  .object({
-    requestId: RequestIdSchema.optional(),
-    agentId: AgentIdSchema,
-  })
-  .strict();
-export type CredentialCoverageRequest = z.infer<typeof CredentialCoverageRequestSchema>;
-/** A credential coverage names: where it is, never its value. */
+/** A credential coverage names: the workspace whose vault holds it, and its name, never its value. */
 export const CoverageCredentialSchema = z
   .object({
-    agentId: z.string(),
-    /** The secret's name in the Agent's vault. */
+    workspace: z.string(),
+    /** The secret's name in the workspace's vault. */
     name: z.string(),
     /** Where the credential sends the requests instead of the URL (a gateway). */
     via: z.string().optional(),
@@ -3424,13 +3311,16 @@ export const CoverageCredentialSchema = z
 export type CoverageCredential = z.infer<typeof CoverageCredentialSchema>;
 /**
  * What a session would send for one URL an agent declares:
- * - `covered`: the Environment's vault holds a credential for it (`credential`);
+ * - `covered`: the workspace's vault holds a credential for it (`credential`);
  * - `missing`: it holds none: an MCP server is called without a credential (a public server
- *   needs none), an HTTP tool fails with `http.credential`.
+ *   needs none).
  */
 export const COVERAGE_STATUSES = ["covered", "missing"] as const;
 export type CoverageStatus = (typeof COVERAGE_STATUSES)[number];
-/** One remote MCP server or HTTP tool credential an agent declares. */
+/**
+ * One remote MCP server credential an agent declares. `kind` `http`, an HTTP tool's, is no longer
+ * listed (HTTP tools are no longer supported); the schema keeps it for older answers.
+ */
 export const CredentialCoverageEntrySchema = z
   .object({
     kind: z.enum(["mcp", "http"]),
@@ -3454,16 +3344,6 @@ export const CredentialCoverageEntrySchema = z
   })
   .strict();
 export type CredentialCoverageEntry = z.infer<typeof CredentialCoverageEntrySchema>;
-export const CredentialCoverageSchema = z
-  .object({
-    agentId: z.string(),
-    /** True when every entry is `covered`. */
-    complete: z.boolean(),
-    /** One per declared MCP server and HTTP tool credential: the agent's, then its agents'. */
-    entries: z.array(CredentialCoverageEntrySchema),
-  })
-  .strict();
-export type CredentialCoverage = z.infer<typeof CredentialCoverageSchema>;
 const commandBase = {
   requestId: RequestIdSchema,
   idempotencyKey: IdempotencyKeySchema,
@@ -3761,6 +3641,10 @@ export const RejectedResponseSchema = z.object({
   code: z.enum(ERROR_CODES),
   message: z.string(),
   details: z.unknown().optional(),
+  /** What to do about it, for a person: a command, a field to change or a request to make. */
+  fix: z.string().optional(),
+  /** A page that explains the refusal (a URL). */
+  docs: z.string().optional(),
   activeTurnId: z.string().optional(),
   requestId: z.string().optional(),
 });
@@ -3916,7 +3800,7 @@ export const ContextCompactedPayloadSchema = z
 export const TOOL_CALL_STATUSES = ["completed", "failed", "cancelled"] as const;
 /**
  * Where a tool call ran, its effect's target kind (protocol 15): an MCP server, an HTTP
- * tool's URL, the session's sandbox, the harness that runs the turn (`harness`: a tool it runs
+ * tool's URL (read from calls made before HTTP tools were removed), the session's sandbox, the harness that runs the turn (`harness`: a tool it runs
  * in its own process, such as our engine's skill, artifact and `tool_search` tools), or the
  * Runtime itself (`runtime`: `schedule_wake`).
  */
@@ -3950,11 +3834,11 @@ export const ToolCompletedPayloadSchema = z
     toolName: z.string().min(1),
     status: z.enum(TOOL_CALL_STATUSES).optional(),
     kind: z.enum(TOOL_CALL_KINDS).optional(),
-    /** The MCP server, or the HTTP tool's URL host. */
+    /** The MCP server (for an HTTP tool's call made before HTTP tools were removed: its URL host). */
     server: z.string().min(1).optional(),
     /**
-     * The tool's identity (protocol 15): an MCP tool's own name on `server`, or the HTTP tool's
-     * declared name. Tool policy and approval key on it.
+     * The tool's identity (protocol 15): an MCP tool's own name on `server` (an HTTP tool's
+     * declared name, for a call made before). Tool policy and approval key on it.
      */
     tool: z.string().min(1).optional(),
     /**
@@ -3969,8 +3853,8 @@ export const ToolCompletedPayloadSchema = z
     /** From the first send to the outcome; absent when the call never ran. */
     durationMs: z.number().int().nonnegative().optional(),
     /**
-     * The Tool Gate's own start and end of the call's last send: an MCP or HTTP tool
-     * through the gateway. Absent for a sandbox or core-served tool.
+     * The Tool Gate's own start and end of the call's last send: an MCP tool through the
+     * gateway. Absent for a sandbox or core-served tool.
      */
     gate: GateTimesSchema.optional(),
     policy: ToolPolicyFactSchema.optional(),
@@ -3980,8 +3864,8 @@ export const ToolCompletedPayloadSchema = z
         code: z.string(),
         message: z.string(),
         /**
-         * With `credential_rejected`: the MCP server, or the HTTP tool's `credential`,
-         * whose server answered `401` (or, through a credential's `via`, whose gateway
+         * With `credential_rejected`: the MCP server (an HTTP tool's `credential`, for a call
+         * made before) whose server answered `401` (or, through a credential's `via`, whose gateway
          * reported that the server behind it did): the integration refused the credential.
          */
         server: z.string().optional(),
@@ -4949,7 +4833,8 @@ export const SessionModelViewSchema = z.union([
 ]);
 export type SessionModelView = z.infer<typeof SessionModelViewSchema>;
 
-export const TenantStatusSchema = z
+/** What `TenantStatusSchema` holds but the Tenant's workspaces. */
+const tenantStatusBase = z
   .object({
     tenant: TenantEnvelopeSchema,
     path: z.string().min(1),
@@ -4962,8 +4847,6 @@ export const TenantStatusSchema = z
       })
       .strict(),
     model: HostModelViewSchema,
-    /** The Tenant's Agents, by id. */
-    agents: z.array(z.object({ agentId: z.string() }).strict()),
     counts: z
       .object({
         sessions: z.number().int().nonnegative(),
@@ -5027,7 +4910,6 @@ export const TenantStatusSchema = z
       .optional(),
   })
   .strict();
-export type TenantStatus = z.infer<typeof TenantStatusSchema>;
 
 const seedModelSchema = PutHostModelRequestSchema.omit({
   requestId: true,
@@ -5039,6 +4921,10 @@ export const SeedTenantConfigRequestSchema = z
     requestId: RequestIdSchema,
     sandbox: z
       .object({
+        /**
+         * Ignored: the Runtime's sandboxes are pods, chosen by the Tenant's cluster. `virtual`
+         * parses so that an older client's seed is still accepted.
+         */
         backend: z.enum(["auto", "virtual"]).optional(),
         /** Seeds Tenant setting `environments.config` when it is absent. */
         config: TenantEnvironmentsConfigSchema.optional(),
@@ -5068,29 +4954,31 @@ export type SeedTenantConfigResponse = z.infer<
   typeof SeedTenantConfigResponseSchema
 >;
 
-export const ResetTenantRequestSchema = z
-  .object({
-    requestId: RequestIdSchema,
-    scope: z.enum(["sessions", "agents", "all"]),
-    activeWork: z.enum(["drain", "cancel"]),
-  })
-  .strict();
-export type ResetTenantRequest = z.infer<typeof ResetTenantRequestSchema>;
 
 /**
  * Acting for a subject (Host feature `subject-headers`): what an application principal may
- * narrow a request to. `sessions:own` reaches only the subject's own sessions; the others reach
- * Tenant-wide resources. `agents:write` creates, changes and deletes Agents and writes their
- * secrets (protocol 16; `environments:write` before); a token caller's reach only the ids its
- * Agent grants name. `agent-manifests:write` saves and deletes agent manifests.
+ * narrow a request to. `agents:read` reads agents (definitions) and `agents:publish` publishes
+ * and deletes them; `workspaces:read` reads workspaces and `workspaces:write` creates, changes
+ * and deletes them and writes their secrets (a token caller's reach only the workspaces its grants
+ * name, or that it owns); `sessions:own` reaches the subject's own sessions.
  */
 export const SUBJECT_SCOPES = [
   "agents:read",
-  "agents:write",
+  "agents:publish",
+  "workspaces:read",
+  "workspaces:write",
   "sessions:own",
-  "agent-manifests:write",
 ] as const;
 export type SubjectScope = (typeof SUBJECT_SCOPES)[number];
+/**
+ * The scopes protocol 19 names otherwise: `agents:*` names agents (definitions) since protocol
+ * 19, so a caller or identity file naming one of these is refused with the new name rather than
+ * read as another grant.
+ */
+export const RENAMED_SCOPES: Readonly<Record<string, string>> = {
+  "agents:write": "workspaces:write",
+  "agent-manifests:write": "agents:publish",
+};
 /**
  * Retired scopes: `Nylorun-Scopes` may still name them (older clients do), and they grant
  * nothing. `vaults:own` left in protocol 7; `tenant:settings` in protocol 8, when the Tenant's
@@ -5106,7 +4994,7 @@ const RETIRED_SUBJECT_SCOPES: readonly string[] = ["vaults:own", "tenant:setting
  */
 const SUBJECT_PATTERN = /^[\x21-\x7e](?:[\x20-\x7e]{0,198}[\x21-\x7e])?$/;
 /**
- * The owner of a session opened for no person: an MCP server's or HTTP tool's identity header
+ * The owner of a session opened for no person: an MCP server's identity header
  * names nobody for it. A reserved subject.
  */
 export const INSTALLATION_OWNER = "installation";
@@ -5128,7 +5016,7 @@ export function isSubject(value: unknown): value is string {
  */
 export function parseSubjectHeaders(
   subject: string,
-  scopes: string | undefined
+  scopes: string | undefined,
 ):
   | { ok: true; subject: string; scopes: ReadonlySet<SubjectScope> }
   | { ok: false; message: string } {
@@ -5149,11 +5037,15 @@ export function parseSubjectHeaders(
   if (names.includes("sandboxes:write") || names.includes("environments:write"))
     return {
       ok: false,
-      message: "environments:write was renamed agents:write in protocol 16 (sandboxes:write before protocol 11)",
+      message: "environments:write (sandboxes:write before protocol 11) is workspaces:write in protocol 19",
     };
-  const unknown = names.filter(
-    (name) => !(SUBJECT_SCOPES as readonly string[]).includes(name)
-  );
+  const renamed = names.filter((name) => RENAMED_SCOPES[name] !== undefined);
+  if (renamed.length > 0)
+    return {
+      ok: false,
+      message: renamed.map((name) => `${name} is ${RENAMED_SCOPES[name]} in protocol 19`).join("; "),
+    };
+  const unknown = names.filter((name) => !(SUBJECT_SCOPES as readonly string[]).includes(name));
   if (unknown.length > 0)
     return { ok: false, message: `Unknown scope ${unknown.join(", ")}` };
   return {
@@ -5166,14 +5058,10 @@ export function parseSubjectHeaders(
 // --- token callers (Host feature `trusted-issuers`) ------------------------------------------
 
 /**
- * Scopes a token caller (a trusted issuer's token) may carry: never `agent-manifests:write`.
- * `agents:write` reaches only the Agents its grants name.
+ * Scopes a token caller (a trusted issuer's token) may carry: never `agents:publish`.
+ * `workspaces:write` reaches only the workspaces its grants name, or that it owns.
  */
-export const TOKEN_SCOPES = [
-  "agents:read",
-  "sessions:own",
-  "agents:write",
-] as const;
+export const TOKEN_SCOPES = ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 /**
  * The `iss` of every token a Tenant's Runtime signs itself: capability links, run, host and
@@ -5246,32 +5134,6 @@ export type IssuerScope = (typeof ISSUER_SCOPES)[number];
 export const CALLER_SCOPES = [...SUBJECT_SCOPES, "studio"] as const;
 export type CallerScope = (typeof CALLER_SCOPES)[number];
 
-/**
- * `GET /v1/me`: who the Runtime takes the caller to be, for any credential.
- *
- * - `via` is how the caller authenticated: `application:<principalId>` (an application key,
- *   acting as itself), `subject` (an application key acting for `Nylorun-Subject`) or
- *   `issuer:<name>` (a token from the identity file's issuer `name`).
- * - `subject` is the person the request acts for; absent for an application key alone.
- * - `scopes`: what the caller holds. An application key alone holds every subject scope.
- * - `agents`: the Agents it may reach: `*` for all, else a token caller's Agent grants (ids
- *   and `p/*` prefixes; empty reaches none).
- */
-export const MeResponseSchema = z
-  .object({
-    subject: z
-      .string()
-      .optional()
-      .meta({ description: "The person the request acts for; absent for an application key alone" }),
-    scopes: z.array(z.enum(CALLER_SCOPES)),
-    agents: AgentAllowlistSchema,
-    via: z.string().meta({
-      description:
-        "How the caller authenticated: `application:<principalId>`, `management:<principalId>`, `subject` or `issuer:<name>`",
-    }),
-  })
-  .strict();
-export type MeResponse = z.infer<typeof MeResponseSchema>;
 
 // --- origins ---------------------------------------------------------------------------------
 
@@ -5294,11 +5156,6 @@ export function isSerializedOrigin(value: string): boolean {
 // Successful answers of the Runtime and Management APIs that had no schema of their own. With the
 // request schemas above they describe every body the Runtime sends (its OpenAPI document).
 
-/** `GET /v1/agents`: the Agents the caller reaches. */
-export const ListAgentsResponseSchema = z
-  .object({ agents: z.array(AgentViewSchema) })
-  .strict();
-export type ListAgentsResponse = z.infer<typeof ListAgentsResponseSchema>;
 
 export const SESSION_STATUSES = [
   "idle",
@@ -5311,33 +5168,20 @@ export const SESSION_STATUSES = [
   "failed",
   "cancelled",
 ] as const;
-export const SessionSummarySchema = z
+/** What every session read carries; `SessionSummarySchema` adds its agent and workspace. */
+const sessionSummaryBase = z
   .object({
     id: z.string(),
-    /** The Agent the session runs on. */
-    agentId: z.string(),
     ownerUserId: z.string(),
     status: z.enum(SESSION_STATUSES),
     activeTurnId: z.string().nullable(),
   })
   .strict();
-export type SessionSummary = z.infer<typeof SessionSummarySchema>;
-export const ListSessionsResponseSchema = z
-  .object({ sessions: z.array(SessionSummarySchema) })
-  .strict();
-export type ListSessionsResponse = z.infer<typeof ListSessionsResponseSchema>;
-/** `PUT` and `GET /v1/sessions/:id`. */
-export const SessionViewSchema = z
+/** What a session's own read carries; `SessionViewSchema` adds its agent and workspace. */
+const sessionViewBase = z
   .object({
     id: z.string(),
-    /** The Agent the session runs on (protocol 16). */
-    agentId: z.string(),
     ownerUserId: z.string(),
-    /**
-     * The agent manifest version the session pinned when it opened: the one its Agent runs.
-     * Absent for a session closed by protocol 16, opened from a definition.
-     */
-    manifest: z.object({ name: z.string(), version: z.number().int().positive() }).strict().nullable(),
     /** The hash of the loop manifest the session pinned. */
     manifestHash: z.string(),
     status: z.enum(SESSION_STATUSES),
@@ -5379,7 +5223,6 @@ export const SessionViewSchema = z
     ),
   })
   .strict();
-export type SessionView = z.infer<typeof SessionViewSchema>;
 
 /** A sandbox tool call's answer (`POST …/sandbox/:tool`): its output, or why it failed. */
 export const SandboxToolOutcomeSchema = z.discriminatedUnion("kind", [
@@ -5497,7 +5340,8 @@ export const EffectiveSandboxConfigSchema = z
       })
       .strict(),
     /** Pods (Host feature `sandbox-pods`): the pod's stop grace. */
-    lifecycle: z.object({ stopGrace: z.string() }).strict().optional(),
+    /** `deleteAfter`: the retention of workspaces with `keep: false`; absent when the Tenant sets none. */
+    lifecycle: z.object({ stopGrace: z.string(), deleteAfter: z.string().optional() }).strict().optional(),
     /** Where each harness may run. */
     placement: z
       .record(z.string(), z.object({ hosts: z.array(z.enum(PLACEMENT_HOSTS)) }).strict())
@@ -5505,6 +5349,10 @@ export const EffectiveSandboxConfigSchema = z
   })
   .strict();
 export type EffectiveSandboxConfig = z.infer<typeof EffectiveSandboxConfigSchema>;
+/**
+ * `local`: pods, the sandbox the engine runs in. `virtual` was removed; it parses only in the
+ * answer of a Runtime from before.
+ */
 const SandboxBackendNameSchema = z.enum(["virtual", "local"]);
 const SandboxIsolationSchema = z.enum(["process", "container"]);
 /**
@@ -5677,10 +5525,10 @@ export const ToolInputConditionSchema = z
   });
 export type ToolInputCondition = z.infer<typeof ToolInputConditionSchema>;
 /**
- * One rule of the Tenant's tool policy, applied at the Tool Gate to every MCP and HTTP tool call
+ * One rule of the Tenant's tool policy, applied at the Tool Gate to every MCP tool call
  * of every harness, and to the operations the Runtime serves itself (`kind: "runtime"`). A
  * rule matches a call when every selector it sets matches: `tool` (the tool's identity: an MCP
- * tool's own name on its server, an HTTP tool's declared name, or a runtime operation:
+ * tool's own name on its server, or a runtime operation:
  * `triggers`, `memory`, `schedule_wake`; never the name a harness gave the model; `*` for any run
  * of characters), `server` (an MCP server's name), `kind` (a runtime operation matches only a rule
  * that names `kind: "runtime"`), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used
@@ -5704,13 +5552,13 @@ export const ToolRuleSchema = z
       .optional()
       .meta({
         description:
-          "The tool's identity: an MCP tool's own name on its `server`, or an HTTP tool's declared name, never the name the model calls it by. `*` matches any run of characters; a name with `__` in it is refused",
+          "The tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by. `*` matches any run of characters; a name with `__` in it is refused",
       }),
     server: z.string().min(1).optional().meta({ description: "An MCP server's name; `*` matches any run of characters" }),
     kind: z
       .enum(["mcp", "http", "runtime"])
       .optional()
-      .meta({ description: "mcp, http, or runtime: an operation the Runtime serves itself (triggers, memory, schedule_wake), which only a rule naming it matches" }),
+      .meta({ description: "mcp, or runtime: an operation the Runtime serves itself (triggers, memory, schedule_wake), which only a rule naming it matches. http is read and matches no call: HTTP tools are no longer supported" }),
     agent: z
       .string()
       .min(1)
@@ -6228,17 +6076,14 @@ export type PutTenantLimitsRequest = z.infer<typeof PutTenantLimitsRequestSchema
 export const TenantLimitsViewSchema = z.object({ limits: RuntimeLimitsSchema }).strict();
 export type TenantLimitsView = z.infer<typeof TenantLimitsViewSchema>;
 
-/** Opt-in session reads (Host feature `session-reads`). */
-export const SessionListItemSchema = SessionSummarySchema.extend({
-  lastTurnId: z.string().nullable(),
-  createdAt: z.string().nullable(),
-  lastEventAt: z.string().nullable(),
-}).strict();
-export type SessionListItem = z.infer<typeof SessionListItemSchema>;
-export const SessionPageSchema = z
-  .object({ sessions: z.array(SessionListItemSchema), nextCursor: z.string().nullable() })
+/** Opt-in session reads (Host feature `session-reads`): what a page of sessions adds. */
+const sessionListItemBase = sessionSummaryBase
+  .extend({
+    lastTurnId: z.string().nullable(),
+    createdAt: z.string().nullable(),
+    lastEventAt: z.string().nullable(),
+  })
   .strict();
-export type SessionPage = z.infer<typeof SessionPageSchema>;
 export const SessionManifestViewSchema = z
   .object({
     sessionId: z.string(),
@@ -6424,7 +6269,7 @@ export const ToolCallSchema = z
     toolName: z.string().nullable(),
     kind: z.enum(TOOL_CALL_KINDS).nullable(),
     server: z.string().nullable(),
-    /** Its identity (see `tool.completed`): an MCP tool's name on `server`, an HTTP tool's declared name. */
+    /** Its identity (see `tool.completed`): an MCP tool's name on `server` (before: an HTTP tool's declared name). */
     tool: z.string().nullable(),
     /** The skill the call ran (see `tool.completed`). */
     skill: z.string().nullable(),
@@ -6491,7 +6336,433 @@ export const TurnTraceSchema = z
   })
   .passthrough();
 export type TurnTrace = z.infer<typeof TurnTraceSchema>;
-export const AgentPageSchema = z
-  .object({ agents: z.array(AgentViewSchema), nextCursor: z.string().nullable() })
+
+// --- Agents, sessions and workspaces (protocol 19) ----------------------------
+//
+// A Host serves these since protocol 19. An agent is a named,
+// versioned definition (the agent manifest of protocol 16–18), a workspace is where sessions run,
+// and a session names its agent and version, pinned when it opens, and its workspace.
+
+/**
+ * Which agent and version a session runs (protocol 19): `name` (the latest version when the
+ * session opens) or `name@n` (version `n`). The grammar of an agent manifest reference.
+ */
+export function parseAgentRef(ref: string): { name: string; version?: number } | undefined {
+  return parseAgentManifestRef(ref);
+}
+export const AgentVersionRefSchema = z
+  .string()
+  .refine((value) => parseAgentRef(value) !== undefined, {
+    message: "agent is an agent's name, or name@version such as triage@3",
+  })
+  .meta({ description: "`name` (its latest version) or `name@n` (version n)" });
+
+/**
+ * A workspace's or a session's metadata: the developer's own key-value pairs, which the Runtime
+ * stores and filters on and never reads. The Tenant's Runtime limits `environmentLabels`,
+ * `labelKeyChars` and `labelValueChars` bound them, as they bound an Agent's labels.
+ */
+export const WorkspaceMetadataSchema = EnvironmentLabelsSchema;
+export type WorkspaceMetadata = z.infer<typeof WorkspaceMetadataSchema>;
+
+/**
+ * `PUT /v1/workspaces/{id}` (protocol 19): creates the workspace, its vault and, once a session
+ * needs one, its sandbox; or finds the one with this id, so "get or create" is one call. A
+ * workspace names no agent: its sandbox follows the version of the sessions that run in it. On
+ * an existing workspace, `metadata` replaces its metadata, `keep` and `owner` set theirs, and
+ * `from` is refused.
+ */
+export const PutWorkspaceRequestSchema = z
+  .object({
+    requestId: RequestIdSchema.optional(),
+    idempotencyKey: IdempotencyKeySchema.optional(),
+    metadata: WorkspaceMetadataSchema.optional(),
+    /**
+     * Whether it stays until it is deleted. Default `true` for a workspace made with this
+     * request. A workspace with `keep: false` (the default of one a session makes for itself) is
+     * deleted, with its sessions, once it has gone unused for the Tenant's retention.
+     */
+    keep: z.boolean().optional(),
+    /**
+     * The owner guard: when set, only sessions of this owner may run in the workspace (checked
+     * when a session opens and at every turn start). `null` clears it.
+     */
+    owner: z.string().min(1).nullable().optional(),
+    /** Only when the `PUT` creates it: its disk starts from this version of another workspace's disk. */
+    from: z
+      .object({
+        workspace: WorkspaceIdSchema,
+        version: z.union([z.number().int().positive(), z.literal("latest")]),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
-export type AgentPage = z.infer<typeof AgentPageSchema>;
+export type PutWorkspaceRequest = z.infer<typeof PutWorkspaceRequestSchema>;
+
+/** `PATCH /v1/workspaces/{id}` (protocol 19): changes its metadata, `keep` or owner guard. */
+export const PatchWorkspaceRequestSchema = z
+  .object({
+    requestId: RequestIdSchema.optional(),
+    metadata: WorkspaceMetadataSchema.optional(),
+    keep: z.boolean().optional(),
+    owner: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export type PatchWorkspaceRequest = z.infer<typeof PatchWorkspaceRequestSchema>;
+
+/** An agent version, as a session pinned it or a workspace's sandbox was last pointed at. */
+export const AgentVersionPinSchema = z
+  .object({ name: z.string(), version: z.number().int().positive() })
+  .strict();
+export type AgentVersionPin = z.infer<typeof AgentVersionPinSchema>;
+
+/** `PUT`, `PATCH` and `GET /v1/workspaces/{id}` (protocol 19). */
+export const WorkspaceViewSchema = z
+  .object({
+    id: z.string(),
+    /** The owner guard, or `null`. */
+    owner: z.string().nullable(),
+    /** See `AGENT_STATES`: an open set. */
+    state: z.string().meta({ description: "working, sleeping, input_required, failing or paused; an open set" }),
+    /** Every state that holds, with the session behind each: what made `state` first. */
+    attention: z.array(AgentAttentionSchema),
+    /** `on`, or `off` once paused. */
+    desired: z.enum(["on", "off"]),
+    compute: z
+      .object({
+        /** See `COMPUTE_STATES`: an open set. */
+        state: z.string().meta({ description: "ready, creating, running or stopped; an open set" }),
+        /** Kind `pod`: what the Runtime wants of the pod and what it last saw. */
+        pod: AgentPodViewSchema.optional(),
+      })
+      .strict(),
+    /** The limits in force now: its version's, else the Tenant's, never above the Tenant's. */
+    limits: z
+      .object({
+        artifacts: z.object({ fileBytes: z.number().int(), totalBytes: z.number().int() }).strict(),
+        skills: z.object({ totalBytes: z.number().int() }).strict(),
+        disk: z.object({ versionBytes: z.number().int(), versionEntries: z.number().int() }).strict(),
+      })
+      .strict(),
+    /** Its sessions (acting for a subject, only the subject's own). */
+    sessions: z.array(AgentSessionSchema),
+    /**
+     * Its disk versions (Host feature `environment-disk-versions`): the latest, and the copy
+     * that holds the disk now, if one does. Absent for kind `none`.
+     */
+    disk: z
+      .object({
+        latestVersion: z.number().int().positive().nullable(),
+        operation: z
+          .object({
+            kind: z.enum(["snapshot", "restore", "seed"]),
+            version: z.number().int().positive().optional(),
+            startedAt: z.string(),
+          })
+          .strict()
+          .nullable(),
+      })
+      .strict()
+      .optional(),
+    /** When it was last used: a turn, a secret write, a stop or a reset. */
+    lastUsedAt: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .extend({
+    /** Whether it stays until it is deleted; `false` for one a session made for itself. */
+    keep: z.boolean(),
+    metadata: z.record(z.string(), z.string()),
+    /**
+     * Its sandbox's kind now: the kind of the version its sandbox was last pointed at, `none`
+     * before any session that has a sandbox ran in it.
+     */
+    kind: z.enum(RUNTIME_KINDS),
+    /** What its sandbox runs: the runtime section of `sandboxAgent`, resolved; `null` before then. */
+    sandbox: EnvironmentRecipeSchema.nullable(),
+    /**
+     * The agent version its sandbox was last pointed at (with no sandbox, the version whose
+     * settings, such as its secret slots, it follows), or `null`.
+     */
+    sandboxAgent: AgentVersionPinSchema.nullable(),
+    /**
+     * When it will be deleted if it stays unused: its `lastUsedAt` plus the Tenant's retention,
+     * for a workspace with `keep: false` while the Tenant sets one; `null` otherwise.
+     */
+    deleteAt: z.string().nullable(),
+  })
+  .strict();
+export type WorkspaceView = z.infer<typeof WorkspaceViewSchema>;
+
+/** `GET /v1/workspaces`: the workspaces the caller reaches. */
+export const ListWorkspacesResponseSchema = z
+  .object({ workspaces: z.array(WorkspaceViewSchema) })
+  .strict();
+export type ListWorkspacesResponse = z.infer<typeof ListWorkspacesResponseSchema>;
+/**
+ * `GET /v1/workspaces?limit=…` (protocol 19): a page of workspaces, filtered by
+ * `metadata.<key>=<value>`, `keep` and `state`.
+ */
+export const WorkspacePageSchema = z
+  .object({ workspaces: z.array(WorkspaceViewSchema), nextCursor: z.string().nullable() })
+  .strict();
+export type WorkspacePage = z.infer<typeof WorkspacePageSchema>;
+
+/**
+ * `DELETE /v1/workspaces/{id}` (protocol 19): deletes the workspace, its vault, its disk and its
+ * versions, and every session in it with its history (`sessions`, how many).
+ */
+export const DeleteWorkspaceResponseSchema = z
+  .object({ id: z.string(), deleted: z.boolean(), sessions: z.number().int().nonnegative() })
+  .strict();
+export type DeleteWorkspaceResponse = z.infer<typeof DeleteWorkspaceResponseSchema>;
+
+/**
+ * `PUT /v1/sessions/{id}`: the session's agent and version, its workspace, owner,
+ * metadata and info. The session pins the version when it opens and keeps it for its life. With
+ * no `workspace` it runs in a workspace of its own (`keep: false`).
+ */
+export const PutSessionRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    /** The agent it runs: `name` (its latest version now) or `name@n`. Fixed once the session exists. */
+    agent: AgentVersionRefSchema,
+    /**
+     * Where it runs: a workspace id (`ws_…`), or a session id, meaning that session's workspace.
+     * Left out, the session gets a workspace of its own. Fixed once the session exists.
+     */
+    workspace: z.string().min(1).optional(),
+    metadata: WorkspaceMetadataSchema.optional(),
+    /** Required of a caller acting for a person (its own); an application key's default is `application`. */
+    ownerUserId: z.string().min(1).optional(),
+    info: jsonObject.optional(),
+    /** The model role the session runs on (Host feature `model-roles`). Fixed once the session exists. */
+    role: AgentRoleNameSchema.optional(),
+  })
+  .strict();
+export type PutSessionRequest = z.infer<typeof PutSessionRequestSchema>;
+
+/** The agent version a session pinned when it opened (protocol 19), with that version's hash. */
+export const SessionAgentSchema = AgentVersionPinSchema.extend({ hash: z.string() }).strict();
+export type SessionAgent = z.infer<typeof SessionAgentSchema>;
+/** What a session read carries of its agent and workspace. */
+const sessionFields = {
+  /** The agent version it pinned; `null` for a session closed before it could pin one. */
+  agent: SessionAgentSchema.nullable(),
+  /** The workspace it runs in. */
+  workspace: z.string(),
+  metadata: z.record(z.string(), z.string()),
+};
+/** `PUT` and `GET /v1/sessions/{id}`. */
+export const SessionViewSchema = sessionViewBase
+  .extend({
+    ...sessionFields,
+    /** When it was deleted: only on the answer of the `DELETE` that deleted it. */
+    deletedAt: z.string().optional(),
+  })
+  .strict();
+export type SessionView = z.infer<typeof SessionViewSchema>;
+export const SessionSummarySchema = sessionSummaryBase.extend(sessionFields).strict();
+export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+/** `GET /v1/sessions`, filtered by `agent`, `workspace`, `status` and `metadata.<key>`. */
+export const ListSessionsResponseSchema = z
+  .object({ sessions: z.array(SessionSummarySchema) })
+  .strict();
+export type ListSessionsResponse = z.infer<typeof ListSessionsResponseSchema>;
+export const SessionListItemSchema = sessionListItemBase.extend(sessionFields).strict();
+export type SessionListItem = z.infer<typeof SessionListItemSchema>;
+export const SessionPageSchema = z
+  .object({ sessions: z.array(SessionListItemSchema), nextCursor: z.string().nullable() })
+  .strict();
+export type SessionPage = z.infer<typeof SessionPageSchema>;
+
+/**
+ * `DELETE /v1/sessions/{id}` (protocol 19): deletes the session and its history. When it ran in
+ * a workspace of its own, that workspace is deleted with it (`workspaceDeleted`).
+ */
+export const DeleteSessionResponseSchema = z
+  .object({ id: z.string(), deleted: z.boolean(), workspaceDeleted: z.boolean() })
+  .strict();
+export type DeleteSessionResponse = z.infer<typeof DeleteSessionResponseSchema>;
+/**
+ * `DELETE /v1/sessions?metadata.<key>=<value>` (protocol 19): the sessions it deleted, and those
+ * it left (`skipped`, absent when none), each with why: `session_busy` while a turn runs.
+ */
+export const DeleteSessionsResponseSchema = z
+  .object({
+    deleted: z.array(z.string()),
+    skipped: z.array(z.object({ id: z.string(), code: z.string() }).strict()).optional(),
+  })
+  .strict();
+export type DeleteSessionsResponse = z.infer<typeof DeleteSessionsResponseSchema>;
+
+/** The schema id of a workspace's lifecycle events (its stream in the record, protocol 19). */
+export const WORKSPACE_EVENT_SCHEMA = "nylorun.workspace-event/1";
+export const WORKSPACE_EVENT_TYPES = [
+  "workspace.created",
+  "workspace.attached",
+  "workspace.detached",
+  "workspace.deleted",
+  // Its sandbox, a pod (Host feature `sandbox-pods`).
+  "workspace.running",
+  "workspace.resumed",
+  "workspace.suspended",
+  "workspace.relaunched",
+  "workspace.lost",
+  "workspace.reset",
+  "workspace.failed",
+  // Its sandbox was pointed at another agent version.
+  "workspace.repointed",
+  // egress-gate: every connection its sandbox opens.
+  "workspace.egress",
+] as const;
+export type WorkspaceEventType = (typeof WORKSPACE_EVENT_TYPES)[number];
+/** The payload of each workspace lifecycle event. */
+export const WORKSPACE_EVENT_PAYLOADS = {
+  "workspace.created": z
+    .object({ keep: z.boolean(), metadata: z.record(z.string(), z.string()) })
+    .passthrough(),
+  "workspace.attached": z.object({ sessionId: z.string() }).passthrough(),
+  "workspace.detached": z.object({ sessionId: z.string(), reason: z.enum(["reset", "delete"]) }).passthrough(),
+  /**
+   * Deleted by a `DELETE` (`delete`), with the session it was made for (`session`), or by the
+   * Tenant's retention once it went unused (`deleteAfter`).
+   */
+  "workspace.deleted": z
+    .object({ reason: z.enum(["delete", "session", "deleteAfter"]).optional() })
+    .passthrough(),
+  "workspace.running": AGENT_EVENT_PAYLOADS["agent.running"],
+  "workspace.resumed": AGENT_EVENT_PAYLOADS["agent.resumed"],
+  "workspace.suspended": z
+    .object({ reason: z.enum(["stop", "idle", "drain"]), diskBytes: z.number().int().nonnegative().optional() })
+    .passthrough(),
+  "workspace.relaunched": AGENT_EVENT_PAYLOADS["agent.relaunched"],
+  "workspace.lost": AGENT_EVENT_PAYLOADS["agent.lost"],
+  "workspace.reset": AGENT_EVENT_PAYLOADS["agent.reset"],
+  "workspace.failed": AGENT_EVENT_PAYLOADS["agent.failed"],
+  /**
+   * Its sandbox now runs the runtime section of agent version `to`, pointed there by a session
+   * that opened while none was running; `from` is the version before (`null` for its first). The
+   * disk was kept (`kept`).
+   */
+  "workspace.repointed": z
+    .object({ from: AgentVersionPinSchema.nullable(), to: AgentVersionPinSchema, kept: z.literal(true) })
+    .passthrough(),
+  /** A connection through egress-gate, with the turns running as it opened. */
+  "workspace.egress": EgressConnectionPayloadSchema.omit({ agentId: true }).extend({ workspaceId: z.string() }).passthrough(),
+} as const satisfies Record<WorkspaceEventType, z.ZodType>;
+export type WorkspaceEventPayload<T extends WorkspaceEventType> = z.infer<(typeof WORKSPACE_EVENT_PAYLOADS)[T]>;
+/** One lifecycle event on a workspace's stream, numbered from 0. */
+export const WorkspaceEventSchema = z
+  .object({
+    schema: z.literal(WORKSPACE_EVENT_SCHEMA),
+    eventId: z.string(),
+    tenantId: z.string(),
+    workspaceId: z.string(),
+    seq: z.number().int().nonnegative(),
+    time: z.string(),
+    type: z.enum(WORKSPACE_EVENT_TYPES),
+    payload: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type WorkspaceEvent = z.infer<typeof WorkspaceEventSchema>;
+export const ListWorkspaceEventsResponseSchema = z
+  .object({ events: z.array(WorkspaceEventSchema) })
+  .strict();
+
+/**
+ * Whether `value` is an agent grant (protocol 19, an identity file's `agents`): `*`, or an agent's
+ * name. A token caller opens sessions only on the agents its grants name.
+ */
+export function isAgentNameGrant(value: unknown): value is string {
+  return value === "*" || isAgentManifestName(value);
+}
+/** Whether `grants` (a token caller's agent grants, protocol 19) reach agent `name`. */
+export function agentNameGranted(grants: readonly string[] | undefined, name: string): boolean {
+  return (grants ?? []).some((grant) => grant === "*" || grant === name);
+}
+
+
+/**
+ * `GET /v1/me`: who the Runtime takes the caller to be. `agents` names the agents
+ * it may open sessions on (`*`, or names), and `workspaces` the workspaces it reaches beyond its
+ * own (`*`, or ids and `p/*` prefixes): a token caller always reaches a workspace whose owner
+ * guard is its subject.
+ */
+export const MeResponseSchema = z
+  .object({
+    subject: z
+      .string()
+      .optional()
+      .meta({ description: "The person the request acts for; absent for an application key alone" }),
+    scopes: z.array(z.enum(CALLER_SCOPES)),
+    agents: AgentAllowlistSchema,
+    workspaces: AgentAllowlistSchema,
+    via: z.string().meta({
+      description:
+        "How the caller authenticated: `application:<principalId>`, `management:<principalId>`, `subject` or `issuer:<name>`",
+    }),
+  })
+  .strict();
+export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+/**
+ * `POST /v1/tenant/reset`: deletes the Tenant's `sessions` (and the workspaces
+ * sessions made for themselves, `keep: false`), its `workspaces` (with every session in them), or
+ * `all` of it, its agents (definitions) included.
+ */
+export const ResetTenantRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    scope: z.enum(["sessions", "workspaces", "all"]),
+    activeWork: z.enum(["drain", "cancel"]),
+  })
+  .strict();
+export type ResetTenantRequest = z.infer<typeof ResetTenantRequestSchema>;
+
+/**
+ * `POST /v1/tenant/credential-coverage`: which credential each remote MCP server of
+ * agent version `agent` (`name`, its latest, or `name@n`) would get in a session in `workspace`,
+ * from that workspace's vault. It reads no secret and calls no server.
+ */
+export const CredentialCoverageRequestSchema = z
+  .object({
+    requestId: RequestIdSchema.optional(),
+    agent: AgentVersionRefSchema,
+    workspace: WorkspaceIdSchema,
+  })
+  .strict();
+export type CredentialCoverageRequest = z.infer<typeof CredentialCoverageRequestSchema>;
+export const CredentialCoverageSchema = z
+  .object({
+    agent: AgentVersionPinSchema,
+    workspace: z.string(),
+    /** True when every entry is `covered`. */
+    complete: z.boolean(),
+    /** One per declared MCP server: the agent's, then its agents'. */
+    entries: z.array(CredentialCoverageEntrySchema),
+  })
+  .strict();
+export type CredentialCoverage = z.infer<typeof CredentialCoverageSchema>;
+
+/**
+ * `GET /v1/tenant/workspace-events` (protocol 19, the Management API): every workspace's
+ * lifecycle events, in commit order, a page at a time.
+ */
+export const WorkspaceEventsExportSchema = z
+  .object({
+    events: z.array(WorkspaceEventSchema),
+    next: z.string().nullable(),
+    caughtUp: z.boolean(),
+    asOf: z.string(),
+  })
+  .strict();
+export type WorkspaceEventsExport = z.infer<typeof WorkspaceEventsExportSchema>;
+
+/** `GET /v1/tenant`: the Tenant's status, with its workspaces by id. */
+export const TenantStatusSchema = tenantStatusBase
+  .extend({ workspaces: z.array(z.object({ workspaceId: z.string() }).strict()) })
+  .strict();
+export type TenantStatus = z.infer<typeof TenantStatusSchema>;
+

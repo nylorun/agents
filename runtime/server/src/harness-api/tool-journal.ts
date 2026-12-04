@@ -4,7 +4,7 @@
  *
  * Delivery. A tool call is sent at least once, and every send carries its effect
  * id as the key. After a crash, a shutdown or a lost gate hop, a row still `invoking` is sent
- * again: an MCP or HTTP tool call (it crosses the Tool Gate, which hands the tool the key) up to
+ * again: an MCP tool call (it crosses the Tool Gate, which hands the tool the key) up to
  * the Tenant's Runtime limit `toolAttempts` sends, then it fails to the model as
  * `tool.interrupted`. A sandbox or
  * core-served call has no key to dedupe on, so a crash fails it to the model at once, and
@@ -14,15 +14,14 @@
  * 15), `attempts`, `startedAt` and `settledAt`. An older row has none of them.
  *
  * Spans. `tool.completed` also carries the call's effect id, the Tool Gate's own start
- * and end of its last send (`gate`, from its `tool_crossings` row: MCP and HTTP calls through
+ * and end of its last send (`gate`, from its `tool_crossings` row: MCP calls through
  * the gateway, while the row is kept), and what the tool policy did when it did more than allow
- * (`policy`). A flow's HTTP stage, which names no tool call, ends in `node.completed` instead.
+ * (`policy`). A flow's tool stage, which names no tool call, ends in `node.completed` instead.
  */
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { pluginOf, type AgentManifest, type PluginLabel } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import { isFlowToolEffect } from "../core/flow-host.js";
-import { declaredHttpTool } from "../gates/http-tool.js";
 import type { Session } from "../tenant/context.js";
 import {
   toolCompleted,
@@ -34,16 +33,40 @@ import {
 } from "../tenant/transcript.js";
 import type { EffectDoc, Tx } from "../store/types.js";
 import { toolCallDuration, toolCallStatus } from "./tool-status.js";
+import { runtimeOperationOf } from "@nylorun/core/engine";
+
+/** Why the Tenant's tool policy held a call for a person's approval, and since when. */
+export interface PolicyHold {
+  reason: string;
+  at: string;
+}
+
+/**
+ * A call that asks a person something itself (`ask`, `request_connection`, which the Runtime
+ * serves): what the turn's interaction shows (kind `response`), and since when. A person's
+ * `respond` settles it; no tool policy decides it.
+ */
+export interface PersonHold {
+  kind: "question" | "connection";
+  prompt: string;
+  metadata: Record<string, unknown>;
+  at: string;
+}
+
+/** The person's request a held row waits on, or undefined for a policy hold or no hold. */
+export function personHoldOf(row: Pick<ToolRowFacts, "hold">): PersonHold | undefined {
+  return row.hold !== undefined && "kind" in row.hold ? row.hold : undefined;
+}
 
 /** A tool row's journal facts, kept in its body. */
 export interface ToolRowFacts {
-  /** Why the Tool Gate held the call for approval, and since when. */
-  hold?: { reason: string; at: string };
+  /** Why the call waits `held` for a person: the tool policy's approval, or its own request. */
+  hold?: PolicyHold | PersonHold;
   /** A person's approval of a held call: the gate then sends it. */
   approval?: { approved: true; at: string; by?: string };
   toolKind?: ToolCallKind;
   server?: string;
-  /** The tool's identity: an MCP tool's name on `server`, an HTTP tool's declared name. */
+  /** The tool's identity: an MCP tool's name on `server` (an HTTP tool's declared name, refused). */
   tool?: string;
   /** The skill the call ran, and the plugin that brought its skill or MCP server. */
   skill?: string;
@@ -69,9 +92,9 @@ export type ToolRow = EffectDoc &
 export interface ToolCallPlace {
   /** Its target's kind; absent for a call that names none (an author's code tool). */
   toolKind?: ToolCallKind;
-  /** Its MCP server or, for an agent's HTTP tool, its URL's host. */
+  /** Its MCP server. */
   server?: string;
-  /** Its identity: an MCP tool's own name on the server, an HTTP tool's declared name. */
+  /** Its identity: an MCP tool's own name on the server (an HTTP tool's declared name, refused). */
   tool?: string;
   skill?: string;
   plugin?: PluginLabel;
@@ -79,8 +102,8 @@ export interface ToolCallPlace {
 
 /**
  * Where a tool call runs, and what it traces to (protocol 15): its target's kind; an MCP call
- * names its identity (server and tool) and the plugin that brought the server, an HTTP call its
- * declared name and its URL's host. The skill the effect names (`skill`: a skill tool's, or a
+ * names its identity (server and tool) and the plugin that brought the server; an HTTP call, which
+ * the record refuses, its declared name. The skill the effect names (`skill`: a skill tool's, or a
  * sandbox call in a skill's folder) is kept when the agent has it, with the plugin that brought it.
  */
 export function toolKindOf(
@@ -90,6 +113,10 @@ export function toolKindOf(
 ): ToolCallPlace {
   const target = request.target;
   const kind = target?.kind;
+  // An operation the Runtime serves: its identity is the operation, as the policy names it,
+  // whether the harness named it so or called it as a tool of the `nylorun` server.
+  const operation = runtimeOperationOf(target);
+  if (operation !== undefined) return { toolKind: "runtime", tool: operation };
   if (target?.kind === "mcp") {
     const plugin = pluginOf(agentManifest, { server: target.server });
     return {
@@ -99,12 +126,8 @@ export function toolKindOf(
       ...(plugin === undefined ? {} : { plugin }),
     };
   }
-  if (target?.kind === "http") {
-    const host = httpHostOf(declaredHttpTool(s.manifest, request.agent?.id, target.tool)?.http.url);
-    return { toolKind: "http", ...(host === undefined ? {} : { server: host }), tool: target.tool };
-  }
-  // An operation the Runtime serves: its identity is the operation, as the policy names it.
-  if (target?.kind === "runtime") return { toolKind: "runtime", tool: target.operation };
+  // An HTTP tool of a manifest saved before: refused, and kept by its declared name.
+  if (target?.kind === "http") return { toolKind: "http", tool: target.tool };
   const skill =
     request.skill !== undefined && agentManifest?.skills?.[request.skill] !== undefined
       ? request.skill
@@ -117,15 +140,6 @@ export function toolKindOf(
   };
 }
 
-/** The host (and port, when it names one) of an HTTP tool's URL. */
-function httpHostOf(url: string | undefined): string | undefined {
-  if (url === undefined) return undefined;
-  try {
-    return new URL(url).host || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The facts a new tool row starts with: its first send, now. */
 export function firstSend(kind: ToolCallPlace, now = new Date()): ToolRowFacts {
@@ -161,7 +175,8 @@ export function factsOf(row: ToolRow, status: ToolCallStatus, gate?: GateTimes):
  * it for a person (`ask`, with who approved it, when someone did), or refused it unsent (`deny`).
  */
 export function policyOf(row: ToolRow): ToolPolicyFact | undefined {
-  if (row.hold)
+  // A call that asks a person itself was never the policy's to hold.
+  if (row.hold && !("kind" in row.hold))
     return {
       decision: "ask",
       reason: row.hold.reason,
@@ -187,7 +202,7 @@ async function gateOf(t: Tx, row: ToolRow): Promise<GateTimes | undefined> {
 
 /**
  * Settles a tool row with `value` (`completed`) or as `cancelled`, and writes its one
- * `tool.completed` (an agent's tool call), or `node.completed` (a flow's HTTP stage or verifier,
+ * `tool.completed` (an agent's tool call), or `node.completed` (a flow's tool stage,
  * which names no call). Writes `row`.
  */
 export async function settleToolRow(

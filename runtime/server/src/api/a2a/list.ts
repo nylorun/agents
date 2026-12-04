@@ -14,7 +14,7 @@
  * `INPUT_REQUIRED` for a question (the index's `waitingFor`). A queued message no turn took yet
  * (`SUBMITTED`) is not a turn, so it is not listed.
  */
-import type { LiveEvent, TurnStatus } from "@nylorun/core/contracts";
+import { parseAgentRef, type LiveEvent, type TurnStatus } from "@nylorun/core/contracts";
 import type { TurnState } from "../../store/postgres/turns.js";
 import { encodeCursor } from "../../record/index.js";
 import { historyCursor, readCursor } from "../../reads/cursor.js";
@@ -162,6 +162,7 @@ export async function turnEventsOf(
 export interface ListCaller {
   readonly ctx: TenantContext;
   readonly access: SessionAccess;
+  /** The agent (`name` or `name@n`), whose sessions run in many workspaces. */
   readonly agentId: string;
 }
 
@@ -200,7 +201,7 @@ export async function listTasks(
   const { turns, total } = await ctx.store.tx((t) =>
     t.listTurns({
       ownerUserId: owner,
-      agentId,
+      agentName: parseAgentRef(agentId)?.name ?? agentId,
       a2a: true,
       ...(params.contextId === undefined
         ? {}

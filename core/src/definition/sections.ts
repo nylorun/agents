@@ -16,9 +16,14 @@ import type {
 } from "../types/manifest.js";
 import type { WorkflowManifest } from "../types/workflow.js";
 import { DEFAULT_HARNESS } from "../utils/harness-id.js";
-import { forEachFlowNode } from "./flow/paths.js";
 
-/** What the loop needs of the runtime: a pod, any sandbox (`virtual` or `pod`), or nothing. */
+// Agent manifest v9 lowers to the v8 body every function here reads (`agent-plugin.ts`).
+export { lowerManifestV9, lowerManifestV9Checked, type ManifestV9Issue } from "./agent-plugin.js";
+
+/**
+ * What the loop needs of the runtime: a pod for a custom harness, a sandbox for skills (also a
+ * pod: every sandbox is one), or nothing.
+ */
 export type SandboxNeed = "pod" | "sandbox" | "none";
 
 export function isWorkflowHarness(harness: HarnessSection): harness is WorkflowHarnessSection {
@@ -52,14 +57,14 @@ export function sandboxNeedOf(harness: HarnessSection): SandboxNeed {
 /** Whether a runtime of `kind` gives the loop what it needs. */
 export function kindMeets(kind: RuntimeSection["kind"], need: SandboxNeed): boolean {
   if (need === "pod") return kind === "pod";
-  if (need === "sandbox") return kind === "virtual" || kind === "pod";
+  if (need === "sandbox") return kind === "pod";
   return true;
 }
 
 /**
  * A credential URL as the vault compares it: origin, path and query, with the default port and
  * no fragment. Undefined for a URL the vault would refuse. The vault binds a `bearer` or
- * `headers` credential to one URL and sends it to a server or HTTP tool declared at exactly that
+ * `headers` credential to one URL and sends it to a server declared at exactly that
  * URL, so a slot covers a server when the two normalize the same.
  */
 export function normalizeCredentialUrl(input: string): string | undefined {
@@ -88,9 +93,8 @@ export function runtimeOf(manifest: Pick<AgentManifestV8, "runtime">): RuntimeSe
  * order. Empty when they fit:
  *
  * 1. A custom harness (`harness.id` not `nylorun`) needs `runtime.kind` `pod` with an `image`.
- * 2. Every credential the harness names is a declared slot of the right type: an MCP server's,
- *    HTTP tool's, flow HTTP stage's or HTTP verifier's `credential` (an embedded agent's too) a
- *    `bearer` or `headers` slot bound to its URL, a skill's `secrets` `environment_secret` or
+ * 2. Every credential the harness names is a declared slot of the right type: an MCP server's
+ *    `credential` a `bearer` or `headers` slot bound to its URL, a skill's `secrets` `environment_secret` or
  *    `environment_variable` slots.
  * 3. The runtime's kind gives the harness the sandbox it needs (`sandboxNeedOf`).
  */
@@ -138,38 +142,10 @@ export function sectionGapsAt(manifest: Pick<AgentManifestV8, "harness" | "runti
     if (want === undefined || normalizeCredentialUrl(slot.url) !== want)
       gap(path, `${where} ${quoted(name)} is bound to ${slot.url}, not to ${what}'s URL ${url}`);
   };
-  // The Tool Gate sends an HTTP target's `credential` from the vault by that name, wherever the
-  // target sits: an agent's HTTP tool, a flow's HTTP stage or HTTP verifier, or one of an
-  // embedded agent's.
-  const agentTools = (tools: AgentManifest["tools"], at: string, path: readonly (string | number)[]): void => {
-    for (const [index, tool] of (tools ?? []).entries()) {
-      if (tool.http?.credential !== undefined)
-        urlSlot(`${at}.tools.${tool.name}.http.credential`, [...path, "tools", index, "http", "credential"], tool.http.credential, tool.http.url, "an HTTP tool");
-      if (tool.agent !== undefined) embedded(tool.agent, `${at}.tools.${tool.name}.agent`, [...path, "tools", index, "agent"]);
-    }
-  };
-  const flowStages = (flow: Pick<WorkflowManifest, "root" | "agents">, at: string, path: readonly (string | number)[]): void => {
-    forEachFlowNode(flow.root, ({ node, key, role }) => {
-      const http = "http" in node ? node.http : "tool" in node ? node.tool.http : undefined;
-      if (http?.credential !== undefined)
-        urlSlot(
-          `${at}.root stage ${quoted(key)} http.credential`,
-          [...path, "root"],
-          http.credential,
-          http.url,
-          role === "verify" ? "an HTTP verifier" : "an HTTP stage",
-        );
-    });
-    for (const [id, agent] of Object.entries(flow.agents)) embedded(agent, `${at}.agents.${id}`, [...path, "agents", id]);
-  };
-  const embedded = (agent: AgentManifest | WorkflowManifest, at: string, path: readonly (string | number)[]): void =>
-    "kind" in agent ? flowStages(agent, at, path) : agentTools(agent.tools, at, path);
-  if (isWorkflowHarness(harness)) flowStages(harness, "harness", ["harness"]);
-  else {
+  if (!isWorkflowHarness(harness)) {
     for (const [key, server] of Object.entries(harness.mcpServers ?? {}))
       if (server.credential !== undefined)
         urlSlot(`harness.mcpServers.${key}.credential`, ["harness", "mcpServers", key, "credential"], server.credential, server.url, "an MCP server");
-    agentTools(harness.tools, "harness", ["harness"]);
     for (const [key, skill] of Object.entries(harness.skills ?? {}))
       for (const name of skill.secrets ?? []) {
         const slot = slots[name];
@@ -289,3 +265,46 @@ export function pluginsOf(loop: AgentManifest | WorkflowManifest): PluginManifes
       byName.set(item.plugin.name, { ...item.plugin });
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The error code of a definition that uses a built-in the Runtime does not serve. */
+export const BUILTIN_UNAVAILABLE = "builtin_unavailable";
+
+/** Why `removedBuiltinRefusal` refuses a manifest: what to say, what to do, and the fields. */
+export interface RemovedBuiltinRefusal {
+  readonly message: string;
+  readonly fix: string;
+  /** The fields that use them, as an agent manifest v8 names them. */
+  readonly fields: readonly string[];
+}
+
+/**
+ * Why a new version of `manifest` is refused: it uses the memory or triggers built-ins, which the
+ * Runtime no longer serves to new versions. That is `harness.memory` or `harness.engine.triggers`
+ * (in an agent plugin or a folder, the `nylorun-memory` and `nylorun-triggers` plugins),
+ * `runtime.triggers` or `runtime.selfWake`. Versions saved before still read and still run.
+ * Undefined when it uses none.
+ */
+export function removedBuiltinRefusal(manifest: Pick<AgentManifestV8, "harness" | "runtime">): RemovedBuiltinRefusal | undefined {
+  const fields: string[] = [];
+  const { harness } = manifest;
+  if (!isWorkflowHarness(harness)) {
+    const plugins = new Set((harness.engine?.plugins ?? []).map((plugin) => plugin.name));
+    if (harness.memory !== undefined || plugins.has("nylorun-memory")) fields.push("harness.memory");
+    if (harness.engine?.triggers === true || plugins.has("nylorun-triggers")) fields.push("harness.engine.triggers");
+  }
+  if (Object.keys(manifest.runtime?.triggers ?? {}).length > 0) fields.push("runtime.triggers");
+  if (manifest.runtime?.selfWake === true) fields.push("runtime.selfWake");
+  if (fields.length === 0) return undefined;
+  const names = fields.map((field) => BUILTIN_FIELD_NAMES[field]!);
+  return {
+    message: `This Runtime does not serve agent memory or triggers to new versions, and this manifest uses them: ${names.join(", ")}. Versions saved before keep them.`,
+    fix: `Remove ${names.join(", ")} and save again.`,
+    fields,
+  };
+}
+const BUILTIN_FIELD_NAMES: Readonly<Record<string, string>> = {
+  "harness.memory": "harness.memory (the nylorun-memory plugin)",
+  "harness.engine.triggers": "harness.engine.triggers (the nylorun-triggers plugin)",
+  "runtime.triggers": "runtime.triggers",
+  "runtime.selfWake": "runtime.selfWake",
+};

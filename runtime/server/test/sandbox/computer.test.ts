@@ -141,7 +141,6 @@ describe("a computer's disk operations (disk versions)", () => {
       scope: "tn_disk",
       records: memorySandboxRecords(),
       backends: [backend],
-      preference: "auto",
       ephemeral: false,
       emit: async () => undefined,
     });

@@ -1,7 +1,7 @@
 /**
  * `nylorun init <path>`: writes a new agent folder's `AGENT.md`, named after
- * the path's last segment (`init agents/hello` names it `hello`). `--example` adds a tool, an
- * MCP server and a trigger, each explained in the folder's README.md, and the result passes
+ * the path's last segment (`init agents/hello` names it `hello`). `--example` adds an MCP server,
+ * explained in the folder's README.md, and the result passes
  * `nylorun check`. It also sets up the project, at the nearest directory with `.git` (else the
  * working directory), once:
  *
@@ -27,8 +27,7 @@ export const initUsage = `nylorun init <path> [--description <text>] [--example]
 Writes <path>/AGENT.md, the smallest agent folder: frontmatter with its name (the path's last
 segment, so init agents/hello names it hello) and description, and its instructions below.
 
-  --example                           also write tools/get_order.json, mcp.json and
-                                      triggers/new-order.md, with a README.md that explains each
+  --example                           also write mcp.json, with a README.md that explains it
 
 The first run in a project (the nearest directory with .git, else this one) also writes
 .gitattributes (* text=auto eol=lf), ignores .nylorun/credentials.json in .gitignore, and maps the
@@ -52,7 +51,6 @@ export function schemaMappings(root: string, folder: string): { fileMatch: strin
   const base = parent === "" ? relative(root, folder).split(sep).join("/") : `${parent}/**`;
   return [
     { fileMatch: [`${base}/runtime.json`], url: `${SCHEMA_BASE}/runtime.2.json` },
-    { fileMatch: [`${base}/tools/*.json`], url: `${SCHEMA_BASE}/tool.json` },
     { fileMatch: [`${base}/flow.json`], url: `${SCHEMA_BASE}/flow.json` },
     { fileMatch: [`${base}/mcp.json`, `!${base}/plugins/**`], url: `${SCHEMA_BASE}/mcp.json` },
   ];
@@ -134,16 +132,6 @@ async function setUpProject(root: string, folder: string, show: (path: string) =
 
 /** The files `--example` adds, by path in the folder. */
 function exampleFiles(name: string): Record<string, string> {
-  const tool = {
-    description: "Look up one order by its id: its status, items and total.",
-    inputSchema: {
-      type: "object",
-      properties: { orderId: { type: "string", description: "The order's id, such as A-1001." } },
-      required: ["orderId"],
-      additionalProperties: false,
-    },
-    http: { url: "https://orders.example.com/lookup", method: "POST", timeoutMs: 15000, credential: "ORDERS_TOKEN" },
-  };
   const mcp = {
     mcpServers: {
       orders: {
@@ -153,39 +141,21 @@ function exampleFiles(name: string): Record<string, string> {
       },
     },
   };
-  const trigger = `---
-# A trigger starts a turn with no person in the chat. This one is a webhook: the Runtime gives it
-# a URL and a signing secret (nylorun agents triggers new-secret ${name} new-order), and each signed
-# POST runs the prompt below.
-# On a schedule instead: schedule: "0 9 * * 1-5" with timezone: Europe/London, and no webhook.
-# Once, at a set time: at: 2026-11-01T09:00:00+05:30, and no webhook.
-webhook: standard-webhooks
-# Each run opens a new session. A session id here sends every run to that one session.
-session: new
----
-A new order arrived. Look it up with get_order and summarize it in two sentences.
-`;
   const readme = `# ${name}
 
-An agent folder (\`nylorun init --example\`). \`nylorun check\` compiles it offline, and
-\`nylorun apply --agent\` saves it and makes the Agent \`${name}\`. Every file but this one is part
-of the agent; the example ones are placeholders to replace or delete.
+An agent folder (\`nylorun init --example\`). \`nylorun check\` compiles it offline,
+\`nylorun apply\` publishes the agent \`${name}\`, and \`nylorun chat ${name}\` runs it. Every file
+but this one is part of the agent; the example ones are placeholders to replace or delete.
 
 - \`AGENT.md\`: the name and description (frontmatter), then the instructions.
-- \`tools/get_order.json\`: an HTTP tool. The file name is the tool's name; the model reads its
-  \`description\` and \`inputSchema\`. \`http.credential\` names a secret slot, \`ORDERS_TOKEN\`, sent as
-  a bearer token: set it with \`nylorun agents secrets put ${name} ORDERS_TOKEN\` (piped in).
-- \`mcp.json\`: MCP servers, in Agent Plugins syntax. \`\${ORDERS_MCP_TOKEN}\` in a header is a secret
-  slot too, never a value: never write a literal token here.
-- \`triggers/new-order.md\`: a trigger. The frontmatter says when it fires (\`webhook\`, \`schedule\` or
-  \`at\`) and which session it runs in; the body is the prompt. Its comments show the other kinds.
-
-Until a required secret is set, the Agent lists it under \`attention\` (\`nylorun agents get ${name}\`).
+- \`mcp.json\`: MCP servers, in Agent Plugins syntax: the agent's tools, such as the \`orders\`
+  server's \`get_order\`, which the model sees as \`orders__get_order\`. \`\${ORDERS_MCP_TOKEN}\` in a
+  header names a secret slot, never a value: never write a literal token here. Set it in the
+  workspace its sessions run in, \`nylorun workspaces secrets put <workspace> ORDERS_MCP_TOKEN\`
+  (piped in), and open them there: \`nylorun chat ${name} --workspace <workspace>\`.
 `;
   return {
-    "tools/get_order.json": `${JSON.stringify(tool, null, 2)}\n`,
     "mcp.json": `${JSON.stringify(mcp, null, 2)}\n`,
-    "triggers/new-order.md": trigger,
     "README.md": readme,
   };
 }
@@ -221,7 +191,7 @@ export async function initCommand(deps: StackDeps, args: readonly string[]): Pro
   for (const note of await setUpProject(projectRootOf(cwd), dir, show)) deps.out(note);
   const at = show(dir);
   deps.out(
-    `Next: nylorun check ${at}, then nylorun apply ${at} --agent to save it and make the Agent ${name}, then nylorun chat ${name}.`,
+    `Next: nylorun check ${at}, then nylorun apply ${at} to publish it, then nylorun chat ${name}.`,
   );
   return 0;
 }

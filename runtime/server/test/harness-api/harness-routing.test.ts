@@ -1,10 +1,10 @@
 /**
- * Harness ids and routing: a session pins its harness when it opens (its Agent's
- * manifest's `harness.id`, else ours), and only a connection that said that id in `hello` takes
- * its runs. A custom harness runs from its pod's image (protocol 16): its Agent is a pod Agent,
- * and the pod's host takes its sessions' runs. A custom harness and ours share an installation
- * without taking each other's sessions; placement is keyed by the real id; an Agent id made
- * again with another harness refuses the old sessions' turns.
+ * Harness ids and routing: a session pins its harness when it opens (its agent version's
+ * `harness.id`, else ours), and only a connection that said that id in `hello` takes its runs. A
+ * custom harness runs from its pod's image: its workspace's sandbox is a pod, and the pod's host
+ * takes its sessions' runs. A custom harness and ours share an installation without taking each
+ * other's sessions; placement is keyed by the real id; a session on another harness's version
+ * repoints a workspace, and each session keeps the harness it pinned.
  */
 import { afterEach, expect, it } from "vitest";
 import { HARNESS_API_VERSION, memoryChannels, type HarnessChannel } from "@nylorun/core/harness-api";
@@ -41,11 +41,12 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
   return { status: response.status, body: (await response.json().catch(() => undefined)) as any };
 }
 
-async function openOn(runtime: Started, id: string, agent: string) {
-  return call(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `session-${id}`, agent, ownerUserId: "u" });
+/** Opens session `id` on agent `agent` (default `acme-mini`) in workspace `workspace`. */
+async function openOn(runtime: Started, id: string, workspace: string, agent = "acme-mini") {
+  return call(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `session-${id}`, agent, workspace, ownerUserId: "u" });
 }
 
-/** Pod Agent env-acme, from manifest `name`, run by harness `harness`. */
+/** Pod workspace env-acme and agent `name`, run by harness `harness`. */
 const acmeAgent = (runtime: Started, harness = "acme-mini", name = harness) =>
   deployCustom(runtime.url, server, plain, { id: "env-acme", harness, name });
 
@@ -53,13 +54,14 @@ it("pins each session's harness, and gives its runs only to that harness", async
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
   await acmeAgent(runtime);
+  // The session points the workspace's pod at the custom harness, whose host then says hello.
+  expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
   const ours = attach(runtime);
   const acme = attachHost(runtime, "env-acme", cleanups);
   await ours.request("hello", hello("nylorun"));
   await acme.request("hello", hello("acme-mini"));
 
   await openSession(runtime, "s-ours");
-  expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
   expect((await call(runtime, "GET", "/v1/sessions/s-ours")).body).toMatchObject({ harness: "nylorun" });
   expect((await call(runtime, "GET", "/v1/sessions/s-acme")).body).toMatchObject({ harness: "acme-mini" });
 
@@ -111,41 +113,20 @@ it("keys placement by the harness id: '*' with no hosts refuses a harness the ma
   });
 });
 
-it("refuses a turn of a session whose Agent was made again with another harness", async () => {
+it("keeps each session's harness when a session on another harness's version repoints the workspace", async () => {
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
   await acmeAgent(runtime);
-  await openSession(runtime, "s-other", true);
   expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
-  // An Agent's manifest and harness are fixed for its life: another manifest is refused...
   await deployCustom(runtime.url, server, plain, { id: "env-next", harness: "acme-next", name: "acme-next" });
-  const changed = await call(runtime, "PUT", "/v1/agents/env-acme", { manifest: "acme-next" });
-  expect(changed.status).toBe(409);
-  expect(changed.body).toMatchObject({ code: "agent_fixed_field" });
-  // ...but the id can name a new one, made from a manifest with another harness.
-  const deleted = await call(runtime, "DELETE", "/v1/agents/env-acme");
-  expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
-  // A pod Agent is gone once its pod is.
-  const remade = await until(
-    () => call(runtime, "PUT", "/v1/agents/env-acme", { manifest: "acme-next" }),
-    (reply) => reply.body?.code !== "agent_busy",
-    "the old Agent to be gone",
-  );
-  expect(remade.status, JSON.stringify(remade.body)).toBe(200);
-  const turn = await call(runtime, "POST", "/v1/sessions/s-acme/commands", {
-    type: "message",
-    requestId: "m1",
-    idempotencyKey: "m1",
-    content: "hello",
+  // No turn runs in it: the workspace follows the new session's version.
+  expect((await openOn(runtime, "s-next", "env-acme", "acme-next")).status).toBe(200);
+  expect((await call(runtime, "GET", "/v1/workspaces/env-acme")).body).toMatchObject({
+    sandboxAgent: { name: "acme-next" },
+    sandbox: { harness: "acme-next" },
   });
-  expect(turn.status).toBe(409);
-  expect(turn.body).toMatchObject({
-    code: "harness_mismatch",
-    details: { harness: "acme-mini", agentHarness: "acme-next" },
-  });
-  // A session opened now pins the new harness.
-  expect((await openOn(runtime, "s-next", "env-acme")).status).toBe(200);
   expect((await call(runtime, "GET", "/v1/sessions/s-next")).body).toMatchObject({ harness: "acme-next" });
+  expect((await call(runtime, "GET", "/v1/sessions/s-acme")).body).toMatchObject({ harness: "acme-mini" });
 });
 
 it("needs an image for a pod Agent whose harness is not ours: the image is the harness", () => {
@@ -156,7 +137,8 @@ it("needs an image for a pod Agent whose harness is not ours: the image is the h
     kind: "recipe",
     recipe: { harness: "acme-mini", image: "ghcr.io/acme/mini:1" },
   });
-  expect(resolveRecipe("virtual", { harness: "acme-mini" }, config)).toMatchObject({ kind: "recipe" });
+  // Kind none runs no image: the sections' check, not the recipe, says where its harness runs.
+  expect(resolveRecipe("none", { harness: "acme-mini" }, config)).toMatchObject({ kind: "recipe" });
 });
 
 it("runs a custom harness's image as the pod's entrypoint, and copies our engine in only for ours", () => {
@@ -179,7 +161,7 @@ it("saves a custom harness only on a pod with an image", async () => {
   cleanups.push(() => runtime.close());
   for (const [runtimeSection, gap] of [
     [undefined, 'harness.id "acme-mini" needs runtime.kind "pod"; the manifest has no runtime section'],
-    [{ kind: "virtual" }, 'harness.id "acme-mini" needs runtime.kind "pod"; the runtime is "virtual"'],
+    [{ kind: "none" }, 'harness.id "acme-mini" needs runtime.kind "pod"; the runtime is "none"'],
     [{ kind: "pod" }, 'harness.id "acme-mini" needs runtime.image'],
   ] as const) {
     const saved = await writeManifest(
@@ -210,6 +192,6 @@ it("never serves a custom harness's session from our harness's workspaces", asyn
   // Only the pod's host serves its workspace, and none is connected: the request is refused,
   // never sent to ours.
   expect(read.status).toBe(409);
-  expect(read.body).toMatchObject({ code: "agent_unavailable" });
+  expect(read.body).toMatchObject({ code: "workspace_unavailable" });
   expect(asked).toEqual([]);
 });

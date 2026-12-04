@@ -1,11 +1,10 @@
 /**
  * The Tool Gate seam. Every tool call that leaves the loop crosses one
- * `ToolGate`: a remote MCP server's connection and calls, and an HTTP tool's request.
- * The gate owns what those need that the loop must not hold: the MCP and HTTP tool credentials,
- * and the outbound route.
+ * `ToolGate`: a remote MCP server's connection and calls. The gate owns what those need that the
+ * loop must not hold: the MCP credentials, and the outbound route.
  *
  * Two implementations: `inProcessToolGate` (embedding, the ephemeral Runtime, tests), which
- * opens remote servers and calls HTTP tools in this process, and the HTTP client of the gates
+ * opens remote servers in this process, and the HTTP client of the gates
  * service (`tool-client.ts`, the `gateway` container). The sandbox tools never cross it. A
  * harness's MCP pool opens every server through a gate (`openMcp`), in process too (protocol
  * 15): the vault authorizes a connection only here.
@@ -13,9 +12,21 @@
 import { openMcpServer, type LiveConnection } from "../mcp/connect.js";
 import { findServer, type McpServerRef } from "../mcp/pool.js";
 import type { AgentManifest } from "@nylorun/core/define";
+import type { RuntimeLimits } from "@nylorun/core/contracts";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import type { Logger } from "../tenant/types.js";
-import { runHttpTool, type HttpOutcome, type HttpToolCall, type HttpToolTenant } from "./http-tool.js";
+import type { AuthorizeResult } from "../vault/service.js";
+import type { McpCredentialRequest } from "../vault/sources.js";
+
+/**
+ * What the in-process gate reads of the Tenant: a session's pinned manifest, its credentials, and
+ * the Runtime limits an MCP connection keeps to.
+ */
+export interface ToolGateTenant {
+  session(sessionId: string): Promise<{ readonly manifest: unknown } | undefined>;
+  authorize(sessionId: string, request: McpCredentialRequest): Promise<AuthorizeResult>;
+  limits(): Promise<Pick<RuntimeLimits, "errorExcerptChars">>;
+}
 
 export interface ToolGate {
   /**
@@ -25,13 +36,7 @@ export interface ToolGate {
    */
   openMcp?(server: McpServerRef): Promise<LiveConnection>;
   /**
-   * Calls an HTTP tool of a session, keyed by the call's effect id. A failed request is
-   * a failed outcome; it throws only when the call's fate is unknown (the gate was lost, or the
-   * call was lost with it) or `signal` aborts. Absent: this Runtime cannot run HTTP tools.
-   */
-  callHttp?(call: HttpToolCall, signal: AbortSignal): Promise<HttpOutcome>;
-  /**
-   * True when a keyed MCP or HTTP tool call outlives the caller's process (the gates
+   * True when a keyed MCP tool call outlives the caller's process (the gates
    * service): after a takeover or a shutdown, re-sending it joins the call or returns its outcome,
    * and a call lost with the gateway runs again under the same key.
    */
@@ -41,20 +46,17 @@ export interface ToolGate {
 }
 
 /**
- * The Tool Gate in the caller's process: remote MCP servers and HTTP tools with `tenant`'s
- * sessions and vault. `openMcp` finds the server in the session's pinned manifest (as the gates
+ * The Tool Gate in the caller's process: remote MCP servers with `tenant`'s sessions and vault. `openMcp` finds the server in the session's pinned manifest (as the gates
  * service does), so a caller names a server, never a URL or a credential. `open` replaces how a
  * server is opened (tests).
  */
 export function inProcessToolGate(
   policy: OutboundPolicy = {},
-  tenant?: HttpToolTenant & { readonly logger?: Logger; readonly open?: typeof openMcpServer },
+  tenant?: ToolGateTenant & { readonly logger?: Logger; readonly open?: typeof openMcpServer },
 ): ToolGate {
   if (!tenant) return {};
   const open = tenant.open ?? openMcpServer;
   return {
-    callHttp: (call: HttpToolCall, signal: AbortSignal) =>
-      runHttpTool(tenant, call, { policy, signal, ...(tenant.logger ? { logger: tenant.logger } : {}) }),
     async openMcp(server: McpServerRef) {
       const session = await tenant.session(server.sessionId);
       if (!session) throw new Error(`Session ${server.sessionId} not found`);

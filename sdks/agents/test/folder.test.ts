@@ -104,7 +104,7 @@ describe(".nyloignore", () => {
 describe("runtime.json extends", () => {
   it("packs the merge, the folder's own keys winning, and names its origin; the file on disk is unchanged", async () => {
     const repo = folder({
-      "platform/base.runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: ["a.example.com"], mode: "allowlist" }, limits: { turnSeconds: 60 } }),
+      "platform/base.runtime.json": JSON.stringify({ kind: "pod", network: { allowedHosts: ["a.example.com"], mode: "allowlist" }, limits: { turnSeconds: 60 } }),
       "platform/pod.runtime.json": JSON.stringify({ $schema: "https://example.com/x.json", extends: "./base.runtime.json", kind: "pod", limits: { turnSeconds: 120 } }),
       "agents/triage/AGENT.md": AGENT,
       "agents/triage/runtime.json": JSON.stringify({ extends: "../../platform/pod.runtime.json", network: { allowedHosts: ["b.example.com"] } }),
@@ -146,13 +146,13 @@ describe("runtime.json extends", () => {
 
   it("compiles the merged runtime section offline", async () => {
     const repo = folder({
-      "shared/runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: [] } }),
+      "shared/runtime.json": JSON.stringify({ kind: "pod", network: { allowedHosts: [] } }),
       "agent/AGENT.md": AGENT,
       "agent/runtime.json": JSON.stringify({ extends: "../shared/runtime.json" }),
     });
     const result = await checkFolder(await packFolder(join(repo, "agent")));
     expect(result.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-    expect(result.manifest?.runtime).toMatchObject({ kind: "virtual", network: { allowedHosts: [] } });
+    expect(result.manifest?.runtime).toMatchObject({ kind: "pod", network: { allowedHosts: [] } });
   });
 });
 
@@ -163,26 +163,26 @@ describe("checkFolder", () => {
   });
 
   it("names each problem by file, line and column", async () => {
-    const result = await checkFolder(await packFolder(folder({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "virtual",\n  "netwrk": {}\n}\n' })));
+    const result = await checkFolder(await packFolder(folder({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "pod",\n  "netwrk": {}\n}\n' })));
     expect(result.manifest).toBeUndefined();
     const error = result.diagnostics.find((item) => item.severity === "error")!;
     expect(diagnosticLine(error)).toMatch(/^runtime\.json:3:3 error: /);
   });
 });
 
-describe("client.agentManifests folders", () => {
+describe("client.agents folders", () => {
   it("uploads the files the Runtime lacks, then sends the folder by hash", async () => {
     const dir = folder({ "AGENT.md": AGENT, "README.md": "# Support\n" });
     const { client, sent } = fake((method) =>
       method === "HEAD" ? new Response(null, { status: 404 }) : Response.json({ manifest: { name: "support", version: 1 }, unchanged: false, warnings: [] }),
     );
-    await client.agentManifests.saveFolder(await packFolder(dir), { requestId: "req-1" });
+    await client.agents.publishFolder(await packFolder(dir), { requestId: "req-1" });
     expect(sent.map((item) => `${item.method} ${item.path}`)).toEqual([
       `HEAD /v1/files/sha256:${hex(AGENT)}`,
       `PUT /v1/files/sha256:${hex(AGENT)}`,
       `HEAD /v1/files/sha256:${hex("# Support\n")}`,
       `PUT /v1/files/sha256:${hex("# Support\n")}`,
-      "PUT /v1/agent-manifests/support",
+      "PUT /v1/agents/support",
     ]);
     expect(sent.at(-1)).toMatchObject({
       contentType: AGENT_FOLDER_MEDIA_TYPE,
@@ -199,11 +199,11 @@ describe("client.agentManifests folders", () => {
 
   it("plans with dryRun, and refuses a folder that does not compile before sending anything", async () => {
     const { client, sent } = fake((method) => (method === "HEAD" ? new Response(null, { status: 200 }) : Response.json({ name: "support" })));
-    await client.agentManifests.planFolder(await packFolder(folder({ "AGENT.md": AGENT })));
+    await client.agents.planFolder(await packFolder(folder({ "AGENT.md": AGENT })));
     expect(sent.at(-1)).toMatchObject({ method: "PUT", search: "?dryRun=true" });
     const before = sent.length;
     const broken = await packFolder(folder({ "AGENT.md": "---\nname: support\n---\n" }));
-    await expect(client.agentManifests.saveFolder(broken)).rejects.toBeInstanceOf(FolderInvalidError);
+    await expect(client.agents.publishFolder(broken)).rejects.toBeInstanceOf(FolderInvalidError);
     expect(sent.length).toBe(before);
   });
 });

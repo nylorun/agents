@@ -1,17 +1,17 @@
 /**
- * Computer Agents in the Runtime against an in-memory sandboxes service
+ * Computer workspaces in the Runtime against an in-memory sandboxes service
  * (`fake-sandboxes.ts`) and a sandbox gateway that serves each computer's routes
  * (`harness/computer.ts`) from a local workspace:
  *
  * - A turn does not wake a sleeping computer; its first command does, and a failed one is
  *   still asked to run by a turn.
- * - An idle suspend measures the disk first (`diskBytes` on `agent.suspended`), at most hourly,
- *   and a wake logs how long it waited; each stretch of awake time starts with `agent.resumed`.
+ * - An idle suspend measures the disk first (`diskBytes` on `workspace.suspended`), at most
+ *   hourly, and a wake logs how long it waited; each stretch of awake time starts with
+ *   `workspace.resumed`.
  * - A command that outlives its turn holds the computer awake: the idle suspend waits until no
  *   command has started or ended for the idle period.
- * - A `virtual` Agent becomes a computer with an explicit `PUT`, keeping its sessions,
- *   memory, vault and triggers, seeded from another Agent's disk version; a save alone does not
- *   move it, and every refusal.
+ * - A workspace saved with kind `virtual` (a removed kind) copies no disk until a session on a pod
+ *   version repoints it to a pod, keeping its id and vault.
  * - Disk versions copy the computer's own disk (`POST /v1/disk`): a snapshot holds its files, and
  *   a restore and a seed write them onto the computer's new volume, never this machine's.
  */
@@ -30,10 +30,11 @@ import { DISK_MEASURE_COMMAND, signTicket } from "../../src/sandbox/computer.js"
 import { podName } from "../../src/sandbox/pods/name.js";
 import type { ExecRequest, SandboxHandle } from "../../src/sandbox/types.js";
 import type { Logger } from "../../src/tenant/types.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { testTenantPool } from "../support/store.js";
-import { manifestOf, saveManifest } from "../support/agents.js";
+import { manifestOf, saveManifest, writeManifest } from "../support/agents.js";
+import { asVirtual } from "../support/virtual-agents.js";
 
 const APP = "computer-agents-app-key-aaaaaaaaaaa";
 const KEK = Buffer.alloc(32, 5).toString("base64");
@@ -58,16 +59,9 @@ const logger: Logger = {
 
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
-const save = (name: string, section: RuntimeSection, options: { memory?: boolean } = {}) =>
-  saveManifest(
-    runtime.url,
-    headers,
-    manifestOf(bot, {
-      name,
-      runtime: section,
-      ...(options.memory ? { memory: { access: "read_write" as const, instructions: "Keep notes." } } : {}),
-    }),
-  );
+/** Publishes agent `name`: bot's loop on `section`. */
+const save = (name: string, section: RuntimeSection) =>
+  saveManifest(runtime.url, headers, manifestOf(bot, { name, runtime: section }));
 
 async function call(method: string, path: string, body?: unknown, management = false): Promise<{ status: number; body: any }> {
   const response = await fetch(`${runtime.url}${path}`, {
@@ -82,7 +76,7 @@ async function call(method: string, path: string, body?: unknown, management = f
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
+const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
 const view = async (id: string) => (await call("GET", path(id))).body;
 const events = async (id: string) =>
   ((await call("GET", `${path(id)}/events`)).body.events as { type: string; payload: any }[]);
@@ -113,8 +107,14 @@ async function message(sessionId: string): Promise<void> {
   await until("the turn ends", async () => (await call("GET", `/v1/sessions/${sessionId}`)).body, (body) =>
     ["completed", "failed", "cancelled"].includes(body.status) && body.activeTurnId === null, 30_000);
 }
-async function open(sessionId: string, agent: string): Promise<void> {
-  const opened = await call("PUT", `/v1/sessions/${sessionId}`, { requestId: `open-${sessionId}`, agent, ownerUserId: "app:ada" });
+/** Opens session `sessionId` in workspace `workspace`, on agent `agent` (default the workspace's, `-` for `/`). */
+async function open(sessionId: string, workspace: string, agent = workspace.replaceAll("/", "-")): Promise<void> {
+  const opened = await call("PUT", `/v1/sessions/${sessionId}`, {
+    requestId: `open-${sessionId}`,
+    agent,
+    workspace,
+    ownerUserId: "app:ada",
+  });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
 }
 const bash = (sessionId: string, command: string) => call("POST", `/v1/sessions/${sessionId}/sandbox/bash`, { command });
@@ -180,7 +180,6 @@ beforeAll(async () => {
       await gate;
       return { output: [{ type: "text", text: "no command" }] };
     },
-    sandbox: { backend: "virtual" },
     logger,
     // The Tenant sweep writes pending seeds, through each computer's own disk route.
     sweepIntervalMs: 1_000,
@@ -202,25 +201,29 @@ afterAll(async () => {
   await new Promise((resolve) => gateway?.close(resolve));
 });
 
-/** A computer Agent `id`, running, then suspended as idle (the Tenant's idle is 2 s). */
+/**
+ * A computer workspace `id`, given its computer by a session on pod agent `manifest`, running,
+ * then suspended as idle (the Tenant's idle is 2 s).
+ */
 async function sleepingComputer(id: string, manifest: string): Promise<string> {
   await save(manifest, { kind: "pod" });
-  const made = await until("created", () => call("PUT", path(id), { manifest }), (reply) => reply.status !== 409);
+  const made = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
   expect(made.status, JSON.stringify(made.body)).toBe(200);
+  await open(`computer-${manifest}`, id, manifest);
   await until("idle suspended", () => view(id), (body) => body.compute.pod.desired === "suspended" && body.compute.pod.observed === "suspended", 30_000);
   return nameOf(id);
 }
-/** The sandbox name of Agent `id`'s first computer. */
+/** The sandbox name of workspace `id`'s first computer. */
 const nameOf = (id: string) => podName(runtime.handle.envelope.id, id, 0);
 
 describe("a computer wakes on its first command", { timeout: 90_000 }, () => {
   it("measures the disk before an idle suspend", async () => {
     await sleepingComputer("wake/one", "wake-one");
-    // Its awake time starts with agent.resumed and ends with the suspend.
-    const lifecycle = (await events("wake/one")).filter((event) => ["agent.resumed", "agent.suspended"].includes(event.type));
-    expect(lifecycle.map((event) => event.type)).toEqual(["agent.resumed", "agent.suspended"]);
+    // Its awake time starts with workspace.resumed and ends with the suspend.
+    const lifecycle = (await events("wake/one")).filter((event) => ["workspace.resumed", "workspace.suspended"].includes(event.type));
+    expect(lifecycle.map((event) => event.type)).toEqual(["workspace.resumed", "workspace.suspended"]);
     expect(lifecycle[0]?.payload).toEqual({ cause: "use" });
-    const suspended = (await events("wake/one")).find((event) => event.type === "agent.suspended");
+    const suspended = (await events("wake/one")).find((event) => event.type === "workspace.suspended");
     expect(suspended?.payload).toEqual({ reason: "idle", diskBytes: 16 * 1024 });
     expect(logged.find((line) => line.message === "computer suspended")?.fields).toEqual({ agentId: "wake/one", diskBytes: 16 * 1024 });
   });
@@ -232,7 +235,7 @@ describe("a computer wakes on its first command", { timeout: 90_000 }, () => {
     expect((await call("GET", "/v1/sessions/wake-s1")).body.status).toBe("completed");
     const slept = await view("wake/one");
     expect(slept.compute.pod).toMatchObject({ desired: "suspended", observed: "suspended" });
-    expect((await events("wake/one")).slice(before).map((event) => event.type)).not.toContain("agent.running");
+    expect((await events("wake/one")).slice(before).map((event) => event.type)).not.toContain("workspace.running");
 
     // The first command wakes it, and the wake is logged with how long it waited.
     const answer = await bash("wake-s1", "echo awake > woke.txt; cat woke.txt");
@@ -249,7 +252,7 @@ describe("a computer wakes on its first command", { timeout: 90_000 }, () => {
 
   it("asks a failed computer to run at the next turn", async () => {
     await sleepingComputer("wake/failed", "wake-failed");
-    await testTenantPool(runtime.tenantId)`UPDATE nylorun.agents SET observed = 'failed', reason = 'Crashed: test' WHERE id = 'wake/failed'`;
+    await testTenantPool(runtime.tenantId)`UPDATE nylorun.workspaces SET observed = 'failed', reason = 'Crashed: test' WHERE id = 'wake/failed'`;
     await open("wake-s2", "wake/failed");
     await message("wake-s2");
     await until("asked to run", () => view("wake/failed"), (body) => body.compute.pod.desired === "running");
@@ -286,109 +289,31 @@ describe("disk versions of a computer", { timeout: 90_000 }, () => {
   });
 });
 
-describe("a virtual Agent becomes a computer", { timeout: 90_000 }, () => {
-  /** A virtual Agent `id` of manifest `manifest`, with a session, a memory, a secret and a trigger. */
-  async function virtualAgent(id: string, manifest: string): Promise<void> {
-    await save(manifest, { kind: "virtual" }, { memory: true });
-    expect((await call("PUT", path(id), { manifest, owner: "app:ada" })).status).toBe(200);
-    expect((await call("PUT", `${path(id)}/memories/notes.md`, { content: "remember this" })).status).toBe(200);
-    expect((await call("PUT", `${path(id)}/secrets/REGION`, { type: "environment_variable", value: "eu-west-1" })).status).toBe(200);
-    const trigger = await call("PUT", `${path(id)}/triggers/weekly`, { schedule: "0 9 * * 1", session: "new", prompt: "Report." });
-    expect(trigger.status, JSON.stringify(trigger.body)).toBe(200);
-  }
+describe("a workspace saved with kind virtual", { timeout: 90_000 }, () => {
+  it("copies no disk until a session on a pod version repoints it to a pod, keeping its vault", async () => {
+    await save("virtual-none", { kind: "none" });
+    expect((await call("PUT", path("move/bot"), { owner: "app:ada" })).status).toBe(200);
+    expect((await call("PUT", `${path("move/bot")}/secrets/REGION`, { type: "environment_variable", value: "eu-west-1" })).status).toBe(200);
+    await open("move-s1", "move/bot", "virtual-none");
+    await asVirtual(runtime.tenantId, "move/bot", "virtual-none", { root: runtime.root, sessions: ["move-s1"] });
+    const snapshot = await call("POST", `${path("move/bot")}/snapshot`);
+    expect(snapshot.status).toBe(409);
+    expect(snapshot.body.code).toBe("virtual_sandbox_removed");
+    expect(snapshot.body.message).toContain('runtime.kind "pod"');
+    // A save of kind virtual is refused.
+    const refused = await writeManifest(runtime.url, headers, manifestOf(bot, { name: "virtual-none", runtime: { kind: "virtual" } }));
+    expect(refused).toMatchObject({ status: 400, body: { code: "virtual_sandbox_removed" } });
 
-  it("keeps its sessions, memory, vault and triggers, seeded from another Agent's disk version", async () => {
-    // The source: a virtual Agent with a file in its disk's version 1.
-    await save("move-source", { kind: "virtual" });
-    expect((await call("PUT", path("move/source"), { manifest: "move-source", owner: "app:ada" })).status).toBe(200);
-    await open("move-src-s", "move/source");
-    expect((await call("POST", "/v1/sessions/move-src-s/sandbox/write", { path: "seeded.txt", content: "from the source\n" })).status).toBe(200);
-    expect((await call("POST", `${path("move/source")}/snapshot`)).status).toBe(201);
-
-    await virtualAgent("move/bot", "move-bot");
-    await open("move-s1", "move/bot");
-    await message("move-s1");
-
-    // A save of a pod version moves nothing: the Agent stays virtual on version 1.
-    await save("move-bot", { kind: "pod" }, { memory: true });
-    expect((await view("move/bot")).kind).toBe("virtual");
-    expect((await view("move/bot")).resolvedVersion).toBe(1);
-
-    const moved = await call("PUT", path("move/bot"), { manifest: "move-bot", from: { agent: "move/source", version: 1 } });
-    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-    expect(moved.body).toMatchObject({ kind: "pod", resolvedVersion: 2, compute: { pod: { desired: "running" } } });
-    expect(moved.body.disk.operation).toMatchObject({ kind: "seed", version: 1 });
-    const changed = (await events("move/bot")).find((event) => event.type === "agent.version_changed");
-    expect(changed?.payload).toEqual({ from: 1, to: 2, kindFrom: "virtual", kindTo: "pod" });
-
-    // What it keeps.
-    expect((await call("GET", "/v1/sessions/move-s1")).body.agentId).toBe("move/bot");
-    expect((await call("GET", `${path("move/bot")}/memories/notes.md`)).body.content).toBe("remember this");
+    // A session on a pod version repoints it: a pod, with the same id and vault.
+    await save("virtual-pod", { kind: "pod" });
+    await open("move-s2", "move/bot", "virtual-pod");
+    expect(await view("move/bot")).toMatchObject({ kind: "pod", sandboxAgent: { name: "virtual-pod", version: 1 } });
     expect((await call("GET", `${path("move/bot")}/secrets`)).body.secrets.map((secret: { name: string }) => secret.name)).toEqual(["REGION"]);
-    expect((await call("GET", `${path("move/bot")}/triggers`)).body.triggers.map((trigger: { id: string }) => trigger.id)).toContain("weekly");
-
-    // The seed is written onto the computer's own disk (the sweep, or its first open in a harness).
     const name = nameOf("move/bot");
-    expect(fake.sandboxes.has(name)).toBe(true);
-    await until("seeded", () => view("move/bot"), (body) => body.disk.operation === null);
-    expect(readFileSync(join(workspaces.get(name)!, "seeded.txt"), "utf8")).toBe("from the source\n");
-
-    // Its session's next command runs on the computer.
-    const answer = await bash("move-s1", "echo on the computer");
+    const answer = await bash("move-s2", "echo on the pod");
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-    expect(JSON.stringify(answer.body)).toContain("on the computer");
-    expect(ran.get(name)).toContain("echo on the computer");
-    await message("move-s1");
-    expect((await call("GET", "/v1/sessions/move-s1")).body.status).toBe("completed");
-  });
-
-  it("refuses while a turn runs, another kind change, and a from of another owner", async () => {
-    await virtualAgent("move/busy", "move-busy");
-    await save("move-busy", { kind: "pod" }, { memory: true });
-    await open("move-busy-s", "move/busy");
-    let release!: () => void;
-    gate = new Promise((resolve) => (release = resolve));
-    try {
-      await send("move-busy-s");
-      await until("the turn runs", async () => (await call("GET", "/v1/sessions/move-busy-s")).body, (body) => body.activeTurnId !== null);
-      const busy = await call("PUT", path("move/busy"), { manifest: "move-busy" });
-      expect(busy.status).toBe(409);
-      expect(busy.body.code).toBe("agent_busy");
-      expect((await view("move/busy")).kind).toBe("virtual");
-    } finally {
-      release();
-      gate = undefined;
-    }
-    await until("the turn ends", async () => (await call("GET", "/v1/sessions/move-busy-s")).body, (body) => body.activeTurnId === null);
-    expect((await call("PUT", path("move/busy"), { manifest: "move-busy" })).body.kind).toBe("pod");
-
-    // From a pod back to virtual: fixed.
-    await sleepingComputer("move/pod", "move-pod");
-    await save("move-pod", { kind: "virtual" });
-    const back = await call("PUT", path("move/pod"), { manifest: "move-pod@2" });
-    expect(back.status).toBe(409);
-    expect(back.body).toMatchObject({ code: "agent_fixed_field", details: { fields: [{ field: "kind", from: "pod", to: "virtual" }] } });
-
-    // A disk version of an Agent with another owner.
-    await save("move-other", { kind: "virtual" });
-    expect((await call("PUT", path("move/other"), { manifest: "move-other", owner: "app:bob" })).status).toBe(200);
-    await virtualAgent("move/guarded", "move-guarded");
-    await save("move-guarded", { kind: "pod" }, { memory: true });
-    const other = await call("PUT", path("move/guarded"), { manifest: "move-guarded", from: { agent: "move/source", version: 1 } });
-    expect(other.status).toBe(200);
-    await virtualAgent("move/guarded2", "move-guarded2");
-    await save("move-guarded2", { kind: "pod" }, { memory: true });
-    await call("PUT", "/v1/sessions/move-other-s", { requestId: "open-move-other-s", agent: "move/other", ownerUserId: "app:bob" });
-    await call("POST", "/v1/sessions/move-other-s/sandbox/write", { path: "x.txt", content: "x" });
-    expect((await call("POST", `${path("move/other")}/snapshot`)).status).toBe(201);
-    const refused = await call("PUT", path("move/guarded2"), { manifest: "move-guarded2", from: { agent: "move/other", version: 1 } });
-    expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("agent_owner_mismatch");
-    expect((await view("move/guarded2")).kind).toBe("virtual");
-
-    // from on an existing Agent whose kind does not change.
-    const plain = await call("PUT", path("move/source"), { manifest: "move-source", from: { agent: "move/bot", version: 1 } });
-    expect(plain.status).toBe(409);
+    expect(JSON.stringify(answer.body)).toContain("on the pod");
+    expect(ran.get(name)).toContain("echo on the pod");
   });
 });
 
@@ -412,8 +337,8 @@ describe("a command that outlives its turn", { timeout: 90_000 }, () => {
     // Once it has ended and the idle period has passed, it suspends, and not before the end.
     await until("idle suspended after the command", () => view("hold/one"), (body) => body.compute.pod.desired === "suspended", 30_000);
     expect(Date.now()).toBeGreaterThanOrEqual(ends);
-    const kinds = (await events("hold/one")).filter((event) => ["agent.resumed", "agent.suspended"].includes(event.type));
-    expect(kinds.map((event) => event.type)).toEqual(["agent.resumed", "agent.suspended", "agent.resumed", "agent.suspended"]);
+    const kinds = (await events("hold/one")).filter((event) => ["workspace.resumed", "workspace.suspended"].includes(event.type));
+    expect(kinds.map((event) => event.type)).toEqual(["workspace.resumed", "workspace.suspended", "workspace.resumed", "workspace.suspended"]);
     // Measured within the hour already: the second suspend doesn't wait for du.
     expect(kinds[1]?.payload.diskBytes).toBe(16 * 1024);
     expect(kinds[3]?.payload).toEqual({ reason: "idle" });

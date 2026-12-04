@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentManifestView, AgentView } from "@nylorun/agents";
+import type { AgentManifestView, WorkspaceView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf } from "@/resources/reads";
 
 /**
- * The Tenant's Agents and agent manifests (protocol 16), read whole as the session list is, so
- * the sidebar, the Agents table and the manifests group and count them the same way.
+ * The Tenant's workspaces and agents (protocol 19), read whole as the session list is, so the
+ * sidebar, the workspaces table and the agents group and count them the same way. `agents` holds
+ * the workspaces and `manifests` each agent's latest version.
  */
 export type AgentCatalog = {
   status: "Loading" | "Ready" | "Failed";
   /** A read is in flight; what was read before stays until it answers. */
   pending: boolean;
-  agents: readonly AgentView[];
-  /** Each manifest's latest version. */
+  agents: readonly WorkspaceView[];
+  /** Each agent's latest version. */
   manifests: readonly AgentManifestView[];
   /** Why the Agents could not be read. */
   error: string;
@@ -39,12 +40,12 @@ export function useAgentCatalog(tenantId: string): AgentCatalog {
     latest.current = current;
     setState((previous) => ({ ...previous, pending: true }));
     void Promise.allSettled([
-      sdk.agents.list({ signal: current.signal }).then((listed) => {
+      sdk.workspaces.list({ signal: current.signal }).then((listed) => {
         // A body without the list (`{}`): say what is missing.
-        if (!Array.isArray(listed)) throw new Error("The Runtime did not return the Tenant's Agents.");
+        if (!Array.isArray(listed)) throw new Error("The Runtime did not return the Tenant's workspaces.");
         return listed;
       }),
-      sdk.agentManifests.list({ signal: current.signal }),
+      sdk.agents.list({ signal: current.signal }),
     ]).then(([agents, manifests]) => {
       if (current.signal.aborted) return;
       setState((previous) => ({

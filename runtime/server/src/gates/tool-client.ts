@@ -1,7 +1,7 @@
 /**
  * The loop's client of the Tool Gate in the gates service (`tool-contract.ts`): remote
  * MCP servers opened and called through the gate, which holds their connections and
- * credentials, and HTTP tools called by the gate.
+ * credentials.
  * Over `node:http`, like the model gate's client (`http-client.ts`): a call answers only when it
  * has finished.
  *
@@ -9,7 +9,6 @@
  * - An MCP request that fails throws, so the pool reports a diagnostic. A tool call's coded
  *   failure throws the `McpCallFailed` the loop's own call would have, which becomes a
  *   failed outcome the model sees.
- * - An HTTP tool call throws only for the hop: its own failures are outcomes.
  * - A hop that lost the answer (the gate unreachable, the connection lost, a `5xx`, or a call
  *   another gateway process holds) throws `GateCallLost`: sending the call again with the same
  *   key joins it, collects its answer, or runs it again. A gate's refusal (`4xx`) throws
@@ -35,18 +34,15 @@ import type { McpServerRef } from "../mcp/pool.js";
 import { TENANT_HEADER } from "./contract.js";
 import { hostTuning } from "../tuning.js";
 import {
-  HTTP_CALLS_PATH,
   MCP_CLOSE_PATH,
   MCP_CONNECT_PATH,
   MCP_LIST_PATH,
   TOOL_CALLS_PATH,
-  type HttpCallBody,
   type McpAnswer,
   type McpGateError,
   type ToolCallBody,
 } from "./tool-contract.js";
 import type { ToolGate } from "./tool-gate.js";
-import type { HttpOutcome, HttpToolCall } from "./http-tool.js";
 import type { RunTokens } from "../tenant/run-grants.js";
 
 /**
@@ -184,7 +180,7 @@ export function httpToolGate(options: HttpToolGateOptions): ToolGate {
   }
 
   /**
-   * The answer of an MCP or HTTP tool request, or a throw: a coded MCP failure (`McpCallFailed`),
+   * The answer of an MCP request, or a throw: a coded MCP failure (`McpCallFailed`),
    * a lost hop (`GateCallLost`, sent again), or a gate's refusal.
    */
   async function answer<T>(
@@ -273,19 +269,6 @@ export function httpToolGate(options: HttpToolGateOptions): ToolGate {
         ...(instructions === undefined ? {} : { instructions }),
         close: () => fireAndForget(MCP_CLOSE_PATH, scoped(server, (named) => ({ server: named }))),
       };
-    },
-
-    async callHttp(call: HttpToolCall, signal: AbortSignal): Promise<HttpOutcome> {
-      const token = options.runTokens?.token(call.tool.sessionId);
-      const { sessionId: _, ...unnamed } = call.tool;
-      // The gate reads the call's span context from its journal row, not from the caller.
-      const { traceparent: _traceparent, ...sent } = call;
-      const body: HttpCallBody = { ...sent, tool: token ? unnamed : { ...call.tool } };
-      return answered<HttpOutcome>(
-        HTTP_CALLS_PATH,
-        { body, ...(token ? { bearer: token } : {}) },
-        { signal, idempotencyKey: call.effectId },
-      );
     },
 
     async cancel(request) {

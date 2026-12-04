@@ -4,8 +4,7 @@
  * one as `--service harness`; a Tenant opened with `harness: "ws"` (tests) runs one in its own
  * process over a loopback WebSocket.
  *
- * It learns its Tenant and the sandbox backend preference from core's answer to `hello`, and
- * only then creates its SandboxManager: workspace keys are scoped by the Tenant. The manager
+ * It learns its Tenant from core's answer to `hello`, and only then creates its SandboxManager: workspace keys are scoped by the Tenant. The manager
  * keeps its compute records in `<sandboxes>/records.json` and claims its events from core
  * (`event`): for the run that made the call, or the workspace request core sent.
  */
@@ -28,7 +27,6 @@ import { SandboxManager, type SandboxManagerOptions } from "../sandbox/manager.j
 import { computerBackend } from "../adapters/sandbox/computer.js";
 import type { HarnessRun } from "@nylorun/harness/api";
 import { fileSandboxRecords, memorySandboxRecords, workspacePrefix } from "../sandbox/records.js";
-import { defaultSandboxBackends } from "../sandbox/select.js";
 import type { SandboxBackend } from "../sandbox/types.js";
 import { harnessExecutors } from "./executors.js";
 import { connectHarness, type HarnessClient, type HarnessClientOptions } from "./ws-client.js";
@@ -55,11 +53,14 @@ export interface HarnessServiceOptions {
   /** Every model call (the gates service's client; a scripted model's gate in tests). */
   readonly modelGate: ModelGate;
   /**
-   * Remote MCP servers (`openMcp`), HTTP tools and keyed cancels: the gates service's client. A
+   * Remote MCP servers (`openMcp`) and keyed cancels: the gates service's client. A
    * harness process has no vault: it opens MCP servers only through the Tool Gate.
    */
-  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp" | "callHttp">;
-  /** Default: the virtual backend under `paths.sandboxes`. */
+  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp">;
+  /**
+   * Where its workspaces run: `local` in a pod's engine. Default none: the harness container
+   * runs no sandbox (a computer's are reached per computer, `computerOf`).
+   */
   readonly sandboxBackends?: readonly SandboxBackend[];
   /** Delete the workspaces on stop (an ephemeral Runtime's loopback harness). */
   readonly ephemeral?: boolean;
@@ -82,16 +83,23 @@ export interface HarnessService {
   stop(waitMs?: number): Promise<void>;
 }
 
+/** The keys of the Host tuning's `engine` group the Runtime reads itself: its flow engine's. */
+type RuntimeEngineKey = "flowValueChars";
+
 /**
  * The options of `createHarness` the Host tuning's `engine` group sets (`tuning.ts`): only the
- * ones set, so the engine keeps its own default for the rest.
+ * ones set, so the engine keeps its own default for the rest. `flowValueChars` is the Runtime's
+ * own flow engine's (`flows/`), never a harness's.
  */
-export function engineOptionsOf(engine: EngineTuning): Pick<HarnessOptions, keyof EngineTuning> {
-  // Every key of the group is an option of `createHarness`, with a type it takes.
-  const options: Pick<HarnessOptions, keyof EngineTuning> = engine;
+export function engineOptionsOf(
+  engine: EngineTuning,
+): Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> {
+  const { flowValueChars: _, ...rest } = engine;
+  // Every other key of the group is an option of `createHarness`, with a type it takes.
+  const options: Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> = rest;
   return Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as Pick<HarnessOptions, keyof EngineTuning>;
+  ) as Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>>;
 }
 
 /** The SandboxManager's view of the session a workspace request acts for. */
@@ -105,7 +113,7 @@ function refOf(session: WorkspaceSession) {
 
 export function startHarnessService(options: HarnessServiceOptions): HarnessService {
   const { logger } = options;
-  const backends = options.sandboxBackends ?? defaultSandboxBackends({ root: options.paths.sandboxes });
+  const backends = options.sandboxBackends ?? [];
   let tenantId = "";
   let manager: SandboxManager | undefined;
   let client!: HarnessClient;
@@ -182,7 +190,6 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
           },
         }),
       ],
-      preference: "auto",
       ephemeral: false,
       emit,
     });
@@ -290,7 +297,6 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
         scope: answer.tenantId,
         records: fileSandboxRecords(join(options.paths.sandboxes, "records.json")),
         backends,
-        preference: answer.sandbox.backend ?? "auto",
         ephemeral: options.ephemeral === true,
         emit,
       });

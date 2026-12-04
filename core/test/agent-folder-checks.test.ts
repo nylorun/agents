@@ -26,25 +26,25 @@ const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.fi
 const warnings = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "warning");
 
 const AGENT = "---\nname: shop\ndescription: Looks up orders.\n---\nLook up the order the user names.\n";
-const tool = (inputSchema: unknown, extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ description: "One order.", inputSchema, http: { url: "https://shop.example.com/orders" }, ...extra }, null, 2);
+/** The agent with `schema` as its output schema, in `order.schema.json` beside AGENT.md. */
+const withSchema = (schema: unknown) => ({
+  "AGENT.md": "---\nname: shop\ndescription: Looks up orders.\noutputSchema: ./order.schema.json\n---\nLook up the order the user names.\n",
+  "order.schema.json": typeof schema === "string" ? schema : JSON.stringify(schema, null, 2),
+});
 /** A token-shaped string, built so the source holds none. */
 const fakeToken = (prefix: string) => `${prefix}${"a1B2c3D4e5".repeat(4)}`;
 
 describe("agent folders: JSON Schemas are checked as JSON Schema and as the engine reads them", () => {
   it("refuses a type that is not a JSON Schema type, at its line and column, with a did-you-mean", () => {
-    const result = compile({
-      "AGENT.md": AGENT,
-      "tools/get_order.json": `{\n  "inputSchema": {\n    "type": "objekt",\n    "properties": { "id": { "type": "string" } }\n  },\n  "http": { "url": "https://shop.example.com/orders" }\n}\n`,
-    });
+    const result = compile(withSchema(`{\n  "type": "objekt",\n  "properties": { "id": { "type": "string" } }\n}\n`));
     expect(result.manifest).toBeUndefined();
     expect(errors(result.diagnostics)).toEqual([
       expect.objectContaining({
         code: "json_schema_invalid",
-        file: "tools/get_order.json",
-        line: 3,
-        column: 13,
-        pointer: "/harness/tools/0/inputSchema/type",
+        file: "order.schema.json",
+        line: 2,
+        column: 11,
+        pointer: "/harness/outputSchema/type",
         message: "type \"objekt\" is not a JSON Schema type. Did you mean 'object'? The types are null, boolean, object, array, number, string and integer",
       }),
     ]);
@@ -72,7 +72,10 @@ describe("agent folders: JSON Schemas are checked as JSON Schema and as the engi
   "required": "lines",
   "$defs": { "money": { "type": "number", "minimum": "0" } }
 }`;
-    const result = compile({ "AGENT.md": AGENT, "tools/get_order.json": tool("/schemas/order.json"), "schemas/order.json": schema });
+    const result = compile({
+      "AGENT.md": "---\nname: shop\ndescription: Orders.\noutputSchema: /schemas/order.json\n---\nAnswer.\n",
+      "schemas/order.json": schema,
+    });
     const found = errors(result.diagnostics).map((item) => [item.file, item.line, item.code]);
     expect(found).toEqual([
       ["schemas/order.json", 4, "json_schema_invalid"],
@@ -88,7 +91,7 @@ describe("agent folders: JSON Schemas are checked as JSON Schema and as the engi
   });
 
   it("refuses required entries that are not names, and what the engine cannot use", () => {
-    const run = (schema: unknown) => errors(compile({ "AGENT.md": AGENT, "tools/t.json": tool(schema) }).diagnostics).map((item) => item.message);
+    const run = (schema: unknown) => errors(compile(withSchema(schema)).diagnostics).map((item) => item.message);
     expect(run({ type: "object", required: [1] })[0]).toContain("required lists property names, which are strings");
     expect(run({ type: "object", if: { type: "object" }, then: { required: ["a"] } })[0]).toContain("if is JSON Schema, but the engine cannot use it");
     expect(run({ type: "object", properties: { a: { $ref: "#/definitions/a" } }, definitions: { a: { type: "string" } } })[0]).toContain(
@@ -99,20 +102,19 @@ describe("agent folders: JSON Schemas are checked as JSON Schema and as the engi
   });
 
   it("only warns on an unknown keyword close to a known one, and compiles", () => {
-    const result = compile({ "AGENT.md": AGENT, "tools/t.json": tool({ type: "object", proprties: { id: { type: "string" } }, "x-note": 1 }) });
+    const result = compile(withSchema({ type: "object", proprties: { id: { type: "string" } }, "x-note": 1 }));
     expect(errors(result.diagnostics)).toEqual([]);
     expect(result.manifest).toBeDefined();
     expect(warnings(result.diagnostics)).toEqual([
-      expect.objectContaining({ code: "json_schema_keyword", file: "tools/t.json", message: expect.stringContaining("Did you mean 'properties'?") }),
+      expect.objectContaining({ code: "json_schema_keyword", file: "order.schema.json", message: expect.stringContaining("Did you mean 'properties'?") }),
     ]);
   });
 });
 
 describe("agent folders: approval is tool policy", () => {
-  it("refuses approval in AGENT.md, a tool file, mcp.json and an MCP tool's settings, naming tool policy", () => {
+  it("refuses approval in AGENT.md, mcp.json and an MCP tool's settings, naming tool policy", () => {
     const result = compile({
       "AGENT.md": "---\nname: shop\ndescription: Orders.\napproval: always\nmcpServers:\n  github:\n    tools:\n      issue_write: { approval: always }\n---\nGo.\n",
-      "tools/refund.json": tool({ type: "object" }, { approval: "always" }),
       "mcp.json": JSON.stringify({ mcpServers: { github: { type: "streamable-http", url: "https://api.githubcopilot.com/mcp/", approval: "always" } } }, null, 2),
     });
     const refused = errors(result.diagnostics);
@@ -120,7 +122,6 @@ describe("agent folders: approval is tool policy", () => {
       ["approval_removed", "AGENT.md", 4],
       ["approval_removed", "AGENT.md", 8],
       ["approval_removed", "mcp.json", 6],
-      ["approval_removed", "tools/refund.json", 9],
     ]);
     for (const item of refused) expect(item.message).toContain("nylorun tenant tool-policy");
   });
@@ -172,8 +173,8 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
     expect(errors(result.diagnostics)).toEqual([
       expect.objectContaining({ code: "runtime_kind", file: "files/data.csv", pointer: "/runtime/files", message: expect.stringContaining('add runtime.json with "kind": "pod"') }),
     ]);
-    const virtual = compile({ "AGENT.md": AGENT, "files/data.csv": "a,b\n", "runtime.json": '{ "kind": "virtual" }' });
-    expect(errors(virtual.diagnostics)[0]).toMatchObject({ code: "runtime_kind", file: "files/data.csv", message: expect.stringContaining('set "kind": "pod" in runtime.json') });
+    const none = compile({ "AGENT.md": AGENT, "files/data.csv": "a,b\n", "runtime.json": '{ "kind": "none" }' });
+    expect(errors(none.diagnostics)[0]).toMatchObject({ code: "runtime_kind", file: "files/data.csv", message: expect.stringContaining('set "kind": "pod" in runtime.json') });
   });
 
   it("refuses a sandbox field on kind none, at its key", () => {
@@ -189,12 +190,28 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
         code: "manifest_inconsistent",
         file: "skills/brief/SKILL.md",
         pointer: "/harness/skills",
-        message: expect.stringContaining('harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none. Fix: add runtime.json with "kind": "virtual"'),
+        message: expect.stringContaining('harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none. Fix: add runtime.json with "kind": "pod"'),
       }),
     ]);
     const none = compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{\n  "kind": "none"\n}\n' });
     expect(errors(none.diagnostics)).toEqual([expect.objectContaining({ code: "manifest_inconsistent", file: "runtime.json", line: 2, column: 11 })]);
-    expect(errors(compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{ "kind": "virtual" }' }).diagnostics)).toEqual([]);
+    expect(errors(compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{ "kind": "pod" }' }).diagnostics)).toEqual([]);
+  });
+
+  it("refuses kind virtual, which was removed, at runtime.json's kind and nowhere else", () => {
+    const skill = { "skills/brief/SKILL.md": "---\nname: brief\ndescription: Write a brief.\n---\nWrite it.\n" };
+    const result = compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{\n  "kind": "virtual"\n}\n' });
+    expect(errors(result.diagnostics)).toEqual([
+      expect.objectContaining({
+        code: "virtual_sandbox_removed",
+        file: "runtime.json",
+        line: 2,
+        column: 11,
+        pointer: "/runtime/kind",
+        message: expect.stringContaining('"kind" "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod"'),
+      }),
+    ]);
+    expect(result.manifest).toBeUndefined();
   });
 
   it("refuses a custom harness off a pod, at AGENT.md's harness", () => {
@@ -243,10 +260,10 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
 
   it("gives each gap the manifest path it is about", () => {
     const gaps = sectionGapsAt({
-      harness: { tools: [{ name: "a", inputSchema: { type: "object" }, http: { url: "https://x.example/a", credential: "NOPE" } }] },
+      harness: { mcpServers: { gh: { name: "gh", type: "streamable-http", url: "https://x.example/mcp", credential: "NOPE" } } },
       runtime: { kind: "none" },
     });
-    expect(gaps).toEqual([{ path: ["harness", "tools", 0, "http", "credential"], message: 'harness.tools.a.http.credential "NOPE" is not a secret slot in runtime.secrets' }]);
+    expect(gaps).toEqual([{ path: ["harness", "mcpServers", "gh", "credential"], message: 'harness.mcpServers.gh.credential "NOPE" is not a secret slot in runtime.secrets' }]);
   });
 });
 
@@ -313,7 +330,7 @@ describe("agent folders: messages in the compiler's own words", () => {
   it("says what a field takes, with a did-you-mean, and never zod's wording", () => {
     const kind = compile({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "virtal"\n}' });
     expect(errors(kind.diagnostics)).toEqual([
-      expect.objectContaining({ file: "runtime.json", line: 2, column: 11, message: 'kind is "virtual", "pod" or "none", not "virtal". Did you mean \'virtual\'?' }),
+      expect.objectContaining({ file: "runtime.json", line: 2, column: 11, message: 'kind is "pod" or "none", not "virtal"' }),
     ]);
     const access = compile({ "AGENT.md": "---\nname: shop\ndescription: Orders.\nmemory: { access: read }\n---\nGo.\n" });
     expect(errors(access.diagnostics)[0]!.message).toBe('memory.access is "read_write" or "read_only", not "read"');
@@ -471,9 +488,8 @@ describe("agent folders: line ends, order and $schema", () => {
 
   it("accepts $schema in every JSON file, leaves it out of the manifest, and only warns on another kind's", () => {
     const result = compile({
-      "AGENT.md": AGENT,
+      "AGENT.md": "---\nname: shop\ndescription: Looks up orders.\noutputSchema: ./t.schema.json\n---\nLook up the order the user names.\n",
       "runtime.json": '{ "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.json", "kind": "none" }',
-      "tools/t.json": JSON.stringify({ $schema: "https://docs.nylorun.com/schemas/agent-folder/v1/tool.json", inputSchema: "./t.schema.json", http: { url: "https://shop.example.com/t" } }),
       "t.schema.json": '{ "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object" }',
       "mcp.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} }),
     });
@@ -481,11 +497,7 @@ describe("agent folders: line ends, order and $schema", () => {
     expect(warnings(result.diagnostics)).toEqual([]);
     expect(result.manifest!.runtime).toEqual({ kind: "none" });
     // A JSON Schema's own $schema is its dialect, and stays.
-    expect(result.manifest!.harness.tools![0]).toEqual({
-      name: "t",
-      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object" },
-      http: { url: "https://shop.example.com/t" },
-    });
+    expect(result.manifest!.harness.outputSchema).toEqual({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "object" });
     const threeFile = compile({ "AGENT.md": AGENT, "runtime.json": '{ "$schema": "https://docs.nylorun.com/schemas/runtime-manifest/v1.json", "kind": "none" }' });
     expect(warnings(threeFile.diagnostics)).toEqual([]);
     const misplaced = compile({ "AGENT.md": AGENT, "runtime.json": '{\n  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/tool.json",\n  "kind": "none"\n}' });

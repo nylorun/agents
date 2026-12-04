@@ -11,7 +11,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import {
   startEphemeralRuntime,
@@ -31,7 +30,7 @@ const SUBJECT = "app:ann";
  * Every scope a subject can hold. Older clients still send the retired `vaults:own`
  * (protocol 6) and `tenant:settings` (protocol 7); they grant nothing.
  */
-const ALL_SCOPES = "agents:read agents:write sessions:own agent-manifests:write vaults:own tenant:settings";
+const ALL_SCOPES = "agents:read agents:publish workspaces:read workspaces:write sessions:own vaults:own tenant:settings";
 /** A body every schema rejects, so a write that gets past authorization changes nothing. */
 const INVALID = [] as const;
 /** A definition file that is never stored. */
@@ -43,7 +42,7 @@ let root: string;
 let rt: EphemeralRuntime;
 let issuer: TestIssuer;
 let issuerToken: string;
-/** An Agent that exists, guarded for `SUBJECT`, with no secrets. */
+/** A workspace that exists, guarded for `SUBJECT`, with no secrets. */
 const AGENT = "agent-1";
 const secrets: [string, string][] = [];
 
@@ -73,7 +72,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": String(PROTOCOL_VERSION) };
+  const base = { "nylorun-protocol": "19" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -186,18 +185,18 @@ interface Operation {
 
 /** Every Tenant operation, with ids that exist (`s1`, `bot`, `agent-1`) or never will. */
 function tenantOperations(): Operation[] {
-  const agent = `/v1/agents/${AGENT}`;
-  const missing = "/v1/agents/team%2Fagent-missing";
+  const agent = `/v1/workspaces/${AGENT}`;
+  const missing = "/v1/workspaces/team%2Fagent-missing";
   return [
     { method: "POST", path: "/v1/sessions/s1/commands", body: INVALID },
-    // Agent manifests (protocol 16): writes fail validation, deletes name one that does not exist.
-    { method: "GET", path: "/v1/agent-manifests" },
-    { method: "PUT", path: "/v1/agent-manifests/bot", body: INVALID },
-    { method: "GET", path: "/v1/agent-manifests/bot" },
-    { method: "GET", path: "/v1/agent-manifests/bot/versions" },
-    { method: "GET", path: "/v1/agent-manifests/bot/versions/1" },
-    { method: "GET", path: "/v1/agent-manifests/missing" },
-    { method: "DELETE", path: "/v1/agent-manifests/missing" },
+    // Agents: writes fail validation, deletes name one that does not exist.
+    { method: "GET", path: "/v1/agents" },
+    { method: "PUT", path: "/v1/agents/bot", body: INVALID },
+    { method: "GET", path: "/v1/agents/bot" },
+    { method: "GET", path: "/v1/agents/bot/versions" },
+    { method: "GET", path: "/v1/agents/bot/versions/1" },
+    { method: "GET", path: "/v1/agents/missing" },
+    { method: "DELETE", path: "/v1/agents/missing" },
     // Definition files: the body does not hash to the name, so nothing is stored.
     { method: "PUT", path: `/v1/files/${MISSING_FILE}`, body: INVALID },
     { method: "HEAD", path: `/v1/files/${MISSING_FILE}` },
@@ -205,6 +204,8 @@ function tenantOperations(): Operation[] {
     { method: "PUT", path: "/v1/sessions/s2", body: INVALID },
     { method: "GET", path: "/v1/sessions/s1" },
     { method: "GET", path: "/v1/sessions/missing" },
+    { method: "DELETE", path: "/v1/sessions/missing" },
+    { method: "DELETE", path: "/v1/sessions?metadata.matrix=none" },
     { method: "GET", path: "/v1/sessions/s1/items" },
     { method: "GET", path: "/v1/sessions/s1/events" },
     { method: "POST", path: "/v1/sessions/s1/sandbox/bash", body: INVALID },
@@ -212,27 +213,25 @@ function tenantOperations(): Operation[] {
     { method: "GET", path: "/v1/sessions/s1/model" },
     { method: "PUT", path: "/v1/sessions/s1/model", body: INVALID },
     { method: "DELETE", path: "/v1/sessions/missing/model" },
-    // Agents (protocol 16; Environments from protocol 11): writes fail validation or name ids
-    // that do not exist.
-    { method: "GET", path: "/v1/agents" },
-    { method: "GET", path: "/v1/agents?label=project=acme" },
-    { method: "GET", path: "/v1/agents?limit=1" },
-    { method: "PUT", path: "/v1/agents/bot", body: INVALID },
+    // Workspaces: writes fail validation or name ids that do not exist.
+    { method: "GET", path: "/v1/workspaces" },
+    { method: "GET", path: "/v1/workspaces?metadata.project=acme" },
+    { method: "GET", path: "/v1/workspaces?limit=1" },
+    { method: "POST", path: "/v1/workspaces", body: INVALID },
     { method: "PUT", path: missing, body: INVALID },
+    { method: "PATCH", path: missing, body: INVALID },
     { method: "GET", path: missing },
     { method: "GET", path: `${missing}/events` },
     { method: "POST", path: `${missing}/stop` },
     { method: "POST", path: `${missing}/reset` },
     { method: "POST", path: `${missing}/snapshot` },
     { method: "POST", path: `${missing}/restore`, body: INVALID },
-    { method: "POST", path: `${missing}/fork`, body: INVALID },
     { method: "GET", path: `${missing}/versions` },
     { method: "DELETE", path: `${missing}/versions/1` },
     { method: "DELETE", path: missing },
     { method: "GET", path: agent },
     { method: "GET", path: `${agent}/events` },
     { method: "POST", path: `${agent}/stop` },
-    { method: "POST", path: `${agent}/fork`, body: INVALID },
     { method: "GET", path: `${agent}/versions` },
     { method: "GET", path: `${agent}/secrets` },
     { method: "GET", path: `${agent}/secrets/missing` },
@@ -267,6 +266,7 @@ function tenantOperations(): Operation[] {
     { method: "PUT", path: "/v1/tenant/sandbox", body: INVALID },
     { method: "GET", path: "/v1/tenant/providers" },
     { method: "GET", path: "/v1/tenant/usage?scope=manifest&id=bot&period=month" },
+    { method: "GET", path: "/v1/tenant/workspace-events" },
     { method: "GET", path: "/v1/tenant/budgets" },
     { method: "PUT", path: "/v1/tenant/budgets", body: INVALID },
     { method: "GET", path: "/v1/tenant/tool-policy" },
@@ -276,7 +276,7 @@ function tenantOperations(): Operation[] {
     { method: "PUT", path: "/v1/tenant/model/selection", body: INVALID },
     // A tool preview: the body fails validation, so no server is called.
     { method: "POST", path: "/v1/tenant/mcp/preview", body: INVALID },
-    // Credential coverage: the body fails validation, so no Agent or vault is read.
+    // Credential coverage: the body fails validation, so no agent or vault is read.
     { method: "POST", path: "/v1/tenant/credential-coverage", body: INVALID },
     { method: "GET", path: "/v1/access/jwks" },
     { method: "GET", path: "/v1/me" },
@@ -358,6 +358,20 @@ function edgeOperations(): Operation[] {
     { method: "GET", path: "/v1/tenant/usage?scope=agent&id=bot&period=month" },
     { method: "GET", path: "/v1/access/signing-keys" },
     { method: "POST", path: "/v1/access/signing-keys/rotate", body: INVALID },
+    // Agents made from agent manifests, their moves, fork and restart, triggers, runs, memories
+    // and webhooks (protocol 16–18): gone, for agents as definitions and workspaces.
+    { method: "GET", path: "/v1/agent-manifests" },
+    { method: "PUT", path: "/v1/agent-manifests/bot", body: INVALID },
+    { method: "POST", path: "/v1/agents/bot/fork", body: INVALID },
+    { method: "POST", path: "/v1/agents/bot/restart", body: INVALID },
+    { method: "GET", path: "/v1/agents/bot/events" },
+    { method: "GET", path: "/v1/agents/bot/secrets" },
+    { method: "GET", path: "/v1/agents/bot/triggers" },
+    { method: "GET", path: "/v1/agents/bot/runs" },
+    { method: "GET", path: "/v1/agents/bot/memories" },
+    { method: "GET", path: "/v1/runs/stream" },
+    { method: "POST", path: "/v1/webhooks/ep-missing", body: INVALID },
+    { method: "GET", path: "/v1/tenant/agent-events" },
     { method: "GET", path: "/v1/sessions/missing/unknown" },
     { method: "GET", path: "/v1/sessions/" },
     { method: "GET", path: "/v1//sessions" },
@@ -379,7 +393,7 @@ function edgeOperations(): Operation[] {
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-route-matrix-"));
   issuer = await testIssuer();
-  rt = await startEphemeralRuntime({
+  rt = await startEphemeralRuntime({ 
     database: testPool(),
     hostRoot: root,
     tenantId: TENANT,
@@ -400,11 +414,10 @@ beforeAll(async () => {
     expect(response.status, `${method} ${path}: ${JSON.stringify(parsed)}`).toBe(200);
     return parsed;
   };
-  await app("PUT", "/v1/agent-manifests/bot", manifestOf(Agent({ id: "bot", name: "Bot", description: "Helps" }).build()));
-  await app("PUT", "/v1/agents/bot", { requestId: "bot", manifest: "bot" });
+  await app("PUT", "/v1/agents/bot", manifestOf(Agent({ id: "bot", name: "Bot", description: "Helps" }).build()));
   issuerToken = await issuer.sign(SUBJECT, "sessions:own agents:read", { ttlSeconds: 900 });
   await app("PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", ownerUserId: SUBJECT });
-  await app("PUT", `/v1/agents/${AGENT}`, { requestId: "agent", manifest: "bot", owner: SUBJECT });
+  await app("PUT", `/v1/workspaces/${AGENT}`, { requestId: "agent", owner: SUBJECT });
   secrets.push([issuerToken, "<issuer-token>"], [TENANT, "<tenant>"]);
 });
 
@@ -433,10 +446,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": String(PROTOCOL_VERSION), authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "19", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": String(PROTOCOL_VERSION) },
+      "protocol-only": { "nylorun-protocol": "19" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

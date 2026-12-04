@@ -45,7 +45,7 @@ Which token:
   an agent manifest names it only with a pod runtime and its `image` ([Build your own harness](#build-your-own-harness)).
 - `nylorun-operate harness token put <id>` still makes a token bound to another harness id, but
   since protocol 16 a connection with one takes no runs: a custom harness's sessions run in their
-  Agent's pod, and only its host takes them (§2, §9).
+  workspace's pod, and only its host takes them (§2, §9).
 
 ## §2 Work: hello, lease, renew, release
 
@@ -57,8 +57,8 @@ Which token:
   - Core refuses another `api` and a name that is not the credential's harness.
 - `lease {}` waits until core offers a run, then answers `{run: RunGrant, input: TurnStart}`.
   - Core offers a session's runs only to connections of the harness the session pinned when it
-    opened: its Agent's manifest's `harness.id`, else `nylorun`; a pod Agent's runs, only to
-    its pod's host.
+    opened: its agent version's `harness.id`, else `nylorun`; a session in a pod workspace's
+    runs, only to its pod's host.
   - `RunGrant` is `{runId, sessionId, turnId, epoch, token, tokenExpiresAt}`; `token` is the
     run token for the gates (§5).
   - Keep one `lease` waiting for each run you can take.
@@ -71,8 +71,9 @@ Which token:
 
 `TurnStart` (`TurnStartSchema`) carries:
 
-- `type` and `engine`: `turn.start` or `approval.answer`; `agent` or `flow`. A custom harness
-  gets agent turns only: flows run in our harness.
+- `type` and `engine`: `turn.start` or `approval.answer`; `agent`. No harness gets a flow's turn:
+  the Runtime runs flows itself, in its own process, as tools agents call. The schema still allows
+  `engine: "flow"`, which no Runtime of this version sends, and our harness fails one.
 - `manifest`: the turn's loop manifest: the `harness` section of the agent manifest version the
   session pinned, in agent manifest v7's shape, with the manifest's `name` as its `id` (or a
   variant a message named). It is flat: the agent's own `instructions`, `tools`, `skills` and
@@ -95,7 +96,10 @@ Which token:
 - `definition` (optional): `{name, version}`, the agent manifest version the session pinned, for
   your records.
 - `loop` (optional): the harness section's `loop`, your own settings, which the Runtime passes on
-  without reading. Ours reads `plan`: `true` offers the root agent `update_plan`, whose calls it
+  without reading. Ours reads `plan`, `ask` and `connections`. For an agent that declares the
+  Runtime's plugins, in a turn whose `nylorun` server lists them (below), the tools they turn on
+  are the Runtime's, `runtime` effects core serves (§4), and ours runs none of them. Otherwise
+  ours runs them itself: `plan`: `true` offers the root agent `update_plan`, whose calls it
   claims as `plan.updated` (§4b); and `connections`: `true` offers it `request_connection`
   (`{app, reason}`), a `harness` tool whose first call's outcome is `interaction-required` with
   `interaction: {kind: "response", prompt: "Connect <app>: <reason>", metadata: {kind:
@@ -107,7 +111,8 @@ Which token:
 - `role` (optional): the role the session was opened with. The Runtime sends it only to our
   own harness, which picks `loop.compaction.roles.<role>` with it.
 - `memory` (`TurnMemorySchema`, optional): present when the version the session runs
-  sets `harness.memory`. `access` (`read_write` or `read_only`, the same in every turn),
+  sets `harness.memory`, which the Runtime refuses to publish and to run, so it never sends it.
+  `access` (`read_write` or `read_only`, the same in every turn),
   `instructions` (the agent's own, after yours), and `index`: one line per memory, newest first,
   `- <path>` with ` — <description>` from its frontmatter, within the Runtime limits
   `memoryIndexLines` and `memoryIndexBytes` (`truncated` when some were left out). Pin the index
@@ -148,16 +153,35 @@ Which token:
     (§5) and record what they listed with `session.mcp {runId, snapshot?, diagnostics}`
     (`McpSnapshotSchema`, `snapshotSchemaVersion: 2`). The first snapshot recorded wins; the
     answer is `{mcp?}`, the facts this turn runs with.
+  - **The `nylorun` server.** The Runtime lists its own tools as a server named `nylorun`, after
+    the servers the session discovered, for each agent of the tree that declares the Runtime's
+    plugins (`harness.engine.plugins`) and is served one of them: `memory` when the session's
+    Agent has a memory (its writes for the root agent with `read_write` access, `view` otherwise),
+    and `triggers` for the root agent when `turn.start.agent.triggers` is true; a protocol 19
+    Host serves neither. For the root
+    agent it also lists `update_plan` (when `turn.start.loop.plan` is `true` and the agent
+    declares `nylorun-plan`), `ask` (`loop.ask`) and `request_connection` (`loop.connections`,
+    both from `nylorun-interactions`), in a turn whose first segment started on a Runtime that
+    serves them: a turn that started before keeps them in the harness that runs it, as a call's
+    target is in its request hash. An agent whose own tools name one of them is listed none of
+    that name. Its tools are never
+    deferred, and its `instructions` are the plugins' text for them. You never connect it and it is
+    never in a snapshot: call its tools like any MCP tool, `{kind: "mcp", server: "nylorun",
+    tool}`, and core serves each call as it journals the intent (§4). A server you discover is
+    never named `nylorun`. Present the tools as you like; ours names them `nylorun__memory`,
+    `nylorun__triggers`, `nylorun__update_plan`, `nylorun__ask` and `nylorun__request_connection`.
 - `routing`: where tool calls go.
   - `rootManifest`: the session's pinned manifest.
-  - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the id of the Agent whose
-    sandbox it is), which key its workspace, `spec`, the sandbox spec the session pinned when it
+  - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the id of the workspace
+    whose sandbox it is), which key its workspace, `spec`, the sandbox spec the session pinned when it
     opened (absent without a sandbox), and `environment`, the variables every command gets.
-- `agent` (`TurnAgentSchema`, optional): the Agent the session runs on, `{id, kind, sandbox?:
-  {workspace}}`. `sandbox` is there when the session has a sandbox (kind `virtual` or `pod`), and
-  `workspace` is the directory its commands start in (`/workspace`). Offer sandbox tools, and
-  write a note on the sandbox, only then. The Agent's runtime section never reaches you. It is
-  absent for a flow.
+- `agent` (`TurnAgentSchema`, optional): where the session runs, `{id, kind, sandbox?:
+  {workspace}}`. Since protocol 19, `id` is the id of the session's workspace (an Agent's id
+  before); the field keeps its name within Harness API 5. `sandbox` is there when the session
+  has a sandbox (kind `pod`), and `workspace` is the directory its commands start in
+  (`/workspace`). Offer sandbox tools, and write a note on the sandbox, only then. The version's
+  runtime section never reaches you. `selfWake` and `triggers` are never set by a protocol 19
+  Host.
 - `options.fixtureModel`: informational. With the Tenant's fixture model on, the Model Gate
   answers model calls itself, so call it as usual.
 - `trace`: optional W3C trace context (`{traceparent, tracestate?}`).
@@ -173,8 +197,8 @@ Which token:
   - `modelCallBytes`: a Model Gate call's body (default 32 MiB; past it, `400`).
   - `modelFileBytes`: one file the Model Gate sends a model, and the largest a harness should
     show it (default 8 MiB).
-  - `toolAnswerBytes`: an MCP or HTTP tool's answer the Tool Gate keeps (default 8 MiB; past it,
-    `mcp.too-large` or `http.too-large`), and the tool bodies it reads.
+  - `toolAnswerBytes`: an MCP tool's answer the Tool Gate keeps (default 8 MiB; past it,
+    `mcp.too-large`), and the tool bodies it reads.
   - `harnessStateBytes`: your state (§7), as JSON (default 256 KiB).
   - `chunkBytes`: one `definition.file` range, `artifact.read` answer or `artifact.write` chunk
     (§4b): ask for and send at most this many bytes (default 16 MiB).
@@ -185,7 +209,7 @@ Which token:
   maxOutputTokens, reasoning?}`. `inputs` is what it reads (`text` always, and `image`, `pdf`,
   `office`, `audio`, `video` as its catalog and the operator say), and the window and output
   limit are in tokens. The fixture model is `provider: "fixture"` and reads every input. It is
-  absent for a flow and when the Tenant has no model. Decide from it how each file of the turn
+  absent when the Tenant has no model. Decide from it how each file of the turn
   reaches the model (§5): the Runtime accepts any file a message names, within the artifact size
   limits.
 
@@ -194,7 +218,7 @@ Which token:
 Every effect is journaled before it runs.
 
 - **`effect.intent {runId, effect, requestHash}`** (`EffectIntentSchema`). Core decides the
-  Tenant's tool policy here, for MCP and HTTP tools: a denied call is answered `completed` with a
+  Tenant's tool policy here, for MCP tools: a denied call is answered `completed` with a
   `tool.denied` failure, and a call held for a person is answered `pending`. It answers:
   - `{status: "execute"}`: run it.
   - `{status: "execute", rejoin: true}`: a previous owner left this call running at a gate.
@@ -236,23 +260,33 @@ What an intent carries:
     | `target` | Runs when | Who runs it |
     | --- | --- | --- |
     | `{kind: "mcp", server, tool}` | the call's agent declares `server`, the session discovered `tool` (the server's raw name) on it, and the turn's manifest leaves it enabled | you, through the Tool Gate |
-    | `{kind: "http", tool}` | the call's agent declares an HTTP tool named `tool` | you, through the Tool Gate |
+    | `{kind: "http", tool}` | never: HTTP tools are no longer supported. The schema still takes it, for an HTTP tool of a manifest saved before, and core answers it `completed` with a `tool.unavailable` failure saying so | no one |
     | `{kind: "sandbox"}` | the session has a sandbox and `toolName` is one of `bash`, `read`, `write`, `edit`, `grep`, `glob` | you, in the session's sandbox |
     | `{kind: "harness"}` | always: your own process, whose egress gate is its only control | you |
-    | `{kind: "runtime", operation: "schedule_wake"}` | the session's version sets `runtime.selfWake` (`turn.start.agent.selfWake`); input `{in \| at, note}` or `{cancel: true}` | core, in the intent's own transaction: answered `completed`, never `execute` |
-    | `{kind: "runtime", operation: "memory"}` | the session's version sets `harness.memory` (`turn.start.memory`); input is Anthropic's memory tool's: `command` (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) and its parameters | core, likewise: a view, or a write versioned to the turn; a missing parameter, a path outside `/memories` or a write that is `read_only` or a sub-agent's (`memory.forbidden`) is a failure with text for the model |
-    | `{kind: "runtime", operation: "triggers"}` | the session's version declares `harness.engine.triggers` (`turn.start.agent.triggers`), and the call is the root agent's; input `{command: "list"}`, `{command: "create", id, title?, schedule? (with timezone?) \| at? \| in?, session: "this" \| "own", prompt}` or `{command: "delete", id}` (`TriggerToolInputSchema`) | core, likewise, after the Tenant's tool policy: a rule of `kind: "runtime"` may deny it or hold it (`pending`, the turn pauses) and an approved call is answered `completed` when the turn resumes; a version without the capability is `tool.unavailable`, a sub-agent's call `tool.forbidden`, a create from a turn a trigger started `tool.forbidden` |
+    | `{kind: "runtime", operation: "schedule_wake"}` | the session's version sets `runtime.selfWake` (`turn.start.agent.selfWake`; never on a protocol 19 Host); input `{in \| at, note}` or `{cancel: true}` | core, in the intent's own transaction: answered `completed`, never `execute` |
+    | `{kind: "runtime", operation: "memory"}` | the session's version sets `harness.memory` (`turn.start.memory`; never on a protocol 19 Host); input is Anthropic's memory tool's: `command` (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) and its parameters | core, likewise: a view, or a write versioned to the turn; a missing parameter, a path outside `/memories` or a write that is `read_only` or a sub-agent's (`memory.forbidden`) is a failure with text for the model |
+    | `{kind: "runtime", operation: "triggers"}` | the session's version declares `harness.engine.triggers` (`turn.start.agent.triggers`; never on a protocol 19 Host), and the call is the root agent's; input `{command: "list"}`, `{command: "create", id, title?, schedule? (with timezone?) \| at? \| in?, session: "this" \| "own", prompt}` or `{command: "delete", id}` (`TriggerToolInputSchema`) | core, likewise, after the Tenant's tool policy: a rule of `kind: "runtime"` may deny it or hold it (`pending`, the turn pauses) and an approved call is answered `completed` when the turn resumes; a version without the capability is `tool.unavailable`, a sub-agent's call `tool.forbidden`, a create from a turn a trigger started `tool.forbidden` |
+    | `{kind: "runtime", operation: "update_plan"}` | the turn's `nylorun` server lists `update_plan` for the call's agent (§3); input `{steps: [{label, state, note?}]}`, the whole plan | core, likewise, after the Tenant's tool policy: it cuts the plan to the limits (at most 20 steps, labels of 120 and notes of 280 characters), records `plan.updated` `{steps}` and answers `Plan updated`; a malformed plan is `plan.invalid_input` and records nothing |
+    | `{kind: "runtime", operation: "ask"}` | the turn's `nylorun` server lists `ask` for the call's agent; input `{question, choices?, why?}` | core: no tool policy decides it. It answers `pending`, and the turn pauses on an interaction `{id: <effect id>, kind: "response", prompt: <question>, metadata: {kind: "question", choices?, why?}}` once you end the segment `waiting`; `respond` with that id settles the call, `Answer: <value>`, and the next segment's outcomes hold it. No `question` is `ask.invalid_input` |
+    | `{kind: "runtime", operation: "request_connection"}` | the turn's `nylorun` server lists `request_connection` for the call's agent; input `{app, reason}` | core, as `ask`: the interaction's prompt is `Connect <app>: <reason>` and its metadata `{kind: "connection", app, reason}`; `respond` with `true` or `{connected: true}` answers `Connected: <app>`, anything else `Not connected: <app>`. No `app` or `reason` is `connection.invalid_input` |
+    A tool of the `nylorun` server, `{kind: "mcp", server: "nylorun", tool}`, is the `runtime`
+    operation of the same name: served by core in the intent's own transaction, policed and
+    recorded as that operation (`kind: "runtime"`), whichever way you name it. A `nylorun` tool
+    the turn's facts don't list for the call's agent is `tool.unknown`, and so is a `runtime`
+    call of `update_plan`, `ask` or `request_connection` they don't list.
     Each refusal is answered `completed` with a failure and never runs: an MCP tool the session
     did not discover is `tool.unknown`, one the turn disabled `tool.disabled`, and a call with no
-    target, or an HTTP tool or sandbox the session lacks, `tool.unavailable`. Core runs no tool
-    itself but `schedule_wake`, `memory` and `triggers`: `tool_search` over deferred tools is yours (ours is a `harness` call), and the
+    target, an HTTP tool, or a sandbox the session lacks, `tool.unavailable`. Core runs no tool
+    itself but `schedule_wake`, `memory`, `triggers`, `update_plan`, `ask` and `request_connection`: `tool_search` over deferred tools is yours (ours is a `harness` call), and the
     deferred tool's call names its own MCP target. A tool of yours may take any name; a name two
     of the model's tools share is yours to refuse. `skill` (optional) names the skill the call
     ran.
   - The tool policy matches the identity too: a rule's `server` and `tool` are the MCP server and
-    its raw tool name, or `tool` an HTTP tool's declared name, or, for a rule of `kind: "runtime"`,
+    its raw tool name, or, for a rule of `kind: "runtime"`,
     the operation core serves (`triggers`). The name you gave the model never matches.
-  - `delegation` and `agent` belong to our engine's subagents and flows.
+  - `delegation` and `agent` belong to our engine's subagents: `agent` is the one effect of a
+    subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers once the flow
+    it runs in a linked session ends.
   - `inputs` (`harness-api/v5.4.json`): the messages steered into the running turn
     (`delivery: "steer"`, Host feature `steer`), asked before a step. Input `{step}`, context
     `{turnId, stepNumber}`, an effect id of the segment such as `…:inputs:step:<n>`. Core takes
@@ -267,8 +301,9 @@ What an intent carries:
 - **What the log records of a tool call.** Each one ends in one `tool.completed`, and a row at
   `GET /v1/sessions/{id}/calls/tool`:
   - `kind`: the target's kind;
-  - `server`: the MCP server, or the HTTP tool's URL host;
-  - `tool`: the target's identity, an MCP tool's raw name or an HTTP tool's declared name
+  - `server`: the MCP server (a call made before HTTP tools were removed: the HTTP tool's URL
+    host);
+  - `tool`: the target's identity, an MCP tool's raw name (before: an HTTP tool's declared name)
     (`toolName` stays the model's name);
   - `skill`: the skill the intent named, when the agent has it. Our engine names a skill tool's
     and a sandbox call's whose input names its folder, `/skills/<name>@<hash>/`;
@@ -369,7 +404,8 @@ by file:
   `artifact.export.failed` (`{name, message}`) with `event` when it stores nothing.
 - Our engine's `update_plan` claims `plan.updated` (`{steps: [{label, state, note?}]}`, the whole
   plan, at most 20 steps, labels of 120 and notes of 280 characters) with `event`, for the run's
-  turn.
+  turn, in a turn whose `nylorun` server doesn't list it; when it does, core records it as it
+  serves the call (§4).
 
 Errors:
 
@@ -386,8 +422,8 @@ The gates run on the gateway, at `NYLORUN_GATES_URL`, and hold every model and t
 A harness never sees one.
 
 - Send `Authorization: Bearer <run token>` and `Idempotency-Key: <effect id>` on every call.
-  The gate hands a tool the same key: `Idempotency-Key` to an HTTP tool, and
-  `_meta["nylorun/idempotency-key"]` on an MCP `tools/call`. A tool that must act once checks it.
+  The gate hands a tool the same key: `_meta["nylorun/idempotency-key"]` on an MCP
+  `tools/call`. A tool that must act once checks it.
 - A tool call must be journaled first (`effect.intent` answered `execute`), or the gate refuses
   it: `400 key_required` or `409 effect_not_journaled`.
 - Gate errors are `{error: {code, message}}` with `GATE_ERROR_CODES`. `409 run_stale` means the
@@ -418,11 +454,13 @@ The calls:
   body is `{server, effectId, name, arguments}`, with `name` the tool's raw name on the server,
   `target.tool`. The gate runs it only when the journaled row's target names the same agent,
   server and tool.
-- **HTTP tools.** `http-calls` (`HttpCallBodySchema`) names a manifest tool.
-- **Answers.** MCP and HTTP calls answer `200 {ok: true, result}` or `{ok: false, error}`; a
-  tool's failure is an answer, not a gate error. `tool-calls/{key}/cancel` aborts either. The
-  gate replaces the credential values it sent that an answer echoes with `[redacted]`, and
-  refuses an answer past `limits.toolAnswerBytes` (`mcp.too-large`, `http.too-large`). It shapes
+- **HTTP tools** are no longer supported. `http-calls` (`HttpCallBodySchema`) still takes its
+  body and answers `200 {ok: true, result: {kind: "failed", code: "tool.unavailable", message}}`,
+  a failed outcome whose message says so; it makes no request.
+- **Answers.** MCP calls answer `200 {ok: true, result}` or `{ok: false, error}`; a tool's
+  failure is an answer, not a gate error. `tool-calls/{key}/cancel` aborts one. The gate replaces
+  the credential values it sent that an answer echoes with `[redacted]`, and refuses an answer
+  past `limits.toolAnswerBytes` (`mcp.too-large`). It shapes
   nothing else: the whole result is yours to fit (§5b). A re-send under the same key returns the
   same bytes.
 
@@ -443,7 +481,7 @@ A tool's answer can be far larger than one record entry. Fitting it is the harne
 - **Our shaping is reusable.** `@nylorun/harness` exports what our engine does:
   - `shapeToolOutcome(value, ctx)`: one outcome, shaped to a cap;
   - `StepBudget`: one step's budget, `stepBudgetBytes` (256 KiB) held under
-    `recordEntryBytes` less `entryEnvelopeBytes` (4 KiB). Each MCP or HTTP result gets at most
+    `recordEntryBytes` less `entryEnvelopeBytes` (4 KiB). Each MCP result gets at most
     `resultInlineBytes` (32 KiB), and a result once the budget is spent a 512-byte stub naming its
     artifact;
   - `spillKey(effectId, index | "whole", bytes)`: the store's key;
@@ -523,8 +561,8 @@ The answer is `{cursor}`: the transcript's new cursor, for your cache.
 
 ## §9 Pod host
 
-A harness in a pod sandbox is the pod: a pod Agent whose manifest's `harness.id` is not ours runs
-its `runtime.image`'s own entrypoint, with nothing of ours copied in.
+A harness in a pod sandbox is the pod: a pod workspace whose agent version's `harness.id` is not
+ours runs its `runtime.image`'s own entrypoint, with nothing of ours copied in.
 
 The pod's environment:
 
@@ -544,12 +582,12 @@ How it joins and stays joined:
    (`HostJoinRequestSchema`). Keep `volumeId` on the volume (`/harness/volume-id`), so a volume
    recreated empty is told apart.
 2. The answer (`HostJoinAnswerSchema`) is `{hostToken, egressToken, sandboxId, epoch,
-   expiresAt, caCertificate}`. On a new disk, a join also carries the Agent's `setup`:
+   expiresAt, caCertificate}`. On a new disk, a join also carries the sandbox's `setup`:
    its input files and setup commands. Our engine runs them before it takes turns, and a custom
    harness runs them itself or ignores them. `seeded: true` means the disk starts from a disk
    version, so there is no setup to run.
-3. Connect with the host token as the WebSocket bearer. Say `hello` with the Agent's harness id
-   (its manifest's `harness.id`); any other is refused.
+3. Connect with the host token as the WebSocket bearer. Say `hello` with the sandbox's harness id
+   (its agent version's `harness.id`); any other is refused.
 4. Every 5 minutes, `POST .../host/renew` with the host token as bearer. Join again when a
    renewal is refused.
 
@@ -560,13 +598,13 @@ root, with `/workspace`, `/harness`, `/tmp` and `/skills` writable.
 ## §9b Computers (Harness API 5.6)
 
 On an Agent Substrate cluster installed with the Runtime's Helm chart (`charts/nylorun-runtime`),
-a pod Agent's sandbox is a **computer**: an actor whose engine runs no loop. Its
+a pod workspace's sandbox is a **computer**: an actor whose engine runs no loop. Its
 sessions' runs go to a harness like any other, with `routing.sandbox.computer: true`, and the
 harness drives the computer:
 
 1. `computer.open` with `{runId, environmentId}` (the run's `routing.sandbox.environmentId`).
    Core wakes the computer if it sleeps, waits until it answers, writes a disk version it starts
-   from, runs the Agent's setup on a new disk, and answers `{url, ticket, expiresAt}`: the sandbox
+   from, runs the sandbox's setup on a new disk, and answers `{url, ticket, expiresAt}`: the sandbox
    gateway's URL for this computer, a ticket for it, and when the ticket expires (ms since the
    epoch). Open it again a minute before then, or after a `401`.
 2. Every request to the computer carries `x-nylorun-ticket: <ticket>`:
@@ -630,13 +668,22 @@ sets `harness.memory.index: false`), and one optional field came with it, `turn.
 so no other v5 harness sees it; all within v5: `harness-api/v5.2.json`. Agent triggers added the `runtime`
 operation `triggers` and `turn.start.agent.triggers` (`true` when the session's version declares
 `harness.engine.triggers`: offer the root agent a tool whose calls name that target, or none), which
-a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`.
+a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`. The `runtime` operations `update_plan`, `ask` and `request_connection` (§4), which core serves only in a turn whose `nylorun` server lists them, so a v5 harness that calls none of them is unchanged, came with `harness-api/v5.10.json`.
 The Runtime's plugins (`agent-folder/3`) changed no message: `turn.start.loop` may carry `ask: true` (offer the root agent a
 question tool whose first call is `interaction-required`, kind `response`, metadata
 `{kind: "question", choices?, why?}`, shown over A2A as a question), and a manifest's
 `harness.engine.plugins` names the Runtime's plugins the agent declares. A v5 harness may ignore
 both; one that presents the plugins' tools under other names (`nylorun__<tool>`) sends each call's
-effect with the tool's own name as `toolName` and its usual target.
+effect with the tool's own name as `toolName` and its usual target. The `nylorun` server in
+`turn.start.mcp` and the `session.mcp` answer (§3) changed no message either: its facts have the
+schema every server's have, and a call of one of its tools is an MCP target core serves itself.
+A harness that ignores the server is unchanged.
+
+Protocol 19 (agents, sessions and workspaces) changed no message of Harness API 5:
+`turn.start.agent.id` and `routing.sandbox.environmentId` carry the id of the session's
+workspace, `turn.start.definition` names the agent version the session pinned when it opened
+(it never moves to another), and `turn.start.memory`, `turn.start.agent.selfWake` and
+`turn.start.agent.triggers` are never set.
 
 What v5 changed (protocol 16, agents from one manifest):
 
@@ -688,7 +735,7 @@ supported versions (N and N−1).
 What a custom harness cannot do in v5:
 
 - pause the turn itself (the tool policy's approvals work without it, §7);
-- run flows;
+- run flows (the Runtime runs every flow itself, as a tool an agent calls);
 - receive another harness's workspace requests.
 
 ## Build your own harness
@@ -698,9 +745,9 @@ What a custom harness cannot do in v5:
    above in one loop: hello, lease, read the transcript, call the Model Gate, run `bash`, and
    journal every effect before running it.
 2. **Ship it as a pod image.** Build the harness into the image your agents' tools need (uid
-   1000, read-only root, `HOME=/harness/home`) and push it where the cluster pulls from. Save an
-   agent manifest whose harness section names it, with a pod runtime of that image, make an
-   Agent from it and open sessions on the Agent:
+   1000, read-only root, `HOME=/harness/home`) and push it where the cluster pulls from. Publish
+   an agent whose harness section names it, with a pod runtime of that image, and open sessions
+   on it:
 
    ```json
    {
@@ -711,9 +758,9 @@ What a custom harness cannot do in v5:
    }
    ```
 
-   `PUT /v1/agent-manifests/minimal-box`, then `PUT /v1/agents/{id}` with
-   `{"manifest": "minimal-box"}`. A custom harness off a pod, or without an `image`, is
-   `422 manifest_inconsistent`. Sessions on other Agents keep running ours.
+   `PUT /v1/agents/minimal-box`, then `PUT /v1/sessions/{id}` with `{"agent": "minimal-box"}`
+   (and a `workspace`, or none for one of its own). A custom harness off a pod, or without an
+   `image`, is `422 manifest_inconsistent`. Sessions of other agents keep running ours.
 3. **Check it.** On a Tenant for testing, turn on the fixture model
    (`PUT /v1/tenant/config/seed {fixtureModel: true}`, a management key) and send scripted turns:
    `fixture:text` answers `fixture ok`, and `fixture:tool bash {"command":"echo hi"}` calls
@@ -721,9 +768,9 @@ What a custom harness cannot do in v5:
    `source: {kind: "harness", id: "minimal"}`, `GET /v1/sessions/{id}/calls/model` has one
    metered call per model answer, and `GET /v1/sessions/{id}/calls/tool` has one journaled call
    per command.
-4. **Move it to a new version.** An Agent keeps its harness for life: to change the harness or
-   its image, save a new version of the manifest, fork the Agent onto it
-   (`POST /v1/agents/{id}/fork`), and open new sessions on the fork.
+4. **Move it to a new version.** A session keeps its version, and so its harness, for life: to
+   change the harness or its image, publish a new version and open new sessions on it. Sessions
+   running at once in one workspace need the same harness (`409 workspace_sandbox_mismatch`).
 5. **Restrict where harnesses run.** The Tenant's placement
    (`PUT /v1/tenant/sandbox {placement}`) maps harness ids to hosts. `"*": {hosts: []}`
    refuses any harness it does not name.

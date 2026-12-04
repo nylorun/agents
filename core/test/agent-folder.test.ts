@@ -58,7 +58,7 @@ const TRIAGE_MCP = `{
 `;
 
 const TRIAGE_RUNTIME = `{
-  "kind": "virtual",
+  "kind": "pod",
   "network": { "allowedHosts": [] },
   "secrets": {
     "GITHUB_TOKEN": {
@@ -151,7 +151,7 @@ describe("agent folders: what compiles", () => {
     });
   });
 
-  it("compiles skills, tools with schema paths, triggers, files and instructions/", () => {
+  it("compiles skills, MCP servers, triggers, files and instructions/", () => {
     const files = {
       "AGENT.md": `---\nname: writer\ndescription: Writes and checks the brief.\noutputSchema: /schemas/brief.json\nskills:\n  repo-brief: { secrets: [PUBLISH_TOKEN] }\nmemory: { access: read_only }\n---\nWrite the brief.\n`,
       "instructions/02-style.md": "\nKeep it short.\n\n",
@@ -159,8 +159,7 @@ describe("agent folders: what compiles", () => {
       "schemas/brief.json": `{ "type": "object", "properties": { "title": { "type": "string" } } }`,
       "skills/repo-brief/SKILL.md": "---\nname: repo-brief\ndescription: Write a repo brief.\n---\nWrite it.\n",
       "skills/repo-brief/scripts/check.sh": "#!/bin/sh\necho ok\n",
-      "tools/now.json": `{\n  "description": "The current time.",\n  "http": { "url": "https://tools.example.com/now", "method": "POST", "credential": "TOOLS_TOKEN" },\n  "inputSchema": { "type": "object" },\n  "outputSchema": "./now.schema.json"\n}\n`,
-      "now.schema.json": `{ "type": "object", "properties": { "iso": { "type": "string" } } }`,
+      "mcp.json": `{\n  "mcpServers": {\n    "tools": { "type": "streamable-http", "url": "https://tools.example.com/mcp", "headers": { "Authorization": "Bearer \${TOOLS_TOKEN}" } }\n  }\n}\n`,
       "triggers/nightly.md": `---\nschedule: "0 2 * * *"\ntimezone: Asia/Kolkata\nsession: new\n---\nWrite the nightly brief.\n`,
       "files/data/a.csv": "a,b\n1,2\n",
       "runtime.json": `{ "kind": "pod", "secrets": { "PUBLISH_TOKEN": { "type": "environment_secret", "allowedHosts": ["publish.example.com"] } } }`,
@@ -185,21 +184,13 @@ describe("agent folders: what compiles", () => {
             secrets: ["PUBLISH_TOKEN"],
           },
         },
-        tools: [
-          {
-            name: "now",
-            description: "The current time.",
-            inputSchema: { type: "object" },
-            outputSchema: { type: "object", properties: { iso: { type: "string" } } },
-            http: { url: "https://tools.example.com/now", method: "POST", credential: "TOOLS_TOKEN" },
-          },
-        ],
+        mcpServers: { tools: { name: "tools", type: "streamable-http", url: "https://tools.example.com/mcp", credential: "TOOLS_TOKEN" } },
       },
       runtime: {
         kind: "pod",
         secrets: {
           PUBLISH_TOKEN: { type: "environment_secret", allowedHosts: ["publish.example.com"] },
-          TOOLS_TOKEN: { type: "bearer", url: "https://tools.example.com/now", required: true },
+          TOOLS_TOKEN: { type: "bearer", url: "https://tools.example.com/mcp", required: true },
         },
         triggers: { nightly: { schedule: "0 2 * * *", timezone: "Asia/Kolkata", session: "new", prompt: "Write the nightly brief." } },
         files: [{ path: "/workspace", files: { "data/a.csv": hash("files/data/a.csv") } }],
@@ -232,20 +223,17 @@ describe("agent folders: what compiles", () => {
 });
 
 describe("agent folders: what is refused, with file, line and column", () => {
-  it("names a typo in a tool file with its line, column and a fix", () => {
+  it("refuses a tool file: HTTP tools are no longer supported, and the error says to use mcp.json", () => {
     const result = compile({
       "AGENT.md": "---\nname: shop\ndescription: Looks up orders.\n---\n",
-      "tools/lookup_order.json": `{\n  "description": "One order.",\n  "inputSchema": { "type": "object" },\n  "http": {\n    "url": "https://shop.example.com/orders",\n    "methdo": "GET"\n  }\n}\n`,
+      "tools/lookup_order.json": `{\n  "description": "One order.",\n  "inputSchema": { "type": "object" },\n  "http": { "url": "https://shop.example.com/orders" }\n}\n`,
     });
     expect(result.manifest).toBeUndefined();
     expect(errors(result.diagnostics)).toEqual([
       expect.objectContaining({
-        code: "unknown_key",
+        code: "http_tool_removed",
         file: "tools/lookup_order.json",
-        line: 6,
-        column: 5,
-        message: "Unknown key 'methdo'. Did you mean 'method'?",
-        pointer: "/harness/tools/0/http/methdo",
+        message: expect.stringMatching(/^HTTP tools are no longer supported: serve tool 'lookup_order' from a remote MCP server.*mcp\.json/),
       }),
     ]);
   });
@@ -273,11 +261,15 @@ describe("agent folders: what is refused, with file, line and column", () => {
   it("refuses one credential name on two URLs, naming both", () => {
     const result = compile({
       "AGENT.md": "---\nname: shop\ndescription: Orders.\n---\n",
-      "tools/get_order.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://shop.example.com/orders/{id}", "credential": "SHOP" } }`,
-      "tools/refund.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://shop.example.com/refunds", "credential": "SHOP" } }`,
+      "mcp.json": JSON.stringify({
+        mcpServers: {
+          orders: { type: "streamable-http", url: "https://shop.example.com/orders/mcp", headers: { Authorization: "Bearer ${SHOP}" } },
+          refunds: { type: "streamable-http", url: "https://shop.example.com/refunds/mcp", headers: { Authorization: "Bearer ${SHOP}" } },
+        },
+      }),
     });
     expect(errors(result.diagnostics)).toEqual([
-      expect.objectContaining({ code: "credential_urls", file: "tools/refund.json", message: expect.stringContaining("tools/get_order.json") }),
+      expect.objectContaining({ code: "credential_urls", file: "mcp.json", message: expect.stringContaining("https://shop.example.com/orders/mcp") }),
     ]);
   });
 

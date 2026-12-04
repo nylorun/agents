@@ -23,6 +23,14 @@ export {
   type AgentRecordWriter,
 } from "./agent.js";
 export {
+  appendWorkspaceEvent,
+  asWorkspaceEvent,
+  buildWorkspaceEvent,
+  isWorkspaceEventType,
+  storedTypesOf,
+  type WorkspaceAppendInput,
+} from "./workspace.js";
+export {
   appendTenantEvent,
   buildTenantEvent,
   type TenantAppendInput,

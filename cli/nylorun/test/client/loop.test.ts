@@ -1,5 +1,5 @@
 /**
- * Both ends of the agent folder loop: `apply --agent`, the instructions' text diff in a
+ * Both ends of the agent folder loop: `apply`, the instructions' text diff in a
  * plan, `apply --watch` and `nylorun chat`, against a fake Runtime.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -57,26 +57,6 @@ const plan = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/** An Agent as the Runtime shows it, with the fields the CLI prints. */
-const agentView = (overrides: Record<string, unknown> = {}) => ({
-  id: "support",
-  manifest: "support",
-  resolvedVersion: 2,
-  manifestHash: "sha256:x",
-  tracking: "tracking",
-  targetVersion: null,
-  waitingFor: null,
-  failedVersion: null,
-  startCheck: null,
-  kind: "none",
-  harness: "nylorun",
-  owner: null,
-  labels: {},
-  state: "sleeping",
-  attention: [],
-  ...overrides,
-});
-
 describe("the plan's text diff of the instructions", () => {
   it("prints the lines that differ, removed before added, with … between changes apart", () => {
     expect(lineDiff("a\nb\nc\nd\ne", "a\nB\nc\nd\ne\nf")).toEqual(["- b", "+ B", "…", "+ f"]);
@@ -85,13 +65,13 @@ describe("the plan's text diff of the instructions", () => {
   });
 });
 
-describe("nylorun apply --agent", () => {
-  it("saves, then makes the Agent from the manifest, and prints its plan's instruction diff and what needs a person", async () => {
+describe("nylorun apply", () => {
+  it("publishes, and prints its plan's instruction diff", async () => {
     const dir = await temporaryDir();
     await folder(dir);
     const deps = await remote(dir, (method, path) => {
       if (method === "HEAD") return new Response(null, { status: 200 });
-      if (path === "/v1/agent-manifests/support?dryRun=true")
+      if (path === "/v1/agents/support?dryRun=true")
         return json(
           plan({
             changes: [
@@ -105,13 +85,10 @@ describe("nylorun apply --agent", () => {
             ],
           }),
         );
-      if (path === "/v1/agent-manifests/support") return json({ manifest: { name: "support", version: 2 }, unchanged: false, warnings: [] });
-      if (method === "GET" && path === "/v1/agents/bot") return json({ code: "agent_not_found", message: "No Agent bot." }, 404);
-      if (method === "PUT" && path === "/v1/agents/bot")
-        return json(agentView({ id: "bot", attention: [{ state: "input_required", reason: "secret_unset: required secret ORDERS_TOKEN unset" }] }));
+      if (path === "/v1/agents/support") return json({ manifest: { name: "support", version: 2 }, unchanged: false, warnings: [] });
       return undefined;
     });
-    expect(await applyCommand(deps, ["support", "--agent", "bot"])).toBe(0);
+    expect(await applyCommand(deps, ["support"])).toBe(0);
     expect(deps.lines).toEqual([
       "support: version 1 → 2",
       "  harness instructions replace",
@@ -120,34 +97,21 @@ describe("nylorun apply --agent", () => {
       "    +",
       "    + Be brief.",
     ]);
-    expect(deps.errors).toEqual([
-      "Saved agent manifest support version 2 on http://runtime.test.",
-      "Made Agent bot: it runs support@2 tracks on http://runtime.test.",
-      "  attention: secret_unset: required secret ORDERS_TOKEN unset",
-    ]);
-    expect(calls(deps).slice(-2)).toEqual(["GET /v1/agents/bot", "PUT /v1/agents/bot"]);
-    expect(JSON.parse(String(deps.fetch.requests.at(-1)!.init!.body))).toMatchObject({ manifest: "support" });
+    expect(deps.errors).toEqual(["Published agent support version 2 on http://runtime.test."]);
+    expect(calls(deps)).toEqual(["PUT /v1/agents/support?dryRun=true", "PUT /v1/agents/support"]);
   });
 
-  it("moves an existing Agent on an unchanged manifest; the id defaults to the name, and a directory after --agent is a folder", async () => {
+  it("refuses --agent, which opened nothing but an Agent: a session runs the agent now", async () => {
     const dir = await temporaryDir();
     await folder(dir);
-    const deps = await remote(dir, (method, path) => {
-      if (method === "HEAD") return new Response(null, { status: 200 });
-      if (path === "/v1/agent-manifests/support?dryRun=true") return json(plan({ from: 2, to: 2, unchanged: true }));
-      if (method === "GET" && path === "/v1/agents/support") return json(agentView({ manifest: "support@1", resolvedVersion: 1, tracking: "pinned" }));
-      if (method === "PUT" && path === "/v1/agents/support") return json(agentView());
-      return undefined;
-    });
-    expect(await applyCommand(deps, ["--agent", "support"])).toBe(0);
-    expect(deps.errors).toEqual(["Moved Agent support from support@1 pinned: it runs support@2 tracks on http://runtime.test."]);
-    expect(calls(deps)).toEqual(["PUT /v1/agent-manifests/support?dryRun=true", "GET /v1/agents/support", "PUT /v1/agents/support"]);
-
-    // --dry-run makes no Agent; --save goes with --watch only.
-    const before = calls(deps).length;
-    expect(await applyCommand(deps, ["support", "--agent", "--dry-run"])).toBe(0);
-    expect(calls(deps).slice(before)).toEqual(["PUT /v1/agent-manifests/support?dryRun=true"]);
+    const deps = await remote(dir);
+    for (const args of [["support", "--agent", "bot"], ["--agent", "support"], ["support", "--agent=bot"]])
+      await expect(applyCommand(deps, args)).rejects.toMatchObject({
+        exitCode: 2,
+        message: expect.stringMatching(/apply --agent was removed: .*nylorun chat <agent> or nylorun sessions create --agent <name>/),
+      });
     await expect(applyCommand(deps, ["support", "--save"])).rejects.toMatchObject({ exitCode: 2 });
+    expect(calls(deps)).toEqual([]);
   });
 });
 
@@ -157,7 +121,7 @@ describe("nylorun apply --watch", () => {
     await folder(dir);
     const deps = await remote(dir, (method, path) => {
       if (method === "HEAD") return new Response(null, { status: 200 });
-      if (path === "/v1/agent-manifests/support?dryRun=true") return json(plan({ from: 1, to: 1, unchanged: true }));
+      if (path === "/v1/agents/support?dryRun=true") return json(plan({ from: 1, to: 1, unchanged: true }));
       return undefined;
     });
     let changed: ((path: string) => void) | undefined;
@@ -184,7 +148,7 @@ describe("nylorun apply --watch", () => {
     stop.abort();
     expect(await running).toBe(0);
     expect(changed).toBeUndefined();
-    expect(calls(deps)).toEqual(["PUT /v1/agent-manifests/support?dryRun=true"]);
+    expect(calls(deps)).toEqual(["PUT /v1/agents/support?dryRun=true"]);
   });
 });
 
@@ -216,16 +180,16 @@ const sse = (events: unknown[]) =>
   });
 
 describe("nylorun chat", () => {
-  it("--message opens a session on the Agent, sends it, and prints the reply of that turn", async () => {
+  it("--message opens a session on the agent in a workspace, sends it, and prints the reply of that turn", async () => {
     const dir = await temporaryDir();
     let sessionId = "";
     const deps = await remote(dir, (method, path, init) => {
-      if (method === "GET" && path === "/v1/agents/support") return json(agentView({ owner: "ada" }));
       if (method === "PUT" && path.startsWith("/v1/sessions/chat-")) {
         sessionId = decodeURIComponent(path.slice("/v1/sessions/".length));
-        expect(JSON.parse(String(init!.body))).toMatchObject({ agent: "support", ownerUserId: "ada" });
+        expect(JSON.parse(String(init!.body))).toMatchObject({ agent: "support@2", workspace: "ws_1", ownerUserId: "ada" });
         return json({ id: sessionId }, 201);
       }
+      if (method === "GET" && /^\/v1\/sessions\/chat-[^/]+$/.test(path)) return json({ id: sessionId, workspace: "ws_1" });
       if (method === "POST" && path.endsWith("/commands")) {
         expect(JSON.parse(String(init!.body))).toMatchObject({ type: "message", content: "Where is my invoice?" });
         return json({ status: "accepted", turnId: "t2", cursor: "c1", requestId: "r1" });
@@ -239,17 +203,22 @@ describe("nylorun chat", () => {
         ]);
       return undefined;
     });
-    expect(await chatCommand(deps, ["support", "--message", "Where is my invoice?"])).toBe(0);
+    expect(
+      await chatCommand(deps, ["support@2", "--workspace", "ws_1", "--owner", "ada", "--message", "Where is my invoice?"]),
+    ).toBe(0);
     expect(deps.lines).toEqual(["It was sent on Monday."]);
-    expect(deps.errors).toEqual([`Session ${sessionId} on Agent support (continue it with --session ${sessionId}).`, "[get_order]"]);
+    expect(deps.errors).toEqual([
+      `Session ${sessionId} on agent support@2 in workspace ws_1 (continue it with --session ${sessionId}).`,
+      "[get_order]",
+    ]);
   });
 
   it("reuses --session, sends each line, and exits 1 when a turn fails", async () => {
     const dir = await temporaryDir();
     let turn = 0;
     const deps = await remote(dir, (method, path) => {
-      if (method === "GET" && path === "/v1/agents/support") return json(agentView());
-      if (method === "GET" && path === "/v1/agents/nobody") return json({ code: "agent_not_found", message: "No Agent nobody." }, 404);
+      if (method === "PUT" && path.startsWith("/v1/sessions/chat-"))
+        return json({ status: "rejected", code: "agent_not_found", message: "No agent nobody." }, 404);
       if (method === "GET" && path === "/v1/sessions/s1") return json({ id: "s1", status: "idle" });
       if (method === "POST" && path === "/v1/sessions/s1/commands") {
         turn += 1;
@@ -273,6 +242,10 @@ describe("nylorun chat", () => {
     expect(deps.errors).toEqual(["The turn failed: The model is down."]);
     expect(calls(deps).filter((call) => call.startsWith("PUT"))).toEqual([]);
 
-    await expect(chatCommand(deps, ["nobody", "--message", "x"])).rejects.toMatchObject({ exitCode: 1 });
+    await expect(chatCommand(deps, ["nobody", "--message", "x"])).rejects.toMatchObject({
+      exitCode: 1,
+      message: expect.stringMatching(/^No agent nobody: publish one with nylorun apply <dir>/),
+    });
+    await expect(chatCommand(deps, ["bad name", "--message", "x"])).rejects.toMatchObject({ exitCode: 2 });
   });
 });

@@ -7,7 +7,7 @@ import {
   type WorkflowTreeNode,
 } from "@/workflow";
 import { cn } from "@/lib/utils";
-import { sessionHref } from "@/session-open";
+import { sessionPath } from "@/agent-path";
 
 function NodeBadge({
   node,
@@ -75,7 +75,7 @@ function TreeBranch({
       {live?.agentSessionId ? (
         <Link
           className="ml-auto truncate text-xs text-primary underline-offset-2 hover:underline"
-          to={sessionHref(live.agentSessionId)}
+          to={sessionPath(live.agentSessionId)}
           onClick={(event) => event.stopPropagation()}
         >
           session
@@ -88,7 +88,7 @@ function TreeBranch({
       {node.kind === "agent" && live?.agentSessionId ? (
         <Link
           className={rowClass}
-          to={sessionHref(live.agentSessionId)}
+          to={sessionPath(live.agentSessionId)}
           style={{ paddingLeft: 8 + depth * 12 }}
         >
           {body}

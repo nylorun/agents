@@ -7,7 +7,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { RecordWriter, AgentRecordWriter, TenantRecordWriter } from "../../record/index.js";
 import type { Transaction } from "./db.js";
-import { agentEvents, sessionEvents, sessionLogHeads, tenant, tenantEvents } from "./schema.js";
+import { workspaceEvents, sessionEvents, sessionLogHeads, tenant, tenantEvents } from "./schema.js";
 
 /**
  * The Tenant stream's append lock: a transaction-level advisory lock, so appends take their seq
@@ -17,19 +17,19 @@ const TENANT_EVENTS_LOCK = sql`hashtext('nylorun.tenant_events')`;
 
 /**
  * The Agent stream writer of transaction `db` (`record/agent.ts`): the only inserts into
- * `agent_events`. The caller holds the Agent row's lock, which orders its events.
+ * `workspace_events`. The caller holds the workspace row's lock, which orders its events.
  */
 export function postgresAgentRecordWriter(db: Transaction): AgentRecordWriter {
   return {
     async nextSeq(agentId) {
       const [row] = await db
-        .select({ next: sql<number>`coalesce(max(${agentEvents.seq}) + 1, 0)`.mapWith(Number) })
-        .from(agentEvents)
-        .where(eq(agentEvents.agentId, agentId));
+        .select({ next: sql<number>`coalesce(max(${workspaceEvents.seq}) + 1, 0)`.mapWith(Number) })
+        .from(workspaceEvents)
+        .where(eq(workspaceEvents.workspaceId, agentId));
       return row?.next ?? 0;
     },
-    async insert(row) {
-      await db.insert(agentEvents).values(row);
+    async insert({ agentId, ...row }) {
+      await db.insert(workspaceEvents).values({ ...row, workspaceId: agentId });
     },
   };
 }

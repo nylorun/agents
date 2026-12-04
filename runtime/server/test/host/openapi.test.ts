@@ -80,13 +80,11 @@ it("describes and groups the tags, every operation in one of them, in the order 
     "Artifacts",
     "Service",
   ]);
-  // Environments are Agents, made from agent manifests (protocol 16).
+  // Agents are definitions, and sessions run in workspaces.
   expect(runtime["x-tagGroups"].find((group) => group.name === "Agents")?.tags).toEqual([
-    "Agent manifests",
-    "Definition files",
     "Agents",
-    "Triggers",
-    "Memory",
+    "Definition files",
+    "Workspaces",
   ]);
   for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/environment/);
   expect(runtime["x-tagGroups"].find((group) => group.name === "Sessions")?.tags).toEqual([

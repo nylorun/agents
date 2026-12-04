@@ -2,12 +2,15 @@
  * `approval` in a manifest. Tool approvals are the Tenant's tool policy now, decided
  * at the Runtime's Tool Gate for every harness: `PUT /v1/tenant/tool-policy`, a rule with
  * `effect: "ask"`. So `PUT /v1/agents/:id` and a turn's manifest refuse a definition that sets
- * `approval` on an HTTP tool, an MCP server or an MCP tool's settings, and the SDK refuses it
+ * `approval` on a tool, an MCP server or an MCP tool's settings, and the SDK refuses it
  * before sending. A manifest saved before keeps it: the gateway reads it from the session's
  * pinned manifest as an ask, so no session loses the approval it was opened with.
  */
-import type { AgentManifest } from "../types/manifest.js";
+import type { AgentManifest, ApprovalMode } from "../types/manifest.js";
 import type { WorkflowManifest } from "../types/workflow.js";
+
+/** The values of `approval` a manifest saved before reads with. */
+export const APPROVAL_MODES = ["never", "always"] as const satisfies readonly ApprovalMode[];
 
 /** Why the SDK refuses an `approval` option. */
 export const APPROVAL_REMOVED =

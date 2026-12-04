@@ -7,6 +7,7 @@ export function readAccess(scope: AuthScope): ReadAccess {
   return {
     ...(access ? { owner: access.owner } : {}),
     ...(access?.agents ? { agents: [...access.agents] } : {}),
+    ...(access?.token ? { token: access.token.names ? { names: [...access.token.names] } : {} } : {}),
   };
 }
 export function readStoreOf(ctx: TenantContext) {

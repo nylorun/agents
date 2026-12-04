@@ -158,8 +158,8 @@ describe("Transport headers and compatibility", () => {
               ? {}
               : {
                   protocol: {
-                    min: 19,
-                    max: 19,
+                    min: 20,
+                    max: 20,
                     features: [...PROTOCOL_FEATURES],
                   },
                 },
@@ -171,7 +171,7 @@ describe("Transport headers and compatibility", () => {
             JSON.stringify({
               status: "rejected",
               code: "protocol_unsupported",
-              protocol: { min: 19, max: 19, features: [...PROTOCOL_FEATURES] },
+              protocol: { min: 20, max: 20, features: [...PROTOCOL_FEATURES] },
             }),
             { status: 426, headers: { "content-type": "application/json" } },
           );
@@ -250,7 +250,7 @@ describe("createClient({ url, key })", () => {
       key: "k",
       fetch: async (url) => {
         if (String(url).endsWith("/health")) return healthOk();
-        return Response.json({ agents: [] });
+        return Response.json({ manifests: [] });
       },
     });
     await expect(client.agents.list()).resolves.toEqual([]);

@@ -23,7 +23,7 @@ import { podHost } from "../../src/harness/pod.js";
 import { startHarnessService, type HarnessService } from "../../src/harness/service.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import { VaultService } from "../../src/vault/service.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { withTestSessionStore } from "../support/store.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, saveManifest } from "../support/agents.js";
@@ -104,13 +104,14 @@ async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => 
 }
 
 async function secret(name: string, body: Record<string, unknown>) {
-  return call("PUT", `/v1/agents/${ENV}/secrets/${name}`, body);
+  return call("PUT", `/v1/workspaces/${ENV}/secrets/${name}`, body);
 }
 
 const open = (id: string, owner: string) =>
   call("PUT", `/v1/sessions/${id}`, {
     requestId: `open-${id}`,
-    agent: ENV,
+    agent: "bot",
+    workspace: ENV,
     ownerUserId: owner,
   });
 
@@ -126,7 +127,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: coreModel,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
     credentialProvider: provider,
   });
@@ -148,7 +148,7 @@ beforeAll(async () => {
 
   created = await until(
     "created",
-    () => call("PUT", `/v1/agents/${ENV}`, { manifest: "bot", owner: "app:ada" }),
+    () => call("PUT", `/v1/workspaces/${ENV}`, { owner: "app:ada" }),
     (reply) => reply.status !== 409,
   );
   expect(created.status, JSON.stringify(created.body)).toBe(200);
@@ -168,7 +168,7 @@ afterAll(async () => {
 
 describe("credentials for skills", { timeout: 90_000 }, () => {
   it("lists a secret and a variable, never a value", async () => {
-    const listed = (await call("GET", `/v1/agents/${ENV}/secrets`)).body;
+    const listed = (await call("GET", `/v1/workspaces/${ENV}/secrets`)).body;
     expect(JSON.stringify(listed)).not.toContain(SECRET);
     expect(JSON.stringify(listed)).not.toContain("eu-west-1");
     const byName = Object.fromEntries((listed.secrets as any[]).map((entry) => [entry.name, entry]));
@@ -194,15 +194,19 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       inject: { header: "X-Api-Key", format: "{value}" },
     });
     expect(other.status, JSON.stringify(other.body)).toBe(200);
-    expect((await call("DELETE", `/v1/agents/${ENV}/secrets/BAO_KEY`)).status).toBe(200);
-    expect(((await call("GET", `/v1/agents/${ENV}/secrets`)).body.secrets as { name: string }[]).map((item) => item.name)).toEqual([
+    expect((await call("DELETE", `/v1/workspaces/${ENV}/secrets/BAO_KEY`)).status).toBe(200);
+    expect(((await call("GET", `/v1/workspaces/${ENV}/secrets`)).body.secrets as { name: string }[]).map((item) => item.name)).toEqual([
       "GH_TOKEN",
       "REGION",
     ]);
   });
 
   it("runs a pod turn with the sentinel and the variable; the gateway releases the header for a bound host only", async () => {
-    const name = podName(tenantId, ENV, created.body.compute.pod.volumeGeneration);
+    // A session on the pod version points the workspace's sandbox at it: its pod is made.
+    expect((await open("creds-ada", "app:ada")).status).toBe(200);
+    const view = await until("the workspace's pod", async () => (await call("GET", `/v1/workspaces/${ENV}`)).body, (body) =>
+      body.compute?.pod?.volumeGeneration !== undefined);
+    const name = podName(tenantId, ENV, view.compute.pod.volumeGeneration);
     await until("the pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
     const workspace = await mkdtemp(join(tmpdir(), "nylorun-creds-ws-"));
     const harnessRoot = await mkdtemp(join(tmpdir(), "nylorun-creds-harness-"));
@@ -226,7 +230,6 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
         backoff: { minMs: 50, maxMs: 200 },
       });
       await service.client.ready;
-      expect((await open("creds-ada", "app:ada")).status).toBe(200);
       const sent = await call("POST", "/v1/sessions/creds-ada/commands", { type: "message", requestId: "m1", idempotencyKey: "m1", content: "go" });
       expect(sent.status, JSON.stringify(sent.body)).toBe(200);
       const done = await until("settles", async () => (await call("GET", "/v1/sessions/creds-ada")).body, (body) =>
@@ -275,7 +278,7 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
     // Another owner's session cannot open on the Agent that serves Ada's secrets.
     const refused = await open("creds-bao", "app:bao");
     expect(refused.status, JSON.stringify(refused.body)).toBe(403);
-    expect(refused.body.code).toBe("agent_owner_mismatch");
+    expect(refused.body.code).toBe("workspace_owner_mismatch");
     // Ada's second session opens on it too.
     expect((await open("creds-ada-2", "app:ada")).status).toBe(200);
   });

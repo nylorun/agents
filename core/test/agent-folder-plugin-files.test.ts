@@ -11,6 +11,7 @@ import { loopManifestOf } from "../src/definition/sections.js";
 
 /** An Agent Plugin holding files beyond its parts carries them all, mounted at /plugins/<name>@<hash>/. */
 
+const PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const encoder = new TextEncoder();
 const hex = (data: Uint8Array) => bytesToHex(sha256(data));
 
@@ -31,7 +32,7 @@ const md = (front: string, body = "") => `---\n${front}---\n${body}`;
 type Plugin = { name: string; version?: string; files?: Record<string, string> };
 const pluginsOf = (manifest: unknown) => ((manifest as { harness: { plugins?: Plugin[] } }).harness.plugins ?? []);
 const ROOT = (format: number) => md(`name: bot\ndescription: A bot.\nformat: agent-folder/${format}\nplugins: [nylorun-sandbox]\n`, "Help.\n");
-const RUNTIME = { "runtime.json": JSON.stringify({ kind: "virtual" }) };
+const RUNTIME = { "runtime.json": JSON.stringify({ kind: "pod" }) };
 const SKILL = md("name: checklist\ndescription: A review checklist.\n", "Read resources/standard.md.\n");
 
 /** Every file of a folder on disk, by path. */
@@ -53,12 +54,12 @@ describe("a plugin's files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...RUNTIME,
-      "plugins/review/plugin.json": JSON.stringify({ name: "review", version: "1.0.0" }),
+      "plugins/review/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "review", version: "1.0.0" }),
       "plugins/review/skills/checklist/SKILL.md": SKILL,
       "plugins/review/resources/standard.md": "# The standard\n",
       "plugins/review/.env": "TOKEN=x\n",
       "plugins/review/key.pem": "-----BEGIN-----\n",
-      "plugins/plain/plugin.json": JSON.stringify({ name: "plain" }),
+      "plugins/plain/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "plain" }),
       "plugins/plain/skills/notes/SKILL.md": md("name: notes\ndescription: Notes.\n", "Notes.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
@@ -75,7 +76,7 @@ describe("a plugin's files", () => {
       "AGENT.md": ROOT(4),
       ...RUNTIME,
       "agents/history.md": md("name: history\ndescription: Searches.\n", "Search.\n"),
-      "plugins/review/plugin.json": JSON.stringify({ name: "review" }),
+      "plugins/review/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "review" }),
       "plugins/review/skills/checklist/SKILL.md": SKILL,
       "plugins/review/resources/standard.md": "# The standard\n",
     });
@@ -93,16 +94,15 @@ describe("a plugin's files", () => {
     const result = compile({
       "AGENT.md": ROOT(4),
       ...RUNTIME,
-      "plugins/plain/plugin.json": JSON.stringify({ name: "plain" }),
+      "plugins/plain/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "plain" }),
       "plugins/plain/skills/notes/SKILL.md": md("name: notes\ndescription: Notes.\n", "Notes.\n"),
-      "plugins/plain/agents/helper.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
     });
     expect(errors(result.diagnostics)).toEqual([]);
     expect(pluginsOf(result.manifest)).toEqual([{ name: "plain" }]);
     expect((loopManifestOf(result.manifest as never) as { plugins?: unknown }).plugins).toBeUndefined();
   });
 
-  it("mount EGM as published: its personas and standards, with its subagents read from the same files", () => {
+  it("mount EGM as published: its personas and standards, as package files", () => {
     const root = fileURLToPath(new URL("./support/egm-plugin/", import.meta.url));
     const result = compile({ "AGENT.md": ROOT(4), ...RUNTIME, ...folder(root, "plugins/egm/") });
     expect(errors(result.diagnostics)).toEqual([]);
@@ -110,6 +110,9 @@ describe("a plugin's files", () => {
     expect(Object.keys(egm.files!)).toEqual(
       expect.arrayContaining(["plugin.json", "LICENSE", "agents/design_critic.md", "resources/document_standards/feature-spec-standard.md"]),
     );
-    expect(result.diagnostics.filter((item) => item.code === "plugin_part_ignored" && item.file?.startsWith("plugins/egm/agents"))).toEqual([]);
+    expect(result.diagnostics.filter((item) => item.code === "plugin_part_ignored" && item.file?.startsWith("plugins/egm/agents"))).toEqual([
+      expect.objectContaining({ severity: "note", file: "plugins/egm/agents/" }),
+    ]);
+    expect(((result.manifest as { harness: { tools?: { agent?: unknown }[] } }).harness.tools ?? []).filter((tool) => tool.agent !== undefined)).toEqual([]);
   });
 });

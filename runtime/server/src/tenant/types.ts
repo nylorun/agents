@@ -55,8 +55,11 @@ export interface TenantConfig {
    * (`tenants`) and connects to each.
    */
   hostedTenantIds?: () => readonly string[];
-  sandbox: {
-    backend: "auto" | "virtual";
+  /**
+   * Tests only: backends this process runs sandboxes on itself. A Runtime runs none: every
+   * sandbox is a pod (`TenantOpenHooks.pods`).
+   */
+  sandbox?: {
     backends?: readonly SandboxBackend[];
   };
   model: TenantModelConfig;
@@ -68,7 +71,7 @@ export interface TenantConfig {
    */
   rollover?: { steps?: number; ms?: number };
   /**
-   * How the Runtime may call MCP servers and HTTP tools (Host settings). Default: http and
+   * How the Runtime may call MCP servers (Host settings). Default: http and
    * private addresses allowed.
    */
   delivery?: OutboundPolicy;

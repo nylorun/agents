@@ -9,7 +9,7 @@
  *   may be a folder of skill folders (each skill's `secrets` from its SKILL.md's frontmatter),
  *   `mcpServers` an `mcp.json` (the Agent Plugins format), and
  *   `plugins` Agent Plugin folders, folded in as `.plugin()` folds them; `credentials` names the
- *   `runtime.secrets` slot each MCP server or HTTP tool authenticates with; `requires` is checked
+ *   `runtime.secrets` slot each MCP server authenticates with; `requires` is checked
  *   against the runtime section here, since the API never sees it.
  * - `runtime.manifest.json` (`RuntimeManifestFileSchema`): the runtime section, often shared by
  *   many agents; a `files` entry `{ path, from }` is a folder beside the file, hashed into
@@ -36,7 +36,7 @@ import {
 } from "@nylorun/core/contracts";
 import type { AgentHarnessSection, HarnessMcpServer, HarnessSkill } from "@nylorun/core";
 import { sectionGaps, type PluginLabel, type PluginManifest, type SkillFileSource } from "@nylorun/core/define";
-import { requirementGaps, type ComposedManifest } from "./agent-manifests.js";
+import { requirementGaps, type ComposedManifest } from "./agent-definitions.js";
 import { loadMcpServers, loadPlugin, type PluginDiagnostic } from "./plugins/load.js";
 import { hashFolder, loadSkillsFromDirectory, type LoadedSkill, type SkillDiagnostic } from "./skills/load.js";
 
@@ -208,15 +208,12 @@ function agentHarness(
     for (const [sha256, source] of Object.entries(loaded.fileSources ?? {})) files.set(sha256, source);
     plugins.push(loaded.files ? { ...label, files: loaded.files } : label);
   }
-  // Credentials: the slot each server or HTTP tool authenticates with.
-  let tools = file.tools;
+  // Credentials: the slot each server authenticates with.
+  const tools = file.tools;
   for (const [name, slot] of Object.entries(file.credentials ?? {})) {
     const server = servers[name];
-    const tool = tools?.find((item) => item.name === name && item.http !== undefined);
-    if (!server && !tool)
-      throw new ComposeError(where, `credentials names ${name}, which is no MCP server or HTTP tool of the harness`);
-    if (server) servers[name] = { ...server, credential: slot };
-    if (tool) tools = tools!.map((item) => (item === tool ? { ...item, http: { ...item.http!, credential: slot } } : item));
+    if (!server) throw new ComposeError(where, `credentials names ${name}, which is no MCP server of the harness`);
+    servers[name] = { ...server, credential: slot };
   }
   return {
     ...(file.id === undefined ? {} : { id: file.id }),
@@ -245,7 +242,7 @@ export function threeFileDeprecation(dir: string): string {
 /**
  * Composes the agent manifest in `dir` (its `agent.manifest.json`, or `options.file`): the v8
  * document to save, the bytes of every file it names by hash (skills, plugins' skills, runtime
- * files) for `client.agentManifests.save` to upload, its gaps (the harness file's `requires`
+ * files) for `client.agents.publish` to upload, its gaps (the harness file's `requires`
  * the runtime misses, and `sectionGaps`, which the Runtime would refuse it for), and the skills
  * and servers skipped. Throws `ComposeError` for a file that cannot be read or does not validate.
  */

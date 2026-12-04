@@ -4,14 +4,16 @@
 
 Directories follow the Docker images: `runtime/` builds `ghcr.io/nylorun/runtime`,
 `studio/` builds `ghcr.io/nylorun/studio` and `sandboxes/` builds `ghcr.io/nylorun/sandboxes`.
-`sdks/` and `cli/` hold the npm packages that ship no image.
+`harness/` is the agent loop the runtime image runs, and `plugins/` holds the Runtime's
+capabilities as Agent Plugins. `sdks/` and `cli/` hold the npm packages that ship no image.
 
 | Directory           | Responsibility                                                                 |
 | ------------------- | ------------------------------------------------------------------------------ |
 | `core/`             | Shared definitions and contracts                                               |
+| `harness/`          | `@nylorun/harness`: the agent loop                                             |
+| `plugins/`          | The Runtime's own Agent Plugins, compiled into `@nylorun/core`                 |
 | `runtime/`          | The runtime image (`runtime/Dockerfile`): the `runtime`, `gateway` and `harness` containers |
 | `runtime/server/`   | `@nylorun/runtime`: Runtime Host, execution and persistence                    |
-| `runtime/harness/`  | `@nylorun/harness`: agent execution engine                                     |
 | `studio/`           | Studio server and dashboard (the `studio` image)                               |
 | `sandboxes/`        | The sandboxes service (Go, the `sandboxes` image)                              |
 | `sdks/agents/`      | `@nylorun/agents`: agent definitions and the session client                    |

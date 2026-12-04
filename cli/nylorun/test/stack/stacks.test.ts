@@ -198,8 +198,8 @@ describe("start in a project", () => {
     const deps = machineDeps(base, dir, { fetch });
     expect(await runStackCommand("start", ["--no-studio"], deps)).toBe(0);
     const tenantApi = fetch.requests.filter((r) => r.url.includes("/v1/tenant/"));
+    // NYLORUN_SANDBOX chooses nothing: every sandbox is a pod.
     expect(tenantApi.map((r) => `${r.init?.method ?? "GET"} ${r.url}`)).toEqual([
-      "PUT http://localhost:8787/v1/tenant/config/seed",
       "GET http://localhost:8787/v1/tenant/model",
       "PUT http://localhost:8787/v1/tenant/model",
     ]);
@@ -211,13 +211,12 @@ describe("start in a project", () => {
       expect(headers["Nylorun-Protocol"]).toBe(String(PROTOCOL_VERSION));
       expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain("nylorun-tenant");
     }
-    expect(JSON.parse(tenantApi[0]!.init!.body as string)).toMatchObject({ sandbox: { backend: "virtual" } });
-    expect(JSON.parse(tenantApi[2]!.init!.body as string)).toMatchObject({
+    expect(JSON.parse(tenantApi[1]!.init!.body as string)).toMatchObject({
       provider: "anthropic",
       model: "claude-x",
       auth: { type: "api_key", key: "sk-test" },
     });
-    expect(deps.errors).toContain("Seeded the Tenant from .env: sandbox, model anthropic/claude-x.");
+    expect(deps.errors).toContain("Seeded the Tenant from .env: model anthropic/claude-x.");
 
     // A later start reuses the Tenant and the link, and seeds nothing.
     const again = machineDeps(base, dir, { fetch });

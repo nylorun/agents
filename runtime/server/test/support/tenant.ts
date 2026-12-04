@@ -8,7 +8,6 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   PROTOCOL_HEADER,
-  PROTOCOL_VERSION,
   HOST_PROTOCOL,
   newTenantId,
 } from "@nylorun/core/compatibility";
@@ -38,6 +37,7 @@ import { createFsBlobStore, type BlobStore } from "../../src/blob/index.js";
 import type { TenantConfig, TenantHandle } from "../../src/tenant/types.js";
 import type { SessionStore } from "../../src/store/types.js";
 import { MemoryStreams } from "../../src/streams/memory.js";
+import { localComputers, type LocalComputers } from "../../src/testing/local-computers.js";
 import { MemoryExecution } from "../../src/execution/memory.js";
 import { TenantWorkers } from "../../src/tenant/worker.js";
 import type { DurableStreams } from "../../src/streams/types.js";
@@ -96,8 +96,13 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
    */
   harness?: TenantOpenHooks["harness"];
   harnessTap?: TenantOpenHooks["harnessTap"];
-  /** Sandbox pods: the sandboxes service, e.g. `test/support/fake-sandboxes.ts`. */
+  /**
+   * Sandbox pods: the sandboxes service, e.g. `src/testing/fake-sandboxes.ts`. Default: pod
+   * Agents run as computers in this process (`localComputers`), unless `computers` is false.
+   */
   pods?: TenantOpenHooks["pods"];
+  /** `false`: a Tenant with no sandbox pods, so kind `pod` is `409 workspace_unavailable`. */
+  computers?: false;
   /** The outside credential provider (`TenantOpenHooks.credentialProvider`). */
   credentialProvider?: TenantOpenHooks["credentialProvider"];
   /** How the trace route makes spans (`TenantOpenHooks.traces`). */
@@ -124,6 +129,8 @@ export function testHarnessMode(): "memory" | "json" | "ws" {
  * in S2, which outlives the Runtime.
  */
 const retainedStreams = new Map<string, MemoryStreams>();
+/** The default pods of Tenants whose Host root outlives `close()`, as `retainedStreams`. */
+const retainedComputers = new Map<string, LocalComputers>();
 
 /**
  * Rewrites fields of a stored session of a closed Tenant (restart tests). `root` is the
@@ -228,7 +235,7 @@ export async function startTestTenant(
     tenantId,
     mode,
     paths,
-    sandbox: options.sandbox ?? { backend: "virtual" },
+    ...(options.sandbox ? { sandbox: options.sandbox } : {}),
     model,
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
     ...(options.ownerLeaseMs === undefined
@@ -252,6 +259,11 @@ export async function startTestTenant(
 
   const streamsKey = `${hostRoot}\u0000${tenantId}`;
   const defaultStreams = retainedStreams.get(streamsKey) ?? new MemoryStreams();
+  // Pod Agents as computers in this process, their disks under the Host root.
+  const computers =
+    options.pods || options.computers === false
+      ? undefined
+      : (retainedComputers.get(streamsKey) ?? (await localComputers({ root: join(hostRoot, "pods"), env: { PATH: process.env.PATH } })));
   const hooks: TenantOpenHooks = {
     ...opened,
     ...(options.modelProvider ? { modelProvider: options.modelProvider } : {}),
@@ -262,7 +274,7 @@ export async function startTestTenant(
     ...(options.retireGraceMs !== undefined ? { retireGraceMs: options.retireGraceMs } : {}),
     harness: options.harness ?? testHarnessMode(),
     ...(options.harnessTap ? { harnessTap: options.harnessTap } : {}),
-    ...(options.pods ? { pods: options.pods } : {}),
+    ...(options.pods ? { pods: options.pods } : computers ? { pods: computers.pods } : {}),
     ...(options.credentialProvider ? { credentialProvider: options.credentialProvider } : {}),
     ...(options.traces ? { traces: options.traces } : {}),
     ...(options.wrapBlobs
@@ -346,11 +358,7 @@ export async function startTestTenant(
           status: "ok",
           service: "nylorun-runtime",
           version: "test",
-          protocol: {
-            min: PROTOCOL_VERSION,
-            max: PROTOCOL_VERSION,
-            features: [...HOST_PROTOCOL.features],
-          },
+          protocol: { min: HOST_PROTOCOL.min, max: HOST_PROTOCOL.max, features: [...HOST_PROTOCOL.features] },
           coreVersion: "test",
           hostId: "host_test",
           pid: process.pid,
@@ -371,7 +379,7 @@ export async function startTestTenant(
 
   const headers = (key?: string): Record<string, string> => ({
     authorization: `Bearer ${key ?? applicationKey}`,
-    [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+    [PROTOCOL_HEADER]: String(HOST_PROTOCOL.max),
     "content-type": "application/json",
   });
 
@@ -395,6 +403,13 @@ export async function startTestTenant(
       // After the Tenant unregistered, as its own execution stops (`detach`).
       await held?.execution.stop();
       await gate?.close();
+      if (computers) {
+        if (retainRoot) retainedComputers.set(streamsKey, computers);
+        else {
+          retainedComputers.delete(streamsKey);
+          await computers.close();
+        }
+      }
       if (!options.streams) {
         if (retainRoot) retainedStreams.set(streamsKey, defaultStreams);
         else {

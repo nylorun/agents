@@ -166,18 +166,11 @@ export async function settleAgentEffect(input: {
 }
 
 /**
- * Record a Loop verifier's verdict as `loop.verified`: a verifier agent's output, or an HTTP
- * verifier's answer (`role: "verify-http"`, a completed HTTP outcome). Anything that is not a
- * verdict records nothing; the engine fails the Loop on it.
+ * Record a Loop verifier's verdict as `loop.verified`: a verifier agent's output. Anything that
+ * is not a verdict records nothing; the engine fails the Loop on it.
  */
 export async function recordVerdict(t: Tx, request: HostEffect, value: unknown): Promise<void> {
-  const answer = value as { kind?: unknown; output?: unknown } | null;
-  const verdict =
-    request.context?.role !== "verify-http"
-      ? value
-      : answer?.kind === "completed"
-      ? answer.output
-      : undefined;
+  const verdict = value;
   if (!isVerdict(verdict)) return;
   await t.event(request.sessionId, request.turnId, "loop.verified", {
     path: String(request.context.loopPath ?? request.path ?? ""),

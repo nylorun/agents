@@ -5,7 +5,10 @@ them): Node 24 or newer, and Docker with Compose v2 ([Docker
 Desktop](https://docs.docker.com/get-started/get-docker/),
 [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima)).
 The local Runtime and Studio run in Docker Compose, which `nylorun`
-manages. On Windows, work inside
+manages. A session's sandbox runs as a pod on Kubernetes: a local cluster
+([kind](https://kind.sigs.k8s.io): `kind create cluster --name nylorun`, or
+Docker Desktop's or OrbStack's Kubernetes) and `kubectl`; `npx nylorun@beta
+doctor` checks for one. On Windows, work inside
 [WSL2](https://learn.microsoft.com/windows/wsl/install) with Docker Desktop's WSL
 integration; native Windows is not supported.
 
@@ -17,12 +20,13 @@ npm create @nylorun/agent@beta my-agent
 
 Creates a Node 24 project whose only Nylorun dependency is `@nylorun/agents`
 (plus Zod). The registry in `agents/index.ts` exports agent definitions.
-`src/main.ts` saves each agent to the Runtime as an agent manifest
-(`client.agentManifests.save`, with the runtime section in
-`runtime/scratch.runtime.json`) and makes its Agent (`client.agents.put`, id the
-agent's): on every source edit under `npm run dev`, once under `npm start`. No
-code of the project runs during a session; the starter's assistant has no
-tools, and a comment shows how to add an `http()` tool.
+`src/main.ts` publishes each agent to the Runtime as its next version
+(`client.agents.publish`, with the runtime section in
+`runtime/scratch.runtime.json`), then opens one session on the assistant and
+prints its reply (`client.createSession`): on every source edit under
+`npm run dev`, once under `npm start`. No code of the project runs during a
+session; the starter's assistant has no
+tools, and a comment shows how to add a remote MCP server's.
 
 Creation installs the project's dependencies and prints the next steps. If a
 prerequisite is missing (Node older than 24, no `docker`, an engine that does
@@ -32,8 +36,9 @@ ignored: the creator starts nothing and opens no browser.
 
 ```sh
 cd my-agent
-npx nylorun@beta start  # this project's Tenant (Docker) and the link in .nylorun/
-npm run dev             # tsx watch src/main.ts: saves the agents, makes their Agents
+npx nylorun@beta start                 # this project's Tenant (Docker) and the link in .nylorun/
+npx nylorun@beta local sandbox enable  # once: the Tenant's sandboxes as pods on your cluster
+npm run dev                            # tsx watch src/main.ts: publishes the agents, runs one session
 npx nylorun studio      # a fresh Studio login on this project's Tenant
 npm run build
 npm start

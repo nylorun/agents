@@ -1,8 +1,9 @@
 /**
- * The Runtime and Management APIs as one Hono app: one for every open Tenant, which arrives with each request as
- * the `tenant` binding. Every route is declared once (`define.ts`) in `routes/`, `../ag-ui/`
- * and `../a2a/`. A request no route matches exactly is authenticated like any other, then
- * answered `404 Route not found`.
+ * The Runtime and Management APIs as one Hono app for every open Tenant, which arrives with each
+ * request as the `tenant` binding. Every route is declared once (`define.ts`) in `routes/`,
+ * `../ag-ui/` and `../a2a/`. A request no route matches exactly is authenticated like any other,
+ * then answered `404 Route not found`. Agents are definitions at `/v1/agents/{name}`, and
+ * sessions run in workspaces at `/v1/workspaces/{id}`.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
@@ -14,14 +15,9 @@ import { declaredRoute, declaredRoutePattern, pathSegments, routeNotFound, type 
 import { jsonResponse, rejectionOf } from "./respond.js";
 import { accessRoutes } from "./routes/access.js";
 import { meRoutes } from "./routes/me.js";
-import { agentRoutes } from "./routes/agents.js";
-import { triggerRoutes, webhookRoutes } from "./routes/triggers.js";
-import { memoryRoutes } from "./routes/memories.js";
-import { agentManifestRoutes } from "./routes/agent-manifests.js";
 import { artifactRoutes } from "./routes/artifacts.js";
 import { readRoutes } from "./routes/reads.js";
 import { turnRoutes } from "./routes/turns.js";
-import { runRoutes } from "./routes/runs.js";
 import { sessionRoutes } from "./routes/sessions.js";
 import { fileRoutes } from "./routes/files.js";
 import { keyRoutes } from "./routes/keys.js";
@@ -30,6 +26,8 @@ import { auditRoutes } from "./routes/audit.js";
 import { tenantRoutes } from "./routes/tenant.js";
 import { coverageRoutes } from "./routes/coverage.js";
 import { mcpRoutes } from "./routes/mcp.js";
+import { agentDefinitionRoutes } from "./routes/agent-definitions.js";
+import { workspaceRoutes } from "./routes/workspaces.js";
 
 export type TenantBindings = NodeBindings & { readonly tenant: TenantContext };
 export type TenantEnv = {
@@ -52,21 +50,22 @@ export function findTenantRoute(
   method: string,
   segments: readonly string[],
 ): RouteAccess | undefined {
-  tenantApi();
-  return declaredRoute(method, segments);
+  return declaredRoute(tenantApi(), method, segments);
 }
 
 /** The pattern of the Tenant route `method` on a path names (`http.route`), if it is one. */
-export function findTenantRoutePattern(method: string, segments: readonly string[]): string | undefined {
-  tenantApi();
-  return declaredRoutePattern(method, segments);
+export function findTenantRoutePattern(
+  method: string,
+  segments: readonly string[],
+): string | undefined {
+  return declaredRoutePattern(tenantApi(), method, segments);
 }
 
 function build(): OpenAPIHono<TenantEnv> {
   const api = new OpenAPIHono<TenantEnv>();
   // Hono serves HEAD with the GET route; only the declared HEAD routes answer one.
   api.use(async (c, next) =>
-    c.req.method === "HEAD" && !declaredRoute("HEAD", pathSegments(c.env.incoming))
+    c.req.method === "HEAD" && !declaredRoute(api, "HEAD", pathSegments(c.env.incoming))
       ? await routeNotFound(c)
       : await next(),
   );
@@ -77,12 +76,8 @@ function build(): OpenAPIHono<TenantEnv> {
   });
   sessionRoutes(api);
   fileRoutes(api);
-  agentRoutes(api);
-  triggerRoutes(api);
-  runRoutes(api);
-  memoryRoutes(api);
-  webhookRoutes(api);
-  agentManifestRoutes(api);
+  agentDefinitionRoutes(api);
+  workspaceRoutes(api);
   artifactRoutes(api);
   tenantRoutes(api);
   keyRoutes(api);

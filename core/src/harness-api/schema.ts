@@ -81,7 +81,9 @@ export const FrameSchema = z.union([
  *   agent declares (`effect.agent`, absent for the root), as the session discovered it
  *   (`turn.start.mcp`); the harness calls it through the Tool Gate. The record refuses one the
  *   session did not discover (`tool.unknown`) or the turn disables (`tool.disabled`).
- * - `http`: the HTTP tool the agent declares as `tool`; the harness calls it through the Tool Gate.
+ * - `http`: an HTTP tool of a manifest saved before (`tool`, its declared name). HTTP tools are no
+ *   longer supported: the record answers the call `completed` with a `tool.unavailable` failure
+ *   saying so, and nothing runs. The kind stays in the schema so such a call still parses.
  * - `sandbox`: one of the sandbox operations (`bash`, `read`, `write`, `edit`, `grep`, `glob`,
  *   named by `toolName`) in the session's sandbox, which the harness runs. Only a session with a
  *   sandbox runs one.
@@ -89,8 +91,7 @@ export const FrameSchema = z.union([
  *   our engine's `load_skill`, `read_artifact` and `tool_search`. Its egress gate is its only
  *   control.
  *
- * Tool policy and approval key on the identity (`server` and `tool`, or the HTTP tool's declared
- * name), never on the model's name. A tool call without a target, or with one the session lacks,
+ * Tool policy and approval key on the identity (`server` and `tool`), never on the model's name. A tool call without a target, or with one the session lacks,
  * fails to the model (`tool.unavailable`), and nothing runs.
  */
 export const EffectTargetSchema = z.discriminatedUnion("kind", [
@@ -103,10 +104,18 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
    * the effect id: `schedule_wake` books the session's next turn; `memory` is a
    * call of the `memory` tool, with Anthropic's memory tool parameters as its input,
    * on the Agent's memories; `triggers` lists, creates and deletes the triggers the session made
-   * (`TriggerToolInputSchema`). Answered at once, unless the Tenant's tool policy holds it
-   * for a person; the harness never executes it.
+   * (`TriggerToolInputSchema`); `update_plan` records the agent's plan (`plan.updated`). Answered
+   * at once, unless the Tenant's tool policy holds it for a person; the harness never executes
+   * it. `ask` and `request_connection` ask a person (a question; an app to connect): the call
+   * waits `pending` while the turn pauses on its interaction, whose id is the effect id, and the
+   * person's `respond` settles it.
    */
-  z.object({ kind: z.literal("runtime"), operation: z.enum(["schedule_wake", "memory", "triggers"]) }).strict(),
+  z
+    .object({
+      kind: z.literal("runtime"),
+      operation: z.enum(["schedule_wake", "memory", "triggers", "update_plan", "ask", "request_connection"]),
+    })
+    .strict(),
 ]);
 
 /**
@@ -124,7 +133,7 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
  * effect and answers `{value: {events}}` at once, the messages' input events in order (none when
  * nothing waits). The journal keeps the answer, so a replay takes the same messages at that step.
  *
- * An agent's tool effect names its `target` (what runs it: for an MCP or HTTP tool, its
+ * An agent's tool effect names its `target` (what runs it: for an MCP tool, its
  * identity) beside the name the model used (`toolName`, for display), and may name the `skill` it
  * ran (a skill tool's skill, or a sandbox call in a skill's folder): the record keeps the skill,
  * and the plugin that brought it, when the agent has that skill. The target is in the request
@@ -279,7 +288,7 @@ export const RunRoutingSchema = z
     /** The session's pinned manifest: an effect's agent resolves against it. */
     rootManifest: document,
     /**
-     * The session's sandbox: the session, and the Environment whose sandbox it is. `spec` is the
+     * The session's sandbox: the session, and the workspace whose sandbox it is. `spec` is the
      * sandbox spec the session pinned when it opened (`SandboxManifest`); absent, the session has
      * no sandbox, and a `sandbox` call fails.
      */
@@ -354,10 +363,11 @@ export const ModelDescriptorSchema = z
   .strict();
 
 /**
- * The Agent a turn runs on (Harness API 5, protocol 16): its id and kind and, when it has a
- * sandbox, the workspace its commands start in. A harness writes the model's instructions and
- * defines its sandbox tools from it; the sandbox's spec is the routing's (`routing.sandbox.spec`).
- * The Agent's runtime section never reaches the harness.
+ * Where a turn runs (Harness API 5): since protocol 19 `id` is the session's workspace's (an
+ * Agent's in protocol 16–18), with its sandbox's kind and, when it has a sandbox, the directory
+ * its commands start in. A harness writes the model's instructions and defines its sandbox tools
+ * from it; the sandbox's spec is the routing's (`routing.sandbox.spec`). The version's runtime
+ * section never reaches the harness.
  */
 export const TurnAgentSchema = z
   .object({
@@ -477,8 +487,8 @@ export const TurnStartSchema = z
      */
     model: ModelDescriptorSchema.optional(),
     /**
-     * The Agent the session runs on (Harness API 5; `environment` before): what our engine writes
-     * the sandbox notes and defines the sandbox tools from. Absent for a flow.
+     * The workspace the session runs in (Harness API 5; `environment` before): what our engine
+     * writes the sandbox notes and defines the sandbox tools from. Absent for a flow.
      */
     agent: TurnAgentSchema.optional(),
   })

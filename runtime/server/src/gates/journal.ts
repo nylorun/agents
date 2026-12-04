@@ -17,18 +17,15 @@ import type { McpServerRef } from "../mcp/pool.js";
 import { canonical } from "../store/canonical.js";
 import type { EffectDoc } from "../store/types.js";
 import type { RunClaims } from "../tenant/run-token.js";
-import { httpToolRefOf, type HttpToolRef } from "./http-tool.js";
 import type { TenantVaults } from "./tenant-vaults.js";
 
 /** The call a run asks the gate to send, as the gate's body names it. */
-export type GateToolCall =
-  | {
-      readonly kind: "mcp";
-      readonly server: McpServerRef;
-      readonly name: string;
-      readonly arguments: Record<string, unknown>;
-    }
-  | { readonly kind: "http"; readonly tool: HttpToolRef; readonly input: unknown };
+export interface GateToolCall {
+  readonly kind: "mcp";
+  readonly server: McpServerRef;
+  readonly name: string;
+  readonly arguments: Record<string, unknown>;
+}
 
 /**
  * What the journal says of a call: why it does not hold it, or that it does, with the call's span
@@ -56,14 +53,6 @@ export function journalCheck(vaults: TenantVaults): JournalCheck {
         )
           return `Effect '${key}' is not a tool call of this run's turn`;
         if (row.status !== "invoking") return `Effect '${key}' is not running: it is ${row.status}`;
-        if (call.kind === "http") {
-          const { sessionId: _journaled, ...expected } = httpToolRefOf(request);
-          const { sessionId: _named, ...named } = call.tool;
-          if (canonical(expected) !== canonical(named)) return `Effect '${key}' calls another tool`;
-          if (canonical(request.input ?? null) !== canonical(call.input ?? null))
-            return `Effect '${key}' was journaled with other input`;
-          return held(row);
-        }
         const target = request.target;
         if (
           target?.kind !== "mcp" ||

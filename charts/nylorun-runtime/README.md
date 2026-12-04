@@ -84,7 +84,7 @@ Back up the Secret `<release>-secrets`: without its vault key, the Tenant's secr
 7. **Moving computers to the computer agent.** Installing with `computer.agent: go` on a Tenant whose
    computers ran the engine (or changing `computer.agent` later) changes each computer's template
    volume, which Substrate refuses to repoint: each computer gets a new volume from its latest disk
-   version. Take a disk version of every computer first (`POST /v1/agents/{id}/snapshot`), as
+   version. Take a disk version of every computer first (`POST /v1/workspaces/{id}/snapshot`), as
    [migration notes](../../docs/upgrading/migration.md) says. A new `computer.image` reaches new computers
    only: an existing one keeps the agent it was created with.
 
@@ -108,7 +108,7 @@ admin key is in the Secret (`adminKey`); Studio is a port-forward away (`NOTES.t
 | `ingress.*` | off | An Ingress for the Runtime API |
 | `service.type`, `.annotations`, `.loadBalancerSourceRanges` | `ClusterIP` | The runtime's Service; a cloud load balancer in front of it, such as GKE's internal one (`networking.gke.io/load-balancer-type: Internal`) behind your own proxy |
 | `serviceAccount.annotations` | none | The runtime's, gateway's and harness's ServiceAccount (`<name>-runtime`, no API token), for a cloud identity: GKE Workload Identity's `iam.gke.io/gcp-service-account` for a model on the host's identity |
-| `hostAliases` | none | Fixed addresses for names the runtime, gateway and harness call, such as a private network's address for a public name |
+| `hostAliases` | none | Fixed addresses for names the runtime, gateway, harness and keys provider call, such as a private network's address for a public name |
 | `extraEnv.runtime`, `.gateway`, `.harness` | none | More env entries (a value, or `valueFrom` a Secret) for the Runtime settings the chart doesn't set, such as `NYLORUN_MODEL_HOST_IDENTITY`, `NYLORUN_CREDENTIAL_PROVIDER_URL` and `_TOKEN`, `NYLORUN_A2A_PUSH_SECRET` and `_ALLOW_HOSTS`, `NYLORUN_TUNING`, and telemetry's standard `OTEL_*` variables (below). Don't repeat a name the chart sets |
 | `metrics.from` | any pod | Who may scrape `/metrics` (port `9464`, named `metrics` on the `<name>-runtime-internal` and `<name>-gateway` Services, never the public one): NetworkPolicy peers, such as your Prometheus's namespace |
 | `postgres.url` or `.existingSecret` (key `url`) | bundled | External Postgres |
@@ -116,6 +116,7 @@ admin key is in the Secret (`adminKey`); Studio is a port-forward away (`NOTES.t
 | `s2.objectStore` | `true` | s2-lite's streams in the bucket under `s2.path`; `false` keeps a disk |
 | `restate.snapshots.enabled`, `.path`, `.interval` | on, `restate`, `1h` | Restate's partition snapshots in the bucket; a new disk restores from the latest. The store must support conditional writes (GCS, S3 and RustFS do) |
 | `keysProvider.enabled` | off | The keys provider in `substrate.systemNamespace`; one release per cluster |
+| `keysProvider.outside.url`, `.tokenSecret.name`, `.tokenSecret.key`, `.ca` | none | The outside credential source the keys provider fetches a person's keys from (the same URL as `NYLORUN_CREDENTIAL_PROVIDER_URL`), and the Secret in the release's namespace that holds its token, read at install. Without it, a person's keys are refused at Substrate's egress |
 | `substrate.atespace` | `nylorun-<namespace>` | The Tenant's atespace |
 | `substrate.workerSelector` | any | The worker pool's labels |
 | `substrate.setup.enabled`, `.ownerTokenSecret` | off | Make the atespace at install |

@@ -97,7 +97,7 @@ function tightensServers(
 
 /**
  * Whether `candidate` is a valid turn-manifest variant of the session's pinned manifest
- *. A variant may remove tools (agents used as tools and HTTP tools included),
+ *. A variant may remove tools (agents used as tools included),
  * tighten its MCP servers' tool settings, and change its instructions, name,
  * description and metadata. An agent it uses as a tool may only be narrowed the same way: its
  * tools removed and its MCP servers' tool settings tightened (what `withoutTools` makes). Its skills and servers are setup: the sandbox holds the skills from
@@ -122,7 +122,7 @@ export function isVariantOf(
  * (`isVariantOf`) that the Runtime makes, so a client names what a turn may not use without
  * sending a whole manifest. In the root agent and in each agent it uses as a tool, a name removes:
  *
- * - the tool of that name: an agent used as a tool, an HTTP tool, any declared tool;
+ * - the tool of that name: an agent used as a tool, any declared tool;
  * - `<server>__<tool>`, an MCP server's tool by the server's name and the tool's own name on it:
  *   disabled in the server's `tools` settings (`{enabled: false}`);
  * - `<server>`, an MCP server's name: every tool of it disabled (`"*"` and each entry);

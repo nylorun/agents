@@ -16,9 +16,9 @@
  *     is no credential: /v1/admin/* is 401 with it) and no operator port
  * I2  Nylorun-Tenant compatibility: the header naming the Host's Tenant works,
  *     naming another Tenant is the opaque 404; an unknown key is 401 (protocol 9)
- * I3  a request outside the protocol range (an older protocol 15 one too) fails with 426
- *     before any mutation; protocol 16 is served
- * I4  a Tenant restart (stop, start) restores sessions, agent manifests and Agents; a database
+ * I3  a request outside the protocol range (an older protocol 18 one too) fails with 426
+ *     before any mutation; protocol 19 is served
+ * I4  a Tenant restart (stop, start) restores sessions and agents; a database
  *     whose schema is
  *     newer than the Runtime leaves the Tenant unavailable (schema-too-new), which
  *     nylorun status reports
@@ -27,8 +27,8 @@
  *     start (host.json from a newer CLI) leaves the Tenant running
  * I7  the Tenant keeps running after the installing Project deletes node_modules
  * I8  two Projects linked to one Tenant (`nylorun start` with NYLORUN_TENANT)
- *     develop at once, each saving its agent manifest and making its Agent; stopping one
- *     keeps the Tenant, its manifest and Agent, and the other Project's loop
+ *     develop at once, each publishing its agent; stopping one keeps the Tenant, its
+ *     agent, and the other Project's loop
  * I9  Project link rules: a moved checkout keeps its link; clones and worktrees
  *     do not inherit it; `nylorun start` links a worktree to the same Tenant
  */
@@ -134,9 +134,9 @@ async function ok(response) {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** Saves agent manifest `name` (protocol 16): no harness settings, and `runtime` when given. */
-const putManifest = (url, key, name, { description, runtime } = {}) =>
-  request(url, `/v1/agent-manifests/${name}`, {
+/** Publishes agent `name`: no harness settings, and `runtime` when given. */
+const publish = (url, key, name, { description, runtime } = {}) =>
+  request(url, `/v1/agents/${name}`, {
     method: "PUT",
     key,
     body: {
@@ -149,24 +149,25 @@ const putManifest = (url, key, name, { description, runtime } = {}) =>
     },
   }).then(ok);
 
-/** Makes (or finds) the Agent `agentId` from the saved manifest `manifest`. */
-const putAgent = (url, key, agentId, manifest = agentId) =>
-  request(url, `/v1/agents/${encodeURIComponent(agentId)}`, {
+/** Makes (or finds) the workspace `workspaceId`. */
+const putWorkspace = (url, key, workspaceId) =>
+  request(url, `/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
     method: "PUT",
     key,
-    body: { requestId: randomUUID(), manifest },
+    body: { requestId: randomUUID() },
   }).then(ok);
 
-const putSession = (url, key, sessionId, agent) =>
+/** Opens session `sessionId` on `agent`, in `workspace` or in a workspace of its own. */
+const putSession = (url, key, sessionId, agent, workspace) =>
   request(url, `/v1/sessions/${sessionId}`, {
     method: "PUT",
     key,
-    body: { requestId: randomUUID(), agent, ownerUserId: "acceptance" },
+    body: { requestId: randomUUID(), agent, ...(workspace === undefined ? {} : { workspace }), ownerUserId: "acceptance" },
   }).then(ok);
 
-/** The saved manifests' latest versions, by name. */
+/** The published agents' latest versions, by name. */
 const manifests = async (url, key) =>
-  new Map((await runtimeGet(url, key, "/v1/agent-manifests")).manifests.map((view) => [view.name, view.manifest]));
+  new Map((await runtimeGet(url, key, "/v1/agents")).manifests.map((view) => [view.name, view.manifest]));
 
 const status = async (url, path, key, headers) => (await request(url, path, { key, headers })).status;
 
@@ -181,17 +182,13 @@ async function i5(temporary, packed) {
   await installProject(runtimeRoot, packed, ["core", "harness", "runtime"]);
   const dist = join(runtimeRoot, "node_modules/@nylorun/runtime/dist");
   const { SandboxManager } = await import(pathToFileURL(join(dist, "sandbox/manager.js")).href);
-  const { virtualBackend } = await import(
-    pathToFileURL(join(dist, "adapters/sandbox/virtual.js")).href
-  );
-
   const listed = [];
   const removed = [];
   const fakeBackend = {
-    name: "virtual",
-    isolation: "process",
+    name: "local",
+    isolation: "container",
     async probe() {
-      return { name: "virtual", isolation: "process", available: true, reason: "acceptance fake" };
+      return { name: "local", isolation: "container", available: true, reason: "acceptance fake" };
     },
     unmet() {
       return undefined;
@@ -239,7 +236,6 @@ async function i5(temporary, packed) {
     scope: tenantA,
     records: memoryRecords(),
     backends: [fakeBackend],
-    preference: "auto",
     ephemeral: false,
     emit() {},
   });
@@ -249,24 +245,7 @@ async function i5(temporary, packed) {
   assert.ok(removed.every((key) => key.startsWith(`nylorun-${tenantA}-`)));
   assert.ok(!removed.some((key) => key.includes("other-tenant")), "never removes foreign keys");
 
-  const sandboxes = join(temporary, "h5-sandboxes");
-  const virtualA = virtualBackend({ root: join(sandboxes, tenantA) });
-  const virtualB = virtualBackend({ root: join(sandboxes, tenantB) });
-  await mkdir(join(sandboxes, tenantA), { recursive: true });
-  await mkdir(join(sandboxes, tenantB), { recursive: true });
-  const spec = (key) => ({
-    key,
-    image: "virtual",
-    cpus: 1,
-    memoryMiB: 512,
-    network: { preset: "none", hosts: [], suffixes: [] },
-  });
-  await virtualA.open(spec(`nylorun-${tenantA}-aaaaaaaaaaaaaaaa`));
-  await virtualB.open(spec(`nylorun-${tenantB}-bbbbbbbbbbbbbbbb`));
-  assert.ok((await virtualA.list(`nylorun-${tenantA}-`)).every((k) => k.startsWith(`nylorun-${tenantA}-`)));
-  assert.ok((await virtualB.list(`nylorun-${tenantB}-`)).every((k) => k.startsWith(`nylorun-${tenantB}-`)));
-  assert.equal((await virtualA.list(`nylorun-${tenantB}-`)).length, 0);
-  pass("I5", "sandbox reconcile lists only its own prefix; virtual backends stay Tenant-scoped");
+  pass("I5", "sandbox reconcile lists only its own prefix");
 }
 
 // ── I1: one Tenant per installation ──
@@ -289,15 +268,15 @@ async function i1(url, stack, adminKey) {
   await request(url, "/v1/tenant/config/seed", {
     method: "PUT",
     key: managementKey,
-    body: { requestId: randomUUID(), sandbox: { backend: "virtual" } },
+    body: { requestId: randomUUID(), sandbox: { backend: "auto" } },
   }).then(ok);
-  // An agent manifest, an Agent made from it with its vault, and a session on the Agent
-  // (protocol 16) are the Runtime API's, with the application key.
-  await putManifest(url, key, "installation-agent", { runtime: { kind: "virtual" } });
-  const agent = "acceptance/installation";
-  const path = `/v1/agents/${encodeURIComponent(agent)}`;
-  await putAgent(url, key, agent, "installation-agent");
-  await putSession(url, key, "sess-installation", agent);
+  // An agent, a workspace with its vault, and a session on the agent in the workspace are the
+  // Runtime API's, with the application key.
+  await publish(url, key, "installation-agent", { runtime: { kind: "none" } });
+  const workspace = "acceptance/installation";
+  const path = `/v1/workspaces/${encodeURIComponent(workspace)}`;
+  await putWorkspace(url, key, workspace);
+  await putSession(url, key, "sess-installation", "installation-agent", workspace);
   await request(url, `${path}/secrets/ACCEPTANCE_TOKEN`, {
     method: "PUT",
     key,
@@ -305,8 +284,8 @@ async function i1(url, stack, adminKey) {
   }).then(ok);
   assert.deepEqual([...(await manifests(url, key)).keys()], ["installation-agent"]);
   assert.deepEqual(
-    (await runtimeGet(url, key, "/v1/agents")).agents.map((a) => [a.id, a.manifest, a.kind]),
-    [[agent, "installation-agent", "virtual"]],
+    (await runtimeGet(url, key, "/v1/workspaces")).workspaces.map((w) => [w.id, w.kind]),
+    [[workspace, "none"]],
   );
   assert.equal(await status(url, "/v1/sessions/sess-installation", key), 200);
   assert.equal(await status(url, path, key), 200);
@@ -366,19 +345,19 @@ async function i2(url, stack) {
 async function i3(url, stack) {
   const { key } = await hostTenant(stack);
   assert.equal(await status(url, "/v1/me", key), 200);
-  assert.equal(PROTOCOL, "16", "the checks' client sends Nylorun-Protocol 16");
-  const rejected = await request(url, "/v1/agent-manifests/too-new", {
+  assert.equal(PROTOCOL, "19", "the checks' client sends Nylorun-Protocol 19");
+  const rejected = await request(url, "/v1/agents/too-new", {
     method: "PUT",
     key,
     headers: { [PROTOCOL_HEADER]: "99" },
     body: { requestId: randomUUID(), manifestSchemaVersion: 8, name: "too-new", harness: {} },
   });
   assert.equal(rejected.status, 426, await rejected.text());
-  // The Host serves protocol 16 only: a protocol 15 request is a 426 too, and 16 is served.
-  const older = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "15" } });
-  assert.equal(older.status, 426, "a protocol 15 client");
-  const current = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "16" } });
-  assert.equal(current.status, 200, "a protocol 16 client");
+  // The Host serves protocol 19 only: a protocol 18 request is a 426 too, and 19 is served.
+  const older = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "18" } });
+  assert.equal(older.status, 426, "a protocol 18 client");
+  const current = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "19" } });
+  assert.equal(current.status, 200, "a protocol 19 client");
   assert.ok(!(await manifests(url, key)).has("too-new"), "no manifest was written");
   pass("I3", "a client in the protocol range works; outside it, 426 before any mutation");
 }
@@ -485,10 +464,10 @@ async function i8(url, stack, packed, temporary) {
     const project = join(temporary, `project-${name}`);
     await mkdir(join(project, "agents"), { recursive: true });
     await mkdir(join(project, "src"), { recursive: true });
-    // The Projects share the one Tenant, so each saves its own agent id.
+    // The Projects share the one Tenant, so each publishes its own agent.
     await writeAgents(project, name, name);
-    // As the starter's: save each agent's manifest and make its Agent, then nothing runs (tsx
-    // watch saves again on an edit).
+    // As the starter's: publish each agent, then nothing runs (tsx watch publishes again on an
+    // edit).
     await writeFile(
       join(project, "src/main.ts"),
       [
@@ -496,8 +475,7 @@ async function i8(url, stack, packed, temporary) {
         'import { agents } from "../agents/index.ts";',
         "const client = await createClient();",
         "for (const agent of agents) {",
-        "  await client.agentManifests.save({ agent });",
-        "  await client.agents.put(agent.id, { manifest: agent.id });",
+        "  await client.agents.publish({ agent });",
         "}",
         "",
       ].join("\n"),
@@ -533,30 +511,26 @@ async function i8(url, stack, packed, temporary) {
       keys.add(credentials.applicationKey);
     }
     assert.equal(keys.size, 1, "concurrent starts share the one project key");
-    // Each Project's `npm run dev` saves its manifest and makes its Agent on the one Tenant:
-    // the latest description of each manifest that has an Agent.
-    const saved = async () => {
-      const made = new Set((await runtimeGet(url, key, "/v1/agents")).agents.map((a) => a.id));
-      return new Map(
-        [...(await manifests(url, key))].filter(([name]) => made.has(name)).map(([name, m]) => [name, m.description]),
-      );
-    };
+    // Each Project's `npm run dev` publishes its agent on the one Tenant: the latest description
+    // of each agent.
+    const saved = async () =>
+      new Map([...(await manifests(url, key))].map(([name, m]) => [name, m.description]));
     for (const name of names)
-      await eventually(async () => (await saved()).has(name), { message: `the manifest and Agent of ${name}` });
+      await eventually(async () => (await saved()).has(name), { message: `the agent ${name}` });
 
     await devs[0].stop();
     assert.equal((await fetch(`${url}/ready`)).status, 200, "the Tenant keeps running");
-    assert.ok((await saved()).has(names[0]), "the stopped Project's manifest and Agent stay");
-    // The other Project still develops: an edit saves a new version of its manifest.
+    assert.ok((await saved()).has(names[0]), "the stopped Project's agent stays");
+    // The other Project still develops: an edit publishes a new version of its agent.
     await writeAgents(projects[1], names[1], `${names[1]} edited`);
     await eventually(async () => (await saved()).get(names[1]) === `${names[1]} edited`, {
-      message: "the other Project to save its edited manifest",
+      message: "the other Project to publish its edited agent",
     });
     await devs[1].stop();
   } finally {
     await group.close();
   }
-  pass("I8", "two Projects linked to one Tenant develop at once; stopping one leaves the Tenant, its manifest and Agent, and the other");
+  pass("I8", "two Projects linked to one Tenant develop at once; stopping one leaves the Tenant, its agent, and the other");
 }
 
 // ── I4: restart restores sessions; a too-new schema leaves the Tenant unavailable ──
@@ -564,17 +538,17 @@ async function i4(stack) {
   const url = stack.runtimeUrl;
   const { id, key } = await hostTenant(stack);
   const managementKey = await stack.managementKey();
-  await putManifest(url, key, "restart-agent", { description: "restart-agent-description" });
-  await putAgent(url, key, "restart-agent");
+  await publish(url, key, "restart-agent", { description: "restart-agent-description" });
   await putSession(url, key, "sess-restart", "restart-agent");
   await stack.nylorun(["stop"]);
   await stack.start(["--no-studio"]);
   assert.equal(await status(url, "/v1/sessions/sess-restart", key), 200);
   assert.equal((await manifests(url, key)).get("restart-agent")?.description, "restart-agent-description");
-  const agents = await runtimeGet(url, key, "/v1/agents");
-  assert.ok(agents.agents.some((agent) => agent.id === "restart-agent" && agent.manifest === "restart-agent"));
+  const restored = await runtimeGet(url, key, "/v1/sessions/sess-restart");
+  assert.equal(restored.agent?.name, "restart-agent", "the session keeps its agent version");
+  assert.equal(await status(url, `/v1/workspaces/${encodeURIComponent(restored.workspace)}`, key), 200, "and its workspace");
   assert.equal((await stack.operateStatus()).tenant.id, id, "the same Tenant after a restart");
-  pass("I4", "a Tenant restart restores sessions, agent manifests and Agents");
+  pass("I4", "a Tenant restart restores sessions, their workspaces and agents");
 
   // The Runtime records the migrations it applied in Drizzle's journal,
   // nylorun.__drizzle_migrations (runtime/server/src/store/postgres/migrate.ts). A migration this

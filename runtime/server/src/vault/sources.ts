@@ -1,10 +1,10 @@
 /**
- * Where a session's MCP or HTTP tool credential comes from: the vault of the Environment the
+ * Where a session's MCP credential comes from: the vault of the Environment the
  * session names, and nothing else. OSS holds no OAuth client and asks no credential
  * resolver (protocol 10): a person's own keys live in the Environment the app maps to them.
  *
- * Both authorize sites call this: the gateway (`gates/tenant-vaults.ts`, remote MCP servers and
- * HTTP tools in the gates service) and the Tenant (`tenant/effects.ts`, the in-process MCP pool
+ * Both authorize sites call this: the gateway (`gates/tenant-vaults.ts`, remote MCP servers in
+ * the gates service) and the Tenant (`tenant/effects.ts`, the in-process MCP pool
  * and Tool Gate). The session comes from its row, never from the harness.
  */
 import { isSubject } from "@nylorun/core/contracts";
@@ -18,10 +18,10 @@ export interface CredentialSession {
   readonly environmentId?: string;
 }
 
-/** One MCP or HTTP tool request: its URL, and the server's (or HTTP tool credential's) name. */
+/** One MCP request: its URL, and the server's name. */
 export interface McpCredentialRequest {
   readonly url: string;
-  /** The server's name, or the HTTP tool's `credential`, for audit and messages. */
+  /** The server's name, for audit and messages. */
   readonly serverName?: string;
 }
 

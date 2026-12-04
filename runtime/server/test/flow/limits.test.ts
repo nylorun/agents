@@ -5,7 +5,7 @@ import { flowLimitsOf, mayDispatchMore } from "../../src/core/limits.js";
 it("the flow limits are Runtime limits, with today's defaults", () => {
   expect(RUNTIME_LIMIT_DEFAULTS).toMatchObject({ flowConcurrency: 8, flowMapItems: 1000, flowLoopIterations: 100 });
   expect(flowLimitsOf(RUNTIME_LIMIT_DEFAULTS)).toEqual({ maxMapItems: 1000, maxLoopIterations: 100 });
-  // A Tenant's setting reaches the flow engine's `turn.start`.
+  // A Tenant's setting reaches the flow engine.
   expect(flowLimitsOf(runtimeLimitsOf({ flowMapItems: 10, flowLoopIterations: 5 }))).toEqual({
     maxMapItems: 10,
     maxLoopIterations: 5,

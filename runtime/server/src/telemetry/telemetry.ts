@@ -53,8 +53,6 @@ const LONG_SECONDS = [0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600
 export interface Instruments {
   /** `http.server.request.duration` (s): every Runtime API request (`telemetry/http.ts`). */
   readonly httpServerDuration: Histogram;
-  /** `http.client.request.duration` (s): an HTTP tool's request (`gates/http-tool.ts`). */
-  readonly httpClientDuration: Histogram;
   /** `gen_ai.client.inference.duration` (s): a model call the gate served (`gates/meter.ts`). */
   readonly inferenceDuration: Histogram;
   /** `gen_ai.client.inference.time_to_first_chunk` (s), when the adapter measured it. */
@@ -87,7 +85,6 @@ function makeInstruments(meter: Meter): Instruments {
     meter.createHistogram(name, { unit: "s", description, advice: { explicitBucketBoundaries: buckets } });
   return {
     httpServerDuration: seconds("http.server.request.duration", "Duration of HTTP server requests.", HTTP_SECONDS),
-    httpClientDuration: seconds("http.client.request.duration", "Duration of HTTP client requests.", HTTP_SECONDS),
     inferenceDuration: seconds(
       "gen_ai.client.inference.duration",
       "GenAI client inference operation duration.",

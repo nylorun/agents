@@ -12,7 +12,10 @@
  *   creates and starts its Tenant on the images it pins
  *   (`ghcr.io/nylorun/{runtime,studio}:<pin>`, pulled from GHCR, never built
  *   here), and links the project to it;
- *   the project's `npm run dev` saves its agent.
+ *   the project's `npm run dev` saves its agent and opens a session on it. The starter's agent
+ *   has a sandbox, a pod: the Tenant's sandboxes run on the machine's local cluster
+ *   (`nylorun local sandbox enable`, `stack.enableSandboxes`), which must hold the pinned
+ *   Runtime image.
  * - Checks: the Tenant runs exactly the pinned images; `nylorun status` reports
  *   the linked Tenant open, and `nylorun status` (also through `@nylorun/cli`)
  *   reads it; `assistant` is saved; the login from
@@ -213,19 +216,19 @@ export async function publicCreatorSmoke(versions, pins) {
               `${entry ? "@nylorun/cli" : "nylorun"} status reports the Project's Tenant open`,
             );
           }
+          // The starter's agent has a sandbox, a pod: the Tenant's sandboxes run on the local cluster.
+          await stack.enableSandboxes();
           group.start("dev", process.execPath, [npmCli(), "run", "dev"], {
             cwd: project,
             env: stack.env,
           });
           await eventually(
             async () =>
-              (await runtimeGet(runtimeUrl, key, "/v1/agent-manifests")).manifests?.some(
+              (await runtimeGet(runtimeUrl, key, "/v1/agents")).manifests?.some(
                 (manifest) => manifest.name === "assistant",
               ) &&
-              (await runtimeGet(runtimeUrl, key, "/v1/agents")).agents?.some(
-                (agent) => agent.id === "assistant" && agent.manifest === "assistant",
-              ),
-            { timeout: 120_000, message: 'the saved agent manifest "assistant" and its Agent' },
+              (await runtimeGet(runtimeUrl, key, "/v1/sessions?agent=assistant")).sessions?.length > 0,
+            { timeout: 120_000, message: 'the published agent "assistant" and a session on it' },
           );
 
           const studioUrl = bannerField(
@@ -238,11 +241,11 @@ export async function publicCreatorSmoke(versions, pins) {
           const hello = await (await studio.get("/_studio/hello")).json();
           assert.equal(hello.tenant?.id, tenantId, "Studio serves the Tenant");
           const proxied = await studio.get(
-            `/_studio/tenants/${tenantId}/runtime/v1/agents`,
+            `/_studio/tenants/${tenantId}/runtime/v1/sessions`,
           );
           assert.equal(proxied.status, 200, await proxied.clone().text());
           console.log(
-            `PASS: @nylorun/create-agent@${versions.creator}, nylorun@${versions.nylorun} and @nylorun/cli@${versions.cli} on ghcr.io/nylorun/runtime:${pins.runtime} and studio:${pins.studio}: project linked to its Tenant, agent manifest saved and its Agent made, Studio login works.`,
+            `PASS: @nylorun/create-agent@${versions.creator}, nylorun@${versions.nylorun} and @nylorun/cli@${versions.cli} on ghcr.io/nylorun/runtime:${pins.runtime} and studio:${pins.studio}: project linked to its Tenant, agent published and a session opened on it, Studio login works.`,
           );
         } finally {
           // Stop the Project before the Tenant is reset.

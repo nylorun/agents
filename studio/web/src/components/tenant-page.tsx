@@ -9,7 +9,6 @@ import { TENANT_TABS, tenantPath, tenantTabOf, type TenantTab } from "@/agent-pa
 import { failingChecks, modelText, statusGroups, type TenantStatus } from "@/tenant-spec";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { AgentManifests } from "@/components/agent-manifests";
 import { ModelSettings } from "@/components/model-settings";
 import { TenantCompute } from "@/components/tenant-compute";
 import { TenantPolicy } from "@/components/tenant-policy";
@@ -33,7 +32,6 @@ import {
 
 const TAB_LABELS: Record<TenantTab, string> = {
   status: "Status",
-  manifests: "Manifests",
   models: "Models",
   compute: "Compute",
   policy: "Tool policy",
@@ -50,35 +48,35 @@ const tabTrigger =
 /** A tab's content: it fills the page below the tabs and scrolls on its own. */
 const tabContent = "flex min-h-0 flex-1 flex-col overflow-auto data-[state=inactive]:hidden";
 
-type ResetScope = "sessions" | "agents" | "all";
+type ResetScope = "sessions" | "workspaces" | "all";
 
 const RESETS: Record<ResetScope, { label: string; confirm: string; done: string }> = {
   sessions: {
     label: "Reset sessions…",
     confirm:
-      "Reset sessions? Every session is deleted with its record and its artifacts, once the turns in progress end. Agents, manifests and settings stay. This cannot be undone.",
+      "Reset sessions? Every session is deleted with its record and its artifacts, and so is every workspace a session made for itself, once the turns in progress end. Agents, kept workspaces and settings stay. This cannot be undone.",
     done: "Every session was deleted.",
   },
-  agents: {
-    label: "Reset Agents…",
+  workspaces: {
+    label: "Reset workspaces…",
     confirm:
-      "Reset Agents? Every Agent is deleted with its vault, disk, memories and triggers, once the turns in progress end. Sessions stay but can take no new turn; manifests and settings stay. This cannot be undone.",
-    done: "Every Agent was deleted.",
+      "Reset workspaces? Every workspace is deleted with its vault, its disk and every session in it, once the turns in progress end. Agents and settings stay. This cannot be undone.",
+    done: "Every workspace was deleted.",
   },
   all: {
     label: "Reset everything…",
     confirm:
-      "Reset everything? Every session, Agent, agent manifest and artifact is deleted, with the model usage and budgets, once the turns in progress end. The Tenant's models, settings, tool policy, limits and keys stay. This cannot be undone.",
-    done: "The Tenant was reset: its sessions, Agents, manifests, artifacts, usage and budgets were deleted.",
+      "Reset everything? Every session, workspace, agent and artifact is deleted, with the model usage and budgets, once the turns in progress end. The Tenant's models, settings, tool policy, limits and keys stay. This cannot be undone.",
+    done: "The Tenant was reset: its sessions, workspaces, agents, artifacts, usage and budgets were deleted.",
   },
 };
 
 /**
  * The Tenant's page (`/tenant`): what it is and what runs it, then one tab for each part of its
- * configuration, in the order an Agent's turn meets them: its status, the manifests Agents are
- * made from, the models they call, where they run, what their tool calls may do, how far they
- * may go, what it cost, the keys that reach it, and who changed any of it (its audit). It opens on its status (`?tab=` picks
- * another). The header's ⋯ menu resets it.
+ * configuration, in the order a session's turn meets them: its status, the models it calls, where
+ * it runs, what its tool calls may do, how far it may go, what it cost, the keys that reach it,
+ * and who changed any of it (its audit). It opens on its status (`?tab=` picks another). The
+ * header's ⋯ menu resets it. The agents have their own page (`/agents`).
  */
 export function TenantPage({
   tenant,
@@ -114,10 +112,6 @@ export function TenantPage({
   }, [revision, reload]);
   function openTab(value: string) {
     const next = new URLSearchParams(query);
-    // The manifest open beside the list belongs to the Manifests tab.
-    next.delete("selected");
-    next.delete("version");
-    next.delete("view");
     if (value === "status") next.delete("tab");
     else next.set("tab", value);
     setQuery(next);
@@ -143,7 +137,7 @@ export function TenantPage({
   const model = s ? modelText(s.model) : undefined;
   const actions: MenuAction[] = [
     { label: "Copy Tenant ID", onSelect: () => void navigator.clipboard.writeText(tenant.id) },
-    ...(["sessions", "agents", "all"] as const).map((scope, index) => ({
+    ...(["sessions", "workspaces", "all"] as const).map((scope, index) => ({
       label: RESETS[scope].label,
       onSelect: () => void reset(scope),
       destructive: true,
@@ -181,7 +175,7 @@ export function TenantPage({
                 </span>
                 <Dot />
                 <span>
-                  {s.agents.length === 1 ? "1 Agent" : `${s.agents.length} Agents`} ·{" "}
+                  {s.workspaces.length === 1 ? "1 workspace" : `${s.workspaces.length} workspaces`} ·{" "}
                   {s.counts.sessions === 1 ? "1 session" : `${s.counts.sessions} sessions`}
                 </span>
               </>
@@ -212,14 +206,11 @@ export function TenantPage({
           <ReadState {...status} pending={status.pending && !s} onRetry={status.reload} />
           {s ? <StatusTab status={s} /> : null}
         </TabsPrimitive.Content>
-        <TabsPrimitive.Content key={`manifests:${tabRevision}`} value="manifests" className="flex min-h-0 flex-1 data-[state=inactive]:hidden">
-          <AgentManifests tenantId={tenant.id} catalog={catalog} />
-        </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`models:${tabRevision}`} value="models" className={tabContent}>
           <ModelSettings {...props} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`compute:${tabRevision}`} value="compute" className={tabContent}>
-          <TenantCompute {...props} {...(s ? { agents: s.agents.length } : {})} />
+          <TenantCompute {...props} {...(s ? { agents: s.workspaces.length } : {})} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`policy:${tabRevision}`} value="policy" className={tabContent}>
           <TenantPolicy {...props} manifests={catalog.manifests.map((m) => m.name)} />

@@ -16,7 +16,7 @@
  */
 import type { TenantComputers } from "../sandbox/computer.js";
 import type { SessionHistory } from "./history.js";
-import { DEFAULT_HARNESS, agentGranted } from "@nylorun/core/contracts";
+import { DEFAULT_HARNESS, agentGranted, agentNameGranted } from "@nylorun/core/contracts";
 import type {
   IssuerScope,
   SessionModelChoice,
@@ -24,10 +24,8 @@ import type {
   SubjectScope,
   TenantEnvelope,
 } from "@nylorun/core/contracts";
-import type {
-  DurableCheckpoint,
-  FlowCheckpoint,
-} from "@nylorun/harness/run";
+import type { DurableCheckpoint } from "@nylorun/harness/run";
+import type { FlowCheckpoint } from "../flows/index.js";
 import type { AgentManifest, JsonValue, SandboxManifest } from "@nylorun/core/define";
 import type { OutboxRequest, SessionStore, StoredSession, Tx } from "../store/types.js";
 import type { ModelGate } from "../gates/model-gate.js";
@@ -64,8 +62,7 @@ export interface Session {
   manifest: any;
   manifestHash: string;
   /**
-   * The agent manifest version the session runs (protocol 16): its Agent's when it opened, and
-   * again at a turn's first segment when its Agent's version changed since (`repinTurn`).
+   * The agent version the session runs: the one it pinned when it opened, which no turn changes.
    * Absent on a session opened before protocol 16.
    */
   definition?: { name: string; version: number };
@@ -75,9 +72,8 @@ export interface Session {
   variants?: Record<string, AgentManifest>;
   /**
    * What the active turn's first message asked of its manifest: a variant (`manifest`) and the
-   * tools it may not use (`removeTools`, Host feature `remove-tools`). A turn's first segment that
-   * re-pins the session to its Agent's version applies it again to that version (`repinTurn`).
-   * Absent when the message asked for neither.
+   * tools it may not use (`removeTools`, Host feature `remove-tools`), applied to the version the
+   * session pinned. Absent when the message asked for neither.
    */
   turnRequest?: { turnId: string; manifest?: AgentManifest; removeTools?: string[] };
   info?: any;
@@ -131,6 +127,20 @@ export interface Session {
    * credentials. It outlives the session.
    */
   environmentId?: string;
+  /** The workspace the session runs in: its Agent's id, as `environmentId`, in protocol 16–18. */
+  workspaceId?: string;
+  /**
+   * Protocol 19: the runtime of the agent version it pinned when it opened, resolved then (its
+   * kind, recipe and version). Its workspace's sandbox follows it (`workspace-sandbox.ts`).
+   */
+  runtime?: import("./workspace-sandbox.js").SessionRuntime;
+  /** Protocol 19: the developer's key-value pairs, which the Runtime filters on and never reads. */
+  metadata?: Record<string, string>;
+  /**
+   * Protocol 19: the owner guard of its workspace when it opened, when it had one. A token caller
+   * whose subject it names reaches the session without a grant on the workspace.
+   */
+  workspaceOwner?: string;
   /** The Agent's recipe version when the session last pinned (shown, never enforced). */
   environmentVersion?: number;
   /**
@@ -145,7 +155,7 @@ export interface Session {
    */
   flowRootId?: string;
   /**
-   * The Environment's sandbox spec when the session opened (kinds `virtual` and `pod`).
+   * The Environment's sandbox spec when the session opened (kind `pod`).
    * Absent without an Environment, or for kind `none`.
    */
   sandbox?: SandboxManifest;
@@ -173,6 +183,12 @@ export interface Session {
    * (`refresh`: someone else wrote the memory since the turn before). Absent before its first turn.
    */
   memoryIndex?: { turnId: string; seen?: string; refresh: boolean };
+  /**
+   * The turn whose first segment started on a Runtime that serves `update_plan`, `ask` and
+   * `request_connection` itself (the `nylorun` server lists them): only then does it list them,
+   * so a turn that started before keeps them in its harness. Absent before such a turn.
+   */
+  runtimeInteractions?: string;
   /**
    * Where `model` came from: `manifest` when its Agent's version named it (`harness.model`), `role`
    * when it is the model of the role the session was opened with (`harness.roles`). Absent: chosen.
@@ -207,8 +223,13 @@ export type AuthScope =
       subject: string;
       /** The issuer's scopes the token holds, which may add `studio`. */
       scopes: ReadonlySet<IssuerScope>;
-      /** The Agents it reaches: `*`, else exact ids or `p/*` prefixes; empty reaches none. */
+      /** The agents it may open sessions on: `*`, else names; empty reaches none. */
       agents: readonly string[] | "*";
+      /**
+       * The workspaces it reaches (`*`, else ids and `p/*` prefixes), besides those whose owner
+       * guard is its subject. Absent reaches none but those.
+       */
+      workspaces?: readonly string[] | "*";
       expiresAt: number;
       /** The token's `jti`, or a hash of it. */
       tokenId: string;
@@ -252,7 +273,7 @@ export interface TenantContext {
    */
   readonly modelGate: ModelGate;
   /**
-   * Serves remote MCP servers and HTTP tools: in this process, or the
+   * Serves remote MCP servers: in this process, or the
    * gates service.
    */
   readonly toolGate: ToolGate;
@@ -320,7 +341,7 @@ export interface TenantContext {
   abortLocal(sessionId: string, turnId?: string): void;
   /**
    * Sandbox pods: the sandboxes service and the Runtime image pods copy the engine from.
-   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `agent_unavailable`.
+   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `workspace_unavailable`.
    */
   readonly pods?: TenantPods;
   /**
@@ -356,12 +377,32 @@ export interface TenantContext {
  */
 export interface SessionAccess {
   readonly owner: string;
+  /** The workspaces whose sessions it reaches (ids and `p/*` prefixes); undefined: every one. */
   readonly agents?: readonly string[];
+  /**
+   * A token caller: the agents whose sessions it reaches, by name (undefined: every one); and it
+   * reaches a session in a workspace whose owner guard was its subject.
+   */
+  readonly token?: { readonly names?: readonly string[] };
 }
 
 /** Whether `access` reaches sessions on Agent `agentId`. */
 export function reachesAgent(access: SessionAccess | undefined, agentId: string): boolean {
   return access?.agents === undefined || agentGranted(access.agents, agentId);
+}
+
+/**
+ * Whether `access` reaches session `session` (its owner checked apart): its Agent's grants, or in
+ * protocol 19 its agent's name and its workspace's grants or owner guard.
+ */
+export function reachesSession(
+  access: SessionAccess | undefined,
+  session: Pick<Session, "agentId" | "definition" | "workspaceOwner">,
+): boolean {
+  if (access?.token === undefined) return reachesAgent(access, session.agentId);
+  const names = access.token.names;
+  if (names !== undefined && !agentNameGranted(names, session.definition?.name ?? "")) return false;
+  return reachesAgent(access, session.agentId) || session.workspaceOwner === access.owner;
 }
 
 /**
@@ -377,7 +418,7 @@ function owned<T extends Session>(
     !session ||
     (access !== undefined &&
       (session.ownerUserId !== access.owner ||
-        !reachesAgent(access, session.agentId)))
+        !reachesSession(access, session)))
   )
     return fail(404, "Session not found");
   return session;

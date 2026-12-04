@@ -82,14 +82,8 @@ export async function doctorSandbox(
       `${probe.available ? "✓" : "✗"} ${probe.reason ?? ""}${probe.version ? ` · ${probe.version}` : ""}`,
     ]);
   rows.push([
-    "preference",
-    report.preference === "auto"
-      ? "auto (npx nylorun start seeds the Tenant's sandbox.backend from .env NYLORUN_SANDBOX)"
-      : report.preference,
-  ]);
-  rows.push([
     "sessions",
-    "run on an Agent, with the sandbox its manifest's runtime.kind gives (createSession({ agent }))",
+    "run an agent in a workspace, with the sandbox its runtime.kind gives (createSession({ agent, workspace }))",
   ]);
   const limits = (report.effective ?? report.config)?.limits;
   if (limits)
@@ -104,7 +98,9 @@ export async function doctorSandbox(
         .join(", ") || "-",
     ]);
   const cluster = report.cluster;
-  if (cluster)
+  if (!cluster)
+    rows.push(["pods", "none: every sandbox is a pod; run nylorun local sandbox enable to give this Tenant a cluster"]);
+  else
     rows.push([
       "pods",
       [
@@ -124,8 +120,4 @@ export async function doctorSandbox(
   const width = Math.max(...rows.map(([key]) => key.length)) + 2;
   for (const [key, value] of rows)
     log(`  ${key.padEnd(width)}${value}`);
-  if (report.backend === "virtual")
-    log(
-      "\n  The virtual shell emulates bash in the Runtime process; it is not a VM boundary.",
-    );
 }

@@ -26,3 +26,30 @@ export type {
   StudioSessionResponse,
   StudioTheme,
 } from "@nylorun/core/contracts";
+
+/** A page of Studio's (protocol 19) that holds a list. */
+export type StudioListPage = "sessions" | "agents" | "workspaces" | "tenant" | "artifacts";
+
+/**
+ * A place in Studio an embedder can open (`init.route`, `navigate`): a session's page, an agent's,
+ * a workspace's, or one of the lists. Omitted, the Tenant's home (its sessions).
+ */
+export type StudioPlace =
+  | { readonly session: string }
+  | { readonly agent: string }
+  | { readonly workspace: string }
+  | { readonly page: StudioListPage };
+
+/**
+ * The Studio route of `place` in `tenant`'s dashboard, each id or name one percent-encoded
+ * segment: `/tenants/<tenant>/sessions/<id>`, `/agents/<name>`, `/workspaces/<id>`, or a list.
+ * What `init.route` and `navigate` take.
+ */
+export function studioRoute(tenant: string, place?: StudioPlace): string {
+  const base = `/tenants/${encodeURIComponent(tenant)}`;
+  if (place === undefined) return base;
+  if ("session" in place) return `${base}/sessions/${encodeURIComponent(place.session)}`;
+  if ("agent" in place) return `${base}/agents/${encodeURIComponent(place.agent)}`;
+  if ("workspace" in place) return `${base}/workspaces/${encodeURIComponent(place.workspace)}`;
+  return `${base}/${place.page}`;
+}

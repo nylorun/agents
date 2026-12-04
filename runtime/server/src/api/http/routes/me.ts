@@ -1,7 +1,7 @@
 /**
  * `GET /v1/me` (Host feature `trusted-issuers`): who the Runtime takes the caller to be, for any
  * credential that acts on the Tenant. It shows what a trusted issuer's token renders to (its
- * subject, scopes and Agent grants), so an operator can check an identity file, and
+ * subject, scopes and grants), so an operator can check an identity file, and
  * Studio can check a forwarded token for the `studio` scope.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -18,27 +18,40 @@ import type { TenantEnv } from "../app.js";
 import { tenantRoute } from "../define.js";
 import { jsonResponse } from "../respond.js";
 
-function ordered(scopes: Iterable<CallerScope>): CallerScope[] {
+function ordered<T extends CallerScope>(all: readonly T[], scopes: Iterable<CallerScope>): T[] {
   const held = new Set(scopes);
-  return CALLER_SCOPES.filter((scope) => held.has(scope));
+  return all.filter((scope) => held.has(scope));
 }
 
-/** The caller as `GET /v1/me` reports it. */
+const grantsOf = (grants: readonly string[] | "*"): string[] | "*" => (grants === "*" ? "*" : [...grants].sort());
+
+/**
+ * The caller as `GET /v1/me` reports it: the agents it may open sessions on, and
+ * the workspaces its grants reach (a token caller also reaches those whose owner guard is its
+ * subject).
+ */
 export function describeCaller(scope: AuthScope): MeBody {
   switch (scope.kind) {
     case "application":
-      return { scopes: [...SUBJECT_SCOPES], agents: "*", via: `application:${scope.principalId}` };
+      return { scopes: [...SUBJECT_SCOPES], agents: "*", workspaces: "*", via: `application:${scope.principalId}` };
     case "subject":
-      return { subject: scope.subject, scopes: ordered(scope.scopes), agents: "*", via: "subject" };
+      return {
+        subject: scope.subject,
+        scopes: ordered(CALLER_SCOPES, scope.scopes),
+        agents: "*",
+        workspaces: "*",
+        via: "subject",
+      };
     case "token":
       return {
         subject: scope.subject,
-        scopes: ordered(scope.scopes),
-        agents: scope.agents === "*" ? "*" : [...scope.agents].sort(),
+        scopes: ordered(CALLER_SCOPES, scope.scopes),
+        agents: grantsOf(scope.agents),
+        workspaces: grantsOf(scope.workspaces ?? []),
         via: `issuer:${scope.issuer}`,
       };
     case "management":
-      return { scopes: [], agents: [], via: `management:${scope.principalId}` };
+      return { scopes: [], agents: [], workspaces: [], via: `management:${scope.principalId}` };
     default:
       return fail(403, "This credential acts on no Tenant resource");
   }
@@ -54,10 +67,11 @@ export function meRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Access"],
       summary: "Get who the caller is",
       description:
-        "The subject, scopes and Agent grants of the credential that sends it: an " +
-        "application key (alone or acting for a subject), a management key " +
-        "(`via: management:<principalId>`, no scopes, no agents), or a trusted issuer's token " +
-        "(`via: issuer:<name>`).",
+        "The subject, scopes and grants of the credential that sends it: the agents it may open sessions on " +
+        "(`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a " +
+        "token caller also reaches every workspace whose owner guard is its subject). An application key " +
+        "(alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no " +
+        "grants), or a trusted issuer's token (`via: issuer:<name>`).",
       responses: {
         200: {
           description: "The caller",

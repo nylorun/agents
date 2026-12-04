@@ -134,7 +134,7 @@ async function open(agent: string): Promise<Session> {
   sessions += 1;
   offered = [];
   prompts = [];
-  const session = await client.createSession({ id: `settings-${sessions}`, agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id: `settings-${sessions}`, agent, workspace: agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   return session;
 }
@@ -420,7 +420,7 @@ it("refuses a manifest of an earlier version: it is rebuilt (agent manifest 8)",
   };
   const response = await writeManifest(runtime.url, runtime.headers(), json as never);
   expect(response.status).toBe(400);
-  expect((await fetch(`${runtime.url}/v1/agent-manifests/legacy`, { headers: runtime.headers() })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/agents/legacy`, { headers: runtime.headers() })).status).toBe(404);
 });
 
 describe("the turn's MCP facts", () => {

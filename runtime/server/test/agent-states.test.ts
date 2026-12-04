@@ -1,5 +1,5 @@
 /**
- * An Agent's state (protocol 16), derived when it is read: paused, failing, input_required,
+ * A workspace's state, derived when it is read: paused, failing, input_required,
  * working, sleeping, the first that holds, with `attention` naming every state that holds and the
  * session behind it.
  */
@@ -84,7 +84,7 @@ describe("stateOf", () => {
     expect(stateOf({ desiredState: "off", pod: pod("lost") }, [{ id: "f", status: "failed" }]).state).toBe("paused");
   });
 
-  it("leaves out a session whose latest turn ran on an earlier Agent with this id", async () => {
+  it("leaves out a session whose latest turn ran in an earlier workspace with this id", async () => {
     const started: Record<string, string> = { old: "2026-11-01T00:00:00.000Z", here: "2026-11-10T12:00:00.000Z" };
     const t = { turn: async (sessionId: string) => (started[sessionId] ? { startedAt: started[sessionId] } : undefined) } as unknown as Tx;
     const agent = { createdAt: "2026-11-10T00:00:00.000Z" };

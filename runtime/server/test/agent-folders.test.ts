@@ -1,5 +1,5 @@
 /**
- * Agent folders: `PUT /v1/agent-manifests/{name}` with a folder by hash. The
+ * Agent folders: `PUT /v1/agents/{name}` with a folder by hash. The
  * Runtime reads the files the compiler needs from the definition file store, compiles them with
  * `@nylorun/core/folder`, and keeps the folder as the version's source; a folder that does not
  * compile is `422 folder_invalid` with the compiler's own diagnostics.
@@ -25,7 +25,7 @@ const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" 
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
 });
 
 afterAll(async () => {
@@ -67,7 +67,7 @@ async function upload(files: Record<string, string>): Promise<void> {
 async function saveFolder(name: string, files: Record<string, string>, options: { dryRun?: boolean; upload?: boolean } = {}): Promise<Reply> {
   if (options.upload !== false) await upload(files);
   return reply(
-    await fetch(`${runtime.url}/v1/agent-manifests/${name}${options.dryRun ? "?dryRun=true" : ""}`, {
+    await fetch(`${runtime.url}/v1/agents/${name}${options.dryRun ? "?dryRun=true" : ""}`, {
       method: "PUT",
       headers: { ...auth, "content-type": AGENT_FOLDER_MEDIA_TYPE },
       body: JSON.stringify({ format: "nylorun.folder.v2", entries: folder(files).entries }),
@@ -105,25 +105,25 @@ describe("saving an agent folder", () => {
     // The slot runtime.json does not declare is derived, and the plan says where from.
     expect(plan.body.manifest.runtime.secrets.GITHUB_TOKEN).toMatchObject({ type: "bearer", url: "https://api.githubcopilot.com/mcp/" });
     expect(plan.body.diagnostics).toContainEqual(expect.objectContaining({ code: "slot_derived", file: "mcp.json" }));
-    expect((await get("/v1/agent-manifests/triage")).status).toBe(404);
+    expect((await get("/v1/agents/triage")).status).toBe(404);
 
     const saved = await saveFolder("triage", TRIAGE);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body).toMatchObject({ unchanged: false, manifest: { name: "triage", version: 1, source: { compiler: "agent-folder/1", files: 3 } } });
-    const latest = await get("/v1/agent-manifests/triage");
+    const latest = await get("/v1/agents/triage");
     expect(latest.body.manifest.harness.mcpServers.github.credential).toBe("GITHUB_TOKEN");
 
-    const source = await get("/v1/agent-manifests/triage/versions/1/source");
+    const source = await get("/v1/agents/triage/versions/1/source");
     expect(source.status).toBe(200);
     expect(source.body).toMatchObject({ name: "triage", version: 1, compiler: "agent-folder/1", files: 3 });
     expect(source.body.entries.map((entry: { path: string }) => entry.path)).toEqual(["AGENT.md", "README.md", "mcp.json"]);
-    const file = await fetch(`${runtime.url}/v1/agent-manifests/triage/versions/1/source/files/${encodeURIComponent("mcp.json")}`, {
+    const file = await fetch(`${runtime.url}/v1/agents/triage/versions/1/source/files/${encodeURIComponent("mcp.json")}`, {
       headers: auth,
     });
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toContain("application/json");
     expect(await file.text()).toBe(TRIAGE["mcp.json"]);
-    expect((await get("/v1/agent-manifests/triage/versions/1/source/files/nothing.md")).status).toBe(404);
+    expect((await get("/v1/agents/triage/versions/1/source/files/nothing.md")).status).toBe(404);
   });
 
   it("answers a change outside the agent as unchanged, and says the source was not saved", async () => {
@@ -168,9 +168,9 @@ describe("saving an agent folder", () => {
 
   it("has no source for a version saved as JSON", async () => {
     const saved = await saveFolder("plain", { "AGENT.md": "---\nname: plain\ndescription: Plain.\n---\nWork.\n" });
-    const manifest = (await get("/v1/agent-manifests/plain")).body.manifest;
+    const manifest = (await get("/v1/agents/plain")).body.manifest;
     const json = await reply(
-      await fetch(`${runtime.url}/v1/agent-manifests/plain`, {
+      await fetch(`${runtime.url}/v1/agents/plain`, {
         method: "PUT",
         headers: { ...auth, "content-type": "application/json" },
         body: JSON.stringify({ ...manifest, description: "Plain, as JSON." }),
@@ -180,12 +180,12 @@ describe("saving an agent folder", () => {
     expect(json.status, JSON.stringify(json.body)).toBe(200);
     expect(json.body.manifest.version).toBe(2);
     expect(json.body.manifest.source).toBeUndefined();
-    expect((await get("/v1/agent-manifests/plain/versions/2/source")).status).toBe(404);
-    expect((await get("/v1/agent-manifests/plain/versions/1/source")).status).toBe(200);
+    expect((await get("/v1/agents/plain/versions/2/source")).status).toBe(404);
+    expect((await get("/v1/agents/plain/versions/1/source")).status).toBe(200);
   });
 });
 
-describe("saving an agent-folder/4 folder with an Agent Plugin's subagents", () => {
+describe("saving an agent-folder/4 folder whose Agent Plugin holds agents/", () => {
   const md = (front: string, body: string) => `---\n${front}---\n${body}`;
   const BOT = {
     "AGENT.md": md("name: reviewer-bot\ndescription: Reviews documents.\nformat: agent-folder/4\n", "Review what the person shares.\n"),
@@ -193,54 +193,95 @@ describe("saving an agent-folder/4 folder with an Agent Plugin's subagents", () 
     "plugins/review/agents/design_critic.md": md("name: review-design\ndescription: Critiques a design.\nlicense: Apache-2.0\n", "Critique the design.\n"),
   };
 
-  it("saves each as an agent used as a tool, labelled with its plugin, and keeps the plugin's file in the source", async () => {
+  it("saves no subagent from them, mounts them with the plugin, and keeps the plugin's file in the source", async () => {
     const saved = await saveFolder("reviewer-bot", BOT);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    const manifest = (await get("/v1/agent-manifests/reviewer-bot")).body.manifest;
-    expect(manifest.harness.tools).toEqual([
-      expect.objectContaining({ name: "review-design", description: "Critiques a design.", agent: expect.objectContaining({ id: "review-design" }), plugin: { name: "review", version: "1.2.0" } }),
+    const manifest = (await get("/v1/agents/reviewer-bot")).body.manifest;
+    expect(manifest.harness.tools).toBeUndefined();
+    expect(manifest.harness.plugins).toEqual([
+      expect.objectContaining({ name: "review", version: "1.2.0", files: expect.objectContaining({ "agents/design_critic.md": expect.stringMatching(/^sha256:/) }) }),
     ]);
-    const source = await get("/v1/agent-manifests/reviewer-bot/versions/1/source");
+    const source = await get("/v1/agents/reviewer-bot/versions/1/source");
     expect(source.body.entries.map((entry: { path: string }) => entry.path)).toContain("plugins/review/agents/design_critic.md");
   });
 });
 
 describe("saving a flow folder", () => {
   const md = (name: string, description: string, body = "") => `---\nname: ${name}\ndescription: ${description}\n---\n${body}`;
-  const BRIEF = {
+  /** The flow, as a folder of its own: a flow root, with one flat `agents/`. */
+  const FLOW = {
     "AGENT.md": md("brief", "Drafts and publishes a brief."),
-    "flow.json": `{ "chain": [{ "agent": "draft" }, { "tool": "publish" }] }`,
-    "tools/publish.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/publish", "credential": "CMS_TOKEN" } }`,
+    "flow.json": `{ "chain": [{ "agent": "draft" }, { "agent": "publisher" }] }`,
+    "agents/publisher/AGENT.md": md("publisher", "Publishes.", "Publish the brief with the cms server's publish tool.\n"),
+    "agents/publisher/mcp.json": `{ "mcpServers": { "cms": { "type": "streamable-http", "url": "https://cms.example.com/mcp" } } }`,
     "agents/draft/AGENT.md": md("draft", "Drafts until the editor passes it."),
     "agents/draft/flow.json": `{ "loop": { "run": { "agent": "writer" }, "verify": { "agent": "editor" }, "max": 2 } }`,
     "agents/writer/AGENT.md": md("writer", "Writes.", "Write the brief.\n"),
     "agents/editor/AGENT.md": md("editor", "Checks.", "Check the brief.\n"),
   };
+  /** An agent that calls the flow: the flow's folder is its subagent, under `agents/brief/`. */
+  const DESK = {
+    "AGENT.md": md("desk", "Briefs the team.", "Call brief with the request, then say where it was published.\n"),
+    ...Object.fromEntries(Object.entries(FLOW).map(([path, text]) => [`agents/brief/${path}`, text])),
+  };
 
-  it("saves a flow whose sub-flow names agents from the root's agents/, with its HTTP stage's slot derived", async () => {
-    const saved = await saveFolder("brief", BRIEF);
+  it("saves an agent whose subagent is a flow, its sub-flow naming agents from the flow's agents/", async () => {
+    const saved = await saveFolder("desk", DESK);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    const manifest = (await get("/v1/agent-manifests/brief")).body.manifest;
-    expect(manifest.harness).toMatchObject({
-      kind: "workflow",
-      root: { chain: [{ agent: "draft" }, { tool: { name: "publish" } }] },
-      agents: { draft: { kind: "workflow", agents: { writer: { id: "writer" }, editor: { id: "editor" } } } },
+    const manifest = (await get("/v1/agents/desk")).body.manifest;
+    expect(manifest.harness.tools).toEqual([
+      expect.objectContaining({
+        name: "brief",
+        agent: expect.objectContaining({
+          kind: "workflow",
+          root: { chain: [{ agent: "draft" }, { agent: "publisher" }] },
+          agents: {
+            draft: expect.objectContaining({ kind: "workflow", agents: { writer: expect.objectContaining({ id: "writer" }), editor: expect.objectContaining({ id: "editor" }) } }),
+            publisher: expect.objectContaining({ mcpServers: { cms: expect.objectContaining({ url: "https://cms.example.com/mcp" }) } }),
+          },
+        }),
+      }),
+    ]);
+  });
+
+  it("refuses a flow stage that names an HTTP tool, with the tool file, as no longer supported", async () => {
+    const refused = await saveFolder("desk-http", {
+      ...DESK,
+      "AGENT.md": md("desk-http", "Briefs the team.", "Call brief.\n"),
+      "agents/brief/flow.json": `{ "chain": [{ "agent": "draft" }, { "tool": "publish" }] }`,
+      "agents/brief/tools/publish.json": `{ "inputSchema": { "type": "object" }, "http": { "url": "https://cms.example.com/publish" } }`,
     });
-    expect(Object.keys(manifest.harness.agents)).toEqual(["draft"]);
-    expect(manifest.runtime.secrets.CMS_TOKEN).toMatchObject({ type: "bearer", url: "https://cms.example.com/publish" });
+    expect(refused.status).toBe(422);
+    expect(refused.body.details.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "http_tool_removed", file: "agents/brief/tools/publish.json" }),
+        expect.objectContaining({ code: "http_tool_removed", file: "agents/brief/flow.json" }),
+      ]),
+    );
+    expect((await get("/v1/agents/desk-http")).status).toBe(404);
+  });
+
+  it("refuses a flow at the folder's root: a flow runs only as a tool an agent calls", async () => {
+    const planned = await saveFolder("brief", FLOW, { dryRun: true });
+    expect(planned.status, JSON.stringify(planned.body)).toBe(200);
+    expect(planned.body.errors).toEqual([expect.stringContaining("a flow runs only as a tool an agent calls")]);
+    const refused = await saveFolder("brief", FLOW, { upload: false });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ code: "manifest_is_flow" });
+    expect((await get("/v1/agents/brief")).status).toBe(404);
   });
 
   it("refuses an unknown stage by its file under the flow root, with line and column", async () => {
-    const refused = await saveFolder("brief-typo", {
-      ...BRIEF,
-      "AGENT.md": md("brief-typo", "Drafts and publishes a brief."),
-      "agents/draft/flow.json": `{ "loop": { "run": { "agent": "writter" }, "verify": { "agent": "editor" }, "max": 2 } }`,
+    const refused = await saveFolder("desk-typo", {
+      ...DESK,
+      "AGENT.md": md("desk-typo", "Briefs the team.", "Call brief.\n"),
+      "agents/brief/agents/draft/flow.json": `{ "loop": { "run": { "agent": "writter" }, "verify": { "agent": "editor" }, "max": 2 } }`,
     });
     expect(refused.status).toBe(422);
     expect(refused.body.details.diagnostics).toContainEqual(
-      expect.objectContaining({ code: "agent_unknown", file: "agents/draft/flow.json", line: 1, column: 31 }),
+      expect.objectContaining({ code: "agent_unknown", file: "agents/brief/agents/draft/flow.json", line: 1, column: 31 }),
     );
-    expect(refused.body.message).toContain("agents/draft/flow.json:1:31");
+    expect(refused.body.message).toContain("agents/brief/agents/draft/flow.json:1:31");
   });
 });
 
@@ -254,7 +295,7 @@ describe("comparing two versions' sources", () => {
     };
     expect((await saveFolder("compare", first)).body.manifest.version).toBe(1);
     expect((await saveFolder("compare", second)).body.manifest.version).toBe(2);
-    const diff = await get("/v1/agent-manifests/compare/source/diff?from=1&to=2");
+    const diff = await get("/v1/agents/compare/source/diff?from=1&to=2");
     expect(diff.status, JSON.stringify(diff.body)).toBe(200);
     const agent = (files: Record<string, string>) => folder(files).entries.find((entry) => entry.path === "AGENT.md")!;
     expect(diff.body).toEqual({
@@ -273,10 +314,10 @@ describe("comparing two versions' sources", () => {
       unchanged: 1,
     });
     // Backwards is the mirror, and a version against itself changes nothing.
-    const back = (await get("/v1/agent-manifests/compare/source/diff?from=2&to=1")).body;
+    const back = (await get("/v1/agents/compare/source/diff?from=2&to=1")).body;
     expect(back.added.map((entry: { path: string }) => entry.path)).toEqual(["README.md"]);
     expect(back.removed.map((entry: { path: string }) => entry.path)).toEqual(["notes/plan.txt"]);
-    expect((await get("/v1/agent-manifests/compare/source/diff?from=2&to=2")).body).toMatchObject({
+    expect((await get("/v1/agents/compare/source/diff?from=2&to=2")).body).toMatchObject({
       added: [],
       removed: [],
       changed: [],
@@ -286,10 +327,10 @@ describe("comparing two versions' sources", () => {
 
   it("refuses versions that are not numbers, and a version with no source", async () => {
     for (const query of ["from=1", "from=0&to=1", "from=a&to=1", "from=1&to=1.5"])
-      expect((await get(`/v1/agent-manifests/compare/source/diff?${query}`)).status, query).toBe(400);
-    expect((await get("/v1/agent-manifests/compare/source/diff?from=1&to=9")).status).toBe(404);
+      expect((await get(`/v1/agents/compare/source/diff?${query}`)).status, query).toBe(400);
+    expect((await get("/v1/agents/compare/source/diff?from=1&to=9")).status).toBe(404);
     // plain's version 2 was saved as JSON.
-    const json = await get("/v1/agent-manifests/plain/source/diff?from=1&to=2");
+    const json = await get("/v1/agents/plain/source/diff?from=1&to=2");
     expect(json.status).toBe(404);
     expect(json.body.message).toContain("saved as JSON");
   });

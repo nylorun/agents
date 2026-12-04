@@ -6,7 +6,7 @@ API's, through [`@nylorun/admin`](../admin/README.md). Depends only on `@nylorun
 packages. A developer application's production tree should contain only this
 package and `@nylorun/core` from Nylorun.
 
-## Application entry: save your agents' manifests
+## Application entry: publish your agents
 
 ```ts
 // src/main.ts
@@ -14,135 +14,82 @@ import { createClient } from "@nylorun/agents";
 import { agents } from "../agents/index.js";
 
 const client = await createClient();
-for (const agent of agents) await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
-// An Agent per person, made from the manifest's latest version; sessions run on it.
-await client.agents.put(`users/${user.id}/support`, { manifest: "support", owner: user.id });
+for (const agent of agents) await client.agents.publish({ agent, runtime: { kind: "pod" } });
+// A workspace per person: its disk and its vault's credentials; sessions run in it.
+await client.workspaces.put(`users/${user.id}/support`, { owner: user.id });
 const session = await client.createSession({
   id: `support-${user.id}`, // ids are the app's: no session is special
-  agent: `users/${user.id}/support`,
+  agent: "support", // its latest version, kept for the session's life; "support@3" pins one
+  workspace: `users/${user.id}/support`,
   ownerUserId: user.id,
 });
 ```
 
-The Runtime runs each agent entirely from its saved **agent manifest** and the files saved with
-it (skills), so a session needs nothing from your process. Your services are reached as tools:
-[HTTP tools](#http-tools) and remote MCP servers. `agentManifests.save({ agent, runtime })` makes
-the manifest's harness section from the built agent, names it after the agent's id (or `name`)
-and puts the runtime section beside it ([Agent manifests and Agents](#agent-manifests-and-agents)).
+The Runtime runs each agent entirely from its published version (its **agent manifest**) and the
+files published with it (skills), so a session needs nothing from your process. Your services
+are reached as tools of remote MCP servers ([Tools from your services](#tools-from-your-services)).
+`agents.publish({ agent, runtime })` makes the manifest's harness section from the built agent,
+names it after the agent's id (or `name`) and puts the runtime section beside it
+([Agents, workspaces and sessions](#agents-workspaces-and-sessions)).
 It refuses, before sending anything, an agent with a tool that would run your code
-(`tool({ run })`) or a flow agent with a tool stage: make it an `http()` tool or serve it from a
-remote MCP server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
+(`tool({ run })`), a flow with a tool stage, or an HTTP tool: serve it from a remote MCP
+server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
 
 `createClient()` finds the Runtime through the two `NYLORUN_*` variables or the Project link
 that `npx nylorun start` writes; with neither, it fails with `connection_missing` and names
 those steps. Action endpoints (`createActionHandler`), and before them `connectAgents` and
 executors, were removed; see [migration notes](../../docs/upgrading/migration.md#action-endpoints-are-removed).
 
-## HTTP tools
+## Tools from your services
 
-A tool can be one HTTP request to your service, made by the Runtime itself: no code of
-yours runs during the session.
+The Runtime reaches your services through remote MCP servers: serve an operation as a tool of a
+Streamable HTTP (or SSE) MCP server, and declare the server. No code of yours runs during the
+session.
 
+<!-- doc-test: typescript -->
 ```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
+import { Agent } from "@nylorun/agents";
 
-const refundOrder = http({
-  name: "refund_order",
-  description: "Refund an order.",
-  input: z.object({ orderId: z.string(), amount: z.number() }), // or a JSON Schema object
-  output: z.object({ refundId: z.string() }), // optional
-  url: "https://billing.example.com/refunds",
-  method: "POST", // default; or GET, PUT, PATCH, DELETE
-  credential: "billing", // optional: a runtime.secrets slot (bearer or headers) bound to this URL
-  timeoutMs: 20_000, // default 60000, at most 300000
-});
-
-export const support = Agent({ id: "support" }).tools(refundOrder);
+export const support = Agent({ id: "support" })
+  .instructions("Refund orders when the customer asks.")
+  .mcp({
+    billing: {
+      type: "streamable-http",
+      url: "https://billing.example.com/mcp",
+    },
+  });
 ```
 
-The method decides where the input goes:
+The model knows each of the server's tools as `server__tool` (`billing__refund_order`); see the
+`.mcp(...)` notes under [Connection resolution](#connection-resolution) for credentials,
+previews and per-tool settings. A
+skill may also call an API from the session's sandbox.
 
-| Method                           | Request                                                        |
-| -------------------------------- | -------------------------------------------------------------- |
-| `POST` (default), `PUT`, `PATCH` | The input as the JSON body (`content-type: application/json`) |
-| `GET`, `DELETE`                  | No body: the input as the query string                         |
+HTTP tools are no longer supported: `http()` is gone, and `agents.publish` (and the Runtime,
+with `400 http_tools_removed`) refuses a manifest with a tool that has `http`, a flow's HTTP stage
+or a Loop's HTTP verifier ([migration notes](../../docs/upgrading/migration.md#http-tools-removed)).
+A manifest version saved with one still reads, and its sessions' calls of it fail with
+`tool.unavailable`.
 
-The URL's path may name input fields as `{field}`. Each one must be a required string,
-number or boolean field of `input`. Its value goes into the path percent-encoded (so `/`,
-`?` and `#` cannot change the request), and it is not sent again in the body or query
-string. A query string written in the URL is kept, and the input's fields come after it.
-In the query string an array repeats its name (`tag=a&tag=b`) and a `null` is left out.
+**How tool calls are delivered.** Each MCP tool call the model decides is sent at least once,
+and every send carries the same key, `_meta["nylorun/idempotency-key"]` on the `tools/call`. A
+crash, a restart or a lost connection to the gateway sends the call again with that key, up to 3
+sends; after that the model gets `tool.interrupted` ("may have run") and decides. A tool that
+honors the key runs once; one that ignores it may act twice, and `attempts` above 1 in
+`tool.completed` and in `session.toolCalls()` marks where. Both also say where each call ran
+(`kind`: `mcp`, `sandbox`, `runtime` for the Runtime's own tools, or `harness`; `http` for a
+call made before HTTP tools were removed), its `server`, the `skill` it ran and the `plugin` that
+brought its server or skill. A sandbox command (`bash`, `write` and the rest) is never run twice
+by the Runtime: a crash fails it to the model as `tool.interrupted`. When the model decides the
+same call again, in a later turn say, that is a new call with a new key: put a business key (an
+order or charge id) in the tool's input schema to refuse it too.
 
-`http()`, and the Runtime when it saves a manifest, refuse a tool whose URL names a field
-the input does not require. For `GET` and `DELETE` they also refuse a field that is an object (a query string cannot hold one), and a
-field that repeats a query parameter the URL already sets. A call is refused before it is
-sent (`tool.invalid-input`) when a URL value is empty, `.` or `..`, or not a string, number
-or boolean.
-
-```ts
-// GET https://api.open-meteo.com/v1/forecast?current=…&latitude=22.57&longitude=88.36
-const forecast = http({
-  name: "get_forecast",
-  description: "Current weather at a latitude and longitude.",
-  input: z.object({
-    latitude: z.number(),
-    longitude: z.number(),
-    temperature_unit: z.enum(["celsius", "fahrenheit"]).optional(),
-  }),
-  url: "https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto",
-  method: "GET",
-});
-
-// DELETE https://billing.example.com/orders/A-17?reason=duplicate
-const cancelOrder = http({
-  name: "cancel_order",
-  input: z.object({ orderId: z.string(), reason: z.string() }),
-  url: "https://billing.example.com/orders/{orderId}",
-  method: "DELETE",
-  credential: "billing",
-});
-```
-
-The tool goes into the manifest as `http`, and the Runtime's Tool Gate sends
-the request under the Host's address policy (`NYLORUN_ENDPOINT_*`), with
-`Nylorun-Session-Id`, `Nylorun-Turn-Id`, `Nylorun-Agent-Id` and an
-`Idempotency-Key` that is the same when the Runtime re-sends the call after a
-restart, so your service can drop duplicates. A `2xx` JSON answer is the output
-(text when it is not JSON and the tool has no `output`), checked against
-`output`. Any other status (with the start of its body), a timeout, a refused
-address or a mismatched output is a tool error the model sees.
-
-**How tool calls are delivered.** Each MCP or HTTP tool call the model decides
-is sent at least once, and every send carries the same key: `Idempotency-Key`
-for an HTTP tool, `_meta["nylorun/idempotency-key"]` on an MCP `tools/call`. A
-crash, a restart or a lost connection to the gateway sends the call again with
-that key, up to 3 sends; after that the model gets `tool.interrupted` ("may
-have run") and decides. A tool that honors the key runs once; one that ignores
-it may act twice, and `attempts` above 1 in `tool.completed` and in
-`session.toolCalls()` marks where. Both also say where each call ran (`kind`:
-`mcp`, `http`, `sandbox`, `platform` for the Runtime's own tools, or `harness`),
-its `server`, the `skill` it ran and the `plugin` that brought its server or
-skill. A sandbox command (`bash`, `write` and the
-rest) is never run twice by the Runtime: a crash fails it to the model as
-`tool.interrupted`. When the model decides the same call again, in a later
-turn say, that is a new call with a new key: put a business key (an order or
-charge id) in the tool's input schema to refuse it too.
-
-`credential` works as for a remote MCP server: it names a `bearer` or `headers`
-slot of the manifest's runtime section bound to the tool's exact URL (as written,
-`{field}` parameters included; the Runtime checks it when the manifest is saved),
-and the vault of the session's Agent must hold a value for it, else the call fails
-before it is sent (`http.credential`). A credential with `via` sends the call there instead, such
-as a gateway, with the session owner in its identity header (a gateway has one
-URL, so a tool with `{field}` parameters fails with `http.credential`), and a `401` is `credential_rejected` to the model, not retried.
 Whether a call waits for a person is not the tool's to say: it is the Tenant's
-[tool policy](#tool-policy). An HTTP tool is also a flow stage (see [Flow agents](#flow-agents)), and runs
-only on the Runtime (a local `run()` reports `http.runtime-only`).
+[tool policy](#tool-policy).
 
 ## Tool policy
 
-Which MCP and HTTP tool calls run, wait for a person, or are refused is the
+Which MCP tool calls run, wait for a person, or are refused is the
 Tenant's tool policy, set by the operator on the Management API with a
 management key (`PUT /v1/tenant/tool-policy`, `admin.toolPolicy.put()` in
 `@nylorun/admin`). The Runtime applies it to every call of every harness as it
@@ -156,17 +103,17 @@ import { createAdmin } from "@nylorun/admin";
 
 await createAdmin().toolPolicy.put({
   rules: [
-    { effect: "ask", tool: "refund_order", reason: "Refunds need a person" },
-    { effect: "deny", tool: "refund_order", when: { amount: { gt: 10_000 } } },
+    { effect: "ask", server: "billing", tool: "refund_order", reason: "Refunds need a person" },
+    { effect: "deny", server: "billing", tool: "refund_order", when: { amount: { gt: 10_000 } } },
     { effect: "ask", server: "github", tool: "delete_*" },
   ],
 });
 ```
 
 A rule matches a call when every selector it sets matches: `tool` (the tool's
-own name: an MCP tool's name on its server, such as `delete_file`, or an HTTP
-tool's declared name; `*` matches any run of characters), `server` (an MCP
-server's name), `kind` (`mcp` or `http`), `agent` (the agent that calls it) and
+own name: an MCP tool's name on its server, such as `delete_file`; `*` matches any
+run of characters), `server` (an MCP server's name), `kind` (`mcp`, or `runtime`;
+a rule of kind `http` still reads and matches no call), `agent` (the agent that calls it) and
 `when` (fields of the call's input by dotted path, each tested with `equals`,
 `in`, `gt`, `gte`, `lt`, `lte` or `matches`). The strictest matching rule
 decides, and a call no rule matches runs. Name an MCP tool by `server` and
@@ -185,7 +132,7 @@ harness chooses that name, and a `tool` with `__` in it is refused (`400`).
 - `allow`: it runs.
 
 Sandbox tools never cross the gate: their network side is egress policy. A
-manifest no longer sets `approval` (the Runtime and `agentManifests.save` refuse it); a
+manifest no longer sets `approval` (the Runtime and `agents.publish` refuse it); a
 session pinned to a manifest saved with `approval: "always"` keeps it, as an
 ask, until it ends.
 
@@ -211,35 +158,27 @@ Runtime serves one Tenant, so nothing names it: the `tenant` option is gone
 is ignored.
 
 ```ts
-import { Agent, createClient, http } from "@nylorun/agents";
-import { z } from "zod";
+import { Agent, createClient } from "@nylorun/agents";
 
 const assistant = Agent({ id: "assistant", name: "Assistant" })
   .instructions("Use the available tools.")
-  .tools(
-    http({
-      name: "lookup",
-      input: z.object({ id: z.string() }),
-      url: "https://items.example.com/lookup",
-    }),
-  );
+  .mcp({ items: { type: "streamable-http", url: "https://items.example.com/mcp" } });
 
 // Explicit Runtime API client (options or env / link via createClient()).
 const client = createClient({
   url: process.env.NYLORUN_RUNTIME_URL,
   key: process.env.NYLORUN_SERVER_KEY,
 });
-await client.agentManifests.save({ agent: assistant });
-await client.agents.put("assistant", { manifest: "assistant" });
+await client.agents.publish({ agent: assistant });
 const session = await client.createSession({
-  agent: "assistant",
+  agent: "assistant", // in a workspace of its own
   ownerUserId: authenticatedUser.id,
 });
 await session.input("Look up item 123", { idempotencyKey: requestId });
 const history = await session.history();
 ```
 
-Every request sets `Nylorun-Protocol` (16) and no `Nylorun-Tenant`: the Runtime
+Every request sets `Nylorun-Protocol` (19) and no `Nylorun-Tenant`: the Runtime
 serves one Tenant. Before the first authenticated
 request, `Transport` fetches `/health` once, checks protocol compatibility, and
 throws `IncompatibleRuntimeError` / `incompatible_host` when the Host range or
@@ -257,7 +196,7 @@ const assistant = Agent({ id: "assistant", name: "Order assistant" })
   .skills("./assistant-skills");
 ```
 
-Each subdirectory under the catalog must contain a `SKILL.md` with YAML frontmatter (`name`, `description`) per [Agent Skills](https://agentskills.io/home). Its `secrets` (`secrets: [GH_TOKEN]`, environment variable names) are the skill's `secrets` in the harness section: the `runtime.secrets` slots its scripts read, of type `environment_secret` or `environment_variable`; a skill whose `secrets` is not such a list is skipped with a warning. `secrets` is not an Agent Skills key, so it is deprecated in `SKILL.md` (still read, with a `DeprecationWarning`): an agent folder lists a skill's secrets in `AGENT.md`'s skills block (`skills: { <name>: { secrets: [GH_TOKEN] } }`). Every file of a skill's folder, binary included (not `.git/`, `node_modules/`, OS files like `.DS_Store`, or `.env` and `.env.*` files, which hold secrets), is part of the definition: the manifest names each one by path and SHA-256 (`skills.<name>.files`). A skill's files may hold together at most the Tenant's skill limit (`PUT /v1/tenant/skills`, default 2 GiB); no file and no count of files has a limit of its own, and a manifest's runtime section may set a lower limit for its Agents' sessions (`runtime.limits.skills.totalBytes`). Skills need a sandbox: the runtime section's kind is `virtual` or `pod`, which the Runtime checks when the manifest is saved. `agentManifests.save` uploads the files the Runtime does not hold (`client.files`, `PUT /v1/files/sha256:<hex>`) before it saves the manifest, which the Runtime refuses while it names a file it lacks (`400 definition_files_missing`) or a skill past the Tenant's limit (`413 limit_exceeded`). `read_skill_resource` reads files of up to 10 MiB into the model's context; a larger one is used in the sandbox.
+Each subdirectory under the catalog must contain a `SKILL.md` with YAML frontmatter (`name`, `description`) per [Agent Skills](https://agentskills.io/home). Its `secrets` (`secrets: [GH_TOKEN]`, environment variable names) are the skill's `secrets` in the harness section: the `runtime.secrets` slots its scripts read, of type `environment_secret` or `environment_variable`; a skill whose `secrets` is not such a list is skipped with a warning. `secrets` is not an Agent Skills key, so it is deprecated in `SKILL.md` (still read, with a `DeprecationWarning`): an agent folder lists a skill's secrets in `AGENT.md`'s skills block (`skills: { <name>: { secrets: [GH_TOKEN] } }`). Every file of a skill's folder, binary included (not `.git/`, `node_modules/`, OS files like `.DS_Store`, or `.env` and `.env.*` files, which hold secrets), is part of the definition: the manifest names each one by path and SHA-256 (`skills.<name>.files`). A skill's files may hold together at most the Tenant's skill limit (`PUT /v1/tenant/skills`, default 2 GiB); no file and no count of files has a limit of its own, and a manifest's runtime section may set a lower limit for its sessions (`runtime.limits.skills.totalBytes`). Skills need a sandbox: the runtime section's kind is `pod`, which the Runtime checks when the agent is published. `agents.publish` uploads the files the Runtime does not hold (`client.files`, `PUT /v1/files/sha256:<hex>`) before it publishes the version, which the Runtime refuses while it names a file it lacks (`400 definition_files_missing`) or a skill past the Tenant's limit (`413 limit_exceeded`). `read_skill_resource` reads files of up to 10 MiB into the model's context; a larger one is used in the sandbox.
 
 The Runtime serves the skills itself, with no call to your process. When our harness runs a turn, it adds the skill catalog to the instructions and two tools: `load_skill` returns a skill's `SKILL.md` body and the paths of its other files, and `read_skill_resource` returns a text file. A session with a sandbox also has each skill's files read-only under `/skills/<name>@<hash>/`, so the model can run a skill's scripts with `bash`.
 
@@ -273,21 +212,21 @@ const assistant = Agent({ id: "assistant", name: "Assistant" })
   });
 ```
 
-Each key names a server; its `name` defaults to the key and, when given, must equal it. Repeated `.mcp()` calls add servers to the manifest's `mcpServers`. Nylorun accepts remote servers only: `streamable-http` and `sse` ([Agent Plugins MCP servers](https://agent-plugins.org/plugin-authors/mcp-servers)); a `stdio` server is refused, so run it behind an HTTP transport and declare its URL. Attach an Agent Plugin package with `.plugin(path)`: its skills and remote MCP servers join the agent's `skills` and `mcpServers`, each labelled `plugin: { name, version }` from its `plugin.json`, and a stdio server in its `mcp.json` throws. Tool names, skill names and server names are each unique within their kind; a tool, a skill and a server may share a name, since a server's tools are called `<server>__<tool>`.
+Each key names a server; its `name` defaults to the key and, when given, must equal it. Repeated `.mcp()` calls add servers to the manifest's `mcpServers`. Nylorun accepts remote servers only: `streamable-http` and `sse` ([Agent Plugins MCP servers](https://agent-plugins.org/plugin-authors/mcp-servers)); a `stdio` server is refused, so run it behind an HTTP transport and declare its URL. Attach an Agent Plugin package with `.plugin(path)`: its skills and remote MCP servers join the agent's `skills` and `mcpServers`, each labelled `plugin: { name, version }` from its `plugin.json`. The package is read as [Agent Plugins 1.0.0](https://agent-plugins.org) says, by the checks the agent folder compiler applies to `plugins/<name>/` (`checkAgentPluginManifest` and `checkAgentPluginMcp` of `@nylorun/core/define`). Only `plugin.json` throws (`PluginError`): it needs `"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`, a valid `name` and fields of the right types. Everything else is a process warning (`NylorunPluginWarning`) and the rest loads: an `mcp.json` without the 1.0.0 `$schema` (`https://agent-plugins.org/schemas/1.0.0/mcp.schema.json`) leaves the plugin without servers; a server that is not valid, a `stdio` server and Claude Code's `"type": "http"` are skipped; an `sse` server loads with a deprecation warning; a skill that does not conform to Agent Skills is skipped. Servers are read from the root `mcp.json` only, and their URL and headers are sent as written, with no placeholder expanded. Tool names, skill names and server names are each unique within their kind; a tool, a skill and a server may share a name, since a server's tools are called `<server>__<tool>`.
 
 Set a server's tools one by one with `tools`, keyed by the server's own tool names, `"*"` for the rest: `{ "*": { enabled: false }, search_issues: { enabled: true }, create_issue: { enabled: true } }` is an allowlist (whether a call waits for a person is the [tool policy](#tool-policy)). When an agent's MCP tools would fill more than a tenth of the model's context window, the Runtime defers them: the model finds them with `tool_search` and runs them with `tool_call`. `deferred: true` or `false`, on a tool or on the server, decides instead.
 
-A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the manifest is saved), and you write the credential into each Agent's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.agents.secrets.put`); the sessions on that Agent use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers-and-http-tools), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agentId })` in `@nylorun/admin` says which credential each server and HTTP tool of an Agent's manifest version would get from its vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
+A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each workspace's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.workspaces.secrets.put`); the sessions in that workspace use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, workspace })` in `@nylorun/admin` says which credential each server of an agent version would get from a workspace's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
 
-## Agent manifests and Agents
+## Agents, workspaces and sessions
 
-An **agent manifest** (v8, protocol 16) is one named, versioned document with two sections: `harness`, what runs inside the agent loop (the harness's `id`, `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `outputSchema`, the harness's own `loop` settings and the Agent's `memory`; or a flow, `kind: "workflow"`), and `runtime`, what the Runtime provides around it (`kind`, `image`, `network`, `setup`, `files`, `limits`, `lifecycle` and its secret slots, `secrets`). The Runtime checks the two against each other when the manifest is saved and refuses every gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness off a pod, a `credential` or a skill's `secrets` that is no declared slot of the right type, skills on a runtime without a sandbox. A manifest without `runtime` makes Agents of kind `none`.
+<a id="agent-manifests-and-agents"></a>An **agent** (protocol 19) is a named, versioned definition, its **agent manifest** (v8): one document with two sections, `harness`, what runs inside the agent loop (the harness's `id`, `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `outputSchema` and the harness's own `loop` settings; or a flow, `kind: "workflow"`), and `runtime`, what the Runtime provides around it (`kind`, `image`, `network`, `setup`, `files`, `limits`, `lifecycle` and its secret slots, `secrets`). The Runtime checks the two against each other when a version is published and refuses every gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness off a pod, a `credential` or a skill's `secrets` that is no declared slot of the right type, skills on a runtime without a sandbox. A version without `runtime` runs with no sandbox (kind `none`).
 
-An **Agent** is the live instance of one version of a manifest: one environment of its runtime's kind, one vault, and the sessions that run on it, with an id you choose (`users/alice/triage`), which outlives them. It is made only from a saved manifest: `manifest: "triage"` tracks the manifest (its latest version when the Agent is made), `"triage@3"` pins version 3; either way it resolves the version once and keeps it. Every session runs on one Agent (`createSession({ agent })`), and no session is special: creating an Agent opens none, and the app picks session ids. Whether an Agent serves one person or a project is your app's choice:
+A **workspace** is where sessions run: an id you choose (`users/alice/analyst`) or one the Runtime makes (`ws_…`), `metadata`, one vault, a sandbox with its `/workspace` disk, and `keep`. It names no agent. A **session** names the agent it runs, `"analyst"` (its latest version when the session opens) or `"analyst@3"`, and keeps that version for its life; it runs in the workspace it names, or in a workspace of its own (`keep: false`, deleted with its last session). No session is special: creating a workspace opens none, and the app picks session ids. Whether a workspace serves one person or a project is your app's choice:
 
 ```ts
-// The manifest, from a built agent and the runtime section to run it in.
-const manifest = {
+// An agent, from a built agent and the runtime section to run it in.
+const definition = {
   agent: analyst, // named after its id, "analyst"
   runtime: {
     kind: "pod" as const,
@@ -297,36 +236,42 @@ const manifest = {
     secrets: { GH_TOKEN: { type: "environment_secret" as const, allowedHosts: ["api.github.com"], required: true } },
   },
 };
-const plan = await client.agentManifests.plan(manifest); // from → to, changes, warnings, errors, Agents behind
-await client.agentManifests.save(manifest, { ifMatch: plan.from ?? 0 }); // 412 manifest_changed if it moved
+const plan = await client.agents.plan(definition); // from → to, changes, warnings, errors
+await client.agents.publish(definition, { ifMatch: plan.from ?? 0 }); // 412 manifest_changed if it moved
 
-// One per person: get-or-create by id, write its secrets, open sessions on it.
-await client.agents.put("users/alice/analyst", { manifest: "analyst", owner: "alice", labels: { team: "data" } });
-await client.agents.secrets.put("users/alice/analyst", "GH_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
-const session = await client.createSession({ id: "alice-q3", agent: "users/alice/analyst", ownerUserId: "alice" });
+// One workspace per person: get-or-create by id, write its secrets, open sessions in it.
+await client.workspaces.put("users/alice/analyst", { owner: "alice", metadata: { team: "data" } });
+await client.workspaces.secrets.put("users/alice/analyst", "GH_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
+const session = await client.createSession({
+  id: "alice-q3",
+  agent: "analyst",
+  workspace: "users/alice/analyst",
+  ownerUserId: "alice",
+  message: "Summarise the Q3 issues.", // optional: sent once the session exists, starting its first turn
+});
 ```
 
-`agentManifests.save(input, { ifMatch, requestId })` and `plan(input, { ifMatch })` (a dry run that saves nothing) take a v8 document, what `composeManifest` read, or `{ agent, runtime?, harness?, loop?, memory?, name?, description?, metadata? }`: the SDK makes the harness section from the built agent or flow (`harnessSectionOf`, exported for code that builds a manifest itself, with its skills' `secrets`; `harness` is the harness's id; `memory`, `{ access?, instructions? }`, turns on an agent's memory, not a flow's) and names the manifest after the agent's id. First it uploads every file the manifest names by hash that the Runtime does not hold: the agent's skills, a flow's agents' skills, and the runtime's files (`runtimeFiles(path, contents)` hashes a `files` entry; pass its `bytes` as `files`). `If-Match` is the version you read (`0` for a new manifest). A save that changes nothing answers the latest version, `unchanged`. `get(name, version?)`, `list()`, `versions(name)` (with the Agents made from each) and `delete(name)` (refused while an Agent was made from it: `409 manifest_in_use`) read and remove them.
+`agents.publish(input, { ifMatch, requestId })` and `plan(input, { ifMatch })` (a dry run that publishes nothing) take a v8 document, what `composeManifest` read, or `{ agent, runtime?, harness?, loop?, name?, description?, metadata? }`: the SDK makes the harness section from the built agent or flow (`harnessSectionOf`, exported for code that builds a manifest itself, with its skills' `secrets`; `harness` is the harness's id) and names the agent after the built agent's id. It refuses before sending what the Runtime does not publish (`400 builtin_unavailable`): memory, `runtime.triggers` and `runtime.selfWake`. First it uploads every file the version names by hash that the Runtime does not hold: the agent's skills, a flow's agents' skills, and the runtime's files (`runtimeFiles(path, contents)` hashes a `files` entry; pass its `bytes` as `files`). `If-Match` is the version you read (`0` for a new agent). A publish that changes nothing answers the latest version, `unchanged`, and a publish moves no session. `get(name, version?)`, `list()`, `versions(name)` (with how many sessions pinned each, `agents`) and `delete(name)` (refused while a session pins a version: `409 agent_in_use`) read and remove them.
 
-### Agent folders: `packFolder`, `checkFolder`, `saveFolder`
+### Agent folders: `packFolder`, `checkFolder`, `publishFolder`
 
-An agent is best written as a folder of Markdown and JSON: `AGENT.md` with `name`, `description` and the instructions, and beside it `mcp.json`, `runtime.json`, `skills/`, `tools/`, `triggers/` and `files/` as it needs them. `agents/<id>.md` holds a subagent in `agent-folder/4` (each offered to the agent as a tool, drawing on the folder's tools, skills and servers), or `agents/<id>/` in older formats, `flow.json` makes the folder a flow whose stages name those agents by id, and `plugins/<name>/` vendors an Agent Plugin; [the CLI's README](../../cli/nylorun/README.md#agent-manifests-apply) shows each. `packFolder(dir)` (Node only) lists every file with its size and SHA-256, skipping `.git`, `node_modules` and what the folder's `.nyloignore` names (gitignore rules, `ignoreMatcher`), and resolves `"extends"` in `runtime.json` (the packed file is the merge, the folder's own keys winning); `checkFolder(folder)` compiles it offline with the Runtime's compiler (`@nylorun/core/folder`) and returns `{ manifest?, diagnostics, compiler }`, each diagnostic with its file, line and column (`diagnosticLine` formats one). `agentManifests.saveFolder(folder, { ifMatch })` and `planFolder` compile it first, refuse one that does not compile (`FolderInvalidError`), upload the files the Runtime lacks and send the folder by hash; the Runtime keeps it as the version's source, which `source(name, version)` and `sourceFile(name, version, path)` read back, and `sourceDiff(name, from, to)` compares two versions' sources: the files added, removed and changed, by hash. `folderOfManifest(manifest)` goes the other way: the folder that compiles back to a saved manifest (what `nylorun export --folder` writes).
+An agent is best written as a folder of Markdown and JSON: `AGENT.md` with `name`, `description` and the instructions, and beside it `mcp.json`, `runtime.json`, `skills/` and `files/` as it needs them. `agents/<id>.md` holds a subagent in `agent-folder/4` (each offered to the agent as a tool, drawing on the folder's tools, skills and servers), or `agents/<id>/` in older formats, `flow.json` makes the folder a flow whose stages name those agents by id, and `plugins/<name>/` vendors an Agent Plugin; [the CLI's README](../../cli/nylorun/README.md#agent-manifests-apply) shows each. `packFolder(dir)` (Node only) lists every file with its size and SHA-256, skipping `.git`, `node_modules` and what the folder's `.nyloignore` names (gitignore rules, `ignoreMatcher`), and resolves `"extends"` in `runtime.json` (the packed file is the merge, the folder's own keys winning); `checkFolder(folder)` compiles it offline with the Runtime's compiler (`@nylorun/core/folder`) and returns `{ manifest?, diagnostics, compiler }`, each diagnostic with its file, line and column (`diagnosticLine` formats one). `agents.publishFolder(folder, { ifMatch })` and `planFolder` compile it first, refuse one that does not compile (`FolderInvalidError`), upload the files the Runtime lacks and send the folder by hash; the Runtime keeps it as the version's source, which `source(name, version)` and `sourceFile(name, version, path)` read back, and `sourceDiff(name, from, to)` compares two versions' sources: the files added, removed and changed, by hash. `folderOfManifest(manifest)` goes the other way: the folder that compiles back to a published version (what `nylorun export --folder` writes).
 
 <!-- doc-test: typescript -->
 ```ts
 import { createClient, packFolder } from "@nylorun/agents";
 
 const client = await createClient();
-const plan = await client.agentManifests.planFolder(await packFolder("agents/triage"));
+const plan = await client.agents.planFolder(await packFolder("agents/triage"));
 console.log(plan.manifest, plan.diagnostics); // the compiled manifest, and e.g. the derived GITHUB_TOKEN slot
-await client.agentManifests.saveFolder(await packFolder("agents/triage"), { ifMatch: plan.from ?? 0 });
+await client.agents.publishFolder(await packFolder("agents/triage"), { ifMatch: plan.from ?? 0 });
 ```
 
 ### Three files: `composeManifest` (deprecated)
 
 The three-file form is deprecated in favour of agent folders: `composeManifest` and `nylorun apply` still read it, and warn, and `npx nylorun migrate folder <dir>` writes the agent folder of a three-file folder, with its skills, offline. A folder's `runtime.json` shares a runtime between agents with `"extends"`.
 
-A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agentManifests.save` takes it as it is and uploads `files`. `npx nylorun apply <dir>` does the same from the command line.
+A manifest can be authored as three files, so a runtime is shared by many agents and skills stay folders. `composeManifest(dir)` (Node only) reads `<dir>/agent.manifest.json` and the files it names, each path relative to the file that names it, and returns `{ manifest, files, gaps, warnings }`; `agents.publish` takes it is and uploads `files`. `npx nylorun apply <dir>` does the same from the command line.
 
 ```jsonc
 // agents/triage/agent.manifest.json
@@ -338,8 +283,7 @@ A manifest can be authored as three files, so a runtime is shared by many agents
   "skills": "./skills",                      // each subfolder with a SKILL.md is a skill; its secrets, the frontmatter's
   "mcpServers": "./mcp.json",                // the Agent Plugins format
   "plugins": ["../../plugins/github"],       // folded in as .plugin() folds it
-  "credentials": { "linear": "linear" },     // MCP server or HTTP tool → runtime.secrets slot
-  "memory": { "access": "read_write" },     // turns on the Agent's memory
+  "credentials": { "linear": "linear" },     // MCP server → runtime.secrets slot
   "requires": { "sandbox": "any", "secrets": ["GH_TOKEN"] } // checked here only
 }
 
@@ -359,26 +303,28 @@ import { composeManifest, createClient } from "@nylorun/agents";
 
 const composed = await composeManifest("agents/triage");
 if (composed.gaps.length > 0) throw new Error(composed.gaps.join("\n"));
-await client.agentManifests.save(composed);
+await client.agents.publish(composed);
 ```
 
-`gaps` names where the runtime misses the harness file's `requires` (`sandbox: "any"` needs kind `virtual` or `pod`, `"pod"` a pod; each of `secrets` a declared slot) and the gaps the Runtime would refuse it for (`sectionGaps`). `requires`, `credentials` and every `$schema` stay out of the document; a `credentials` name that is no server or HTTP tool, or a file that does not validate, throws `ComposeError`. JSON Schemas for editors: `@nylorun/core/schemas/agent-manifest.json`, `harness-manifest.json` and `runtime-manifest.json`.
+`gaps` names where the runtime misses the harness file's `requires` (`sandbox: "any"` and `"pod"` need kind `pod`; each of `secrets` a declared slot) and the gaps the Runtime would refuse it for (`sectionGaps`). `requires`, `credentials` and every `$schema` stay out of the document; a `credentials` name that is no MCP server, or a file that does not validate, throws `ComposeError`. JSON Schemas for editors: `@nylorun/core/schemas/agent-manifest.json`, `harness-manifest.json` and `runtime-manifest.json`.
 
-### Agents
+### Workspaces
 
-With a sandbox (kind `virtual` or `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on a persistent `/workspace`. These tools run in the Runtime, not in your process. A `virtual` Agent's environment is an emulated shell in the Runtime's harness, which is not a VM boundary and takes no `image`; a `pod` runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers and HTTP tools.
+<a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the workspace's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
 
-An Agent runs one version of its manifest at a time and evolves in place, with its id, disk, vault and sessions: a `put` on an existing one may change its `labels` and `owner` guard and moves it to the version its `manifest` names (`"name"` tracks the latest, `"name@n"` pins), `plan(id, input)` answers what that move would do, and a save of a new version moves every Agent that tracks the manifest. A harness change applies at once (each session's next turn runs it); a pod's runtime change waits for its next start on the same volume (`targetVersion`, `waitingFor: "start"`; `restart(id)` applies it now), and a start that fails goes back to the version it ran (`failedVersion`; `restart(id, { retry: true })` tries again). A version that adds a required secret waits for its value (`waitingFor: "secrets"`). `list({ outdated: true })` lists the Agents still moving. Its manifest's name, kind, harness and storage are fixed (`409 agent_fixed_field`): `fork(id, { id: next, manifest? })` makes a new Agent (default the source's manifest, tracking), with the source's disk (`disk`: `latest`, a version, or `empty`) and the secrets the new manifest declares (`secrets: "none"` copies none), and `planFork` answers what a fork would do. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/artifacts` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's); `lifecycle.deleteAfter` deletes the Agent, its vault and its files once nothing has used it that long. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
+A workspace's sandbox follows the version of the sessions that run in it. Sessions running at once in one workspace need the same sandbox settings (kind, image, resources, network, setup, files, harness): a session whose version differs while another's turn runs is `409 workspace_sandbox_mismatch`, with a `fix`. With no turn running, the workspace is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/artifacts` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A workspace with `keep: false` is deleted, with its sessions, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its view's `deleteAt` says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
 
-Secrets are write-only: `client.agents.secrets.put(id, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. When the manifest declares the secret's slot (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.agents.secrets.put("bot", "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers and HTTP tools at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
+Secrets are write-only: `client.workspaces.secrets.put(id, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the agents that run in the workspace declare (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.workspaces.secrets.put("bot", "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
 
-Sessions on one Agent share its `/workspace` and run their turns at the same time (one turn per session); which sessions work on one disk, and when, is your app's call. Stop, reset, snapshot and restore wait until no turn runs (`409 agent_busy`). Deleting a session only detaches it. With `owner` set, a session of another owner is `403 agent_owner_mismatch` (a caller acting for a person gets the `404` of a missing Agent), checked when it opens and at every turn start. An Agent's view says what it runs (`manifest`, `resolvedVersion`, `tracking`), its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`), its compute (`compute.state`) and its slots. `client.agents.list({ labels, state, manifest })`, `page`, `get(id)`, `events(id, { types, since, until })` (its lifecycle, and `agent.egress` for every connection its sandbox opens, naming the turns that were running), `stop(id)`, `reset(id)` and `delete(id)` manage them, and `npx nylorun agents list | put | rm` does the same from the command line. Acting for a person (`app.as(...)`), changing an Agent or its secrets needs `agents:write`, and saving a manifest `agent-manifests:write`. A trusted issuer's token reaches only the Agents its issuer grants (the identity file's `agents` templates, exact ids or prefixes ending in `/*`), checked at every turn start. The Tenant holds at most `limits.environments` of them (`PUT /v1/tenant/sandbox`, default 100).
+Sessions in one workspace share its `/workspace` and run their turns at the same time (one turn per session); which sessions work on one disk, and when, is your app's call. Stop, reset, snapshot and restore wait until no turn runs (`409 workspace_busy`). With `owner` set, a session of another owner is `403 workspace_owner_mismatch` (a caller acting for a person gets the `404` of a missing workspace), checked when it opens and at every turn start. A workspace's view says what its sandbox runs (`kind`, `sandbox`, and `sandboxAgent`, the version it was last pointed at), its `keep` and `deleteAt`, its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`) and its compute (`compute.state`). `client.workspaces.create({ metadata, keep, idempotencyKey })` makes one with a new `ws_…` id, `put(id, input)` gets or creates one by id, `patch(id, { metadata, keep, owner })` changes one, and `list({ metadata, keep, state })`, `page`, `get(id)`, `events(id, { types, since, until })` (its lifecycle, `workspace.*`, and `workspace.egress` for every connection its sandbox opens, naming the turns that were running), `stop(id)`, `reset(id)` and `delete(id)` (with every session in it and their history; `409 workspace_busy` while a turn runs) manage them. `npx nylorun workspaces` does the same from the command line. Acting for a person (`app.as(...)`), changing a workspace or its secrets needs `workspaces:write`, and publishing an agent `agents:publish`. A trusted issuer's token reaches the workspaces its issuer grants (the identity file's `workspaces` templates, exact ids or prefixes ending in `/*`) and those whose owner guard is its subject, checked at every turn start. The Tenant holds at most `limits.environments` of them (`PUT /v1/tenant/sandbox`, default 100).
 
-A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.agents.snapshot(id)` keeps a version of the disk, `restore(id, version)` puts one back (a pod on a new volume seeded before its next turn), `put(newId, { manifest, from: { agent: id, version: "latest" } })` starts a new Agent from it, and `versions(id)` and `deleteVersion(id, n)` manage them ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#agents)):
+Sessions are listed and deleted by agent, workspace, status and metadata: `client.listSessions({ agent, workspace, status, metadata })`, `client.sessions.page({ ... , limit, cursor })`, `session.delete()` (with its history, and its own workspace when it was the last session in it) and `client.deleteSessions({ metadata })`. A session's view (`session.inspect()`) carries `agent` (the name, version and hash it pinned), `workspace` and `metadata`.
+
+A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.workspaces.snapshot(id)` keeps a version of the disk, `restore(id, version)` puts one back (a pod on a new volume seeded before its next turn), `put(newId, { from: { workspace: id, version: "latest" } })` starts a new workspace from it, and `versions(id)` and `deleteVersion(id, n)` manage them ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#workspaces)):
 
 ```ts
-const { version } = await client.agents.snapshot("projects/acme");
-await client.agents.put("projects/acme-try", { manifest: "acme", from: { agent: "projects/acme", version } });
+const { version } = await client.workspaces.snapshot("projects/acme");
+await client.workspaces.put("projects/acme-try", { from: { workspace: "projects/acme", version } });
 ```
 
 ## Subagents
@@ -408,32 +354,34 @@ const support = Agent({ id: "support" })
 
 The tool is named after the agent's `id` and takes `{ task: string }`; the agent's `description` (required) is what the parent's model reads to decide when to delegate. The child starts with a fresh context: it sees its own instructions and the task, nothing of the parent's conversation, and only its final text (or `outputSchema` result) comes back. It keeps its own tools, skills and MCP servers, saved with the parent, and shares the session's sandbox. Several delegation calls in one model response run in parallel. An empty answer, a failure (with the child's last text marked as evidence) or a cancelled child reaches the parent's model as a failed tool result, never as success. The Runtime emits `delegation.started` and `delegation.completed`; `session.history({ agent })` filters by `delegationId` (one child invocation) or by path such as `support/researcher` (every concurrent child that shares that path).
 
-A flow agent can be a subagent too: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the flow runs on the Runtime in its own linked session (a fresh one per call, linked from the parent's with a `node.agent` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flow agents as subagents run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
+A [flow](#flow-agents) is a subagent too, and that is how a flow runs: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the Runtime runs the flow itself in its own linked session (a fresh one per call, linked from the parent's with a `node.agent` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flows run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
 
 Delegate when the parent should keep the answer. When a specialist should own the rest of the conversation, send the next message with a turn manifest that has the specialist's instructions instead. This version is one level deep and non-interactive: a delegated agent cannot use agents as tools, and cannot pause for input, an approval or a wait (keep those on the parent). In the local engine (`@nylorun/harness/run`), a delegated agent's `tool({ run })` tools start with empty `ctx.state`, can read `ctx.agent` (`{ id, path, delegationId }`), and fail with `delegation.interaction-unsupported` on `ctx.ask`, `ctx.approve`, `ctx.sleep` or `ctx.waitFor`. Delegation is not an approval boundary.
 
 ## Flow agents
 
-An agent's body is either a ReAct loop (the model decides) or a flow (its manifest
-decides). A flow agent is built from stages and is saved and run like any agent: put it in
-`export const agents`, `agentManifests.save({ agent: flowAgent, runtime })`, make an Agent from
-the manifest, then `createSession({ agent })` and `session.input(value)`. `input` sends string values as
-`content` and other JSON as `data`. On the wire a flow agent is a workflow manifest v3
-(`kind: "workflow"`, `workflowSchemaVersion: 3`) that embeds the agents it runs, so one
-document and one manifest hash cover the whole flow; its agents are not listed on their own.
-In an agent manifest it is the harness section, `harness.kind: "workflow"`. A flow can also
-be an [agent folder](#agent-folders-packfolder-checkfolder-savefolder): `flow.json` holds the
-same node tree, naming its agents (each an `agents/<id>/` folder) by id, and the compiler
-embeds each agent where the manifest needs it
-([`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/) is the Repo
-brief flow as a folder).
+An agent's body is a ReAct loop: the model decides. A flow is a tool such an agent calls,
+whose manifest decides: built from stages, it is one of the agent's subagents
+(`.subagents(flow)`, with a `description` the agent's model reads), saved with the agent, and
+the Runtime runs it, in a session of its own linked to the call, when the model calls it with
+`{ task }`. The flow's first stage gets the task, and the flow's output is the tool's result.
+On the wire a flow is a workflow manifest v3 (`kind: "workflow"`, `workflowSchemaVersion: 3`)
+that embeds the agents it runs, inlined in the agent's `harness.tools` entry, so one document
+and one manifest hash cover the agent and its flow. A flow is never an agent's own definition:
+`agents.publish` of a flow on its own is refused (`400 manifest_is_flow`, Host feature
+`flows-as-tools`). A flow can also be written as an
+[agent folder](#agent-folders-packfolder-checkfolder-publishfolder): the flow's folder is one of
+the agent's subagents, `agents/<id>/`, whose `flow.json` holds the same node tree, naming the
+agents of its own `agents/` by id, and the compiler embeds each agent where the manifest needs
+it ([`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/) is the
+Repo brief agent and its flow as a folder).
 
 A flow passes data between its stages itself: the first stage gets the flow's input, and
 every later stage gets the previous stage's output. So each agent returns, through its
 `.output()` schema, what the next stage needs.
 
 ```ts
-import { Agent, VerdictSchema, http } from "@nylorun/agents";
+import { Agent, VerdictSchema } from "@nylorun/agents";
 import { z } from "zod";
 
 const planner = Agent({ id: "planner" })
@@ -452,26 +400,31 @@ const prWriter = Agent({ id: "pr-writer" })
   .instructions("Return the summaries you are given as { summaries }.")
   .output(z.object({ summaries: z.array(z.string()) }));
 
-// Your service serves POST /pull-requests and answers { url }.
-const openPr = http({
-  name: "open_pr",
-  input: z.object({ summaries: z.array(z.string()) }),
-  output: z.object({ url: z.string() }),
-  url: "https://ci.example.com/pull-requests",
-  credential: "github",
-});
+// Your CI's MCP server has the tool open_pr, which answers { url }.
+const prOpener = Agent({ id: "pr-opener" })
+  .instructions("Open a pull request with open_pr from the summaries you are given. Return { url }.")
+  .mcp({ ci: { type: "streamable-http", url: "https://ci.example.com/mcp", credential: "github" } })
+  .output(z.object({ url: z.string() }));
 
-export const shipFeature = Agent({ id: "ship-feature" })
+const implementFeature = Agent({
+  id: "implement-feature",
+  description: "Plans a feature, implements each task and opens the pull request. Give it the feature request as the task.",
+})
   .pipe(planner)
   .map(Agent({ id: "code" }).loop(coder, { verify: reviewer, max: 2 }), { id: "implement" })
-  .pipe(prWriter, openPr);
+  .pipe(prWriter, prOpener);
+
+// The agent the person talks to: it calls the flow.
+export const shipFeature = Agent({ id: "ship-feature" })
+  .instructions("Pass the feature the person asks for to implement-feature, then share the pull request's URL.")
+  .subagents(implementFeature);
 
 export const agents = [shipFeature];
 ```
 
-The Tenant's [tool policy](#tool-policy) decides a flow's HTTP stages as it decides an
-agent's HTTP tool calls: an `ask` rule on `open_pr` pauses the flow's turn until a person
-approves the call, and the flow session's `pending()` lists the wait.
+The Tenant's [tool policy](#tool-policy) decides the tool calls of a flow's agents as it
+decides any agent's: an `ask` rule on `open_pr` (server `ci`) pauses the turn of the agent that
+calls it until a person approves the call, and the flow session's `pending()` lists the wait.
 
 | Stage | Role |
 | --- | --- |
@@ -479,7 +432,7 @@ approves the call, and the flow session's `pending()` lists the wait.
 | **`.switch({ ...cases, default? })`** | Run the case the previous output names: a string, or its `route` field |
 | **`.parallel(branches)`** | Fixed named branches at once, same input; output is an object |
 | **`.map(each)`** | Run `each` once per item of the previous output: an array, or its `items`; output is an array |
-| **`.loop(body, { verify, max })`** | Run `body`, ask `verify` (an agent, or `http({ url })`), run again with its feedback until it passes, at most `max` times |
+| **`.loop(body, { verify, max })`** | Run `body`, ask the verifier agent `verify`, run again with its feedback until it passes, at most `max` times |
 
 Every stage takes `{ id }` to name it (`.loop` takes it beside `verify` and `max`).
 `flow()` builds a sequence with no id for a case, branch, map item or loop body that
@@ -487,52 +440,14 @@ is more than one step. A verifier agent gets `{ task, response, iteration }` and
 a verdict, `{ pass, feedback? }` (`VerdictSchema`), with feedback when it fails; the
 verdict is recorded as a `loop.verified` event. An agent after the first stage also
 sees the flow's input, as the original request, before its own input. Types flow from
-each stage's `.output()` schema to the flow agent's output. `.step(x, { id })` is a
+each stage's `.output()` schema to the flow's output. `.step(x, { id })` is a
 deprecated alias for `.pipe(x.withId(id))`.
 
-An [HTTP tool](#http-tools) is a stage too: in `.pipe()`, a case, a Map item or a Loop
-body. Its input is the previous output, which must match the tool's `input` (an
-object); a mismatch the build can see, such as an agent with no `.output()` before it,
-is refused (`flow.input-mismatch`), and any other fails the stage when it runs
-(`tool.invalid-input`). The Runtime makes the request as for an agent's HTTP tool, with
-`Nylorun-Agent-Id` set to the flow agent's id and `credential` taken from the
-vault of the flow session's Agent; its answer is the next stage's input. A failure status, a timeout or
-an answer that does not match `output` fails the stage with its code (`http.status`,
-`http.timeout`, `tool.invalid-output`, …). A Loop body that starts with an HTTP stage
-is retried with the Loop's input, not the feedback.
-
-A Loop may be judged by your service instead of an agent: `http({ url, method?,
-credential?, timeoutMs? })`, with no name or input, is an HTTP verifier. Its method is
-`POST`, `PUT` or `PATCH` and its URL has no `{field}` parameters, because the Runtime
-sends `{ input, output, iteration }` (the Loop's input, the attempt's output, its
-number) and reads a verdict, `{ pass, feedback? }`, from the answer; anything else, or a
-failed request, fails the Loop (`loop.verify-failed`). Its verdicts are recorded as
-`loop.verified`, as an agent's are.
-
-```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
-
-const order = Agent({ id: "order" })
-  .instructions("Name the order to refund as { orderId }.")
-  .output(z.object({ orderId: z.string() }));
-
-const refund = http({
-  name: "refund",
-  input: z.object({ orderId: z.string() }),
-  output: z.object({ refundId: z.string() }),
-  url: "https://billing.example.com/refunds",
-  credential: "billing",
-});
-
-const fixer = Agent({ id: "fixer" }).instructions("Fix the failing test.");
-
-export const refunds = Agent({ id: "refunds" }).pipe(order, refund);
-export const fixTests = Agent({ id: "fix-tests" }).loop(fixer, {
-  verify: http({ url: "https://ci.example.com/verify", credential: "ci" }),
-  max: 3,
-});
-```
+A flow calls your services through its agents: a stage that needs a tool is an agent whose
+remote MCP server has it, told what to call and to return the answer as its `.output()`. HTTP
+stages and HTTP verifiers are no longer supported: `agents.publish` refuses a flow with a
+tool stage that has `http` or a Loop whose `verify` is `{ http }` (`400 http_tools_removed`), and
+a Loop is judged by a verifier agent, which may call your service through an MCP server.
 
 Agents inside a flow keep their own sessions, linked from the flow's session and
 named by the agent: its id (or `.withId("…")`), with `[i]` for each Map item and a
@@ -540,28 +455,29 @@ nested flow agent's id in front of its own agents'. Control stages add nothing, 
 wrapping a step in `.loop()` or moving it between cases keeps its session. An agent
 may appear once per flow; use it again under a new id with `writer.withId("final-writer")`
 (`flow.duplicate-leaf`). A code tool stage (`.pipe(tool({ run }))`) runs only in the local
-engine: the Runtime runs flows from their manifests alone, so `agentManifests.save` refuses a
-flow agent with one. Use an HTTP stage instead.
+engine: the Runtime runs flows from their manifests alone, so `agents.publish` refuses a
+flow with one. Use an agent stage whose MCP server has the tool instead.
 
-A flow runs on its Agent: every linked session in the flow runs on the Agent the flow's
-session runs on, with its sandbox and vault; turns within one flow do not block each other.
-Other sessions on the same Agent share its sandbox. Call the sandbox
+A flow runs in its caller's workspace: the flow's session and every linked session in the flow
+run in the workspace the calling session runs in, with its sandbox and vault; turns within one
+flow do not block each other.
+Other sessions in the same workspace share its sandbox. Call the sandbox
 built-ins via `session.sandbox` (application).
 Observe with `session.observe({ follow: true })` to merge linked agent streams;
-`pending()` lists waits across the tree. Studio renders the manifest tree and
-live node status. Source examples:
+a flow session's `pending()` lists waits across its tree. Studio renders the manifest tree and
+live node status. Source examples, each an agent that calls its flow:
 `examples/agents/{chain,switch,parallel,map,loop,ship-feature}/` (outside the
 default release registry). Host contract:
-[HOST_CONTRACT.md](../../runtime/harness/HOST_CONTRACT.md).
+[HOST_CONTRACT.md](../../harness/HOST_CONTRACT.md).
 
 Use `session.observe({ cursor, signal })` for resumable canonical events (a connection that sends nothing, not even its 15-second keepalive, for `idleTimeoutMs`, default 45 s, is dropped and reopened from the last event's `Last-Event-ID`; `0` never times out. A stream whose connections end with no event and no keepalive `maxEmptyConnections` times in a row, default 5, throws `SSEStreamClosedError` with the cursor it was stuck at, rather than reconnecting from it forever; `0` never gives up), `session.inspect()` for waiting/uncertain state, and `approve`, `respond` or `cancel` to answer or stop a turn. `cancel` takes an idempotency key; `approve(interactionId, approved)` and `respond(interactionId, value)` make one of their own when given none, so give them a stable one (`{ idempotencyKey }`) when you may retry. Retry the same semantic command with the same key. `ownerUserId` must come from trusted server authentication. Application credentials are not browser credentials; browser applications need an authorized backend. Definition authoring is browser-bundleable.
 
 Connection defaults follow `resolveConnection` (options → environment → Project
-link). Agents do not hash the manifest; a session pins the manifest version its Agent runs
-when it opens, and the digest of the loop manifest made from it. Model selection and model credentials belong to
+link). Agents do not hash the manifest; a session pins the agent version it names when it
+opens, and the digest of the loop manifest made from it, and keeps them for its life. Model selection and model credentials belong to
 the Tenant.
 
-The Runtime sends a lost MCP or HTTP tool call again with the same key, then fails it to the
+The Runtime sends a lost MCP tool call again with the same key, then fails it to the
 model as `tool.interrupted` (see **How tool calls are delivered**).
 In the local engine (`@nylorun/harness/run`), `tool({ run })` tools receive state, info,
 identity, resume, signal, approval/response helpers and memoized `step`. Agent definitions
@@ -572,9 +488,9 @@ local execution is available through `@nylorun/harness/run`.
 
 The Runtime serves the Tenant's agents to any [AG-UI](https://docs.ag-ui.com)
 client (`@ag-ui/client`'s `HttpAgent`, CopilotKit, a desktop renderer) at
-`/v1/ag-ui/agents/{agentId}` (optional feature `ag-ui-endpoint`), where `agentId` is an
-Agent's id (`client.agents`). Each AG-UI thread is one session per person, Agent and thread,
-on that Agent. There are two ways in:
+`/v1/ag-ui/agents/{agent}` (optional feature `ag-ui-endpoint`), where `agent` is an agent's
+name (`client.agents`), or `name@n` for a version. Each AG-UI thread is one session per person,
+agent and thread, in a workspace of its own unless your server names one. There are two ways in:
 
 - **From your own server**, with `@nylorun/agents/ag-ui` (below): your server
   signs people in and the handler forwards each request to the Runtime acting
@@ -594,8 +510,10 @@ import support from "./agents/support.js";
 
 const agui = createAgUiHandler({
   basePath: "/api/agui",
-  agents: ["support"], // Agent ids: nothing else is reachable
+  agents: ["support"], // agent names: nothing else is reachable
   subject: async (request) => (await getSignedInUser(request))?.id, // undefined → 401
+  // Optional: run each person's threads in their own workspace, with its vault's credentials.
+  session: (subject) => ({ workspace: `users/${subject}/support` }),
 });
 
 createServer(toNodeListener(agui)).listen(3000);
@@ -604,18 +522,19 @@ createServer(toNodeListener(agui)).listen(3000);
 
 | Method and path under `basePath` | Operation |
 | --- | --- |
-| `POST /{agentId}` | Run: an AG-UI `RunAgentInput` in, server-sent events out |
-| `GET /{agentId}/threads/{threadId}/messages` | History as a plain AG-UI `Message[]`, usable as `HttpAgent`'s `initialMessages` |
-| `GET /{agentId}/threads/{threadId}/events` | Reattach: the rest of a run after a dropped connection, from `Last-Event-ID` (or `?cursor=`); `204` when nothing is left |
-| `POST /{agentId}/threads/{threadId}/cancel` | Cancel the running turn |
+| `POST /{agent}` | Run: an AG-UI `RunAgentInput` in, server-sent events out |
+| `GET /{agent}/threads/{threadId}/messages` | History as a plain AG-UI `Message[]`, usable as `HttpAgent`'s `initialMessages` |
+| `GET /{agent}/threads/{threadId}/events` | Reattach: the rest of a run after a dropped connection, from `Last-Event-ID` (or `?cursor=`); `204` when nothing is left |
+| `POST /{agent}/threads/{threadId}/cancel` | Cancel the running turn |
 
 `run`, `history`, `reattach` and `cancel` are also on the handler for your own
 routing. The default `client` is `createClient()`; pass `client` to use another
-one, and `session(subject, agentId)` to add the session's `info`. It applies when the thread's
-session is created, on its first run; later runs keep it. The session runs on the Agent the path
-names, with its sandbox and its vault's credentials: to give each person their own keys, serve
-each person's Agent (`users/<id>/support`) and route to it. Whatever the browser sends in
-`forwardedProps.nylorun` is replaced.
+one, and `session(subject, agent)` to add the session's `info`, `workspace` and `metadata`. They
+apply when the thread's session is created, on its first run; later runs keep them. The session
+runs the agent the path names, in the workspace `session` names (a workspace id, or a session id
+meaning its workspace), else in one of its own: to give each person their own keys, name each
+person's workspace (`users/<id>/support`), made and filled with `client.workspaces`. Whatever the
+browser sends in `forwardedProps.nylorun` is replaced.
 
 - Each AG-UI message id is the command's idempotency key: a retried run replays
   the same turn instead of starting a second one.
@@ -648,7 +567,7 @@ never with a key.
 
 ## A2A
 
-`@nylorun/agents/a2a` serves the Tenant's Agents to other agents over
+`@nylorun/agents/a2a` serves the Tenant's agents to other agents over
 [A2A](https://a2a-protocol.org) 1.0 (JSON-RPC) from your own server: the
 gateway. Your server authenticates each partner and names the subject its tasks
 belong to. The handler forwards each request to the Runtime, which speaks A2A,
@@ -659,7 +578,7 @@ import { createServer } from "node:http";
 import { createA2aHandler, toNodeListener } from "@nylorun/agents/a2a";
 const a2a = createA2aHandler({
   basePath: "/a2a",
-  agents: ["support"], // Agent ids: nothing else is reachable
+  agents: ["support"], // agent names (or name@n): nothing else is reachable
   // undefined → 401; return { subject, agents } to give a partner fewer agents
   subject: (request) => partnerFor(request.headers.get("x-partner-key"))?.subject,
   publicUrl: "https://api.example.com/a2a", // for the card; default: the request's origin
@@ -677,8 +596,8 @@ createServer(toNodeListener(a2a)).listen(3000);
 
 | Method and path under `basePath` | Operation |
 | --- | --- |
-| `GET /{agentId}/.well-known/agent-card.json` | The Agent Card: name, description and one skill from the manifest, with this endpoint's URL and your provider and security schemes. Public; `subject` is not called |
-| `POST /{agentId}` | One A2A JSON-RPC request, answered by the Runtime |
+| `GET /{agent}/.well-known/agent-card.json` | The Agent Card: name, description and one skill from the agent's latest version (or the one `name@n` names), with this endpoint's URL and your provider and security schemes. Public; `subject` is not called |
+| `POST /{agent}` | One A2A JSON-RPC request, answered by the Runtime |
 
 What the Runtime answers (Host feature `a2a-endpoint`):
 
@@ -686,8 +605,9 @@ What the Runtime answers (Host feature `a2a-endpoint`):
   for input, for at most 5 minutes (then it returns `WORKING`); with
   `configuration.returnImmediately` it returns at once and the partner polls
   `GetTask`. `CancelTask` works on a running task.
-- A `contextId` is one session per partner, Agent and context, on that Agent; a task is one
-  turn. A message without `taskId` starts a task (one at a time per context).
+- A `contextId` is one session per partner, agent and context, in a workspace of its own
+  unless the context's first message names one in `metadata.workspace` (a workspace id, or a
+  session id meaning its workspace); a task is one turn. A message without `taskId` starts a task (one at a time per context).
   A question from the agent pauses the task as `TASK_STATE_INPUT_REQUIRED`
   with the question as the status message; the partner answers with a message
   on the same `taskId`.
@@ -713,7 +633,7 @@ What the Runtime answers (Host feature `a2a-endpoint`):
 ### Calling an agent: the A2A client
 
 `createA2aClient` calls one A2A agent's JSON-RPC endpoint: a Runtime's
-`/v1/a2a/agents/{agentId}`, a gateway's, or any A2A 1.0 agent. It sends
+`/v1/a2a/agents/{agent}`, a gateway's, or any A2A 1.0 agent. It sends
 `A2A-Version: 1.0` and activates the
 [Nylorun profile v2](https://docs.nylorun.com/a2a/profile/v2) extensions with
 `A2A-Extensions` (all five by default). It is plain `fetch` and loads no A2A
@@ -857,6 +777,7 @@ await session.inputParts(
 );
 
 const files = await client.artifacts.list({ sessionId }); // what the user and the agent saved
+const shared = await client.artifacts.list({ workspace }); // every session's in one workspace
 const part = await client.artifacts.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
 const { url } = await client.artifacts.link(files[0].artifactId); // no credential needed, 5 minutes
 ```
@@ -865,7 +786,7 @@ A session with a sandbox gives the agent `save_artifact`, which saves a file it
 made as an artifact of the session; each new artifact or version appears in the
 session's events as `artifact.created` or `artifact.version.created`. The Tenant's
 limits (`PUT /v1/tenant/artifacts`: 100 MiB per file and 10 GiB in all by default),
-and those a manifest's runtime section sets for its Agents' artifacts (`runtime.limits.artifacts`,
+and those a version's runtime section sets for its sessions' artifacts (`runtime.limits.artifacts`,
 at most the Tenant's), refuse a larger upload with `413 limit_exceeded`, and nothing
 is stored. Acting for
 a person (`as()`, or a trusted issuer's token), a client reaches only the artifacts of that
@@ -929,7 +850,7 @@ const app = await createClient(); // the application key, on the server only
 
 // Per request, after your own sign-in:
 const person = app.as(`app:${user.id}`, { scopes: ["sessions:own"] });
-await person.createSession({ agent: `users/${user.id}/support`, ownerUserId: `app:${user.id}` });
+await person.createSession({ agent: "support", workspace: `users/${user.id}/support`, ownerUserId: `app:${user.id}` });
 await person.listSessions(); // only this person's sessions
 ```
 
@@ -943,15 +864,17 @@ compatibility check, so calling `as()` per request is cheap.
 | Scope | Allows |
 | --- | --- |
 | `sessions:own` | The person's own sessions: create, list, read, stream, message, approve, respond, cancel; and their artifacts |
-| `agents:read` | Reading the Tenant's agent manifests and Agents |
-| `agents:write` | Creating, changing, stopping, resetting and deleting Agents, and writing their secrets (reading them takes `sessions:own` or this) |
-| `agent-manifests:write` | Saving and deleting agent manifests |
+| `agents:read` | Reading the Tenant's agents and their versions |
+| `agents:publish` | Publishing and deleting agents |
+| `workspaces:read` | Reading the Tenant's workspaces |
+| `workspaces:write` | Creating, changing, stopping, resetting and deleting workspaces, and writing their secrets |
 
 No scope reaches the sandbox tool routes; call them without `as()`. `tenant:settings` is retired (protocol 8): it grants
 nothing, and no subject reaches the Management API (`/v1/tenant/*`).
-`environments:write` is refused with a message naming `agents:write` (protocol 16).
-Credentials live in Agents' vaults: the server writes a person's own keys into
-their Agent (made with `owner` set to them) and opens their sessions on it
+`agents:write` and `agent-manifests:write` (protocol 18) are refused with a message naming
+`workspaces:write` and `agents:publish`.
+Credentials live in workspaces' vaults: the server writes a person's own keys into
+their workspace (made with `owner` set to them) and opens their sessions in it
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)). A subject is 1–200 visible ASCII
 characters (spaces only inside) and `host` is reserved. Your server must drop
 any `Nylorun-*` header its own clients send, and only an application key can act
@@ -969,7 +892,7 @@ and revoking them is management: `admin.signingKeys.list()`, `.rotate()`
 A web page or an app calls the Runtime directly with the JWT your identity
 provider gave the person: list the provider in the Runtime's identity file
 ([Trusted issuers](../../docs/self-hosting/docker-compose.md#trusted-issuers)), and the Runtime takes the
-token's subject, scopes and Agent grants from it. Nylorun mints no
+token's subject, scopes and agent and workspace grants from it. Nylorun mints no
 token and ships no browser client: use your provider's SDK for sign-in and send
 the token as `Authorization: Bearer <token>` with `Nylorun-Protocol`, through a
 reverse proxy that answers CORS (the Runtime sends no CORS headers). An expired
@@ -977,7 +900,7 @@ token answers `401` with `code: "token_expired"`; `GET /v1/me` shows what a toke
 renders to. For a chat UI, give `@ag-ui/client`'s `HttpAgent` a `fetch` that adds
 those headers.
 
-The SDK depends only on core within the Nylorun packages; installing it does not install harness or any AG-UI or A2A package. Use `/define`, `/client`, `/ag-ui` or `/a2a` for focused imports, or the root for convenience. Studio uses `/client`. See [the adopted host contract](../../runtime/harness/HOST_CONTRACT.md).
+The SDK depends only on core within the Nylorun packages; installing it does not install harness or any AG-UI or A2A package. Use `/define`, `/client`, `/ag-ui` or `/a2a` for focused imports, or the root for convenience. Studio uses `/client`. See [the adopted host contract](../../harness/HOST_CONTRACT.md).
 
 ## Embedding Studio (desktop apps)
 
@@ -1004,3 +927,8 @@ The embedder's backend mints the login token with the admin key
 `NYLORUN_STUDIO_FRAME_ANCESTORS`, empty by default: list your app's origins with
 `nylorun start --studio-embed-origin <origin>`. The message `open.session`
 (`{ sessionId }`) asks the embedding app to open that session in its own UI.
+
+`studioRoute(tenant, place)` names the page to open, for `init.route` and `navigate`: a session
+(`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), a workspace
+(`{ workspace }`), or a list (`{ page: "sessions" | "agents" | "workspaces" | "tenant" |
+"artifacts" }`). Studio reports each page it shows in `route.changed`.

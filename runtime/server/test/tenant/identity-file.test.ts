@@ -15,7 +15,7 @@ const BASE = {
   jwks: "https://sso.acme.dev/realms/eng/protocol/openid-connect/certs",
   subject: '"u:{sub}"',
   scopes: "{ claim: nylorun_scopes }",
-  allowedScopes: "[agents:read, sessions:own, agents:write, studio]",
+  allowedScopes: "[agents:read, sessions:own, workspaces:write, studio]",
 };
 
 function file(overrides: Record<string, string | undefined> = {}, extra = ""): string {
@@ -52,7 +52,7 @@ function keysBlock(pems: string[]): string {
 describe("parseIdentityFile", () => {
   it("reads the issuers of an example file", () => {
     const [issuer] = parseIdentityFile(
-      file({ agents: '[support, "{org_id}/*"]' }),
+      file({ agents: "[support]", workspaces: '["{org_id}/*"]' }),
       "identity.yaml",
     );
     expect(issuer).toEqual({
@@ -62,8 +62,9 @@ describe("parseIdentityFile", () => {
       jwks: BASE.jwks,
       subject: "u:{sub}",
       scopes: { claim: "nylorun_scopes" },
-      allowedScopes: ["agents:read", "sessions:own", "agents:write", "studio"],
-      agents: ["support", "{org_id}/*"],
+      allowedScopes: ["agents:read", "sessions:own", "workspaces:write", "studio"],
+      agents: ["support"],
+      workspaces: ["{org_id}/*"],
     });
   });
 
@@ -73,6 +74,7 @@ describe("parseIdentityFile", () => {
         jwksFetch: "{ timeoutMs: 1000, maxKeys: 2 }",
         // The file's author writes every grant: no count of them is a limit.
         agents: `[${Array.from({ length: 40 }, (_, i) => `"s${i}"`).join(", ")}]`,
+        workspaces: "[]",
       }),
     );
     expect(issuer!.jwksFetch).toEqual({ timeoutMs: 1000, maxKeys: 2 });
@@ -94,7 +96,7 @@ describe("parseIdentityFile", () => {
     expect(issuer).toMatchObject({
       subject: "{sub}",
       scopes: { claim: "scope" },
-      allowedScopes: ["agents:read", "sessions:own", "agents:write"],
+      allowedScopes: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
     });
   });
 
@@ -113,7 +115,7 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("sandboxes:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed agents:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
     }
   });
 
@@ -121,10 +123,10 @@ describe("parseIdentityFile", () => {
     const grants = refusal(file({ environments: '["{org_id}/*"]' }));
     expect(grants).toContain("identity.yaml: issuer keycloak");
     expect(grants).toContain("environments");
-    expect(grants).toContain("move the grants to agents");
+    expect(grants).toContain("move the grants to workspaces");
     // Even an empty list, and beside `agents`: it is never read as no grants.
-    expect(refusal(file({ environments: "[]" }))).toContain("move the grants to agents");
-    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("move the grants to agents");
+    expect(refusal(file({ environments: "[]" }))).toContain("move the grants to workspaces");
+    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("move the grants to workspaces");
     for (const scopes of [
       { allowedScopes: "[agents:read, environments:write]" },
       { allowedScopes: "[sessions:own, environments:write]", scopes: "{ fixed: [environments:write] }" },
@@ -133,7 +135,7 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("environments:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed agents:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
     }
   });
 
@@ -181,7 +183,8 @@ describe("parseIdentityFile", () => {
 
   it("names the issuer and the field of each mistake", () => {
     const cases: [Record<string, string | undefined>, string][] = [
-      [{ allowedScopes: "[agent-manifests:write]" }, "allowedScopes"],
+      [{ allowedScopes: "[agents:publish]" }, "allowedScopes"],
+      [{ allowedScopes: "[agent-manifests:write]" }, "renamed agents:publish"],
       [{ allowedScopes: "[tenant:settings]" }, "allowedScopes"],
       [{ allowedScopes: "[vaults:own]" }, "allowedScopes"],
       [{ allowedScopes: "[sessions:own]", scopes: "{ fixed: [agents:read] }" }, "scopes.fixed"],
@@ -192,7 +195,7 @@ describe("parseIdentityFile", () => {
       [{ keys: keysBlock([pem("rsa", { modulusLength: 1024 })]), jwks: undefined }, "keys[0]"],
       [{ keys: keysBlock([pem("ec", { namedCurve: "P-384" })]), jwks: undefined }, "keys[0]"],
       [{ subject: '"u:{sub"' }, "subject"],
-      [{ agents: '["{org}/../x"]' }, "agents"],
+      [{ workspaces: '["{org}/../x"]' }, "workspaces"],
       [{ jwksFetch: "{ timeoutMs: 0 }" }, "jwksFetch"],
       [{ jwksFetch: "{ maxKeys: 2, every: 1 }" }, "jwksFetch"],
       [{ issuer: "urn:nylorun:tenant:tn_x" }, "issuer"],

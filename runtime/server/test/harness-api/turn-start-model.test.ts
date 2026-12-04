@@ -41,7 +41,7 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 /** The harness section's `loop` settings the test's manifest carries. */
 const LOOP = { temperature: 0.2, planner: { steps: 3 } };
 
-/** A Runtime with a harness the test drives, session s1 on Agent env-acme; the turn.start of its first turn. */
+/** A Runtime with a harness the test drives, session s1 in workspace env-acme; the turn.start of its first turn. */
 async function firstTurn(
   setup: (runtime: Started) => Promise<void> = async () => {},
   opened: (runtime: Started) => Promise<void> = async () => {},
@@ -52,7 +52,7 @@ async function firstTurn(
   const acme = attach(runtime);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   await deploy(runtime.url, server, plain, { id: "env-acme", loop: LOOP });
-  expect((await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "env-acme", ownerUserId: "u" })).status).toBe(
+  expect((await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", workspace: "env-acme", ownerUserId: "u" })).status).toBe(
     200
   );
   await opened(runtime);
@@ -153,28 +153,6 @@ it("carries the fixture model's descriptor when the Tenant uses it", async () =>
     expect(seeded.status).toBe(200);
   });
   expect(input.model).toEqual(FIXTURE_DESCRIPTOR);
-});
-
-it("leaves the descriptor out of a flow's turn.start", () => {
-  const ctx = { flowLimits: {}, config: {} } as unknown as TenantContext;
-  const segment = {
-    current: {
-      id: "s1",
-      manifest: { kind: "workflow", id: "wf" },
-      checkpoint: { version: 1 },
-    },
-    fixtureModel: false,
-    limits: {},
-    transcript: [],
-    cursor: -1,
-    outcomes: [],
-    sandbox: { ownerId: "s1" },
-    model: FIXTURE_DESCRIPTOR,
-  } as unknown as SegmentStart;
-  const start = buildTurnStart(ctx, segment);
-  expect(start.engine).toBe("flow");
-  expect(start).not.toHaveProperty("model");
-  expect(start).not.toHaveProperty("agent");
 });
 
 it("names the session's role to our harness only", () => {

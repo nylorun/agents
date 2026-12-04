@@ -55,11 +55,12 @@ Address: 192.168.65.254
 `;
 
 /** A healthy Docker Desktop cluster with agent-sandbox v1.0.10 and an enforcing CNI. */
-export function healthyCluster(options: { enforced?: boolean; version?: string; crd?: boolean } = {}) {
+export function healthyCluster(options: { enforced?: boolean; version?: string; crd?: boolean; contexts?: readonly string[] } = {}) {
   let restrictedPeerAttempts = 0;
   return fakeKubectl((full) => {
     if (full[0] !== "--context") {
-      if (full.join(" ") === "config get-contexts -o name") return ok("docker-desktop\nkind-nylorun\n");
+      if (full.join(" ") === "config get-contexts -o name")
+        return ok((options.contexts ?? ["docker-desktop", "kind-nylorun"]).map((name) => `${name}\n`).join(""));
       return undefined;
     }
     const args = full.slice(2);

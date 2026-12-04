@@ -1,5 +1,5 @@
 // What the network invariant and the red-team suite share (S10): a Tenant with sandboxes
-// enabled on a cluster, one pod Agent (protocol 16) made through the Runtime API and
+// enabled on a cluster, one pod workspace made through the Runtime API and
 // joined, a busybox
 // probe pod in the sandbox namespace (under the same NetworkPolicy as every sandbox pod), and
 // tokens minted by the gateway's keys service, as core mints them at join.
@@ -30,7 +30,7 @@ export const HOST_JOIN_PATH = "/nylorun/harness/v1/host/join";
 export const JOIN_TOKEN_FILE = "/run/nylorun/join/token";
 
 export const PROBE_IMAGE = "busybox:1.37.0";
-/** In the Tenant's default network ceiling, so a pod Agent's runtime may allow it. */
+/** In the Tenant's default network ceiling, so a pod agent's runtime may allow it. */
 export const ALLOWED_HOST = "pypi.org";
 
 export function podOptions() {
@@ -99,7 +99,7 @@ export async function withPodSandbox({ name, context, hostAddress, step }, fn) {
       assert.ok(host && ports.harness && ports.gates && ports.egress, "enable records the host address and pod-facing ports");
       const tenant = await stack.tenant();
 
-      step(`make pod Agent net/one from manifest net-one (network.allowedHosts ${ALLOWED_HOST})`);
+      step(`a session on agent net-one (network.allowedHosts ${ALLOWED_HOST}) in workspace net/one`);
       const sandboxId = "net/one";
       const put = async (path, body) => {
         const response = await fetch(`${stack.runtimeUrl}${path}`, {
@@ -109,20 +109,22 @@ export async function withPodSandbox({ name, context, hostAddress, step }, fn) {
         });
         assert.ok(response.ok, `PUT ${path}: ${response.status} ${await response.text()}`);
       };
-      await put("/v1/agent-manifests/net-one", {
+      await put("/v1/agents/net-one", {
         manifestSchemaVersion: 8,
         name: "net-one",
         harness: {},
         runtime: { kind: "pod", network: { allowedHosts: [ALLOWED_HOST] } },
       });
-      await put(`/v1/agents/${encodeURIComponent(sandboxId)}`, { manifest: "net-one" });
+      await put(`/v1/workspaces/${encodeURIComponent(sandboxId)}`, {});
+      // The first session with a sandbox gives the workspace its pod.
+      await put("/v1/sessions/net-one", { requestId: "net-one", agent: "net-one", workspace: sandboxId });
 
       step("wait for the sandbox pod to run and its engine to join");
       // The row the join wrote: the pod that joined and the host epoch its tokens carry.
       const joinedRow = async () => {
         const [k8sName = "", podUid = "", hostEpoch = "0", observed = ""] = (
           await stack.psql(
-            `SELECT k8s_name, coalesce(pod_uid, ''), host_epoch, observed FROM nylorun.agents WHERE id = '${sandboxId}'`,
+            `SELECT k8s_name, coalesce(pod_uid, ''), host_epoch, observed FROM nylorun.workspaces WHERE id = '${sandboxId}'`,
           )
         ).split("|");
         return { k8sName, podUid, epoch: Number(hostEpoch), observed };

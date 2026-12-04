@@ -28,13 +28,15 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
 });
 
-/** The orders agent, whose `lookup_order` is an HTTP tool of `service`. */
+/** The orders agent, whose `lookup_order` is a tool of `service`, its remote MCP server. */
 const ordersAt = (service: ToolServer) =>
   Agent({ id: "orders", name: "Orders" })
-    .tools(
-      service.tool("lookup_order", {
-        input: z.object({ orderId: z.string() }),
-        output: z.object({ status: z.string() }),
+    .mcp(
+      service.mcp({
+        lookup_order: {
+          input: z.object({ orderId: z.string() }),
+          output: z.object({ status: z.string() }),
+        },
       })
     )
     .build();
@@ -122,14 +124,14 @@ it("uses the fixture model for the seeded Tenant only; another Tenant on the Hos
   await turn(fixtureTenant, service);
   await turn(otherTenant, service);
 
-  // The fixture model asks for the demo order through the agent's HTTP tool, then answers.
+  // The fixture model asks for the demo order through the agent's MCP tool, then answers.
   const done = await until(
     () => items(fixtureTenant),
     (list) => list.some((item) => item.type === "turn.completed"),
     "the fixture model's turn"
   );
   expect(done.find((item) => item.type === "tool.completed")?.payload).toMatchObject({
-    toolName: "lookup_order",
+    toolName: "tools__lookup_order",
     output: { status: "shipped" },
   });
   expect(service.calls.map((call) => call.input)).toEqual([{ orderId: "demo-123" }]);

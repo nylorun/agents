@@ -18,7 +18,7 @@ describe("previewTurn", () => {
     const dir = folder({
       "AGENT.md":
         "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nmemory: {}\nengine:\n  sandbox: [bash]\n  outputs: true\n---\nHelp the person.\n",
-      "runtime.json": '{ "kind": "virtual" }\n',
+      "runtime.json": '{ "kind": "pod" }\n',
     });
     const { manifest } = await checkFolder(await packFolder(dir));
     const preview = previewTurn(manifest!);

@@ -12,14 +12,15 @@
  * - Builds (or reuses, see scripts/lib/stack.mjs) the Runtime and Studio
  *   images and, under a temporary NYLORUN_HOME, runs `nylorun start` in the
  *   project with NYLORUN_TENANT naming the test Tenant (its containers and
- *   the Project link), then the project's `npm run dev`: the
- *   starter saves the agent manifest `assistant` and makes the Agent
- *   `assistant` (it serves nothing), and `nylorun studio` lands on that Tenant
- *   (303 + cookie, /_studio/hello, the Tenant proxy).
- * - A source edit saves a new version, and the Agent keeps the one it was made
- *   from; stopping dev keeps the Tenant running and the manifest saved; a
- *   second dev reuses the link; the compiled `npm start` saves once with the
- *   two Project variables and exits.
+ *   the Project link), `nylorun local sandbox enable` on the local cluster
+ *   (its sandboxes are pods), then the project's `npm run dev`: the
+ *   starter publishes the agent `assistant` and opens one session on it (it
+ *   serves nothing), and `nylorun studio` lands on that Tenant (303 + cookie,
+ *   /_studio/hello, the Tenant proxy).
+ * - A source edit publishes a new version, and a new session pins it while the
+ *   first keeps its own; stopping dev keeps the Tenant running and the agent
+ *   published; a second dev reuses the link; the compiled `npm start`
+ *   publishes once with the two Project variables and exits.
  * - The Tenant, reset and seeded with the fixture model
  *   (scripts/lib/stack-tenant.mjs), runs one turn through Studio's proxy; the
  *   starter's assistant has no tools, so the fixture model answers in text.
@@ -27,7 +28,8 @@
  * - Without Docker on PATH, `nylorun start` says so.
  *
  * The Tenant has no model at first (the starter's .env names none), so it is
- * checked as not configured before the fixture model is seeded.
+ * checked as not configured before the fixture model is seeded: until then the
+ * starter's session turn fails, and the starter says so and exits.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -198,6 +200,8 @@ try {
       // NYLORUN_TENANT) and links the project.
       const { runtimeUrl } = await stack.start([], { cwd: project });
       assert.match(runtimeUrl ?? "", /^http:\/\/localhost:\d+$/);
+      // The starter's agent has a sandbox, a pod: the Tenant's sandboxes run on the local cluster.
+      await stack.enableSandboxes();
       const { link, credentials } = await readProject(project);
       assert.equal(link.format, 3);
       assert.equal(link.tenant, env.NYLORUN_TENANT, "the link names the Tenant");
@@ -220,39 +224,37 @@ try {
 
       const key = credentials.applicationKey;
       const tenantId = link.tenantId;
-      // The latest version of the manifest `assistant` says `text`, and the Agent `assistant`
-      // (made from it, tracking it) exists. Answers both.
-      // With `current`, only once the Agent runs the latest version.
-      const saved = (text, current = false) =>
+      // The latest version of the agent `assistant` says `text`, and a session on that version
+      // exists (the starter opens one on each run). Answers both.
+      const saved = (text) =>
         eventually(
           async () => {
-            const latest = (await runtimeGet(runtimeUrl, key, "/v1/agent-manifests")).manifests?.find(
+            const latest = (await runtimeGet(runtimeUrl, key, "/v1/agents")).manifests?.find(
               (manifest) => manifest.name === "assistant",
             );
-            const agent = (await runtimeGet(runtimeUrl, key, "/v1/agents")).agents?.find(
-              (item) => item.id === "assistant" && item.manifest === "assistant",
+            const session = (await runtimeGet(runtimeUrl, key, "/v1/sessions?agent=assistant")).sessions?.find(
+              (item) => item.agent?.name === "assistant" && item.agent.version === latest?.version,
             );
-            return latest?.manifest.harness.instructions?.some((line) => line.includes(text)) &&
-              agent &&
-              (!current || agent.resolvedVersion === latest.version)
-              ? { latest, agent }
+            return latest?.manifest.harness.instructions?.some((line) => line.includes(text)) && session
+              ? { latest, session }
               : undefined;
           },
-          { timeout: 120_000, message: `agent manifest "assistant" saying ${text}, and its Agent` },
+          { timeout: 120_000, message: `agent "assistant" saying ${text}, and a session on it` },
         );
-      // What src/main.ts prints for each agent it saved.
-      const SAVED = "Saved agent assistant";
+      // What src/main.ts prints for each agent it published.
+      const SAVED = "Published agent assistant";
 
-      // 3. The project's own `npm run dev` finds the Runtime through the link and saves
-      // the agent; `tsx watch` keeps watching the sources after it.
+      // 3. The project's own `npm run dev` finds the Runtime through the link, publishes
+      // the agent and opens a session on it; `tsx watch` keeps watching the sources after it.
       const dev = group.start("dev", process.execPath, [npmCli(), "run", "dev"], {
         cwd: project,
         env,
       });
       await dev.line((line) => line.includes(SAVED), 120_000);
       const first = await saved("a helpful assistant");
-      assert.equal(first.agent.kind, "virtual", "the Agent runs the starter's runtime section");
-      assert.equal(first.agent.resolvedVersion, first.latest.version);
+      assert.equal(first.latest.manifest.runtime?.kind, "pod", "the agent has the starter's runtime section");
+      const workspace = await runtimeGet(runtimeUrl, key, `/v1/workspaces/${encodeURIComponent(first.session.workspace)}`);
+      assert.equal(workspace.keep, false, "the session runs in a workspace of its own");
 
       // No model: the starter's .env names none (step 9 seeds the fixture model). The
       // Management API takes the project's management key, which `nylorun start` wrote too.
@@ -270,11 +272,11 @@ try {
       assert.equal(studio.location, `/tenants/${tenantId}`);
       const hello = await (await studio.get("/_studio/hello")).json();
       assert.equal(hello.tenant?.id, tenantId, "Studio serves the Host's Tenant");
-      const proxied = await studio.get(`/_studio/tenants/${tenantId}/runtime/v1/agents`);
+      const proxied = await studio.get(`/_studio/tenants/${tenantId}/runtime/v1/sessions`);
       assert.equal(proxied.status, 200, await proxied.clone().text());
       assert.ok(
-        (await proxied.json()).agents.some((agent) => agent.id === "assistant"),
-        "Studio's Tenant proxy serves the Agent",
+        (await proxied.json()).sessions.some((session) => session.agent?.name === "assistant"),
+        "Studio's Tenant proxy serves the starter's session",
       );
       const home = await studio.get("/", { redirect: "manual" });
       assert.equal(home.status, 302);
@@ -299,17 +301,18 @@ try {
         "a login link is single-use",
       );
 
-      // 5. A source edit re-runs main.ts, which saves a new version; the Agent tracks its manifest,
-      // so it moves to that version and its sessions run the edit.
+      // 5. A source edit re-runs main.ts, which publishes a new version and opens a session on
+      // it; the first session keeps the version it opened on.
       const source = join(project, "agents/assistant/agent.ts");
       const before = await readFile(source, "utf8");
       assert.ok(before.includes("You are a helpful assistant."), "the starter's instructions");
       await writeFile(source, before.replace("You are a helpful assistant.", "You are an updated assistant."));
-      const edited = await saved("an updated assistant", true);
+      const edited = await saved("an updated assistant");
       assert.equal(edited.latest.version, first.latest.version + 1);
-      assert.equal(edited.agent.resolvedVersion, edited.latest.version, "npm run dev moves the Agent to the new version");
+      const kept = await runtimeGet(runtimeUrl, key, `/v1/sessions/${encodeURIComponent(first.session.id)}`);
+      assert.equal(kept.agent?.version, first.latest.version, "the first session keeps its version");
 
-      // 6. Ctrl-C stops the Project only; the Runtime keeps the saved manifest and the Agent.
+      // 6. Ctrl-C stops the Project only; the Runtime keeps the agent and its sessions.
       await dev.stop();
       assert.equal((await fetch(`${runtimeUrl}/ready`)).status, 200, "the Tenant keeps running");
       await saved("an updated assistant");
@@ -325,7 +328,7 @@ try {
       await again.stop();
 
       // 8. The compiled application (built before the edit) connects with the
-      // two Project variables, saves its own instructions once and exits.
+      // two Project variables, publishes its own instructions once, runs its session and exits.
       const started = group.start("start", process.execPath, [npmCli(), "start"], {
         cwd: project,
         env: {
@@ -335,7 +338,7 @@ try {
         },
       });
       await started.line((line) => line.includes(SAVED), 120_000);
-      assert.equal(await started.exit, 0, "npm start saves the agents and exits");
+      assert.equal(await started.exit, 0, "npm start publishes the agents and exits");
       await saved("a helpful assistant");
 
       // 9. The Tenant, reset and seeded with the fixture model, runs a turn with the
@@ -359,13 +362,15 @@ try {
           });
         await eventually(
           async () =>
-            (await (await tenantApi("/v1/agents")).json()).agents?.some(
-              (agent) => agent.id === "assistant",
+            (await (await tenantApi("/v1/agents")).json()).manifests?.some(
+              (manifest) => manifest.name === "assistant",
             ),
-          { timeout: 120_000, message: "the Agent assistant on the reset Tenant" },
+          { timeout: 120_000, message: "the agent assistant on the reset Tenant" },
         );
+        // The starter's own session now gets the fixture model's answer, and prints it.
+        await runner.line((line) => line.includes("Hello from the fixture model."), 120_000);
         assert.equal((await readProject(project)).link.tenantId, tenantId, "the link is untouched");
-        // A session on the Agent; Studio's proxy names the owner.
+        // A session on the agent, in a workspace of its own; Studio's proxy names the owner.
         const sessionId = `smoke-${Date.now()}`;
         const session = await tenantApi(`/v1/sessions/${sessionId}`, {
           method: "PUT",
@@ -412,7 +417,7 @@ try {
     },
   );
   console.log(
-    "PASS: packed starter (agents + core only) on a local Tenant: nylorun start in the project creates the Tenant and the link, npm run dev saves the agent manifest and makes its Agent, nylorun studio lands on the Tenant, a source edit saves a new version and the Agent keeps its own, Tenant, manifest and Agent outlive dev, link reuse, compiled npm start saves once, a fixture-model turn on the reset Tenant, Docker missing.",
+    "PASS: packed starter (agents + core only) on a local Tenant: nylorun start in the project creates the Tenant and the link, npm run dev publishes the agent and opens a session on it, nylorun studio lands on the Tenant, a source edit publishes a new version and the first session keeps its own, Tenant, agent and sessions outlive dev, link reuse, compiled npm start publishes once, a fixture-model turn on the reset Tenant, Docker missing.",
   );
 } catch (error) {
   console.error(error);

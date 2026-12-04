@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROTOCOL_FEATURES, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
-import { agentsCommand } from "../../src/client/agents.js";
+import { workspacesCommand } from "../../src/client/workspaces.js";
 import { applyCommand } from "../../src/client/apply.js";
 import { artifactsCommand } from "../../src/client/artifacts.js";
 import { migrateCommand } from "../../src/client/migrate.js";
@@ -20,6 +20,7 @@ const FEATURES = [
   "traces",
   "artifact-reads",
   "environment-disk-versions",
+  "session-delete",
 ];
 const KEY = "ab".repeat(32);
 
@@ -70,7 +71,7 @@ async function agentFolder(root: string, harness: Record<string, unknown> = {}) 
   await writeFile(join(root, "agents", "support", "skills", "triage", "SKILL.md"), SKILL);
   await writeFile(
     join(root, "shared", "runtime.manifest.json"),
-    JSON.stringify({ kind: "virtual", files: [{ path: "/workspace/kit", from: "./kit" }] }),
+    JSON.stringify({ kind: "pod", files: [{ path: "/workspace/kit", from: "./kit" }] }),
   );
   await writeFile(join(root, "shared", "kit", "run.sh"), "echo kit\n");
 }
@@ -92,13 +93,13 @@ describe("nylorun apply", () => {
           held.add(path);
           return json({ sha256: path.slice(10), size: 8 }, 201);
         }
-        if (method === "PUT" && path === "/v1/agent-manifests/support?dryRun=true")
+        if (method === "PUT" && path === "/v1/agents/support?dryRun=true")
           return json({
             ...PLAN,
             changes: [{ section: "harness", path: "instructions", op: "replace", from: ["Old."], to: ["Answer briefly."] }],
-            warnings: [{ code: "behind", message: "1 Agent stays on version 2" }],
+            warnings: [{ code: "behind", message: "1 session stays on version 2" }],
           });
-        if (method === "PUT" && path === "/v1/agent-manifests/support") {
+        if (method === "PUT" && path === "/v1/agents/support") {
           expect(new Headers(init!.headers).get("if-match")).toBe("2");
           return json({ manifest: { name: "support", version: 3 }, unchanged: false, warnings: [] });
         }
@@ -108,22 +109,22 @@ describe("nylorun apply", () => {
     );
     expect(await applyCommand(deps, ["agents"])).toBe(0);
     expect(deps.lines).toEqual([
-      "support: version 2 → 3 (1 Agent on older versions)",
+      "support: version 2 → 3 (1 session on older versions)",
       "  harness instructions replace",
       "    - Old.",
       "    + Answer briefly.",
-      "  warning: 1 Agent stays on version 2",
+      "  warning: 1 session stays on version 2",
     ]);
-    expect(deps.errors).toEqual([DEPRECATED, "Saved agent manifest support version 3 on http://runtime.test."]);
+    expect(deps.errors).toEqual([DEPRECATED, "Published agent support version 3 on http://runtime.test."]);
     // The plan uploads what the Runtime lacks (files are stored by content); the save finds them held.
     expect(calls(deps)).toEqual([
       `HEAD /v1/files/${sha("echo kit\n")}`,
       `HEAD /v1/files/${sha(SKILL)}`,
       `PUT /v1/files/${sha(SKILL)}`,
-      "PUT /v1/agent-manifests/support?dryRun=true",
+      "PUT /v1/agents/support?dryRun=true",
       `HEAD /v1/files/${sha("echo kit\n")}`,
       `HEAD /v1/files/${sha(SKILL)}`,
-      "PUT /v1/agent-manifests/support",
+      "PUT /v1/agents/support",
     ]);
     const saved = JSON.parse(String(deps.fetch.requests.at(-1)!.init!.body));
     expect(saved.harness.skills.triage.files).toEqual({ "SKILL.md": sha(SKILL) });
@@ -132,11 +133,11 @@ describe("nylorun apply", () => {
 
   it("--dry-run saves nothing; a manifest with gaps is an error, saved by no one (exit 1)", async () => {
     const dir = await temporaryDir();
-    await agentFolder(dir, { requires: { sandbox: "pod" } });
+    await agentFolder(dir, { requires: { sandbox: "pod", secrets: ["GH_TOKEN"] } });
     const deps = Object.assign(
       await remote((method, path) => {
         if (method === "HEAD") return new Response(null, { status: 200 });
-        if (method === "PUT" && path === "/v1/agent-manifests/support?dryRun=true")
+        if (method === "PUT" && path === "/v1/agents/support?dryRun=true")
           return json({ ...PLAN, from: null, to: 1, changes: [] });
         return undefined;
       }),
@@ -144,11 +145,11 @@ describe("nylorun apply", () => {
     );
     expect(await applyCommand(deps, ["--dry-run"])).toBe(1);
     expect(deps.lines).toEqual([
-      "support: new, version 1 (1 Agent on older versions)",
-      '  error: harness.requires.sandbox "pod" needs runtime.kind "pod"; the runtime is "virtual"',
+      "support: new, version 1 (1 session on older versions)",
+      '  error: harness.requires.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
     ]);
-    expect(calls(deps).filter((call) => !call.startsWith("HEAD"))).toEqual(["PUT /v1/agent-manifests/support?dryRun=true"]);
-    expect(deps.errors).toEqual([DEPRECATED, "Nothing was saved for a manifest with errors."]);
+    expect(calls(deps).filter((call) => !call.startsWith("HEAD"))).toEqual(["PUT /v1/agents/support?dryRun=true"]);
+    expect(deps.errors).toEqual([DEPRECATED, "Nothing was published for an agent with errors."]);
   });
 
   it("refuses a folder with no manifest, and a file that does not validate, before any request", async () => {
@@ -219,7 +220,7 @@ describe("nylorun migrate v8", () => {
       secrets: { GH_TOKEN: { type: "environment_secret", allowedHosts: ["api.github.com"] } },
     });
     expect(deps.errors).toEqual([
-      '  fix before apply: harness.tools.lookup.http.credential "items" is not a secret slot in runtime.secrets',
+      "  fix before apply: HTTP tools are no longer supported: serve tool 'lookup' from a remote MCP server, instead of the HTTP tool of agent 'support'. See MIGRATION.md.",
       "Save it with nylorun apply agents/support.",
     ]);
     // Nothing is written over an existing file.
@@ -227,7 +228,7 @@ describe("nylorun migrate v8", () => {
     expect(deps.fetch.requests).toEqual([]);
   });
 
-  it("without an environment manifest, kind is virtual for skills or a sandbox, else none", async () => {
+  it("without an environment manifest, kind is pod for skills or a sandbox, else none", async () => {
     const dir = await temporaryDir();
     const { requires: _, ...plain } = v7;
     await writeFile(join(dir, "plain.json"), JSON.stringify({ ...plain, tools: [] }));
@@ -240,7 +241,7 @@ describe("nylorun migrate v8", () => {
     expect(await migrateCommand(deps, ["v8", "skilled.json", "--out", "skilled"])).toBe(0);
     const kind = async (out: string) => JSON.parse(await readFile(join(dir, out, "runtime.manifest.json"), "utf8")).kind;
     expect(await kind("plain")).toBe("none");
-    expect(await kind("skilled")).toBe("virtual");
+    expect(await kind("skilled")).toBe("pod");
   });
 });
 
@@ -254,12 +255,28 @@ describe("nylorun sessions", () => {
       return undefined;
     });
     expect(
-      await sessionsCommand(deps, ["create", "--agent", "users/u1/support", "--owner", "u1", "--id", "s1", "--info", '{"ticket":7}']),
+      await sessionsCommand(deps, [
+        "create",
+        "--agent",
+        "support@2",
+        "--workspace",
+        "users/u1/support",
+        "--metadata",
+        "ticket=7",
+        "--owner",
+        "u1",
+        "--id",
+        "s1",
+        "--info",
+        '{"ticket":7}',
+      ]),
     ).toBe(0);
     expect(deps.lines).toEqual(["s1"]);
     expect(bodyOf(deps, "/v1/sessions/s1")).toEqual({
       requestId: expect.any(String),
-      agent: "users/u1/support",
+      agent: "support@2",
+      workspace: "users/u1/support",
+      metadata: { ticket: "7" },
       ownerUserId: "u1",
       info: { ticket: 7 },
     });
@@ -296,7 +313,9 @@ describe("nylorun sessions", () => {
             sessions: [
               {
                 id: "s1",
-                agentId: "support",
+                agent: { name: "support", version: 2, hash: "h" },
+                workspace: "ws_1",
+                metadata: {},
                 ownerUserId: "u1",
                 status: "idle",
                 activeTurnId: null,
@@ -309,10 +328,12 @@ describe("nylorun sessions", () => {
           })
         : undefined,
     );
-    expect(await sessionsCommand(deps, ["list", "--agent", "support", "--manifest", "triage", "--limit", "1"])).toBe(0);
-    expect(calls(deps)).toEqual(["GET /v1/sessions?limit=1&agentId=support&manifest=triage"]);
-    expect(deps.lines[0]).toMatch(/^ID +AGENT +OWNER +STATUS +LAST EVENT$/);
-    expect(deps.lines[1]).toMatch(/^s1 +support +u1 +idle +2026-10-14T00:00:00\.000Z$/);
+    expect(
+      await sessionsCommand(deps, ["list", "--agent", "support", "--workspace", "ws_1", "--metadata", "ticket=7", "--limit", "1"]),
+    ).toBe(0);
+    expect(calls(deps)).toEqual(["GET /v1/sessions?limit=1&agent=support&workspace=ws_1&metadata.ticket=7"]);
+    expect(deps.lines[0]).toMatch(/^ID +AGENT +WORKSPACE +OWNER +STATUS +LAST EVENT$/);
+    expect(deps.lines[1]).toMatch(/^s1 +support@2 +ws_1 +u1 +idle +2026-10-14T00:00:00\.000Z$/);
     expect(deps.errors).toEqual(["More: --cursor c2"]);
   });
 
@@ -336,14 +357,38 @@ describe("nylorun sessions", () => {
   it("acts for a subject with --as, and sends NYLORUN_TOKEN in place of the key", async () => {
     const handle: Handler = (method, path) => (path === "/v1/sessions/s1" ? json({ id: "s1", status: "idle" }) : undefined);
     const deps = await remote(handle);
-    await sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", "sessions:own", "--scope", "agents:write"]);
+    await sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", "sessions:own", "--scope", "workspaces:write"]);
     const headers = headersOf(deps, "/v1/sessions/s1");
     expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
     expect(headers.get("nylorun-subject")).toBe("user:7");
-    expect(headers.get("nylorun-scopes")).toBe("sessions:own agents:write");
+    expect(headers.get("nylorun-scopes")).toBe("sessions:own workspaces:write");
+    for (const [old, now] of [
+      ["agents:write", "workspaces:write"],
+      ["agent-manifests:write", "agents:publish"],
+    ])
+      await expect(sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", old!])).rejects.toMatchObject({
+        exitCode: 2,
+        message: expect.stringContaining(`${old} is ${now} now`),
+      });
     const token = await remote(handle, { NYLORUN_SERVER_KEY: "", NYLORUN_TOKEN: "idp-token" });
     await sessionsCommand(token, ["get", "s1"]);
     expect(headersOf(token, "/v1/sessions/s1").get("authorization")).toBe("Bearer idp-token");
+  });
+
+  it("rm deletes one session, or every session with that metadata", async () => {
+    const deps = await remote((method, path) => {
+      if (method === "DELETE" && path === "/v1/sessions/s1") return json({ id: "s1", deleted: true, workspaceDeleted: true });
+      if (method === "DELETE" && path === "/v1/sessions/s0") return json({ id: "s0", deleted: false, workspaceDeleted: false });
+      if (method === "DELETE" && path === "/v1/sessions?metadata.ticket=7")
+        return json({ deleted: ["s2", "s3"], skipped: [{ id: "s4", code: "session_busy" }] });
+      return undefined;
+    });
+    expect(await sessionsCommand(deps, ["rm", "s1"])).toBe(0);
+    expect(await sessionsCommand(deps, ["rm", "s0"])).toBe(1);
+    expect(await sessionsCommand(deps, ["rm", "--metadata", "ticket=7"])).toBe(0);
+    expect(calls(deps)).toEqual(["DELETE /v1/sessions/s1", "DELETE /v1/sessions/s0", "DELETE /v1/sessions?metadata.ticket=7"]);
+    expect(deps.lines).toEqual(["Deleted session s1, and its own workspace.", "Deleted 2 sessions."]);
+    expect(deps.errors).toEqual(["No session s0.", "  skipped s4 (session_busy)"]);
   });
 
   it("turns a Runtime's refusal into its message (exit 1)", async () => {
@@ -357,18 +402,18 @@ describe("nylorun sessions", () => {
   });
 });
 
-describe("nylorun agents", () => {
+describe("nylorun workspaces", () => {
   it("secrets put reads a typed secret from a file; restore puts a disk version back", async () => {
     const dir = await temporaryDir();
     await writeFile(join(dir, "secret.json"), JSON.stringify({ type: "bearer", value: "t0k", url: "https://mcp.test/" }));
     const deps = await remote((method, path) => {
-      if (method === "PUT" && path === "/v1/agents/users%2Fu1/secrets/linear") return json({ name: "linear" });
-      if (method === "POST" && path === "/v1/agents/users%2Fu1/restore") return json({ agentId: "users/u1", restored: 4, status: "done" });
+      if (method === "PUT" && path === "/v1/workspaces/users%2Fu1/secrets/linear") return json({ name: "linear" });
+      if (method === "POST" && path === "/v1/workspaces/users%2Fu1/restore") return json({ agentId: "users/u1", restored: 4, status: "done" });
       return undefined;
     });
-    expect(await agentsCommand(deps, ["secrets", "put", "users/u1", "linear", join(dir, "secret.json")])).toBe(0);
+    expect(await workspacesCommand(deps, ["secrets", "put", "users/u1", "linear", join(dir, "secret.json")])).toBe(0);
     expect(bodyOf(deps, "/secrets/linear")).toMatchObject({ type: "bearer", value: "t0k" });
-    expect(await agentsCommand(deps, ["restore", "users/u1", "latest"])).toBe(0);
+    expect(await workspacesCommand(deps, ["restore", "users/u1", "latest"])).toBe(0);
     expect(bodyOf(deps, "/restore")).toMatchObject({ version: "latest" });
   });
 });

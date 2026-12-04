@@ -14,8 +14,7 @@
  * whose marker names another (a new version's setup).
  *
  * A failed command fails the pod (`observed: failed`, a reason that starts `setup:`, and
- * `agent.failed` with the command, its exit code and the end of its output), or, on a start on
- * a new version, takes the Agent back to the version it ran (`revertStart`): the turn that
+ * `agent.failed` with the command, its exit code and the end of its output): the turn that
  * waits for it fails with that reason (`podUnusable`, `tenant/advance.ts`), the failure stays
  * until a turn start asks the pod to run again (`wantRunning`), and the engine, polling, runs the
  * setup again then.
@@ -35,7 +34,6 @@ import type { Environment, Tx } from "../store/types.js";
 import type { TenantContext } from "../tenant/context.js";
 import { SETUP_FAILED } from "./pods/lifecycle.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
-import { revertStart } from "../tenant/agent-versions.js";
 
 export { SETUP_FAILED };
 
@@ -141,9 +139,7 @@ export async function recordSetup(
         output,
       },
     });
-    // On a start on a new version, back to the version it ran; else failed.
-    if (!(await revertStart(t, environment, reason, new Date().toISOString())))
-      await t.updateEnvironmentPod(id, { observed: "failed", reason }, new Date().toISOString());
+    await t.updateEnvironmentPod(id, { observed: "failed", reason }, new Date().toISOString());
   });
   if (report.status === "failed")
     ctx.config.logger.warn("environment setup failed", { environmentId: id, index: report.index, exitCode: report.exitCode });

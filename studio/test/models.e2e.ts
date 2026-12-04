@@ -52,9 +52,9 @@ async function fakeRuntime() {
     };
     if (path === "/health") return send(200, { status: "ok", protocol });
     if (path === "/v1/tenant") return send(200, tenantStatus(TENANT, "orders"));
-    if (path === "/v1/agents") return send(200, { agents: [] });
+    if (path === "/v1/workspaces") return send(200, { workspaces: [] });
     if (path === "/v1/sessions") return send(200, { sessions: [] });
-    if (path === "/v1/agent-manifests") return send(200, { manifests: [] });
+    if (path === "/v1/agents") return send(200, { manifests: [] });
     if (path === "/v1/tenant/models/inputs" && req.method === "PUT") {
       const body = JSON.parse(raw);
       puts.push({ path, body });
@@ -124,8 +124,8 @@ async function withModels(run: (context: { page: Page; puts: Put[] }) => Promise
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(url);
-    // The Tenant's root opens its Agents.
-    await page.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
+    // The Tenant's root opens its sessions.
+    await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
     await page.goto(`${studio.url}/tenants/${TENANT}/tenant?tab=models`);
     await run({ page, puts: runtime.puts });
     assert.deepEqual(pageErrors, []);

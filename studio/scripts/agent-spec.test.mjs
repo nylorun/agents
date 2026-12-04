@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   flowOf,
   harnessSpec,
-  manifestSections,
   manifestSpec,
   scheduleText,
   slotUses,
@@ -12,18 +11,14 @@ import {
   vaultRows,
 } from "../web/src/agent-spec.ts";
 
+/** A workspace whose sandbox was last pointed at `analyst@3`. */
 const agent = {
   id: "research/analyst",
   kind: "pod",
   state: "sleeping",
-  tracking: "tracking",
-  resolvedVersion: 3,
+  sandboxAgent: { name: "analyst", version: 3 },
   compute: { state: "stopped" },
-  slots: [
-    { name: "warehouse", type: "bearer", required: true, set: true },
-    { name: "REPORTS_KEY", type: "environment_secret", required: false, set: false },
-  ],
-  runtime: {
+  sandbox: {
     image: "ghcr.io/acme/analyst:1",
     resources: { cpus: 2, memory: "4Gi" },
     storage: "10Gi",
@@ -93,41 +88,6 @@ test("the vault lists each declared slot with its binding, then secrets no slot 
   assert.equal(rows[0].rotatedAt, "2026-10-01T00:00:00Z");
   assert.equal(rows[1].sentAs, "x-api-key: {value}");
   assert.deepEqual(rows[1].uses, ["Tool run_report", "Skill charts"]);
-});
-
-test("the manifest tab is the harness section, then the runtime section", () => {
-  const sections = manifestSections(agent, {
-    harness,
-    runtime: { triggers: { "weekly-kpi": { schedule: "0 8 * * 1", timezone: "Europe/Berlin", session: "kpi", prompt: "Go" } } },
-  });
-  assert.deepEqual(
-    sections.map((section) => `${section.group}:${section.id}`),
-    [
-      "harness:instructions",
-      "harness:tools",
-      "harness:skills",
-      "harness:mcp",
-      "harness:memory",
-      "runtime:compute",
-      "runtime:lifecycle",
-      "runtime:network",
-      "runtime:setup",
-      "runtime:slots",
-      "runtime:triggers",
-      "runtime:limits",
-    ],
-  );
-  const trigger = sections.find((section) => section.id === "triggers").rows[0];
-  assert.equal(trigger.value, "Mondays at 08:00, Europe/Berlin → Session kpi");
-  assert.equal(trigger.tab, "triggers");
-  const slots = sections.find((section) => section.id === "slots").rows;
-  assert.deepEqual(slots.map((row) => [row.label, row.note]), [["warehouse", "Set"], ["REPORTS_KEY", "Not set"]]);
-});
-
-test("without its manifest the tab still shows the runtime section from the Agent", () => {
-  const sections = manifestSections({ ...agent, kind: "none", runtime: { lifecycle: {} }, slots: [] });
-  assert.deepEqual(sections.map((section) => section.id), ["compute", "lifecycle", "limits"]);
-  assert.equal(sections[0].rows[0].note, "fixed");
 });
 
 test("a manifest version reads as a spec from its document alone, with no Agent's state", () => {

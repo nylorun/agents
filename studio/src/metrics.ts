@@ -45,7 +45,7 @@ export function parseMetricsSources(value: string): MetricsSource[] {
 }
 
 /** The families Traffic shows; anything else a process serves is left out. */
-const KEPT = /^(http_server_request_duration|http_client_request_duration|gen_ai_|mcp_client_operation_duration|nylorun_)/;
+const KEPT = /^(http_server_request_duration|gen_ai_|mcp_client_operation_duration|nylorun_)/;
 
 function unescape(value: string): string {
   return value.replace(/\\(["\\n])/g, (_, c: string) => (c === "n" ? "\n" : c));

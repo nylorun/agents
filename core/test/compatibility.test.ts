@@ -15,6 +15,7 @@ import {
   newArtifactId,
   newPrincipalId,
   newTenantId,
+  newWorkspaceId,
 } from "../src/compatibility.js";
 import {
   DeleteOperatorKeyResponseSchema,
@@ -168,50 +169,47 @@ describe("Wave 0 schemas", () => {
 });
 
 describe("checkCompatibility", () => {
-  it("serves protocol 16 to 18 clients; they require Agents, 17 the session queue, 18 usage by kind", () => {
-    expect(PROTOCOL_VERSION).toBe(18);
+  it("serves protocol 19 clients only; they require workspaces and pinned sessions", () => {
+    expect(PROTOCOL_VERSION).toBe(19);
+    expect(HOST_PROTOCOL).toMatchObject({ min: 19, max: 19 });
     // Protocol 8 clients require the Management API (key roles); protocol 9 clients the OAuth
     // resource server's 401 challenges; protocol 12 clients model inputs; protocol 13 clients the
-    // flat manifest (v7); protocol 15 clients the harness boundary; protocol 16 clients agent
-    // manifests and Agents.
-    expect(PROTOCOL_FEATURES).toContain("management-api");
-    expect(PROTOCOL_FEATURES).toContain("resource-server");
-    expect(PROTOCOL_FEATURES).toContain("artifacts");
-    expect(PROTOCOL_FEATURES).toContain("model-inputs");
-    expect(PROTOCOL_FEATURES).toContain("flat-manifest");
-    expect(PROTOCOL_FEATURES).toContain("agents");
-    expect(PROTOCOL_FEATURES).not.toContain("environments");
-    expect(PROTOCOL_FEATURES).not.toContain("environment-manifests");
-    expect(PROTOCOL_FEATURES).toContain("harness-boundary");
-    expect(HOST_PROTOCOL).toMatchObject({ min: 16, max: 18 });
-    // Protocol 18 is additive: usage reads carry the cost by token kind and the calls' timing.
-    expect(PROTOCOL_FEATURES).toContain("usage-by-kind");
+    // flat manifest (v7); protocol 15 clients the harness boundary; protocol 17 the session queue;
+    // protocol 18 usage by token kind; protocol 19 workspaces and pinned sessions.
+    for (const feature of [
+      "management-api",
+      "resource-server",
+      "artifacts",
+      "model-inputs",
+      "flat-manifest",
+      "harness-boundary",
+      "session-queue",
+      "usage-by-kind",
+      "workspaces",
+      "session-pinned",
+    ])
+      expect(PROTOCOL_FEATURES).toContain(feature);
+    // Agents made from a manifest are gone: protocol 16–18 clients are refused.
+    for (const removed of ["agents", "environments", "environment-manifests"])
+      expect(PROTOCOL_FEATURES).not.toContain(removed);
     // A gateway's tool prefix is an optional Host feature: no client requires it.
     expect(PROTOCOL_FEATURES).not.toContain("gateway-credentials");
     expect(HOST_PROTOCOL.features).toContain("gateway-credentials");
-    expect(checkCompatibility({ version: 18, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
-    // Protocol 17 is additive: the session queue, whose refusal has a code.
-    expect(PROTOCOL_FEATURES).toContain("session-queue");
-    expect(checkCompatibility({ version: 17, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    expect(checkCompatibility({ version: 19, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
     for (const code of ["session_busy", "queue_full"]) expect(ERROR_CODES).toContain(code);
-    expect(HOST_PROTOCOL.features).toContain("flat-manifest");
-    expect(checkCompatibility({ version: 16, required: ["agents", "harness-boundary"] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
     // Protocol 15: a message may name any file; the harness decides how the model sees it.
     expect(ERROR_CODES).not.toContain("attachment_unsupported");
     expect(MODEL_FAILURE_CODES).toContain("unsupported_input");
-    for (const code of ["agent_fixed_field", "secret_not_in_manifest", "manifest_inconsistent", "manifest_changed"])
+    for (const code of ["secret_not_in_manifest", "manifest_inconsistent", "manifest_changed"])
       expect(ERROR_CODES).toContain(code);
-    expect(ERROR_CODES).not.toContain("agent_upgrade_unavailable");
-    for (const code of ["environment_immutable", "environment_unsuitable", "environment_busy"])
+    for (const code of ["agent_upgrade_unavailable", "environment_immutable", "environment_unsuitable", "environment_busy"])
       expect(ERROR_CODES).not.toContain(code);
-    // Protocol 11 removed sandbox resources: no `sandboxes` Host feature.
-    expect(HOST_PROTOCOL.features).not.toContain("sandboxes");
-    // The compatibility window for protocol 4 to 10 clients is closed.
-    for (const removed of ["runtime-tenants", "admin-status", "subject-tokens", "browser-access", "derived-principals"])
+    // The optional features of protocol 18's Agents, triggers and moves are gone.
+    for (const removed of ["sandboxes", "runtime-tenants", "admin-status", "subject-tokens", "browser-access", "derived-principals", "agent-triggers", "api-triggers", "computer-move"])
       expect(HOST_PROTOCOL.features).not.toContain(removed);
-    // Protocol 15 changed what a session pins and which tool names are reserved: 14 clients are
-    // refused too.
-    for (const version of [4, 8, 10, 11, 12, 13, 14])
+    for (const kept of ["sandbox-pods", "environment-disk-versions", "steer", "remove-tools", "flows-as-tools"])
+      expect(HOST_PROTOCOL.features).toContain(kept);
+    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20])
       expect(checkCompatibility({ version, required: [] }, HOST_PROTOCOL)).toMatchObject({
         ok: false,
         reason: "version",
@@ -247,7 +245,7 @@ describe("checkCompatibility", () => {
   it("rejects missing required features", () => {
     expect(
       checkCompatibility(
-        { version: PROTOCOL_VERSION, required: ["agents", "missing-feature"] },
+        { version: PROTOCOL_VERSION, required: ["workspaces", "missing-feature"] },
         HOST_PROTOCOL,
       ),
     ).toEqual({
@@ -258,6 +256,53 @@ describe("checkCompatibility", () => {
     });
   });
 
+});
+
+describe("protocol 19 range", () => {
+  it("names workspaces and agents in its error codes, and drops the Agent instance codes", () => {
+    for (const code of [
+      "workspace_sandbox_mismatch",
+      "workspace_busy",
+      "workspace_lost",
+      "workspace_unavailable",
+      "workspace_owner_mismatch",
+      "workspace_not_granted",
+      "workspace_not_found",
+      "agent_not_found",
+      "agent_version_not_found",
+      "agent_in_use",
+      "builtin_unavailable",
+    ])
+      expect(ERROR_CODES).toContain(code);
+    for (const code of [
+      "agent_busy",
+      "agent_lost",
+      "agent_unavailable",
+      "agent_owner_mismatch",
+      "agent_not_granted",
+      "agent_fixed_field",
+      "manifest_not_found",
+      "manifest_in_use",
+      "trigger_expired",
+      "trigger_paused",
+      "memory_conflict",
+    ])
+      expect(ERROR_CODES).not.toContain(code);
+    expect(RejectedResponseSchema.parse({
+      status: "rejected",
+      code: "workspace_sandbox_mismatch",
+      message: "Another session runs another sandbox in this workspace",
+      fix: "Wait for it to finish, or open the session in another workspace",
+      docs: "https://docs.nylorun.com/workspaces",
+    })).toMatchObject({ fix: expect.any(String), docs: expect.any(String) });
+  });
+
+  it("makes workspace ids with the ws_ prefix", () => {
+    const id = newWorkspaceId(1_700_000_000_000);
+    expect(id).toMatch(/^ws_/);
+    expect(id).toHaveLength(29);
+    expect(id.slice(3)).toMatch(CROCKFORD);
+  });
 });
 
 describe("keys by name (/v1/tenant/keys)", () => {

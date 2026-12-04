@@ -59,7 +59,7 @@ async function turn(): Promise<{ status: string; providerCalls: number }> {
   expect(configured.status).toBe(200);
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   await deploy(runtime.url, runtime.headers(), Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build());
-  const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+  const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
   await session.input("hi", { idempotencyKey: "m1" });
   for (let attempt = 0; attempt < 400; attempt += 1) {
     const view = await session.inspect();

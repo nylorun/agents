@@ -26,14 +26,14 @@ Define agents as files. Run them on durable infrastructure you host.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.png">
-    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (virtual, or pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers, HTTP tools and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
+    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
   </picture>
 </p>
 
 ## Why Nylorun
 
 - **Agents are files.** An agent is a folder of Markdown and JSON (instructions, tools,
-  MCP servers, skills, triggers) or a TypeScript definition. Review it in a PR, then `apply` it.
+  MCP servers, skills) or a TypeScript definition. Review it in a PR, then `apply` it.
 - **Durable sessions.** Turns run on durable execution (Restate) and durable streams (S2),
   with sessions stored in Postgres.
 - **Your infrastructure, your keys.** One Docker Compose stack on a laptop or a VM, or a Helm
@@ -53,10 +53,10 @@ npx nylorun up
 # 2. Pick a model provider; the key is stored in the Tenant's vault
 npx nylorun tenant models set
 
-# 3. Write an agent, check it offline, save it
+# 3. Write an agent, check it offline, publish it
 npx nylorun init agents/hello
 npx nylorun check agents/hello
-npx nylorun apply agents/hello --agent
+npx nylorun apply agents/hello
 
 # 4. Talk to it
 npx nylorun chat hello
@@ -78,25 +78,17 @@ description: "Answers questions about orders."
 You are hello. Answer briefly, and ask for the order id when you need it.
 ```
 
-Tools, MCP servers, skills and triggers go next to it. `npx nylorun init agents/hello --example`
-writes one of each. The same agent in TypeScript, with an HTTP tool, using the
-[Agents SDK](./docs/build/README.md):
+MCP servers and skills go next to it. `npx nylorun init agents/hello --example`
+writes one of each. The same agent in TypeScript, with the tools of a remote MCP server, using
+the [Agents SDK](./docs/build/README.md):
 
 <!-- doc-test: typescript -->
 ```ts
-import { Agent, http } from "@nylorun/agents";
-import { z } from "zod";
-
-const lookupOrder = http({
-  name: "lookup_order",
-  description: "Look up an order by id.",
-  input: z.object({ orderId: z.string() }),
-  url: "https://orders.example.com/lookup",
-});
+import { Agent } from "@nylorun/agents";
 
 export const hello = Agent({ id: "hello" })
-  .instructions("Answer briefly. Use lookup_order for orders.")
-  .tools(lookupOrder);
+  .instructions("Answer briefly. Use the orders tools for orders.")
+  .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } });
 ```
 
 Next: [Tools](./docs/build/tools.md) ·
@@ -113,7 +105,7 @@ Everything in this repository runs without a Nylorun account.
 | Run on one machine or VM with Docker Compose | [Deploy on a VM](./docs/deploy/vm.md) · [Compose reference](./docs/self-hosting/docker-compose.md) |
 | Sign people in with your own identity provider | [Identity and access](./docs/self-hosting/identity.md) · [Keycloak example](./examples/self-host) |
 | Run on Kubernetes with pod sandboxes | [Kubernetes guide](./docs/deploy/kubernetes.md) · [Helm chart](./charts/nylorun-runtime) |
-| Choose or build the image an Agent's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
+| Choose or build the image a workspace's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
 | Collect metrics, traces and audit events | [Observability](./docs/self-hosting/observability.md) |
 | Upgrade between beta releases | [Compatibility](./docs/compatibility.md) · [Migration notes](./docs/upgrading/migration.md) |
 
@@ -140,7 +132,7 @@ organization on the same Runtime, documented at [docs.nylorun.com](https://docs.
 | Example | Shows |
 | --- | --- |
 | [`examples/agents/triage`](./examples/agents/triage) | An agent written as a folder of Markdown and JSON |
-| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | One flow agent with map, parallel, loop and an HTTP tool |
+| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and remote MCP servers |
 | [`examples/self-host`](./examples/self-host) | Keycloak and oauth2-proxy in front of a Tenant, with an end-to-end smoke |
 | [`examples/harness-minimal`](./examples/harness-minimal) | Your own harness on the Harness API |
 | [`examples/observability`](./examples/observability) | OpenTelemetry metrics and traces from the Runtime |

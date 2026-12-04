@@ -46,13 +46,13 @@ import {
   PutTenantEnvironmentsRequest,
   PutTenantLimitsRequest,
   ResetTenantRequest,
+  TenantStatus,
   ResetTenantResponse,
   SeedTenantConfigRequest,
   SeedTenantConfigResponse,
   SelectHostModelRequest,
   TenantLimitsView,
   TenantSandboxView,
-  TenantStatus,
 } from "../../components.js";
 import { LIMITS_CONFIG_SETTING, readRuntimeLimits, writeLimitsConfig } from "../../../tenant/runtime-limits.js";
 import { apiActor } from "../../../tenant/audit.js";
@@ -62,6 +62,7 @@ import { readToolPolicy, TOOL_POLICY_SETTING, ToolPolicyUnreadable } from "../..
 import { addableInputs, capabilitiesOf, inputsError } from "../../../model/capabilities.js";
 import { catalogModel, hostModelCatalog } from "../../../model/catalog.js";
 import { sandboxConfigErrors } from "../../../sandbox/resolve.js";
+import { podSandboxReport } from "../../../sandbox/placement.js";
 import {
   effectiveSandboxConfig,
   ENVIRONMENTS_CONFIG_SETTING,
@@ -71,9 +72,11 @@ import {
 import type { ModelBudgetRow } from "../../../store/types.js";
 import type { TenantContext } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
+import { drainDeletions } from "../../../tenant/deletions.js";
 import { clearObservers } from "../../../tenant/session-streams.js";
 import { MODEL_INPUTS_SETTING, readAddedInputs, usesFixtureModel, writeAddedInputs } from "../../../tenant/model-setting.js";
 import { resetTenant } from "../../../tenant/reset.js";
+import { deleteSessionWorkspaces } from "../../../tenant/workspaces.js";
 import { clearWork, drain } from "../../../tenant/scheduler.js";
 import { buildTenantStatus, harnessStatusOf, seedTenantConfig } from "../../../tenant/status.js";
 import {
@@ -82,7 +85,7 @@ import {
 } from "../../../tenant/streams.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
-import { pathSegments, tenantRoute, type RouteAccess } from "../define.js";
+import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
 import { rearmPodTimers } from "../../../tenant/agents.js";
 import { hostTuning } from "../../../tuning.js";
@@ -132,7 +135,7 @@ const budgetView = (row: ModelBudgetRow): ModelBudget => ({
 async function sandboxView(ctx: TenantContext): Promise<unknown> {
   const config = await ctx.store.tx((t) => readSandboxConfig(t));
   return {
-    ...(await ctx.sandbox.report()),
+    ...(await podSandboxReport(ctx.pods)),
     config,
     effective: effectiveSandboxConfig(config),
     cluster: await clusterOf(ctx),
@@ -178,7 +181,9 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/tenant",
       tags: ["Tenant"],
       summary: "Get the Tenant's status",
-      responses: { 200: json(TenantStatus, "Readiness, model, sandboxes, streams and counts") },
+      responses: {
+        200: json(TenantStatus, "Readiness, model, sandboxes, streams and counts"),
+      },
     },
     async (c) => {
       const ctx = c.env.tenant;
@@ -190,7 +195,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           config: ctx.config,
           store: ctx.store,
           vault,
-          sandbox: ctx.sandbox,
+          pods: ctx.pods,
           closing: ctx.closing || ctx.closed,
           modelConfigured:
             ctx.scriptedModel ||
@@ -213,31 +218,47 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Reset the Tenant",
       description:
-        "Deletes its sessions, its Agents (with their vaults), or both, after draining or cancelling the turns in progress. The Tenant stays open.",
+        "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
       request: { body: body(ResetTenantRequest) },
       responses: { 200: json(ResetTenantResponse, "Reset") },
     },
     async (c) => {
       const ctx = c.env.tenant;
-      const request = ResetTenantRequestSchema.parse(await readJson(c));
+      const raw = await readJson(c);
+      if ((raw as { scope?: unknown } | null)?.scope === "agents")
+        fail(400, "scope agents is protocol 18's: in protocol 19 agents are definitions, and sessions run in workspaces.", {
+          code: "request_rejected",
+          fix: 'Reset "workspaces" to delete every workspace with its sessions, or "sessions" to delete the sessions.',
+        });
+      const request = ResetTenantRequestSchema.parse(raw);
       await drain(ctx, request.activeWork, hostTuning().tenant.drainTimeoutMs);
       // A sessions reset moves the Tenant to a new basin generation, so a session created
       // again with the same id, during or after the reset, starts in an empty basin at 0.
-      const sessionsReset = request.scope !== "agents";
-      await resetTenant(
-        {
-          store: ctx.store,
-          sandbox: ctx.sandbox,
-          paths: ctx.config.paths,
-          blobs: ctx.blobs,
-          clearSessionState: () => {
-            clearWork(ctx);
-            clearObservers(ctx.sessionStreams);
+      const reset = (scope: "sessions" | "agents" | "all") =>
+        resetTenant(
+          {
+            store: ctx.store,
+            sandbox: ctx.sandbox,
+            paths: ctx.config.paths,
+            blobs: ctx.blobs,
+            drain: (keys) => drainDeletions(ctx, { keys }),
+            clearSessionState: () => {
+              clearWork(ctx);
+              clearObservers(ctx.sessionStreams);
+            },
           },
-        },
-        request.scope,
-      );
-      if (sessionsReset) await tenantReset(ctx);
+          scope,
+        );
+      if (request.scope === "workspaces") {
+        // Every session runs in a workspace: its sessions, then the workspaces.
+        await reset("sessions");
+        await reset("agents");
+      } else {
+        await reset(request.scope);
+        // The workspaces sessions made for themselves go with them.
+        if (request.scope === "sessions") await deleteSessionWorkspaces(ctx);
+      }
+      await tenantReset(ctx);
       // Reset leaves the Tenant open for new work.
       ctx.closing = false;
       return jsonResponse(200, { ok: true });
@@ -494,7 +515,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Get the Tenant's tool policy",
       responses: {
-        200: json(ToolPolicy, "The rules the Tool Gate applies to every MCP and HTTP tool call"),
+        200: json(ToolPolicy, "The rules the Tool Gate applies to every MCP tool call"),
         409: { description: "A stored rule names an MCP tool by its model-facing `server__tool` name: every call is refused until the policy is set again" },
       },
     },
@@ -519,7 +540,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Set the Tenant's tool policy",
       description:
-        "Replaces every rule. The Tool Gate applies them to each MCP and HTTP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, or an HTTP tool's declared name, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp` or `http`), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool or of a flow's agent, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
+        "Replaces every rule. The Tool Gate applies them to each MCP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp`; `http` is read and matches no call), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool or of a flow's agent, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
       request: { body: body(PutToolPolicyRequest) },
       responses: { 200: json(ToolPolicy, "The policy now in force") },
     },

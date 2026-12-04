@@ -4,9 +4,9 @@
  */
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { guardedFetch, isPrivateAddress, OutboundFailed, OutboundRefused, refusal, send } from "../src/tenant/outbound.js";
+import { guardedFetch, isPrivateAddress, OutboundFailed, OutboundRefused, refusal } from "../src/tenant/outbound.js";
 
-/** The largest answer read: the Runtime limit `toolAnswerBytes`, as an HTTP tool passes it. */
+/** The largest answer read: the Runtime limit `toolAnswerBytes`. */
 const MAX_RESPONSE = 8 * 1024 * 1024;
 
 const servers: Server[] = [];
@@ -41,80 +41,31 @@ describe("addresses", () => {
     expect(refusal(new URL("https://[::1]/a"), { privateAddresses: "refuse" })).toMatch(/private addresses/);
     expect(refusal(new URL("https://10.0.0.1/a"), { privateAddresses: "allow" })).toBeUndefined();
   });
-
-  it("refuses a name that resolves only to private addresses, as not sent", async () => {
-    const port = await serve((_req, res) => res.end("{}"));
-    const result = await send(`http://localhost:${port}/a`, "{}", {}, { policy: { privateAddresses: "refuse" }, signal: signal(), maxResponseBytes: MAX_RESPONSE });
-    expect(result).toMatchObject({ kind: "not_sent", code: "ENDPOINT_ADDRESS_REFUSED" });
-  });
-});
-
-describe("requests", () => {
-  it("POSTs JSON with the given headers and returns the answer", async () => {
-    let seen: { method?: string; headers?: Record<string, unknown>; body?: string } = {};
-    const port = await serve((req, res) => {
-      let body = "";
-      req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        seen = { method: req.method, headers: req.headers, body };
-        res.writeHead(200, { "x-answer": "yes" }).end('{"ok":true}');
-      });
-    });
-    const result = await send(`http://localhost:${port}/a`, '{"x":1}', { "nylorun-signature": "t" }, { policy: {}, signal: signal(), maxResponseBytes: MAX_RESPONSE });
-    expect(result).toMatchObject({ kind: "response", status: 200, headers: { "x-answer": "yes" } });
-    expect(result.kind === "response" && result.body.toString()).toBe('{"ok":true}');
-    expect(seen).toMatchObject({
-      method: "POST",
-      body: '{"x":1}',
-      headers: { "nylorun-signature": "t", "content-type": "application/json", host: `localhost:${port}` },
-    });
-  });
-
-  it("does not follow redirects", async () => {
-    const port = await serve((_req, res) => res.writeHead(302, { location: "http://169.254.169.254/" }).end());
-    expect(await send(`http://127.0.0.1:${port}/a`, "{}", {}, { policy: {}, signal: signal(), maxResponseBytes: MAX_RESPONSE })).toMatchObject({
-      kind: "response",
-      status: 302,
-    });
-  });
-
-  it("stops reading an answer that is too large", async () => {
-    const port = await serve((_req, res) => res.end("x".repeat(2048)));
-    expect(
-      await send(`http://127.0.0.1:${port}/a`, "{}", {}, { policy: {}, signal: signal(), maxResponseBytes: 1024 }),
-    ).toEqual({ kind: "too_large", status: 200 });
-  });
-
-  it("tells a refused connection (not sent) from a request cut off after sending (lost)", async () => {
-    const closed = await serve(() => {});
-    const port = closed;
-    await new Promise((resolve) => servers.pop()!.close(resolve));
-    expect(await send(`http://127.0.0.1:${port}/a`, "{}", {}, { policy: {}, signal: signal(), maxResponseBytes: MAX_RESPONSE })).toMatchObject({
-      kind: "not_sent",
-      code: "ECONNREFUSED",
-    });
-    const cut = await serve((req) => req.on("data", () => req.socket.destroy()));
-    expect(await send(`http://127.0.0.1:${cut}/a`, "{}", {}, { policy: {}, signal: signal(), maxResponseBytes: MAX_RESPONSE })).toMatchObject({
-      kind: "lost",
-    });
-    const slow = await serve(() => {});
-    expect(
-      await send(`http://127.0.0.1:${slow}/a`, "{}", {}, { policy: {}, signal: AbortSignal.timeout(200), maxResponseBytes: MAX_RESPONSE }),
-    ).toMatchObject({ kind: "lost", code: "ABORTED" });
-  });
-
-  it("maps localhost to the Docker host in the local stack", async () => {
-    const result = await send("http://localhost:1/a", "{}", {}, {
-      policy: { loopback: "docker-host" },
-      signal: AbortSignal.timeout(2_000),
-      maxResponseBytes: MAX_RESPONSE,
-    });
-    // host.docker.internal does not resolve outside Docker, so nothing was sent.
-    expect(result.kind).toBe("not_sent");
-  });
 });
 
 describe("guardedFetch", () => {
+  it("tells a refused connection (not sent) from a request cut off after sending (sent)", async () => {
+    const port = await serve(() => {});
+    await new Promise((resolve) => servers.pop()!.close(resolve));
+    await expect(guardedFetch({}, BOUNDED)(`http://127.0.0.1:${port}/a`, { method: "POST", body: "{}" })).rejects.toMatchObject({
+      name: "OutboundFailed",
+      code: "ECONNREFUSED",
+      sent: false,
+    });
+    const cut = await serve((req) => req.on("data", () => req.socket.destroy()));
+    await expect(guardedFetch({}, BOUNDED)(`http://127.0.0.1:${cut}/a`, { method: "POST", body: "{}" })).rejects.toMatchObject({
+      name: "OutboundFailed",
+      sent: true,
+    });
+  });
+
+  it("maps localhost to the Docker host in the local stack", async () => {
+    // host.docker.internal does not resolve outside Docker, so nothing was sent.
+    await expect(
+      guardedFetch({ loopback: "docker-host" }, { maxResponseBytes: MAX_RESPONSE, timeoutMs: 2_000 })("http://localhost:1/a"),
+    ).rejects.toMatchObject({ name: "OutboundFailed", sent: false });
+  });
+
   it("sends a form or JSON body with its headers and answers a Response", async () => {
     const seen: { method?: string; type?: string; body: string; host?: string }[] = [];
     const port = await serve((req, res) => {

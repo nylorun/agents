@@ -60,9 +60,9 @@ function gatedBackend() {
     },
   };
   const backend = {
-    name: "virtual",
+    name: "local",
     isolation: "process",
-    probe: async () => ({ name: "virtual", isolation: "process", available: true, reason: "test" }),
+    probe: async () => ({ name: "local", isolation: "process", available: true, reason: "test" }),
     unmet: () => undefined,
     open: async () => {
       opens += 1;
@@ -90,7 +90,6 @@ async function setup() {
     scope: "tn_lanes",
     records: storeSandboxRecords(store),
     backends: [fake.backend],
-    preference: "virtual",
     ephemeral: false,
     emit: () => undefined,
   });

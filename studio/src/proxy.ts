@@ -3,79 +3,74 @@ import { Readable } from "node:stream";
 import { AGENT_FOLDER_MEDIA_TYPE, PROTOCOL_HEADER, PROTOCOL_VERSION, RUNTIME_LIMIT_DEFAULTS } from "@nylorun/agents";
 
 const LOCAL_OWNER = "local-developer";
-/** What an Agent's tools would get from its vault. */
+/** What an agent version's tools would get from a workspace's vault. */
 const COVERAGE = "/v1/tenant/credential-coverage";
-/** One Agent (protocol 16): its id is one percent-encoded path segment. */
+/** One workspace (protocol 19): its id is one percent-encoded path segment. */
+const WORKSPACE = String.raw`/v1/workspaces/[^/]+`;
+/** The agents (protocol 19, definitions), and one by its name. */
+const AGENTS = "/v1/agents";
 const AGENT = String.raw`/v1/agents/[^/]+`;
-/** The agent manifests (protocol 16), and one by its name. */
-const MANIFESTS = "/v1/agent-manifests";
-const MANIFEST = String.raw`/v1/agent-manifests/[^/]+`;
-/** A version's source: the folder it was saved from, and one of its files. */
-const MANIFEST_SOURCE = String.raw`${MANIFEST}/versions/[1-9]\d*/source`;
-const MANIFEST_SOURCE_FILE = String.raw`${MANIFEST_SOURCE}/files/[^/]+`;
+/** A version's source: the folder it was published from, and one of its files. */
+const AGENT_SOURCE = String.raw`${AGENT}/versions/[1-9]\d*/source`;
+const AGENT_SOURCE_FILE = String.raw`${AGENT_SOURCE}/files/[^/]+`;
 /** A definition file by its hash (`PUT /v1/files/sha256:<hex>`), which an agent folder names. */
 const DEFINITION_FILE = String.raw`/v1/files/sha256:[0-9a-f]{64}`;
 const matches = (pattern: string, path: string) =>
   new RegExp(`^${pattern}$`).test(path);
 
 /**
- * Agent reads on the Runtime API: the list (with state, manifest and label filters, and pages),
- * one Agent, its lifecycle events, its disk versions, its secrets' names, types and bindings
- * (never a value), its memories (one with its content) and their versions, and its triggers and
- * their runs; and the agent manifests, one manifest, its versions and one version, a version's
+ * Resource reads on the Runtime API: the workspaces (with state, keep and metadata filters, and
+ * pages), one workspace, its lifecycle events, its disk versions and its secrets' names, types and
+ * bindings (never a value); and the agents, one agent, its versions and one version, a version's
  * source (its files, and one file) and the changes between two versions' sources.
  */
-function isAgentRead(method: string, path: string): boolean {
+function isResourceRead(method: string, path: string): boolean {
   return (
     method === "GET" &&
-    (path === "/v1/agents" ||
-      matches(`${AGENT}(?:/events|/versions|/secrets(?:/[^/]+)?|/memories(?:/[^/]+)?|/memory_versions(?:/[^/]+)?|/triggers|/runs)?`, path) ||
-      path === MANIFESTS ||
-      matches(`${MANIFEST}(?:/versions(?:/[1-9]\\d*)?)?`, path) ||
-      matches(`${MANIFEST_SOURCE}(?:/files/[^/]+)?`, path) ||
-      matches(`${MANIFEST}/source/diff`, path))
+    (path === "/v1/workspaces" ||
+      matches(`${WORKSPACE}(?:/events|/versions|/secrets(?:/[^/]+)?)?`, path) ||
+      path === AGENTS ||
+      matches(`${AGENT}(?:/versions(?:/[1-9]\\d*)?)?`, path) ||
+      matches(`${AGENT_SOURCE}(?:/files/[^/]+)?`, path) ||
+      matches(`${AGENT}/source/diff`, path))
   );
 }
 
 /**
- * Saving an agent manifest's next version (`PUT`, or its plan with `?dryRun=true`), as JSON or as
- * an agent folder by hash (`application/vnd.nylorun.folder+json`).
+ * Publishing an agent's next version (`PUT`, or its plan with `?dryRun=true`), as JSON or as an
+ * agent folder by hash (`application/vnd.nylorun.folder+json`).
  */
-const isManifestSave = (method: string, path: string) => method === "PUT" && matches(MANIFEST, path);
+const isAgentPublish = (method: string, path: string) => method === "PUT" && matches(AGENT, path);
 
-/** The media type a JSON write is sent as: an agent folder for a manifest save that is one. */
+/** The media type a JSON write is sent as: an agent folder for a publish that is one. */
 function jsonMediaType(method: string, path: string, contentType: string | undefined): string | undefined {
   const media = contentType?.split(";")[0]!.trim().toLowerCase();
   if (media === "application/json") return media;
-  if (media === AGENT_FOLDER_MEDIA_TYPE && isManifestSave(method, path)) return media;
+  if (media === AGENT_FOLDER_MEDIA_TYPE && isAgentPublish(method, path)) return media;
   return undefined;
 }
 
-/** Running a trigger once now: no body, and an `Idempotency-Key` that makes a retry the same run. */
-const isTriggerRun = (method: string, path: string) =>
-  method === "POST" && matches(`${AGENT}/triggers/[^/]+/run`, path);
-
 /**
- * Agent writes on the Runtime API: make one from a manifest version or change its labels and
- * owner (`PUT`), stop, restart (on its pending version, or `retry` the failed one) or reset it,
- * fork it, keep or restore a version of its disk, delete it or
- * one of its disk versions, write or delete one of its secrets, delete one of its memories, and
- * pause, resume or run one of its triggers; and save an agent manifest.
+ * Resource writes on the Runtime API: create a workspace or change its metadata, `keep` and
+ * owner (`PUT`, `PATCH`), stop or reset its sandbox, keep or restore a version of its disk,
+ * delete it or one of its disk versions, write or delete one of its secrets; publish an agent
+ * (never delete one); and delete a session.
  */
-function isAgentWrite(method: string, path: string): boolean {
+function isResourceWrite(method: string, path: string): boolean {
   return (
-    (method === "PUT" && matches(`${AGENT}(?:/secrets/[^/]+)?`, path)) ||
-    isManifestSave(method, path) ||
-    (method === "POST" && matches(`${AGENT}/(?:stop|restart|reset|fork|snapshot|restore)`, path)) ||
-    (method === "POST" && matches(`${AGENT}/triggers/[^/]+/(?:pause|resume|run)`, path)) ||
-    (method === "DELETE" && matches(`${AGENT}(?:/secrets/[^/]+|/memories/[^/]+|/versions/[1-9]\\d*)?`, path))
+    (method === "PUT" && matches(`${WORKSPACE}(?:/secrets/[^/]+)?`, path)) ||
+    (method === "PATCH" && matches(WORKSPACE, path)) ||
+    isAgentPublish(method, path) ||
+    (method === "POST" && matches(`${WORKSPACE}/(?:stop|reset|snapshot|restore)`, path)) ||
+    (method === "DELETE" && matches(`${WORKSPACE}(?:/secrets/[^/]+|/versions/[1-9]\\d*)?`, path)) ||
+    (method === "DELETE" && matches(String.raw`/v1/sessions/[^/]+`, path))
   );
 }
 
 /**
  * Management API checks Studio's key makes as itself: a preview of the tools behind a URL
- * (`POST /v1/tenant/mcp/preview`), which may send an Agent's credential, and an Agent's
- * credential coverage (`POST /v1/tenant/credential-coverage`), which reads no secret.
+ * (`POST /v1/tenant/mcp/preview`), which may send a workspace's credential, and an agent's
+ * credential coverage in a workspace (`POST /v1/tenant/credential-coverage`), which reads no secret.
  */
 function isManagementCheck(method: string, path: string): boolean {
   return (
@@ -182,7 +177,7 @@ export async function proxyRuntime(
     method === "POST" && /^\/v1\/artifacts\/[^/]+\/links$/.test(path);
   const resourceRead =
     method === "GET" &&
-    (isAgentRead(method, path) ||
+    (isResourceRead(method, path) ||
       /^\/v1\/artifacts(?:\/[^/]+(?:\/versions\/(?:latest|[1-9]\d*)\/(?:content|tree|diff|zip|files\/[^/]+))?)?$/.test(
         path,
       ));
@@ -193,7 +188,7 @@ export async function proxyRuntime(
         path,
       )) ||
     // A file of a version's source is delivered as an artifact's is: a download, never a page.
-    (method === "GET" && matches(MANIFEST_SOURCE_FILE, path));
+    (method === "GET" && matches(AGENT_SOURCE_FILE, path));
   const read =
     method === "GET" &&
     (path === "/v1/sessions" ||
@@ -229,7 +224,7 @@ export async function proxyRuntime(
   const fileCheck = method === "HEAD" && matches(DEFINITION_FILE, path);
   const fileUpload = method === "PUT" && matches(DEFINITION_FILE, path);
   const managementCheck = isManagementCheck(method, path);
-  const agentWrite = isAgentWrite(method, path);
+  const agentWrite = isResourceWrite(method, path);
   if (
     !health &&
     !read &&
@@ -270,8 +265,9 @@ export async function proxyRuntime(
     };
     const name = incoming.searchParams.get("name");
     const sessionId = incoming.searchParams.get("sessionId");
-    if (!name || !sessionId)
-      return refuse(400, "An upload names its file (name) and its session (sessionId)");
+    const workspace = incoming.searchParams.get("workspace");
+    if (!name || (sessionId ? workspace : !workspace))
+      return refuse(400, "An upload names its file (name) and its session (sessionId) or its workspace (workspace)");
     const declared = request.headers["content-length"];
     if (declared === undefined || !/^\d+$/.test(declared))
       return refuse(411, "An upload needs a Content-Length");
@@ -279,10 +275,14 @@ export async function proxyRuntime(
     const limit = options.maxUploadBytes ?? Number.POSITIVE_INFINITY;
     if (length > limit)
       return refuse(413, `A file can be at most ${limit} bytes`);
-    // Only into a session that exists: Studio's key could otherwise make Tenant-wide artifacts.
+    // Only into a session or workspace that exists: Studio's key could otherwise make
+    // Tenant-wide artifacts.
+    const owner = sessionId
+      ? `/v1/sessions/${encodeURIComponent(sessionId)}`
+      : `/v1/workspaces/${encodeURIComponent(workspace!)}`;
     try {
       const session = await fetch(
-        `${options.runtimeUrl}/v1/sessions/${encodeURIComponent(sessionId)}`,
+        `${options.runtimeUrl}${owner}`,
         {
           redirect: "error",
           signal: controller.signal,
@@ -295,13 +295,13 @@ export async function proxyRuntime(
         },
       );
       await session.body?.cancel().catch(() => {});
-      if (session.status === 404) return refuse(404, "Session not found");
+      if (session.status === 404) return refuse(404, sessionId ? "Session not found" : "Workspace not found");
       if (!session.ok)
-        return refuse(session.status, "The upload's session could not be read");
+        return refuse(session.status, `The upload's ${sessionId ? "session" : "workspace"} could not be read`);
     } catch {
       return refuse(502, "Runtime is unavailable");
     }
-    search = `?${new URLSearchParams({ name, sessionId })}`;
+    search = `?${new URLSearchParams(sessionId ? { name, sessionId } : { name, workspace: workspace! })}`;
     body = countedBody(request, limit, () => {
       uploadTooLarge = true;
     });
@@ -328,7 +328,7 @@ export async function proxyRuntime(
     tenantWrite ||
     artifactLink ||
     managementCheck ||
-    (agentWrite && method !== "DELETE" && !isTriggerRun(method, path))
+    (agentWrite && method !== "DELETE")
   ) {
     const media = jsonMediaType(method, path, request.headers["content-type"]);
     if (media === undefined) return fail(415, "JSON required");
@@ -373,8 +373,8 @@ export async function proxyRuntime(
         ...(value.file === undefined ? {} : { file: value.file }),
       };
     } else if (write && method === "PUT")
-      // Studio's sessions are its local developer's; an Agent's owner guard is the operator's to
-      // set, so Agent writes pass as they are.
+      // Studio's sessions are its local developer's; a workspace's owner guard is the operator's
+      // to set, so workspace writes pass as they are.
       value.ownerUserId = LOCAL_OWNER;
     else if (write && !["message", "cancel"].includes(value.type))
       return fail(
@@ -399,15 +399,12 @@ export async function proxyRuntime(
         [CLIENT_HEADER]: "studio",
         ...(typeof body === "string" ? { "content-type": mediaType } : {}),
         ...uploadHeaders,
-        // A manifest save names the version it was made over (`412 manifest_changed`).
-        ...(isManifestSave(method, path) && request.headers["if-match"]
+        // A publish names the version it was made over (`412 manifest_changed`).
+        ...(isAgentPublish(method, path) && request.headers["if-match"]
           ? { "if-match": String(request.headers["if-match"]) }
           : {}),
         ...(request.headers["last-event-id"]
           ? { "last-event-id": String(request.headers["last-event-id"]) }
-          : {}),
-        ...(isTriggerRun(method, path) && request.headers["idempotency-key"]
-          ? { "idempotency-key": String(request.headers["idempotency-key"]) }
           : {}),
         accept: request.headers.accept ?? "application/json",
         ...(artifactContent

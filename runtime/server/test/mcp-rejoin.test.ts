@@ -83,7 +83,7 @@ async function turn(session: Awaited<ReturnType<AgentsClient["createSession"]>>,
 }
 
 it("tries a server that failed at the first discovery again at the next turn, and offers its tools once it answers", async () => {
-  const session = await client.createSession({ id: "r1", agent: "rejoin", ownerUserId: "u:ada" });
+  const session = await client.createSession({ id: "r1", agent: "rejoin", workspace: "rejoin", ownerUserId: "u:ada" });
   const first = await turn(session, "m1");
   expect(first.status).toBe("completed");
   expect(offered.at(-1)).not.toContain("flaky__ping");

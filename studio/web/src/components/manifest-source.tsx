@@ -26,11 +26,11 @@ export function ManifestSource({
   const load = useCallback(
     async (signal: AbortSignal) => {
       if (!summary) return undefined;
-      const source = await sdk.agentManifests.source(name, version, { signal });
+      const source = await sdk.agents.source(name, version, { signal });
       // The version before may have been saved as JSON: then there is nothing to compare.
       const diff =
         version > 1
-          ? await sdk.agentManifests.sourceDiff(name, version - 1, version, { signal }).catch(() => undefined)
+          ? await sdk.agents.sourceDiff(name, version - 1, version, { signal }).catch(() => undefined)
           : undefined;
       return { source, diff };
     },
@@ -142,7 +142,7 @@ function SourceFile({
   const load = useCallback(
     async (signal: AbortSignal) => {
       const response = await fetchRuntime(
-        `/v1/agent-manifests/${encodeURIComponent(name)}/versions/${version}/source/files/${encodeURIComponent(path)}`,
+        `/v1/agents/${encodeURIComponent(name)}/versions/${version}/source/files/${encodeURIComponent(path)}`,
         { signal },
       );
       if (!response.ok) {

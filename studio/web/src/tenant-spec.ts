@@ -208,7 +208,7 @@ export const LIMIT_GROUPS: readonly { title: string; limits: Readonly<Record<str
     title: "Tools",
     limits: {
       toolAttempts: "How many times a tool call is sent before it fails",
-      httpToolTimeoutMs: "The longest timeout an HTTP tool may ask for",
+      httpToolTimeoutMs: "No longer used: HTTP tools are no longer supported",
       mcpSnapshotBytes: "The most JSON a session pins of its MCP servers",
       mcpPreviewMs: "How long an MCP preview may take",
       mcpMetadataBytes: "The largest protected-resource metadata a preview reads",
@@ -409,7 +409,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
     {
       title: "Holds",
       rows: [
-        { label: "Agents", state: String(status.agents.length), tone: "idle", detail: "", tab: "manifests" },
+        { label: "Workspaces", state: String(status.workspaces.length), tone: "idle", detail: "" },
         {
           label: "Sessions",
           state: String(status.counts.sessions),
@@ -729,14 +729,13 @@ export function globMatches(pattern: string, value: string): boolean {
 }
 
 /**
- * The rules that may decide a call of one tool of an Agent made from `manifest`: an MCP tool
- * (`server` and its own `tool` name), or an HTTP tool (`tool` alone). Strictest first. A rule
- * with `when` may match only some of its calls.
+ * The rules that may decide a call of one MCP tool of an Agent made from `manifest`: by `server`
+ * and its own `tool` name. Strictest first. A rule with `when` may match only some of its calls.
  */
 export function rulesFor(
   rules: readonly ToolRule[],
   manifest: string,
-  call: { tool?: string; server?: string; kind: "mcp" | "http" },
+  call: { tool?: string; server?: string; kind: "mcp" },
 ): ToolRule[] {
   return sortedRules(rules)
     .map(({ rule }) => rule)
@@ -756,8 +755,7 @@ export function ruleNote(rule: ToolRule): string {
 }
 
 /**
- * A manifest's spec with a note on each HTTP tool and MCP server that tool policy rules may
- * decide calls of: the strictest rule's note (or how many rules), toned by its effect. The rules
+ * A manifest's spec with a note on each MCP server that tool policy rules may decide calls of: the strictest rule's note (or how many rules), toned by its effect. The rules
  * are edited on the Tenant's page; here they are only read.
  */
 export function withPolicyNotes(
@@ -776,9 +774,7 @@ export function withPolicyNotes(
     ...section,
     rows: section.rows.map((row) => {
       let policy: { text: string; tone: Tone } | undefined;
-      if (section.id === "tools" && row.value.startsWith("HTTP"))
-        policy = note(rulesFor(rules, manifest, { tool: row.label, kind: "http" }), ruleNote);
-      else if (section.id === "mcp")
+      if (section.id === "mcp")
         policy = note(
           sortedRules(rules)
             .map(({ rule }) => rule)

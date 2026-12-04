@@ -50,7 +50,6 @@ it("reaches its own turn's calls only, and stays on command.message", async () =
     applicationKey: APP,
     vaultKek: null,
     modelProvider: recording(seen),
-    sandbox: { backend: "virtual" },
   });
   try {
     await deploy(runtime.url, headers, Agent({ id: "bot", name: "bot" }).instructions("Answer.").build());

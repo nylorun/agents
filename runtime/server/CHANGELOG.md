@@ -1,5 +1,228 @@
 # Changelog
 
+## 0.62.0-beta
+
+### Minor Changes
+
+- 909016f: The Runtime no longer saves new versions that use the memory or triggers built-ins. No protocol change: versions saved before still read and run, with their memory, triggers and wakes.
+
+  - `PUT /v1/agent-manifests/{name}` answers `400 builtin_unavailable` for a manifest with `harness.memory`, `harness.engine.triggers`, `runtime.triggers` or `runtime.selfWake: true`, which is also what an agent manifest v9 or a folder that lists `nylorun-memory` or `nylorun-triggers` lowers to. `details.fields` names them, and the refusal's new `fix` says what to remove. A dry run lists it among its errors.
+  - `@nylorun/core/define`: `removedBuiltinRefusal(manifest)` and `BUILTIN_UNAVAILABLE`. Folders that use them still compile.
+  - `@nylorun/agents`: `agentManifests.save` and `saveFolder` refuse such a manifest before sending anything; `plan` and `planFolder` send it, and the Runtime lists the refusal. `nylorun apply` refuses it the same way.
+  - A Runtime refusal may carry `fix`, what to do about it.
+
+  To keep saving an agent, remove its memory, triggers and `selfWake` (or `nylorun-memory` and `nylorun-triggers`), then save it again.
+
+- 5ea7ecb: Protocols 16–18 are removed: a Host serves protocol 19 only, and a protocol 16–18 client gets `426`.
+
+  - `@nylorun/core/compatibility` drops `HOST_PROTOCOL_18`, `PROTOCOL_18_FEATURES`, `HOST_PROTOCOL_19` and `PROTOCOL_19_FEATURES`: `HOST_PROTOCOL` and `PROTOCOL_FEATURES` are protocol 19's. The optional Host features `agent-triggers`, `api-triggers` and `computer-move` are gone.
+  - The Runtime no longer reads `NYLORUN_RUNTIME_PROTOCOL`, and `startEphemeralRuntime` takes no `protocol`. The protocol 16–18 routes are gone: `/v1/agent-manifests`, Agents at `/v1/agents/{id}` (with their moves, `restart` and `fork`), `/v1/agents/{id}/triggers`, `/runs` and `/memories`, `/v1/webhooks/{id}`, `/v1/runs/stream` and `/v1/tenant/agent-events`. The OpenAPI snapshots `openapi-18.json` and `management-openapi-18.json` are gone.
+  - A session keeps the version it opened on: no turn re-pins it. A session opened before on a version that uses memory, triggers or `selfWake` keeps its history, and its next turn is refused with `409 builtin_unavailable`.
+  - Migration `0058_protocol_19_cleanup` drops the columns a workspace kept of the Agent it was (its manifest, tracking or pinned reference, move target, failed version, start check and fork source). The memory and trigger tables stay.
+  - `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are no longer Host tuning keys.
+  - Fix: a secret written as `{ "value": "…" }` to a workspace whose sandbox runs no version with secret slots (a new workspace, say) is an `environment_variable`, where it was `400`.
+  - Fix: opening a session in a workspace guarded for another owner, acting for a subject, answers the same `404 workspace_not_found` as a workspace that is not there.
+
+- f98b697: Protocol 19 drops the names protocols 16–18 left behind. See "Protocol 16–18 removed" in `docs/upgrading/migration.md`.
+
+  - `@nylorun/core/contracts`: the Agent instance schemas (`AgentViewSchema`, `PutAgentRequestSchema`, `ListAgentsResponseSchema`, `AgentPageSchema`, `DeleteAgentResponseSchema`, `ForkAgent*`, `AgentForkPlanSchema`, `AgentMovePlanSchema`, `RestartAgentRequestSchema`, `PutAgentDryRunResponseSchema`) and the trigger route schemas (`TriggerViewSchema`, `TriggerListSchema`, `TriggerPutSchema`, `TriggerRunSchema`, `TriggerRunPageSchema`, `TenantRunSchema`, `TenantRunEventSchema`, `WebhookSecretResponseSchema`, `WebhookAcceptedResponseSchema`, `RunTriggerResponseSchema`, `TRIGGER_ORIGINS`, `TRIGGER_RUN_STATUSES`) are gone. The protocol 19 schemas lose their `V19` suffix and replace protocol 18's: `PutSessionRequestSchema`, `SessionViewSchema`, `SessionSummarySchema`, `ListSessionsResponseSchema`, `SessionListItemSchema`, `SessionPageSchema`, `MeResponseSchema`, `ResetTenantRequestSchema`, `CredentialCoverageRequestSchema`, `CredentialCoverageSchema` (with `CoverageCredentialSchema` and `CredentialCoverageEntrySchema`), `TenantStatusSchema` and `McpPreviewRequestSchema` (`workspace` in place of `agentId`). So do the scopes: `SUBJECT_SCOPES`, `TOKEN_SCOPES`, `ISSUER_SCOPES`, `CALLER_SCOPES` and `RENAMED_SCOPES` are protocol 19's, and `parseSubjectHeaders(subject, scopes)` takes no protocol.
+  - `@nylorun/core/compatibility`: the error codes `agent_busy`, `agent_lost`, `agent_unavailable`, `agent_owner_mismatch`, `agent_not_granted`, `agent_fixed_field`, `manifest_not_found`, `manifest_in_use`, `trigger_expired`, `trigger_paused` and `memory_conflict` are gone, and `agent_in_use` is listed.
+  - `@nylorun/runtime`: a workspace's refusals say workspace (`workspace_busy`, `workspace_lost`, `workspace_unavailable`, `workspace_owner_mismatch`, `workspace_not_granted`), and a missing agent or version is `404 agent_not_found` or `agent_version_not_found`. `sandboxes:write` and `environments:write`, in `Nylorun-Scopes` or an identity file, are refused naming `workspaces:write` (they named `agents:write`, itself refused). The OpenAPI components lose their `V19` suffix (`SessionView`, `PutSessionRequest`, `ListSessionsResponse`, `SessionPage`, `MeResponse`, `ResetTenantRequest`, `CredentialCoverageRequest`, `CredentialCoverage`, `TenantStatus`, `McpPreviewRequest`).
+  - Fix (`@nylorun/runtime`): a session on a version with no sandbox (`kind: none`) points a workspace with no sandbox at its version, so the version's secret slots apply there: a `{ "value": "…" }` write takes the slot's type and URL, and the MCP server gets the credential. It was written as a plain variable and never sent. A workspace with a pod is left as it is.
+  - `nylorun`: `--scopes` takes protocol 19's scopes, and `nylorun export` tells a missing agent from a version saved as JSON by the new codes.
+  - `@nylorun/harness`: `HOST_CONTRACT.md` describes protocol 19.
+
+- 59b2447: **Breaking: protocol 19, agents, sessions and workspaces.** Clients speak protocol 19 and a Runtime serves it by default; a protocol 16–18 client gets `426`. Upgrade the Runtime, the SDKs, the CLI and Studio together, and start from an empty database: protocol 18 data is not migrated. Custom harnesses need no change (Harness API 5). See "Agents, sessions and workspaces (protocol 19)" in `docs/upgrading/migration.md`.
+
+  - `@nylorun/core`: `PROTOCOL_VERSION` is 19, `PROTOCOL_FEATURES` and `HOST_PROTOCOL` are protocol 19's, and `parseSubjectHeaders` reads protocol 19 scopes.
+  - `@nylorun/runtime`: serves protocol 19, and so do `startEphemeralRuntime` and the OpenAPI documents. The protected resource metadata names the workspace scopes.
+  - `@nylorun/agents`: `client.agents` is agents (definitions) at `/v1/agents/{name}`: `publish`, `publishFolder`, `plan`, `planFolder`, `get`, `list`, `versions`, `source`, `sourceDiff` and `delete` (`client.agentManifests` and `save` are gone). `client.workspaces` replaces the Agents client: `create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `snapshot`, `restore`, `versions`, `delete`, `events` and `secrets`; fork, restart, triggers, memories and `client.runs` are gone. `createSession({ agent, workspace?, metadata?, message? })` opens a session on `name` or `name@n`, in a workspace or one of its own, and sends its first message; `listSessions` and `sessions.page` filter on `agent`, `workspace`, `status` and `metadata`, and `deleteSessions({ metadata })` deletes by metadata. Session views carry `agent`, `workspace` and `metadata` in place of `agentId`. The AG-UI and A2A handlers take agent names, and AG-UI's `session` may name a `workspace` and `metadata`.
+  - `@nylorun/admin`: `tenant.reset` takes `sessions`, `workspaces` or `all`; `tenant.exportWorkspaceEvents` replaces `exportAgentEvents`; `coverage({ agent, workspace })`; `mcp.preview({ workspace })`; `tenant.status()` lists `workspaces`.
+  - `nylorun`: `apply` publishes (`--agent` is refused); `nylorun agents` is agents (definitions: `list`, `get`, `versions`, `diff`, `rm`); `nylorun workspaces` replaces the Agent verbs; `sessions create --agent [--workspace] [--message]`, `sessions list` filters and `sessions rm`; `chat <agent>[@n] [--workspace]`; `tenant reset --sessions|--workspaces|--all`. The old verbs and `agent-manifests` are refused with what to run instead, and the scopes `agents:write` and `agent-manifests:write` with their new names.
+  - `@nylorun/create-agent`: the starter publishes its agents, then opens one session with a first message and prints the reply.
+  - Studio: works on protocol 19; its Agent pages show workspaces, and the Triggers, Memory and Fork tabs are gone.
+
+- 315dd3b: Protocol 19, continued:
+
+  - A2A and AG-UI name an agent (`name`, or `name@n`): each context or thread opens a session on it in a workspace of its own, unless its first message names one (A2A `message.metadata.workspace`, AG-UI `forwardedProps.nylorun.session.workspace`).
+  - Scopes: `agents:read` and `agents:publish` for agents, `workspaces:read` and `workspaces:write` for workspaces; `agents:write` and `agent-manifests:write` are refused with their new names.
+  - The identity file's `agents` names agents and `workspaces` holds the workspace grants; a protocol 18 file is refused at boot. A token caller reaches the workspaces whose owner guard is its subject, such as the one its session made for itself. `GET /v1/me` reports both grants.
+  - Workspace events (`workspace.*`, with `workspace.created` and `workspace.repointed`) on `GET /v1/workspaces/{id}/events` and `GET /v1/tenant/workspace-events`.
+  - Management API: reset `sessions`, `workspaces` or `all`; credential coverage of `{agent, workspace}`; MCP preview with `workspace`; the Tenant status lists `workspaces`.
+  - Deleting an agent a session pins is `409 agent_in_use`.
+  - core: the protocol 19 scopes (`SUBJECT_SCOPES_19`, `TOKEN_SCOPES_19`), `parseSubjectHeaders(subject, scopes, 19)`, agent name grants, and the schemas of these answers and requests.
+
+- a907616: The Runtime serves protocol 19: agents at `/v1/agents/{name}`, workspaces at `/v1/workspaces/{id}`, and sessions that name an agent version and a workspace, pin the version when they open, and run in a workspace whose sandbox follows them. A Host speaks one protocol; a client of another gets `426`.
+
+  - Agents are definitions at `/v1/agents/{name}`, with the routes agent manifests have at `/v1/agent-manifests`. A publish moves no session, and a delete is refused while a session runs a version.
+  - Workspaces at `/v1/workspaces`: create (`POST`, or `PUT` with an id), read, list by metadata, `keep` and state, change (`PATCH`), and delete with every session in it. Stop, reset, events, disk versions and secrets keep their routes under `/v1/workspaces/{id}`.
+  - `PUT /v1/sessions/{id}` takes `agent` (`name` or `name@n`) and an optional `workspace` (a workspace id, or a session id meaning its workspace). Without one, the session gets a workspace of its own with `keep: false`. The session pins its version when it opens and keeps it.
+  - A workspace's sandbox follows its sessions' versions. Sessions running at once need the same sandbox settings (`409 workspace_sandbox_mismatch` with a `fix`); with no turn running, the workspace is repointed and keeps `/workspace`.
+  - Session reads carry `agent`, `workspace` and `metadata`. `GET /v1/sessions` filters on them, and `DELETE /v1/sessions?metadata.<key>=<value>` deletes every match.
+  - Uploads and session outputs are in a workspace: `POST` and `GET /v1/artifacts` take `workspace`.
+  - core: the answer of `DELETE /v1/sessions?metadata.…` may name the sessions it left (`skipped`).
+
+- c7713b7: Sessions can be deleted with their history (Host feature `session-delete`).
+
+  - `DELETE /v1/sessions/{id}` (`session.delete()` in `@nylorun/agents`) deletes the session, its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The answer is `{ id, deleted, workspaceDeleted }`. The usage ledger keeps the session's model calls, a running turn refuses the delete (`409 session_busy`), and a caller acting for a person deletes only its own sessions. The Tenant's audit records `session.deleted`, and the Agent's stream records `agent.detached` with reason `delete`.
+  - Object store keys and session streams that a delete frees go through a new deletion outbox (`nylorun.deletions`, migration `0057_deletions`). They are deleted after the commit, and the Tenant sweep retries failures with backoff. Deleting an Agent, an artifact, a disk version or the Tenant's sessions no longer ignores a failed Object store delete.
+
+- 55d7a32: The virtual sandbox is removed: every sandbox is a pod on Kubernetes, locally too. An Agent's kind is `pod` (a sandbox with its own `/workspace` volume) or `none`. No protocol change: `virtual` still parses in what was saved before.
+
+  - `PUT /v1/agent-manifests/{name}` refuses `runtime.kind: "virtual"` with `400 virtual_sandbox_removed`, saying to set it to `pod` or `none`; `agentManifests.save` refuses it before sending, and an agent folder whose `runtime.json` names it does not compile (`virtual_sandbox_removed`). `virtualKindRefusal`, `RUNTIME_KINDS` and `VIRTUAL_KIND_REMOVED` in `@nylorun/core/contracts` say the same. Skills need kind `pod`.
+  - An Agent saved with kind `virtual` still reads (`compute.state: "stopped"`) and runs nothing: a session, a turn, a snapshot or a restore on it, and a new Agent or fork from such a version, is `409 virtual_sandbox_removed`, naming the move. `PUT /v1/agents/{id}` with a `pod` version of its manifest gives it a pod in place on any Runtime with sandbox pods (Host feature `computer-move`), keeping its id, sessions, memory, vault and triggers; `from` may name one of its own disk versions.
+  - On a Runtime whose pods are computers, an app's sandbox tool call (`POST /v1/sessions/{id}/sandbox/{tool}`) waits for the Agent's pending disk seed (a restore's, a fork's, `from`'s), as a turn's does, instead of reaching the new, empty volume; past `pods.readyDeadlineMs` it is `409 agent_busy`. The Tenant's in-process harness now reaches computers too.
+  - `NYLORUN_SANDBOX` and the seed's `sandbox.backend` are accepted and ignored. `GET /v1/tenant/sandbox` and the Tenant status report `backend: "local"` while the Tenant's sandboxes service is ready, else none with the reason.
+  - `@nylorun/runtime`: the virtual backend and its `just-bash` dependency are gone from the package and the image, and so is `probeSandboxBackends` (`@nylorun/runtime/node`). `startEphemeralRuntime` takes `pods` instead of `sandboxBackend`. `@nylorun/runtime/testing` exports `localComputers()`, pod Agents for tests without a cluster (it isolates nothing), and `fakeSandboxes()`.
+  - `nylorun local sandbox enable` takes `--context` optionally: without it, it uses `kind-nylorun`, else `orbstack`, else `docker-desktop`, and says how to make a cluster when there is none. `nylorun doctor` reports the cluster sandboxes run on, `nylorun start` says when the Tenant has none, and `nylorun migrate pod` rewrites `"kind": "virtual"` to `"pod"` in a project's JSON files. `nylorun migrate v8` writes kind `pod` where it wrote `virtual`.
+
+  To migrate: snapshot each virtual Agent's disk before upgrading, make a local cluster (`kind create cluster --name nylorun`) and run `nylorun local sandbox enable`, run `nylorun migrate pod`, save the agents again, and move each virtual Agent with `nylorun agents put <id> --manifest <name>`.
+
+- ae281f2: Operators can set a retention for unkept workspaces: `PUT /v1/tenant/sandbox` takes `lifecycle.deleteAfter`, and the setting is off by default.
+
+  - The Tenant sweep deletes an Agent made with `keep: false` once it has gone that long unused. Its sessions and their history, its vault and its disk go with it.
+  - An Agent with `keep: true`, the default, is never deleted by retention.
+  - `PUT /v1/agents/{id}` takes `keep`, both when it creates an Agent and on an existing one.
+  - `GET /v1/tenant/sandbox` reports `effective.lifecycle.deleteAfter` when it is set.
+  - A manifest's own `runtime.lifecycle.deleteAfter` works as before.
+
+### Patch Changes
+
+- c94cca7: The Session Store keeps Agents as workspaces (migration `0056_workspaces`), with no change to the Runtime API:
+
+  - `nylorun.agents` is renamed `nylorun.workspaces`, and `nylorun_streams.agent_events` `nylorun_streams.workspace_events` (`agent_id` is `workspace_id`). Constraints and indexes are renamed with them; row-level security and the vaults' foreign key follow. The stream relay's publication is unchanged.
+  - A workspace's `labels` column is `metadata`. New columns: `keep` (existing rows keep `true`) and `sandbox_agent`, the agent version its sandbox runs (filled from the manifest version an Agent runs). The `manifest_*` columns may be null.
+  - A session's body names its workspace (`workspaceId`, its Agent's id), indexed as `sessions.workspace_id`; a GIN index covers session `metadata`. Artifacts gain a nullable `workspace_id`.
+
+  Scripts and tools that query these tables by name need the new names.
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [909016f]
+- Updated dependencies [5ea7ecb]
+- Updated dependencies [f98b697]
+- Updated dependencies [59b2447]
+- Updated dependencies [1188e61]
+- Updated dependencies [315dd3b]
+- Updated dependencies [a907616]
+- Updated dependencies [c7713b7]
+- Updated dependencies [55d7a32]
+- Updated dependencies [ae281f2]
+- Updated dependencies
+  - @nylorun/core@0.58.0-beta
+  - @nylorun/harness@0.39.1-beta
+
+## 0.61.0-beta
+
+### Minor Changes
+
+- 431e357: The Runtime no longer runs HTTP tools. No protocol changes: the schemas still parse an HTTP target, so a session pinned to a manifest version saved with one reads and runs, and only its HTTP calls fail.
+
+  - A tool call whose target is `{ kind: "http", tool }` is answered by the record as a failed call, `tool.unavailable`, with `HTTP tools are no longer supported: serve tool '<name>' from a remote MCP server (see MIGRATION.md)`; nothing is sent. The Tool Gate's `POST /nylorun/v1/http-calls` answers `200 {ok: true, result: {kind: "failed", code: "tool.unavailable", message}}` and makes no request. A flow's HTTP stage fails as `tool.unavailable` and a Loop's HTTP verifier as `loop.verify-failed`, before anything is sent.
+  - The tool policy decides MCP tool calls and the Runtime's own operations: a stored rule of `kind: "http"` still reads and matches no call.
+  - Credential coverage lists MCP servers only (entries keep `kind: "mcp" | "http"` in the schema), and the `http.client.request.duration` metric is gone.
+  - `@nylorun/core/define` drops `withHttpTarget`, `httpToolOf`, `httpToolRequest`, `HTTP_TOOL_DEFAULT_TIMEOUT_MS`, `flowHttpTarget` and their types; `withStoredHttpTarget` and `storedHttpTargetOf` keep a rebuilt tool's stored HTTP target so its definition hashes as pinned.
+  - `@nylorun/harness`: our harness names an HTTP tool of a pinned manifest by its `http` target and lets the record refuse it; only MCP results take the inline cap.
+  - Studio shows an HTTP tool of a version saved before as no longer supported, notes no tool policy rule on it, and its Traffic view drops the HTTP client metric.
+
+  To move a tool to a remote MCP server, see the migration notes.
+
+- 431e357: HTTP tools are removed. An agent reaches an API through a remote MCP server that serves it as tools (`.mcp({ orders: { type: "streamable-http", url } })`, or `mcp.json` in an agent folder), or through a skill that calls it from the sandbox. No protocol changes.
+
+  - `http()` is gone from `@nylorun/agents` and `@nylorun/core/define`, with `isHttpTarget` and the `HttpTarget` and `HttpToolOptions` types. A flow's `.loop({ verify })` takes a verifier agent only.
+  - `PUT /v1/agent-manifests/{name}` refuses a new version with an HTTP tool, a flow's HTTP stage or a Loop's HTTP verifier, an embedded agent's included, with `400 http_tools_removed`: `HTTP tools are no longer supported: serve tool '<name>' from a remote MCP server, instead of the HTTP tool of agent '<agent>'. See MIGRATION.md.` A dry run lists it among its `errors`, and `agentManifests.save` refuses it before sending. `httpToolRefusal` and `httpToolsOf` in `@nylorun/core/define` say the same.
+  - In an agent folder, `tools/<name>.json` is the error `http_tool_removed`, and so is a `flow.json` stage or Loop `verify` naming one (`{ "tool": "<name>" }`). `folderOfManifest` and `nylorun export --folder` write no tool files and note each HTTP tool they leave out. `nylorun init --example` writes an MCP server and a trigger, and `nylorun migrate v8` names an HTTP tool as something to fix before `apply`.
+  - A version saved before still reads: the manifest schemas still parse `tools[].http`, a flow tool's `http` and a Loop's `verify.http`. The section gaps no longer check an HTTP tool's `credential`.
+  - The Runtime limit `httpToolTimeoutMs` is still accepted and returned, and no longer used.
+
+  To migrate, serve each tool from a Streamable HTTP MCP server and declare the server instead of the tool: the model knows it as `<server>__<tool>`, a tool policy rule names it by `server` and `tool`, and the Agent's vault credential for the server's URL is sent as for any MCP server. A flow's HTTP stage becomes an agent stage whose agent has that MCP server; a Loop's HTTP verifier becomes a verifier agent.
+
+### Patch Changes
+
+- 2e3b9a5: The Runtime's own plugins (`nylorun-memory`, `nylorun-triggers`, `nylorun-plan`, `nylorun-interactions`, `nylorun-artifacts`, `nylorun-sandbox`) are plain Agent Plugins 1.0 packages: each folder holds only `plugin.json` (`$schema`, `name`, `description`, `author`, `license`), `mcp.json` and, where it has any, `skills/`. Their tools, what they need from the runtime and their instructions are code in `@nylorun/core`, with the same content: an agent's tools, words and skills are unchanged.
+
+  A built-in plugin's `sha256` (`harness.engine.plugins[].sha256`) now covers both its files and that code, so it changes once with this release: an agent declaring one of these plugins compiles to a new manifest version on its next save.
+
+- 431e357: The fixture model's release demo also calls an MCP server's `lookup_order`: with no scripted marker, it looks up order `demo-123` with the offered tool named `lookup_order` or `<server>__lookup_order`, so an agent whose order lookup is a tool of a remote MCP server runs the same demo turn.
+- 5b0e7c6: A plugin brings no subagents. Agent Plugins has two kinds of component, skills and MCP servers, so a vendored plugin's `agents/*.md` (`plugins/<name>/agents/`) are package files in every agent folder format: they compile to no subagent, get the `plugin_part_ignored` note any package file gets, and are mounted with the plugin. A plugin holding `agents/` is now mounted whole, in a folder and with the SDK's `.plugin()`. `nylorun check` lists a plugin's skills, servers and mounted files, no longer subagents. To keep one as a subagent, copy its file to the agent folder's own `agents/<name>.md` (`agent-folder/4`): it inherits the library, the plugin's skills and servers included. A manifest that carries a plugin label on an agent used as a tool (Host feature `plugin-subagents`) still runs.
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [ede19f8]
+- Updated dependencies [2e3b9a5]
+- Updated dependencies [431e357]
+- Updated dependencies [431e357]
+- Updated dependencies [5b0e7c6]
+- Updated dependencies
+  - @nylorun/core@0.57.0-beta
+  - @nylorun/harness@0.39.0-beta
+
+## 0.60.5-beta
+
+### Patch Changes
+
+- 0b2d162: Flows only as an agent's tool (Host feature `flows-as-tools`; no protocol bump). Nylorun is a runtime for agents: a flow (workflow manifest v3) is something an agent calls, as a subagent whose body is the flow (a `harness.tools` entry whose `agent` is the flow; `.subagents(flow)` in TypeScript; `agents/<id>/flow.json`, or `agents/<id>.md` with `flow: ./<id>.flow.json`, in a folder), and the Runtime runs it in a linked workflow session. The Runtime no longer takes a flow as an Agent's own manifest:
+
+  - `PUT /v1/agent-manifests/{name}` refuses a new version whose harness section is a flow (`kind: "workflow"`, as JSON or from a folder with `flow.json` at its root) with `400 manifest_is_flow`, which says to call the flow from an agent; a dry run lists it among its `errors`.
+  - `PUT /v1/sessions/{id}` on an Agent whose version is a flow saved before is `409 agent_is_flow`, and so is a message to a session opened on one before; messages queued on such a session fail (`queue.failed`, `queue.start_refused`).
+  - A trigger run on such an Agent is skipped, with reason `agent_is_flow`.
+
+  Versions saved before stay readable, an Agent of one stays readable, and a turn already running on such an Agent runs to its end (`approve` and `respond` still answer it). The workflow sessions the Runtime opens for a flow an agent calls are unchanged.
+
+- 0b2d162: The Runtime runs flows itself. A workflow session's segment (workflow manifest v3, on the flow engine `flow-3`) runs in the Runtime's process, never in a harness: the flow engine moved from `@nylorun/harness` into `@nylorun/runtime`, and it resolves its effects through the same journal a harness's run reaches over the Harness API. A turn journals exactly what it journaled when our harness ran it: the same effect ids (`<turnId>:<segment>:flow:<path>:<kind>:<iterations>`), the same request hashes, the same `flow-3` checkpoint, the same `node.*` and `loop.*` events, and the same concurrency queue (`flowConcurrency`) and fail-fast cancels. An HTTP stage or HTTP verifier goes through the Tenant's Tool Gate with its effect id as `Idempotency-Key`, sent again with the same key after a lost answer, as before. A workflow turn in flight when a Runtime is upgraded resumes on the new one without drift. The Host tuning's `engine.flowValueChars` is read by the Runtime.
+
+  `@nylorun/harness`: our harness runs agents' turns only. `runFlowDurable`, `createFlowCheckpoint`, `resumeFlowCheckpoint` and their types are gone from `/run`, `FLOW_ENGINE_VERSION` from `/compatibility`, and `DEFAULT_FLOW_VALUE_CHARS` and the `flowValueChars` option from `/api`. A `turn.start` with `engine: "flow"`, which the Harness API schema still allows and no Runtime of this version sends, fails with `execution.invalid-input`. An agent still calls a subagent whose body is a flow as one `agent` effect (`<delegationId>:flow`), which the Runtime resolves with a linked workflow session.
+
+- 0915953: The Helm chart's keys provider can now fetch a person's keys from the outside credential source. `keysProvider.outside.url` names the source, and `keysProvider.outside.tokenSecret` names the Secret in the release's namespace that holds its token. Before this, the chart named no outside source, so on Agent Substrate every person's key was refused at the egress ("the Tenant names no outside credential source"). The keys provider's pod also takes `hostAliases`, so it reaches the source the way the gateway does.
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+- Updated dependencies [0b2d162]
+- Updated dependencies
+  - @nylorun/core@0.56.4-beta
+  - @nylorun/harness@0.38.6-beta
+
+## 0.60.4-beta
+
+### Patch Changes
+
+- 65d4384: Agent manifest v9 (Host feature `agent-manifest-v9`): an agent is an Agent Plugin, `plugin` (its instructions, model, output schema, tools, skills, MCP servers, and one `plugins` list of the Runtime's `nylorun-*` plugins, each with the tools it leaves on and `nylorun-memory` with its settings, and the bundled plugins it was composed with), and where it runs is its Runtime Configuration, `runtime` (the runtime section, plus `harness` with the harness's `id`, its own `loop` settings, `toolSearch` and `outputs`, and `roles`). `PUT /v1/agent-manifests/{name}` takes it, and its dry run; the Runtime lowers it to the agent manifest v8 it runs, with the engine features always declared as `agent-folder/3` reads the same plugins, and keeps the document as saved: a version's `manifest` is the lowered body, its new `document` the v9 document, and its `hash` the document's (Session Store migration `0055`). A tracking Agent moves between v8 and v9 versions as between two v8 versions. A v9 manifest that does not lower is `400`, naming each reason.
+
+  `@nylorun/core`: `AgentManifestV9Schema`, `AgentManifestSchemaAny` and the `PutAgentManifestRequestSchema` that takes either; `lowerManifestV9` and `lowerManifestV9Checked` in `/define`; agent plugin folders (a folder with `plugin.json` at its root and an `AGENT.md` with no `format`, compiler `agent-plugin/1`), which compile to the v9 document (`document`) and the v8 body it lowers to; `folderPluginEdit`; and the JSON Schemas `agent-manifest/v9.json`, `agent-folder/v1/agent-plugin-md.json` and `agent-folder/v1/agent-plugin-runtime.json`.
+
+  `@nylorun/agents`: `client.agentManifests.save` and `plan` take a v9 document, lower it to check it, and send it as authored.
+
+  `nylorun`: `nylorun migrate folder <dir> --to plugin` makes an `agent-folder/1`–`4` folder an agent plugin, writing only when an `agent-folder/3` or `4` folder compiles to the same agent manifest (and loop manifest hash), and when an `agent-folder/1` or `2` folder keeps every agent's tools and its memory settings; read-only memory, which `agent-folder/3` can't say, is `nylorun-memory`'s settings. It stops on a replaced wording (`engine.instructions`), subagent folders and flows. `nylorun check` and `nylorun apply` take an agent plugin folder.
+
+- 65d4384: The Runtime serves `update_plan`, `ask` and `request_connection` itself. For the root agent of an agent that declares the Runtime's plugins, the `nylorun` server lists them when the version's loop settings turn them on (`plan`, `ask`, `connections`), in a turn whose first segment started on this Runtime; a turn that started before keeps them in its harness. A harness calls one as a tool of the `nylorun` server or as the new `runtime` operation of the same name, and needs no code of its own: `update_plan` records `plan.updated` as core journals the call; `ask` and `request_connection` are answered `pending`, the turn pauses on a `response` interaction whose id is the call's effect id (metadata `kind: "question"` or `kind: "connection"`, as before, so A2A, AG-UI and the SDKs read it unchanged), and `respond` settles the call with the answer the model reads (`Answer: <value>`, `Connected: <app>` or `Not connected: <app>`). No tool policy decides a question or a connection.
+
+  The Harness API's `runtime` target takes the operations `update_plan`, `ask` and `request_connection`, an additive change within v5 (JSON Schema `harness-api/v5.10.json`). `@nylorun/core/engine` adds the plan's and the interactions' shared rules and wording (`planOf`, `planAnswerOf`, `questionOf`, `connectionOf`, `questionAnswerOf`, `connectionAnswerOf`, …), which our harness now uses too. Our harness calls these tools as `runtime` effects in a turn whose facts list them, and runs them itself, as before, otherwise.
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [65d4384]
+- Updated dependencies [f58c6c5]
+- Updated dependencies [65d4384]
+- Updated dependencies
+  - @nylorun/core@0.56.3-beta
+  - @nylorun/harness@0.38.5-beta
+
+## 0.60.3-beta
+
+### Patch Changes
+
+- f64d035: The Runtime lists its own tools as the `nylorun` server in a turn's MCP facts (`turn.start.mcp` and the `session.mcp` answer), for each agent of the tree that declares the Runtime's plugins: `memory` when the session's Agent has a memory, and `triggers` for the root agent when the version declares them, with the definitions our engine offers and the plugins' text. A harness calls one as an MCP tool, `{kind: "mcp", server: "nylorun", tool}`, and core serves it as it journals the intent, policed and recorded as the `runtime` operation of the same name; a `nylorun` tool the facts don't list for the call's agent is `tool.unknown`. So any harness that speaks the Harness API gets the Agent's memory and triggers with no code of its own; the example harness (`examples/harness-minimal`) now offers them.
+
+  `@nylorun/core/engine` adds `runtimeServerFacts`, `runtimeOperationOf`, `isRuntimeServerTarget` and `withRuntimeServerFacts`. Our harness keeps the names, order, targets and effect names of these tools, so what the model reads and every effect's request hash are unchanged, and takes their definitions from the facts when the Runtime lists them. No message or schema of Harness API 5 changes.
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [f64d035]
+- Updated dependencies [f64d035]
+- Updated dependencies
+  - @nylorun/core@0.56.2-beta
+  - @nylorun/harness@0.38.4-beta
+
 ## 0.60.2-beta
 
 ### Patch Changes

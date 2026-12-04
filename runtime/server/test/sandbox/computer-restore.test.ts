@@ -18,7 +18,7 @@ import type { ModelProvider } from "../../src/core/provider.js";
 import { computerHandler } from "../../src/harness/computer.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import type { ExecRequest, SandboxHandle } from "../../src/sandbox/types.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, saveManifest } from "../support/agents.js";
 
@@ -62,7 +62,7 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
+const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
 const view = async (id: string) => (await call("GET", path(id))).body;
 
 async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => boolean, ms = 20_000): Promise<T> {
@@ -151,7 +151,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
-    sandbox: { backend: "virtual" },
     // The harness as a service: its own SandboxManager per computer, no store.
     harness: "ws",
     sweepIntervalMs: 1_000,
@@ -177,9 +176,9 @@ describe("a computer restored mid-session", { timeout: 90_000 }, () => {
   it("sends the session's next bash to the new volume, not the last one", async () => {
     const id = "restore/one";
     await saveManifest(runtime.url, headers, manifestOf(bot, { name: "restore-one", runtime: { kind: "pod" } }));
-    const made = await until("created", () => call("PUT", path(id), { manifest: "restore-one" }), (reply) => reply.status !== 409);
+    const made = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
     expect(made.status, JSON.stringify(made.body)).toBe(200);
-    const opened = await call("PUT", "/v1/sessions/restore-s1", { requestId: "open-restore-s1", agent: id, ownerUserId: "app:ada" });
+    const opened = await call("PUT", "/v1/sessions/restore-s1", { requestId: "open-restore-s1", agent: "restore-one", workspace: id, ownerUserId: "app:ada" });
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
 
     // The first turn opens the computer through the harness, which keeps its access.

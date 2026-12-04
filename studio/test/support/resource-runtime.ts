@@ -7,11 +7,11 @@ import { tenantStatus } from "./tenant-status.ts";
 
 export const TENANT = "tn_00000000000000000000000001";
 export const SESSION = "s-resource";
-/** A virtual Agent pinned to `analyst-box@2`; v3 is the latest. */
+/** A kept pod workspace whose sandbox runs `analyst-box@2` (v3 is the latest); `s-resource` runs in it. */
 export const AGENT = "team/build";
-/** A pod Agent tracking `pod-box`, with setup commands and an input file. */
+/** A pod workspace a session made for itself, on `pod-box@1`: setup commands and an input file. */
 export const POD = "team/pod";
-/** An Agent pinned to `analyst-box@3`, whose session waits on a person: it sorts first. */
+/** A kept workspace without a sandbox, on `analyst-box@3`, whose session waits on a person: it sorts first. */
 export const ASKING = "z-last";
 export const INPUT_ARTIFACT = "af_01k7aaaaaaaaaaaaaaaaaaaaaa";
 const time = "2026-10-10T00:00:00.000Z";
@@ -51,43 +51,43 @@ const entry = {
   contentType: "text/html",
   sha256: "b".repeat(64),
 };
+/** What a workspace's sandbox runs: analyst-box v2's runtime section, resolved. */
+const githubSlot = { type: "bearer", url: "https://api.githubcopilot.com/mcp/" };
 const runtime = {
+  image: "python:3.13-slim",
   resources: { cpus: 1, memory: "1024MiB" },
   network: { allowedHosts: ["pypi.org"] },
   harness: "nylorun",
   lifecycle: { idle: "15m" },
+  secrets: { github: githubSlot },
 };
-const agent = (id: string, fields: Record<string, unknown> = {}) => ({
+/** A workspace as `GET /v1/workspaces/{id}` answers it (protocol 19). */
+const workspace = (id: string, fields: Record<string, unknown> = {}) => ({
   id,
-  manifest: "analyst-box@2",
-  resolvedVersion: 2,
-  manifestHash: "m2",
-  tracking: "pinned",
-  targetVersion: null,
-  waitingFor: null,
-  failedVersion: null,
-  startCheck: null,
-  kind: "virtual",
-  harness: "nylorun",
   owner: null,
-  labels: { project: "build" },
   state: "sleeping",
   attention: [],
   desired: "on",
-  compute: { state: "ready" },
-  runtime,
+  compute: {
+    state: "ready",
+    pod: { desired: "running", observed: "running", volumeGeneration: 1, hostEpoch: 1 },
+  },
   limits: {
     artifacts: { fileBytes: 1, totalBytes: 1 },
     skills: { totalBytes: 1 },
     disk: { versionBytes: 1, versionEntries: 1 },
   },
   sessions: [{ id: SESSION, ownerUserId: "alice", status: "idle", activeTurnId: null }],
-  slots: [{ name: "github", type: "bearer", required: false, set: true }],
   disk: { latestVersion: null, operation: null },
-  forkedFrom: null,
   lastUsedAt: time,
   createdAt: time,
   updatedAt: time,
+  keep: true,
+  metadata: { project: "build" },
+  kind: "pod",
+  sandbox: runtime,
+  sandboxAgent: { name: "analyst-box", version: 2 },
+  deleteAt: null,
   ...fields,
 });
 /** A flow agent's manifest, saved once: its harness is a workflow (not in the list, opened by name). */
@@ -109,7 +109,10 @@ const digest = {
   createdAt: time,
   agents: 0,
 };
-/** A saved agent manifest's versions: v3 is the latest. */
+/**
+ * A saved agent's versions: v3 is the latest. v1 and v2 give its sessions a pod; v3 dropped
+ * the sandbox (kind none).
+ */
 const analystBox = (version: number) => ({
   name: "analyst-box",
   version,
@@ -123,9 +126,9 @@ const analystBox = (version: number) => ({
       mcpServers: { github: { name: "github", type: "streamable-http", url: "https://api.githubcopilot.com/mcp/" } },
     },
     runtime: {
-      kind: "virtual",
-      network: { allowedHosts: ["pypi.org"] },
+      ...(version === 3 ? { kind: "none" } : { kind: "pod", image: "python:3.13-slim", network: { allowedHosts: ["pypi.org"] } }),
       lifecycle: { idle: "15m" },
+      secrets: { github: githubSlot },
       triggers: { "weekly-kpi": { schedule: "0 8 * * 1", timezone: "Europe/Berlin", session: "kpi", prompt: "Write the weekly KPI digest." } },
     },
   },
@@ -135,6 +138,33 @@ const analystBox = (version: number) => ({
   // v1 was saved as JSON; v2 and v3 from an agent folder.
   ...(version === 1 ? {} : { source: { compiler: "agent-folder/1", ...sourceSize(version) } }),
 });
+/** The pod's runtime section: an image, setup commands and an input file. */
+const podRuntime = {
+  image: "python:3.13-slim",
+  resources: { cpus: 1, memory: "1024MiB" },
+  storage: "5GiB",
+  network: { allowedHosts: ["pypi.org"] },
+  harness: "nylorun",
+  lifecycle: { idle: "15m" },
+  setup: [{ command: "pip install -r requirements.txt", cwd: "/workspace/app" }],
+  files: [{ artifactId: INPUT_ARTIFACT, version: 1, path: "/workspace/data" }],
+};
+/** An agent whose sessions get a pod with setup commands and an input file; saved once, as JSON. */
+const podBox = {
+  name: "pod-box",
+  version: 1,
+  hash: "p1",
+  manifest: {
+    manifestSchemaVersion: 8,
+    name: "pod-box",
+    description: "Runs Python in a pod.",
+    harness: { instructions: ["Run the scripts."] },
+    runtime: { kind: "pod", ...podRuntime },
+  },
+  savedBy: { actor: "application" },
+  createdAt: time,
+  agents: 1,
+};
 /** The agent folder analyst-box v2 and v3 were saved from: v3 changed AGENT.md and added a skill. */
 export const SOURCE_AGENT_MD = "---\nname: analyst-box\ndescription: Answers questions about data.\n---\nAnalyse the data.\n";
 const sourceEntries = (version: number) => [
@@ -147,11 +177,13 @@ const sourceSize = (version: number) => ({
   files: sourceEntries(version).length,
   bytes: sourceEntries(version).reduce((sum, entry) => sum + entry.size, 0),
 });
-const asking = agent(ASKING, {
-  manifest: "analyst-box@3",
-  resolvedVersion: 3,
-  tracking: "pinned",
-  labels: { team: "data" },
+/** A workspace whose sandbox was last pointed at `analyst-box@3` (no sandbox); its session waits on a person. */
+const asking = workspace(ASKING, {
+  sandboxAgent: { name: "analyst-box", version: 3 },
+  kind: "none",
+  sandbox: { harness: "nylorun", lifecycle: { idle: "15m" }, secrets: { github: githubSlot } },
+  compute: { state: "ready" },
+  metadata: { team: "data" },
   owner: "local-developer",
   state: "input_required",
   attention: [{ state: "input_required", sessionId: "s-ask", reason: "paused" }],
@@ -177,28 +209,23 @@ const input = {
   labels: { purpose: "input" },
   versions: [version(1, "text/plain")],
 };
-const pod = (id: string) =>
-  agent(id, {
-    manifest: "pod-box",
-    resolvedVersion: 1,
-    tracking: "tracking",
-    kind: "pod",
-    runtime: {
-      image: "python:3.13-slim",
-      resources: { cpus: 1, memory: "1024MiB" },
-      storage: "5GiB",
-      network: { allowedHosts: ["pypi.org"] },
-      harness: "nylorun",
-      lifecycle: { idle: "15m" },
-      setup: [{ command: "pip install -r requirements.txt", cwd: "/workspace/app" }],
-      files: [{ artifactId: INPUT_ARTIFACT, version: 1, path: "/workspace/data" }],
-    },
-    compute: {
-      state: "running",
-      pod: { desired: "running", observed: "running", volumeGeneration: 1, hostEpoch: 1 },
-    },
-    sessions: [],
-  });
+/** A pod workspace a session made for itself (not kept), on `pod-box@1`. */
+const pod = workspace(POD, {
+  sandboxAgent: { name: "pod-box", version: 1 },
+  sandbox: podRuntime,
+  metadata: {},
+  keep: false,
+  deleteAt: "2027-01-10T00:00:00.000Z",
+  sessions: [],
+});
+/** `team/build` as its page reads it: its disk keeps versions, and two sessions run in it. */
+const build = workspace(AGENT, {
+  disk: { latestVersion: 2, operation: null },
+  sessions: [
+    { id: SESSION, ownerUserId: "alice", status: "idle", activeTurnId: null },
+    { id: "s-other", ownerUserId: "bob", status: "running", activeTurnId: "t9" },
+  ],
+});
 const secret = {
   name: "github",
   type: "bearer",
@@ -207,7 +234,9 @@ const secret = {
 };
 const summary = {
   id: SESSION,
-  agentId: AGENT,
+  workspace: AGENT,
+  agent: { name: "analyst-box", version: 2, hash: "m2" },
+  metadata: {},
   ownerUserId: "alice",
   status: "idle",
   activeTurnId: null,
@@ -233,48 +262,6 @@ const event = {
   payload: { artifactId: file.artifactId, version: 1, name: file.name },
 };
 
-const trigger = (status: string) => ({
-  id: "weekly-kpi",
-  kind: "schedule",
-  origin: "manifest",
-  title: null,
-  createdSessionId: null,
-  status,
-  pausedReason: status === "paused" ? "manual" : null,
-  schedule: "0 8 * * 1",
-  timezone: "Europe/Berlin",
-  session: "kpi",
-  nextRunAt: status === "active" ? "2026-10-12T06:00:00.000Z" : null,
-  lastRunAt: time,
-  prompt: "Write the weekly KPI report.",
-});
-const run = {
-  id: "run-1",
-  triggerId: "weekly-kpi",
-  kind: "schedule",
-  dueAt: time,
-  firedAt: time,
-  late: false,
-  status: "started",
-  reason: null,
-  sessionId: SESSION,
-  turnId: "t1",
-  queuedMessageId: null,
-};
-const memoryVersion = {
-  id: "mv1",
-  path: "conventions/release.md",
-  fromPath: null,
-  operation: "create",
-  bytes: 24,
-  contentSha256: "c".repeat(64),
-  actor: "agent:analyst-box@2",
-  sessionId: SESSION,
-  turnId: "t1",
-  triggerRunId: null,
-  createdAt: time,
-};
-
 /** `artifactReads: false`: a Host without artifact pages. */
 export async function resourceRuntime({ artifactReads = true } = {}) {
   const requests: {
@@ -284,8 +271,10 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     range?: string;
     ifMatch?: string;
   }[] = [];
-  let refreshes = 0;
-  let triggerStatus = "active";
+  // `team/build`'s events: one more after the first read of them all.
+  const buildEvents = [{ seq: 0, type: "workspace.created" }];
+  // The sessions Studio opened.
+  const created = new Map<string, Record<string, unknown>>();
   // The Tenant's settings, as its page reads and changes them.
   let toolRules: unknown[] = [
     { effect: "deny", server: "github", tool: "delete_repository", reason: "Repositories are deleted by people" },
@@ -328,17 +317,6 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       placement: sandboxConfig.placement ?? { "*": { hosts: ["harness-container", "sandbox"] } },
     };
   };
-  let memories = [
-    {
-      path: "conventions/release.md",
-      bytes: 24,
-      contentSha256: "c".repeat(64),
-      description: "How releases are named",
-      version: 1,
-      updatedAt: time,
-      content: "Releases are named vN.\n",
-    },
-  ];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -372,16 +350,20 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         },
       });
     if (path === "/v1/tenant") return send(200, tenantStatus(TENANT, "Resource fixture", [AGENT, ASKING, POD]));
-    if (path === "/v1/agents") return send(200, { agents: [agent(AGENT), asking, pod(POD)] });
-    if (path === "/v1/agent-manifests")
-      return send(200, { manifests: [analystBox(3), { ...analystBox(1), name: "pod-box", manifest: { ...analystBox(1).manifest, name: "pod-box" } }] });
-    if (path === "/v1/agent-manifests/analyst-box") return send(200, analystBox(3));
-    if (path === "/v1/agent-manifests/digest" || path === "/v1/agent-manifests/digest/versions/1") return send(200, digest);
-    if (path === "/v1/agent-manifests/digest/versions") {
+    if (path === "/v1/workspaces") return send(200, { workspaces: [workspace(AGENT), asking, pod] });
+    if (path === "/v1/agents") return send(200, { manifests: [analystBox(3), podBox] });
+    if (path === "/v1/agents/pod-box" || path === "/v1/agents/pod-box/versions/1") return send(200, podBox);
+    if (path === "/v1/agents/pod-box/versions") {
+      const { manifest: _, name: __, ...rest } = podBox;
+      return send(200, { name: "pod-box", latest: 1, versions: [rest] });
+    }
+    if (path === "/v1/agents/analyst-box") return send(200, analystBox(3));
+    if (path === "/v1/agents/digest" || path === "/v1/agents/digest/versions/1") return send(200, digest);
+    if (path === "/v1/agents/digest/versions") {
       const { manifest: _, name: __, ...rest } = digest;
       return send(200, { name: "digest", latest: 1, versions: [rest] });
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions")
+    if (path === "/v1/agents/analyst-box/versions")
       return send(200, {
         name: "analyst-box",
         latest: 3,
@@ -390,21 +372,21 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           return rest;
         }),
       });
-    if (/^\/v1\/agent-manifests\/analyst-box\/versions\/[1-3]$/.test(path))
+    if (/^\/v1\/agents\/analyst-box\/versions\/[1-3]$/.test(path))
       return send(200, analystBox(Number(path.split("/")[5])));
-    if (/^\/v1\/agent-manifests\/analyst-box\/versions\/[23]\/source$/.test(path)) {
+    if (/^\/v1\/agents\/analyst-box\/versions\/[23]\/source$/.test(path)) {
       const n = Number(path.split("/")[5]);
       return send(200, { name: "analyst-box", version: n, compiler: "agent-folder/1", ...sourceSize(n), entries: sourceEntries(n) });
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions/3/source/files/AGENT.md") {
+    if (path === "/v1/agents/analyst-box/versions/3/source/files/AGENT.md") {
       res.writeHead(200, { "content-type": "text/markdown" });
       return res.end(SOURCE_AGENT_MD);
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions/3/source/files/files%2Flogo.png") {
+    if (path === "/v1/agents/analyst-box/versions/3/source/files/files%2Flogo.png") {
       res.writeHead(200, { "content-type": "image/png" });
       return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x00]));
     }
-    if (path === "/v1/agent-manifests/analyst-box/source/diff") {
+    if (path === "/v1/agents/analyst-box/source/diff") {
       if (url.searchParams.get("from") !== "2" || url.searchParams.get("to") !== "3")
         return send(404, { code: "not_found", message: "Version 1 of agent manifest analyst-box was saved as JSON: it has no source." });
       const [before, after] = [sourceEntries(2), sourceEntries(3)];
@@ -423,7 +405,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       return (res.writeHead(404), res.end());
     if (/^\/v1\/files\/sha256:[0-9a-f]{64}$/.test(path) && req.method === "PUT")
       return send(201, { file: path.slice("/v1/files/".length), size: Buffer.byteLength(raw), contentType: "application/octet-stream" });
-    if (path === "/v1/agent-manifests/uploaded" && req.method === "PUT") {
+    if (path === "/v1/agents/uploaded" && req.method === "PUT") {
       assert.equal(req.headers["content-type"], "application/vnd.nylorun.folder+json");
       const manifest = { manifestSchemaVersion: 8, name: "uploaded", description: "Uploaded from Studio.", harness: { instructions: ["Work."] } };
       if (url.searchParams.get("dryRun") === "true")
@@ -450,22 +432,12 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         warnings: [],
       });
     }
-    if (path.startsWith("/v1/agent-manifests/"))
-      return send(404, { code: "manifest_not_found", message: "Agent manifest not found" });
-    if (path === "/v1/agents/team%2Fbuild" && req.method === "GET")
-      return send(
-        200,
-        agent(AGENT, {
-          disk: { latestVersion: 2, operation: null },
-          sessions: [
-            { id: SESSION, ownerUserId: "alice", status: "idle", activeTurnId: null },
-            { id: "s-other", ownerUserId: "bob", status: "running", activeTurnId: "t9" },
-          ],
-        }),
-      );
-    if (path === "/v1/agents/team%2Fpod" && req.method === "GET") return send(200, pod(POD));
-    if (path === "/v1/agents/z-last" && req.method === "GET") return send(200, asking);
-    if (path === "/v1/agents/team%2Fbuild/versions")
+    if (path.startsWith("/v1/agents/"))
+      return send(404, { code: "agent_not_found", message: "No agent has this name" });
+    if (path === "/v1/workspaces/team%2Fbuild" && req.method === "GET") return send(200, build);
+    if (path === "/v1/workspaces/team%2Fpod" && req.method === "GET") return send(200, pod);
+    if (path === "/v1/workspaces/z-last" && req.method === "GET") return send(200, asking);
+    if (path === "/v1/workspaces/team%2Fbuild/versions")
       return send(200, {
         agentId: AGENT,
         artifactId: disk.artifactId,
@@ -475,7 +447,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           { version: 1, bytes: 2048, createdAt: time },
         ],
       });
-    if (path === "/v1/agents/team%2Fbuild/snapshot" && req.method === "POST")
+    if (path === "/v1/workspaces/team%2Fbuild/snapshot" && req.method === "POST")
       return send(200, {
         agentId: AGENT,
         artifactId: disk.artifactId,
@@ -488,107 +460,68 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         unchanged: false,
         createdAt: time,
       });
-    if (path === "/v1/agents/team%2Fbuild/restore" && req.method === "POST")
+    if (path === "/v1/workspaces/team%2Fbuild/restore" && req.method === "POST")
       return send(200, { agentId: AGENT, restored: JSON.parse(raw).version, status: "done" });
-    if (/^\/v1\/agents\/team%2Fbuild\/versions\/\d+$/.test(path) && req.method === "DELETE")
+    if (/^\/v1\/workspaces\/team%2Fbuild\/versions\/\d+$/.test(path) && req.method === "DELETE")
       return send(200, { agentId: AGENT, version: Number(path.split("/")[5]), deleted: true });
-    if (/^\/v1\/agents\/[^/]+\/fork$/.test(path) && req.method === "POST") {
-      const body = JSON.parse(raw);
-      const plan = {
-        source: decodeURIComponent(path.split("/")[3]!),
-        id: body.id,
-        kind: "virtual",
-        manifest: { name: "analyst-box", version: body.manifest === "analyst-box@3" ? 3 : 2 },
-        disk: body.disk === "empty" ? null : body.disk,
-        setup: false,
-        secrets: { copied: body.secrets === "none" ? [] : ["github"], dropped: [], missing: [] },
-        changes: body.manifest === "analyst-box@3" ? [{ path: "harness.instructions", from: [], to: [] }] : [],
-        sessions: 2,
-      };
-      if (body.dryRun) return send(200, { dryRun: true, plan });
-      return send(201, {
-        agent: agent(body.id, {
-          manifest: body.manifest ?? "analyst-box",
-          resolvedVersion: plan.manifest.version,
-          forkedFrom: { agent: plan.source, disk: typeof body.disk === "number" ? body.disk : 2 },
-          sessions: [],
-        }),
-        plan: { ...plan, disk: typeof body.disk === "number" ? body.disk : 2 },
-      });
-    }
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "PUT") {
-      const body = JSON.parse(raw);
-      const id = decodeURIComponent(path.split("/")[3]!);
-      const at = body.manifest.lastIndexOf("@");
+    // Made, or found: a new one has no sessions and no sandbox yet.
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "PUT") {
+      const body = JSON.parse(raw) as { owner?: string; metadata?: Record<string, string> };
       return send(
         200,
-        agent(id, {
-          manifest: body.manifest,
-          resolvedVersion: at > 0 ? Number(body.manifest.slice(at + 1)) : 3,
-          tracking: at > 0 ? "pinned" : "tracking",
-          labels: body.labels ?? {},
+        workspace(decodeURIComponent(path.split("/")[3]!), {
           owner: body.owner ?? null,
+          metadata: body.metadata ?? {},
           sessions: [],
+          kind: "none",
+          sandbox: null,
+          sandboxAgent: null,
+          compute: { state: "ready" },
         }),
       );
     }
-    // Any other Agent Studio created reads back as a fresh virtual one.
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "GET" && !path.endsWith("/missing"))
-      return send(200, agent(decodeURIComponent(path.split("/")[3]!), { sessions: [] }));
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "DELETE")
-      return send(200, { id: decodeURIComponent(path.split("/")[3]!), deleted: true });
-    if (path === "/v1/agents/team%2Fbuild/secrets") return send(200, { secrets: [secret] });
-    if (/^\/v1\/agents\/team%2Fbuild\/secrets\/[^/]+$/.test(path) && req.method === "PUT") {
-      const body = JSON.parse(raw);
-      return send(200, {
-        name: decodeURIComponent(path.split("/")[5]!),
-        type: body.type,
-        binding: body.url ? { url: body.url } : body.allowedHosts ? { allowedHosts: body.allowedHosts } : {},
-        createdAt: time,
-      });
+    if (path === "/v1/workspaces/team%2Fbuild" && req.method === "PATCH") {
+      const { requestId: _, ...patch } = JSON.parse(raw) as Record<string, unknown>;
+      return send(200, { ...build, ...patch });
     }
-    if (/^\/v1\/agents\/[^/]+\/secrets$/.test(path)) return send(200, { secrets: [] });
-    if (path === "/v1/agents/team%2Fbuild/triggers")
-      return send(200, { triggers: [trigger(triggerStatus)] });
-    if (/^\/v1\/agents\/team%2Fbuild\/triggers\/weekly-kpi\/(?:pause|resume)$/.test(path) && req.method === "POST") {
-      triggerStatus = path.endsWith("/pause") ? "paused" : "active";
-      return send(200, { triggers: [trigger(triggerStatus)] });
+    // Any other workspace Studio made reads back with no sessions and no sandbox.
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "GET" && !path.endsWith("/missing"))
+      return send(
+        200,
+        workspace(decodeURIComponent(path.split("/")[3]!), {
+          sessions: [],
+          kind: "none",
+          sandbox: null,
+          sandboxAgent: null,
+          compute: { state: "ready" },
+        }),
+      );
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "DELETE")
+      return send(200, { id: decodeURIComponent(path.split("/")[3]!), deleted: true, sessions: 2 });
+    if (path === "/v1/workspaces/team%2Fbuild/secrets") return send(200, { secrets: [secret] });
+    if (/^\/v1\/workspaces\/team%2Fbuild\/secrets\/[^/]+$/.test(path) && req.method === "PUT")
+      return send(200, { ...secret, name: decodeURIComponent(path.split("/")[5]!), rotatedAt: time });
+    if (/^\/v1\/workspaces\/[^/]+\/secrets$/.test(path)) return send(200, { secrets: [] });
+    if (path === "/v1/workspaces/team%2Fbuild/events") {
+      // Its connections: none. Its lifecycle, from the seq asked for.
+      if (url.searchParams.has("types")) return send(200, { events: [] });
+      const from = Number(url.searchParams.get("from") ?? 0);
+      const events = buildEvents
+        .filter((event) => event.seq >= from)
+        .map((event) => ({
+          schema: "nylorun.workspace-event/1",
+          eventId: `workspace_${event.seq}`,
+          tenantId: TENANT,
+          workspaceId: AGENT,
+          time,
+          payload: {},
+          ...event,
+        }));
+      if (buildEvents.length === 1) buildEvents.push({ seq: 1, type: "workspace.attached" });
+      return send(200, { events });
     }
-    if (path === "/v1/agents/team%2Fbuild/triggers/weekly-kpi/run" && req.method === "POST")
-      return send(200, { run: { ...run, id: "run-now", firedAt: "2026-10-11T00:00:00.000Z" } });
-    if (path === "/v1/agents/team%2Fbuild/runs") return send(200, { runs: [run], nextCursor: null });
-    if (path === "/v1/agents/team%2Fbuild/memories")
-      return send(200, { memories: memories.map(({ content: _, ...rest }) => rest), nextCursor: null });
-    if (/^\/v1\/agents\/team%2Fbuild\/memories\/[^/]+$/.test(path)) {
-      const found = memories.find((m) => m.path === decodeURIComponent(path.split("/")[5]!));
-      if (!found) return send(404, { code: "memory_not_found", message: "Memory not found" });
-      if (req.method === "DELETE") {
-        memories = memories.filter((m) => m !== found);
-        return send(200, { path: found.path, deleted: 1 });
-      }
-      return send(200, found);
-    }
-    if (path === "/v1/agents/team%2Fbuild/memory_versions")
-      return send(200, { versions: [memoryVersion], nextCursor: null });
-    if (path === "/v1/agents/team%2Fbuild/events") {
-      const seq = refreshes++;
-      return send(200, {
-        events: [
-          {
-            schema: "nylorun.agent-event/1",
-            eventId: `agent_${seq}`,
-            tenantId: TENANT,
-            agentId: AGENT,
-            seq,
-            time,
-            type: seq === 0 ? "agent.created" : "agent.attached",
-            payload: {},
-          },
-        ],
-      });
-    }
-    if (path.startsWith("/v1/agents/"))
-      return send(404, { code: "not_found", message: "Agent not found" });
+    if (path.startsWith("/v1/workspaces/"))
+      return send(404, { code: "not_found", message: "Workspace not found" });
     if (path === "/v1/sessions")
       return send(
         200,
@@ -606,11 +539,40 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
             }
           : { sessions: [summary] },
       );
+    // A new session: in the workspace named (or a session's), or one of its own. The workspace
+    // whose session waits on a person runs other sandbox settings: a session on another version
+    // is refused there, as the Runtime does while a turn runs.
+    const opened = path.match(/^\/v1\/sessions\/([^/]+)$/u);
+    if (req.method === "PUT" && opened) {
+      const body = JSON.parse(raw) as { agent: string; workspace?: string; metadata?: Record<string, string>; ownerUserId?: string };
+      const named = body.workspace === SESSION ? AGENT : body.workspace;
+      if (named === ASKING)
+        return send(409, {
+          status: "rejected",
+          code: "workspace_sandbox_mismatch",
+          message: `Workspace ${ASKING}'s sandbox runs analyst-box@3 for session s-asking, and ${body.agent} needs other sandbox settings (kind).`,
+          fix: "Wait for those turns to end, or cancel them, then send again; or open this session in another workspace.",
+        });
+      const id = decodeURIComponent(opened[1]!);
+      const [name, version] = body.agent.split("@");
+      const session = {
+        ...summary,
+        id,
+        ownerUserId: body.ownerUserId ?? "application",
+        agent: { name, version: Number(version ?? 3), hash: `m${version ?? 3}` },
+        workspace: named ?? `ws_${id.slice(0, 8)}`,
+        metadata: body.metadata ?? {},
+        status: "idle",
+        activeTurnId: null,
+      };
+      created.set(id, session);
+      return send(200, session);
+    }
+    const made = opened ? created.get(decodeURIComponent(opened[1]!)) : undefined;
+    if (made && req.method === "GET") return send(200, made);
     if (path === `/v1/sessions/${SESSION}`)
       return send(200, {
         ...summary,
-        manifest: { name: "analyst-box", version: 2 },
-        manifestHash: "h",
         harness: "nylorun",
         mcpSnapshot: null,
         mcpDiagnostics: [],
@@ -656,7 +618,11 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     }
     if (path === "/v1/artifacts")
       return send(200, {
-        artifacts: [file, folder].map(({ versions: _, ...a }) => a),
+        // A workspace's: its sessions' and its uploads. The resource session runs in AGENT.
+        artifacts: (url.searchParams.has("workspace") && url.searchParams.get("workspace") !== AGENT
+          ? []
+          : [file, folder]
+        ).map(({ versions: _, ...a }) => a),
       });
     if (path === "/v1/artifacts/a-report") return send(200, file);
     if (path === "/v1/artifacts/a-disk") return send(200, disk);
@@ -790,9 +756,10 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       return send(200, { providers: [] });
     if (path === "/v1/tenant/model") return send(200, { configured: false });
     if (path === "/v1/tenant/credential-coverage" && req.method === "POST") {
-      const { agentId } = JSON.parse(raw);
+      const { agent, workspace } = JSON.parse(raw);
       return send(200, {
-        agentId,
+        agent: { name: String(agent).split("@")[0], version: 2 },
+        workspace,
         complete: true,
         entries: [
           {
@@ -802,8 +769,8 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
             url: "https://api.githubcopilot.com/mcp/",
             required: false,
             status: "covered",
-            credential: { agentId, name: "github" },
-            message: "Sends the Agent's github credential.",
+            credential: { workspace, name: "github" },
+            message: "Sends the workspace's github credential.",
           },
         ],
       });

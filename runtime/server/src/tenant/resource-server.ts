@@ -58,11 +58,12 @@ export function protectedResourceMetadata(
   const issuers = config.issuers?.issuers ?? [];
   if (issuers.length === 0) return undefined;
   // `studio` signs a person in to Studio; no Runtime API route asks for it.
-  const granted = new Set(issuers.flatMap((issuer) => issuer.config.allowedScopes));
+  const granted = new Set<string>(issuers.flatMap((issuer) => issuer.config.allowedScopes));
+  const known: readonly string[] = TOKEN_SCOPES;
   return {
     resource: resourceOf(config, incoming),
     authorization_servers: issuers.map((issuer) => issuer.config.issuer),
-    scopes_supported: TOKEN_SCOPES.filter((scope) => granted.has(scope)),
+    scopes_supported: known.filter((scope) => granted.has(scope)),
     bearer_methods_supported: ["header"],
     resource_name: "Nylorun Runtime API",
   };

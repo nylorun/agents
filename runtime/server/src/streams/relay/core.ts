@@ -255,8 +255,12 @@ export function createStreamRelay(options: StreamRelayOptions): StreamRelay {
     const rows = await record.readRange(queue.tenantId, queue.sessionId, from, to);
     const own = rows.filter((row) => row.generation === generation);
     if (own.length < to - from) {
-      // The record no longer has them (a reset deleted the session): nothing to re-send.
-      if (await obsolete({ ...queue, seq: from, generation, body: null })) {
+      // The record no longer has them (a reset, or a delete, deleted the session): nothing to
+      // re-send.
+      if (
+        (await obsolete({ ...queue, seq: from, generation, body: null })) ||
+        (record.hasSession !== undefined && !(await record.hasSession(queue.tenantId, queue.sessionId)))
+      ) {
         settle(queue, (row) => row.generation <= generation);
         return undefined;
       }

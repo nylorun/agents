@@ -56,11 +56,9 @@ import {
   fitSnapshot,
   isSnapshot,
   mcpDiscovered,
-  mcpFactsOf,
   type McpDiagnostic,
   type McpSnapshot,
 } from "../mcp/snapshot.js";
-import { turnManifestOf } from "../tenant/session.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { sandboxWorkspaceKey, workspacePrefix } from "../sandbox/records.js";
 import type { RunOf } from "../tenant/run-grants.js";
@@ -68,12 +66,12 @@ import { abortKind } from "../tenant/worker.js";
 import { BlobRangeError } from "../blob/index.js";
 import { openDefinitionFile, readDefinitionFile } from "../tenant/definition-files.js";
 import { recordIntent, recordOutcome } from "./record.js";
+import { runtimeServerTurnOf, turnMcpOf } from "./start.js";
 import { createArtifactSeam, type ArtifactScope } from "./artifacts.js";
 import { RecordEntryTooLargeError } from "../record/index.js";
 import { redactTokens } from "./redact.js";
 import { beat, renewEveryMs, tokenOf } from "./renew.js";
 import { hostTuning } from "../tuning.js";
-import { passStartCheck } from "../tenant/agent-versions.js";
 
 /** Who is on the other end of a connection. */
 export interface HarnessPeer {
@@ -224,8 +222,6 @@ const OUTPUTS: readonly string[] = [
 export interface HarnessApiServerOptions {
   /** How long an offered run waits for a harness. Default `harnessApi.offerWaitMs` (Host tuning). */
   offerWaitMs?: number;
-  /** The sandbox backend preference a harness that serves workspaces selects with. */
-  sandboxPreference?: string;
 }
 
 export function createHarnessApiServer(
@@ -313,8 +309,8 @@ export function createHarnessApiServer(
         return {
           api: HARNESS_API_VERSION,
           tenantId: ctx.config.tenantId,
-          // A pod's engine runs its sandbox's backend, whatever the Tenant's preference.
-          sandbox: { backend: connection.host ? null : (options.sandboxPreference ?? null) },
+          // Nothing to choose: a harness runs the one backend it has (a pod's engine, `local`).
+          sandbox: { backend: null },
           renewEveryMs: renewEveryMs(ctx),
         };
       }
@@ -429,8 +425,6 @@ export function createHarnessApiServer(
           "invalid",
           `Environment ${connection.host.sandboxId} runs the ${expected} harness, and this pod says ${name}`
         );
-      // Its pod started on the version it switched to, setup done: the start check passed.
-      if (environment?.startCheck) await passStartCheck(ctx, connection.host.sandboxId, connection.host.epoch);
     }
     return name;
   };
@@ -563,8 +557,10 @@ export function createHarnessApiServer(
             run.connection ? writerOf(run.connection, run.grant.runId) : undefined
           );
       }
-      // The turn's manifest: a variant may have disabled tools.
-      return current.mcpSnapshot ? { mcp: mcpFactsOf(current.mcpSnapshot, turnManifestOf(current)) } : {};
+      // The turn's manifest: a variant may have disabled tools. The Runtime's own server, `nylorun`,
+      // as `turn.start.mcp` lists it.
+      const mcp = turnMcpOf(current, await runtimeServerTurnOf(t, current));
+      return mcp ? { mcp } : {};
     });
   };
 

@@ -37,11 +37,13 @@ import {
   type TenantContext,
 } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
+import { discardBlobs, drainDeletions, queueBlobDeletions } from "../tenant/deletions.js";
 import {
   artifactQuota,
   artifactUsage,
   environmentOfSession,
   tightest,
+  workspaceOfSession,
   totalSubject,
   type ArtifactQuota,
   type ArtifactUsage,
@@ -61,6 +63,11 @@ export interface UploadInput {
   readonly contentType?: string;
   /** The session a new artifact belongs to. Required when acting for a person. */
   readonly sessionId?: string;
+  /**
+   * Protocol 19: the workspace a new artifact with no session is in. One with a session is in
+   * that session's workspace.
+   */
+  readonly workspaceId?: string;
   readonly labels?: Readonly<Record<string, string>>;
   /** The body's declared length (`Content-Length`): one past the limits is refused unread. */
   readonly declaredBytes?: number;
@@ -231,8 +238,9 @@ export async function uploadArtifact(
 ): Promise<Uploaded> {
   const name = input.artifactId === undefined ? checkArtifactName(input.name) : undefined;
   // Where it goes and how much room is left, before a byte is stored.
-  const { quota, usage, sessionId, fileName } = await ctx.store.tx(async (t) => {
+  const { quota, usage, sessionId, workspaceId, fileName } = await ctx.store.tx(async (t) => {
     let sessionId: string | null;
+    let workspaceId: string | null = null;
     let fileName = name;
     if (input.artifactId !== undefined) {
       const prior = await readableArtifact(t, input.artifactId, access);
@@ -245,9 +253,18 @@ export async function uploadArtifact(
         fail(400, "Acting for a person, an artifact belongs to one of their sessions: name sessionId");
       if (input.sessionId !== undefined) await sessionOf(t, input.sessionId, access);
       sessionId = input.sessionId ?? null;
+      workspaceId = await workspaceOfSession(t, sessionId);
+      if (input.workspaceId !== undefined) {
+        if (sessionId !== null && workspaceId !== input.workspaceId)
+          fail(400, `Session ${sessionId} runs in workspace ${workspaceId}, not ${input.workspaceId}: name one of them.`);
+        const workspace = await t.environment(input.workspaceId);
+        if (!workspace || workspace.pod?.desired === "deleted")
+          fail(404, `No workspace has the id ${input.workspaceId}.`, { code: "workspace_not_found" });
+        workspaceId = input.workspaceId;
+      }
     }
-    const quota = await artifactQuota(t, await environmentOfSession(t, sessionId));
-    return { quota, usage: await artifactUsage(t, quota), sessionId, fileName };
+    const quota = await artifactQuota(t, workspaceId ?? (await environmentOfSession(t, sessionId)));
+    return { quota, usage: await artifactUsage(t, quota), sessionId, workspaceId, fileName };
   });
   const contentType = input.contentType ?? contentTypeFor(fileName!);
   const room = artifactRoom(quota, usage);
@@ -325,6 +342,7 @@ export async function uploadArtifact(
           createdAt,
           updatedAt: createdAt,
           environmentId: null,
+          workspaceId,
           audience: input.audience ?? null,
         };
         version = {
@@ -362,21 +380,30 @@ export async function uploadArtifact(
     });
   } catch (error) {
     // Nothing references the object: it was garbage from the start.
-    await ctx.blobs.delete(key).catch(() => undefined);
+    await discardBlobs(ctx, [key]);
     throw error;
   }
   // A repeated write stored nothing of its own: its object is garbage too.
-  if (!uploaded.created) await ctx.blobs.delete(key).catch(() => undefined);
+  if (!uploaded.created) await discardBlobs(ctx, [key]);
   return uploaded;
 }
 
-/** The caller's artifacts: of one session, or of every session it reaches. */
+/** The caller's artifacts: of one session, of one workspace (protocol 19), or of every session it reaches. */
 export async function listArtifacts(
   ctx: TenantContext,
-  filter: { sessionId?: string },
+  filter: { sessionId?: string; workspaceId?: string },
   access: ArtifactAccess,
 ): Promise<{ artifacts: ArtifactView[] }> {
   return ctx.store.tx(async (t) => {
+    if (filter.workspaceId !== undefined) {
+      // A person reaches a workspace's artifacts of their own sessions only.
+      const rows = await t.listArtifacts({ workspaceId: filter.workspaceId });
+      const reachable: ArtifactRow[] = [];
+      for (const row of rows)
+        if (access === undefined || (row.sessionId !== null && (await sessionOf(t, row.sessionId, access).then(() => true, () => false))))
+          reachable.push(row);
+      return { artifacts: reachable.map((row) => artifactView(row)) };
+    }
     if (filter.sessionId !== undefined) {
       await sessionOf(t, filter.sessionId, access);
       return { artifacts: (await t.listArtifacts({ sessionId: filter.sessionId })).map((row) => artifactView(row)) };
@@ -453,17 +480,17 @@ export async function deleteArtifact(
   const keys = await ctx.store.tx(async (t) => {
     const found = await readableArtifact(t, id, access);
     if (found.environmentId !== null)
-      fail(409, `Artifact ${id} holds Agent ${found.environmentId}'s disk versions: delete them with DELETE /v1/agents/{id}/versions/{version}, or delete the Agent.`);
+      fail(409, `Artifact ${id} holds workspace ${found.environmentId}'s disk versions: delete them with DELETE /v1/workspaces/{id}/versions/{version}, or delete the workspace.`);
     if (found.sessionId !== null) await lockedSession(t, found.sessionId, access);
     if (found.kind === "folder") await t.lockArtifactQuota();
     const row = await readableArtifact(t, id, access, { lock: true });
     const content = row.kind === "folder" ? await t.artifactContentShas({ artifactId: row.id }) : [];
-    const keys = await t.deleteArtifact(row.id);
+    const keys = await queueBlobDeletions(t, await t.deleteArtifact(row.id));
     await collectContent(ctx.blobs, t, content);
     if (row.sessionId !== null)
       await t.event(row.sessionId, null, "artifact.deleted", { artifactId: row.id, name: row.name });
     return keys;
   });
-  for (const key of keys) await ctx.blobs.delete(key).catch(() => undefined);
+  await drainDeletions(ctx, { keys });
   return { artifactId: id, deleted: true };
 }

@@ -29,11 +29,11 @@ try {
   if (clientNodeOnly.length)
     throw new Error(`@nylorun/agents/client loaded Node-only modules: ${clientNodeOnly.join(", ")}`);
   const sdk = await import("@nylorun/agents");
-  for (const name of ["Agent", "createClient", "http", "harnessSectionOf", "sectionGaps"])
+  for (const name of ["Agent", "createClient", "harnessSectionOf", "sectionGaps"])
     if (typeof sdk[name] !== "function")
       throw new Error(`Missing SDK export ${name}`);
   // Executors were removed in protocol 3, subject tokens and the browser client in protocol 7,
-  // Action endpoints in protocol 8: no such export or subpath remains.
+  // Action endpoints in protocol 8, and HTTP tools (`http`): no such export or subpath remains.
   for (const name of [
     "connectAgents",
     "createActionHandler",
@@ -43,6 +43,7 @@ try {
     "createBrowserClient",
     "TokensClient",
     "PublishableKeysClient",
+    "http",
   ])
     if (name in sdk) throw new Error(`Removed SDK export ${name} is still exported`);
   const browserEntry = await import("@nylorun/agents/browser").then(

@@ -3,6 +3,475 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Protocol 16–18 removed
+
+**Breaking.** A Host serves protocol 19 only: a protocol 16–18 client gets `426`, and
+`NYLORUN_RUNTIME_PROTOCOL` is no longer read. Upgrade every client to a protocol 19 release
+first (see the next entry).
+
+- **No Agents, moves, fork or restart.** `/v1/agent-manifests`, `/v1/agents/{id}` as an Agent
+  (with `restart` and `fork`), `/v1/agents/{id}/triggers`, `/runs`, `/memories`,
+  `/v1/webhooks/{id}`, `/v1/runs/stream` and `/v1/tenant/agent-events` are gone, and so are the
+  optional Host features `agent-triggers`, `api-triggers` and `computer-move`. A session keeps the
+  version it opened on; a publish moves none.
+- **Stored data.** Migration `0058` drops what a workspace kept of the Agent it was: its
+  manifest name, version and hash, its tracking or pinned reference, the version it moved to or
+  failed on, its start check and where it was forked from. The version its sandbox runs stays
+  (`sandboxAgent`). Memories, memory versions, triggers and their runs stay in the database,
+  unread.
+- **Sessions on removed built-ins.** A session opened before on a version that uses memory,
+  triggers or `selfWake` keeps its history, and its next turn is refused with
+  `409 builtin_unavailable`: publish a version without them and open a new session.
+- **Secrets without slots.** `PUT /v1/workspaces/{id}/secrets/{name}` with `{ "value": "…" }` in
+  a workspace whose sandbox runs no version with secret slots (a new workspace, say) writes an
+  `environment_variable`; it was `400`.
+- **Host tuning.** `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are gone: a tuning file
+  that sets them stops the Host at start, naming the key. Remove them.
+- **Error codes say workspace.** A workspace's refusals are `workspace_busy`,
+  `workspace_lost`, `workspace_unavailable`, `workspace_owner_mismatch` and
+  `workspace_not_granted` (`agent_busy`, `agent_lost`, `agent_unavailable`,
+  `agent_owner_mismatch` and `agent_not_granted` before), and a missing agent or version is
+  `agent_not_found` or `agent_version_not_found` (`manifest_not_found` before). The codes of
+  removed features (`agent_fixed_field`, `manifest_in_use`, `trigger_expired`, `trigger_paused`,
+  `memory_conflict`) are gone.
+- **`@nylorun/core` drops the protocol 16–18 names.** The Agent instance schemas
+  (`AgentViewSchema`, `PutAgentRequestSchema`, `ListAgentsResponseSchema`, `AgentPageSchema`,
+  `DeleteAgentResponseSchema`, fork, move, restart and dry-run plans) and the trigger and run
+  route schemas are gone. The protocol 19 schemas lose their `V19` suffix
+  (`PutSessionRequestSchema`, `SessionViewSchema`, `SessionSummarySchema`,
+  `ListSessionsResponseSchema`, `SessionListItemSchema`, `SessionPageSchema`, `MeResponseSchema`,
+  `ResetTenantRequestSchema`, `CredentialCoverageRequestSchema`, `CredentialCoverageSchema`,
+  `TenantStatusSchema`, `McpPreviewRequestSchema`), and so do the scopes (`SUBJECT_SCOPES`,
+  `TOKEN_SCOPES`, `ISSUER_SCOPES`, `CALLER_SCOPES`, `RENAMED_SCOPES`); `parseSubjectHeaders`
+  takes no protocol. The OpenAPI components are renamed the same way.
+- **Fix: secret slots of a version with no sandbox.** A session on a `kind: none` version now
+  points a workspace with no sandbox at its version, as one on a pod version does, so the
+  version's secret slots apply: `{ "value": "…" }` takes the slot's type and URL, and the MCP
+  server gets the credential. A workspace with a pod is left as it is.
+
+# Agents, sessions and workspaces (protocol 19)
+
+**Breaking.** The Runtime speaks protocol 19: an agent is a named, versioned definition, a
+session names the agent it runs and the workspace it runs in, and a workspace is where sessions
+run. A protocol 16–18 client gets `426`, so upgrade the Runtime, `@nylorun/agents`,
+`@nylorun/admin`, Studio and the CLI together. Custom harnesses need no change: the Harness API
+is still 5, and `turn.start.agent.id` carries the workspace's id.
+
+This release starts from an empty database: no migration of protocol 18 data (agent manifests,
+Agents, their sessions and disks) is offered. Back up what you need, then start the new Runtime
+on a new database (locally, `nylorun local reset`, or a new Tenant) and publish your agents
+again.
+
+- **Agent manifests are agents.** `/v1/agent-manifests/{name}` is `/v1/agents/{name}`, with the
+  same body, versions, source, diff and `dryRun`. The `PUT` publishes the next version. Deleting
+  an agent while a session pins one of its versions is `409 agent_in_use` (was
+  `manifest_in_use`).
+- **Agents are workspaces.** What `/v1/agents/{id}` was, an id with a vault, a sandbox and its
+  `/workspace` disk, is a workspace at `/v1/workspaces/{id}`, and it names no agent: `POST`
+  (a new `ws_` id), `PUT` (get or create), `GET`, `PATCH` (`metadata`, `keep`, `owner`) and
+  `DELETE`. Labels are `metadata`. Stop, reset, events, snapshot, restore, disk versions and
+  secrets keep their routes under `/v1/workspaces/{id}`.
+- **Sessions name an agent and a workspace.** `PUT /v1/sessions/{id}` takes
+  `{ agent: "name" | "name@n", workspace?, metadata?, ownerUserId?, info?, role? }`.
+  `workspace` names a workspace, or a session meaning its workspace; left out, the session gets
+  a workspace of its own (`keep: false`), deleted with its last session. `ownerUserId` defaults
+  to `application` for an application key. Session reads carry `agent`, `workspace` and
+  `metadata` in place of `agentId` and `manifest`, and `GET /v1/sessions` filters on `agent`,
+  `workspace`, `status` and `metadata.<key>`.
+- **Sessions keep their version.** A session pins the version it opened on and never moves; a
+  new version reaches new sessions only. Pin a version with `name@n`.
+- **A workspace's sandbox follows its session.** Sessions running at once in one workspace need
+  the same sandbox settings, otherwise `409 workspace_sandbox_mismatch` with a `fix`. With no
+  turn running, the workspace is pointed at the new session's version and keeps `/workspace`;
+  setup runs again, so keep it idempotent.
+- **Sessions and workspaces can be deleted.** `DELETE /v1/sessions/{id}`,
+  `DELETE /v1/sessions?metadata.<key>=<value>`, and `DELETE /v1/workspaces/{id}`, which deletes
+  every session in it with its history (`409 workspace_busy` while a turn runs).
+- **Retention is the operator's.** A workspace a session made for itself (`keep: false`) is
+  deleted, with its sessions, once unused for the Tenant's `lifecycle.deleteAfter`
+  (`PUT /v1/tenant/sandbox`); a workspace you create keeps until deleted (`keep: true`). A
+  version's `runtime.lifecycle.deleteAfter` is ignored, with a publish warning.
+- **Names say workspace.**
+  - Scopes: `agents:write` is `workspaces:write`, `agent-manifests:write` is `agents:publish`,
+    `workspaces:read` is new, and `agents:read` reads agents. The old names are refused, with
+    the new one.
+  - The identity file: `agents` names the agents a token may open sessions on (`*` or names),
+    and `workspaces` holds the workspace grants (`p/*` prefixes and ids, as `agents` did). A
+    protocol 18 file (an `agents` entry with `/`, or `agents` without `workspaces`) stops the
+    boot. See [Identity and access](../self-hosting/identity.md#upgrading-from-protocol-18).
+  - Events: `agent.*` workspace events are `workspace.*` (`workspace.created`, `.resumed`,
+    `.suspended`, `.egress`, …), with `workspaceId`, and `workspace.repointed` is new.
+  - Error codes: `workspace_sandbox_mismatch`, `workspace_busy`, `workspace_lost`,
+    `workspace_unavailable`, `workspace_not_found`, `workspace_owner_mismatch`,
+    `workspace_not_granted`, `agent_not_found`, `agent_version_not_found` and `agent_in_use`.
+- **A2A and AG-UI route to agents.** `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` name
+  an agent (`name` or `name@n`, percent-encoded). Each context or thread opens a session in a
+  workspace of its own unless its first message names one: A2A's `message.metadata.workspace`,
+  AG-UI's `forwardedProps.nylorun.session.workspace`. `createA2aHandler` and `createAgUiHandler`
+  take agent names in `agents`, and the AG-UI `session` callback may answer `workspace` and
+  `metadata`.
+- **`@nylorun/agents`.** `client.agents` is the agents: `publish`, `publishFolder`, `plan`,
+  `planFolder`, `get`, `list`, `versions`, `source`, `sourceDiff` and `delete` (was
+  `client.agentManifests` with `save` and `saveFolder`). `client.workspaces` is the workspaces:
+  `create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `snapshot`, `restore`,
+  `versions`, `delete`, `events` and `secrets`. `createSession({ agent, workspace?, metadata?,
+  message? })` opens a session and, with `message`, starts its first turn; `listSessions` and
+  `sessions.page` filter on `agent`, `workspace`, `status` and `metadata`, and
+  `deleteSessions({ metadata })` deletes in bulk. `client.runs`, the trigger and memory methods,
+  `fork`, `restart` and `plan` of an Agent are gone.
+- **`@nylorun/admin`.** `tenant.reset` takes `sessions`, `workspaces` or `all`;
+  `tenant.exportAgentEvents` is `exportWorkspaceEvents`; `coverage({ agent, workspace })` and
+  `mcp.preview({ url, workspace })` name a workspace in place of `agentId`; `tenant.status()`
+  lists `workspaces`.
+- **The CLI.** `nylorun apply` publishes. `nylorun agents` is the agents (`list`, `get`,
+  `versions`, `diff`, `rm`), `nylorun workspaces` the workspaces, and `nylorun sessions create
+  --agent <name> [--workspace <id>]` opens a session. The old `agent-manifests` group and the
+  Agent verbs under `agents` are refused with the command to use, and `tenant reset` takes
+  `--sessions`, `--workspaces` or `--all`.
+- **The Management API.** `GET /v1/tenant/workspace-events` replaces
+  `/v1/tenant/agent-events`. `POST /v1/tenant/reset` takes `sessions` (with the workspaces
+  sessions made for themselves), `workspaces` or `all` (`agents` is refused).
+  `POST /v1/tenant/credential-coverage` takes `{ agent, workspace }`,
+  `POST /v1/tenant/mcp/preview` takes `workspace`, and `GET /v1/tenant` lists `workspaces`.
+- **Memory, triggers, fork and restart are gone.** Their routes are not served, and the
+  `nylorun-memory` and `nylorun-triggers` built-ins and `selfWake` are refused at publish
+  (`400 builtin_unavailable`).
+
+**To move an app,** publish each agent (`client.agents.publish`, or `nylorun apply`), create the
+workspaces your sessions share and write their secrets there (`client.workspaces.put(id)`,
+`client.workspaces.secrets.put(id, name, { value })`), then open sessions with
+`createSession({ agent: "triage", workspace: id })`. A session that needs no shared disk or
+credentials can leave `workspace` out.
+
+# Memory and triggers refused in new versions
+
+The Runtime no longer saves a new version that uses the memory or triggers built-ins. There is
+no protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version are as they
+were.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "builtin_unavailable"` for a manifest with `harness.memory`, `harness.engine.triggers`,
+  `runtime.triggers` or `runtime.selfWake: true`, which is what an agent plugin or a folder that
+  lists `nylorun-memory` or `nylorun-triggers` lowers to. `details.fields` names them and `fix`
+  says what to remove. A dry run lists the refusal among its errors, and `agentManifests.save`
+  and `saveFolder` in `@nylorun/agents` refuse before sending.
+- **What was saved before keeps working.** Stored versions read as they did, and Agents on them
+  keep their memory, triggers and wakes, with their routes and `nylorun agents memories` and
+  `triggers`.
+
+**To keep saving an agent,** remove `memory` from its harness section (or `nylorun-memory` from
+its plugins), and `triggers` and `selfWake` from its runtime section (or `nylorun-triggers`), then
+save it again.
+
+# The virtual sandbox removed: every sandbox is a pod
+
+Kind `virtual`, an emulated shell and filesystem in the harness process, was removed. Every
+sandbox is a pod on Kubernetes, locally too: an Agent's kind is `pod` (a sandbox with its own
+`/workspace` volume, kept across stops until a reset) or `none` (no sandbox). There is no
+protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version are as they
+were, and `virtual` still parses in what was saved before.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "virtual_sandbox_removed"` for a runtime section of kind `virtual`, and
+  `agentManifests.save` refuses it before sending. An agent folder whose `runtime.json` says
+  `"kind": "virtual"` does not compile (the error `virtual_sandbox_removed`).
+- **An Agent saved with it runs nothing until it moves.** It still reads (`kind: "virtual"`,
+  `compute.state: "stopped"`), and a session opened on it, a turn, a snapshot or a restore is
+  `409 virtual_sandbox_removed`, as is making or forking an Agent from such a version.
+- **Skills need a pod.** A manifest with skills needs `runtime.kind: "pod"` (the gap is
+  `422 manifest_inconsistent`, as with kind `none`).
+- **A local Tenant needs a cluster for any sandbox.** Without one, an Agent of kind `pod` is
+  `409 agent_unavailable`, and the message says what to run. `nylorun doctor` reports the
+  cluster it would use; `nylorun start` says when the Tenant has none.
+- **`NYLORUN_SANDBOX` and the seed's `sandbox.backend` choose nothing.** Both are accepted and
+  ignored. `GET /v1/tenant/sandbox` reports `backend: "local"` (`isolation: "container"`) once
+  the Tenant's sandboxes service is ready, else `backend: null` with the reason.
+- **`@nylorun/runtime`.** `probeSandboxBackends` (`@nylorun/runtime/node`) is gone, the
+  `sandboxBackend` option of `startEphemeralRuntime` is replaced by `pods`, and the runtime
+  image no longer ships `just-bash`. Tests that need a sandbox without a cluster use
+  `localComputers()` from `@nylorun/runtime/testing`, which runs each pod's commands as plain
+  processes in a temporary directory: it isolates nothing.
+
+**Before you upgrade,** take a disk version of each virtual Agent whose files you want to keep
+(`POST /v1/agents/{id}/snapshot`, or `nylorun agents snapshot <id>`): the new Runtime cannot read
+a virtual workspace.
+
+**Set up a cluster.** Locally, [kind](https://kind.sigs.k8s.io) on your Docker engine, once
+per machine, then once per Tenant:
+
+```sh
+kind create cluster --name nylorun
+npx nylorun@beta local sandbox enable
+```
+
+Docker Desktop's or OrbStack's Kubernetes works too (`enable` uses `kind-nylorun`, else
+`orbstack`, else `docker-desktop`; `--context` names another). On Linux, create the kind cluster
+with `networking.apiServerAddress: "172.17.0.1"` in a config file (`kind create cluster --name
+nylorun --config <file>`), so the Tenant's containers reach its API server, and pass
+`--host-address 172.17.0.1` to `enable`. A Runtime on the Helm chart has its cluster already.
+
+**Rewrite the kind.** `npx nylorun@beta migrate pod` rewrites `"kind": "virtual"` to
+`"kind": "pod"` in the JSON files of a project (`runtime.json`, `runtime.manifest.json`, an agent
+manifest) and names the source files that set it in code. Then save the agents again.
+
+**Move each virtual Agent.** A `PUT` that names a `pod` version of its manifest gives it a pod
+in place, with its id, sessions, memory, vault and triggers, and its volume seeded from the disk
+version you took:
+
+```sh
+npx nylorun@beta agents put users/ada/support --manifest support
+```
+
+or `PUT /v1/agents/{id}` with `{ "manifest": "support", "from": { "agent": "<its id>", "version":
+"latest" } }` to seed its volume from its own last disk version. Without `from`, the volume
+starts empty.
+
+# HTTP tools removed
+
+An agent reaches an API through a remote MCP server that serves it as tools, or through a skill
+that calls it from the sandbox. HTTP tools are no longer supported: `http()` is gone from
+`@nylorun/agents`, and so are an agent's tool with `http`, a flow's HTTP stage (a tool node with
+`http`), a Loop's HTTP verifier (`verify: { http }`) and an agent folder's `tools/<name>.json`.
+There is no protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version
+are as they were.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "http_tools_removed"` for a manifest with an HTTP tool, an HTTP stage or an HTTP
+  verifier, an embedded agent's included, and names the first: `HTTP tools are no longer
+  supported: serve tool 'lookup_order' from a remote MCP server, instead of the HTTP tool of
+  agent 'support'.` A dry run lists it among its `errors`, and `agentManifests.save` refuses it
+  before sending.
+- **A folder does not compile.** `tools/<name>.json` is the error `http_tool_removed`, and so is
+  a `flow.json` stage or a loop's `verify` that names one (`{ "tool": "<name>" }`).
+  `nylorun export --folder` no longer writes tool files: it notes each HTTP tool it leaves out.
+- **What was saved still reads.** A manifest version saved with HTTP tools, the Agents made from
+  it and their sessions read as before. Their calls of such a tool fail to the model with
+  `tool.unavailable` and the reason, and a flow's HTTP stage fails the same way (an HTTP
+  verifier as `loop.verify-failed`); nothing is sent. Sessions and call listings still show the
+  calls made before (`toolKind: "http"`), and a tool policy rule of `kind: "http"` still reads
+  and matches no call. The Runtime limit `httpToolTimeoutMs` is still accepted and returned, and
+  no longer used. Credential coverage lists MCP servers only, and the
+  `http.client.request.duration` metric is gone.
+- **Harness API.** An effect whose `target` is `{ kind: "http", tool }` still parses; core
+  answers it `completed` with a `tool.unavailable` failure instead of `execute`. The Tool Gate's
+  `POST /nylorun/v1/http-calls` answers `200 { ok: true, result: { kind: "failed", code:
+  "tool.unavailable", message } }` and makes no request.
+
+**Move a tool to a remote MCP server.** Serve the same operation as a tool of a Streamable HTTP
+MCP server (the MCP SDKs' `McpServer` with a Streamable HTTP transport, or a gateway in front of
+your API), and declare the server instead of the tool. Before:
+
+```ts
+const lookupOrder = http({
+  name: "lookup_order",
+  input: z.object({ orderId: z.string() }),
+  url: "https://orders.example.com/lookup",
+  credential: "ORDERS_TOKEN",
+});
+export const support = Agent({ id: "support" }).tools(lookupOrder);
+```
+
+After, with the server at `https://orders.example.com/mcp` listing `lookup_order`:
+
+<!-- doc-test: typescript -->
+```ts
+import { Agent } from "@nylorun/agents";
+
+export const support = Agent({ id: "support" }).mcp({
+  orders: { type: "streamable-http", url: "https://orders.example.com/mcp" },
+});
+```
+
+In a folder, delete `tools/lookup_order.json` and declare the server in `mcp.json`
+(`Bearer ${ORDERS_TOKEN}` names the slot it authenticates with):
+
+```json
+{
+  "mcpServers": {
+    "orders": {
+      "type": "streamable-http",
+      "url": "https://orders.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${ORDERS_TOKEN}" }
+    }
+  }
+}
+```
+
+- The model knows the tool as `<server>__<tool>` (`orders__lookup_order`): say so in the
+  instructions if they name it.
+- A tool policy rule names it by `server` and `tool`: `{"effect": "ask", "server": "orders",
+  "tool": "lookup_order"}` in place of `{"effect": "ask", "tool": "lookup_order"}` (a rule without
+  `server` still matches it).
+- The credential is the MCP server's: the Agent's vault entry bound to the server's URL (or, in
+  an agent manifest, the slot its `credential` names) is sent as for any MCP server, so write it
+  for the new URL.
+- **A flow's HTTP stage** becomes an agent stage: an agent whose MCP server has the tool, told to
+  call it with its input and return the answer (`.output(schema)` keeps the stage's output typed).
+  In a folder, `{ "tool": "publish" }` becomes `{ "agent": "publisher" }` with
+  `agents/publisher/AGENT.md` and its `mcp.json`.
+- **A Loop's HTTP verifier** becomes a verifier agent (`verify: editor`), which may call your
+  service through an MCP server to decide.
+
+The examples serve their tools this way: `examples/agents/shared/tools/service.ts` serves each
+group of tools as an MCP server at `/<group>/mcp`.
+
+# Agent Plugins are read as Agent Plugins 1.0.0 says
+
+Breaking for a plugin without `$schema`, and for a plugin's subagents. The agent folder compiler (`plugins/<name>/`) and the SDK
+(`.plugin()` and a `harness.manifest.json`'s `plugins`) read a plugin by the same checks, those of
+the [Agent Plugins 1.0.0](https://agent-plugins.org) specification.
+
+- **`plugin.json` needs `$schema`.** Add `"$schema":
+  "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`. Without it, or with another one, the
+  plugin is refused (`plugin_invalid`, `PluginError` with code `plugin.schema-missing` or
+  `plugin.schema-unsupported`). Only `plugin.json` refuses a plugin: bad JSON, an invalid `name`, a
+  field of the wrong type. An unknown field and a non-object `extensions` are warnings, and an
+  extension namespace is ignored.
+- **A plugin's servers are in its root `mcp.json`, with its `$schema`.** Claude Code's `.mcp.json`
+  is no longer read: move its servers to `mcp.json` with `"$schema":
+  "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`. An `mcp.json` without that `$schema`, or
+  that is not valid, is a warning and the plugin has no servers; it is no longer a folder error.
+- **A server Nylorun cannot load is skipped with a warning.** A `stdio` server no longer throws
+  (`plugin.mcp-stdio`) or fails the folder: it is skipped, as are an invalid server, Claude Code's
+  `"type": "http"` (write `streamable-http`) and `ws`. `sse` still loads, with a deprecation
+  warning. A `harness.manifest.json`'s own `mcp.json` still refuses a `stdio` server.
+- **A plugin's headers are sent as written.** `${NAME}` or `Bearer ${NAME}` in a plugin's header no
+  longer derives a secret slot in an agent folder: Agent Plugins expands no placeholder there. Give
+  the server its slot in `AGENT.md` instead: `mcpServers: { github: { credential: GITHUB_TOKEN } }`.
+  The agent folder's own `mcp.json` keeps its `${NAME}` slots.
+- **A plugin's skill that does not conform to Agent Skills is skipped** with a warning
+  (`plugin_skill_skipped`) instead of failing the folder.
+- **Other clients' parts are package files.** A plugin's hooks, commands, `.claude-plugin/` and other
+  files get the same note as any file Nylorun does not read, and are mounted with the plugin.
+- **A plugin brings no subagents.** Agent Plugins has two kinds of component, skills and MCP
+  servers, so a plugin's `agents/*.md` are package files too: they compile to no subagent in any
+  format, get the same note, and are mounted with the plugin. `nylorun check` no longer lists
+  subagents on a plugin's line. To keep one as a subagent, copy its file to the agent folder's own
+  `agents/<name>.md` (`agent-folder/4`); it inherits the library, the plugin's skills and servers
+  included.
+
+# Flows run in the Runtime, as tools agents call
+
+Nylorun is a runtime for agents, not a workflow orchestrator: a flow (workflow manifest v3, with
+its Switch, Map, Loop, verifiers and HTTP stages) is something an agent calls, and the Runtime
+runs it. Upgrade the Runtime with the packages: it is the Host feature `flows-as-tools`, an
+optional feature and no protocol bump.
+
+- **Call a flow from an agent.** Make the flow a subagent of an agent: a `harness.tools` entry
+  whose `agent` is the flow (`.subagents(flow)` in TypeScript; in a folder, the flow's folder as
+  `agents/<id>/`, with its `flow.json` and its own flat `agents/`, or `agents/<id>.md` with
+  `flow: ./<id>.flow.json` under `agent-folder/4`). The agent calls it with `{ task }`; the flow's
+  first stage gets the task, the Runtime runs the flow in a session of its own, linked to the
+  call and on the agent's Agent, and the flow's output (or its failure) is the tool's result.
+  Give the flow a `description`: the agent's model reads it to decide when to call it.
+
+  ```ts
+  const research = Agent({ id: "research", description: "Researches a question. Give it the question as the task." })
+    .pipe(searcher, summarizer);
+  const lead = Agent({ id: "lead" }).instructions("Pass the question to research.").subagents(research);
+  await client.agentManifests.save({ agent: lead });
+  ```
+
+  A folder whose `flow.json` is at its root moves down one level: the flow's `AGENT.md` (no
+  body), `flow.json`, `tools/` and `agents/` go to `agents/<id>/`, and the root gets an
+  `AGENT.md` with the calling agent's instructions; `runtime.json` and files named from the root
+  (`/schemas/...`) stay where they are.
+- **A flow is no longer an Agent's own manifest.** `PUT /v1/agent-manifests/{name}` refuses a new
+  version whose harness section is a flow (`kind: "workflow"`, as JSON or from a folder with
+  `flow.json` at its root) with `400 manifest_is_flow`, and a dry run lists it among its
+  `errors`. `PUT /v1/sessions/{id}` on an Agent whose version is a flow saved before is
+  `409 agent_is_flow`, and so is a message to a session opened on one before; messages already
+  queued on such a session fail (`queue.failed`, `queue.start_refused`). A trigger run on such an
+  Agent is skipped with reason `agent_is_flow`. Versions saved before, their Agents and their
+  sessions stay readable, and a turn already running on such an Agent runs to its end
+  (`approve` and `respond` still answer it). Save the flow as a subagent of an agent, move the
+  Agent to that version (`PUT /v1/agents/{id}`), and open new sessions there.
+- **The Runtime runs flows itself.** A workflow session's segment runs in the Runtime's own
+  process, never in a harness, and journals what it journaled before: the same effect ids
+  (`<turnId>:<segment>:flow:<path>:<kind>:<iterations>`), request hashes, `flow-3` checkpoint,
+  `node.*` and `loop.*` events, concurrency queue (`flowConcurrency`) and fail-fast cancels. An
+  HTTP stage or HTTP verifier still goes through the Tool Gate with its effect id as
+  `Idempotency-Key`. A workflow turn in flight when you upgrade resumes on the new Runtime
+  unchanged. The Host tuning's `engine.flowValueChars` is the Runtime's.
+- **`@nylorun/harness` runs agents' turns only.** `runFlowDurable`, `createFlowCheckpoint`,
+  `resumeFlowCheckpoint` and their types are gone from `@nylorun/harness/run`,
+  `FLOW_ENGINE_VERSION` from `/compatibility`, and `DEFAULT_FLOW_VALUE_CHARS` and the
+  `flowValueChars` option of `createHarness` from `/api`. `TurnStart.engine` keeps the value
+  `flow` for compatibility; no Runtime of this version sends it, and our harness fails a turn
+  that names it (`execution.invalid-input`). A harness still issues the one `agent` effect of a
+  subagent whose body is a flow (`<delegationId>:flow`), which the Runtime answers.
+
+# Agents as Agent Plugins: agent manifest v9
+
+Additive. Agent manifest v8 and `agent-folder/1` to `4` save and compile as before. Upgrade the
+Runtime with the packages to save v9: it is the Host feature `agent-manifest-v9`, and a Runtime
+without it refuses `manifestSchemaVersion: 9`.
+
+- **Agent manifest v9** is an agent as an Agent Plugin and where it runs:
+
+  ```json
+  {
+    "manifestSchemaVersion": 9,
+    "name": "triage",
+    "description": "Sorts the support inbox.",
+    "plugin": {
+      "instructions": ["Sort the support inbox."],
+      "model": "anthropic/claude-sonnet-4-5",
+      "tools": [],
+      "plugins": [
+        { "name": "nylorun-memory", "settings": { "access": "read_only" } },
+        { "name": "nylorun-sandbox", "tools": ["read", "grep"] },
+        { "name": "support-kit", "version": "1.2.0" }
+      ]
+    },
+    "runtime": {
+      "kind": "virtual",
+      "harness": { "loop": { "compaction": { "threshold": 60000 } }, "toolSearch": true },
+      "roles": { "builder": "anthropic/claude-opus-4-1" }
+    }
+  }
+  ```
+
+  `plugin` holds the agent: `instructions`, `model`, `outputSchema`, `tools` (HTTP tools and
+  subagents, as `harness.tools` holds them), `skills`, `mcpServers`, and one `plugins` list. A
+  `nylorun-*` entry is one of the Runtime's plugins: `tools` leaves only those of its tools on (all
+  when left out), and `nylorun-memory` takes `settings` (`access`, `instructions`, `index`, what
+  `harness.memory` held). Any other entry is a bundled Agent Plugin (`{ name, version?, files? }`, as
+  `harness.plugins` holds it). There is no `engine`, `loop`, `memory`, `roles` or `id` here.
+- **The Runtime Configuration** (`runtime`) is the runtime section of v8 (`kind` required) plus
+  `harness` (`id`, `loop` — the harness's own settings, without `plan`, `connections` and `ask`,
+  which are the plugins `nylorun-plan` and `nylorun-interactions` — and `toolSearch` and `outputs`)
+  and `roles`. `selfWake` is refused: `nylorun-triggers` books follow-ups.
+- **The Runtime lowers it** to the agent manifest v8 it runs, as `agent-folder/3` reads the same
+  plugins: the engine features are always declared (`harness.engine`, with `engine.plugins`), so a
+  v9 agent never gets `agent-folder/1`'s defaults. A version's `manifest` is the lowered body, and
+  its new `document` the v9 document as saved; its `hash` is the document's. One that does not
+  lower is `400`, naming each reason (`details.issues`). A subagent in `plugin.tools` declares its
+  own `engine`, as an agent folder compiles it. A flow is not v9: it stays v8.
+- **Agents move between v8 and v9 versions** of a manifest as between two v8 versions: what the
+  Runtime compares is the lowered body.
+- **Agent plugin folders.** A folder with `plugin.json` at its root (its `name` is the agent's) and an
+  `AGENT.md` with no `format` compiles to v9 (compiler `agent-plugin/1`). `AGENT.md` takes `name`,
+  `description`, `model`, `metadata`, `outputSchema`, `mcpServers`, `skills`, `tools`,
+  `disallowedTools`, and `plugins:`, each a Runtime plugin's name, `{ nylorun-sandbox: { tools: [read,
+  grep] } }`, `{ nylorun-memory: { access: read_only } }`, or the name of a plugin vendored under
+  `plugins/<name>/` (each one must be listed). `runtime.json` is the Runtime Configuration, with
+  `harness` and `roles`. Subagents are `agents/<id>.md` files, as in `agent-folder/4`. `format`,
+  `harness`, `loop`, `memory`, `engine`, `roles` and `mcpServers.nylorun` in `AGENT.md` are refused
+  (`plugin_key_moved`), naming where each went; new diagnostics are `plugin_unlisted`,
+  `plugin_json_invalid` and `plugin_document`.
+- **Move a folder with `nylorun migrate folder <dir> --to plugin`.** An `agent-folder/3` or `4`
+  folder must compile to the same agent manifest, and so the same loop manifest hash. An
+  `agent-folder/1` or `2` folder takes the plugins that keep what it gets (read-only memory and
+  `memory.index: false` included, as `nylorun-memory`'s settings), and must keep every agent's tools
+  and its memory settings; its words become the plugins'. It stops on a replaced wording
+  (`engine.instructions`), on subagent folders (move them to `agent-folder/4` first) and on a flow.
+- **The SDK's `client.agentManifests.save` and `plan`** take a v9 document, lower it to check it,
+  and send it as authored; `nylorun check` and `nylorun apply` take an agent plugin folder.
+- **JSON Schemas:** `agent-manifest/v9.json`, and the agent plugin's `AGENT.md` and `runtime.json`
+  as `agent-folder/v1/agent-plugin-md.json` and `agent-folder/v1/agent-plugin-runtime.json`.
+- **The Session Store** keeps the document in `agent_manifests.document` (migration `0055`).
+
 # Every row names its Tenant, and a Runtime can host Tenants
 
 Additive for a Runtime of one Tenant. Upgrade the Runtime; it migrates the database at startup.
@@ -64,24 +533,19 @@ Additive. Nothing to do.
   Plugins 1.0.0, as other hosts read them, so a plugin published for Claude Code or Codex loads as it
   is. A `$schema` that names another format is still refused.
 
-# An Agent Plugin's subagents, and subagents named by `name`
+# Subagents named by `name`
 
-Additive. A manifest whose plugins hold no `agents/*.md` compiles to the same agent manifest.
+Additive. Nothing to do.
 
-- **A plugin's `agents/*.md` are subagents in `agent-folder/4`.** Each Agent Plugin under
-  `plugins/<name>/` brings its subagent files as the folder's own: the same library and narrowing
-  keys, the same checks, reported at the file in the plugin. Its tool in `harness.tools` carries
-  `plugin: { name, version }`, as the plugin's skills and MCP servers do. In formats 1 to 3 the
-  plugin's `agents/` stays a note, which now names `nylorun migrate folder <dir> --to 4`.
 - **A subagent file is named by its frontmatter `name`,** whatever the file is called, as in Claude
   Code and Cursor; it no longer has to match the file name. A name is the tool the model calls:
-  letters, digits, `_` and `-` (`name_invalid` otherwise). A name used by two subagent files, or by
-  a subagent file and a tool, is `plugin_duplicate` when a plugin's file is one of them and
-  `tool_twice` otherwise.
+  letters, digits, `_` and `-` (`name_invalid` otherwise). A name used by two subagent files is
+  `tool_twice`.
 - **`license`** in a subagent file is noted and ignored, like the other hosts' keys.
-- **Upgrade the Runtime with the packages.** A manifest carrying the label needs a Runtime with the
-  Host feature `plugin-subagents`; an older one refuses the field. The agent manifest's JSON Schema
-  is published as `agent-manifest/v8.6.json` and the harness file's as `harness-manifest/v1.6.json`.
+- **Schemas and Host feature:** an agent used as a tool may carry a plugin label, `plugin: { name,
+  version }` (Host feature `plugin-subagents`; an older Runtime refuses the field), published as
+  `agent-manifest/v8.6.json` and `harness-manifest/v1.6.json`. A folder no longer compiles one: a
+  plugin brings no subagents.
 
 # Subagents are files: `agent-folder/4`
 
@@ -1503,8 +1967,8 @@ route that remains.
 
 The sections below go in order: what is removed, how to move your credentials, the new credential
 kinds, then the changes to tool names, errors, results, per-tool settings (manifest v6), deferred
-tools and previews. The operator's guide to all of it, with gateway recipes, is "MCP servers and
-HTTP tools" in [Docker Compose reference](../self-hosting/docker-compose.md#mcp-servers-and-http-tools).
+tools and previews. The operator's guide to all of it, with gateway recipes, is "MCP servers" in
+[Docker Compose reference](../self-hosting/docker-compose.md#mcp-servers).
 
 ## What is removed
 
@@ -1922,7 +2386,7 @@ tool error the model sees. What does not carry over:
   output, and `approval` is not supported on a flow stage yet.
 - The methods are `POST` (default), `PUT` and `PATCH`; the input is always the body.
 
-See [sdks/agents/README.md](../../sdks/agents/README.md#http-tools).
+See [sdks/agents/README.md](../../sdks/agents/README.md#tools-from-your-services).
 
 ## Skills are files the Runtime serves
 

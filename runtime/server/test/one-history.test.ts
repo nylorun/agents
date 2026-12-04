@@ -62,18 +62,17 @@ async function open(provider: ModelProvider, rollover?: { steps: number }) {
   const runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: provider,
     ...(rollover ? { rollover } : {}),
   });
   restore.push(() => runtime.close());
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-  await client.agentManifests.save({
+  await client.agents.publish({
     agent: Agent({ id: "bot", name: "Bot" }).instructions("Help.").build(),
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
-  await client.agents.put("env-s1", { manifest: "bot" });
-  const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });
+  await client.workspaces.put("env-s1");
+  const session = await client.createSession({ id: "s1", agent: "bot", workspace: "env-s1", ownerUserId: "ada" });
   const ref = { root: runtime.root, tenantId: runtime.tenantId };
   const row = () => withTestSessionStore(ref, (store) => store.tx((t) => t.get<any>("sessions", "s1")));
   const events = () =>

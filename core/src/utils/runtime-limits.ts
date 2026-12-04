@@ -73,8 +73,8 @@ const JSON_ESCAPE_MAX_BYTES = 6;
  *   to it (`transcriptUpdates`).
  * - `modelCallBytes`: the largest model call body the Model Gate reads.
  * - `modelFileBytes`: the largest file (an image, a text file) the Model Gate sends a model.
- * - `toolAnswerBytes`: the largest answer the Tool Gate keeps of an MCP or HTTP tool
- *   (`mcp.too-large`, `http.too-large` past it), and the largest tool call body it reads.
+ * - `toolAnswerBytes`: the largest answer the Tool Gate keeps of an MCP tool (`mcp.too-large`
+ *   past it), and the largest tool call body it reads.
  * - `harnessStateBytes`: the most state a custom harness may keep per session, as JSON.
  * - `chunkBytes`: the most bytes one chunked Harness API answer carries (`definition.file` and
  *   `artifact.read` with a range, a disk read).
@@ -105,7 +105,7 @@ const harnessLimits = {
  *   endpoint reads a body of one file at this size in base64 and `requestBodyBytes` more
  *   (`inlineBodyBytes`).
  * - `a2aWaitMs`: how long a blocking A2A `SendMessage` waits for its task to end or ask for input.
- * - `errorExcerptChars`: how much of a failed MCP server's or HTTP tool's answer an error quotes.
+ * - `errorExcerptChars`: how much of a failed MCP server's answer an error quotes.
  * - `traceContentBytes`: the most UTF-8 bytes of one content attribute of an exported span.
  *
  * Labels (an Environment's and an artifact's, checked whenever they are set):
@@ -148,10 +148,11 @@ const harnessLimits = {
  *   one attempt, and the longest delay it waits before one.
  *
  * Tools:
- * - `toolAttempts`: how many times an MCP or HTTP tool call is sent, across crashes and lost
- *   hops, before it fails to the model as `tool.interrupted`.
- * - `httpToolTimeoutMs`: the longest `timeoutMs` an HTTP tool may ask for (a tool's default is
- *   60 s), checked when an agent is deployed and when the tool is called.
+ * - `toolAttempts`: how many times an MCP tool call is sent, across crashes and lost hops, before
+ *   it fails to the model as `tool.interrupted`.
+ * - `httpToolTimeoutMs`: no longer used. It bounded an HTTP tool's `timeoutMs`, and HTTP tools
+ *   are no longer supported; it is still accepted and returned, so limits set or stored before
+ *   still read, and it changes nothing.
  * - `mcpSnapshotBytes`: the most JSON a session pins of what its MCP servers said at discovery
  *   (tools with their schemas, instructions), which every `turn.start.mcp` carries. A server that
  *   does not fit is left out, with a diagnostic.

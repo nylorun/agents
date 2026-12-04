@@ -21,14 +21,13 @@ import type {
   CostSplit,
   LiveEvent,
   ModelCall,
-  AgentView,
   ToolCall,
   SessionListItem,
   SessionManifestView,
   SessionUsageTotals,
 } from "@nylorun/core/contracts";
 import { isArtifactId } from "@nylorun/core/compatibility";
-import type { ReadAccess, ReadStore } from "../../reads/types.js";
+import type { ReadAccess, ReadStore, SessionRow } from "../../reads/types.js";
 import { readCursor } from "../../reads/cursor.js";
 import { fail } from "../../tenant/http.js";
 import { limitsInForce, readTenantLimits } from "../../tenant/limits.js";
@@ -39,7 +38,7 @@ import { createPostgresReadClient, type PostgresClient } from "./connect.js";
 import { hostTuning } from "../../tuning.js";
 import { toolCallDuration, toolCallStatus } from "../../harness-api/tool-status.js";
 import {
-  agentEvents,
+  workspaceEvents,
   effects,
   artifacts,
   modelUsage,
@@ -72,6 +71,25 @@ function grantsWhere(column: typeof sessions.agentId | typeof turns.agentId, gra
   )!;
 }
 function accessWhere(access: ReadAccess): SQL | undefined {
+  if (access.token !== undefined) {
+    const names = access.token.names;
+    return and(
+      access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
+      names === undefined
+        ? undefined
+        : names.includes("*")
+          ? undefined
+          : names.length === 0
+            ? sql`false`
+            : inArray(sessions.manifestName, [...names]),
+      access.agents === undefined
+        ? undefined
+        : or(
+            grantsWhere(sessions.agentId, access.agents),
+            access.owner === undefined ? undefined : sql`${sessions.body}->>'workspaceOwner' = ${access.owner}`,
+          ),
+    );
+  }
   return and(
     access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
     access.agents === undefined ? undefined : grantsWhere(sessions.agentId, access.agents),
@@ -242,6 +260,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const cursor = readCursor(tenantId, "artifacts", {
           sessionId: filters.sessionId ?? null,
           kind: filters.kind ?? null,
+          ...(filters.workspaceId === undefined ? {} : { workspaceId: filters.workspaceId }),
           labels: Object.entries(filters.labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
         });
         const key = keyOf(cursor.decode(page.cursor), 2, true);
@@ -252,7 +271,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           .from(artifacts)
           .where(
             and(
-              access.owner === undefined && access.agents === undefined
+              access.owner === undefined && access.agents === undefined && access.token === undefined
                 ? undefined
                 : exists(
                     tx.select({ id: sessions.id })
@@ -263,6 +282,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 ? undefined
                 : eq(artifacts.sessionId, filters.sessionId),
               filters.kind === undefined ? undefined : eq(artifacts.kind, filters.kind),
+              filters.workspaceId === undefined ? undefined : eq(artifacts.workspaceId, filters.workspaceId),
               // A file stored only for the model is never listed.
               isNull(artifacts.audience),
               // Labels are a flat string map serialized by JSON.stringify. Match its exact
@@ -307,6 +327,10 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
               filters.agentId === undefined ? undefined : eq(sessions.agentId, filters.agentId),
               filters.status === undefined ? undefined : eq(sessions.status, filters.status),
               filters.manifest === undefined ? undefined : eq(sessions.manifestName, filters.manifest),
+              filters.workspaceId === undefined ? undefined : eq(sessions.workspaceId, filters.workspaceId),
+              filters.metadata === undefined
+                ? undefined
+                : sql`nylorun.doc(${sessions.body}) -> 'metadata' @> ${JSON.stringify(filters.metadata)}::jsonb`,
               filters.ownerUserId === undefined
                 ? undefined
                 : eq(sessions.ownerUserId, filters.ownerUserId),
@@ -318,7 +342,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           ...r,
           createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
           lastEventAt: r.lastEventAt ? new Date(r.lastEventAt).toISOString() : null,
-        })) as SessionListItem[];
+        })) as SessionRow[];
         const last = rows.slice(0, page.limit).at(-1);
         return {
           sessions: items,
@@ -494,7 +518,11 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 : undefined,
               filters.sessionId === undefined ? undefined : eq(turns.sessionId, filters.sessionId),
               access.owner === undefined ? undefined : eq(turns.ownerUserId, access.owner),
-              access.agents === undefined ? undefined : grantsWhere(turns.agentId, access.agents),
+              access.token !== undefined
+                ? exists(tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, turns.sessionId), accessWhere(access))))
+                : access.agents === undefined
+                  ? undefined
+                  : grantsWhere(turns.agentId, access.agents),
             ),
           )
           .orderBy(asc(turns.txid), asc(turns.sessionId), asc(turns.turnId))
@@ -556,18 +584,18 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         )
           fail(400, "Invalid export cursor", { code: "cursor_invalid" });
         const rows = await tx
-          .select({ body: agentEvents.body, txid: agentEvents.txid, agentId: agentEvents.agentId, seq: agentEvents.seq })
-          .from(agentEvents)
+          .select({ body: workspaceEvents.body, txid: workspaceEvents.txid, agentId: workspaceEvents.workspaceId, seq: workspaceEvents.seq })
+          .from(workspaceEvents)
           .where(
             and(
-              sql`${agentEvents.txid} < pg_snapshot_xmin(pg_current_snapshot())`,
+              sql`${workspaceEvents.txid} < pg_snapshot_xmin(pg_current_snapshot())`,
               key
-                ? sql`(${agentEvents.txid}, ${agentEvents.agentId}, ${agentEvents.seq}) > (${key[0]}::xid8, ${key[1]}, ${Number(key[2])})`
+                ? sql`(${workspaceEvents.txid}, ${workspaceEvents.workspaceId}, ${workspaceEvents.seq}) > (${key[0]}::xid8, ${key[1]}, ${Number(key[2])})`
                 : undefined,
-              types === undefined ? undefined : inArray(agentEvents.type, [...types]),
+              types === undefined ? undefined : inArray(workspaceEvents.type, [...types]),
             ),
           )
-          .orderBy(asc(agentEvents.txid), asc(agentEvents.agentId), asc(agentEvents.seq))
+          .orderBy(asc(workspaceEvents.txid), asc(workspaceEvents.workspaceId), asc(workspaceEvents.seq))
           .limit(limit + 1);
         const items = rows.slice(0, limit);
         const last = items.at(-1);

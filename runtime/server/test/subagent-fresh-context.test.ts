@@ -1,6 +1,6 @@
 /**
  * An agent used as a tool starts fresh: its model sees its own instructions and the `task` its
- * caller writes, never the caller's conversation, compaction summary or memory index, and no
+ * caller writes, never the caller's conversation or compaction summary, and no
  * repository instruction file it didn't read itself. It shares the caller's computer, so it reads
  * a file the caller wrote, and it can't call agents of its own.
  */
@@ -41,10 +41,10 @@ const model: ModelProvider = async (effect) => {
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model });
   const helper = Agent({ id: "helper", description: "Reads files.", instructions: "Read what you are asked to." });
   const bot = Agent({ id: "bot", instructions: "Help the team.", tools: [helper] }).build();
-  await deploy(runtime.url, headers, bot, { name: "bot", runtime: { kind: "virtual" }, memory: { instructions: "Keep notes." } });
+  await deploy(runtime.url, headers, bot, { name: "bot", runtime: { kind: "pod" } });
 });
 
 afterAll(async () => {
@@ -79,12 +79,10 @@ describe("an agent used as a tool", () => {
     const child = seen.filter((call) => call.agent === "helper");
     expect(root.length).toBeGreaterThan(0);
     expect(child.length).toBeGreaterThan(0);
-    // The caller had its conversation and its memory index; the helper has neither.
+    // The caller had its conversation; the helper hasn't.
     expect(root[0]!.text).toContain(ROOT_ONLY);
-    expect(root[0]!.text).toContain("<memory-index>");
     for (const call of child) {
       expect(call.text).not.toContain(ROOT_ONLY);
-      expect(call.text).not.toContain("<memory-index>");
       expect(call.text).not.toContain(AGENTS_MD);
       expect(call.text).toContain("Read /workspace/note.txt and say what it holds.");
       // It can't call agents of its own.

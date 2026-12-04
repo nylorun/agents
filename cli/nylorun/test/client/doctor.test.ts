@@ -41,22 +41,14 @@ async function runtime(report: unknown): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-const probes = [
-  {
-    name: "virtual",
-    isolation: "process",
-    available: true,
-    reason: "emulated shell in the Runtime process (not a VM)",
-  },
-];
-
 const report = {
   preference: "auto",
-  backend: "virtual",
-  isolation: "process",
-  reason: "emulated shell in the Runtime process (not a VM)",
-  probes,
+  backend: "local",
+  isolation: "container",
+  reason: "every sandbox is a pod on the Tenant's cluster",
+  probes: [],
   defaultImage: "python:3.13-slim",
+  cluster: { namespace: "nylorun-sbx-shop", context: "kind-nylorun", ready: true, backend: "agent-sandbox", controllerVersion: "v1.0.10" },
 };
 
 it("doctor sandbox prints Tenant API report (snapshot)", async () => {
@@ -67,9 +59,9 @@ it("doctor sandbox prints Tenant API report (snapshot)", async () => {
   deps.env = { ...deps.env, NYLORUN_RUNTIME_URL: url, NYLORUN_MANAGEMENT_KEY: "key" };
   await doctorSandbox(deps, { json: false });
   const text = deps.lines.join("\n");
-  expect(text).toContain("virtual");
+  expect(text).toContain("local (container isolation)");
   expect(text).toContain("selected");
-  expect(text).toContain("preference");
+  expect(text).toContain("agent-sandbox v1.0.10, on kind-nylorun, namespace nylorun-sbx-shop, ready");
   expect(text).toMatch(/platform/);
   // The report request names no Tenant: the installation serves one.
   expect(tenantHeaders).toEqual([undefined]);

@@ -1,11 +1,11 @@
 /**
  * The example harness (`examples/harness-minimal`), written only against
  * `@nylorun/core/harness-api`, runs turns on a real Runtime beside ours: a custom harness runs
- * from its pod's image (protocol 16), so each pod Agent whose manifest names `minimal`
- * (`harness.id`) gets the example in its pod mode, which joins with the pod's join token and
- * connects over the Harness API's WebSocket with its host token, and says `hello` as `minimal`;
- * our harness (a harness service over a loopback WebSocket) stays connected. Sessions on those
- * Agents run on the example, the others on ours. Its model
+ * from its pod's image, so each pod workspace whose agent names `minimal` (`harness.id`) gets the
+ * example in its pod mode, which joins with the pod's join token and connects over the Harness
+ * API's WebSocket with its host token, and says `hello` as `minimal`; our harness (a harness
+ * service over a loopback WebSocket) stays connected. Sessions in those workspaces run on the
+ * example, the others on ours. Its model
  * calls go through the Model Gate on the fixture model, metered there, and its bash calls are
  * journaled like ours. A harness built from the Harness API is held to what ours is: one run per
  * turn, effect ids keyed by turn and segment, cancels within 2 s, a restart that replays its
@@ -24,7 +24,7 @@ import { connect, serve } from "../../../../examples/harness-minimal/src/harness
 import { podHost } from "../../../../examples/harness-minimal/src/pod.js";
 import { boot, server, until, type Started } from "../host/execution-support.js";
 import { deploy } from "../support/agents.js";
-import { fakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {
@@ -69,14 +69,14 @@ function runExample(url: string, gatesUrl: string, pod: ReturnType<typeof podHos
 
 const agent = Agent({ id: "bot", name: "Bot" }).instructions("Answer briefly.").build();
 
-/** The pod Agents the example runs, each from its own manifest naming `minimal`. */
+/** The pod workspaces the example runs, each with an agent of its own name naming `minimal`. */
 const PODS = ["text", "box"] as const;
 type Examples = Record<(typeof PODS)[number], ReturnType<typeof runExample>>;
 
 /**
  * A Runtime with a gates service on 127.0.0.1, its fixture model on, sandbox pods on an
- * in-memory sandboxes service, our harness connected over a loopback WebSocket, Agent `bot` (on
- * ours), and pod Agents `text` and `box` (on `minimal`), each with the example as its pod's host.
+ * in-memory sandboxes service, our harness connected over a loopback WebSocket, agent `bot` (on
+ * ours), and pod workspaces `text` and `box` (on `minimal`), each with the example as its pod's host.
  */
 async function start(): Promise<Started & { examples: Examples; tokens: () => Promise<string[]> }> {
   // The gates service, and the run tokens the gate requires.
@@ -106,13 +106,16 @@ async function start(): Promise<Started & { examples: Examples; tokens: () => Pr
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const examples = {} as Examples;
   for (const id of PODS) {
-    const made = await deploy(runtime.url, server, agent, {
+    await deploy(runtime.url, server, agent, {
       id,
       name: id,
       harness: "minimal",
       runtime: { kind: "pod", image: "harness-minimal:dev" },
     });
-    // The fake runs the pod at once; the example is its entrypoint, with the pod's join token.
+    // A session on the pod agent gives the workspace its pod, which the fake runs at once; the
+    // example is its entrypoint, with the pod's join token.
+    await open(runtime, `pod-${id}`, id);
+    const made = (await api(runtime, "GET", `/v1/workspaces/${id}`)).body;
     const name = podName(runtime.tenantId, id, made.compute.pod!.volumeGeneration);
     const podUid = await until(async () => fake.podUid(name), (uid) => uid !== undefined, `the pod of ${id}`);
     const joinFile = join(root, `${id}.join`);
@@ -170,11 +173,11 @@ async function say(runtime: Started, session: string, content: string, n: number
   );
 }
 
-/** Opens session `id` on Agent `on`: `bot` runs on ours, `text` and `box` on the example. */
-const open = async (runtime: Started, id: string, on: "bot" | (typeof PODS)[number] = "bot") =>
-  expect((await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, ownerUserId: "u" })).status).toBe(
-    200
-  );
+/** Opens session `id` on agent `on` in workspace `on`: `bot` runs on ours, `text` and `box` on the example. */
+async function open(runtime: Started, id: string, on: "bot" | (typeof PODS)[number] = "bot") {
+  const opened = await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, workspace: on, ownerUserId: "u" });
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+}
 
 it("completes fixture turns on the example beside ours, each harness serving its own sessions", async () => {
   const runtime = await start();

@@ -82,6 +82,17 @@ export interface FolderContext {
   readonly engineFacts: () => EngineScopeFacts;
 }
 
+/** Headers that authenticate, whose value is a secret. */
+export const SECRET_HEADER = /^(?:authorization|x-api-key|api-key|cookie|.+-token)$/i;
+/** Strings shaped like a token, by what they look like. */
+export const TOKEN_SHAPES: readonly [RegExp, string][] = [
+  [/\bghp_[A-Za-z0-9]{20,}/, "a GitHub token (ghp_…)"],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}/, "a GitHub token (github_pat_…)"],
+  [/\bsk-[A-Za-z0-9_-]{16,}/, "an API key (sk-…)"],
+  [/\bxox[abp]-[A-Za-z0-9-]{10,}/, "a Slack token (xox…-)"],
+  [/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+/, "a JSON Web Token (eyJ…)"],
+];
+
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 

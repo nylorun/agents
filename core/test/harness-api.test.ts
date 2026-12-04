@@ -317,7 +317,7 @@ describe("published contract", () => {
       limits: RUNTIME_LIMIT_DEFAULTS,
     };
     expect(TurnStartSchema.safeParse(start).success).toBe(true);
-    const agent = { id: "triage", kind: "virtual", sandbox: { workspace: "/workspace" } };
+    const agent = { id: "triage", kind: "pod", sandbox: { workspace: "/workspace" } };
     expect(TurnStartSchema.safeParse({ ...start, agent, definition: { name: "triage", version: 3 }, loop: { steps: 5 } }).success).toBe(true);
     // Harness API 4's environment is gone.
     expect(TurnStartSchema.safeParse({ ...start, environment: agent }).success).toBe(false);

@@ -20,7 +20,7 @@
   "dependencies": {
     "zod": "^4.6.6",
     "@nylorun/agents": "file:../sdks/agents",
-    "@nylorun/harness": "file:../runtime/harness",
+    "@nylorun/harness": "file:../harness",
     "@nylorun/runtime": "file:../runtime/server",
     "zod-from-json-schema": "^0.5.6",
     "@nylorun/core": "file:../core"

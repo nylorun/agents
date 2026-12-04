@@ -151,30 +151,30 @@ async function boot(_directory: string, model?: ModelProvider) {
   });
 }
 
-/** Writes a bearer credential for `url` to Agent `agentId`'s vault, as secret `name`. */
+/** Writes a bearer credential for `url` to workspace `agentId`'s vault, as secret `name`. */
 function putBearer(runtime: { url: string }, agentId: string, name: string, url: string, token: string) {
   return writeSecret(runtime.url, serverHeaders, agentId, name, { type: "bearer", url, value: token } as never);
 }
 
-/** Agent `agentId` (kind none) of manifest `bot`, with one bearer credential for `url`. */
+/** Workspace `agentId`, with one bearer credential for `url`. */
 async function createBearer(runtime: { url: string }, agentId: string, url: string, token: string) {
-  await putAgent(runtime.url, serverHeaders, agentId, { manifest: "bot" });
+  await putAgent(runtime.url, serverHeaders, agentId, {} as never);
   await putSecret(runtime.url, serverHeaders, agentId, "github", { type: "bearer", url, value: token } as never);
   return { agentId };
 }
 
-/** Saves `manifest` as agent manifest `bot` and makes Agent `bot` (kind none) from it. */
+/** Publishes `manifest` as agent `bot` (kind none) and makes workspace `bot`. */
 async function register(runtime: { url: string }, manifest: Loop) {
-  await saveManifest(runtime.url, serverHeaders, manifestOf(manifest));
-  return putAgent(runtime.url, serverHeaders, "bot", { manifest: "bot" });
+  await saveManifest(runtime.url, serverHeaders, manifestOf(manifest, { name: "bot" }));
+  return putAgent(runtime.url, serverHeaders, "bot", {} as never);
 }
 
-/** Opens session `id` on Agent `agent` (default `bot`). */
-async function openSession(runtime: { url: string }, id: string, agent = "bot") {
+/** Opens session `id` on agent `bot` in workspace `workspace` (default `bot`). */
+async function openSession(runtime: { url: string }, id: string, workspace = "bot") {
   const response = await fetch(`${runtime.url}/v1/sessions/${id}`, {
     method: "PUT",
     headers: serverHeaders,
-    body: JSON.stringify({ requestId: `session-${id}`, agent, ownerUserId: "ada" }),
+    body: JSON.stringify({ requestId: `session-${id}`, agent: "bot", workspace, ownerUserId: "ada" }),
   });
   expect(response.ok, await response.clone().text()).toBe(true);
 }
@@ -235,8 +235,8 @@ it("discovers a remote MCP server with a bearer and calls it from the Runtime", 
     await say(runtime, "s1", "read the issue");
     const session = await until(runtime, "s1", ["completed", "failed", "uncertain"]);
     expect(session.status).toBe("completed");
-    // The session pins the loop manifest of the manifest version its Agent resolved.
-    expect(session).toMatchObject({ agentId: "ada-env", manifest: { name: "bot", version: 1 } });
+    // The session pins the loop manifest of the agent version it opened on.
+    expect(session).toMatchObject({ workspace: "ada-env", agent: { name: "bot", version: 1 } });
     expect(session.manifestHash).toBe(hashManifest(loopManifestOf(manifestOf(agent.manifest)) as never));
     expect(session.mcpSnapshot.servers).toEqual([
       expect.objectContaining({ name: "github", tools: [expect.objectContaining({ name: "get_issue" })] }),
@@ -364,7 +364,7 @@ it("refuses a second credential for one server at the write, and connects with t
     expect(second.status).toBe(409);
     expect(second.body).toMatchObject({ code: "credential_conflict" });
     const secrets = await (
-      await fetch(`${runtime.url}/v1/agents/${agentId}/secrets`, { headers: serverHeaders })
+      await fetch(`${runtime.url}/v1/workspaces/${agentId}/secrets`, { headers: serverHeaders })
     ).json();
     expect(secrets.secrets.map((secret: { name: string }) => secret.name)).toEqual(["github"]);
     await openSession(runtime, "s1", agentId);

@@ -172,7 +172,7 @@ it("closes the read pool when Runtime initialization fails", async () => {
 
 /** An Agent event row as the record writes it; its body is the public event. */
 const agentEvent = (sql: ReturnType<typeof testPool>, tenantId: string, agentId: string, seq: number, type: string) => sql`
-  insert into nylorun_streams.agent_events (agent_id, seq, type, body, tenant_id)
+  insert into nylorun_streams.workspace_events (workspace_id, seq, type, body, tenant_id)
   values (${agentId}, ${seq}, ${type}, ${sql.json({ agentId, seq, type, time: "2026-11-24T10:00:00.000Z", payload: {} })}, ${tenantId})`;
 
 it("exports every Agent's events in safe transaction order, filtered by type", async () => {

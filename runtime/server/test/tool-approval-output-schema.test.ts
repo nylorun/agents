@@ -7,7 +7,7 @@ import { startToolServer, type ToolServer } from "./support/tool-server.js";
 import { setToolPolicy } from "./support/tool-policy.js";
 
 /**
- * An HTTP tool with an output schema that the Tenant's tool policy asks about
+ * An MCP tool with an output schema that the Tenant's tool policy asks about
  * pauses for the approval instead of failing as `tool.invalid-output`; approving makes the call
  * and checks its answer against the schema, and denying fails it as `tool.denied` without
  * calling the service.
@@ -30,15 +30,17 @@ beforeAll(async () => {
     name: "Orders",
     instructions: "Look up the order, then stop.",
   })
-    .tools(
-      service.tool("lookup_order", {
-        description: "Look up an order.",
-        input: z.object({ orderId: z.string() }),
-        output: z.object({ orderId: z.string(), status: z.string() }),
+    .mcp(
+      service.mcp({
+        lookup_order: {
+          description: "Look up an order.",
+          input: z.object({ orderId: z.string() }),
+          output: z.object({ orderId: z.string(), status: z.string() }),
+        },
       })
     )
     .build();
-  runtime = await startTestTenant({
+  runtime = await startTestTenant({ 
     applicationKey: APP,
     modelProvider: async (effect: {
       input?: { prompt?: { kind?: string }[] };
@@ -53,7 +55,7 @@ beforeAll(async () => {
           {
             type: "tool-call" as const,
             id: "call-1",
-            name: "lookup_order",
+            name: "tools__lookup_order",
             args: { orderId: "A-1" },
           },
         ],
@@ -66,7 +68,7 @@ beforeAll(async () => {
     tenant: runtime.tenantId,
   });
   await deploy(runtime.url, runtime.headers(), agent);
-  await setToolPolicy(runtime, [{ effect: "ask", tool: "lookup_order" }]);
+  await setToolPolicy(runtime, [{ effect: "ask", server: "tools", tool: "lookup_order" }]);
 });
 
 afterAll(async () => {
@@ -117,12 +119,13 @@ it("pauses an approval-gated tool with an output schema, then completes it on ap
   const session = await client.createSession({
     id: "approve",
     agent: "orders",
+    workspace: "orders",
     ownerUserId: "user",
   });
   await session.input("look up A-1", { idempotencyKey: "msg-approve" });
   const wait = await pausedWait(session);
   expect(wait).toMatchObject({
-    interaction: { kind: "approval", prompt: expect.stringContaining("Approve lookup_order?") },
+    interaction: { kind: "approval", prompt: "Approve tools / lookup_order?" },
   });
   const before = await session.history();
   expect(before.items.some((item) => item.type === "turn.paused")).toBe(true);
@@ -137,7 +140,7 @@ it("pauses an approval-gated tool with an output schema, then completes it on ap
   const results = await toolResults(session);
   expect(results).toHaveLength(1);
   expect(results[0]).toMatchObject({
-    toolName: "lookup_order",
+    toolName: "tools__lookup_order",
     output: { orderId: "A-1", status: "shipped" },
   });
   expect(results[0]!.error).toBeUndefined();
@@ -149,6 +152,7 @@ it("reports a denied approval to the model as tool.denied, not as an invalid out
   const session = await client.createSession({
     id: "deny",
     agent: "orders",
+    workspace: "orders",
     ownerUserId: "user",
   });
   await session.input("look up A-1", { idempotencyKey: "msg-deny" });
@@ -161,7 +165,7 @@ it("reports a denied approval to the model as tool.denied, not as an invalid out
   await settled(session);
   // Core settles a denied call itself; the service is never called.
   expect(service.calls.length).toBe(runsBefore);
-  expect(lastToolResult).toMatchObject({ kind: "tool-result", toolName: "lookup_order" });
+  expect(lastToolResult).toMatchObject({ kind: "tool-result", toolName: "tools__lookup_order" });
   expect(JSON.stringify(lastToolResult)).toContain("tool.denied");
   expect(await toolResults(session)).toEqual([
     expect.objectContaining({ status: "failed", error: expect.objectContaining({ code: "tool.denied" }) }),

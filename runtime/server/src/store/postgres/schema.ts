@@ -7,10 +7,10 @@
  * - `nylorun` holds the Tenant's state: the one `tenant` row, the document tables,
  *   principals, vaults and credentials, signing keys, settings, the model usage
  *   ledger, the model budgets, the Tool Gate's crossings, file artifacts with their versions,
- *   the agents and their manifests, the definition files those manifests name, the control
- *   bus's signals, the wake outbox, and A2A push configs with their outbox.
+ *   the workspaces and agent manifests, the definition files those manifests name, the control
+ *   bus's signals, the wake and deletion outboxes, and A2A push configs with their outbox.
  * - `nylorun_streams` holds the record: `session_events`,
- *   `session_log_heads`, the Agents' `agent_events`, the Tenant's `tenant_events` and the relay's
+ *   `session_log_heads`, the workspaces' `workspace_events`, the Tenant's `tenant_events` and the relay's
  *   `relay_slots`. The relay's publication is custom SQL
  *   (`drizzle/0002_stream_relay.sql`).
  *
@@ -168,6 +168,8 @@ export const sessions = nylorun.table(
     ownerUserId: field("->>'ownerUserId'"),
     /** The Agent's environment the session runs on: its Agent's id (protocol 16). */
     environmentId: field("->>'environmentId'"),
+    /** The workspace the session runs in (its Agent's id in protocol 16–18). */
+    workspaceId: field("->>'workspaceId'"),
     /** The agent manifest the session pinned a version of (protocol 16). */
     manifestName: field("->'definition'->>'name'"),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
@@ -180,6 +182,9 @@ export const sessions = nylorun.table(
     index("sessions_owner_user").on(t.ownerUserId),
     index("sessions_environment").on(t.environmentId),
     index("sessions_manifest").on(t.manifestName),
+    index("sessions_workspace").on(t.workspaceId),
+    /** `metadata.<key>=<value>` filters: containment on the body's `metadata`. */
+    index("sessions_metadata").using("gin", sql`(nylorun.doc(body) -> 'metadata') jsonb_path_ops`),
     primaryKey({ name: "sessions_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
@@ -240,21 +245,26 @@ export const principals = nylorun.table("principals", {
 );
 
 /**
- * An Agent (protocol 16; an Environment from protocol 11): the live instance of one version of an
- * agent manifest, with its id, kind, labels, the recipe its environment runs (its manifest
- * version's runtime section resolved, `recipe`, and what the current compute runs, `applied`),
- * the owner guard, and when it was last used. Kind `pod` adds the pod's lifecycle columns.
- * Sessions name it by id (the session body's `agentId`, and `environmentId` for its environment).
- * Not the `sandboxes` document table, which holds the virtual backend's compute records, keyed by
- * workspace key.
+ * A workspace (protocol 19; an Agent in protocol 16–18, an Environment from protocol 11): where
+ * sessions run, with its id, kind, metadata, `keep`, the recipe its sandbox runs (`recipe`, and
+ * what the current compute runs, `applied`), the owner guard, and when it was last used. Kind
+ * `pod` adds the pod's lifecycle columns. Sessions name it by id (the session body's
+ * `workspaceId`; in protocol 16–18 also `agentId` and `environmentId`). An Agent of protocol
+ * 16–18 is a workspace made from an agent manifest: the `manifest_*` columns name it, and are null
+ * for a workspace made with none. Not the `sandboxes` document table, which holds workspace
+ * compute records, keyed by workspace key. Kind `virtual` stays a value of the column: Agents
+ * saved before it was removed keep it until they move to a pod.
  */
-export const agents = nylorun.table(
-  "agents",
+export const workspaces = nylorun.table(
+  "workspaces",
   {
     id: textC().notNull(),
     kind: text({ enum: ["virtual", "pod", "none"] }).notNull(),
-    /** `{ key: value }`, filtered through `nylorun.doc(labels)`. */
-    labels: jsonText().notNull(),
+    /**
+     * The developer's `{ key: value }` pairs (an Agent's labels in protocol 16–18), filtered
+     * through `nylorun.doc(metadata)`.
+     */
+    metadata: jsonText().notNull(),
     /** What the app asked for (`EnvironmentRecipe`), resolved against the Tenant's limits. */
     recipe: jsonText().notNull(),
     /** The recipe the current pod or workspace runs. */
@@ -319,38 +329,23 @@ export const agents = nylorun.table(
      */
     diskSeed: jsonText(),
     /**
-     * The agent manifest it was made from and the version of it that it runs (a move changes it:
-     * `PUT /v1/agents/{id}`, and a save of the manifest for a tracking one).
+     * Whether it stays until it is deleted. `false` for a workspace a session made for itself:
+     * the Tenant's retention deletes it once it has gone unused that long.
      */
-    manifestName: textC().notNull(),
-    manifestVersion: integer().notNull(),
-    /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-    manifestRef: text({ enum: ["tracking", "pinned"] }).notNull(),
-    /** The hash of the manifest version it runs. */
-    manifestHash: textC().notNull(),
+    keep: boolean().notNull().default(true),
+    /**
+     * The agent version its sandbox was last pointed at, `{ name, version, hash }`. Null before
+     * any session with a sandbox ran in it.
+     */
+    sandboxAgent: jsonText(),
     /** `on`, or `off` once paused; nothing sets `off` yet. */
     desiredState: text({ enum: ["on", "off"] }).notNull().default("on"),
-    /** The Agent it was forked from: `{ agent, disk }`. Never changed. */
-    forkedFrom: jsonText(),
-    /**
-     * The manifest version it is moving to while it is outdated: it waits for its
-     * required secrets, or for its pod's next start. `manifestVersion` stays the one it runs.
-     */
-    targetVersion: integer(),
-    /** A version that failed to start: a tracking Agent does not move to it again on its own. */
-    failedVersion: integer(),
-    /**
-     * While a pod starts on a new version: `{ from, startedAt }`, what it ran before, which a
-     * failed start reverts to. Cleared when the new pod's harness joins.
-     */
-    startCheck: jsonText(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
   (t) => [
-    check("agents_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
-    index("agents_manifest").on(t.manifestName, t.manifestVersion),
-    primaryKey({ name: "agents_pkey", columns: [t.id, t.tenantId] }),
+    check("workspaces_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
+    primaryKey({ name: "workspaces_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -531,6 +526,12 @@ export const agentManifests = nylorun.table(
      * saved as JSON.
      */
     source: jsonText(),
+    /**
+     * The manifest as it was saved, when that was agent manifest v9 (`AgentManifestV9`): `body` is
+     * then the agent manifest v8 it lowered to, which the Runtime runs, and `hash` is this
+     * document's. Null for a version saved as v8.
+     */
+    document: jsonText(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
@@ -559,7 +560,7 @@ export const vaults = nylorun.table(
     foreignKey({
       name: "vaults_environment_id_fkey",
       columns: [t.environmentId, t.tenantId],
-      foreignColumns: [agents.id, agents.tenantId],
+      foreignColumns: [workspaces.id, workspaces.tenantId],
     }).onDelete("cascade"),
     check("vaults_owner_check", sql`(${t.id} = 'host') = (${t.environmentId} IS NULL)`),
     primaryKey({ name: "vaults_pkey", columns: [t.id, t.tenantId] }),
@@ -907,6 +908,8 @@ export const artifacts = nylorun.table(
     updatedAt: text().notNull(),
     /** The Agent whose disk versions this folder holds; one per Agent. */
     environmentId: textC(),
+    /** The workspace an upload or a session's output is in; null for a disk folder. */
+    workspaceId: textC(),
     /**
      * `model`: our engine stored it only for its model to see; null for an output.
      * Such an artifact is readable by id and never listed.
@@ -919,6 +922,7 @@ export const artifacts = nylorun.table(
     index("artifacts_session").on(t.sessionId, t.createdAt, t.id),
     uniqueIndex("artifacts_environment_disk").on(t.environmentId, t.tenantId).where(sql`environment_id IS NOT NULL`),
     index("artifacts_creation_order").on(t.createdAt, t.id),
+    index("artifacts_workspace").on(t.workspaceId, t.createdAt, t.id),
     check("artifacts_kind_check", sql`kind IN ('file', 'folder')`),
     primaryKey({ name: "artifacts_pkey", columns: [t.id, t.tenantId] }),
   ],
@@ -1089,6 +1093,34 @@ export const wakes = nylorun.table(
 );
 
 /**
+ * The deletion outbox: what a committed transaction deleted outside Postgres, to delete after
+ * it commits (`Tx.queueDeletions`). Kind `blob` is an Object store key; kind `stream` is a
+ * session's stream in a basin generation (`<generation>/<sessionId>`), deleted once the stream
+ * relay has confirmed past `after_lsn`, the WAL position when it was queued, so no record row
+ * committed before reaches the stream after it. A row goes once its delete succeeds; a failed one
+ * is tried again at `due_at`, with `attempts` and `last_error`.
+ */
+export const deletions = nylorun.table(
+  "deletions",
+  {
+    kind: text({ enum: ["blob", "stream"] }).notNull(),
+    key: textC().notNull(),
+    /** A `pg_lsn` as text; null for a blob. */
+    afterLsn: text(),
+    dueAt: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [
+    index("deletions_due").on(t.dueAt),
+    check("deletions_kind_check", sql`${t.kind} IN ('blob', 'stream')`),
+    primaryKey({ name: "deletions_pkey", columns: [t.kind, t.key, t.tenantId] }),
+  ],
+);
+
+/**
  * The sandbox signal outbox: one row per pod sandbox reconcile or timer a committed
  * transaction asked for (`Tx.signalSandbox`), kept and delivered as the wake outbox's rows are
  * (`attempts`, `retry_at`, `parked_at`). A reconcile is sent with the idempotency key
@@ -1191,15 +1223,15 @@ export const a2aPushes = nylorun.table(
 // nylorun_streams: the record
 
 /**
- * Each Agent's lifecycle stream (`nylorun.agent-event/1`), numbered from 0 per Agent id. Written
- * only by the record module; not published to the stream relay. `txid` orders every Agent's
- * events for `GET /v1/tenant/agent-events` (migration 0051): rows written before share the
- * migration's.
+ * Each workspace's lifecycle stream (an Agent's `nylorun.agent-event/1` in protocol 16–18),
+ * numbered from 0 per workspace id. Written only by the record module; not published to the
+ * stream relay. `txid` orders every workspace's events for `GET /v1/tenant/agent-events`
+ * (migration 0051): rows written before share the migration's.
  */
-export const agentEvents = nylorunStreams.table(
-  "agent_events",
+export const workspaceEvents = nylorunStreams.table(
+  "workspace_events",
   {
-    agentId: textC().notNull(),
+    workspaceId: textC().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
     type: text().notNull(),
     body: jsonText().notNull(),
@@ -1209,8 +1241,8 @@ export const agentEvents = nylorunStreams.table(
     tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "agent_events_pkey", columns: [t.agentId, t.seq, t.tenantId] }),
-    index("agent_events_export").on(t.txid, t.agentId, t.seq),
+    primaryKey({ name: "workspace_events_pkey", columns: [t.workspaceId, t.seq, t.tenantId] }),
+    index("workspace_events_export").on(t.txid, t.workspaceId, t.seq),
   ],
 );
 
@@ -1301,10 +1333,11 @@ export type AgentTriggerRow = TenantRow<typeof agentTriggers.$inferSelect>;
 export type TriggerRunRow = TenantRow<typeof triggerRuns.$inferSelect>;
 export type MemoryRow = TenantRow<typeof memories.$inferSelect>;
 export type MemoryVersionRow = TenantRow<typeof memoryVersions.$inferSelect>;
-export type EnvironmentRowColumns = TenantRow<typeof agents.$inferSelect>;
+export type EnvironmentRowColumns = TenantRow<typeof workspaces.$inferSelect>;
 export type ArtifactRow = TenantRow<typeof artifacts.$inferSelect>;
 export type ArtifactVersionRow = TenantRow<typeof artifactVersions.$inferSelect>;
 export type DefinitionFileRow = TenantRow<typeof definitionFiles.$inferSelect>;
+export type DeletionRow = TenantRow<typeof deletions.$inferSelect>;
 
 export type ModelUsageWrite = Omit<
   ModelUsageRow,
@@ -1340,10 +1373,11 @@ export type ModelUsageWrite = Omit<
  * keys name: deleting a Tenant empties them in this order.
  */
 export const TENANT_TABLES = [
+  deletions,
   sessionEvents,
   sessionLogHeads,
   tenantEvents,
-  agentEvents,
+  workspaceEvents,
   a2aPushes,
   a2aPushConfigs,
   sandboxSignals,
@@ -1370,7 +1404,7 @@ export const TENANT_TABLES = [
   memoryVersions,
   memories,
   agentTriggers,
-  agents,
+  workspaces,
   principals,
   links,
   sandboxes,

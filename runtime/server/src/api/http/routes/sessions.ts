@@ -1,34 +1,36 @@
 /**
- * Sessions: the sessions on a Tenant's Agents, their commands, history and live events, and a
- * session's sandbox tools. Agents and their manifests have their own routes (`agents.ts`,
- * `agent-manifests.ts`).
+ * Sessions: each on an agent version, in a workspace; their commands, history and live events,
+ * and a session's sandbox tools. Agents and workspaces have their own routes
+ * (`agent-definitions.ts`, `workspaces.ts`).
  */
 import type { IncomingMessage } from "node:http";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { z } from "zod";
-import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import {
   PutSessionModelRequestSchema,
   PutSessionRequestSchema,
+  SESSION_STATUSES,
   SessionCommandSchema,
 } from "@nylorun/core/contracts";
 import { handleSessionSandboxTool, SandboxRouteError } from "../../../core/sandbox-routes.js";
 import { requestTraceContext } from "../../../telemetry/http.js";
 import {
   AcceptedResponse,
-  QueuedResponse,
+  DeleteSessionResponse,
+  DeleteSessionsResponse,
   ListSessionsResponse,
+  PutSessionRequest,
   SessionPage,
+  SessionView,
+  QueuedResponse,
   HistoryPage,
   SessionEvent,
   PutSessionModelRequest,
-  PutSessionRequest,
   SandboxToolOutcome,
   SessionCommand,
   SessionItemsResponse,
   SessionModelView,
-  SessionView,
   StreamClosedFrame,
 } from "../../components.js";
 import { accessOf, requireApplication } from "../../../tenant/auth.js";
@@ -36,14 +38,21 @@ import { command } from "../../../tenant/commands.js";
 import { loadSession, sessionOf, type TenantContext } from "../../../tenant/context.js";
 import type { SessionAccess } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
-import { agentGrantsOf, sandboxRouteDeps } from "../../../tenant/agents.js";
+import { sandboxRouteDeps } from "../../../tenant/agents.js";
 import { readHistory, requestCursor, streamHolderOf, streamSessionEvents } from "../../../tenant/session-streams.js";
-import { listSessions, putSession, sessionView } from "../../../tenant/sessions.js";
+import {
+  deleteSessionsByMetadata,
+  listSessions,
+  putSession,
+  sessionPageView,
+  sessionView,
+} from "../../../tenant/session-open.js";
+import { deleteSession } from "../../../tenant/session-delete.js";
 import { chooseSessionModel, readSessionModel } from "../../../tenant/session-model.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { TraceHeaders, tenantRoute, type RouteAccess } from "../define.js";
-import { pageQuery, pageSize, sessionPage, sessionPageQuery, parseQuery } from "./reads.js";
+import { pageQuery, pageSize, sessionPage, parseQuery } from "./reads.js";
 import { jsonResponse } from "../respond.js";
 
 const OWN_SESSIONS: RouteAccess = {
@@ -98,14 +107,25 @@ async function sessionBelow(
   return requestCursor(incoming, urlOf(incoming));
 }
 
-/**
- * What a message to a busy session does when it says nothing: a protocol 17 client's waits
- * in the queue; a protocol 16 client's is refused, as before.
- */
-function deliveryFor(headers: Headers): "queue" | "reject" {
-  const protocol = Number(headers.get(PROTOCOL_HEADER)?.trim());
-  return Number.isInteger(protocol) && protocol >= 17 ? "queue" : "reject";
+/** `metadata.<key>=<value>` query parameters: every one must match. */
+function metadataOf(query: Record<string, string>): Record<string, string> {
+  const metadata: Record<string, string> = {};
+  for (const [key, value] of Object.entries(query))
+    if (key.startsWith("metadata.")) {
+      if (key.length === "metadata.".length) fail(400, "metadata.<key>=<value> names a key", { code: "query_invalid" });
+      metadata[key.slice("metadata.".length)] = value;
+    }
+  return metadata;
 }
+
+/** `GET /v1/sessions`'s query: the filters, and `limit` and `cursor` for pages. */
+const sessionQuery = pageQuery.extend({
+  // `metadata.<key>=<value>`, as many as asked, are read apart (`metadataOf`).
+  agent: z.string().optional().meta({ description: "Only sessions on this agent (its name)" }),
+  workspace: z.string().optional().meta({ description: "Only sessions in this workspace" }),
+  status: z.enum(SESSION_STATUSES).optional(),
+  ownerUserId: z.string().optional().meta({ description: "Only this owner's sessions (an application key)" }),
+});
 
 export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
   tenantRoute(
@@ -136,7 +156,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
           c.req.param("sessionId")!,
           SessionCommandSchema.parse(await readJson(c)),
           c.get("scope"),
-          { ...(trace ? { trace } : {}), delivery: deliveryFor(c.req.raw.headers) },
+          { ...(trace ? { trace } : {}), delivery: "queue" },
         ),
       );
     },
@@ -150,17 +170,50 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/sessions",
       tags: ["Sessions"],
       summary: "List sessions",
-      description: "Acting for a person, only theirs.",
-      request: { query: sessionPageQuery },
+      description:
+        "The sessions on `agent`, in `workspace`, in `status` and with every `metadata.<key>=<value>` asked for. Acting for a person, only theirs. `limit` opts into pages, newest first.",
+      request: {
+        query: sessionQuery,
+      },
       responses: { 200: json(z.union([ListSessionsResponse, SessionPage]), "The sessions; limit opts into pagination") },
     },
     async (c) => {
       const scope = c.get("scope");
-      if (c.req.query("limit") !== undefined) return jsonResponse(200, await sessionPage(c.env.tenant, scope, c.req.query()));
-      return jsonResponse(
-        200,
-        await listSessions(c.env.tenant, c.req.query("agentId") ?? null, accessOf(scope)),
-      );
+      const query = c.req.query();
+      for (const [old, now] of [["agentId", "workspace"], ["manifest", "agent"]] as const)
+        if (query[old] !== undefined)
+          fail(400, `${old} is not a filter: sessions are filtered by ${now}.`, {
+            code: "query_invalid",
+            fix: `Send ${now}=… instead of ${old}=….`,
+          });
+      const metadata = metadataOf(query);
+      const known = Object.fromEntries(Object.entries(query).filter(([key]) => !key.startsWith("metadata.")));
+      const { limit, cursor, agent, workspace, status, ownerUserId } = parseQuery(sessionQuery, known);
+      if (limit === undefined)
+        return jsonResponse(
+          200,
+          await listSessions(
+            c.env.tenant,
+            {
+              metadata,
+              ...(agent === undefined ? {} : { agent }),
+              ...(workspace === undefined ? {} : { workspace }),
+              ...(status === undefined ? {} : { status }),
+            },
+            scope,
+          ),
+        );
+      const page = await sessionPage(c.env.tenant, scope, {
+        limit: String(limit),
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(agent === undefined ? {} : { manifest: agent }),
+        ...(status === undefined ? {} : { status }),
+        ...(ownerUserId === undefined ? {} : { ownerUserId }),
+      }, {
+        ...(workspace === undefined ? {} : { workspaceId: workspace }),
+        ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
+      });
+      return jsonResponse(200, await sessionPageView(c.env.tenant, page));
     },
   );
 
@@ -173,12 +226,16 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Sessions"],
       summary: "Open a session",
       description:
-        "Creates the session on an Agent, or answers the one already opened with the same Agent, owner, info and role. Its Agent (its sandbox and vault) is fixed for its life, and it pins the manifest version the Agent runs. `role` (Host feature `model-roles`) runs it on the model the version names for that role in `harness.roles`, checked as `harness.model` is; a role the version does not declare is `400 unknown_role`. No session is special: an app that keeps one conversation going reuses its id.",
+        "Creates the session on an agent (`name`, its latest version now, or `name@n`), or answers the one already opened with the same body. It pins that version and keeps it: no publish moves it. It runs in `workspace`: a workspace id, or a session id meaning that session's workspace (a workspace with the id wins). Left out, the session gets a workspace of its own (`keep: false`), deleted with it. Sessions running at the same time in one workspace need the same sandbox settings (`409 workspace_sandbox_mismatch`, with `fix`); with no other turn in it, the workspace's sandbox is repointed to this version's, keeping `/workspace`. `role` (Host feature `model-roles`) runs it on the model the version names for that role. `ownerUserId` defaults to the subject a request acts for, else `application`.",
       request: { params: sessionId, body: body(PutSessionRequest) },
       responses: {
         200: json(SessionView, "The session"),
-        400: { description: "A role the Agent's version does not declare (`unknown_role`)" },
-        409: { description: "A session with this id was opened with other parameters" },
+        400: { description: "A role the version does not declare (`unknown_role`)" },
+        404: { description: "No such agent (`agent_not_found`), version (`agent_version_not_found`) or workspace (`workspace_not_found`)" },
+        409: {
+          description:
+            "A session with this id was opened with other parameters, another session's turn holds the workspace's sandbox with other settings (`workspace_sandbox_mismatch`), or the version is a flow (`agent_is_flow`) or uses a built-in this Runtime no longer serves (`builtin_unavailable`)",
+        },
       },
     },
     async (c) => {
@@ -188,14 +245,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       // Agent code may trust `info`: only an app server sets it.
       if (scope.kind === "token" && request.info !== undefined)
         fail(403, "A token caller cannot set session info", { code: "scope_required" });
-      const grants = agentGrantsOf(scope);
-      const session = await putSession(
-        ctx,
-        c.req.param("sessionId")!,
-        request,
-        accessOf(scope),
-        grants === undefined ? {} : { agentGrants: grants },
-      );
+      const session = await putSession(ctx, c.req.param("sessionId")!, request, scope);
       return jsonResponse(200, await ctx.store.tx((t) => sessionView(t, session)));
     },
   );
@@ -217,9 +267,56 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       const id = c.req.param("sessionId")!;
       return jsonResponse(
         200,
-        await ctx.store.tx(async (t) => sessionView(t, await sessionOf(t, id, accessOf(scope)))),
+        await ctx.store.tx(async (t) => {
+          const session = await sessionOf(t, id, accessOf(scope));
+          return sessionView(t, session);
+        }),
       );
     },
+  );
+
+  tenantRoute(
+    api,
+    OWN_SESSIONS,
+    {
+      method: "delete",
+      path: "/v1/sessions",
+      tags: ["Sessions"],
+      summary: "Delete sessions by metadata",
+      description:
+        "Deletes every session you reach with all the `metadata.<key>=<value>` asked for (at least one), each as `DELETE /v1/sessions/{id}` would, with the workspaces they made for themselves. One with a turn running is left and named in `skipped`.",
+      request: { query: z.object({}) },
+      responses: {
+        200: json(DeleteSessionsResponse, "The sessions deleted, and those left"),
+        400: { description: "No metadata filter (`query_invalid`)" },
+      },
+    },
+    async (c) => {
+      const query = c.req.query();
+      const other = Object.keys(query).find((key) => !key.startsWith("metadata."));
+      if (other !== undefined) fail(400, `${other} is not a filter here: name the sessions by metadata.<key>=<value>.`, { code: "query_invalid" });
+      return jsonResponse(200, await deleteSessionsByMetadata(c.env.tenant, metadataOf(query), c.get("scope")));
+    },
+  );
+
+  tenantRoute(
+    api,
+    OWN_SESSIONS,
+    {
+      method: "delete",
+      path: "/v1/sessions/{sessionId}",
+      tags: ["Sessions"],
+      summary: "Delete a session",
+      description:
+        "Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The usage ledger keeps its model calls. Its workspace stays, unless the session made it for itself and no other session is left in it (`workspaceDeleted`). Refused while a turn runs (`409 session_busy`): cancel it first. A session that is gone answers `deleted: false`.",
+      request: { params: sessionId },
+      responses: {
+        200: json(DeleteSessionResponse, "Deleted, or there was none"),
+        409: { description: "A turn runs in it or in one of its flows' sessions, or it belongs to a flow (`session_busy`)" },
+      },
+    },
+    async (c) =>
+      jsonResponse(200, await deleteSession(c.env.tenant, c.req.param("sessionId")!, c.get("scope"))),
   );
 
   tenantRoute(

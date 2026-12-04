@@ -99,12 +99,14 @@ it("loop manifests stay agent manifest v7 or workflow manifest v3", () => {
   expect(parsed).not.toHaveProperty("kind");
 });
 
-it("opens a session on an Agent, and refuses the protocol 15 and protocol 10 fields", () => {
-  const base = { requestId: "r1", agent: "users/u1/coder", ownerUserId: "u1" };
-  expect(PutSessionRequestSchema.parse(base).agent).toBe("users/u1/coder");
+it("opens a session on an agent, and refuses the protocol 18, 15 and 10 fields", () => {
+  const base = { requestId: "r1", agent: "coder", ownerUserId: "u1" };
+  expect(PutSessionRequestSchema.parse(base).agent).toBe("coder");
+  expect(PutSessionRequestSchema.parse({ ...base, agent: "coder@3" }).agent).toBe("coder@3");
   for (const removed of [{ agentId: "coder" }, { environment: "users/u1/web" }, { sandbox: { id: "x" } }, { vaultIds: ["v"] }])
     expect(PutSessionRequestSchema.safeParse({ ...base, ...removed }).success).toBe(false);
-  expect(PutSessionRequestSchema.safeParse({ ...base, agent: "/bad" }).success).toBe(false);
+  for (const agent of ["/bad", "users/u1/coder", "coder@0"])
+    expect(PutSessionRequestSchema.safeParse({ ...base, agent }).success).toBe(false);
 });
 
 it("message is exactly one of content or data", () => {

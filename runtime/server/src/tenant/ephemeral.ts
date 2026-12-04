@@ -28,7 +28,7 @@ import { MemoryStreams } from "../streams/memory.js";
 import { createTenantLogger } from "./logger.js";
 import { hostedTenantPaths, hostPaths, tenantPaths } from "./paths.js";
 import { hostPrincipals } from "./principals.js";
-import { openTenantRuntime } from "./runtime.js";
+import { openTenantRuntime, type TenantOpenHooks } from "./runtime.js";
 import type { TrustedIssuerConfig } from "./identity-file.js";
 import { createTrustedIssuers, type TrustedIssuers } from "./issuers.js";
 import type { Logger, OpenTenantRuntime, TenantConfig, TenantModelConfig } from "./types.js";
@@ -73,7 +73,12 @@ export interface StartEphemeralRuntimeOptions {
    */
   studioCredentialHash?: string;
   model?: TenantModelConfig;
-  sandboxBackend?: "auto" | "virtual";
+  /**
+   * Its sandbox pods: the sandboxes service and, for computers, the sandbox gateway
+   * (`TenantOpenHooks.pods`). Without them, an Agent of kind `pod` is `409 workspace_unavailable`.
+   * Tests run them in process with `localComputers` (`@nylorun/runtime/testing`).
+   */
+  pods?: TenantOpenHooks["pods"];
   /** When true, close() leaves hostRoot on disk. */
   retainRoot?: boolean;
   /**
@@ -160,13 +165,10 @@ export async function startEphemeralRuntime(
   let tenants: HostedTenants | undefined;
   const configOf = (hosted: boolean) => (tenantId: string): TenantConfig => {
     const tenant = hosted ? hostedTenantPaths(hostRoot, tenantId) : tenantPaths(hostRoot);
-    // A seeded `sandbox.backend` setting overrides this when the Tenant opens.
-    const sandboxBackend = options.sandboxBackend ?? ("virtual" as const);
     return {
       tenantId,
       mode: "ephemeral",
       paths: tenant,
-      sandbox: { backend: sandboxBackend },
       model,
       ...(issuers && !hosted ? { issuers } : {}),
       ...(tenants && !hosted && options.tenantCreation ? { tenants } : {}),
@@ -191,6 +193,7 @@ export async function startEphemeralRuntime(
     openTenantRuntime(config, {
       createKekIfMissing: true,
       streams,
+      ...(options.pods ? { pods: options.pods } : {}),
       ...opened,
     });
   tenants = createHostedTenants({ hostRoot, sql, openRuntime, configFor: configOf(true), logger });

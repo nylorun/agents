@@ -217,7 +217,7 @@ export interface ToolCallFacts {
   readonly status: ToolCallStatus;
   readonly kind?: ToolCallKind;
   readonly server?: string;
-  /** The tool's identity: an MCP tool's name on `server`, an HTTP tool's declared name. */
+  /** The tool's identity: an MCP tool's name on `server` (an HTTP tool's declared name, refused). */
   readonly tool?: string;
   readonly skill?: string;
   readonly plugin?: PluginLabel;

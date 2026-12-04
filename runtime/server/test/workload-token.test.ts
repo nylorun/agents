@@ -126,7 +126,7 @@ describe("a workload credential (MCP through a gateway)", () => {
   async function run() {
     seenByModel = undefined;
     sessions += 1;
-    const session = await client.createSession({ id: `wl-${sessions}`, agent: "workload", ownerUserId: "u:ada" });
+    const session = await client.createSession({ id: `wl-${sessions}`, agent: "workload", workspace: "workload", ownerUserId: "u:ada" });
     await session.input("go", { idempotencyKey: `m${sessions}` });
     for (let attempt = 0; attempt < 600; attempt += 1) {
       const view = await session.inspect();
@@ -219,7 +219,7 @@ describe("a workload credential (MCP through a gateway)", () => {
   });
 
   it("is listed with its via and no value, and needs via", async () => {
-    const listed = await fetch(`${runtime.url}/v1/agents/workload/secrets`, { headers: runtime.headers() }).then(
+    const listed = await fetch(`${runtime.url}/v1/workspaces/workload/secrets`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
     );
     expect(listed.secrets).toContainEqual(
@@ -271,7 +271,7 @@ describe("a custom model on the workload token", () => {
       let turns = 0;
       const turn = async () => {
         turns += 1;
-        const session = await client.createSession({ id: `m${turns}`, agent: "bot", ownerUserId: "ada" });
+        const session = await client.createSession({ id: `m${turns}`, agent: "bot", workspace: "bot", ownerUserId: "ada" });
         await session.input("hi", { idempotencyKey: `m${turns}` });
         for (let attempt = 0; attempt < 400; attempt += 1) {
           const inspected = await session.inspect();

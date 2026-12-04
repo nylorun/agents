@@ -1,41 +1,51 @@
 /**
- * Vendored Agent Plugins: `plugins/<name>/` holds an Agent Plugin exactly
- * as its author published it. The compiler folds it as the SDK's `.plugin()` does: its skills and
- * its `mcp.json` servers join the agent's, each labelled with the plugin's name and version, and
- * `harness.plugins` lists the plugins they came from. Unlike the SDK's loader, which skips an
- * invalid part with a warning, a folder is strict: an invalid skill or server is an error, as in
- * the agent's own `skills/` and `mcp.json`, read by the same code.
+ * Vendored Agent Plugins: `plugins/<name>/` holds an Agent Plugin exactly as its author published
+ * it, read as Agent Plugins 1.0.0 says, by the checks the SDK's `.plugin()` applies too
+ * (`definition/agent-plugins.ts`): its skills and its `mcp.json` servers join the agent's, each
+ * labelled with the plugin's name and version, and `harness.plugins` lists the plugins they came
+ * from.
  *
- * A plugin's subagent files, `agents/*.md`, are the manifest's subagents in agent-folder/4: the
- * format 4 expansion reads them as it reads the folder's own (`compileFormat4`), so they never reach
- * this fold. In older formats they are noted with the migration.
+ * - `plugin.json` is the only part that rejects a plugin (`plugin_invalid`, an error): no
+ *   `$schema` or another one, an invalid `name`, a field of the wrong type. An unknown field and a
+ *   non-object `extensions` are warnings, an extension namespace a note.
+ * - `mcp.json` at the plugin's root is the only file its servers are read from. One that is not
+ *   Agent Plugins 1.0.0 is a warning and the plugin has no servers; a server that is not valid, or
+ *   whose transport the Runtime does not run (stdio), is a warning and skipped. A plugin's URL and
+ *   headers are used as written: no `${NAME}` slot is derived from them, as the agent's own
+ *   `mcp.json` does. `AGENT.md`'s `credential` gives a plugin's server its slot.
+ * - Each skill of `skills/` is read as the agent's own skills are, and one that does not conform
+ *   to Agent Skills is skipped with warnings.
  *
- * What a plugin holds that Nylorun does not run (Claude Code's hooks and commands, other tools'
- * settings) is kept with the source and noted.
+ * Its other files are the package's: kept with the source and mounted with the plugin. Agent
+ * Plugins has two kinds of component, skills and MCP servers, so a plugin's `agents/*.md` are
+ * package files too: subagents are the agent's own (`agents/<name>.md`), never a plugin's.
  */
+import {
+  AGENT_PLUGIN_MANIFEST_KEYS,
+  checkAgentPluginManifest,
+  checkAgentPluginMcp,
+  type AgentPluginIssue,
+  type AgentPluginIssueCode,
+} from "../definition/agent-plugins.js";
 import type { AgentFolderEntry } from "./compile.js";
-import { addInner, foldersUnder, isObject, jsonPosition, quietJson, type FolderContext } from "./context.js";
+import { addInner, foldersUnder, jsonPosition, SECRET_HEADER, TOKEN_SHAPES, type FolderContext } from "./context.js";
 
-export const AGENT_PLUGINS_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
-export const AGENT_PLUGINS_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 const PLUGIN_FILE = "plugin.json";
-const PLUGIN_KEYS = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
-const AUTHOR_KEYS = ["name", "email", "url"];
-/** What the compiler reads of a plugin: the rest is kept with the source. */
-const READ = new Set([PLUGIN_FILE, "mcp.json", ".mcp.json", "skills"]);
-/** Parts of plugins for other tools, which Nylorun does not run. */
-const NOT_RUN: Readonly<Record<string, string>> = {
-  agents: "A plugin's subagents (agents/*.md) run in agent-folder/4: nylorun migrate folder <dir> --to 4",
-  hooks: "Hooks are not run by Nylorun",
-  commands: "Slash commands are not run by Nylorun",
-  "output-styles": "Output styles are not run by Nylorun",
-  ".claude-plugin": "Claude Code's plugin manifest is not read: Nylorun reads the plugin's plugin.json",
-  "settings.json": "Plugin settings are not read by Nylorun",
-  ".lsp.json": "LSP servers are not run by Nylorun",
-};
-/** The agent the compiler wraps a plugin's skills and servers in, to read them as an agent's. */
-const WRAPPER = new TextEncoder().encode("---\nname: plugin\ndescription: An Agent Plugin's skills and MCP servers.\n---\n");
+const MCP_FILE = "mcp.json";
+/** The keys of an Agent Plugin's `plugin.json`. */
+export const PLUGIN_KEYS: readonly string[] = AGENT_PLUGIN_MANIFEST_KEYS;
+/** What the compiler reads of a plugin: the rest is the package's, kept with the source. */
+const READ = new Set([PLUGIN_FILE, MCP_FILE, "skills"]);
+/** The agent the compiler wraps a plugin's skill in, to read it as an agent's. */
+const WRAPPER = new TextEncoder().encode("---\nname: plugin\ndescription: An Agent Plugin's skills.\n---\n");
 const isSecretShaped = (base: string) => base === ".env" || base.startsWith(".env.") || base.endsWith(".pem") || base.endsWith(".key");
+const decoder = new TextDecoder("utf-8", { fatal: true });
+/** The folder's code for an Agent Plugins issue, where it is not `plugin_<code>`. */
+const FOLDER_CODES: Partial<Record<AgentPluginIssueCode, string>> = {
+  "unknown-field": "plugin_unknown_key",
+  "extensions-ignored": "plugin_unknown_key",
+  "extension-ignored": "plugin_part_ignored",
+};
 
 /** One label: the plugin a skill or server came from. */
 export interface PluginLabel {
@@ -51,37 +61,12 @@ export interface FoldedPlugins {
   readonly mounted: Map<string, { readonly name: string; readonly version?: string; readonly files: Record<string, string> }>;
 }
 
-/** A plugin file the manifest already carries: its plugin.json, servers, skills and subagent files. */
-const carried = (path: string) =>
-  path === PLUGIN_FILE || path === "mcp.json" || path === ".mcp.json" || path.startsWith("skills/") || pluginSubagentFile(path) !== undefined;
+/** A plugin file the manifest already carries: its plugin.json, servers and skills. */
+const carried = (path: string) => path === PLUGIN_FILE || path === MCP_FILE || path.startsWith("skills/");
 
 /** The files of `plugins/<name>/` the compiler reads, relative to the plugin's folder. */
 export function pluginTextPaths(paths: readonly string[]): string[] {
-  return paths.filter(
-    (path) =>
-      path === PLUGIN_FILE ||
-      path === "mcp.json" ||
-      path === ".mcp.json" ||
-      /^skills\/[^/]+\/SKILL\.md$/.test(path) ||
-      pluginSubagentFile(path) !== undefined ||
-      pluginSubagentFlow(path),
-  );
-}
-
-/** A plugin's subagent file, relative to the plugin's folder (`agents/<file>.md`): its file name, or undefined. */
-export function pluginSubagentFile(path: string): string | undefined {
-  return /^agents\/([^/]+)\.md$/.exec(path)?.[1];
-}
-
-/** A JSON file beside a plugin's subagent files, such as the flow file a subagent's `flow:` names. */
-export function pluginSubagentFlow(path: string): boolean {
-  return /^agents\/[^/]+\.json$/.test(path);
-}
-
-/** A plugin's label as its `plugin.json` gives it, read quietly: undefined when it names none. */
-export function pluginLabelOf(manifest: unknown): PluginLabel | undefined {
-  if (!isObject(manifest) || !isPluginName(manifest.name)) return undefined;
-  return { name: manifest.name, ...(typeof manifest.version === "string" ? { version: manifest.version } : {}) };
+  return paths.filter((path) => path === PLUGIN_FILE || path === MCP_FILE || /^skills\/[^/]+\/SKILL\.md$/.test(path));
 }
 
 /** Folds every plugin under `plugins/`. */
@@ -94,63 +79,33 @@ export function foldPlugins(ctx: FolderContext): FoldedPlugins {
 function foldPlugin(ctx: FolderContext, folder: string, paths: readonly string[], folded: FoldedPlugins): void {
   const prefix = `plugins/${folder}/`;
   const file = prefix + PLUGIN_FILE;
-  const error = (code: string, message: string, at: string, path?: readonly PropertyKey[], key = false) =>
-    ctx.report("error", code, message, at, path, { key });
-  // What it holds that Nylorun does not read: one note per top-level part.
+  // Its other files, one note per top-level part: agents/ among them, as a plugin brings no
+  // subagents.
   const noted = new Set<string>();
-  // In agent-folder/4 a plugin's agents/*.md are subagents, read by the format 4 expansion.
-  const v4 = ctx.engineFacts().v4 !== undefined;
   for (const path of paths) {
     const top = path.split("/")[0]!;
-    if (READ.has(top) || isSecretShaped(path.split("/").at(-1)!) || noted.has(top) || (v4 && top === "agents")) continue;
+    if (READ.has(top) || isSecretShaped(path.split("/").at(-1)!) || noted.has(top)) continue;
     noted.add(top);
-    const isFolder = path.includes("/");
     ctx.report(
       "note",
       "plugin_part_ignored",
-      `${NOT_RUN[top] ?? "Kept with the source: Nylorun reads a plugin's plugin.json, mcp.json and skills/"}`,
-      `${prefix}${top}${isFolder ? "/" : ""}`,
+      "A file of the plugin's package, kept with the source and mounted with the plugin: Nylorun reads a plugin's plugin.json, mcp.json and skills/",
+      `${prefix}${top}${path.includes("/") ? "/" : ""}`,
     );
   }
   if (!paths.includes(PLUGIN_FILE)) {
-    error("plugin_invalid", `${prefix} has no plugin.json: an Agent Plugin names itself there, with its name`, file);
+    ctx.report("error", "plugin_invalid", `${prefix} has no plugin.json: an Agent Plugin names itself there, with its $schema and name`, file);
     return;
   }
   const manifest = ctx.readJson(file);
   if (!manifest) return;
-  let valid = true;
-  const invalid = (message: string, path: readonly PropertyKey[], key = false) => {
-    valid = false;
-    error("plugin_invalid", message, file, path, key);
-  };
-  for (const key of Object.keys(manifest))
-    if (!PLUGIN_KEYS.includes(key)) {
-      const close = ctx.suggest(key, PLUGIN_KEYS);
-      ctx.report("warning", "plugin_unknown_key", `plugin.json has no field '${key}' in Agent Plugins 1.0.0: it is not read.${close ? ` Did you mean '${close}'?` : ""}`, file, [key], { key: true });
-    }
-  // No $schema reads as Agent Plugins 1.0.0, as other hosts read it; another format is refused.
-  if (manifest.$schema !== undefined && manifest.$schema !== AGENT_PLUGINS_PLUGIN_SCHEMA)
-    invalid(`plugin.json's $schema names another format: Nylorun reads Agent Plugins 1.0.0 (${AGENT_PLUGINS_PLUGIN_SCHEMA}), or no $schema`, ["$schema"]);
-  if (!isPluginName(manifest.name))
-    invalid("name is required: 1-64 lowercase letters, digits, hyphens and periods, starting and ending with a letter or digit", manifest.name === undefined ? [] : ["name"]);
-  for (const field of ["version", "description", "homepage", "repository", "license"])
-    if (manifest[field] !== undefined && typeof manifest[field] !== "string") invalid(`${field} is a string`, [field]);
-  if (manifest.keywords !== undefined && (!Array.isArray(manifest.keywords) || manifest.keywords.some((item) => typeof item !== "string")))
-    invalid("keywords is a list of strings", ["keywords"]);
-  if (manifest.author !== undefined) {
-    if (!isObject(manifest.author)) invalid("author is an object: name, email and url", ["author"]);
-    else
-      for (const [key, value] of Object.entries(manifest.author))
-        if (!AUTHOR_KEYS.includes(key) || typeof value !== "string") invalid("author takes name, email and url, each a string", ["author", key], true);
+  const checked = checkAgentPluginManifest(manifest);
+  for (const issue of checked.issues) {
+    const close = issue.code === "unknown-field" ? ctx.suggest(issue.path[0]!, PLUGIN_KEYS) : undefined;
+    report(ctx, issue, file, close ? ` Did you mean '${close}'?` : "");
   }
-  if (manifest.extensions !== undefined) {
-    if (!isObject(manifest.extensions)) ctx.report("warning", "plugin_unknown_key", "extensions is an object of namespaces: it is not read", file, ["extensions"]);
-    else
-      for (const namespace of Object.keys(manifest.extensions))
-        ctx.report("note", "plugin_part_ignored", `The extension namespace '${namespace}' is not run by Nylorun`, file, ["extensions", namespace], { key: true });
-  }
-  if (!valid) return;
-  const label = pluginLabelOf(manifest)!;
+  if (!checked.plugin) return;
+  const label: PluginLabel = { name: checked.plugin.name, ...(checked.plugin.version === undefined ? {} : { version: checked.plugin.version }) };
 
   // Its own files, mounted whole in the sandbox when it holds any the manifest doesn't carry, as
   // other hosts give a plugin's root: every file but secret-shaped ones.
@@ -164,72 +119,122 @@ function foldPlugin(ctx: FolderContext, folder: string, paths: readonly string[]
     folded.mounted.set(label.name, { ...label, files });
   }
 
-  // mcp.json, as Agent Plugins writes it: no $schema reads as 1.0.0, and one naming another format is
-  // refused. Claude Code's .mcp.json when there is none.
-  const mcpFile = paths.includes("mcp.json") ? "mcp.json" : paths.includes(".mcp.json") ? ".mcp.json" : undefined;
-  if (mcpFile === "mcp.json" && paths.includes(".mcp.json"))
-    ctx.report("note", "plugin_part_ignored", "Claude Code's server file is not read: the plugin's mcp.json is", `${prefix}.mcp.json`);
-  if (mcpFile === "mcp.json") {
-    const value = quietJson(ctx, prefix + "mcp.json");
-    if (value && value.$schema !== undefined && value.$schema !== AGENT_PLUGINS_MCP_SCHEMA)
-      ctx.report("error", "plugin_invalid", `A plugin's mcp.json $schema names another format: Nylorun reads Agent Plugins 1.0.0 (${AGENT_PLUGINS_MCP_SCHEMA}), or no $schema`, prefix + "mcp.json", ["$schema"], {
-        at: jsonPosition(ctx, prefix + "mcp.json", ["$schema"]),
-      });
-  }
+  foldServers(ctx, prefix, paths, label, folded);
+  foldSkills(ctx, prefix, paths, label, folded);
+}
 
-  // Its skills and servers, read as an agent's own by the compiler itself, inside a wrapper.
-  const entries: AgentFolderEntry[] = [{ path: "AGENT.md", size: WRAPPER.byteLength, sha256: "0".repeat(64) }];
-  const files = new Map<string, Uint8Array>([["AGENT.md", WRAPPER]]);
-  const real = (path: string) => (path === "mcp.json" && mcpFile ? prefix + mcpFile : prefix + path);
-  const take = (inner: string, path: string) => {
-    const entry = ctx.entries.get(prefix + path);
-    if (!entry) return;
-    entries.push({ ...entry, path: inner });
-    const bytes = ctx.files.get(prefix + path);
-    if (bytes) files.set(inner, bytes);
-  };
-  if (mcpFile) take("mcp.json", mcpFile);
-  for (const path of paths)
-    if (path.startsWith("skills/") || (!READ.has(path.split("/")[0]!) && isSecretShaped(path.split("/").at(-1)!))) take(path, path);
-  const result = ctx.compile(
-    { entries, files },
-    {
-      role: "plugin",
-      deriveSlot: (credential, type, url, at, position, header) => ctx.deriveSlot(credential, type, url, real(at), [], header, position),
-      schema: () => ({ code: "schema_invalid", message: "A plugin's skills and servers name no schema files" }),
-    },
-  );
-  addInner(
-    ctx,
-    prefix,
-    result.diagnostics.filter((item) => item.file !== "AGENT.md"),
-    real,
-  );
-  const harness = result.manifest?.harness as { mcpServers?: Record<string, Record<string, unknown>>; skills?: Record<string, Record<string, unknown>> } | undefined;
-  if (!harness) return;
-  for (const [key, server] of Object.entries(harness.mcpServers ?? {})) {
-    const at = real("mcp.json");
+/** An Agent Plugins issue as the folder reports it, at its place in `file`. */
+function report(ctx: FolderContext, issue: AgentPluginIssue, file: string, more = ""): void {
+  const severity = issue.severity === "info" ? "note" : issue.severity;
+  const code = issue.severity === "error" ? "plugin_invalid" : (FOLDER_CODES[issue.code] ?? `plugin_${issue.code.replaceAll("-", "_")}`);
+  ctx.report(severity, code, issue.message + more, file, issue.path, {
+    ...(issue.key ? { key: true } : {}),
+    at: jsonPosition(ctx, file, issue.path, issue.key),
+  });
+}
+
+/**
+ * The servers of the plugin's `mcp.json`, labelled. Every problem is a warning: the file's leaves
+ * the plugin without servers, a server's skips that server.
+ */
+function foldServers(ctx: FolderContext, prefix: string, paths: readonly string[], label: PluginLabel, folded: FoldedPlugins): void {
+  const file = prefix + MCP_FILE;
+  if (paths.some((path) => path.startsWith(`${MCP_FILE}/`))) {
+    ctx.report("warning", "plugin_mcp_invalid", "mcp.json is a folder, not a file, so none of the plugin's MCP servers is loaded", `${file}/`);
+    return;
+  }
+  const bytes = ctx.files.get(file);
+  if (!paths.includes(MCP_FILE) || !bytes) return;
+  let text: string;
+  try {
+    text = decoder.decode(bytes);
+  } catch {
+    ctx.report("warning", "plugin_mcp_invalid", "mcp.json is not UTF-8 text, so none of its MCP servers is loaded", file);
+    return;
+  }
+  const checked = checkAgentPluginMcp(text);
+  for (const issue of checked.issues) report(ctx, issue, file);
+  for (const [key, server] of Object.entries(checked.servers)) {
+    const at = ["mcpServers", key];
     const other = folded.servers.get(key);
     if (other) {
-      error("plugin_duplicate", `MCP server ${key} is also in ${other.file}: an agent has one server of a name`, at, ["mcpServers", key], true);
+      ctx.report("error", "plugin_duplicate", `MCP server ${key} is also in ${other.file}: an agent has one server of a name`, file, at, {
+        key: true,
+        at: jsonPosition(ctx, file, at, true),
+      });
       continue;
     }
-    folded.servers.set(key, { server: { ...server, plugin: label }, file: at });
-  }
-  for (const [key, skill] of Object.entries(harness.skills ?? {})) {
-    const at = `${prefix}skills/${key}/SKILL.md`;
-    const other = folded.skills.get(key);
-    if (other) {
-      error("plugin_duplicate", `Skill ${key} is also in ${other.file}: an agent has one skill of a name`, at);
-      continue;
+    for (const [header, value] of Object.entries(server.headers ?? {})) {
+      const shaped = TOKEN_SHAPES.find(([pattern]) => pattern.test(value))?.[1];
+      if (!shaped && (!SECRET_HEADER.test(header) || value.trim() === "" || value.includes("${"))) continue;
+      const path = [...at, "headers", header];
+      ctx.report(
+        "warning",
+        "secret_literal",
+        `${header} holds ${shaped ? `what looks like ${shaped}` : "a literal value"}, and a plugin's headers are package data, sent as written. The folder is kept byte-exact as the version's source, readable by anyone with agents:read. Fix: leave it out of the plugin, and give the server its credential in AGENT.md (mcpServers: { ${key}: { credential: NAME } }), with the value in the Agent's vault`,
+        file,
+        path,
+        { at: jsonPosition(ctx, file, path) },
+      );
     }
-    folded.skills.set(key, { skill: { ...skill, plugin: label }, file: at });
+    folded.servers.set(key, { server: { ...server, plugin: label }, file });
   }
 }
 
-/** An Agent Plugins name: 1-64 lowercase letters, digits, hyphens and periods (the SDK loader's rule). */
-function isPluginName(value: unknown): value is string {
-  if (typeof value !== "string" || value.length < 1 || value.length > 64) return false;
-  if (value.length === 1) return /^[a-z0-9]$/.test(value);
-  return /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(value) && !value.includes("--") && !value.includes("..");
+/**
+ * The plugin's skills, each read as the agent's own are, inside a wrapper agent of its own: one
+ * that does not conform to Agent Skills is skipped, its errors reported as warnings. The plugin's
+ * secret-shaped files are read the same way, for the folder's warnings about them.
+ */
+function foldSkills(ctx: FolderContext, prefix: string, paths: readonly string[], label: PluginLabel, folded: FoldedPlugins): void {
+  if (paths.includes("skills"))
+    ctx.report("warning", "plugin_skills_invalid", "skills is a file, not a folder of skills, so none of the plugin's skills is loaded", `${prefix}skills`);
+  const compile = (inner: readonly string[]) => {
+    const entries: AgentFolderEntry[] = [{ path: "AGENT.md", size: WRAPPER.byteLength, sha256: "0".repeat(64) }];
+    const files = new Map<string, Uint8Array>([["AGENT.md", WRAPPER]]);
+    for (const path of inner) {
+      const entry = ctx.entries.get(prefix + path);
+      if (!entry) continue;
+      entries.push({ ...entry, path });
+      const bytes = ctx.files.get(prefix + path);
+      if (bytes) files.set(path, bytes);
+    }
+    const result = ctx.compile(
+      { entries, files },
+      {
+        role: "plugin",
+        deriveSlot: (credential, type, url, at, position, header) => ctx.deriveSlot(credential, type, url, prefix + at, [], header, position),
+        schema: () => ({ code: "schema_invalid", message: "A plugin's skills name no schema files" }),
+      },
+    );
+    return { ...result, diagnostics: result.diagnostics.filter((item) => item.file !== "AGENT.md") };
+  };
+
+  const secrets = paths.filter((path) => !READ.has(path.split("/")[0]!) && isSecretShaped(path.split("/").at(-1)!));
+  if (secrets.length > 0) addInner(ctx, prefix, compile(secrets).diagnostics);
+
+  // A skill is a folder of skills/ with a SKILL.md: another folder or file there is the package's.
+  for (const [name, inner] of foldersUnder("skills", paths)) {
+    if (!inner.includes("SKILL.md")) continue;
+    const result = compile(inner.map((path) => `skills/${name}/${path}`));
+    const skill = (result.manifest?.harness as { skills?: Record<string, Record<string, unknown>> } | undefined)?.skills?.[name];
+    if (!skill || result.diagnostics.some((item) => item.severity === "error")) {
+      addInner(
+        ctx,
+        prefix,
+        result.diagnostics.map((item) =>
+          item.severity === "error" ? { ...item, severity: "warning", code: "plugin_skill_skipped", message: `Skill ${name} is skipped, as it does not conform to Agent Skills: ${item.message}` } : item,
+        ),
+      );
+      continue;
+    }
+    addInner(ctx, prefix, result.diagnostics);
+    const at = `${prefix}skills/${name}/SKILL.md`;
+    const other = folded.skills.get(name);
+    if (other) {
+      ctx.report("error", "plugin_duplicate", `Skill ${name} is also in ${other.file}: an agent has one skill of a name`, at);
+      continue;
+    }
+    folded.skills.set(name, { skill: { ...skill, plugin: label }, file: at });
+  }
 }

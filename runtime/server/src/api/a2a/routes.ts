@@ -38,6 +38,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import {
+  parseAgentRef,
   SessionCommandSchema,
   type LiveEvent,
   type SessionCommand,
@@ -100,20 +101,18 @@ import {
 } from "./tasks.js";
 import { currentModelDescriptor } from "../../model/descriptor.js";
 import { decodeCursor, encodeCursor } from "../../record/cursor.js";
-import { accessOf } from "../../tenant/auth.js";
+import { accessOf, mayUseAgent } from "../../tenant/auth.js";
+import { putSession } from "../../tenant/session-open.js";
 import { cancelQueuedMessage, command } from "../../tenant/commands.js";
 import {
   loadSession,
-  reachesAgent,
   type AuthScope,
   type Session,
   type SessionAccess,
   type TenantContext,
 } from "../../tenant/context.js";
-import { agentGrantsOf, liveEnvironment } from "../../tenant/agents.js";
 import { HttpError, fail } from "../../tenant/http.js";
 import { observeSession, readHistory } from "../../tenant/session-streams.js";
-import { putSession } from "../../tenant/sessions.js";
 import type { QueuedMessageRow, TurnRow } from "../../store/types.js";
 import { readRuntimeLimits } from "../../tenant/runtime-limits.js";
 import { traceKey } from "../../traces/key.js";
@@ -124,6 +123,7 @@ interface Caller {
   readonly ctx: TenantContext;
   readonly scope: AuthScope;
   readonly access: SessionAccess;
+  /** The path's agent: an agent's name (or `name@n`); a context opens a session on it. */
   readonly agentId: string;
   /** The request's trace context: a message's turn joins the caller's trace. */
   readonly trace?: TraceContext;
@@ -169,7 +169,7 @@ export async function a2aCard(
   agentId: string,
   baseUrl: string
 ): Promise<unknown> {
-  const definition = await definitionFor(ctx, agentId, accessOf(scope));
+  const definition = await definitionFor(ctx, agentId, scope);
   // The files the Tenant's model reads now.
   return agentCard(agentId, definition, inputModesFor((await currentModelDescriptor(ctx))?.inputs), {
     url: agentEndpoint(baseUrl, agentId),
@@ -202,7 +202,7 @@ export async function a2aCall(
     return fail(400, "Acting for a subject is required: send Nylorun-Subject and Nylorun-Scopes", {
       code: "subject_required",
     });
-  await definitionFor(ctx, agentId, access);
+  await definitionFor(ctx, agentId, scope);
   const envelope = parseEnvelope(await input.body());
   if (!envelope.ok) return jsonRpcError(envelope.id, envelope.error);
   // A blocking call stops waiting when the caller hangs up; the task keeps running.
@@ -275,22 +275,22 @@ async function operation(
 }
 
 /**
- * What the card of Agent `agentId` says (the manifest version it runs), or a `404` when it is
- * missing or the caller may not use it. Every caller's session runs on that Agent, with its disk
- * and vault: an app that serves several audiences makes an Agent for each.
+ * What the card of agent `agentId` says (`name`, its latest version, or `name@n`), or a `404`
+ * when it is missing or the caller may not use it. Each context runs in a workspace of its own
+ * unless its first message names one.
  */
 async function definitionFor(
   ctx: TenantContext,
   agentId: string,
-  access: SessionAccess | undefined
+  scope: AuthScope
 ): Promise<CardDefinition> {
-  if (!reachesAgent(access, agentId)) return fail(404, "Agent not found");
+  const ref = parseAgentRef(agentId) ?? fail(404, "Agent not found");
+  if (!mayUseAgent(scope, ref.name)) return fail(404, "Agent not found");
   return ctx.store.tx(async (t) => {
-    const agent = (await liveEnvironment(t, agentId)) ?? fail(404, "Agent not found");
-    const version = await t.agentManifest(agent.manifestName, agent.manifestVersion);
+    const version = (await t.agentManifest(ref.name, ref.version)) ?? fail(404, "Agent not found");
     return {
-      manifest: { id: agentId, ...(version?.body.description === undefined ? {} : { description: version.body.description }) },
-      version: `${agent.manifestName}@${agent.manifestVersion}`,
+      manifest: { id: agentId, ...(version.body.description === undefined ? {} : { description: version.body.description }) },
+      version: `${version.name}@${version.version}`,
     };
   });
 }
@@ -476,7 +476,13 @@ async function run(
  * feature `model-roles`) applies only when the message opens the context, and one its Agent's
  * version does not declare is `InvalidParams`.
  */
-async function openContext(caller: Caller, sessionId: string, contextId: string, role?: string): Promise<Session> {
+async function openContext(
+  caller: Caller,
+  sessionId: string,
+  contextId: string,
+  role?: string,
+  workspace?: string
+): Promise<Session> {
   const a2a = { contextId, subject: caller.access.owner };
   const existing = await contextSession(caller, sessionId);
   if (existing) {
@@ -500,13 +506,20 @@ async function openContext(caller: Caller, sessionId: string, contextId: string,
         ownerUserId: caller.access.owner,
         info: { a2a },
         ...(role === undefined ? {} : { role }),
+        ...(workspace === undefined ? {} : { workspace }),
       },
-      caller.access,
-      agentGrantsOf(caller.scope) === undefined ? {} : { agentGrants: agentGrantsOf(caller.scope)! }
+      caller.scope,
+      { createOnly: true }
     );
   } catch (error) {
     if (error instanceof HttpError && error.rejection.code === "unknown_role")
       return a2aFail("invalidParams", error.message, {}, "message.metadata.role");
+    // The workspace the message names cannot take the context's session.
+    if (
+      error instanceof HttpError &&
+      ["workspace_not_found", "workspace_owner_mismatch", "workspace_sandbox_mismatch"].includes(error.rejection.code ?? "")
+    )
+      return a2aFail("invalidParams", error.message, {}, "message.metadata.workspace");
     throw error;
   }
 }
@@ -540,7 +553,7 @@ async function sendMessage(
     contextId =
       send.contextId ?? newContextId(caller.access.owner, caller.agentId, send.messageId);
     sessionId = contextSessionId(caller.access.owner, caller.agentId, contextId);
-    await openContext(caller, sessionId, contextId, send.role);
+    await openContext(caller, sessionId, contextId, send.role, send.workspace);
     const context = contextId;
     const { body, stored } = await messageBody(caller, sessionId, idempotencyKey, send.input);
     accepted = await run(

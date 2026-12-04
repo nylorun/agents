@@ -32,10 +32,10 @@ export const settingsUsage = `  budgets [get | put <file|->] [--tenant <name>]
                                       the most bytes one skill may hold
   settings limits [get | put <file|->] [--tenant <name>]
                                       the Runtime limits: sizes, counts and deadlines (record
-                                      entries, request bodies, Agents, model calls, tools)
-  coverage --agent <id> [--tenant <name>] [--json]
-                                      which secret of Agent <id>'s vault each MCP server and
-                                      HTTP tool of its manifest would get`;
+                                      entries, request bodies, workspaces, model calls, tools)
+  coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]
+                                      which secret of workspace <id>'s vault each MCP server of
+                                      the agent would get in a session there`;
 
 const usageError = (message = `Usage:\n${settingsUsage}`) => new CliError(message, 2);
 
@@ -133,28 +133,29 @@ export async function settingsCommand(deps: StackDeps, args: readonly string[]):
   throw usageError(usageLinesOf(settingsUsage, "settings"));
 }
 
-const COVERAGE_USAGE = "nylorun tenant coverage --agent <id> [--tenant <name>] [--json]";
+const COVERAGE_USAGE = "nylorun tenant coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]";
 
 /**
- * `nylorun tenant coverage`: which secret of Agent `--agent`'s vault each remote MCP server and
- * HTTP tool of the manifest version it runs would get in its sessions. It reads no secret and
- * calls no server.
+ * `nylorun tenant coverage`: which secret of workspace `--workspace`'s vault each remote MCP
+ * server of agent version `--agent` would get in a session there. It reads no secret and calls
+ * no server.
  */
 export async function coverageCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
   if (args.includes("--environment"))
-    throw usageError("--environment was removed in protocol 16: pass the Agent, --agent <id>, whose vault its sessions use.");
-  const flags = parseStackFlags(args, { booleans: ["--json"], values: ["--tenant", "--agent"] }, COVERAGE_USAGE);
-  const agentId = flags.values.get("--agent");
-  if (flags.rest.length || agentId === undefined) throw usageError(`Usage: ${COVERAGE_USAGE}`);
+    throw usageError("--environment was removed: pass the agent, --agent <name>, and the workspace whose vault its sessions use, --workspace <id>.");
+  const flags = parseStackFlags(args, { booleans: ["--json"], values: ["--tenant", "--agent", "--workspace"] }, COVERAGE_USAGE);
+  const agent = flags.values.get("--agent");
+  const workspace = flags.values.get("--workspace");
+  if (flags.rest.length || agent === undefined || workspace === undefined) throw usageError(`Usage: ${COVERAGE_USAGE}`);
   const admin = managementClient(deps, await connect(deps, "management", flags.values.get("--tenant")));
-  const coverage = await admin.coverage({ agentId });
+  const coverage = await admin.coverage({ agent, workspace });
   if (flags.booleans.has("--json")) {
     printJson(deps, coverage);
     return 0;
   }
   const missing = coverage.entries.filter((entry) => entry.status === "missing").length;
   deps.out(
-    `Agent ${coverage.agentId}: ${
+    `${coverage.agent.name}@${coverage.agent.version} in workspace ${coverage.workspace}: ${
       coverage.complete ? "every credential is covered" : `${missing} of ${coverage.entries.length} missing`
     }`,
   );

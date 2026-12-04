@@ -65,7 +65,7 @@ const status = {
   path: "/var/lib/nylorun",
   checks: { store: true, scheduler: true, model: false, schema: true },
   model: { configured: false },
-  agents: [{ agentId: "a" }, { agentId: "b" }],
+  workspaces: [{ workspaceId: "a" }, { workspaceId: "b" }],
   counts: { sessions: 8, runningSessions: 1, uncertainEffects: 2 },
   sandbox: { backend: "local", retained: 1 },
   harness: { mode: "in-process", connected: 3, workspace: true },
@@ -199,9 +199,8 @@ test("an Agent's tool shows the rules that may decide its calls", () => {
     rulesFor(rules, "fin-ops", { server: "github", tool: "delete_repository", kind: "mcp" }).map(ruleNote),
     ["Deny", "Ask when method in POST, DELETE"],
   );
-  assert.deepEqual(rulesFor(rules, "triage", { tool: "pay_invoice", kind: "http" }).map(ruleNote), [
-    "Ask when amount > 100: Payments over $100 need a person",
-  ]);
+  // A rule of kind http, read from a policy set before, matches no MCP tool.
+  assert.deepEqual(rulesFor(rules, "triage", { server: "billing", tool: "pay_invoice", kind: "mcp" }).map(ruleNote), []);
   assert.deepEqual(rulesFor(rules, "triage", { server: "deepwiki", tool: "ask", kind: "mcp" }).length, 1);
 });
 
@@ -217,10 +216,10 @@ test("a budget reads as what it applies to, its cap and how much of it is used",
   assert.equal(budgetUsed({ scope: "turn", limitTokens: 1 }, undefined).text, "Checked per turn");
 });
 
-test("a manifest's HTTP tools and MCP servers note the rules that may decide their calls", () => {
+test("a manifest's MCP servers note the rules that may decide their calls, and an HTTP tool none", () => {
   const sections = [
     { id: "tools", group: "harness", title: "Tools", hint: "", rows: [
-      { id: "tool:pay_invoice", label: "pay_invoice", value: "HTTP · POST https://pay", json: {} },
+      { id: "tool:pay_invoice", label: "pay_invoice", value: "HTTP tool · no longer supported: its calls fail", json: {} },
       { id: "tool:sum", label: "sum", value: "Code", json: {} },
     ] },
     { id: "mcp", group: "harness", title: "MCP", hint: "", rows: [
@@ -230,7 +229,7 @@ test("a manifest's HTTP tools and MCP servers note the rules that may decide the
   ];
   const [tools, mcp] = withPolicyNotes(sections, rules, "triage");
   assert.deepEqual(tools.rows.map((row) => [row.note, row.tone]), [
-    ["Ask when amount > 100: Payments over $100 need a person", "warn"],
+    [undefined, undefined],
     [undefined, undefined],
   ]);
   assert.deepEqual(mcp.rows.map((row) => [row.note, row.tone]), [

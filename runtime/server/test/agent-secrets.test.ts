@@ -1,10 +1,9 @@
 /**
- * An Agent's secrets (protocol 16; an Environment's from protocol 11):
- * `PUT|GET|DELETE /v1/agents/{id}/secrets/{name}` and the list, end to end over the Runtime API
- * and a remote MCP server. A write replaces by name, values are write-only, a second credential
- * for a host or a URL is refused at write (`409 credential_conflict`), a token caller reaches
- * only the Agents its grants match, every change has an audit row, and deleting the Agent
- * deletes its vault. With
+ * A workspace's secrets: `PUT|GET|DELETE /v1/workspaces/{id}/secrets/{name}` and the list, end to
+ * end over the Runtime API and a remote MCP server. A write replaces by name, values are
+ * write-only, a second credential for a host or a URL is refused at write
+ * (`409 credential_conflict`), a token caller reaches only the workspaces its grants match, every
+ * change has an audit row, and deleting the workspace deletes its vault. With
  * `NYLORUN_TEST_MODEL_GATE=http` the gateway authorizes the MCP calls, as in the local stack;
  * otherwise the Tenant does, in process.
  */
@@ -67,8 +66,8 @@ async function call(
   return { status: response.status, body };
 }
 
-const secretPath = (agentId: string, name?: string) =>
-  `/v1/agents/${encodeURIComponent(agentId)}/secrets${name === undefined ? "" : `/${name}`}`;
+const secretPath = (workspace: string, name?: string) =>
+  `/v1/workspaces/${encodeURIComponent(workspace)}/secrets${name === undefined ? "" : `/${name}`}`;
 
 /** A remote MCP server with one `echo` tool, recording each request's Authorization. */
 async function remoteServer() {
@@ -131,15 +130,13 @@ async function boot(
       ? Agent({ id: "bot", name: "Bot" }).mcp({ remote: { type: "streamable-http", url: options.mcpUrl } })
       : Agent({ id: "bot", name: "Bot" })
   ).build();
-  // Agent manifest `bot`, of kind none: every Agent here is made from it.
+  // Agent `bot`, of kind none: every session here runs it.
   await saveManifest(runtime.url, server, manifestOf(agent));
   return runtime;
 }
 
 async function makeAgent(runtime: Started, id: string, body: Record<string, unknown> = {}) {
-  const created = await call(runtime, "PUT", `/v1/agents/${encodeURIComponent(id)}`, {
-    body: { manifest: "bot", ...body },
-  });
+  const created = await call(runtime, "PUT", `/v1/workspaces/${encodeURIComponent(id)}`, { body });
   expect(created.status, JSON.stringify(created.body)).toBe(200);
   return created.body;
 }
@@ -154,12 +151,12 @@ async function bearer(runtime: Started, agentId: string, url: string, token: str
   return created.body;
 }
 
-/** The vault id and audit rows of Agent `agentId`'s vault, read from the store. */
+/** The vault id and audit rows of workspace `agentId`'s vault, read from the store. */
 async function audit(runtime: Started, agentId: string, vaultId?: string) {
   return withTestSessionStore(runtime, (store) =>
     store.tx(async (t) => {
       const id = vaultId ?? (await t.vaultOfEnvironment(agentId))?.id;
-      if (!id) throw new Error(`Agent ${agentId} has no vault`);
+      if (!id) throw new Error(`Workspace ${agentId} has no vault`);
       return { vaultId: id, rows: await t.vaultAudit({ vaultId: id }) };
     }),
   );
@@ -167,9 +164,9 @@ async function audit(runtime: Started, agentId: string, vaultId?: string) {
 
 const actions = (rows: VaultAuditRow[]) => rows.map((row) => `${row.action}:${row.outcome}:${row.actor}`);
 
-async function runTurn(runtime: Started, sessionId: string, owner: string, agent: string) {
+async function runTurn(runtime: Started, sessionId: string, owner: string, workspace: string) {
   const opened = await call(runtime, "PUT", `/v1/sessions/${sessionId}`, {
-    body: { requestId: `open-${sessionId}`, agent, ownerUserId: owner },
+    body: { requestId: `open-${sessionId}`, agent: "bot", workspace, ownerUserId: owner },
   });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const sent = await call(runtime, "POST", `/v1/sessions/${sessionId}/commands`, {
@@ -184,7 +181,7 @@ async function runTurn(runtime: Started, sessionId: string, owner: string, agent
   throw new Error(`session ${sessionId} did not finish`);
 }
 
-describe("Agent secrets over the Runtime API", () => {
+describe("workspace secrets over the Runtime API", () => {
   it("replaces a secret by name, never answers a value, and audits each change", async () => {
     const runtime = await boot();
     await makeAgent(runtime, "team/web");
@@ -267,7 +264,7 @@ describe("Agent secrets over the Runtime API", () => {
       ))
         expect(answer).not.toContain(value);
 
-    const deleted = await call(runtime, "DELETE", secretPath("team/web", "REGION"), { headers: actingFor("u:ada", "agents:write") });
+    const deleted = await call(runtime, "DELETE", secretPath("team/web", "REGION"), { headers: actingFor("u:ada", "workspaces:write") });
     expect(deleted).toEqual({ status: 200, body: { id: "REGION" } });
     expect((await call(runtime, "GET", secretPath("team/web", "REGION"))).status).toBe(404);
     expect((await call(runtime, "DELETE", secretPath("team/web", "REGION"))).status).toBe(404);
@@ -315,7 +312,7 @@ describe("Agent secrets over the Runtime API", () => {
         details: { url: "https://mcp.example.com/a", existing: "token" },
       });
     }
-    // Another URL, another variable on other hosts, and another Agent are no conflict.
+    // Another URL, another variable on other hosts, and another workspace are no conflict.
     expect((await put(runtime, "team/web", "other", { type: "bearer", url: "https://mcp.example.com/b", value: "t" })).status).toBe(200);
     expect(
       (await put(runtime, "team/web", "NPM_TOKEN", { type: "environment_secret", value: "npm", allowedHosts: ["registry.npmjs.org"] })).status,
@@ -350,8 +347,8 @@ describe("Agent secrets over the Runtime API", () => {
     expect((await put(runtime, "missing", "token", { type: "bearer", url: "https://mcp.example.com/a", value: "t" })).status).toBe(404);
   });
 
-  it("reaches only the Agents a token's grants match, and writes only with agents:write", async () => {
-    const issuer = await testIssuer({ agents: ["{team}/*"] });
+  it("reaches only the workspaces a token's grants match, and writes only with workspaces:write", async () => {
+    const issuer = await testIssuer({ workspaces: ["{team}/*"] });
     const runtime = await boot({ issuers: createTrustedIssuers(issuer.configs) });
     await makeAgent(runtime, "team-a/web");
     await makeAgent(runtime, "team-b/web");
@@ -360,7 +357,7 @@ describe("Agent secrets over the Runtime API", () => {
       authorization: `Bearer ${await issuer.sign("cleo", scopes, { claims: { team: "team-a" } })}`,
       "content-type": "application/json",
     });
-    const writer = await token("sessions:own agents:write");
+    const writer = await token("sessions:own workspaces:write");
     const reader = await token("sessions:own");
     const body = { type: "bearer", url: "https://mcp.example.com/a", value: PERSONAL_TOKEN };
 
@@ -377,7 +374,7 @@ describe("Agent secrets over the Runtime API", () => {
       const reply = await call(runtime, method, path, { headers: writer, ...(payload ? { body: payload } : {}) });
       expect(reply.status, `${method} ${path}`).toBe(404);
     }
-    // Without agents:write a token, or a request acting for a subject, writes nothing.
+    // Without workspaces:write a token, or a request acting for a subject, writes nothing.
     for (const headers of [reader, actingFor("cleo")])
       for (const [method, path, payload] of [
         ["PUT", secretPath("team-a/web", "token"), body],
@@ -401,18 +398,18 @@ describe("Agent secrets over the Runtime API", () => {
   });
 
   it("keeps another owner's sessions out by the owner guard: 403 for the application, 404 acting for a person", async () => {
-    const issuer = await testIssuer({ agents: ["users/*"] });
+    const issuer = await testIssuer({ workspaces: ["users/*"] });
     const runtime = await boot({ issuers: createTrustedIssuers(issuer.configs) });
     await makeAgent(runtime, "users/dana", { owner: "dana" });
     await bearer(runtime, "users/dana", "https://mcp.example.com/a", PERSONAL_TOKEN);
     const open = (sessionId: string, owner: string, headers: Record<string, string>) =>
       call(runtime, "PUT", `/v1/sessions/${sessionId}`, {
         headers,
-        body: { requestId: sessionId, agent: "users/dana", ownerUserId: owner },
+        body: { requestId: sessionId, agent: "bot", workspace: "users/dana", ownerUserId: owner },
       });
     const application = await open("s-app", "cleo", server);
     expect(application.status).toBe(403);
-    expect(application.body.code).toBe("agent_owner_mismatch");
+    expect(application.body.code).toBe("workspace_owner_mismatch");
     expect((await open("s-subject", "cleo", actingFor("cleo"))).status).toBe(404);
     const token = {
       authorization: `Bearer ${await issuer.sign("cleo", "sessions:own")}`,
@@ -421,10 +418,10 @@ describe("Agent secrets over the Runtime API", () => {
     expect((await open("s-token", "cleo", token)).status).toBe(404);
     const own = await open("s-dana", "dana", server);
     expect(own.status).toBe(200);
-    expect(own.body).toMatchObject({ agentId: "users/dana", manifest: { name: "bot", version: 1 } });
+    expect(own.body).toMatchObject({ workspace: "users/dana", agent: { name: "bot", version: 1 } });
   });
 
-  it("deletes an Agent's vault, with every secret, when the Agent is deleted", async () => {
+  it("deletes a workspace's vault, with every secret, when the workspace is deleted", async () => {
     const runtime = await boot();
     await makeAgent(runtime, "team/web");
     await bearer(runtime, "team/web", "https://mcp.example.com/a", SHARED_TOKEN);
@@ -432,8 +429,8 @@ describe("Agent secrets over the Runtime API", () => {
       (await put(runtime, "team/web", "GH_TOKEN", { type: "environment_secret", value: GH_VALUE, allowedHosts: ["api.github.com"] })).status,
     ).toBe(200);
     const before = await audit(runtime, "team/web");
-    const deleted = await call(runtime, "DELETE", "/v1/agents/team%2Fweb", { headers: actingFor("u:ada", "agents:write") });
-    expect(deleted.body).toEqual({ id: "team/web", deleted: true });
+    const deleted = await call(runtime, "DELETE", "/v1/workspaces/team%2Fweb", { headers: actingFor("u:ada", "workspaces:write") });
+    expect(deleted.body).toMatchObject({ id: "team/web", deleted: true });
     expect((await call(runtime, "GET", secretPath("team/web"))).status).toBe(404);
     expect((await call(runtime, "GET", secretPath("team/web", "token"))).status).toBe(404);
     const after = await withTestSessionStore(runtime, (store) =>
@@ -452,7 +449,7 @@ describe("Agent secrets over the Runtime API", () => {
     ]);
     expect(after.rows.at(-1)).toMatchObject({ credentialId: null, target: "team/web" });
 
-    // An Agent made again with the id has a new, empty vault.
+    // A workspace made again with the id has a new, empty vault.
     await makeAgent(runtime, "team/web");
     expect((await call(runtime, "GET", secretPath("team/web"))).body).toEqual({ secrets: [] });
     expect((await audit(runtime, "team/web")).vaultId).not.toBe(before.vaultId);
@@ -474,7 +471,7 @@ describe("Agent secrets over the Runtime API", () => {
     expect((await call(runtime, "GET", secretPath("host"))).status).toBe(404);
     expect((await call(runtime, "GET", secretPath("host", "custom"))).status).toBe(404);
     const attached = await call(runtime, "PUT", "/v1/sessions/s-host", {
-      body: { requestId: "s-host", agent: "host", ownerUserId: "ada" },
+      body: { requestId: "s-host", agent: "bot", workspace: "host", ownerUserId: "ada" },
     });
     expect(attached.status).toBe(404);
     for (const [method, path] of [
@@ -487,8 +484,8 @@ describe("Agent secrets over the Runtime API", () => {
   });
 });
 
-describe("Agent secrets, through MCP", () => {
-  it("lets sessions of two owners use one shared Agent's credential", async () => {
+describe("workspace secrets, through MCP", () => {
+  it("lets sessions of two owners use one shared workspace's credential", async () => {
     const remote = await remoteServer();
     const runtime = await boot({ mcpUrl: remote.url });
     await makeAgent(runtime, "shared");
@@ -505,7 +502,7 @@ describe("Agent secrets, through MCP", () => {
     expect(remote.requests.every((item) => item.authorization === `Bearer ${SHARED_TOKEN}`)).toBe(true);
   });
 
-  it("uses a person's own Agent for their sessions, and sends nothing from an Agent without one", async () => {
+  it("uses a person's own workspace for their sessions, and sends nothing from a workspace without one", async () => {
     const remote = await remoteServer();
     const runtime = await boot({ mcpUrl: remote.url });
     await makeAgent(runtime, "users/a", { owner: "u:a" });
@@ -519,12 +516,52 @@ describe("Agent secrets, through MCP", () => {
 
     expect(remote.requests.slice(0, forA).every((item) => item.authorization === `Bearer ${PERSONAL_TOKEN}`)).toBe(true);
     expect(remote.requests.slice(forA).every((item) => item.authorization === null)).toBe(true);
-    // Another person's Agent does not open for u:b's session.
+    // Another person's workspace does not open for u:b's session.
     const attached = await call(runtime, "PUT", "/v1/sessions/s-b2", {
-      body: { requestId: "s-b2", agent: "users/a", ownerUserId: "u:b" },
+      body: { requestId: "s-b2", agent: "bot", workspace: "users/a", ownerUserId: "u:b" },
     });
     expect(attached.status).toBe(403);
-    expect(attached.body.code).toBe("agent_owner_mismatch");
+    expect(attached.body.code).toBe("workspace_owner_mismatch");
+  });
+
+  it("fills a slot of a version with no sandbox from a value write, and sends it", async () => {
+    const remote = await remoteServer();
+    const runtime = await boot();
+    const agent = Agent({ id: "bot", name: "Bot" }).mcp({ remote: { type: "streamable-http", url: remote.url } }).build();
+    await saveManifest(
+      runtime.url,
+      server,
+      manifestOf(agent, { name: "slotted", runtime: { kind: "none", secrets: { token: { type: "bearer", url: remote.url } } } }),
+    );
+    await makeAgent(runtime, "slotted-ws");
+    const opened = await call(runtime, "PUT", "/v1/sessions/s-slot", {
+      body: { requestId: "open-s-slot", agent: "slotted", workspace: "slotted-ws", ownerUserId: "u:a" },
+    });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    // The workspace now has the version's slots: a value takes its type and URL from the slot.
+    expect((await call(runtime, "GET", "/v1/workspaces/slotted-ws")).body).toMatchObject({
+      kind: "none",
+      sandbox: null,
+      sandboxAgent: { name: "slotted", version: 1 },
+    });
+    const written = await put(runtime, "slotted-ws", "token", { value: SHARED_TOKEN });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    expect(written.body).toMatchObject({ name: "token", type: "bearer", binding: { url: remote.url } });
+    const undeclared = await put(runtime, "slotted-ws", "other", { value: "x" });
+    expect(undeclared.status).toBe(409);
+    expect(undeclared.body.code).toBe("secret_not_in_manifest");
+
+    const sent = await call(runtime, "POST", "/v1/sessions/s-slot/commands", {
+      body: { type: "message", requestId: "m-s-slot", idempotencyKey: "m-s-slot", content: "go" },
+    });
+    expect(sent.status).toBe(200);
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const view = await call(runtime, "GET", "/v1/sessions/s-slot");
+      if (["completed", "failed", "uncertain"].includes(view.body.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(remote.requests.filter((item) => item.method === "tools/call")).toHaveLength(1);
+    expect(remote.requests.every((item) => item.authorization === `Bearer ${SHARED_TOKEN}`)).toBe(true);
   });
 
   it("sends a rotated value from the next request, and nothing once the secret is deleted", async () => {

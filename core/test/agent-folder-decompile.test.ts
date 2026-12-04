@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { AgentManifestV8Schema, type AgentManifestV8 } from "../src/contracts.js";
-import { Agent, http } from "../src/define.js";
+import { Agent, DELEGATE_INPUT_SCHEMA } from "../src/define.js";
 import { harnessSectionOf } from "../src/definition/sections.js";
 import { hashManifest } from "../src/utils/hash.js";
 import { compileAgentFolder, folderOfManifest, folderTextPaths, type AgentFolderEntry } from "../src/folder/index.js";
@@ -62,7 +62,7 @@ const TRIAGE: AgentManifestV8 = {
     },
   },
   runtime: {
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: [] },
     secrets: {
       GITHUB_TOKEN: {
@@ -121,44 +121,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(text(folder, "AGENT.md")).toContain("mcpServers:\n  acme:\n    deferred: true\n");
   });
 
-  it("writes HTTP tools as tools/<name>.json, keeping a declared slot and dropping a derived one", () => {
-    const folder = roundTrip({
-      manifestSchemaVersion: 8,
-      name: "shop",
-      description: "Looks up orders and refunds them.",
-      harness: {
-        instructions: ["Look the order up before you refund it."],
-        tools: [
-          {
-            name: "get_order",
-            description: "One order.",
-            inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
-            outputSchema: { type: "object" },
-            http: { url: "https://shop.example.com/orders/{id}", method: "GET", credential: "SHOP_READ" },
-          },
-          {
-            name: "refund",
-            inputSchema: { type: "object", properties: { order: { type: "string" } } },
-            http: { url: "https://shop.example.com/refunds", method: "POST", credential: "SHOP_WRITE", timeoutMs: 5000 },
-          },
-        ],
-      },
-      runtime: {
-        kind: "none",
-        secrets: {
-          SHOP_READ: { type: "bearer", url: "https://shop.example.com/orders/{id}", required: true },
-          SHOP_WRITE: { type: "bearer", url: "https://shop.example.com/refunds", required: false, description: "A refunds key" },
-        },
-      },
-    });
-    expect([...folder.files.keys()]).toEqual(["AGENT.md", "runtime.json", "tools/get_order.json", "tools/refund.json"]);
-    expect(JSON.parse(text(folder, "runtime.json"))).toEqual({
-      kind: "none",
-      secrets: { SHOP_WRITE: { type: "bearer", url: "https://shop.example.com/refunds", required: false, description: "A refunds key" } },
-    });
-    expect(JSON.parse(text(folder, "tools/refund.json"))).not.toHaveProperty("name");
-  });
-
   it("writes triggers as triggers/<id>.md, and keeps one whose prompt Markdown would change in runtime.json", () => {
     const folder = roundTrip({
       manifestSchemaVersion: 8,
@@ -166,7 +128,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       description: "Writes the nightly brief.",
       harness: { instructions: ["Write the brief."] },
       runtime: {
-        kind: "virtual",
+        kind: "pod",
         triggers: {
           nightly: { schedule: "0 2 * * *", timezone: "Asia/Kolkata", session: "new", prompt: "Write the nightly brief.\n\nKeep it short." },
           often: { schedule: "* * * * *", session: "main", prompt: "Check." },
@@ -184,7 +146,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     ]);
     expect(text(folder, "triggers/often.md")).toBe('---\nschedule: "* * * * *"\nsession: main\n---\nCheck.\n');
     expect(JSON.parse(text(folder, "runtime.json"))).toEqual({
-      kind: "virtual",
+      kind: "pod",
       triggers: { padded: { schedule: "0 3 * * *", session: "new", prompt: "\nPadded.\n" } },
     });
   });
@@ -268,7 +230,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
           },
         },
       },
-      runtime: { kind: "virtual", secrets: { PUBLISH_TOKEN: { type: "environment_secret", allowedHosts: ["publish.example.com"] } } },
+      runtime: { kind: "pod", secrets: { PUBLISH_TOKEN: { type: "environment_secret", allowedHosts: ["publish.example.com"] } } },
     };
     const bytes = new Map([
       [hashOf(skill), encoder.encode(skill)],
@@ -298,7 +260,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       name: "writer",
       description: "Writes.",
       harness: { skills: { pub: { name: "pub", description: "Publish.", files: { "SKILL.md": hashOf("x"), "run.sh": hashOf("y") } } } },
-      runtime: { kind: "virtual" },
+      runtime: { kind: "pod" },
     };
     const folder = folderOfManifest(manifest);
     expect(folder.exact).toBe(false);
@@ -325,26 +287,15 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(seeded.exact).toBe(true);
   });
 
-  it("writes subagents as agents/<name>/, a flow used as a tool with its own agents/, and derives their slots at the root", () => {
+  it("writes subagents as agents/<name>/, and a flow used as a tool with its own agents/", () => {
     const research = Agent({ id: "research", description: "Researches one question." })
       .instructions("Research the question.", "## Sources\n\nCite each one.")
-      .tools(
-        http({
-          name: "search",
-          description: "Searches the web.",
-          input: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
-          url: "https://search.example.com/",
-          method: "POST",
-          credential: "SEARCH_KEY",
-        }),
-      )
       .mcp({ docs: { type: "streamable-http", url: "https://mcp.docs.example.com/mcp", headers: { "X-Toolsets": "read" } } })
       .output(z.object({ answer: z.string() }));
     const step = (id: string) => Agent({ id, description: `The ${id}.` }).instructions(`Be the ${id}.`);
     const review = Agent({ id: "review", description: "Reviews an answer." }).pipe(step("reader")).pipe(step("critic"));
     const lead = Agent({ id: "lead", description: "Leads the work." })
       .instructions("Lead.")
-      .tools(http({ name: "now", description: "The time.", input: { type: "object" }, url: "https://tools.example.com/now" }))
       .subagents(research, review)
       .build();
     const folder = roundTrip({
@@ -352,7 +303,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       name: "lead",
       description: "Leads the work.",
       harness: harnessSectionOf(lead.manifest),
-      runtime: { kind: "none", secrets: { SEARCH_KEY: { type: "bearer", url: "https://search.example.com/", required: true } } },
     } as AgentManifestV8);
     expect([...folder.files.keys()]).toEqual([
       "AGENT.md",
@@ -360,12 +310,10 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       "agents/research/instructions/01-sources.md",
       "agents/research/mcp.json",
       "agents/research/output.schema.json",
-      "agents/research/tools/search.json",
       "agents/review/AGENT.md",
       "agents/review/agents/critic/AGENT.md",
       "agents/review/agents/reader/AGENT.md",
       "agents/review/flow.json",
-      "tools/now.json",
     ]);
     expect(text(folder, "agents/research/AGENT.md")).toBe(
       "---\nname: research\ndescription: Researches one question.\noutputSchema: ./output.schema.json\n---\nResearch the question.\n",
@@ -374,7 +322,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(text(folder, "agents/review/AGENT.md")).toBe("---\nname: review\ndescription: Reviews an answer.\n---\n");
   });
 
-  it("writes a flow: flow.json, one flat agents/ for it and its sub-flow, and the tools and HTTP verifiers beside each flow.json", () => {
+  it("writes a flow: flow.json, and one flat agents/ for it and its sub-flow", () => {
     const agent = (id: string, extra: Record<string, unknown> = {}) => ({
       manifestSchemaVersion: 7,
       id,
@@ -409,7 +357,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
             kind: "workflow",
             workflowSchemaVersion: 3,
             id: "research",
-            description: "Researches the topic, then writes and publishes the brief.",
+            description: "Researches the topic, then writes the brief.",
             metadata: { stage: 2 },
             outputSchema: textSchema,
             root: {
@@ -417,17 +365,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
                 { id: "ask", map: { each: { agent: "researcher" } } },
                 { id: "review", parallel: { facts: { agent: "checker" }, style: { agent: "editor" } } },
                 { id: "draft", loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "check" }, max: 2 } },
-                { id: "lint", loop: { run: { agent: "writer" }, verify: { http: { url: "https://cms.example.com/lint", method: "POST" } }, max: 1 } },
-                {
-                  id: "publish",
-                  tool: {
-                    name: "publish",
-                    description: "Publishes the brief.",
-                    inputSchema: textSchema,
-                    outputSchema: { type: "object", properties: { id: { type: "string" } } },
-                    http: { url: "https://cms.example.com/publish", method: "POST", credential: "CMS_TOKEN" },
-                  },
-                },
               ],
             },
             agents: {
@@ -439,7 +376,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
           },
         },
       },
-      runtime: { kind: "none", secrets: { CMS_TOKEN: { type: "bearer", url: "https://cms.example.com/publish", required: true } } },
     } as AgentManifestV8;
     const folder = roundTrip(manifest);
     expect([...folder.files.keys()]).toEqual([
@@ -451,8 +387,6 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       "agents/research/AGENT.md",
       "agents/research/flow.json",
       "agents/research/output.schema.json",
-      "agents/research/tools/publish.json",
-      "agents/research/tools/verify.json",
       "agents/researcher/AGENT.md",
       "agents/researcher/mcp.json",
       "agents/triage/AGENT.md",
@@ -471,21 +405,19 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
         { id: "ask", map: { each: { agent: "researcher" } } },
         { id: "review", parallel: { facts: { agent: "checker" }, style: { agent: "editor" } } },
         { id: "draft", loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "check" }, max: 2 } },
-        { id: "lint", loop: { run: { agent: "writer" }, verify: { tool: "verify" }, max: 1 } },
-        { id: "publish", tool: "publish" },
       ],
     });
-    expect(JSON.parse(text(folder, "agents/research/tools/verify.json")).http).toEqual({ url: "https://cms.example.com/lint", method: "POST" });
   });
 });
 
 describe("folderOfManifest: what it cannot write the same way, in notes", () => {
-  it("leaves a tool's approval out, naming the Tenant's tool policy", () => {
+  it("leaves an HTTP tool out, naming a remote MCP server instead, and writes no tools/", () => {
     const folder = folderOfManifest({
       manifestSchemaVersion: 8,
       name: "shop",
       description: "Refunds.",
       harness: {
+        instructions: ["Refund the order."],
         tools: [
           {
             name: "refund",
@@ -496,9 +428,48 @@ describe("folderOfManifest: what it cannot write the same way, in notes", () => 
         ],
       },
     } as AgentManifestV8);
-    expect(folder.notes).toEqual([expect.stringContaining("Tool refund has approval \"always\"")]);
+    expect(folder.notes).toEqual([
+      "Tool refund is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
+    ]);
     expect(folder.exact).toBe(false);
-    expect(compile(folder.files).diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+    expect([...folder.files.keys()]).toEqual(["AGENT.md"]);
+    const compiled = compile(folder.files);
+    expect(compiled.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+    expect(compiled.manifest!.harness).toEqual({ instructions: ["Refund the order."] });
+  });
+
+  it("writes a flow's HTTP stage and HTTP verifier as tool nodes with a note, which the folder refuses until they are agents", () => {
+    const writer = { manifestSchemaVersion: 7, id: "writer", description: "Writes.", instructions: ["Write."] } as const;
+    const folder = folderOfManifest({
+      manifestSchemaVersion: 8,
+      name: "brief",
+      description: "A flow.",
+      harness: {
+        kind: "workflow",
+        root: {
+          chain: [
+            { loop: { run: { agent: "writer" }, verify: { http: { url: "https://cms.example.com/lint" } }, max: 1 } },
+            { tool: { name: "publish", inputSchema: { type: "object" }, http: { url: "https://cms.example.com/publish" } } },
+          ],
+        },
+        agents: { writer },
+      },
+    } as AgentManifestV8);
+    expect(folder.exact).toBe(false);
+    expect(folder.notes).toEqual([
+      'A Loop\'s HTTP verifier, which is no longer supported, is written as { "tool": "verify" }: the folder does not compile until it is a verifier agent.',
+      "Tool stage publish is an HTTP stage, which is no longer supported: flow.json names it, and the folder does not compile until the stage is an agent that calls the tool from a remote MCP server.",
+      expect.stringMatching(/^The folder does not compile: flow\.json: HTTP tools are no longer supported: judge each attempt with a verifier agent/),
+      expect.stringMatching(/^The folder does not compile: flow\.json: HTTP tools are no longer supported: serve tool 'publish' from a remote MCP server/),
+    ]);
+    expect([...folder.files.keys()].filter((path) => path.includes("tools/"))).toEqual([]);
+    expect(JSON.parse(text(folder, "flow.json"))).toEqual({
+      chain: [{ loop: { run: { agent: "writer" }, verify: { tool: "verify" }, max: 1 } }, { tool: "publish" }],
+    });
+    expect(compile(folder.files, "brief").diagnostics.filter((item) => item.severity === "error").map((item) => [item.code, item.file])).toEqual([
+      ["http_tool_removed", "flow.json"],
+      ["http_tool_removed", "flow.json"],
+    ]);
   });
 
   it("names what a flow's folder cannot hold: display names, an unused agent, two agents of one id", () => {
@@ -548,8 +519,7 @@ describe("folderOfManifest: what it cannot write the same way, in notes", () => 
       harness: {
         instructions: ["\nFirst.\n", "   ", "Second.\r\nLine."],
         tools: [
-          { name: "zeta", inputSchema: { type: "object" }, http: { url: "https://z.example.com/" } },
-          { name: "alpha", inputSchema: { type: "object" }, http: { url: "https://a.example.com/" } },
+          { name: "zeta", description: "Z.", inputSchema: DELEGATE_INPUT_SCHEMA, agent: { manifestSchemaVersion: 7, id: "zeta", description: "Z.", instructions: ["Z."] } },
           { name: "helper", inputSchema: { type: "object" }, agent: { manifestSchemaVersion: 7, id: "helper", instructions: ["Help."] } },
         ],
       },
@@ -559,13 +529,13 @@ describe("folderOfManifest: what it cannot write the same way, in notes", () => 
       "The manifest has no description, which AGENT.md needs: write one there (a placeholder stands in).",
       "Tool helper is a subagent, which takes { task } in a folder: its inputSchema is left out.",
       "agents/helper/: The agent has no description, which AGENT.md needs: write one there (a placeholder stands in).",
-      "harness.tools are listed as a folder gives them (alpha, zeta, helper): tools/ by file name, then agents/ by folder name.",
+      "harness.tools are listed as a folder gives them (helper, zeta): agents/ by folder name.",
       "Instruction 1 loses its leading and trailing blank lines, as Markdown files are read.",
       "Instruction 2 is blank, and a blank file gives no instruction: it is left out.",
       "Instruction 3 loses its leading and trailing blank lines and its CRLF line ends, as Markdown files are read.",
     ]);
     const compiled = compile(folder.files).manifest!;
     expect(compiled.harness).toMatchObject({ instructions: ["First.", "Second.\nLine."] });
-    expect((compiled.harness as { tools: { name: string }[] }).tools.map((tool) => tool.name)).toEqual(["alpha", "zeta", "helper"]);
+    expect((compiled.harness as { tools: { name: string }[] }).tools.map((tool) => tool.name)).toEqual(["helper", "zeta"]);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The Tool Gate's wire format: the routes the loop calls on the gates
- * service for remote MCP servers and HTTP tools. Like the model call route (`contract.ts`): same
+ * service for remote MCP servers. Like the model call route (`contract.ts`): same
  * optional Tenant header, bodies published in `@nylorun/core/harness-api`.
  *
  * Credentials. A session's MCP requests carry its run token, and the gate takes the
@@ -25,21 +25,17 @@
  * answer, not a gate error. A tool call's failure is coded (`error.failure`), and neither
  * a result nor a failure carries a credential value the gate sent. An answer past the
  * Tenant's Runtime limit `toolAnswerBytes` (default 8 MiB), which also caps the bodies the gate
- * reads, is `mcp.too-large`, as an HTTP tool's is `http.too-large`; the harness shapes
+ * reads, is `mcp.too-large`; the harness shapes
  * what fits into a result the model can take (`shapeToolOutcome`, protocol 15). The tool-calls
  * body names the tool by its identity: the server (`{agentId?, serverName}`) and the server's
  * own name for the tool (`name`). A keyed call whose earlier attempt was
  * lost with the gateway runs again under the same key; one another gateway process holds
  * answers `{ok: false, error: {uncertain: true}}`, and the caller sends it again.
  *
- * HTTP tools. `POST /nylorun/v1/http-calls` `{tool, effectId, turnId, input}`: one call
- * of an HTTP tool. The loop names the tool (`{sessionId?, agentId?, toolName}`, its declared name), or a
- * flow's HTTP stage or HTTP verifier by its stage key (`{sessionId?, stage}`); the gate finds its
- * URL, method and credential in the session's pinned manifest
- * (`gates/http-tool.ts`). A run token's turn is the call's; `turnId` counts only under core's
- * credential. Keyed like a tool call, and cancelled by the same route. It answers
- * `200 {ok: true, result}` with the tool outcome (a failed request is a failed outcome the
- * model sees), or `{ok: false, error: {uncertain: true}}` for a call another gateway process holds.
+ * HTTP tools are no longer supported. `POST /nylorun/v1/http-calls` `{tool, effectId, turnId,
+ * input}`, which called one, still reads its body and checks its credential, and answers
+ * `200 {ok: true, result: {kind: "failed", code: "tool.unavailable", message}}` without sending
+ * anything: the message says to serve the tool from a remote MCP server.
  */
 import type { McpCallFailure } from "../mcp/connect.js";
 

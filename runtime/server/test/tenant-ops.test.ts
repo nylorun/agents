@@ -7,7 +7,6 @@ import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
   PROTOCOL_HEADER,
-  PROTOCOL_VERSION,
 } from "@nylorun/core/compatibility";
 import {
   SeedTenantConfigResponseSchema,
@@ -117,8 +116,8 @@ it("POST /v1/tenant/reset sessions preserves principals and clears sessions", as
   const body = TenantStatusSchema.parse(await status.json());
   expect(body.counts.sessions).toBe(0);
   expect(
-    body.agents.some(
-      (a) => a.agentId === agentReset.manifest.id,
+    body.workspaces.some(
+      (w) => w.workspaceId === agentReset.manifest.id,
     ),
   ).toBe(true);
   expect(
@@ -141,6 +140,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
     headers: runtime.managementHeaders(),
     body: JSON.stringify({
       requestId: randomUUID(),
+      // Accepted from an older client, and ignored: every sandbox is a pod.
       sandbox: { backend: "virtual" },
       model: {
         provider: "openai",
@@ -151,7 +151,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
   });
   expect(first.status).toBe(200);
   const applied = SeedTenantConfigResponseSchema.parse(await first.json());
-  expect(applied.applied.sort()).toEqual(["model", "sandbox.backend"]);
+  expect(applied.applied).toEqual(["model"]);
   expect(applied.kept).toEqual([]);
 
   const second = await fetch(`${runtime.url}/v1/tenant/config/seed`, {
@@ -170,7 +170,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
   expect(second.status).toBe(200);
   const kept = SeedTenantConfigResponseSchema.parse(await second.json());
   expect(kept.applied).toEqual([]);
-  expect(kept.kept.sort()).toEqual(["model", "sandbox.backend"]);
+  expect(kept.kept).toEqual(["model"]);
 
   const model = await fetch(`${runtime.url}/v1/tenant/model`, {
     headers: runtime.managementHeaders(),
@@ -186,7 +186,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
 
 it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const hostRoot = await tempRoot("ephemeral-host-");
-  const runtime = await startEphemeralRuntime({
+  const runtime = await startEphemeralRuntime({ 
     database: testPool(),
     hostRoot,
   });
@@ -204,7 +204,7 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const status = await fetch(`${runtime.url}/v1/tenant`, {
     headers: {
       authorization: `Bearer ${runtime.managementKey}`,
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      [PROTOCOL_HEADER]: "19",
       "content-type": "application/json",
     },
   });
@@ -212,15 +212,15 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   TenantStatusSchema.parse(await status.json());
 });
 
-it("reset agents deletes the Agents, then renames and clears the sandboxes directory", async () => {
+it("reset workspaces deletes the workspaces, then renames and clears the sandboxes directory", async () => {
   const runtime = await startTestTenant();
   closers.push(runtime);
   const sandboxes = join(runtime.root, "tenant", "sandboxes");
   writeFileSync(join(sandboxes, "marker.txt"), "keep-me-not");
-  await deploy(runtime.url, runtime.headers(), agentReset, { id: "e1", runtime: { kind: "virtual" } });
+  await deploy(runtime.url, runtime.headers(), agentReset, { id: "e1", runtime: { kind: "pod" } });
 
-  // The protocol 10 and 11 scopes are refused, not read as another.
-  for (const scope of ["sandboxes", "environments"]) {
+  // The protocol 10, 11 and 16–18 scopes are refused, not read as another.
+  for (const scope of ["sandboxes", "environments", "agents"]) {
     const old = await fetch(`${runtime.url}/v1/tenant/reset`, {
       method: "POST",
       headers: runtime.managementHeaders(),
@@ -235,26 +235,26 @@ it("reset agents deletes the Agents, then renames and clears the sandboxes direc
     headers: runtime.managementHeaders(),
     body: JSON.stringify({
       requestId: randomUUID(),
-      scope: "agents",
+      scope: "workspaces",
       activeWork: "drain",
     }),
   });
   expect(reset.status).toBe(200);
   expect(existsSync(join(sandboxes, "marker.txt"))).toBe(false);
   expect(existsSync(sandboxes)).toBe(true);
-  expect((await fetch(`${runtime.url}/v1/agents/e1`, { headers: runtime.headers() })).status).toBe(404);
-  // The manifest it was made from stays.
-  expect((await fetch(`${runtime.url}/v1/agent-manifests/agent-reset`, { headers: runtime.headers() })).status).toBe(200);
+  expect((await fetch(`${runtime.url}/v1/workspaces/e1`, { headers: runtime.headers() })).status).toBe(404);
+  // The agent its sessions ran stays.
+  expect((await fetch(`${runtime.url}/v1/agents/agent-reset`, { headers: runtime.headers() })).status).toBe(200);
 });
 
-it("reset all clears agent manifests, Agents with their secrets, and tenant log", async () => {
+it("reset all clears agents, workspaces with their secrets, and tenant log", async () => {
   const runtime = await startTestTenant({ applicationKey: "reset-all-key-16chars" });
   closers.push(runtime);
 
-  // Agent user-1, of kind none, guarded for its owner.
+  // Workspace user-1, of kind none, guarded for its owner.
   const agent = await deploy(runtime.url, runtime.headers(), agentAll, { id: "user-1", owner: "user-1" });
   expect(agent).toMatchObject({ kind: "none", owner: "user-1" });
-  const secret = await fetch(`${runtime.url}/v1/agents/user-1/secrets/api`, {
+  const secret = await fetch(`${runtime.url}/v1/workspaces/user-1/secrets/api`, {
     method: "PUT",
     headers: runtime.headers(),
     body: JSON.stringify({
@@ -300,19 +300,19 @@ it("reset all clears agent manifests, Agents with their secrets, and tenant log"
       await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })
     ).json(),
   );
-  expect(status.agents).toEqual([]);
+  expect(status.workspaces).toEqual([]);
   expect(status.counts.sessions).toBe(0);
   expect(status.model.configured).toBe(true);
 
-  const agents = await fetch(`${runtime.url}/v1/agents`, {
+  const workspaces = await fetch(`${runtime.url}/v1/workspaces`, {
     headers: runtime.headers(),
   });
-  expect((await agents.json()).agents).toEqual([]);
+  expect((await workspaces.json()).workspaces).toEqual([]);
   expect(
-    (await fetch(`${runtime.url}/v1/agents/user-1/secrets/api`, { headers: runtime.headers() })).status,
+    (await fetch(`${runtime.url}/v1/workspaces/user-1/secrets/api`, { headers: runtime.headers() })).status,
   ).toBe(404);
-  const manifests = await fetch(`${runtime.url}/v1/agent-manifests`, { headers: runtime.headers() });
-  expect((await manifests.json()).manifests).toEqual([]);
+  const agents = await fetch(`${runtime.url}/v1/agents`, { headers: runtime.headers() });
+  expect((await agents.json()).manifests).toEqual([]);
 
   const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
   expect(log).toBe("");

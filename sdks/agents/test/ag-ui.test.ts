@@ -84,7 +84,7 @@ describe("createAgUiHandler routing", () => {
   const { client, sent } = fakeClient();
   const handler = createAgUiHandler({
     basePath: "/api/agui/",
-    agents: ["bot", { id: "helper" } as never],
+    agents: ["bot", { name: "helper" }],
     client,
     subject: (request) => request.headers.get("x-user") ?? undefined,
   });

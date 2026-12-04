@@ -43,7 +43,7 @@ export function memoryIndexBlock(memory: { readonly index: string; readonly trun
 export interface PreviewTurnOptions {
   /**
    * Whether the session's Agent has a computer (a sandbox), or its workspace. Default: an agent
-   * manifest v8's runtime kind is `virtual` or `pod`; false for a loop manifest.
+   * manifest v8's runtime kind is `pod`; false for a loop manifest.
    */
   readonly sandbox?: boolean | { readonly workspace: string };
   /**

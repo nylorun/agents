@@ -18,7 +18,8 @@
  *   `headers` slot); the header leaves the manifest, and a slot `runtime.json` does not declare
  *   is derived for the server's URL.
  * - `skills/<name>/`: Agent Skills; `SKILL.md` takes the spec's keys only.
- * - `tools/<name>.json`: an HTTP tool; its schemas inline or a path to a JSON Schema file.
+ * - `tools/<name>.json`: an HTTP tool, which is no longer supported: each is an error
+ *   (`http_tool_removed`) saying to serve the tool from a remote MCP server (`mcp.json`).
  * - `triggers/<id>.md`: frontmatter `schedule` and `timezone`, `at` or `webhook`, and `session`;
  *   the body is the prompt.
  * - `files/**`: copied under `/workspace` when a disk is made.
@@ -56,11 +57,15 @@ import {
   isAgentManifestName,
   type AgentFolderFix,
   type AgentManifestV8,
+  type AgentManifestV9,
+  VIRTUAL_KIND_REMOVED,
+  virtualKindRefusal,
 } from "../contracts.js";
 import { cronScheduleIssue, isTimeZone, timeZoneNames } from "../definition/cron.js";
 import { RUNTIME_SERVER } from "../plugins/index.js";
 import { enginePlugins, isFolderV3, pluginSkillNames, v3Declarations, type V3Plugins } from "./v3.js";
 import { compileFormat4, folderIsV4, isFolderV4, narrowFront, narrowParts, rootSecretsOf, type Narrowing, type RootSecrets } from "./subagent-files.js";
+import { AGENT_PLUGIN_FORMAT, PLUGIN_MANIFEST_FILE, applyPluginFacts, compileAgentPlugin, folderIsPlugin, pluginMemory, type PluginFolderFacts } from "./agent-plugin.js";
 import { isPluginName, pluginTools } from "../plugins/index.js";
 import { DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
 import { sectionGapsAt } from "../definition/sections.js";
@@ -70,7 +75,7 @@ import { parseMarkdown } from "./frontmatter.js";
 import { parseJson, pointerOf, type Located, type Position } from "./json.js";
 import { jsonSchemaIssues } from "./json-schema.js";
 import { naturalCompare, suggestion, suggestions } from "./suggest.js";
-import type { ReportOptions } from "./context.js";
+import { SECRET_HEADER, TOKEN_SHAPES, type ReportOptions } from "./context.js";
 import { folderParts, nestedTextPaths, scopedSchema, type FolderScope } from "./nested.js";
 import {
   ENGINE_TEXT_DIR,
@@ -151,11 +156,13 @@ export interface AgentFolderLimits {
 }
 
 export interface CompiledAgentFolder {
-  /** The manifest, when nothing is an error. */
+  /** The manifest, when nothing is an error: the agent manifest v8 the Runtime runs. */
   readonly manifest?: AgentManifestV8;
+  /** An agent plugin folder's (`agent-plugin/1`): the agent manifest v9 it compiles to, which lowers to `manifest`. */
+  readonly document?: AgentManifestV9;
   readonly diagnostics: readonly AgentFolderDiagnostic[];
-  /** The format the folder was compiled as: `agent-folder/1` or `agent-folder/2`. */
-  readonly compiler: AgentFolderFormat;
+  /** The format the folder was compiled as: `agent-folder/1` to `agent-folder/4`, or `agent-plugin/1`. */
+  readonly compiler: AgentFolderFormat | typeof AGENT_PLUGIN_FORMAT;
 }
 
 const AGENT_FILE = "AGENT.md";
@@ -177,6 +184,7 @@ export const SCHEMA_URLS = {
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.1.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
+    `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
   ],
   tool: [`${FOLDER_SCHEMAS}tool.json`],
   mcp: [`${FOLDER_SCHEMAS}mcp.json`, AGENT_PLUGINS_MCP_SCHEMA],
@@ -192,6 +200,7 @@ export const SERVER_KEYS = ["type", "url", "headers"] as const;
 export const SERVER_SETTING_KEYS = ["deferred", "tools"] as const;
 /** What `AGENT.md` may also set for a plugin's server, which cannot know the agent's slot names. */
 export const PLUGIN_SERVER_SETTING_KEYS = [...SERVER_SETTING_KEYS, "credential"] as const;
+/** The keys a `tools/<name>.json` held, for its JSON Schema: the compiler refuses the file. */
 export const TOOL_KEYS = ["description", "inputSchema", "outputSchema", "http"] as const;
 /**
  * The loop settings our harness reads from `loop`: `plan` (`true` offers the agent `update_plan`),
@@ -205,17 +214,6 @@ const COMPACTION_KEYS: readonly string[] = ["threshold", "keepTokens"];
 const LOOP_TOOLS: Readonly<Record<string, string>> = { plan: "update_plan", connections: "request_connection", ask: "ask" };
 /** The runtime fields only a sandbox has, and the ones only a pod has. */
 const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "files"] as const;
-const POD_FIELDS = ["image", "storage", "setup", "files"] as const;
-/** Headers that authenticate, whose value is a secret. */
-const SECRET_HEADER = /^(?:authorization|x-api-key|api-key|cookie|.+-token)$/i;
-/** Strings shaped like a token, by what they look like. */
-const TOKEN_SHAPES: readonly [RegExp, string][] = [
-  [/\bghp_[A-Za-z0-9]{20,}/, "a GitHub token (ghp_…)"],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}/, "a GitHub token (github_pat_…)"],
-  [/\bsk-[A-Za-z0-9_-]{16,}/, "an API key (sk-…)"],
-  [/\bxox[abp]-[A-Za-z0-9-]{10,}/, "a Slack token (xox…-)"],
-  [/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+/, "a JSON Web Token (eyJ…)"],
-];
 /** What every secret warning says about where the folder goes, and where secrets usually go. */
 const KEPT_AS_SOURCE =
   "The folder is kept byte-exact as the version's source, readable by anyone with agents:read";
@@ -301,7 +299,7 @@ function classify(path: string): { kind: Kind } | { error: string; code: string 
   if (top === "tools")
     return segments.length === 2 && base.endsWith(".json")
       ? { kind: "tool" }
-      : { code: "reserved_directory", error: "tools/ holds one JSON file per HTTP tool, named <tool>.json" };
+      : { code: "reserved_directory", error: "tools/ held one JSON file per HTTP tool, which is no longer supported: serve the tool from a remote MCP server (mcp.json)" };
   if (top === "triggers")
     return segments.length === 2 && base.endsWith(".md")
       ? { kind: "trigger" }
@@ -336,7 +334,9 @@ export function folderTextPaths(entries: readonly AgentFolderEntry[]): string[] 
       kind.kind === "engine_text" ||
       kind.kind === "subagent_file" ||
       kind.kind === "subagent_flow" ||
-      (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`));
+      (kind.kind === "skill" && entry.path.split("/").length === 3 && entry.path.endsWith(`/${SKILL_ENTRY}`)) ||
+      // An agent plugin's manifest (`agent-plugin.ts`).
+      entry.path === PLUGIN_MANIFEST_FILE;
     if (textual) paths.push(entry.path);
   }
   paths.push(...nestedTextPaths(entries, folderTextPaths));
@@ -384,12 +384,15 @@ interface Origin {
  * compiler sets it when it compiles a folder inside another (`agents/<id>/`, a plugin's parts).
  */
 export function compileAgentFolder(input: CompileAgentFolderInput, scope?: FolderScope): CompiledAgentFolder {
+  // An agent plugin: the agent-folder/4 folder it stands for, then its agent manifest v9.
+  if (!scope && folderIsPlugin(input)) return compileAgentPlugin(input, (expanded, facts) => compileFolder(expanded, undefined, facts));
   // agent-folder/4: its subagent files, expanded into the layout format 3 compiles.
   if (!scope && folderIsV4(input)) return compileFormat4(input, (expanded) => compileFolder(expanded, undefined));
   return compileFolder(input, scope);
 }
 
-function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): CompiledAgentFolder {
+/** `plugin`: the uploaded folder is an agent plugin, read as the agent-folder/4 folder it stands for (`agent-plugin.ts`). */
+function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plugin?: PluginFolderFacts): CompiledAgentFolder {
   const limits: AgentFolderLimits = { ...AGENT_FOLDER_LIMITS, ...input.limits };
   const diagnostics: AgentFolderDiagnostic[] = [];
   /** The folder's format: the uploaded folder's `format`, which a folder inside it shares. */
@@ -535,7 +538,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
     if (!bytes) return false;
     try {
       const value = JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, "")) as { kind?: unknown };
-      return value?.kind === "virtual" || value?.kind === "pod";
+      return value?.kind === "pod";
     } catch {
       return false;
     }
@@ -682,6 +685,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
   if (agent) {
     if (!agent.hasFrontmatter)
       error("frontmatter_missing", `${AGENT_FILE} opens with frontmatter between --- lines, with name and description`, AGENT_FILE, undefined, { at: { line: 1, column: 1 } });
+    if (plugin) applyPluginFacts(front, plugin);
     v4Root = !scope && isFolderV4(front.format);
     if (v4Root || v4File) {
       if (v4Root) rootSecrets = rootSecretsOf(front);
@@ -763,7 +767,8 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       }
       // A flow has no model loop, so nothing to declare: its stages declare their own.
       if (v3Plugins && ![...kinds.values()].includes("flow")) {
-        if (v3Plugins.memory) front.memory = v3Plugins.memory;
+        const memory = plugin ? pluginMemory(v3Plugins.memory, plugin) : v3Plugins.memory;
+        if (memory) front.memory = memory;
         if (v3Plugins.loop) front.loop = v3Plugins.loop;
         front.engine = v3Plugins.engine;
       } else delete front.engine;
@@ -886,6 +891,11 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       if ("extends" in value)
         error("not_supported", "resolve extends before uploading: nylorun apply and packFolder send runtime.json merged with the file it names", RUNTIME_FILE, ["extends"], { key: true });
       const { $schema: _, extends: __, ...rest } = value;
+      // An agent plugin's Runtime Configuration: its harness and roles are AGENT.md's keys in format 4.
+      if (plugin) {
+        delete rest.harness;
+        delete rest.roles;
+      }
       runtime = rest;
       origins.push([["runtime"], { file: RUNTIME_FILE, path: [] }]);
       if (v3 && !scope && rest.selfWake !== undefined)
@@ -898,7 +908,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
   // --- engine: (agent-folder/2; folder/engine.ts) -------------------------------
   /** Whether the session's Agent has a computer: the uploaded folder's runtime kind. */
   const runtimeKind = isObject(runtime) && typeof runtime.kind === "string" ? runtime.kind : "none";
-  const computer = scope?.engineFacts ? scope.engineFacts.computer : runtimeKind === "virtual" || runtimeKind === "pod";
+  const computer = scope?.engineFacts ? scope.engineFacts.computer : runtimeKind === "pod";
   const role = scope?.role === "subagent" ? "subagent" : "root";
   let declared: { engine: HarnessEngine; sources: Partial<Record<EngineBlockName, string>> } | undefined;
   /** The engine text files a block's wording was read from. */
@@ -1285,46 +1295,15 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
   if (Object.keys(skills).length > 0) harness.skills = skills;
 
   // --- tools/ ----------------------------------------------------------------------------
+  // A tool file declared an HTTP tool, which the Runtime no longer runs: each is an error that
+  // says where the tool goes instead.
   const tools: Record<string, unknown>[] = [];
-  for (const path of [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path)) {
-    const toolName = path.slice("tools/".length, -".json".length);
-    if (!DELEGATE_NAME_PATTERN.test(toolName)) {
-      error("tool_invalid", `A tool's name comes from its file name: '${toolName}' may use only letters, digits, _ and -, up to 64 characters`, path);
-      continue;
-    }
-    const value = readJson(path);
-    if (!value) continue;
-    if ("name" in value) {
-      error("tool_invalid", "A tool file takes no name: its file name is the tool's name", path, ["name"], { key: true });
-      continue;
-    }
-    if ("agent" in value) {
-      error("tool_invalid", `A tool file declares an HTTP tool: an agent used as a tool is a folder, agents/${toolName}/, with its AGENT.md`, path, ["agent"], { key: true });
-      continue;
-    }
-    if ("$schema" in value) checkSchemaUrl(path, "tool", value.$schema);
-    checkKeys(path, value, [...TOOL_KEYS, "$schema"]);
-    if (!isObject(value.http)) {
-      error("tool_invalid", "A tool file declares an HTTP tool: http with its url", path, value.http === undefined ? [] : ["http"]);
-      continue;
-    }
-    const tool: Record<string, unknown> = { name: toolName };
-    const at = ["harness", "tools", tools.length];
-    if (value.description !== undefined) tool.description = value.description;
-    const input = value.inputSchema === undefined ? undefined : schemaAt(path, ["inputSchema"], value.inputSchema, [...at, "inputSchema"]);
-    if (value.inputSchema === undefined) error("tool_invalid", "inputSchema is required: the JSON Schema of the tool's input", path, []);
-    if (input) tool.inputSchema = input;
-    if (value.outputSchema !== undefined) {
-      const output = schemaAt(path, ["outputSchema"], value.outputSchema, [...at, "outputSchema"]);
-      if (output) tool.outputSchema = output;
-    }
-    tool.http = value.http;
-    const credential = value.http.credential;
-    if (typeof credential === "string" && typeof value.http.url === "string")
-      deriveSlot(credential, "bearer", value.http.url, path, ["http", "credential"]);
-    origins.push([["harness", "tools", tools.length], { file: path, path: [] }]);
-    tools.push(tool);
-  }
+  for (const path of [...kinds].filter(([, kind]) => kind === "tool").map(([path]) => path))
+    error(
+      "http_tool_removed",
+      `HTTP tools are no longer supported: serve tool '${path.slice("tools/".length, -".json".length)}' from a remote MCP server, declared in mcp.json, and delete ${path} (see MIGRATION.md)`,
+      path,
+    );
   if (tools.length > 0) harness.tools = tools;
   // agent-folder/4: what a subagent file, or the root, keeps of the library.
   if (narrowing)
@@ -1470,7 +1449,10 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
   const hasRuntimeFile = byPath.has(RUNTIME_FILE);
   // The harness and runtime sections against each other, at the field that asks. A nested
   // folder has no runtime section of its own: the root checks the whole manifest it embeds.
+  // Kind virtual was removed: its own error below says so, not the sandbox it no longer gives.
+  const removed = virtualKindRefusal(manifest.runtime?.kind, '"kind"');
   for (const gap of scope ? [] : sectionGapsAt(manifest)) {
+    if (removed && gap.path[1] === "skills") continue;
     let at = fromOrigins(gap.path);
     let fix = "";
     if (gap.path[1] === "id")
@@ -1481,16 +1463,17 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       // What to change is the runtime's kind; with no runtime.json, the skill asks for it.
       const skill = [...kinds].find(([, kind]) => kind === "skill")?.[0];
       at = hasRuntimeFile ? { file: RUNTIME_FILE, path: ["kind"] } : skill ? { file: `skills/${skill.split("/")[1]}/${SKILL_ENTRY}`, path: [] } : at;
-      fix = hasRuntimeFile ? ': set "kind" to "virtual" or "pod" in runtime.json' : ': add runtime.json with "kind": "virtual" (or "pod")';
+      fix = hasRuntimeFile ? ': set "kind" to "pod" in runtime.json' : ': add runtime.json with "kind": "pod"';
     }
     error("manifest_inconsistent", `${gap.message}${fix ? `. Fix${fix}` : ""}`, at?.file, at?.path, { pointer: pointerOf(gap.path) });
   }
   // The runtime's kind against what the folder asks of it: a sandbox, or a pod's disk.
   const section = manifest.runtime;
-  if (section && section.kind !== "pod")
-    for (const field of section.kind === "none" ? SANDBOX_FIELDS : POD_FIELDS) {
+  if (removed) error(VIRTUAL_KIND_REMOVED, `${removed} Fix: set "kind": "pod" in runtime.json`, RUNTIME_FILE, ["kind"], { pointer: "/runtime/kind" });
+  else if (section?.kind === "none")
+    for (const field of SANDBOX_FIELDS) {
       const value = section[field];
-      if (value === undefined || (Array.isArray(value) && value.length === 0 && section.kind !== "none")) continue;
+      if (value === undefined) continue;
       const seededFrom = field === "files" ? [...kinds].find(([, kind]) => kind === "file")?.[0] : undefined;
       if (seededFrom) {
         error(
@@ -1504,9 +1487,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope): Com
       }
       error(
         "runtime_kind",
-        section.kind === "none"
-          ? `${field} is for an Agent with a sandbox: kind "none" has none. Fix: set "kind" to "virtual" or "pod"`
-          : `${field} ${POD_ONLY[field as (typeof POD_FIELDS)[number]]}`,
+        `${field} is for an Agent with a sandbox: kind "none" has none. Fix: set "kind" to "pod"`,
         RUNTIME_FILE,
         [field],
         { key: true, pointer: pointerOf(["runtime", field]) },
@@ -1579,14 +1560,6 @@ function discriminatorValues(path: readonly PropertyKey[]): string[] {
 /** Where a manifest path came from: its file, and the path in that file. */
 type Where = (path: readonly PropertyKey[]) => { file: string; path: readonly PropertyKey[] } | undefined;
 
-/** Why a runtime field needs kind `pod`, as the Runtime says it. */
-const POD_ONLY: Readonly<Record<(typeof POD_FIELDS)[number], string>> = {
-  image: 'is for kind "pod": a virtual Agent runs no images',
-  storage: 'is for kind "pod": a virtual Agent has no volume',
-  setup: 'is for kind "pod": it runs when a pod\'s disk is made or reset',
-  files: 'is for kind "pod": they are copied when a pod\'s disk is made or reset',
-};
-
 /** A few fields' meaning, for "x is required". */
 const FIELD_HINTS: Readonly<Record<string, string>> = {
   session: 'a session id, or "new" for a new session each run',
@@ -1622,6 +1595,9 @@ function valueText(value: unknown): string {
   return String(value);
 }
 
+/** Values a schema still parses but a folder may no longer use: runtime kind `virtual`. */
+const REMOVED_VALUES: ReadonlySet<string> = new Set(["virtual"]);
+
 const orList = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
 
 /**
@@ -1631,9 +1607,11 @@ const orList = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? ""
 function issueMessage(issue: z.core.$ZodIssue, field: string, value: unknown): string {
   const named = field === "" ? "The manifest" : field;
   if (issue.code === "invalid_value") {
-    const allowed = orList(issue.values.map((item) => show(item)));
+    // A removed value parses only in what was saved before: never offered.
+    const values = issue.values.filter((item) => typeof item !== "string" || !REMOVED_VALUES.has(item));
+    const allowed = orList(values.map((item) => show(item)));
     if (value === undefined) return `${named} is required: ${allowed}`;
-    const close = typeof value === "string" ? suggestion(value, issue.values.filter((item): item is string => typeof item === "string")) : undefined;
+    const close = typeof value === "string" ? suggestion(value, values.filter((item): item is string => typeof item === "string")) : undefined;
     return `${named} is ${allowed}, not ${show(value)}${close ? `. Did you mean '${close}'?` : ""}`;
   }
   const last = field.split(".").at(-1) ?? "";

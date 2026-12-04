@@ -52,12 +52,13 @@ test(
       },
       async (base) => {
         const reads = [
-          "/v1/agents?limit=50&label=project%3Dbuild&cursor=c",
-          "/v1/agents/team%2Fa",
-          "/v1/agents/team%2Fa/events?from=2",
-          "/v1/agents/team%2Fa/secrets",
-          "/v1/agent-manifests/triage/versions",
+          "/v1/workspaces?limit=50&metadata.project=build&cursor=c",
+          "/v1/workspaces/team%2Fa",
+          "/v1/workspaces/team%2Fa/events?from=2",
+          "/v1/workspaces/team%2Fa/secrets",
+          "/v1/agents/triage/versions",
           "/v1/artifacts?sessionId=s1",
+          "/v1/artifacts?workspace=team%2Fa",
           "/v1/artifacts/a",
           "/v1/artifacts/a/versions/3/tree",
           "/v1/artifacts/a/versions/3/diff?from=2",
@@ -67,9 +68,11 @@ test(
         for (const path of [
           "/v1/sandboxes?limit=50",
           "/v1/sandboxes/a",
-          "/v1/agents/a/files",
+          "/v1/workspaces/a/files",
           "/v1/environments/team%2Fa",
-          "/v1/agents/a/snapshot",
+          "/v1/workspaces/a/snapshot",
+          "/v1/agent-manifests/triage/versions",
+          "/v1/agents/a/memories",
           "/v1/artifacts/a/versions",
           "/v1/artifacts/a/versions/0/content",
           "/v1/artifacts/a/versions/2/files/raw/path",
@@ -80,12 +83,15 @@ test(
             (await fetch(base + "/v1/sandboxes/a", { method })).status,
             404,
           );
-        // Agent writes need Studio's origin; a request without one never reaches Runtime.
-        for (const method of ["DELETE", "PUT"])
-          assert.equal(
-            (await fetch(base + "/v1/agents/a", { method })).status,
-            403,
-          );
+        // Workspace writes and publishes need Studio's origin; a request without one never reaches Runtime.
+        for (const [method, path] of [
+          ["DELETE", "/v1/workspaces/a"],
+          ["PUT", "/v1/workspaces/a"],
+          ["PATCH", "/v1/workspaces/a"],
+          ["PUT", "/v1/agents/a"],
+          ["DELETE", "/v1/sessions/s1"],
+        ])
+          assert.equal((await fetch(base + path, { method })).status, 403, `${method} ${path}`);
         assert.deepEqual(
           seen,
           reads.map((path) => `GET ${path}`),

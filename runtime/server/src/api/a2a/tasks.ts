@@ -208,7 +208,7 @@ export function historyOf(events: readonly LiveEvent[], contextId: string, taskI
           "content" in payload
             ? [{ text: String(payload.content) }]
             : Array.isArray(payload.parts)
-            ? // Parts (protocol 6): text as text, a file part as its artifact reference.
+            ? // Parts (protocol 6): text, a file part as its artifact reference.
               payload.parts.map((part: { type?: string; text?: unknown }) =>
                 part.type === "text" ? valuePart(part.text) : valuePart(part)
               )

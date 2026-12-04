@@ -6,6 +6,9 @@
  * (`test/support/relay-record.ts`).
  */
 
+/** The replication slot the Host's stream relay reads the record from. */
+export const RELAY_SLOT = "nylorun_stream_relay";
+
 /** One committed row of the record: a session event and the basin generation it goes to. */
 export interface RecordRow {
   tenantId: string;
@@ -79,4 +82,6 @@ export interface RecordReader {
   ): Promise<LogHead[]>;
   /** The Tenant's current basin generation; undefined when the Tenant is gone. */
   generation(tenantId: string): Promise<number | undefined>;
+  /** Whether the record has a log head for the session: false once the session was deleted. */
+  hasSession?(tenantId: string, sessionId: string): Promise<boolean>;
 }

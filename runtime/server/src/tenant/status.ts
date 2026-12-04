@@ -6,7 +6,7 @@ import type {
 } from "@nylorun/core/contracts";
 import type { SessionStore } from "../store/types.js";
 import type { VaultService } from "../vault/service.js";
-import type { WorkspacePort } from "../harness-api/workspace.js";
+import { podSandboxReport } from "../sandbox/placement.js";
 import type { TenantConfig } from "./types.js";
 import type { AuthScope, TenantContext } from "./context.js";
 import { apiActor } from "./audit.js";
@@ -24,7 +24,8 @@ export interface TenantStatusContext {
   config: TenantConfig;
   store: SessionStore;
   vault: VaultService;
-  sandbox: Pick<WorkspacePort, "report">;
+  /** Its sandbox pods (`TenantContext.pods`): what its sandbox backend is. */
+  pods: TenantContext["pods"];
   closing: boolean;
   modelConfigured: boolean;
   /**
@@ -85,10 +86,8 @@ async function executionStatus(
   }
 }
 
-/** Build `TenantStatusSchema` with secrets redacted. */
-export async function buildTenantStatus(
-  ctx: TenantStatusContext,
-): Promise<TenantStatus> {
+/** Build `TenantStatusSchema` with secrets redacted: the Tenant's workspaces, by id. */
+export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatus> {
   const health = await ctx.store.health();
   const { counts, rows } = await ctx.store.tx(async (t) => ({
     counts: await t.counts(),
@@ -96,17 +95,17 @@ export async function buildTenantStatus(
   }));
   const [modelView, sandboxReport, execution, streams] = await Promise.all([
     ctx.vault.getHostModel(),
-    ctx.sandbox.report(),
+    podSandboxReport(ctx.pods),
     ctx.stuckInvocations ? executionStatus(ctx.stuckInvocations) : undefined,
     ctx.streamsStatus?.(),
   ]);
 
-  // The Tenant's Agents; a pod Agent being deleted is none.
-  const agents = rows
+  // The Tenant's workspaces; a pod being deleted is none.
+  const workspaces = rows
     .filter((row) => row.pod?.desired !== "deleted")
     .map((row) => row.id)
     .sort()
-    .map((agentId) => ({ agentId }));
+    .map((workspaceId) => ({ workspaceId }));
 
   return {
     tenant: ctx.envelope,
@@ -118,7 +117,7 @@ export async function buildTenantStatus(
       schema: health.ok,
     },
     model: modelView,
-    agents,
+    workspaces,
     counts: {
       sessions: counts.sessions,
       runningSessions: counts.runningSessions,
@@ -153,16 +152,7 @@ export async function seedTenantConfig(
   const applied: string[] = [];
   const kept: string[] = [];
 
-  const backend = body.sandbox?.backend;
-  if (backend) {
-    const inserted = await ctx.store.tx(async (t) => {
-      if ((await t.getSetting("sandbox.backend")) !== undefined) return false;
-      await t.putSetting("sandbox.backend", backend);
-      await t.tenantEvent("settings.changed", { key: "sandbox.backend" }, by);
-      return true;
-    });
-    (inserted ? applied : kept).push("sandbox.backend");
-  }
+  // `sandbox.backend` is ignored: every sandbox is a pod, on the Tenant's cluster.
 
   const sandboxConfig = body.sandbox?.config;
   if (sandboxConfig) {

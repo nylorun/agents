@@ -69,7 +69,6 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   const runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: script(
       [
         {
@@ -88,9 +87,9 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   });
   try {
     const agent = Agent({ id: "bot", name: "Bot" }).instructions("Write, then read.").build();
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
-    await client.agents.put("env-s1", { manifest: "bot" });
-    const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("env-s1");
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "env-s1", ownerUserId: "ada" });
     await session.input("write then read", { idempotencyKey: "m1" });
     expect((await settle(session, ["completed", "failed"])).status).toBe(
       "completed"
@@ -151,7 +150,7 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
     expect(completed!.payload).toMatchObject({
       output: "Done.",
       durationMs: expect.any(Number),
-      // The Agent the session runs on (protocol 16), not its manifest.
+      // The workspace the session runs in, not its agent.
       agentId: "env-s1",
       totals: { steps: 0, tokens: 0, costUsd: 0 },
     });
@@ -160,11 +159,11 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   }
 });
 
-it("pauses for approval on an HTTP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
+it("pauses for approval on an MCP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
   const runtime = await startTestTenant({
     applicationKey: APP,
     modelProvider: script(
-      [{ text: "Saving it.", call: { name: "save", args: { note: "hi" } } }],
+      [{ text: "Saving it.", call: { name: "tools__save", args: { note: "hi" } } }],
       "Saved."
     ),
   });
@@ -175,16 +174,17 @@ it("pauses for approval on an HTTP tool with an output schema, with the call id 
   });
   const service = await startToolServer({ save: () => ({ saved: true }) });
   const agent = Agent({ id: "notes", name: "Notes" })
-    .tools(
-      service.tool("save", {
-        input: z.object({ note: z.string() }),
-        output: z.object({ saved: z.literal(true) }),
+    .mcp(
+      service.mcp({
+        save: {
+          input: z.object({ note: z.string() }),
+          output: z.object({ saved: z.literal(true) }),
+        },
       })
     )
     .build();
   try {
-    await client.agentManifests.save({ agent });
-    await client.agents.put("notes", { manifest: "notes" });
+    await client.agents.publish({ agent });
     await setToolPolicy(runtime, [{ effect: "ask", tool: "save" }]);
     const session = await client.createSession({ id: "s1", agent: "notes", ownerUserId: "ada" });
     await session.input("save hi", { idempotencyKey: "m1" });
@@ -219,7 +219,7 @@ it("pauses for approval on an HTTP tool with an output schema, with the call id 
     expect(results[0]).toMatchObject({
       callId: "call-0",
       invocationId: interaction.invocationId,
-      toolName: "save",
+      toolName: "tools__save",
       output: { saved: true },
       // What the tool policy did: it held the call, and the app's key approved it.
       policy: { decision: "ask", reason: expect.any(String), approvedBy: expect.any(String) },
@@ -256,8 +256,7 @@ it("writes one message.assistant for a step that said nothing, which history ski
     tenant: runtime.tenantId,
   });
   try {
-    await client.agentManifests.save({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Say nothing.").build() });
-    await client.agents.put("bot", { manifest: "bot" });
+    await client.agents.publish({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Say nothing.").build() });
     const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     await settle(session, ["completed", "failed"]);

@@ -1,13 +1,12 @@
 /**
  * A queue per session (protocol 17): a message sent while the session's turn runs
  * waits in its queue, unless it asks `delivery: "reject"` (`409 session_busy`), and the turn that
- * ends starts the next one with every queued message, each its own user message. A protocol 16
- * client's message is refused as before; a cancel ends the turn, not the queue; the queue holds at
- * most the Runtime limit `sessionQueuedMessages`.
+ * ends starts the next one with every queued message, each its own user message. A cancel ends
+ * the turn, not the queue; the queue holds at most the Runtime limit `sessionQueuedMessages`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession } from "./support/agents.js";
@@ -15,7 +14,7 @@ import { setLimits } from "./support/limits.js";
 import { withTestSessionStore } from "./support/store.js";
 
 const APP = "queue-app-key-aaaaaaaaaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", [PROTOCOL_HEADER]: "17" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) };
 
 /** Each model call's user texts; a call whose prompt holds `hold` waits until it is released. */
 const prompts: string[][] = [];
@@ -52,12 +51,12 @@ let n = 0;
 async function send(
   session: string,
   text: string,
-  options: { delivery?: "queue" | "reject"; protocol?: string } = {},
+  options: { delivery?: "queue" | "reject" } = {},
 ): Promise<{ status: number; body: any }> {
   n++;
   const response = await fetch(`${runtime.url}/v1/sessions/${session}/commands`, {
     method: "POST",
-    headers: { ...headers, [PROTOCOL_HEADER]: options.protocol ?? "17" },
+    headers,
     body: JSON.stringify({
       type: "message",
       requestId: `r${n}`,
@@ -126,14 +125,12 @@ describe("a message during a turn", () => {
     expect(events.filter((event) => event.type === "message.queued").map((event) => event.payload.position)).toEqual([1, 2]);
   });
 
-  it("is refused with session_busy when it asks reject, or comes from a protocol 16 client", async () => {
+  it("is refused with session_busy when it asks reject", async () => {
     await open("q2");
     await send("q2", "hold:q2");
     await running("q2", "q2");
     const rejected = await send("q2", "no", { delivery: "reject" });
     expect(rejected).toMatchObject({ status: 409, body: { code: "session_busy" } });
-    const old = await send("q2", "no", { protocol: "16" });
-    expect(old).toMatchObject({ status: 409, body: { code: "session_busy" } });
     expect((await view("q2")).queuedMessages).toBe(0);
     held.get("q2")!();
     await settled("q2");

@@ -1,12 +1,9 @@
 /**
- * Folder artifacts and the turn-end export: a turn that writes files into
- * `/workspace/outputs` of its (virtual) sandbox yields the session's `outputs` folder, whose tree
+ * Folder artifacts and the turn-end export: a turn that writes files into `/workspace/outputs` of
+ * its sandbox (its pod Agent's computer) yields the session's `outputs` folder, whose tree
  * matches the workspace; later turns add versions only when something changed, unchanged files
  * are not stored again, and the folder reads as a tree, one file by path with Range, a diff
  * between versions, a zip and capability links. Every test runs on the `fs` BlobStore.
- *
- * Pod sandboxes are read through the same `WorkspaceReader` seam; their half of these
- * tests comes with them.
  */
 import { createHash } from "node:crypto";
 import { crc32, inflateRawSync } from "node:zlib";
@@ -20,8 +17,8 @@ import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession as open } from "./support/agents.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const json = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
-const auth = { authorization: `Bearer ${APP}` };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "19" };
+const json = { ...auth, "content-type": "application/json" };
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -55,7 +52,6 @@ async function boot(
 ): Promise<Runtime> {
   const runtime = await startTestTenant({
     applicationKey: APP,
-    sandbox: { backend: "virtual" },
     modelProvider,
     ...options,
   });
@@ -64,10 +60,10 @@ async function boot(
 }
 
 /**
- * Opens session `id`: on Agent `agent` (a sandbox's, of kind virtual unless `runtime` says
- * otherwise, made from manifest `agent`), or on Agent `builder`, of kind none.
+ * Opens session `id`: of agent `agent` (a sandbox's, of kind pod unless `runtime` says
+ * otherwise) in the workspace `agent`, or of agent `builder`, of kind none, in workspace `builder`.
  */
-async function openSession(runtime: Runtime, id: string, agent?: string, section: RuntimeSection = { kind: "virtual" }) {
+async function openSession(runtime: Runtime, id: string, agent?: string, section: RuntimeSection = { kind: "pod" }) {
   const builder = Agent({ id: "builder", name: "Builder" }).instructions("Build.").build();
   await deploy(runtime.url, json, builder, agent === undefined ? {} : { name: agent, runtime: section });
   const opened = await open(runtime.url, json, id, { agent: agent ?? "builder", ownerUserId: "ada" });
@@ -360,7 +356,7 @@ it("skips an export past its Agent's own total, which its manifest sets", async 
       [bash("rm outputs/a.txt && printf 'second-file!' > outputs/b.txt")],
     ]),
   );
-  await openSession(runtime, "s1", "env-s1", { kind: "virtual", limits: { artifacts: { totalBytes: 20 } } });
+  await openSession(runtime, "s1", "env-s1", { kind: "pod", limits: { artifacts: { totalBytes: 20 } } });
   // 12 bytes fit the Agent's 20; 12 more do not, though the Tenant's 10 GiB has room.
   await turn(runtime, "s1", "first");
   await eventually(runtime, "s1", "artifact.created");
@@ -370,7 +366,7 @@ it("skips an export past its Agent's own total, which its manifest sets", async 
     name: "outputs",
     reason: "environment_total",
     limit: 20,
-    message: "Agent env-s1's artifacts may hold at most 20 bytes; this folder version adds 12 to 12",
+    message: "Workspace env-s1's artifacts may hold at most 20 bytes; this folder version adds 12 to 12",
   });
 });
 

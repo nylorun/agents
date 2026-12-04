@@ -78,7 +78,6 @@ it.each([
     const runtime = await startTestTenant({
       applicationKey: APP,
       vaultKek: null,
-      sandbox: { backend: "virtual" },
       modelProvider: model(stats),
     });
     try {
@@ -87,12 +86,12 @@ it.each([
         key: runtime.applicationKey,
         tenant: runtime.tenantId,
       });
-      await client.agentManifests.save({
+      await client.agents.publish({
         agent: Agent({ id: "writer", name: "Writer" }).instructions("Write files.").build(),
-        runtime: { kind: "virtual" },
+        runtime: { kind: "pod" },
       });
-      await client.agents.put("env-long", { manifest: "writer" });
-      const session = await client.createSession({ id: "long", agent: "env-long", ownerUserId: "ada" });
+      await client.workspaces.put("env-long");
+      const session = await client.createSession({ id: "long", agent: "writer", workspace: "env-long", ownerUserId: "ada" });
       for (let turn = 0; turn < TURNS; turn++) {
         await session.input(`Write batch ${turn}.`, { idempotencyKey: `m${turn}` });
         expect((await settle(session)).status).toBe("completed");

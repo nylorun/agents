@@ -71,7 +71,11 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
+  WorkspaceEvent,
+  WorkspaceEventPayload,
+  WorkspaceEventType,
   AgentManifestV8,
+  AgentManifestV9,
   TenantEvent,
   TenantEventPayload,
   TenantEventSource,
@@ -87,6 +91,7 @@ import type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -180,6 +185,8 @@ export interface SessionRunState {
 export interface SessionDoc {
   id: string;
   agentId: string;
+  /** The workspace it runs in (its Agent's id in protocol 16–18). */
+  workspaceId?: string;
   status: SessionStatus | (string & {});
   activeTurnId: string | null;
 }
@@ -204,14 +211,22 @@ export interface SandboxDoc {
 }
 
 /**
- * An Agent's row (`agents`; an Environment's before protocol 16): what `PUT /v1/agents/{id}`
- * created. The Runtime's own code calls the part it runs on (its kind, recipe, pod, disk and
- * vault) the Agent's environment, keyed by the Agent's id.
+ * A workspace's row (`workspaces`): an Agent's in protocol 16–18, what `PUT /v1/agents/{id}`
+ * created (an Environment's before protocol 16). The Runtime's own code calls the part it runs on
+ * (its kind, recipe, pod, disk and vault) the environment, keyed by the workspace's id.
  */
 export interface Environment {
   id: string;
   kind: EnvironmentKind;
-  labels: Record<string, string>;
+  /** The developer's key-value pairs (an Agent's `labels` in protocol 16–18). */
+  metadata: Record<string, string>;
+  /**
+   * Whether it stays until it is deleted: `false` for one a session made for itself, which the
+   * Tenant's retention deletes once it has gone unused.
+   */
+  keep: boolean;
+  /** The agent version its sandbox was last pointed at: the manifest version an Agent runs. */
+  sandboxAgent?: SandboxAgent;
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
@@ -233,37 +248,15 @@ export interface Environment {
    * setup): the setup runs once the version is written (`written`), and the seed stays until it is done.
    */
   diskSeed?: DiskSeed;
-  /** The agent manifest it was made from and the version it resolved then, which it runs. */
-  manifestName: string;
-  manifestVersion: number;
-  /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-  manifestRef: "tracking" | "pinned";
-  /** The hash of that manifest version. */
-  manifestHash: string;
   /** `on`, or `off` once paused. */
   desiredState: "on" | "off";
-  /** The Agent it was forked from and the disk version it started from. */
-  forkedFrom?: { agent: string; disk: number | null };
-  /**
-   * The manifest version it moves to while it is outdated: it waits for its
-   * required secrets or its pod's next start. Absent when it runs the version it should.
-   */
-  targetVersion?: number;
-  /** A version that failed to start: a tracking Agent does not move to it again on its own. */
-  failedVersion?: number;
-  /** While a pod starts on a new version: what it ran before, which a failed start reverts to. */
-  startCheck?: AgentStartCheck;
 }
 
-/** What a pod Agent ran before it started on a new version, and since when it starts. */
-export interface AgentStartCheck {
-  from: {
-    manifestVersion: number;
-    manifestHash: string;
-    applied: EnvironmentRecipe;
-    imageDigest?: string;
-  };
-  startedAt: string;
+/** An agent version a workspace's sandbox runs: its name, version and hash. */
+export interface SandboxAgent {
+  name: string;
+  version: number;
+  hash: string;
 }
 
 /** A pending seed of an Environment's disk (`disk_seed`). */
@@ -286,6 +279,11 @@ export interface AgentManifestRow {
   createdAt: string;
   /** The agent folder the version was compiled from; none for a version saved as JSON. */
   source?: AgentManifestSourceRecord;
+  /**
+   * The manifest as saved, when that was agent manifest v9 (a document or an agent plugin
+   * folder): `body` is what it lowered to, and `hash` is this document's.
+   */
+  document?: AgentManifestV9;
 }
 
 /** An agent folder as a version keeps it: its compiler, size and files, each a definition file. */
@@ -355,6 +353,12 @@ export type SandboxPodPatch = {
 export type StoredSession<T extends SessionDoc = SessionDoc> = T &
   SessionOwnership;
 
+/** A deletion outside Postgres (`Tx.queueDeletions`). */
+export interface DeletionItem {
+  kind: "blob" | "stream";
+  key: string;
+}
+
 /** A link row together with the agent session it names. */
 export interface LinkedSession<S extends SessionDoc = SessionDoc> {
   agentSessionId: string;
@@ -399,6 +403,7 @@ export type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -725,6 +730,28 @@ export interface Tx {
    */
   failOutbox(row: OutboxRef, retry: { retryInMs: number; park: boolean }): Promise<void>;
 
+  // --- deletion outbox ----------------------------------------------------
+
+  /**
+   * Queues deletions outside Postgres for after this transaction commits: Object store keys
+   * (`blob`) and session streams (`stream`, `<generation>/<sessionId>`). A stream's row records
+   * the WAL position now, so it is deleted only once the stream relay has confirmed past it.
+   * Queuing one already queued changes nothing.
+   */
+  queueDeletions(items: readonly DeletionItem[]): Promise<void>;
+  /**
+   * Queued deletions whose time has come (`keys` limits them to those), oldest first, at most
+   * `limit`. A stream's only once the stream relay's slot `relaySlot` on this database has
+   * confirmed past its position (at once without that slot).
+   */
+  dueDeletions(options: { limit: number; relaySlot: string; keys?: readonly DeletionItem[] }): Promise<DeletionRow[]>;
+  /** Removes a deletion that is done. */
+  deletionDone(item: DeletionItem): Promise<void>;
+  /** Counts a failed attempt and tries it again in `retryInMs`. */
+  deletionFailed(item: DeletionItem, error: string, retryInMs: number): Promise<void>;
+  /** Whether the deletion is still queued. */
+  deletionQueued(item: DeletionItem): Promise<boolean>;
+
   // --- A2A push (Host feature `a2a-profile-v2`) --------------------------------
 
   /** Adds or replaces a task's push config (its `createdAt` and `doneAt` start again). */
@@ -828,25 +855,26 @@ export interface Tx {
   createEnvironment(row: Environment, limit: number): Promise<"created" | "exists" | "limit">;
   /**
    * Changes an Environment's columns other than its pod's (the caller holds the row's lock):
-   * its kind (an Agent that becomes a computer), labels, recipe and version, the applied recipe and its version, the manifest version it runs
-   * and how it names it, the owner guard (`null` clears it), and when it was last used.
+   * its kind (an Agent that becomes a computer), metadata, `keep`, recipe and version, the applied
+   * recipe and its version, the manifest version it runs (its `sandboxAgent` follows) and how it
+   * names it, the owner guard (`null` clears it), and when it was last used.
    */
   updateEnvironment(
     id: string,
     patch: {
-      /** Only `virtual` → `pod`, when an Agent becomes a computer. */
+      /**
+       * `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod; `none` →
+       * `pod`, when a protocol 19 workspace's sandbox is pointed at a version with a pod.
+       */
       kind?: Environment["kind"];
-      labels?: Record<string, string>;
+      metadata?: Record<string, string>;
+      keep?: boolean;
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;
       appliedVersion?: number;
-      manifestVersion?: number;
-      manifestHash?: string;
-      manifestRef?: "tracking" | "pinned";
-      targetVersion?: number | null;
-      failedVersion?: number | null;
-      startCheck?: AgentStartCheck | null;
+      /** The agent version its sandbox now runs. */
+      sandboxAgent?: SandboxAgent;
       ownerUserId?: string | null;
       lastUsedAt?: string;
       diskOp?: DiskOperation | null;
@@ -858,11 +886,18 @@ export interface Tx {
   updateEnvironmentPod(id: string, patch: SandboxPodPatch, updatedAt: string): Promise<void>;
   /** Deletes the Environment; its vault and credentials go with it (foreign key). */
   deleteEnvironment(id: string): Promise<void>;
-  /** Environments by id, those with every label in `labels` when it is given. */
-  listEnvironments(filter?: { labels?: Record<string, string> }): Promise<Environment[]>;
+  /**
+   * Workspaces by id: those with every pair of `metadata` when it is given, and those whose
+   * `keep` is `keep` when it is given.
+   */
+  listEnvironments(filter?: { metadata?: Record<string, string>; keep?: boolean }): Promise<Environment[]>;
   /** Sessions on Agent `environmentId` (`Session.environmentId`), by id. */
   sessionsOnEnvironment<T extends SessionDoc = SessionDoc>(
     environmentId: string,
+  ): Promise<StoredSession<T>[]>;
+  /** Sessions in workspace `workspaceId` (`SessionDoc.workspaceId`), by id. */
+  sessionsInWorkspace<T extends SessionDoc = SessionDoc>(
+    workspaceId: string,
   ): Promise<StoredSession<T>[]>;
   /**
    * Appends an event to the Agent's lifecycle stream through the record module. The caller holds
@@ -873,6 +908,16 @@ export interface Tx {
     type: T,
     payload: AgentEventPayload<T>,
   ): Promise<AgentEvent>;
+  /**
+   * Appends an event only a workspace has (protocol 19: `workspace.created`,
+   * `workspace.repointed`) to its stream, the Agent stream of its id (`record/workspace.ts`).
+   * The caller holds the workspace row's lock (or created the row in this transaction).
+   */
+  workspaceEvent<T extends WorkspaceEventType>(
+    workspaceId: string,
+    type: T,
+    payload: WorkspaceEventPayload<T>,
+  ): Promise<WorkspaceEvent>;
   /**
    * The Agent's stream, from `fromSeq` on, at most `limit` events: only `types` when given, and
    * only events recorded at or after `since` and before `until` (ISO times) when given.
@@ -910,8 +955,8 @@ export interface Tx {
   agentManifestVersions(name: string): Promise<AgentManifestRow[]>;
   /** Deletes every version of manifest `name`; how many there were. */
   deleteAgentManifest(name: string): Promise<number>;
-  /** How many Agents were made from each version of manifest `name` (deleting ones too). */
-  agentsOfManifest(name: string): Promise<Map<number, number>>;
+  /** How many sessions pinned each version of agent `name` (`SessionDoc.definition`, protocol 19). */
+  sessionsOfAgent(name: string): Promise<Map<number, number>>;
 
   /** `invoking` effects of one session; takeover turns them `uncertain`. */
   invokingEffects<T extends EffectDoc = EffectDoc>(
@@ -1020,6 +1065,13 @@ export interface Tx {
   copyMemories(from: string, to: string, now: string): Promise<number>;
   /** Deletes an Agent's memories and their versions. */
   deleteAgentMemories(agentId: string): Promise<void>;
+  /**
+   * Deletes session `id` (the caller holds its lock) and what is its alone: its commands, effects,
+   * link, booked wake and wake rows, queued messages, turn index, A2A push configs and pushes,
+   * and its record rows and log head. Its artifacts are the caller's to delete; the model usage
+   * ledger keeps its rows. True when the session existed.
+   */
+  deleteSessionRows(id: string): Promise<boolean>;
   /** Links of one workflow session joined to their existing agent sessions, ordered by agent session id. */
   linkedSessions<S extends SessionDoc = SessionDoc>(
     workflowSessionId: string,
@@ -1178,7 +1230,7 @@ export interface Tx {
   /** The folder artifact that holds Environment `environmentId`'s disk versions. */
   diskArtifact(environmentId: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
   /** Artifacts by creation time, then id: those of one session when `sessionId` is given. */
-  listArtifacts(filter?: { sessionId?: string }): Promise<ArtifactRow[]>;
+  listArtifacts(filter?: { sessionId?: string; workspaceId?: string }): Promise<ArtifactRow[]>;
   /** Writes a new artifact with its first version. Rejects on a duplicate id. */
   insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void>;
   /**

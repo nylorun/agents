@@ -1,0 +1,849 @@
+{
+  "desk": {
+    "manifest": {
+      "kind": "workflow",
+      "workflowSchemaVersion": 3,
+      "id": "desk",
+      "root": {
+        "chain": [
+          {
+            "agent": "writer"
+          },
+          {
+            "agent": "splitter"
+          },
+          {
+            "map": {
+              "each": {
+                "agent": "shouter"
+              }
+            }
+          },
+          {
+            "agent": "review"
+          },
+          {
+            "agent": "orders"
+          },
+          {
+            "tool": {
+              "name": "publish",
+              "inputSchema": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              },
+              "outputSchema": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ok"
+                ],
+                "additionalProperties": false
+              },
+              "http": {
+                "url": "https://example.com/publish"
+              }
+            }
+          }
+        ]
+      },
+      "agents": {
+        "writer": {
+          "manifestSchemaVersion": 7,
+          "id": "writer",
+          "instructions": [
+            "Be writer."
+          ]
+        },
+        "splitter": {
+          "manifestSchemaVersion": 7,
+          "id": "splitter",
+          "instructions": [
+            "Be splitter."
+          ]
+        },
+        "shouter": {
+          "manifestSchemaVersion": 7,
+          "id": "shouter",
+          "instructions": [
+            "Be shouter."
+          ]
+        },
+        "review": {
+          "kind": "workflow",
+          "workflowSchemaVersion": 3,
+          "id": "review",
+          "root": {
+            "chain": [
+              {
+                "agent": "reader"
+              },
+              {
+                "agent": "critic"
+              }
+            ]
+          },
+          "agents": {
+            "reader": {
+              "manifestSchemaVersion": 7,
+              "id": "reader",
+              "instructions": [
+                "Be reader."
+              ]
+            },
+            "critic": {
+              "manifestSchemaVersion": 7,
+              "id": "critic",
+              "instructions": [
+                "Be critic."
+              ]
+            }
+          }
+        },
+        "orders": {
+          "manifestSchemaVersion": 7,
+          "id": "orders",
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": {
+              "orderId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "orderId"
+            ],
+            "additionalProperties": false
+          },
+          "instructions": [
+            "Be orders."
+          ]
+        }
+      }
+    },
+    "checkpoint": {
+      "version": 1,
+      "engineVersion": "flow-3",
+      "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+      "sessionId": "wf-golden",
+      "turnId": "turn-golden",
+      "segment": 0,
+      "input": "go"
+    },
+    "effects": [
+      {
+        "effectId": "turn-golden:0:flow:writer:agent:-",
+        "requestHash": "d6d3778698b079083a0232830f50cc6c8aad8c9ebdd64ae36dcea1e6f0f7a3ea",
+        "request": {
+          "effectId": "turn-golden:0:flow:writer:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "writer",
+          "key": "writer",
+          "iterations": "-",
+          "input": {
+            "agentId": "writer",
+            "input": "go",
+            "path": "writer"
+          },
+          "context": {}
+        },
+        "value": "writer out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:splitter:agent:-",
+        "requestHash": "171ab1a06946b3109ac9a8ca332cc0d67a4938bbee00d4003afa6a3a899dbdc3",
+        "request": {
+          "effectId": "turn-golden:0:flow:splitter:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "splitter",
+          "key": "splitter",
+          "iterations": "-",
+          "input": {
+            "agentId": "splitter",
+            "input": "writer out",
+            "path": "splitter",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": {
+          "items": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:shouter[0]:agent:-",
+        "requestHash": "8677366079d883bc383ea877ab9d9ca1174dec297b84c546f1a91de38a8a2090",
+        "request": {
+          "effectId": "turn-golden:0:flow:shouter[0]:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "shouter[0]",
+          "key": "shouter",
+          "iterations": "-",
+          "input": {
+            "agentId": "shouter",
+            "input": "a",
+            "path": "shouter[0]",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": "shouter out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:shouter[1]:agent:-",
+        "requestHash": "99339e3bff63e019c962373a21213a3f78ae2dda5bab2f890ad27c387fc08cdb",
+        "request": {
+          "effectId": "turn-golden:0:flow:shouter[1]:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "shouter[1]",
+          "key": "shouter",
+          "iterations": "-",
+          "input": {
+            "agentId": "shouter",
+            "input": "b",
+            "path": "shouter[1]",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": "shouter out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:review/reader:agent:-",
+        "requestHash": "b0aff2f76b66ddb677b0c34afaf6e0c9d044d39a25a51442cba21e486ed2bade",
+        "request": {
+          "effectId": "turn-golden:0:flow:review/reader:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "review/reader",
+          "key": "review/reader",
+          "iterations": "-",
+          "input": {
+            "agentId": "reader",
+            "input": [
+              "shouter out",
+              "shouter out"
+            ],
+            "path": "review/reader",
+            "flow": [
+              "review"
+            ]
+          },
+          "context": {}
+        },
+        "value": "reader out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:review/critic:agent:-",
+        "requestHash": "f780c8d3b0d6409ee805817adc20bfe657c0b978a546d0d630f8a714308d3f07",
+        "request": {
+          "effectId": "turn-golden:0:flow:review/critic:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "review/critic",
+          "key": "review/critic",
+          "iterations": "-",
+          "input": {
+            "agentId": "critic",
+            "input": "reader out",
+            "path": "review/critic",
+            "flow": [
+              "review"
+            ],
+            "flowInput": [
+              "shouter out",
+              "shouter out"
+            ]
+          },
+          "context": {}
+        },
+        "value": "critic out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:orders:agent:-",
+        "requestHash": "21147cc624c9ba34efbb447bad682723c3541541cece19670d871786fe7db3d1",
+        "request": {
+          "effectId": "turn-golden:0:flow:orders:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "agent",
+          "path": "orders",
+          "key": "orders",
+          "iterations": "-",
+          "input": {
+            "agentId": "orders",
+            "input": "critic out",
+            "path": "orders",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": {
+          "orderId": "A-1"
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:publish:tool:-",
+        "requestHash": "08c784ef0f67c4b457732011bb24b7e75303e7f91f8030460b0598a0900d9709",
+        "request": {
+          "effectId": "turn-golden:0:flow:publish:tool:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "desk",
+          "manifestHash": "dfc5459a9378315f6fae0aae02892eaab196aa907cf3fd0ebfc29beb326a9934",
+          "kind": "tool",
+          "path": "publish",
+          "key": "publish",
+          "iterations": "-",
+          "input": {
+            "orderId": "A-1"
+          },
+          "context": {
+            "toolName": "publish"
+          }
+        },
+        "value": {
+          "kind": "completed",
+          "output": {
+            "ok": true
+          }
+        }
+      }
+    ],
+    "status": "completed",
+    "output": {
+      "ok": true
+    }
+  },
+  "routed": {
+    "manifest": {
+      "kind": "workflow",
+      "workflowSchemaVersion": 3,
+      "id": "routed",
+      "root": {
+        "chain": [
+          {
+            "agent": "triage"
+          },
+          {
+            "switch": {
+              "cases": {
+                "bug": {
+                  "loop": {
+                    "run": {
+                      "agent": "fixer"
+                    },
+                    "verify": {
+                      "agent": "judge"
+                    },
+                    "max": 3
+                  }
+                }
+              },
+              "default": {
+                "agent": "general"
+              }
+            },
+            "id": "route"
+          },
+          {
+            "parallel": {
+              "security": {
+                "agent": "sec"
+              },
+              "style": {
+                "agent": "sty"
+              }
+            },
+            "id": "reviews"
+          }
+        ]
+      },
+      "agents": {
+        "triage": {
+          "manifestSchemaVersion": 7,
+          "id": "triage",
+          "instructions": [
+            "Be triage."
+          ]
+        },
+        "fixer": {
+          "manifestSchemaVersion": 7,
+          "id": "fixer",
+          "instructions": [
+            "Be fixer."
+          ]
+        },
+        "judge": {
+          "manifestSchemaVersion": 7,
+          "id": "judge",
+          "outputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": {
+              "pass": {
+                "type": "boolean"
+              },
+              "feedback": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "pass"
+            ],
+            "additionalProperties": false
+          },
+          "instructions": [
+            "Be judge."
+          ]
+        },
+        "general": {
+          "manifestSchemaVersion": 7,
+          "id": "general",
+          "instructions": [
+            "Be general."
+          ]
+        },
+        "sec": {
+          "manifestSchemaVersion": 7,
+          "id": "sec",
+          "instructions": [
+            "Be sec."
+          ]
+        },
+        "sty": {
+          "manifestSchemaVersion": 7,
+          "id": "sty",
+          "instructions": [
+            "Be sty."
+          ]
+        }
+      }
+    },
+    "checkpoint": {
+      "version": 1,
+      "engineVersion": "flow-3",
+      "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+      "sessionId": "wf-golden",
+      "turnId": "turn-golden",
+      "segment": 0,
+      "input": "go"
+    },
+    "effects": [
+      {
+        "effectId": "turn-golden:0:flow:triage:agent:-",
+        "requestHash": "0eef9293559a5b4d04ae02847f6828eadc0294334d77ab17dcbeda34becf3d75",
+        "request": {
+          "effectId": "turn-golden:0:flow:triage:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "triage",
+          "key": "triage",
+          "iterations": "-",
+          "input": {
+            "agentId": "triage",
+            "input": "go",
+            "path": "triage"
+          },
+          "context": {}
+        },
+        "value": {
+          "route": "bug",
+          "summary": "s"
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:fixer:agent:1",
+        "requestHash": "702b91998666cf1499ff09250a3673e95be27ca332afb6c3300a98b59274d093",
+        "request": {
+          "effectId": "turn-golden:0:flow:fixer:agent:1",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "fixer",
+          "key": "fixer",
+          "iterations": "1",
+          "input": {
+            "agentId": "fixer",
+            "input": {
+              "route": "bug",
+              "summary": "s"
+            },
+            "path": "fixer",
+            "flowInput": "go"
+          },
+          "context": {
+            "loopPath": "@1.bug",
+            "n": 1
+          }
+        },
+        "value": "fixer out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:judge:agent:1",
+        "requestHash": "cc0a21fc73de2047c20cfcaa8a387181c0908d7780f2faac1f01a7915b2096e2",
+        "request": {
+          "effectId": "turn-golden:0:flow:judge:agent:1",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "judge",
+          "key": "judge",
+          "iterations": "1",
+          "input": {
+            "agentId": "judge",
+            "input": {
+              "task": {
+                "route": "bug",
+                "summary": "s"
+              },
+              "response": "fixer out",
+              "iteration": 1
+            },
+            "path": "judge",
+            "flowInput": "go"
+          },
+          "context": {
+            "loopPath": "@1.bug",
+            "n": 1,
+            "role": "verify-agent"
+          }
+        },
+        "value": {
+          "pass": false,
+          "feedback": "broken"
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:fixer:agent:2",
+        "requestHash": "2ea9cd127a64a32f8f039fd810bf7f6298819610e30b0b4d5dba8fc0205be740",
+        "request": {
+          "effectId": "turn-golden:0:flow:fixer:agent:2",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "fixer",
+          "key": "fixer",
+          "iterations": "2",
+          "input": {
+            "agentId": "fixer",
+            "input": "broken",
+            "path": "fixer",
+            "flowInput": "go"
+          },
+          "context": {
+            "loopPath": "@1.bug",
+            "n": 2
+          }
+        },
+        "value": "fixer out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:judge:agent:2",
+        "requestHash": "018951003f958bcf9563e51feb29cc4db5a7763e00af47c77f188e8f12acbe3c",
+        "request": {
+          "effectId": "turn-golden:0:flow:judge:agent:2",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "judge",
+          "key": "judge",
+          "iterations": "2",
+          "input": {
+            "agentId": "judge",
+            "input": {
+              "task": {
+                "route": "bug",
+                "summary": "s"
+              },
+              "response": "fixer out",
+              "iteration": 2
+            },
+            "path": "judge",
+            "flowInput": "go"
+          },
+          "context": {
+            "loopPath": "@1.bug",
+            "n": 2,
+            "role": "verify-agent"
+          }
+        },
+        "value": {
+          "pass": true
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:sec:agent:-",
+        "requestHash": "794c75e0f255ec78201c9b222a4d726efa2f2c14b7d7ff72f1115eb5c6641146",
+        "request": {
+          "effectId": "turn-golden:0:flow:sec:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "sec",
+          "key": "sec",
+          "iterations": "-",
+          "input": {
+            "agentId": "sec",
+            "input": "fixer out",
+            "path": "sec",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": "sec out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:sty:agent:-",
+        "requestHash": "4af7724316c33618af1f80bd435d42b4769c03f0d5fb2a3438e13474f421eb30",
+        "request": {
+          "effectId": "turn-golden:0:flow:sty:agent:-",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "routed",
+          "manifestHash": "17a1e1916e6e544cddc8ddece14d5f115a93051855e1009e7c83828a0842b3d7",
+          "kind": "agent",
+          "path": "sty",
+          "key": "sty",
+          "iterations": "-",
+          "input": {
+            "agentId": "sty",
+            "input": "fixer out",
+            "path": "sty",
+            "flowInput": "go"
+          },
+          "context": {}
+        },
+        "value": "sty out"
+      }
+    ],
+    "status": "completed",
+    "output": {
+      "security": "sec out",
+      "style": "sty out"
+    }
+  },
+  "verified": {
+    "manifest": {
+      "kind": "workflow",
+      "workflowSchemaVersion": 3,
+      "id": "verified",
+      "root": {
+        "chain": [
+          {
+            "loop": {
+              "run": {
+                "agent": "fixer"
+              },
+              "verify": {
+                "http": {
+                  "url": "https://example.com/verify"
+                }
+              },
+              "max": 2
+            },
+            "id": "fix"
+          }
+        ]
+      },
+      "agents": {
+        "fixer": {
+          "manifestSchemaVersion": 7,
+          "id": "fixer",
+          "instructions": [
+            "Be fixer."
+          ]
+        }
+      }
+    },
+    "checkpoint": {
+      "version": 1,
+      "engineVersion": "flow-3",
+      "manifestHash": "e24de233a89b15985c485a5a5bf65d913c2431c84762f791b362b0766bab2228",
+      "sessionId": "wf-golden",
+      "turnId": "turn-golden",
+      "segment": 0,
+      "input": "go"
+    },
+    "effects": [
+      {
+        "effectId": "turn-golden:0:flow:fixer:agent:1",
+        "requestHash": "265a2e582eebd10462a58b3ef01128597efbc1f73285f5df03e2e110b357575d",
+        "request": {
+          "effectId": "turn-golden:0:flow:fixer:agent:1",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "verified",
+          "manifestHash": "e24de233a89b15985c485a5a5bf65d913c2431c84762f791b362b0766bab2228",
+          "kind": "agent",
+          "path": "fixer",
+          "key": "fixer",
+          "iterations": "1",
+          "input": {
+            "agentId": "fixer",
+            "input": "go",
+            "path": "fixer"
+          },
+          "context": {
+            "loopPath": "fix",
+            "n": 1
+          }
+        },
+        "value": "fixer out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:@0.verify:tool:1",
+        "requestHash": "b2e000b09cae25b4f08452aca82fdfb32e3a29217b6aceb757594069e41d19a9",
+        "request": {
+          "effectId": "turn-golden:0:flow:@0.verify:tool:1",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "verified",
+          "manifestHash": "e24de233a89b15985c485a5a5bf65d913c2431c84762f791b362b0766bab2228",
+          "kind": "tool",
+          "path": "@0.verify",
+          "key": "@0.verify",
+          "iterations": "1",
+          "input": {
+            "input": "go",
+            "output": "fixer out",
+            "iteration": 1
+          },
+          "context": {
+            "loopPath": "fix",
+            "n": 1,
+            "role": "verify-http"
+          }
+        },
+        "value": {
+          "kind": "completed",
+          "output": {
+            "pass": false,
+            "feedback": "again"
+          }
+        }
+      },
+      {
+        "effectId": "turn-golden:0:flow:fixer:agent:2",
+        "requestHash": "15a7c6f18138587f459a864b156ef901403a2b521fd3d8154c0791454e8bf239",
+        "request": {
+          "effectId": "turn-golden:0:flow:fixer:agent:2",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "verified",
+          "manifestHash": "e24de233a89b15985c485a5a5bf65d913c2431c84762f791b362b0766bab2228",
+          "kind": "agent",
+          "path": "fixer",
+          "key": "fixer",
+          "iterations": "2",
+          "input": {
+            "agentId": "fixer",
+            "input": "again",
+            "path": "fixer",
+            "flowInput": "go"
+          },
+          "context": {
+            "loopPath": "fix",
+            "n": 2
+          }
+        },
+        "value": "fixer out"
+      },
+      {
+        "effectId": "turn-golden:0:flow:@0.verify:tool:2",
+        "requestHash": "7bc75e53905b50aba0fd31d8bd52e3b3f663e8035917033bc6b3039ed3995085",
+        "request": {
+          "effectId": "turn-golden:0:flow:@0.verify:tool:2",
+          "sessionId": "wf-golden",
+          "turnId": "turn-golden",
+          "agentId": "verified",
+          "manifestHash": "e24de233a89b15985c485a5a5bf65d913c2431c84762f791b362b0766bab2228",
+          "kind": "tool",
+          "path": "@0.verify",
+          "key": "@0.verify",
+          "iterations": "2",
+          "input": {
+            "input": "go",
+            "output": "fixer out",
+            "iteration": 2
+          },
+          "context": {
+            "loopPath": "fix",
+            "n": 2,
+            "role": "verify-http"
+          }
+        },
+        "value": {
+          "kind": "completed",
+          "output": {
+            "pass": true
+          }
+        }
+      }
+    ],
+    "status": "completed",
+    "output": "fixer out"
+  }
+}

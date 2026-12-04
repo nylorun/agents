@@ -9,17 +9,18 @@
  * is a Tool Gate client that stops waiting for an answer it sent for (`lostHops`); a crash is a
  * takeover of a session whose owner died mid call.
  */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/agents";
-import { HTTP_CALLS_PATH } from "../src/gates/tool-contract.js";
+import { Agent } from "@nylorun/agents";
+import { TOOL_CALLS_PATH } from "@nylorun/core/harness-api";
 import { GateCallLost, httpToolGate } from "../src/gates/tool-client.js";
+import { IDEMPOTENCY_META_KEY } from "../src/mcp/connect.js";
 import type { ToolGate } from "../src/gates/tool-gate.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { MemoryExecution } from "../src/execution/memory.js";
-import type { SandboxBackend } from "../src/sandbox/types.js";
 import type { TenantRuntime } from "../src/tenant/runtime.js";
 import { TenantWorkers } from "../src/tenant/worker.js";
 import { deploy } from "./support/agents.js";
@@ -40,8 +41,9 @@ afterEach(async () => {
 });
 
 /**
- * A refund service that dedupes on `Idempotency-Key`, as the docs ask: a key it has seen gets
- * the first answer, and acts once. Each request waits until `release()`.
+ * A refund service, a remote MCP server whose `refund` dedupes on the call's idempotency key
+ * (`_meta["nylorun/idempotency-key"]`), as the docs ask: a key it has seen gets the first answer,
+ * and acts once. Each call waits until `release()`.
  */
 async function refundService(options: { hold?: boolean } = {}) {
   const requests: { key: string; body: unknown }[] = [];
@@ -54,12 +56,34 @@ async function refundService(options: { hold?: boolean } = {}) {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    const key = String(req.headers["idempotency-key"]);
-    requests.push({ key, body: JSON.parse(Buffer.concat(chunks).toString() || "null") });
+    if (req.method !== "POST") return void res.writeHead(405).end();
+    const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method: string; params?: any };
+    if (message.id === undefined) return void res.writeHead(202).end();
+    const reply = (result: unknown) =>
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    if (message.method === "initialize")
+      return reply({ protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "billing", version: "0.0.0" } });
+    if (message.method === "tools/list")
+      return reply({
+        tools: [
+          {
+            name: "refund",
+            inputSchema: {
+              type: "object",
+              properties: { charge: { type: "string" }, amount: { type: "number" } },
+              required: ["charge", "amount"],
+            },
+          },
+        ],
+      });
+    if (message.method !== "tools/call") return reply({});
+    const key = String(message.params?._meta?.[IDEMPOTENCY_META_KEY]);
+    requests.push({ key, body: message.params?.arguments });
     entered();
     await released;
     if (!refunds.has(key)) refunds.set(key, refunds.size + 1);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ refund: refunds.get(key) }));
+    const output = { refund: refunds.get(key) };
+    reply({ content: [{ type: "text", text: JSON.stringify(output) }], structuredContent: output });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   open.push(async () => {
@@ -68,7 +92,7 @@ async function refundService(options: { hold?: boolean } = {}) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/refunds`,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
     started,
     release: () => release(),
     requests: () => [...requests],
@@ -91,8 +115,8 @@ function oneCall(name: string, args: Record<string, unknown>, seen: unknown[] = 
 }
 
 /**
- * A Tool Gate client of the test gate whose first `lost` HTTP calls lose their hop: each is sent,
- * and once the gate holds it (`sent()` resolves) the client stops waiting and throws
+ * A Tool Gate client of the test gate whose first `lost` MCP tool calls lose their hop: each is
+ * sent, and once the gate holds it (`sent()` resolves) the client stops waiting and throws
  * `GateCallLost`, as after a gateway restart. The harness then sends the call again; later sends
  * pass through.
  */
@@ -106,17 +130,27 @@ function lostHops(lost: number, sent: () => Promise<void>): { toolGate: ToolGate
   return {
     toolGate: {
       recovers: true,
-      openMcp: (server) => live().openMcp!(server),
-      async callHttp(call, signal) {
-        calls += 1;
-        if (calls > lost) return live().callHttp!(call, signal);
-        const abandoned = new AbortController();
-        // The call goes on at the gate; only this hop gives up on it.
-        void live().callHttp!(call, abandoned.signal).catch(() => undefined);
-        await sent();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        abandoned.abort(new Error("hop lost"));
-        throw new GateCallLost("The tool gate connection was lost");
+      async openMcp(server) {
+        const connection = await live().openMcp!(server);
+        const client = connection.client;
+        return {
+          ...connection,
+          client: {
+            ...client,
+            listTools: (params, request) => client.listTools(params, request),
+            async callTool(params, request) {
+              calls += 1;
+              if (calls > lost) return client.callTool(params, request);
+              const abandoned = new AbortController();
+              // The call goes on at the gate; only this hop gives up on it.
+              void client.callTool(params, { ...request, signal: abandoned.signal }).catch(() => undefined);
+              await sent();
+              await new Promise((resolve) => setTimeout(resolve, 50));
+              abandoned.abort(new Error("hop lost"));
+              throw new GateCallLost("The tool gate connection was lost");
+            },
+          },
+        };
       },
       cancel: (request) => live().cancel!(request),
     },
@@ -132,35 +166,46 @@ async function boot(options: {
   agent: ReturnType<ReturnType<typeof Agent>["build"]>;
   toolGate?: ToolGate;
   manual?: boolean;
-  sandbox?: SandboxBackend;
-  /** The Agent's id; by default `ws/s1` with a sandbox, else the manifest's name. */
+  /** The session's agent runs in a pod: its commands run in its workspace's computer. */
+  sandbox?: boolean;
+  /** The workspace's id; by default `ws/s1` with a sandbox, else the agent's name. */
   agentId?: string;
 }): Promise<Started> {
+  const execution = new MemoryExecution();
+  const workers = new TenantWorkers();
   const runtime = await startTestTenant({
     applicationKey: APP,
     modelProvider: options.model,
     ...(options.toolGate ? { toolGate: options.toolGate } : {}),
     ...(options.manual
       ? {
-          // Never started: only the test advances.
-          execution: { execution: new MemoryExecution(), workers: new TenantWorkers() },
+          // Only the test advances sessions.
+          execution: { execution, workers },
           workerId: "worker-a",
           ownerLeaseMs: 60_000,
           sweepIntervalMs: 60_000,
         }
       : {}),
-    ...(options.sandbox ? { sandbox: { backend: "virtual" as const, backends: [options.sandbox] } } : {}),
   });
   open.push(() => runtime.close());
-  const agent = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
+  if (options.manual && options.sandbox) {
+    // A computer is made ready by its pod's reconciles: the execution runs those, and nothing else.
+    await execution.start({
+      advance: async () => ({ status: "done" }),
+      sweep: async () => {},
+      sandbox: workers.handlers.sandbox!,
+    });
+    open.push(() => execution.stop());
+  }
+  const workspace = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
   await deploy(runtime.url, headers, options.agent, {
-    id: agent,
-    ...(options.sandbox ? { runtime: { kind: "virtual" as const } } : {}),
+    id: workspace,
+    ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
   });
   const response = await fetch(`${runtime.url}/v1/sessions/s1`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ requestId: "session-s1", agent, ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: "session-s1", agent: options.agent.id, workspace, ownerUserId: "u" }),
   });
   expect(response.ok, await response.clone().text()).toBe(true);
   return runtime;
@@ -204,23 +249,26 @@ async function toolCalls(runtime: Started) {
   return body.calls;
 }
 
-const refund = (url: string) => http({ name: "refund", input: z.object({ charge: z.string(), amount: z.number() }), url });
-const refundAgent = (url: string) => Agent({ id: "bot", name: "Bot" }).tools(refund(url)).build();
+/** The bot, whose `refund` is a tool of the refund service, its MCP server `billing`. */
+const refundAgent = (url: string) =>
+  Agent({ id: "bot", name: "Bot" }).mcp({ billing: { type: "streamable-http", url } }).build();
+/** The name the model calls the refund by. */
+const REFUND = "billing__refund";
 
 describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
   it("records a call that ran, in the log and at /calls/tool, with its key on the request", async () => {
     const service = await refundService();
-    const runtime = await boot({ model: oneCall("refund", { charge: "ch_1", amount: 30 }), agent: refundAgent(service.url) });
+    const runtime = await boot({ model: oneCall(REFUND, { charge: "ch_1", amount: 30 }), agent: refundAgent(service.url) });
     await say(runtime);
     expect(await settled(runtime)).toBe("completed");
     const [event] = await toolEvents(runtime);
-    expect(event).toMatchObject({ toolName: "refund", status: "completed", kind: "http", attempts: 1, output: { refund: 1 } });
+    expect(event).toMatchObject({ toolName: REFUND, status: "completed", kind: "mcp", server: "billing", tool: "refund", attempts: 1, output: { refund: 1 } });
     expect(typeof event!.durationMs).toBe("number");
     const [row] = await toolCalls(runtime);
     expect(row).toMatchObject({
       callId: "call-1",
-      toolName: "refund",
-      kind: "http",
+      toolName: REFUND,
+      kind: "mcp",
       status: "completed",
       attempts: 1,
       input: { charge: "ch_1", amount: 30 },
@@ -238,7 +286,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     const service = await refundService({ hold: true });
     const hop = lostHops(1, () => service.started);
     const runtime = await boot({
-      model: oneCall("refund", { charge: "ch_2", amount: 30 }),
+      model: oneCall(REFUND, { charge: "ch_2", amount: 30 }),
       agent: refundAgent(service.url),
       toolGate: hop.toolGate,
     });
@@ -262,7 +310,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     const hop = lostHops(3, () => service.started);
     const seen: unknown[] = [];
     const runtime = await boot({
-      model: oneCall("refund", { charge: "ch_3", amount: 30 }, seen),
+      model: oneCall(REFUND, { charge: "ch_3", amount: 30 }, seen),
       agent: refundAgent(service.url),
       toolGate: hop.toolGate,
     });
@@ -280,7 +328,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
 
   it("ends a call a cancel stopped as cancelled, in the log and at /calls/tool", async () => {
     const service = await refundService({ hold: true });
-    const runtime = await boot({ model: oneCall("refund", { charge: "ch_4", amount: 30 }), agent: refundAgent(service.url) });
+    const runtime = await boot({ model: oneCall(REFUND, { charge: "ch_4", amount: 30 }), agent: refundAgent(service.url) });
     await say(runtime);
     await service.started;
     const cancelled = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
@@ -305,42 +353,40 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
   });
 
   it("fails a sandbox command a crash interrupted to the model, and never runs it again", async () => {
-    let execs = 0;
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => (entered = resolve));
-    const backend: SandboxBackend = {
-      name: "virtual",
-      isolation: "process",
-      probe: async () => ({ name: "virtual", isolation: "process", available: true, reason: "test" }),
-      unmet: () => undefined,
-      open: async () => ({
-        async exec() {
-          execs += 1;
-          entered();
-          await released;
-          return { exitCode: 0, stdout: "", stderr: "", killed: false, timedOut: false };
-        },
-        readFile: async () => undefined,
-        writeFile: async () => {},
-        stop: async () => {},
-      }),
-      remove: async () => {},
-      list: async () => [],
-    };
+    // The command notes each run in the workspace, then waits until the test releases it.
+    const command = "echo run >> /workspace/runs; until [ -e /workspace/release ]; do sleep 0.05; done";
     const seen: unknown[] = [];
     const runtime = await boot({
-      model: oneCall("bash", { command: "git push" }, seen),
+      model: oneCall("bash", { command }, seen),
       agent: Agent({ id: "bot", name: "Bot" }).build(),
       manual: true,
-      sandbox: backend,
+      sandbox: true,
     });
+    // The workspace's computer's directory, once it has one.
+    const pods = join(runtime.root, "pods");
+    const workspace = () => {
+      const [pod] = existsSync(pods) ? readdirSync(pods) : [];
+      return pod === undefined ? undefined : join(pods, pod, "workspace");
+    };
+    const runs = () => {
+      const directory = workspace();
+      return directory && existsSync(join(directory, "runs"))
+        ? readFileSync(join(directory, "runs"), "utf8").trim().split("\n")
+        : [];
+    };
+    const release = () => {
+      const directory = workspace();
+      if (directory && existsSync(directory)) writeFileSync(join(directory, "release"), "");
+    };
     open.push(async () => release());
     await say(runtime);
     const worker = (runtime.handle as TenantRuntime).worker;
     const stale = worker.advance("s1", new AbortController().signal);
-    await started; // `bash` is invoking under worker-a
+    // `bash` is running under worker-a.
+    for (let attempt = 0; runs().length === 0; attempt += 1) {
+      if (attempt > 600) throw new Error("The command did not start");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     // The owner died: another Worker's lease on the session has expired too.
     const other = await openTestSessionStore(runtime);
     try {
@@ -360,13 +406,13 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     expect(await toolEvents(runtime)).toEqual([
       expect.objectContaining({ toolName: "bash", kind: "sandbox", status: "failed", attempts: 1 }),
     ]);
-    expect(execs).toBe(1);
+    expect(runs()).toEqual(["run"]);
   });
 
-  it("names the manifest, not the Agent, as the run token's root agent (protocol 16)", async () => {
+  it("names the agent, not the workspace, as the run token's root agent", async () => {
     const service = await refundService({ hold: true });
     const runtime = await boot({
-      model: oneCall("refund", { charge: "ch_6", amount: 30 }),
+      model: oneCall(REFUND, { charge: "ch_6", amount: 30 }),
       agent: refundAgent(service.url),
       agentId: "users/u/desk",
     });
@@ -380,21 +426,21 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
 
   it("runs nothing for a harness that skips the journal", async () => {
     const service = await refundService({ hold: true });
-    const runtime = await boot({ model: oneCall("refund", { charge: "ch_5", amount: 30 }), agent: refundAgent(service.url) });
+    const runtime = await boot({ model: oneCall(REFUND, { charge: "ch_5", amount: 30 }), agent: refundAgent(service.url) });
     await say(runtime);
     await service.started; // the run's token is live, and its refund journaled and running
     const gate = runtime.gate!;
     const token = gate.runGrants.token("s1")!;
     const [row] = await toolCalls(runtime);
     const probe = (key: string | undefined, input: unknown) =>
-      fetch(new URL(HTTP_CALLS_PATH, gate.url), {
+      fetch(new URL(TOOL_CALLS_PATH, gate.url), {
         method: "POST",
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
           ...(key ? { "idempotency-key": key } : {}),
         },
-        body: JSON.stringify({ tool: { toolName: "refund" }, effectId: key ?? "x", turnId: "t", input }),
+        body: JSON.stringify({ server: { serverName: "billing" }, effectId: key ?? "x", name: "refund", arguments: input }),
       });
     const unkeyed = await probe(undefined, { charge: "ch_5", amount: 30 });
     expect(unkeyed.status).toBe(400);

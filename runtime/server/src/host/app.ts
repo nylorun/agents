@@ -34,6 +34,7 @@ import {
   PROTOCOL_HEADER,
   TENANT_HEADER,
   type ErrorCode,
+  type ProtocolRange,
 } from "@nylorun/core/compatibility";
 import type { Logger, NodeBindings, TenantModule } from "../tenant/types.js";
 import { RUNTIME_VERSION } from "../version.js";
@@ -89,6 +90,7 @@ export interface HostAppOptions {
 export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
   const { module, logger } = options;
   const resourceServer = options.resourceServer ?? {};
+  const range = HOST_PROTOCOL;
   const app = new Hono<HostEnv>();
 
   app.use(async (c, next) => {
@@ -174,9 +176,9 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
         service: "nylorun-runtime",
         version: RUNTIME_VERSION,
         protocol: {
-          min: HOST_PROTOCOL.min,
-          max: HOST_PROTOCOL.max,
-          features: [...HOST_PROTOCOL.features],
+          min: range.min,
+          max: range.max,
+          features: [...range.features],
         },
         coreVersion: options.coreVersion,
         hostId: options.hostId,
@@ -240,10 +242,10 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
     }
     // A capability link is opened without the header; when one is sent, it is checked.
     if (
-      !protocolAccepted(protocol) &&
+      !protocolAccepted(protocol, range) &&
       !(protocol === undefined && route?.unversioned === true)
     )
-      return protocolRejectedResponse();
+      return protocolRejectedResponse(range);
 
     // A request names its Tenant (`Nylorun-Tenant`); one that names none is for the Host's own.
     // The Tenant then authenticates the credential against its own keys: no key of one Tenant
@@ -292,7 +294,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
 }
 
 /** The methods the Runtime serves, for an `OPTIONS` answer's `Allow`. */
-const ALLOWED_METHODS = "GET, POST, PUT, DELETE, OPTIONS";
+const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 
 function isProtectedResourcePath(pathname: string): boolean {
   return pathname === PROTECTED_RESOURCE_PATH || pathname.startsWith(`${PROTECTED_RESOURCE_PATH}/`);
@@ -369,8 +371,8 @@ function parseProtocolVersion(raw: string | undefined): number | undefined {
   return Number(trimmed);
 }
 
-function protocolAccepted(raw: string | undefined): boolean {
+function protocolAccepted(raw: string | undefined, range: ProtocolRange): boolean {
   const version = parseProtocolVersion(raw);
   if (version === undefined) return false;
-  return checkCompatibility({ version, required: [] }, HOST_PROTOCOL).ok;
+  return checkCompatibility({ version, required: [] }, range).ok;
 }

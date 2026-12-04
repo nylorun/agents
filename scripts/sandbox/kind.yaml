@@ -1,4 +1,5 @@
-# The kind cluster the CI `sandboxes` job runs pods on (S0):
+# The kind cluster CI runs pods on (.github/actions/kind-sandboxes: the `sandboxes` job's S0,
+# and the starter and dev smokes, every sandbox being a pod), and what to make one with on Linux:
 #
 #   kind create cluster --name nylorun --config scripts/sandbox/kind.yaml
 #

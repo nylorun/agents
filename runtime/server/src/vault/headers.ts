@@ -6,7 +6,7 @@
 import { VaultError } from "./error.js";
 import { hostTuning } from "../tuning.js";
 
-/** Headers the MCP transport and the HTTP tool call own. */
+/** Headers the MCP transport owns. */
 const RESERVED_HEADERS = new Set([
   "host",
   "content-length",
