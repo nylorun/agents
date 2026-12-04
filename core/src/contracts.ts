@@ -1498,7 +1498,7 @@ export const AGENT_EVENT_PAYLOADS = {
     .passthrough(),
   "agent.attached": z.object({ sessionId: z.string() }).passthrough(),
   "agent.detached": z
-    .object({ sessionId: z.string(), reason: z.enum(["reset"]) })
+    .object({ sessionId: z.string(), reason: z.enum(["reset", "delete"]) })
     .passthrough(),
   /** Deleted by a `DELETE`, or by the sweep once `lifecycle.deleteAfter` passed (`reason`). */
   "agent.deleted": z
@@ -1664,6 +1664,8 @@ export const TENANT_EVENT_TYPES = [
   "credential.used",
   // A person signed in to Studio (Studio records it with its own key).
   "studio.signed_in",
+  // A session was deleted with its history (`DELETE /v1/sessions/{id}`).
+  "session.deleted",
 ] as const;
 export type TenantEventType = (typeof TENANT_EVENT_TYPES)[number];
 /**
@@ -1730,6 +1732,18 @@ export const TENANT_EVENT_PAYLOADS = {
   /** A browser signed in to Studio, by `method`, as `subject` when it names a person. */
   "studio.signed_in": z
     .object({ method: z.enum(STUDIO_SIGN_IN_METHODS), subject: z.string().optional() })
+    .strict(),
+  /**
+   * Session `sessionId` was deleted with its history, and with it the sessions of flows it
+   * opened (`linked`) and the workspace it ran in when that was its own (`workspaceId`).
+   */
+  "session.deleted": z
+    .object({
+      sessionId: z.string(),
+      linked: z.array(z.string()),
+      workspaceId: z.string().optional(),
+      workspaceDeleted: z.boolean(),
+    })
     .strict(),
 } as const satisfies Record<TenantEventType, z.ZodType>;
 export type TenantEventPayload<T extends TenantEventType> = z.infer<(typeof TENANT_EVENT_PAYLOADS)[T]>;

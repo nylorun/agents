@@ -9,6 +9,7 @@ import { SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
 import {
   SessionManifestViewSchema,
   SessionModelViewSchema,
+  DeleteSessionResponseSchema,
   type SessionModelChoice,
   type SessionModelRecord,
   SessionUsageTotalsSchema,
@@ -396,6 +397,17 @@ export class SessionClient {
     await this.transport.requireFeature("session-model", options.signal);
     return SessionModelViewSchema.parse(
       await this.transport.json(`${this.path}/model`, "DELETE", undefined, options.signal),
+    );
+  }
+  /**
+   * Deletes the session and its history (Host feature `session-delete`): its events and items,
+   * turns, queued messages and artifacts, and the sessions of flows it opened. Refused while a
+   * turn runs (`409 session_busy`). A session that is gone answers `deleted: false`.
+   */
+  async delete(options: { signal?: AbortSignal } = {}) {
+    await this.transport.requireFeature("session-delete", options.signal);
+    return DeleteSessionResponseSchema.parse(
+      await this.transport.json(this.path, "DELETE", undefined, options.signal),
     );
   }
   async usage(options: { turnId?: string; signal?: AbortSignal } = {}) {

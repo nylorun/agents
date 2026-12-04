@@ -72,6 +72,7 @@ import {
 import type { ModelBudgetRow } from "../../../store/types.js";
 import type { TenantContext } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
+import { drainDeletions } from "../../../tenant/deletions.js";
 import { clearObservers } from "../../../tenant/session-streams.js";
 import { MODEL_INPUTS_SETTING, readAddedInputs, usesFixtureModel, writeAddedInputs } from "../../../tenant/model-setting.js";
 import { resetTenant } from "../../../tenant/reset.js";
@@ -231,6 +232,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           sandbox: ctx.sandbox,
           paths: ctx.config.paths,
           blobs: ctx.blobs,
+          drain: (keys) => drainDeletions(ctx, { keys }),
           clearSessionState: () => {
             clearWork(ctx);
             clearObservers(ctx.sessionStreams);

@@ -111,6 +111,8 @@ import type {
   SandboxDoc,
   Environment,
   SandboxAgent,
+  DeletionItem,
+  DeletionRow,
   AgentEventsQuery,
   TenantEventActor,
   TenantEventsQuery,
@@ -178,6 +180,7 @@ import {
   sessionLogHeads,
   sessions,
   sessionQueue,
+  deletions,
   a2aPushConfigs,
   a2aPushes,
   agentTriggers,
@@ -818,6 +821,82 @@ class PostgresTx implements Tx {
       .where(eq(table.id, row.id));
   }
 
+  // --- deletion outbox ----------------------------------------------------
+
+  async queueDeletions(items: readonly DeletionItem[]): Promise<void> {
+    this.check();
+    if (items.length === 0) return;
+    await this.db
+      .insert(deletions)
+      .values(
+        items.map((item) => ({
+          kind: item.kind,
+          key: item.key,
+          afterLsn: item.kind === "stream" ? sql`pg_current_wal_insert_lsn()::text` : null,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  async dueDeletions(options: {
+    limit: number;
+    relaySlot: string;
+    keys?: readonly DeletionItem[];
+  }): Promise<DeletionRow[]> {
+    this.check();
+    const keys = options.keys;
+    if (keys !== undefined && keys.length === 0) return [];
+    // The relay's slot on this database: another database's slot of the same name is not ours.
+    const confirmed = sql`(SELECT confirmed_flush_lsn FROM pg_replication_slots
+      WHERE slot_name = ${options.relaySlot} AND database = current_database())`;
+    const rows = await this.db
+      .select(rowOf(deletions))
+      .from(deletions)
+      .where(
+        and(
+          lte(deletions.dueAt, sql`now()`),
+          or(
+            isNull(deletions.afterLsn),
+            sql`NOT EXISTS ${confirmed}`,
+            sql`${confirmed} >= ${deletions.afterLsn}::pg_lsn`,
+          ),
+          keys === undefined
+            ? undefined
+            : or(...keys.map((item) => and(eq(deletions.kind, item.kind), eq(deletions.key, item.key)))),
+        ),
+      )
+      .orderBy(deletions.dueAt, deletions.kind, deletions.key)
+      .limit(options.limit);
+    return rows;
+  }
+
+  async deletionDone(item: DeletionItem): Promise<void> {
+    this.check();
+    await this.db.delete(deletions).where(and(eq(deletions.kind, item.kind), eq(deletions.key, item.key)));
+  }
+
+  async deletionFailed(item: DeletionItem, error: string, retryInMs: number): Promise<void> {
+    this.check();
+    const secs = Math.max(0, retryInMs) / 1000;
+    await this.db
+      .update(deletions)
+      .set({
+        attempts: sql`${deletions.attempts} + 1`,
+        lastError: error,
+        dueAt: sql`clock_timestamp() + make_interval(secs => ${secs})`,
+      })
+      .where(and(eq(deletions.kind, item.kind), eq(deletions.key, item.key)));
+  }
+
+  async deletionQueued(item: DeletionItem): Promise<boolean> {
+    this.check();
+    const [row] = await this.db
+      .select({ key: deletions.key })
+      .from(deletions)
+      .where(and(eq(deletions.kind, item.kind), eq(deletions.key, item.key)));
+    return row !== undefined;
+  }
+
   // --- A2A push (Host feature `a2a-profile-v2`) ---------------------------------
 
   async putPushConfig(
@@ -1435,6 +1514,25 @@ class PostgresTx implements Tx {
         filter.kinds === undefined ? undefined : inArray(effects.kind, filter.kinds),
       ),
     );
+  }
+
+  async deleteSessionRows(id: string): Promise<boolean> {
+    this.check();
+    const db = this.db;
+    const deleted = await db.delete(sessions).where(eq(sessions.id, id)).returning({ id: sessions.id });
+    // A command's key is the JSON array `[sessionId, idempotencyKey]` (`commandKey`).
+    await db.delete(commands).where(sql`starts_with(${commands.id}, ${`${JSON.stringify([id]).slice(0, -1)},`})`);
+    await db.delete(effects).where(eq(effects.sessionId, id));
+    await db.delete(links).where(eq(links.id, id));
+    await db.delete(wakes).where(eq(wakes.sessionId, id));
+    await db.delete(agentTriggers).where(and(eq(agentTriggers.kind, "wake"), eq(agentTriggers.triggerId, `wake:${id}`)));
+    await db.delete(sessionQueue).where(eq(sessionQueue.sessionId, id));
+    await db.delete(turns).where(eq(turns.sessionId, id));
+    await db.delete(a2aPushes).where(eq(a2aPushes.sessionId, id));
+    await db.delete(a2aPushConfigs).where(eq(a2aPushConfigs.sessionId, id));
+    await db.delete(sessionEvents).where(eq(sessionEvents.sessionId, id));
+    await db.delete(sessionLogHeads).where(eq(sessionLogHeads.sessionId, id));
+    return deleted.length > 0;
   }
 
   async linkedSessions<S extends SessionDoc = SessionDoc>(
@@ -2519,7 +2617,8 @@ class PostgresTx implements Tx {
       // A session's artifacts go with it (their versions by cascade).
       await db.delete(artifacts).where(isNotNull(artifacts.sessionId));
       // The record goes with the sessions, and the Tenant moves to a new basin: the ids it
-      // frees start again in an empty one.
+      // frees start again in an empty one, and the retired basin goes with every stream in it.
+      await db.delete(deletions).where(eq(deletions.kind, "stream"));
       await db.delete(sessionEvents);
       await db.delete(sessionLogHeads);
       await db.update(tenant).set({

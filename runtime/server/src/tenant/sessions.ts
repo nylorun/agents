@@ -13,6 +13,7 @@ import { readSandboxConfig } from "../sandbox/tenant-config.js";
 import { checkPlacement, requirePods } from "../sandbox/placement.js";
 import { pinOf } from "./agent-versions.js";
 import { openAgent, recordAttachment, refuseVirtualAgent } from "./agents.js";
+import { refuseDeletedSession } from "./deletions.js";
 import {
   harnessOf,
   reachesAgent,
@@ -123,6 +124,8 @@ export async function openSessionIn(
       fail(409, "Session already exists with different creation parameters");
     return prior;
   }
+  // A deleted session's id opens again once its history is gone.
+  await refuseDeletedSession(t, id);
   const agent = await openAgent(t, body.agent, {
     ...(options.agentGrants === undefined ? {} : { grants: options.agentGrants }),
     ownerUserId: body.ownerUserId,

@@ -17,6 +17,7 @@ import { handleSessionSandboxTool, SandboxRouteError } from "../../../core/sandb
 import { requestTraceContext } from "../../../telemetry/http.js";
 import {
   AcceptedResponse,
+  DeleteSessionResponse,
   QueuedResponse,
   ListSessionsResponse,
   SessionPage,
@@ -39,6 +40,7 @@ import { fail } from "../../../tenant/http.js";
 import { agentGrantsOf, sandboxRouteDeps } from "../../../tenant/agents.js";
 import { readHistory, requestCursor, streamHolderOf, streamSessionEvents } from "../../../tenant/session-streams.js";
 import { listSessions, putSession, sessionView } from "../../../tenant/sessions.js";
+import { deleteSession } from "../../../tenant/session-delete.js";
 import { chooseSessionModel, readSessionModel } from "../../../tenant/session-model.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
@@ -220,6 +222,26 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
         await ctx.store.tx(async (t) => sessionView(t, await sessionOf(t, id, accessOf(scope)))),
       );
     },
+  );
+
+  tenantRoute(
+    api,
+    OWN_SESSIONS,
+    {
+      method: "delete",
+      path: "/v1/sessions/{sessionId}",
+      tags: ["Sessions"],
+      summary: "Delete a session",
+      description:
+        "Deletes the session and its history: its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The usage ledger keeps its model calls. Its Agent stays. Refused while a turn runs (`409 session_busy`): cancel it first. A session that is gone answers `deleted: false`. Host feature `session-delete`.",
+      request: { params: sessionId },
+      responses: {
+        200: json(DeleteSessionResponse, "Deleted, or there was none"),
+        409: { description: "A turn runs in it or in one of its flows' sessions, or it belongs to a flow (`session_busy`)" },
+      },
+    },
+    async (c) =>
+      jsonResponse(200, await deleteSession(c.env.tenant, c.req.param("sessionId")!, c.get("scope"))),
   );
 
   tenantRoute(

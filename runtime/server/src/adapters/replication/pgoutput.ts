@@ -20,11 +20,12 @@
  */
 import pg from "pg";
 import { LogicalReplicationService, PgoutputPlugin } from "pg-logical-replication";
-import type {
-  ChangeHandlers,
-  ChangeSource,
-  CommittedTx,
-  RecordRow,
+import {
+  RELAY_SLOT,
+  type ChangeHandlers,
+  type ChangeSource,
+  type CommittedTx,
+  type RecordRow,
 } from "../../streams/relay/types.js";
 import { hostTuning } from "../../tuning.js";
 
@@ -49,7 +50,7 @@ export interface PgoutputSourceOptions {
   log?: (message: string, fields?: Record<string, unknown>) => void;
 }
 
-export const DEFAULT_RELAY_SLOT = "nylorun_stream_relay";
+export const DEFAULT_RELAY_SLOT = RELAY_SLOT;
 
 interface DecodingTx {
   rows: RecordRow[];

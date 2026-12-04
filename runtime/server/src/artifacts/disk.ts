@@ -48,6 +48,7 @@ import {
 } from "../tenant/agents.js";
 import { fail, failRetryLater } from "../tenant/http.js";
 import { hostTuning } from "../tuning.js";
+import { drainDeletions, queueBlobDeletions } from "../tenant/deletions.js";
 import { artifactQuota, totalSubject } from "./quota.js";
 import { limitsInForce, readTenantLimits } from "../tenant/limits.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
@@ -698,10 +699,11 @@ export async function deleteEnvironmentVersion(
     await t.lockArtifactQuota();
     const content = await t.artifactContentShas({ artifactId: artifact.id });
     const key = await t.deleteArtifactVersion(artifact.id, version);
-    if (key !== undefined) await collectContent(ctx.blobs, t, content);
-    return key;
+    if (key === undefined) return undefined;
+    await collectContent(ctx.blobs, t, content);
+    return queueBlobDeletions(t, [key]);
   });
-  if (blobKey !== undefined) await ctx.blobs.delete(blobKey).catch(() => undefined);
+  if (blobKey !== undefined) await drainDeletions(ctx, { keys: blobKey });
   return { agentId: id, version, deleted: blobKey !== undefined };
 }
 

@@ -77,6 +77,17 @@ export function createPostgresRecordReader(
       return rows.map((row): LogHead => ({ ...row }));
     },
 
+    async hasSession(tenantId, sessionId) {
+      if (own !== undefined && tenantId !== own) return false;
+      const [row] = await read(tenantId, (tx) =>
+        tx
+          .select({ head: sessionLogHeads.head })
+          .from(sessionLogHeads)
+          .where(and(eq(sessionLogHeads.tenantId, tenantId), eq(sessionLogHeads.sessionId, sessionId))),
+      );
+      return row !== undefined;
+    },
+
     async generation(tenantId) {
       if (own !== undefined && tenantId !== own) return undefined;
       const [row] = await read(tenantId, (tx) =>

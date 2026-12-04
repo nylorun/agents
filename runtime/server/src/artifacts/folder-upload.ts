@@ -31,6 +31,7 @@ import {
 import { HarnessApiError, type ParamsOf } from "@nylorun/core/harness-api";
 import type { ArtifactRow, ArtifactVersionRow } from "../store/types.js";
 import type { TenantContext } from "../tenant/context.js";
+import { discardBlobs } from "../tenant/deletions.js";
 import {
   collectContent,
   commitFolderVersion,
@@ -293,7 +294,7 @@ export class FolderUpload {
       if (!this.ended) await this.abort("a file could not be stored");
       throw error;
     } finally {
-      if (sink) await this.ctx.blobs.delete(sink.key).catch(() => undefined);
+      if (sink) await discardBlobs(this.ctx, [sink.key]);
     }
     this.taken.add(current.sha256);
     this.entries.push({
@@ -311,7 +312,7 @@ export class FolderUpload {
     if (!sink) return;
     sink.pipe.fail(invalid(`The upload ended: ${reason}`));
     await sink.done.catch(() => undefined);
-    await this.ctx.blobs.delete(sink.key).catch(() => undefined);
+    await discardBlobs(this.ctx, [sink.key]);
   }
 
   /** Content this upload stored that no committed version names is removed again. */

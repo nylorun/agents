@@ -37,6 +37,7 @@ import {
   type TenantContext,
 } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
+import { discardBlobs, drainDeletions, queueBlobDeletions } from "../tenant/deletions.js";
 import {
   artifactQuota,
   artifactUsage,
@@ -363,11 +364,11 @@ export async function uploadArtifact(
     });
   } catch (error) {
     // Nothing references the object: it was garbage from the start.
-    await ctx.blobs.delete(key).catch(() => undefined);
+    await discardBlobs(ctx, [key]);
     throw error;
   }
   // A repeated write stored nothing of its own: its object is garbage too.
-  if (!uploaded.created) await ctx.blobs.delete(key).catch(() => undefined);
+  if (!uploaded.created) await discardBlobs(ctx, [key]);
   return uploaded;
 }
 
@@ -459,12 +460,12 @@ export async function deleteArtifact(
     if (found.kind === "folder") await t.lockArtifactQuota();
     const row = await readableArtifact(t, id, access, { lock: true });
     const content = row.kind === "folder" ? await t.artifactContentShas({ artifactId: row.id }) : [];
-    const keys = await t.deleteArtifact(row.id);
+    const keys = await queueBlobDeletions(t, await t.deleteArtifact(row.id));
     await collectContent(ctx.blobs, t, content);
     if (row.sessionId !== null)
       await t.event(row.sessionId, null, "artifact.deleted", { artifactId: row.id, name: row.name });
     return keys;
   });
-  for (const key of keys) await ctx.blobs.delete(key).catch(() => undefined);
+  await drainDeletions(ctx, { keys });
   return { artifactId: id, deleted: true };
 }

@@ -6,10 +6,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { ResetScope, SessionStore } from "../store/types.js";
+import type { DeletionItem, ResetScope, SessionStore } from "../store/types.js";
 import type { WorkspacePort } from "../harness-api/workspace.js";
 import type { TenantPaths } from "./types.js";
 import { detachAllSessions } from "./agents.js";
+import { queueBlobDeletions } from "./deletions.js";
 import type { BlobStore } from "../blob/index.js";
 import { contentKey } from "../artifacts/folders.js";
 
@@ -21,6 +22,11 @@ export interface ResetTenantContext {
   paths: TenantPaths;
   /** Where the deleted artifacts' bytes are; they are removed after the store wipe. */
   blobs?: BlobStore;
+  /**
+   * Deletes the deletions the wipe queued, after it commits (`drainDeletions`); without it they
+   * wait for the Tenant sweep.
+   */
+  drain?: (keys: readonly DeletionItem[]) => Promise<void>;
   /** Clear in-memory session observers after the store wipe. */
   clearSessionState: () => void;
 }
@@ -86,13 +92,12 @@ export async function resetTenant(
       });
     const kept = await t.referencedArtifactContent(content);
     for (const sha of content) if (!kept.has(sha)) keys.push(contentKey(sha));
-    return keys;
+    return queueBlobDeletions(t, keys);
   });
 
   if (clearSessions) ctx.clearSessionState();
 
-  if (ctx.blobs)
-    for (const key of blobKeys) await ctx.blobs.delete(key).catch(() => undefined);
+  if (ctx.blobs && ctx.drain) await ctx.drain(blobKeys);
 
   if (clearSandboxes) replaceDirectory(ctx.paths.sandboxes);
 

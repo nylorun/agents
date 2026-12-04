@@ -88,6 +88,7 @@ import type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -382,6 +383,12 @@ export type SandboxPodPatch = {
 export type StoredSession<T extends SessionDoc = SessionDoc> = T &
   SessionOwnership;
 
+/** A deletion outside Postgres (`Tx.queueDeletions`). */
+export interface DeletionItem {
+  kind: "blob" | "stream";
+  key: string;
+}
+
 /** A link row together with the agent session it names. */
 export interface LinkedSession<S extends SessionDoc = SessionDoc> {
   agentSessionId: string;
@@ -426,6 +433,7 @@ export type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -752,6 +760,28 @@ export interface Tx {
    */
   failOutbox(row: OutboxRef, retry: { retryInMs: number; park: boolean }): Promise<void>;
 
+  // --- deletion outbox ----------------------------------------------------
+
+  /**
+   * Queues deletions outside Postgres for after this transaction commits: Object store keys
+   * (`blob`) and session streams (`stream`, `<generation>/<sessionId>`). A stream's row records
+   * the WAL position now, so it is deleted only once the stream relay has confirmed past it.
+   * Queuing one already queued changes nothing.
+   */
+  queueDeletions(items: readonly DeletionItem[]): Promise<void>;
+  /**
+   * Queued deletions whose time has come (`keys` limits them to those), oldest first, at most
+   * `limit`. A stream's only once the stream relay's slot `relaySlot` on this database has
+   * confirmed past its position (at once without that slot).
+   */
+  dueDeletions(options: { limit: number; relaySlot: string; keys?: readonly DeletionItem[] }): Promise<DeletionRow[]>;
+  /** Removes a deletion that is done. */
+  deletionDone(item: DeletionItem): Promise<void>;
+  /** Counts a failed attempt and tries it again in `retryInMs`. */
+  deletionFailed(item: DeletionItem, error: string, retryInMs: number): Promise<void>;
+  /** Whether the deletion is still queued. */
+  deletionQueued(item: DeletionItem): Promise<boolean>;
+
   // --- A2A push (Host feature `a2a-profile-v2`) --------------------------------
 
   /** Adds or replaces a task's push config (its `createdAt` and `doneAt` start again). */
@@ -1056,6 +1086,13 @@ export interface Tx {
   copyMemories(from: string, to: string, now: string): Promise<number>;
   /** Deletes an Agent's memories and their versions. */
   deleteAgentMemories(agentId: string): Promise<void>;
+  /**
+   * Deletes session `id` (the caller holds its lock) and what is its alone: its commands, effects,
+   * link, booked wake and wake rows, queued messages, turn index, A2A push configs and pushes,
+   * and its record rows and log head. Its artifacts are the caller's to delete; the model usage
+   * ledger keeps its rows. True when the session existed.
+   */
+  deleteSessionRows(id: string): Promise<boolean>;
   /** Links of one workflow session joined to their existing agent sessions, ordered by agent session id. */
   linkedSessions<S extends SessionDoc = SessionDoc>(
     workflowSessionId: string,
