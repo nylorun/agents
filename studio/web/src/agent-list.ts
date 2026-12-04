@@ -1,7 +1,7 @@
 /**
  * The workspaces list (protocol 19): one row per workspace, with the agent version its sandbox
  * was last pointed at, its owner, its derived state, its sessions and its last activity, grouped
- * by that agent in the sidebar. `/agents?state=<state>`, `?manifest=<name>`, `?owner=<owner>`
+ * by that agent. `/workspaces?state=<state>`, `?manifest=<name>`, `?owner=<owner>`
  * and `?label=key=value` (repeated, its metadata) filter it; workspaces whose sessions wait on a
  * person or fail come first. No React here, so `node --test` covers it.
  */
@@ -10,7 +10,7 @@ import type { AgentManifestView, WorkspaceView } from "@nylorun/agents";
 /** A workspace, as the list reads it. */
 type AgentView = WorkspaceView;
 
-/** The query parameters of `/agents` that filter the list. */
+/** The query parameters of `/workspaces` that filter the list. */
 export const STATE_FILTER = "state";
 export const MANIFEST_FILTER = "manifest";
 export const OWNER_FILTER = "owner";
@@ -29,15 +29,15 @@ export type AgentFilter = {
   labels: readonly string[];
 };
 
-/** `/agents`, filtered as given. */
-export function agentsPath(filter: Partial<AgentFilter> = {}): string {
+/** `/workspaces`, filtered as given. */
+export function workspacesPath(filter: Partial<AgentFilter> = {}): string {
   const query = new URLSearchParams();
   if (filter.state !== undefined) query.set(STATE_FILTER, filter.state);
   if (filter.manifest !== undefined) query.set(MANIFEST_FILTER, filter.manifest);
   if (filter.owner !== undefined) query.set(OWNER_FILTER, filter.owner);
   for (const label of filter.labels ?? []) query.append(LABEL_FILTER, label);
   const text = query.toString();
-  return text ? `/agents?${text}` : "/agents";
+  return text ? `/workspaces?${text}` : "/workspaces";
 }
 
 /** The filter `search` names; a label that is not `key=value` is ignored. */

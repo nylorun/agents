@@ -5,7 +5,7 @@ import {
   agentActivity,
   agentFilter,
   agentGroups,
-  agentsPath,
+  workspacesPath,
   filterAgents,
   isFlowManifest,
   labelsOf,
@@ -42,11 +42,11 @@ const manifest = (name, harness = {}) => ({
 });
 
 test("the list is filtered to a state, a manifest, an owner and labels by its query", () => {
-  assert.equal(agentsPath(), "/agents");
-  assert.equal(agentsPath({ manifest: "triage" }), "/agents?manifest=triage");
+  assert.equal(workspacesPath(), "/workspaces");
+  assert.equal(workspacesPath({ manifest: "triage" }), "/workspaces?manifest=triage");
   assert.equal(
-    agentsPath({ state: "failing", owner: NO_OWNER, labels: ["team=a"] }),
-    "/agents?state=failing&owner=-&label=team%3Da",
+    workspacesPath({ state: "failing", owner: NO_OWNER, labels: ["team=a"] }),
+    "/workspaces?state=failing&owner=-&label=team%3Da",
   );
   assert.deepEqual(agentFilter("?state=working&manifest=a&owner=alice&label=team%3Da&label=bad"), {
     state: "working",

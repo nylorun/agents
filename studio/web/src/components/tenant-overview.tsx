@@ -25,11 +25,11 @@ export function TenantOverview({
         </div>
       </dl>
       <div className="space-y-2 rounded-lg bg-muted p-4 text-sm text-muted-foreground">
-        {waitingForAgents ? <p>No Agents yet.</p> : null}
+        {waitingForAgents ? <p>No agents yet.</p> : null}
         <p>
-          Save an agent manifest with <code className="font-mono">nylorun apply</code>, make an
-          Agent from it, and open sessions on it. Agents and sessions appear here as you use
-          them. See the{" "}
+          Publish an agent with <code className="font-mono">nylorun apply</code>, then open a
+          session on it. Agents, sessions and their workspaces appear here as you use them. See
+          the{" "}
           <a
             className="text-primary underline underline-offset-4"
             href="https://docs.nylorun.com"

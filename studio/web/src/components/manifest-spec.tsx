@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import type { AgentTab } from "@/agent-path";
+import type { WorkspaceTab } from "@/agent-path";
 import type { SpecRow, SpecSection } from "@/agent-spec";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ const GROUPS = {
   runtime: { title: "Runtime", hint: "Where and how it runs" },
 } as const;
 
-const TAB_NAMES: Partial<Record<AgentTab, string>> = {
+const TAB_NAMES: Partial<Record<WorkspaceTab, string>> = {
   vault: "Vault",
   artifacts: "Artifacts",
   disk: "Disk",
@@ -49,7 +49,7 @@ export function ManifestSpec({
   nav?: boolean;
   gutter?: "px-4" | "px-5";
   /** The tab that holds a row's part (the Agent page): its panel links there. */
-  onOpenTab?: (tab: AgentTab) => void;
+  onOpenTab?: (tab: WorkspaceTab) => void;
 }>) {
   const [open, setOpen] = useState<SpecRow>();
   const groups = (["harness", "runtime"] as const)

@@ -6,9 +6,8 @@ import {
   harnessDefinition,
   isNewSessionState,
   loadSessionDefinition,
-  newSessionAgent,
   newSessionState,
-  sessionHref,
+  newSessionTarget,
 } from "../web/src/session-open.ts";
 
 const harness = { instructions: ["Triage."], tools: [{ name: "route" }] };
@@ -53,16 +52,18 @@ test("only Studio's own New session state may create a session", () => {
   assert.equal(isNewSessionState(null), false);
   assert.equal(isNewSessionState(undefined), false);
   assert.equal(isNewSessionState({ newSession: "yes" }), false);
-  // Studio's "New session" names the agent it runs.
-  assert.equal(isNewSessionState(newSessionState("triage@2")), true);
-  assert.equal(newSessionAgent(newSessionState("triage@2")), "triage@2");
-  assert.equal(newSessionAgent(NEW_SESSION), undefined);
-  assert.equal(newSessionAgent({ agent: "triage" }), undefined);
+  // Studio's "New session" names the agent it runs, and the workspace when it picked one.
+  assert.equal(isNewSessionState(newSessionState({ agent: "triage@2" })), true);
+  assert.deepEqual(newSessionTarget(newSessionState({ agent: "triage@2" })), { agent: "triage@2" });
+  assert.deepEqual(newSessionTarget(newSessionState({ agent: "triage", workspace: "ws_1" })), {
+    agent: "triage",
+    workspace: "ws_1",
+  });
+  assert.equal(newSessionTarget(NEW_SESSION), undefined);
+  assert.equal(newSessionTarget({ agent: "triage" }), undefined);
+  assert.deepEqual(newSessionTarget({ newSession: true, agent: "triage", workspace: "" }), { agent: "triage" });
 });
 
-test("a child session links to the generic session route", () => {
-  assert.equal(sessionHref("wf_a/b"), "/sessions/wf_a%2Fb");
-});
 
 test("a session runs the loop manifest it pinned, named by its agent manifest, with the latest version", async () => {
   const client = reader({

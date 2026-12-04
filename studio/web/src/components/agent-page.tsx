@@ -14,7 +14,7 @@ import { FileJson, Plus } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import type { SessionSummary } from "@/studio-types";
-import { agentTabOf, manifestPath, type AgentTab } from "@/agent-path";
+import { workspaceTabOf, agentPath, type WorkspaceTab } from "@/agent-path";
 import { editRequest, labelsText } from "@/agent-form";
 import { agentUnavailable } from "@/credential-coverage";
 import { STUDIO_OWNER } from "@/session-open";
@@ -65,7 +65,7 @@ export function Section({
   );
 }
 
-const TAB_LABELS: Record<AgentTab, string> = {
+const TAB_LABELS: Record<WorkspaceTab, string> = {
   sessions: "Sessions",
   artifacts: "Artifacts",
   disk: "Disk",
@@ -77,7 +77,7 @@ const tabTrigger =
   "shrink-0 border-b-2 border-transparent px-0 pb-3 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground";
 
 /**
- * One workspace's page (`/agents/<id>`): where sessions run, with what it holds. Its header says
+ * One workspace's page (`/workspaces/<id>`): where sessions run, with what it holds. Its header says
  * which agent version its sandbox was last pointed at; one tab for each thing it does, keeps or
  * did (sessions, artifacts, disk, activity), then how it is set up (its vault). Every tab is one
  * table; a row opens a panel on the right. It opens on its sessions (`?tab=` picks another).
@@ -137,9 +137,9 @@ export function AgentPage({
     setTabRevision((n) => n + 1);
   }, [revision, reload]);
   const unavailable = s ? agentUnavailable(s, STUDIO_OWNER) : undefined;
-  const asked = agentTabOf(query.get("tab"));
+  const asked = workspaceTabOf(query.get("tab"));
   // A workspace of kind none has no disk: its Disk tab opens its sessions.
-  const tab: AgentTab = asked === undefined || (asked === "disk" && s?.kind === "none") ? "sessions" : asked;
+  const tab: WorkspaceTab = asked === undefined || (asked === "disk" && s?.kind === "none") ? "sessions" : asked;
   function openTab(value: string) {
     const next = new URLSearchParams(query);
     if (value === "sessions") next.delete("tab");
@@ -175,7 +175,7 @@ export function AgentPage({
       if (what === "delete") {
         await sdk.workspaces.delete(id);
         onChanged?.();
-        navigate("/agents");
+        navigate("/workspaces");
         return;
       }
       await (what === "stop" ? sdk.workspaces.stop(id) : sdk.workspaces.reset(id));
@@ -200,7 +200,7 @@ export function AgentPage({
         { label: "Delete workspace…", onSelect: () => void act("delete"), destructive: true, separated: true, disabled: acting },
       ]
     : [];
-  const tabs = s ? (Object.keys(TAB_LABELS) as AgentTab[]).filter((key) => key !== "disk" || s.kind !== "none") : [];
+  const tabs = s ? (Object.keys(TAB_LABELS) as WorkspaceTab[]).filter((key) => key !== "disk" || s.kind !== "none") : [];
   const tabProps = s ? { tenantId, agent: s, onChanged: changed } : undefined;
 
   return (
@@ -221,7 +221,7 @@ export function AgentPage({
                 <>
                   <span>Sandbox of</span>
                   <Link
-                    to={manifestPath(name, version)}
+                    to={agentPath(name, version)}
                     className="inline-flex items-center gap-1.5 text-foreground underline underline-offset-[3px]"
                   >
                     <FileJson className="size-3.5" />

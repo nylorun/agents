@@ -24,9 +24,9 @@ import {
   previewKind,
 } from "@/resources/artifacts";
 import { messageOf, usePages, useRead } from "@/resources/reads";
-import { agentPath } from "@/agent-path";
+import { workspacePath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
-import { sessionHref } from "@/session-open";
+import { sessionPath } from "@/agent-path";
 import {
   ResourceLayout,
   ResourceHeader,
@@ -141,7 +141,7 @@ function ArtifactOwner({
     return (
       <Link
         className="break-all underline underline-offset-4"
-        to={agentPath(artifact.agentId, "disk")}
+        to={workspacePath(artifact.agentId, "disk")}
       >
         {artifact.agentId} · disk
       </Link>
@@ -150,7 +150,7 @@ function ArtifactOwner({
     return (
       <Link
         className="break-all underline underline-offset-4"
-        to={sessionHref(artifact.sessionId)}
+        to={sessionPath(artifact.sessionId)}
       >
         {artifact.sessionId}
       </Link>

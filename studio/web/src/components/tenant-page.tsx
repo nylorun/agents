@@ -9,7 +9,6 @@ import { TENANT_TABS, tenantPath, tenantTabOf, type TenantTab } from "@/agent-pa
 import { failingChecks, modelText, statusGroups, type TenantStatus } from "@/tenant-spec";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { AgentManifests } from "@/components/agent-manifests";
 import { ModelSettings } from "@/components/model-settings";
 import { TenantCompute } from "@/components/tenant-compute";
 import { TenantPolicy } from "@/components/tenant-policy";
@@ -33,7 +32,6 @@ import {
 
 const TAB_LABELS: Record<TenantTab, string> = {
   status: "Status",
-  manifests: "Manifests",
   models: "Models",
   compute: "Compute",
   policy: "Tool policy",
@@ -75,10 +73,10 @@ const RESETS: Record<ResetScope, { label: string; confirm: string; done: string 
 
 /**
  * The Tenant's page (`/tenant`): what it is and what runs it, then one tab for each part of its
- * configuration, in the order an Agent's turn meets them: its status, the manifests Agents are
- * made from, the models they call, where they run, what their tool calls may do, how far they
- * may go, what it cost, the keys that reach it, and who changed any of it (its audit). It opens on its status (`?tab=` picks
- * another). The header's ⋯ menu resets it.
+ * configuration, in the order a session's turn meets them: its status, the models it calls, where
+ * it runs, what its tool calls may do, how far it may go, what it cost, the keys that reach it,
+ * and who changed any of it (its audit). It opens on its status (`?tab=` picks another). The
+ * header's ⋯ menu resets it. The agents have their own page (`/agents`).
  */
 export function TenantPage({
   tenant,
@@ -114,10 +112,6 @@ export function TenantPage({
   }, [revision, reload]);
   function openTab(value: string) {
     const next = new URLSearchParams(query);
-    // The manifest open beside the list belongs to the Manifests tab.
-    next.delete("selected");
-    next.delete("version");
-    next.delete("view");
     if (value === "status") next.delete("tab");
     else next.set("tab", value);
     setQuery(next);
@@ -211,9 +205,6 @@ export function TenantPage({
         <TabsPrimitive.Content key={`status:${tabRevision}`} value="status" className={tabContent}>
           <ReadState {...status} pending={status.pending && !s} onRetry={status.reload} />
           {s ? <StatusTab status={s} /> : null}
-        </TabsPrimitive.Content>
-        <TabsPrimitive.Content key={`manifests:${tabRevision}`} value="manifests" className="flex min-h-0 flex-1 data-[state=inactive]:hidden">
-          <AgentManifests tenantId={tenant.id} catalog={catalog} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`models:${tabRevision}`} value="models" className={tabContent}>
           <ModelSettings {...props} />

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
-import { sessionPath } from "@/session-list";
+import { sessionPath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ReadState } from "@/components/resource-layout";
@@ -192,7 +192,7 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
                     { label: "Open", onSelect: () => open(row) },
                     { label: "Copy artifact ID", onSelect: () => void navigator.clipboard.writeText(row.artifactId) },
                     ...(row.sessionId
-                      ? [{ label: "Open session", onSelect: () => navigate(sessionPath(agent.id, row.sessionId!)) }]
+                      ? [{ label: "Open session", onSelect: () => navigate(sessionPath(row.sessionId!)) }]
                       : []),
                   ]}
                 />

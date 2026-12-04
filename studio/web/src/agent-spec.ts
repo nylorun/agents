@@ -6,7 +6,7 @@
  * `scripts/agent-spec.test.mjs` runs it without a browser.
  */
 import type { AgentSecretView, WorkspaceView as AgentView } from "@nylorun/agents";
-import type { AgentTab } from "@/agent-path";
+import type { WorkspaceTab } from "@/agent-path";
 import { SANDBOX_TOOLS, manifestView, pluginText, type PluginLabel } from "./manifest/model.ts";
 import { isWorkflowManifest, type WorkflowManifest } from "./workflow/types.ts";
 
@@ -31,7 +31,7 @@ export type SpecRow = {
   /** The part of the manifest it comes from, as the panel shows it. */
   json: unknown;
   /** The tab that holds it, when one does: the panel links there. */
-  tab?: AgentTab;
+  tab?: WorkspaceTab;
 };
 
 export type SpecSection = {

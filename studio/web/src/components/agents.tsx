@@ -9,13 +9,13 @@ import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
 import { EMPTY_AGENT_FORM, agentRequest, manifestRef, type AgentForm } from "@/agent-form";
-import { agentPath, manifestPath } from "@/agent-path";
+import { workspacePath, agentPath } from "@/agent-path";
 import {
   AGENT_STATE_ORDER,
   NO_OWNER,
   agentActivity,
   agentGroups,
-  agentsPath,
+  workspacesPath,
   filterAgents,
   labelsOf,
   manifestNameOf,
@@ -141,7 +141,7 @@ export function ManifestVersion({
     </button>
   ) : (
     <Link
-      to={manifestPath(name, pin.version)}
+      to={agentPath(name, pin.version)}
       className="inline-flex max-w-full min-w-0 items-center gap-2 underline-offset-4 hover:underline"
     >
       {label}
@@ -227,7 +227,7 @@ export function Agents({
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const startSession = useStartSession();
-  const go = (patch: Partial<AgentFilter>) => void navigate(agentsPath({ ...filter, ...patch }));
+  const go = (patch: Partial<AgentFilter>) => void navigate(workspacesPath({ ...filter, ...patch }));
   const withLabels = (labels: readonly string[]) => go({ labels });
   const groups = agentGroups(catalog.manifests, catalog.agents);
   const needle = search.trim().toLowerCase();
@@ -329,7 +329,7 @@ export function Agents({
             </EmptyRow>
           ) : (
             shown.map((agent) => {
-              const href = agentPath(agent.id);
+              const href = workspacePath(agent.id);
               const at = activity.get(agent.id);
               const labels = labelsOf(agent);
               const waiting = waitingSessions(agent);
