@@ -18,7 +18,7 @@ import { NewSessionProvider } from "@/components/new-session";
 import { useAgentCatalog } from "@/resources/agents";
 import { workspaceFilter } from "@/workspace-list";
 import { WorkspacePage } from "@/components/workspace-page";
-import { SessionAgentPanel } from "@/components/session-agent";
+import { SessionWorkspacePanel } from "@/components/session-workspace";
 import { Artifacts, SessionArtifacts } from "@/components/artifacts";
 import { artifactReferences } from "@/resources/artifacts";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -100,9 +100,10 @@ import { pendingApprovals } from "@/approvals";
 import {
   defaultEventsView,
   inspectorPlace,
+  type AgentTabView,
   type EventsTabView,
+  type FilesTabView,
   type InspectorTab,
-  type ManifestTabView,
 } from "@/inspector-tabs";
 import type { AgentManifest, Connection } from "@/studio-types";
 import {
@@ -856,7 +857,8 @@ function SessionView({
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [activeTab, setActiveTab] = useState<InspectorTab>("events");
-  const [manifestView, setManifestView] = useState<ManifestTabView>("declared");
+  const [agentView, setAgentView] = useState<AgentTabView>("version");
+  const [filesView, setFilesView] = useState<FilesTabView>("workspace");
   const [eventsView, setEventsView] = useState<EventsTabView>(defaultEventsView(isWorkflow));
   // The turn the Trace view shows; none means the latest.
   const [traceTurn, setTraceTurn] = useState<string | undefined>();
@@ -879,13 +881,14 @@ function SessionView({
     const place = inspectorPlace(sessionQuery.get("inspector"), sessionQuery.get("view"), isWorkflow);
     setActiveTab(place.tab);
     // The other tab keeps the view it was left on.
-    if (place.tab === "manifest") setManifestView(place.manifestView);
+    if (place.tab === "agent") setAgentView(place.agentView);
+    if (place.tab === "files") setFilesView(place.filesView);
     if (place.tab === "events") setEventsView(place.eventsView);
   }, [sessionQuery, isWorkflow]);
   function openArtifact(id: string, version: number) {
     const query = new URLSearchParams(sessionQuery);
-    query.set("inspector", "record");
-    query.delete("view");
+    query.set("inspector", "files");
+    query.set("view", filesView);
     query.set("artifact", id);
     query.set("artifactVersion", String(version));
     query.set("artifactTab", "preview");
@@ -1066,7 +1069,13 @@ function SessionView({
     // A tab opens on the view it was left on.
     showInspector(
       nextTab,
-      nextTab === "manifest" ? manifestView : nextTab === "events" ? eventsView : undefined,
+      nextTab === "agent"
+        ? agentView
+        : nextTab === "files"
+          ? filesView
+          : nextTab === "events"
+            ? eventsView
+            : undefined,
     );
     if (nextTab !== "events") setDetailsOpen(false);
   };
@@ -1076,9 +1085,13 @@ function SessionView({
     changeTab("events");
     openEvent(event);
   };
-  const changeManifestView = (value: string): void => {
-    setManifestView(value as ManifestTabView);
-    showInspector("manifest", value);
+  const changeAgentView = (value: string): void => {
+    setAgentView(value as AgentTabView);
+    showInspector("agent", value);
+  };
+  const changeFilesView = (value: string): void => {
+    setFilesView(value as FilesTabView);
+    showInspector("files", value);
   };
   const changeEventsView = (value: string): void => {
     setEventsView(value as EventsTabView);
@@ -1109,6 +1122,11 @@ function SessionView({
       ? iterationTimelineFromEvents(chronological)
       : [];
 
+  // A new or changed artifact reads the Files tab again.
+  const artifactRevision = events
+    .filter((e) => e.type.startsWith("artifact."))
+    .map((e) => e.eventId)
+    .join("|");
   // Newest-first in the Events table; chat stays chronological.
   const chatEvents = chronological;
   const eventLog = <EventTable events={events} sessionId={sessionId} selected={selectedEvent} onSelect={openEvent} />;
@@ -1392,11 +1410,11 @@ function SessionView({
         >
           <div className="flex h-12 shrink-0 items-end border-b bg-background px-4">
             <TabsPrimitive.List className="flex h-full items-end gap-5 overflow-x-auto">
-              <TabsPrimitive.Trigger value="manifest" className={tabTrigger}>
-                Manifest
+              <TabsPrimitive.Trigger value="agent" className={tabTrigger}>
+                Agent
               </TabsPrimitive.Trigger>
-              <TabsPrimitive.Trigger value="record" className={tabTrigger}>
-                Record
+              <TabsPrimitive.Trigger value="files" className={tabTrigger}>
+                Files
               </TabsPrimitive.Trigger>
               <TabsPrimitive.Trigger value="events" className={tabTrigger}>
                 Events
@@ -1406,24 +1424,24 @@ function SessionView({
               </TabsPrimitive.Trigger>
             </TabsPrimitive.List>
           </div>
-          <TabsPrimitive.Content value="manifest" className={inspectorPanel}>
+          <TabsPrimitive.Content value="agent" className={inspectorPanel}>
             <TabsPrimitive.Root
-              value={manifestView}
-              onValueChange={changeManifestView}
+              value={agentView}
+              onValueChange={changeAgentView}
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-              <ViewSwitch label="Manifest views">
-                <ViewOption value="declared">Declared</ViewOption>
-                <ViewOption value="deployed">Deployed</ViewOption>
+              <ViewSwitch label="Agent views">
+                <ViewOption value="version">Version</ViewOption>
+                <ViewOption value="workspace">Workspace</ViewOption>
               </ViewSwitch>
-              <TabsPrimitive.Content value="declared" className={inspectorPanel}>
+              <TabsPrimitive.Content value="version" className={inspectorPanel}>
                 <AgentManifestPanel agent={agent} pinned={pinned} hasSandbox={hasSandbox} />
               </TabsPrimitive.Content>
-              <TabsPrimitive.Content value="deployed" className={inspectorPanel}>
-                <SessionAgentPanel
+              <TabsPrimitive.Content value="workspace" className={inspectorPanel}>
+                <SessionWorkspacePanel
                   tenantId={tenantId}
                   sessionId={sessionId}
-                  agentId={workspace}
+                  workspace={workspace}
                   {...((pinned.kind === "pinned" || pinned.kind === "agent") && pinned.version
                     ? { version: pinned.version }
                     : {})}
@@ -1431,12 +1449,28 @@ function SessionView({
               </TabsPrimitive.Content>
             </TabsPrimitive.Root>
           </TabsPrimitive.Content>
-          <TabsPrimitive.Content value="record" className={inspectorPanel}>
-            <SessionArtifacts
-              tenantId={tenantId}
-              sessionId={sessionId}
-              revision={events.filter(e => e.type.startsWith("artifact.")).map(e => e.eventId).join("|")}
-            />
+          <TabsPrimitive.Content value="files" className={inspectorPanel}>
+            <TabsPrimitive.Root
+              value={filesView}
+              onValueChange={changeFilesView}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <ViewSwitch label="Files views">
+                <ViewOption value="workspace">Workspace</ViewOption>
+                <ViewOption value="session">This session</ViewOption>
+              </ViewSwitch>
+              <TabsPrimitive.Content value="workspace" className={inspectorPanel}>
+                <SessionArtifacts
+                  tenantId={tenantId}
+                  sessionId={sessionId}
+                  workspace={workspace}
+                  revision={artifactRevision}
+                />
+              </TabsPrimitive.Content>
+              <TabsPrimitive.Content value="session" className={inspectorPanel}>
+                <SessionArtifacts tenantId={tenantId} sessionId={sessionId} revision={artifactRevision} />
+              </TabsPrimitive.Content>
+            </TabsPrimitive.Root>
           </TabsPrimitive.Content>
           <TabsPrimitive.Content value="events" className={inspectorPanel}>
             <TabsPrimitive.Root

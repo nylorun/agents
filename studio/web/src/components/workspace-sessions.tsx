@@ -144,7 +144,7 @@ export function WorkspaceSessions({
                       { label: "Open", onSelect: open },
                       {
                         label: "View its artifacts",
-                        onSelect: () => navigate(`${sessionPath(s.id)}?inspector=record`),
+                        onSelect: () => navigate(`${sessionPath(s.id)}?inspector=files`),
                       },
                       { label: "Copy session id", onSelect: () => void navigator.clipboard.writeText(s.id) },
                     ]}

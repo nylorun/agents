@@ -95,18 +95,23 @@ the agent version it pinned, its workspace, who started it, its last activity an
 status, filtered by `?agent=<name>`, `?workspace=<id>` and `?status=`. Last activity is the
 session's last committed event, else when it opened; a Runtime without `session-reads`
 shows no times. A workspace's page lists the sessions in it too.
-Each session shows chat beside an inspector of four tabs, one per kind of data and the
-same for agent and workflow sessions: **Manifest** (what the agent is), **Record** (what
-the session holds), **Events** (what happened) and **Usage** (what it cost).
-`?inspector=` names the tab and `?view=` its view. **Manifest** has two views.
-**Declared** shows the loop manifest the session pinned when it opened
+Each session (`/sessions/<id>`) shows chat beside an inspector of four tabs, one per kind
+of data and the same for agent and workflow sessions: **Agent** (the version it runs and
+where), **Files** (what it and its workspace hold), **Events** (what happened) and
+**Usage** (what it cost). `?inspector=` names the tab and `?view=` its view. **Agent** has
+two views. **Version** (`view=version`) shows the loop manifest the session pinned when it
+opened
 (`GET /v1/sessions/{id}/manifest`, Host feature `session-reads`; without it, the harness
 section of the agent version it pinned), named `name@version`, and says when the agent
-has a newer version: a session keeps its version, and a new session takes the latest. It
+has a newer version: a session keeps the version it started on, and a new session takes
+the latest. It
 lays the manifest out as the agent and Tenant pages do, one line per item (a line opens its
 JSON below it), with a flow agent's stages drawn atop it and, when its workspace has a
-sandbox, the sandbox's tools. **Deployed** shows where it runs (below).
-**Record** lists the session's artifacts (outputs and uploads). **Events** is the session's
+sandbox, the sandbox's tools. **Workspace** (`view=workspace`) shows where it runs (below).
+**Files** lists, in its **Workspace** view (the default), the files of the workspace the
+session runs in: every session's there and its uploads (`GET /v1/artifacts?workspace=`),
+since sessions in one workspace share its `/workspace`; its **This session** view
+(`view=session`) lists the session's own. **Events** is the session's
 event log; a workflow session adds **Progress** (its tree, live) and **Iterations**,
 and opens on Progress.
 **Usage** shows the session's recorded model usage (tokens in and out, cache reads
@@ -145,16 +150,25 @@ or version. Hovering a workspace in the sidebar shows a **+** that opens a sessi
 at once, on the agent its sandbox was last pointed at. A workspace whose owner guard names
 another owner offers none.
 
-A session's **Manifest** tab, under **Deployed**, shows where it runs: its workspace (linked to its
-page), its kind, state and compute, the agent version the session opened on beside the
+A session's **Agent** tab, in its **Workspace** view, shows where it runs: its workspace (linked to its
+page), whether it is kept, its kind, state and compute, the agent version the session opened on beside the
 one its sandbox was last pointed at, the harness, sandbox and allowed hosts, what its MCP
 servers get from the workspace's secrets
 (`POST /v1/tenant/credential-coverage { agent, workspace }`: covered, or no credential), its latest disk version, the connections its sandbox opened
 while this session's turns ran, and the other sessions in it. It only reads: a
 reset, a restore or a secret change applies to every session in the workspace, so
-those stay on the workspace's page. The tab names before the four tabs still open their
-place: `?inspector=agent` (or `environment`) opens Deployed, `artifacts` opens Record,
-and `tree` and `iterations` open Events' workflow views.
+those stay on the workspace's page. The tab names before still open their place:
+`?inspector=manifest` opens Agent (`view=deployed` its Workspace view), `environment` its
+Workspace view, `record` and `artifacts` open Files, and `tree` and `iterations` open
+Events' workflow views.
+
+### Embedding
+
+An app that embeds Studio (`?embed=1`) opens a page with `init.route` or `navigate`, and
+Studio reports each page it shows in `route.changed`. A session's page is
+`/tenants/<id>/sessions/<sessionId>`, its own canonical route (it no longer moves under its
+workspace); `/agents/<name>`, `/workspaces/<id>` and the lists are the others.
+`studioRoute(tenant, place)` from `@nylorun/agents/studio-embed` builds them.
 
 Tool calls show the tool by its identity: an MCP tool as `server / tool` (the server's own name
 for it), with the name the model called it by when that differs, such as
@@ -337,7 +351,7 @@ selection and tabs in the URL.
 
 ## Artifacts
 
-Artifacts open from where they belong: a session's Record tab, a
+Artifacts open from where they belong: a session's Files tab, a
 workspace's Files and Disk tabs; the sidebar has no entry for
 them. `/artifacts` is every artifact the Tenant holds, newest first, 50 at a
 time with **Load more** (`GET /v1/artifacts?limit=50`, Host feature

@@ -393,7 +393,7 @@ page passes the token to Studio by `postMessage`. The message contract is
 
 Studio reports anonymous page views to Google Analytics, so we can see which
 parts of it are used. A page view carries the route's shape only: every Tenant,
-agent and session id becomes `:id` (`/tenants/:id/agents/:id/sessions/:id`)
+agent, workspace and session id becomes `:id` (`/tenants/:id/sessions/:id`)
 and the query is dropped. Nothing you send to agents, no names, keys or
 responses, and no Google signals or ad personalization are collected. Studio
 loads no analytics inside an embedding app, or when the browser sends Do Not
