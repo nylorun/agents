@@ -253,7 +253,7 @@ it("refuses the old scopes with a 400 naming the new one", async () => {
       as: { subject: "app:probe", scopes },
     });
     expect(reply.status, scopes).toBe(400);
-    expect(reply.text, scopes).toContain("agents:write");
+    expect(reply.text, scopes).toContain("workspaces:write");
   }
   for (const [scopes, now] of [
     ["agents:write", "workspaces:write"],

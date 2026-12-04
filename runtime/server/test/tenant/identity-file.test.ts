@@ -115,7 +115,7 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("sandboxes:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed agents:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
     }
   });
 
@@ -123,10 +123,10 @@ describe("parseIdentityFile", () => {
     const grants = refusal(file({ environments: '["{org_id}/*"]' }));
     expect(grants).toContain("identity.yaml: issuer keycloak");
     expect(grants).toContain("environments");
-    expect(grants).toContain("move the grants to agents");
+    expect(grants).toContain("move the grants to workspaces");
     // Even an empty list, and beside `agents`: it is never read as no grants.
-    expect(refusal(file({ environments: "[]" }))).toContain("move the grants to agents");
-    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("move the grants to agents");
+    expect(refusal(file({ environments: "[]" }))).toContain("move the grants to workspaces");
+    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("move the grants to workspaces");
     for (const scopes of [
       { allowedScopes: "[agents:read, environments:write]" },
       { allowedScopes: "[sessions:own, environments:write]", scopes: "{ fixed: [environments:write] }" },
@@ -135,7 +135,7 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("environments:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed agents:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
     }
   });
 

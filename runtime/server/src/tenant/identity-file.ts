@@ -317,12 +317,12 @@ export function parseIdentityFile(
       (entry as { scopes?: unknown } | null)?.scopes,
     ]);
     if (scopesNamed.includes('"sandboxes:write"'))
-      return fail(`${where}: sandboxes:write: renamed agents:write (environments:write in protocol 11)`);
+      return fail(`${where}: sandboxes:write: renamed workspaces:write (environments:write in protocol 11, agents:write in protocol 16)`);
     // Protocol 16 renamed these: refused, never read as no grants.
     if (entry && typeof entry === "object" && "environments" in entry)
-      return fail(`${where}: environments: Environments are Agents in protocol 16: move the grants to agents`);
+      return fail(`${where}: environments: Environments are workspaces in protocol 19: move the grants to workspaces`);
     if (scopesNamed.includes('"environments:write"'))
-      return fail(`${where}: environments:write: renamed agents:write in protocol 16`);
+      return fail(`${where}: environments:write: renamed workspaces:write (agents:write in protocol 16)`);
     const has = (key: string) => !!entry && typeof entry === "object" && key in entry;
     for (const [old, now] of Object.entries(RENAMED_SCOPES))
       if (scopesNamed.includes(`"${old}"`))
