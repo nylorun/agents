@@ -79,7 +79,7 @@ export interface HostAppOptions {
   hostId: string;
   coreVersion: string;
   pid: number;
-  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`): its routes and its range. Default 18. */
+  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`): its routes and its range. Default 19. */
   protocol?: RuntimeProtocol;
   readiness?: () => Promise<{ ok: boolean; checks: Record<string, boolean> }>;
   /** The public URL and trusted issuers the OAuth metadata and challenges name. */
@@ -92,7 +92,7 @@ export interface HostAppOptions {
 export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
   const { module, logger } = options;
   const resourceServer = options.resourceServer ?? {};
-  const protocolSpoken = options.protocol ?? 18;
+  const protocolSpoken = options.protocol ?? 19;
   const range = hostProtocolOf(protocolSpoken);
   const app = new Hono<HostEnv>();
 

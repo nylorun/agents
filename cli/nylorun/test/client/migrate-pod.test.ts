@@ -32,7 +32,7 @@ describe("nylorun migrate pod", () => {
       "Rewrote manifest.json: kind pod.",
     ]);
     expect(deps.errors[0]).toBe(`  change by hand: ${join("src", "main.ts")} sets kind "virtual" in code; set it to "pod".`);
-    expect(deps.errors[1]).toMatch(/nylorun local sandbox enable.*nylorun agents put <id> --manifest <name>/);
+    expect(deps.errors[1]).toMatch(/nylorun local sandbox enable.*Publish the agents again \(nylorun apply\): new sessions run in a pod/);
 
     // A second run finds nothing.
     deps.lines.length = 0;

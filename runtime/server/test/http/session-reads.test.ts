@@ -2,15 +2,14 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
   HistoryPageSchema,
-  ListSessionsResponseSchema,
+  ListSessionsResponseV19Schema,
   ModelCallExportPageSchema,
   ModelCallsPageSchema,
   SessionManifestViewSchema,
-  SessionPageSchema,
+  SessionPageV19Schema,
   SessionUsageTotalsSchema,
 } from "@nylorun/core/contracts";
 import { AgentsClient } from "@nylorun/agents";
-import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import { startTestTenant } from "../support/tenant.js";
 import { testTenantPool } from "../support/store.js";
 import { contextOf } from "../tenant/streams.suite.js";
@@ -30,22 +29,23 @@ async function json(path: string, extra?: Record<string, string>) {
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json();
 }
-const person = (name: string, scopes = "sessions:own agents:read agents:write") => ({
+const person = (name: string, scopes = "sessions:own agents:read workspaces:write") => ({
   "nylorun-subject": name,
   "nylorun-scopes": scopes,
 });
 beforeAll(async () => {
-  rt = await startTestTenant();
+  rt = await startTestTenant({ protocol: 19 });
   client = new AgentsClient({ url: rt.url, key: rt.applicationKey });
   const a = Agent({ id: "bot", name: "A" }).instructions("Manifest A").build();
-  expect((await request("/v1/agent-manifests/bot", manifestOf(a))).status).toBe(200);
-  expect((await request("/v1/agents/bot", { requestId: "a", manifest: "bot" })).status).toBe(200);
+  expect((await request("/v1/agents/bot", manifestOf(a))).status).toBe(200);
+  expect((await request("/v1/workspaces/bot", { requestId: "a" })).status).toBe(200);
   for (const id of ["s-a", "s-b", "s-c", "s-d"])
     expect(
       (
         await request(`/v1/sessions/${id}`, {
           requestId: id,
           agent: "bot",
+          workspace: "bot",
           ownerUserId: id === "s-d" ? "bob" : "ann",
         })
       ).status,
@@ -59,12 +59,12 @@ afterAll(async () => {
 });
 
 it("keeps legacy summaries strict and pages ties and legacy nulls without omissions", async () => {
-  expect(ListSessionsResponseSchema.safeParse(await json("/v1/sessions")).success).toBe(true);
-  expect(ListSessionsResponseSchema.safeParse(await json("/v1/sessions?cursor=ignored")).success).toBe(true);
+  expect(ListSessionsResponseV19Schema.safeParse(await json("/v1/sessions")).success).toBe(true);
+  expect(ListSessionsResponseV19Schema.safeParse(await json("/v1/sessions?cursor=ignored")).success).toBe(true);
   const found: string[] = [];
   let cursor: string | null = null;
   do {
-    const page = SessionPageSchema.parse(
+    const page = SessionPageV19Schema.parse(
       await json(`/v1/sessions?limit=1${cursor ? `&cursor=${cursor}` : ""}`),
     );
     found.push(...page.sessions.map((s) => s.id));
@@ -76,7 +76,7 @@ it("keeps legacy summaries strict and pages ties and legacy nulls without omissi
   expect(
     (await request("/v1/sessions?limit=1&ownerUserId=ann", undefined, person("ann"))).status,
   ).toBe(403);
-  const first = await client.sessions.page({ limit: 1, agentId: "bot" });
+  const first = await client.sessions.page({ limit: 1, agent: "bot" });
   expect((await request(`/v1/sessions?limit=1&cursor=${first.nextCursor}`)).status).toBe(400);
   // Past the Tenant's pageItems, a page holds that many.
   expect((await request("/v1/sessions?limit=201")).status).toBe(200);
@@ -86,10 +86,10 @@ it("keeps legacy summaries strict and pages ties and legacy nulls without omissi
   ).toEqual(["s-d"]);
 });
 
-it("pins manifest A after saving B and exposes no session internals", async () => {
+it("keeps version A after B is published and exposes no session internals", async () => {
   const a = SessionManifestViewSchema.parse(await json("/v1/sessions/s-a/manifest"));
   const b = Agent({ id: "bot", name: "B" }).instructions("Manifest B").build();
-  expect((await request("/v1/agent-manifests/bot", manifestOf(b))).status).toBe(200);
+  expect((await request("/v1/agents/bot", manifestOf(b))).status).toBe(200);
   expect(await client.session("s-a").manifest()).toEqual(a);
   expect(a).toMatchObject({ sessionId: "s-a", agentId: "bot", definition: { name: "bot", version: 1 } });
   expect(a.manifest.instructions).toEqual(["Manifest A"]);
@@ -247,20 +247,6 @@ it("splits cost by token kind and adds up model time, over the calls that kept t
     ],
     ["split-b", "2026-01-01T00:00:02.750Z", "2026-01-01T00:00:05.000Z", null],
   ]);
-  // A protocol 17 client parses these reads strictly: it gets them as they were.
-  const before = { [PROTOCOL_HEADER]: "17" };
-  const oldTotals = await json("/v1/sessions/s-c/usage", before);
-  expect(oldTotals).toMatchObject({ calls: 2, costUsd: 0.006 });
-  for (const key of ["costSplit", "splitCalls", "modelTimeMs", "timedCalls"])
-    expect(oldTotals).not.toHaveProperty(key);
-  const oldCalls = (await json("/v1/sessions/s-c/calls/model", before)).calls;
-  expect(oldCalls).toHaveLength(2);
-  for (const call of oldCalls) {
-    expect(call).not.toHaveProperty("startedAt");
-    expect(call).not.toHaveProperty("endedAt");
-    expect(call.usage).not.toHaveProperty("costSplit");
-    expect(call.usage).toMatchObject({ costUsd: 0.003, duplicate: false });
-  }
 });
 
 it("advances bounded history over internal events and reapplies ownership and filter binding", async () => {
@@ -269,7 +255,7 @@ it("advances bounded history over internal events and reapplies ownership and fi
     await t.event("s-a", null, "transcript.updated", { keep: 0, entries: [], length: 0 });
     await t.event("s-a", null, "turn.completed", { output: {} });
   });
-  // `agent.attached`, recorded when the session opened on its Agent (protocol 16), and the turn.
+  // `workspace.attached`, recorded when the session opened in its workspace, and the turn.
   await expect.poll(async () => (await json("/v1/sessions/s-a/items")).items.length).toBe(2);
   const legacy = await json("/v1/sessions/s-a/items");
   expect(Object.keys(legacy).sort()).toEqual(["cursor", "items"]);

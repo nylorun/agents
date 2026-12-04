@@ -3,9 +3,8 @@
  * rewrites `"kind": "virtual"` to `"kind": "pod"` in the JSON files under the path (an agent
  * folder's `runtime.json` and its subagents', a `runtime.manifest.json`, an agent manifest's
  * runtime section), keeping everything else in each file as it was, and names the source files
- * that set the kind in code, to change by hand. It reads no Runtime: an Agent made with kind
- * `virtual` moves to a pod with `nylorun agents put <id> --manifest <name>` once the manifest is
- * saved again.
+ * that set the kind in code, to change by hand. It reads no Runtime: new sessions run in a pod
+ * once the agent is published again.
  */
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
@@ -17,8 +16,8 @@ export const migratePodUsage = `nylorun migrate pod [<dir|file>]
 Kind virtual was removed: every sandbox runs as a pod on Kubernetes. Rewrites "kind": "virtual"
 to "kind": "pod" in the JSON files under <dir> (default .), or in <file>: runtime.json, a
 runtime.manifest.json, an agent manifest's runtime section. Names the source files that set the
-kind in code, to change by hand. Then save the agents again (nylorun apply, npm run dev), and move
-each Agent made with kind virtual: nylorun agents put <id> --manifest <name>. Reads no Runtime.`;
+kind in code, to change by hand. Then publish the agents again (nylorun apply, npm run dev): new
+sessions run in a pod. Reads no Runtime.`;
 
 /** Folders never read: dependencies, build output and version control. */
 const SKIPPED = new Set(["node_modules", ".git", "dist", ".nylorun"]);
@@ -82,7 +81,7 @@ export async function migratePodCommand(deps: StackDeps, args: readonly string[]
     return 0;
   }
   deps.err(
-    "Every sandbox is a pod now: the Tenant needs a cluster (nylorun local sandbox enable). Save the agents again, then move each Agent made with kind virtual: nylorun agents put <id> --manifest <name>.",
+    "Every sandbox is a pod now: the Tenant needs a cluster (nylorun local sandbox enable). Publish the agents again (nylorun apply): new sessions run in a pod.",
   );
   return 0;
 }

@@ -38,9 +38,10 @@ async function fakeRuntime({ listsMissing = false } = {}) {
   const time = "2026-10-10T00:00:00.000Z";
   const session = {
     id: SESSION,
-    agentId: AGENT,
+    workspace: AGENT,
+    agent: { name: "one", version: 1, hash: "h" },
+    metadata: {},
     ownerUserId: "local-developer",
-    manifest: { name: "one", version: 1 },
     manifestHash: "h",
     harness: "nylorun",
     status: "idle",
@@ -102,12 +103,12 @@ async function fakeRuntime({ listsMissing = false } = {}) {
         }),
       );
     if (path === "/v1/tenant") return res.end(JSON.stringify(tenantStatus(TENANT, "orders")));
-    if (listsMissing && ["/v1/tenant/providers", "/v1/tenant/models", "/v1/agents"].includes(path ?? ""))
+    if (listsMissing && ["/v1/tenant/providers", "/v1/tenant/models", "/v1/workspaces"].includes(path ?? ""))
       return res.end(JSON.stringify({}));
-    if (path === "/v1/agents") return res.end(JSON.stringify({ agents: [agent] }));
-    if (path === `/v1/agents/${AGENT}`) return res.end(JSON.stringify(agent));
-    if (path === "/v1/agent-manifests") return res.end(JSON.stringify({ manifests: [manifest] }));
-    if (path === "/v1/agent-manifests/one" || path === "/v1/agent-manifests/one/versions/1")
+    if (path === "/v1/workspaces") return res.end(JSON.stringify({ workspaces: [agent] }));
+    if (path === `/v1/workspaces/${AGENT}`) return res.end(JSON.stringify(agent));
+    if (path === "/v1/agents") return res.end(JSON.stringify({ manifests: [manifest] }));
+    if (path === "/v1/agents/one" || path === "/v1/agents/one/versions/1")
       return res.end(JSON.stringify(manifest));
     if (path === `/v1/sessions/${SESSION}/manifest`)
       return res.end(
@@ -120,7 +121,7 @@ async function fakeRuntime({ listsMissing = false } = {}) {
         }),
       );
     if (path === "/v1/sessions")
-      return res.end(JSON.stringify({ sessions: [{ id: SESSION, agentId: AGENT, ownerUserId: "local-developer", status: "idle", activeTurnId: null }] }));
+      return res.end(JSON.stringify({ sessions: [{ id: SESSION, workspace: AGENT, agent: { name: "one", version: 1, hash: "h" }, metadata: {}, ownerUserId: "local-developer", status: "idle", activeTurnId: null }] }));
     if (path === `/v1/sessions/${SESSION}`) return res.end(JSON.stringify(session));
     if (path.endsWith("/events")) {
       res.writeHead(200, { "content-type": "text/event-stream" });

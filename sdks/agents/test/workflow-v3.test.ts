@@ -9,7 +9,7 @@ import { AgentsClient } from "../src/client.js";
 
 /**
  * Flow agents in the SDK: a flow agent is saved as one workflow manifest v3 document. Its
- * stages are agents: a tool stage would run your code, so `agentManifests.save` refuses it.
+ * stages are agents: a tool stage would run your code, so `agents.save` refuses it.
  */
 
 const KEY = "a".repeat(64);
@@ -34,7 +34,7 @@ function recording() {
   return { client, puts };
 }
 
-/** The Runtime holds every skill file already: `agentManifests.save` asks (HEAD) and uploads nothing. */
+/** The Runtime holds every skill file already: `agents.save` asks (HEAD) and uploads nothing. */
 function heldFile(init: RequestInit | undefined) {
   if (init?.method !== "HEAD") throw new Error(`unexpected ${init?.method} of a file`);
   return new Response(null, { status: 200 });
@@ -87,11 +87,11 @@ function deskWith(pluginDir: string) {
   return Agent({ id: "desk" }).pipe(writer, Agent({ id: "editor" }).instructions("Edit.")).build();
 }
 
-describe("agentManifests.save with a flow agent", () => {
+describe("agents.save with a flow agent", () => {
   it("PUTs one document, its harness section a flow", async () => {
     const desk = deskWith(pluginFolder());
     const { client, puts } = recording();
-    await client.agentManifests.save({ agent: desk, runtime: { kind: "pod" } });
+    await client.agents.publish({ agent: desk, runtime: { kind: "pod" } });
     expect(puts.map((p) => p.path)).toEqual(["desk"]);
     expect(Object.keys(puts[0]!.body).sort()).toEqual(["harness", "manifestSchemaVersion", "name", "requestId", "runtime"]);
     const { harness } = puts[0]!.body;
@@ -103,7 +103,7 @@ describe("agentManifests.save with a flow agent", () => {
   it("refuses a tool stage before sending anything", async () => {
     const desk = Agent({ id: "desk" }).pipe(Agent({ id: "writer" }).instructions("Write."), shout).build();
     const { client, puts } = recording();
-    await expect(client.agentManifests.save({ agent: desk })).rejects.toThrow(
+    await expect(client.agents.publish({ agent: desk })).rejects.toThrow(
       "The tool stage 'shout' of the flow of 'desk' runs your code, but the Runtime runs agents from their manifests alone.",
     );
     expect(puts).toEqual([]);
@@ -119,7 +119,7 @@ describe("a flow agent used as a tool", () => {
 
   it("is saved inside its parent", async () => {
     const { client, puts } = recording();
-    await client.agentManifests.save({ agent: lead, runtime: { kind: "pod" } });
+    await client.agents.publish({ agent: lead, runtime: { kind: "pod" } });
     expect(puts.map((p) => p.path)).toEqual(["lead"]);
     expect(puts[0]!.body.harness.tools[0].agent.kind).toBe("workflow");
   });

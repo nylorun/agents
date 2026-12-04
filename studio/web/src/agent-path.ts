@@ -1,28 +1,19 @@
 /**
- * Where an Agent lives in Studio (protocol 16): `/agents/<id>` (the id percent-encoded as one
- * segment, since it may hold `/`) with `?tab=`, its sessions under
- * `/agents/<id>/sessions/<sessionId>`, the agent manifests under `/agent-manifests`, and where
- * the routes Studio used before point now. An Agent holds its compute, its vault's secrets, its
- * disk versions and its sessions, so its page replaced the Environment's, which had replaced
- * `/environments?selected=`, the Credentials settings page and `/vault`. No React here, so
- * `node --test` covers it.
+ * Where a workspace lives in Studio (protocol 19): `/agents/<id>` (the workspace's id
+ * percent-encoded as one segment, since it may hold `/`) with `?tab=`, its sessions under
+ * `/agents/<id>/sessions/<sessionId>`, the agents (definitions) on the Tenant's Manifests tab,
+ * and where the routes Studio used before point now. A workspace holds its sandbox, its vault's
+ * secrets, its disk versions and its sessions, so its page replaced the Environment's, which had
+ * replaced `/environments?selected=`, the Credentials settings page and `/vault`. No React here,
+ * so `node --test` covers it.
  */
 
 /**
- * The tabs of an Agent's page, in order: what it does (its sessions and the triggers that start
- * them), what it keeps (artifacts, memory, disk), what happened (activity), and how it is set
- * up (its vault, and the manifest version it is an instance of). It opens on its sessions.
+ * The tabs of a workspace's page, in order: what it does (its sessions), what it keeps
+ * (artifacts, disk), what happened (activity), and how it is set up (its vault). It opens on its
+ * sessions.
  */
-export const AGENT_TABS = [
-  "sessions",
-  "triggers",
-  "artifacts",
-  "memory",
-  "disk",
-  "activity",
-  "vault",
-  "manifest",
-] as const;
+export const AGENT_TABS = ["sessions", "artifacts", "disk", "activity", "vault"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
 export function isAgentTab(value: unknown): value is AgentTab {
@@ -34,8 +25,12 @@ const RENAMED_TABS: Readonly<Record<string, AgentTab>> = {
   overview: "sessions",
   details: "sessions",
   secrets: "vault",
-  setup: "manifest",
   events: "activity",
+  // A workspace runs no manifest of its own and has no triggers or memory.
+  setup: "sessions",
+  manifest: "sessions",
+  triggers: "sessions",
+  memory: "sessions",
 };
 
 /** The tab `?tab=` names, an old name read as its new one; undefined for none or an unknown one. */

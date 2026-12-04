@@ -122,6 +122,7 @@ const sessionOf = sessionIdFor;
 
 beforeAll(async () => {
   runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),
@@ -140,17 +141,14 @@ beforeAll(async () => {
     },
   });
   const built = agents(service);
-  // Each agent's manifest, with a sandbox that holds the files it writes, and an Agent of the
-  // same id made from it: the handler's paths name the Agents (protocol 16).
-  for (const agent of built) {
-    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
-    await client.agents.put(agent.id, { manifest: agent.id });
-  }
+  // Each agent, published with a sandbox that holds the files it writes: the handler's paths
+  // name the agents, and each thread's session runs in a workspace of its own.
+  for (const agent of built) await client.agents.publish({ agent, runtime: { kind: "pod" } });
   // The guarded agent's save waits for a person.
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
   const handler = createAgUiHandler({
     basePath: "/api/agui",
-    agents: built,
+    agents: built.map((agent) => agent.id),
     client,
     subject: (request) => request.headers.get("x-user") ?? undefined,
   });
@@ -296,7 +294,7 @@ describe("AG-UI handler against the Runtime", () => {
       headers: {
         "x-user": "bob",
         "Nylorun-Subject": "ada",
-        "Nylorun-Scopes": "sessions:own agents:write",
+        "Nylorun-Scopes": "sessions:own workspaces:write",
       },
     });
     expect(forged.status).toBe(200);

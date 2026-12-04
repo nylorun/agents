@@ -52,7 +52,7 @@ describe("nylorun local sandbox", () => {
     await expect(runSandboxCommand(["enable"], elsewhere)).rejects.toMatchObject({
       exitCode: 6,
       message: expect.stringMatching(
-        /^Nylorun runs every Agent's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`.* Or pass one of your kubeconfig's contexts with --context: prod, staging\.$/,
+        /^Nylorun runs every workspace's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`.* Or pass one of your kubeconfig's contexts with --context: prod, staging\.$/,
       ),
     });
     await expect(runSandboxCommand(["enable"], { ...deps, kubectl: healthyCluster({ contexts: [] }) })).rejects.toThrow(/no local cluster was found/);

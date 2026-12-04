@@ -67,12 +67,13 @@ try {
       });
       const A = "redteam-a";
       const B = "redteam-b";
-      // Two Agents of kind none: a sandbox is a pod, never the harness container.
+      // Two agents of kind none, each session in a workspace of its own: a sandbox is a pod, never
+      // the harness container.
       for (const [id, runtime] of [
         [A, { kind: "none" }],
         [B, undefined],
       ]) {
-        await request(runtimeUrl, tenant, `/v1/agent-manifests/${id}`, {
+        await request(runtimeUrl, tenant, `/v1/agents/${id}`, {
           method: "PUT",
           body: {
             requestId: randomUUID(),
@@ -81,10 +82,6 @@ try {
             harness: {},
             ...(runtime ? { runtime } : {}),
           },
-        });
-        await request(runtimeUrl, tenant, `/v1/agents/${id}`, {
-          method: "PUT",
-          body: { requestId: randomUUID(), manifest: id },
         });
         await request(runtimeUrl, tenant, `/v1/sessions/${id}`, {
           method: "PUT",

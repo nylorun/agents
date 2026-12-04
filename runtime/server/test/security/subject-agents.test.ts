@@ -1,9 +1,9 @@
 /**
- * The access acceptance's first two scenarios on a test Tenant (protocol 16): each subject of the
- * application key opens a session on its own Agent (`users/<role>/desk`, owner-guarded, made from
- * the agent manifest `desk`, which the app saved), follows its events, and its turn pauses for
- * the Tenant's tool policy, whose rule names the calling agent by its manifest (`agent: "desk"`),
- * never by the Agent the session runs on.
+ * The access acceptance's first two scenarios on a test Tenant (protocol 19): each subject of the
+ * application key opens a session of the agent `desk` (which the app published) in its own
+ * workspace (`users/<role>/desk`, owner-guarded), follows its events, and its turn pauses for the
+ * Tenant's tool policy, whose rule names the calling agent (`agent: "desk"`), never the workspace
+ * the session runs in.
  */
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { z } from "zod";
@@ -12,7 +12,10 @@ import type { ModelCall } from "@nylorun/core/define";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { startToolServer, type ToolServer } from "../support/tool-server.js";
 import { setToolPolicy } from "../support/tool-policy.js";
-import { APP, startSubjectTenant, type SubjectTenant } from "./subjects.js";
+import { startTestTenant } from "../support/tenant.js";
+
+const APP = "subject-suite-app-token-aaaaaaaa";
+type SubjectTenant = { runtime: Awaited<ReturnType<typeof startTestTenant>>; close(): Promise<void> };
 
 /** Calls `lookup_order` on a turn's first step, then answers. */
 const model: ModelProvider = async (effect: { input: unknown }) => {
@@ -24,7 +27,13 @@ const model: ModelProvider = async (effect: { input: unknown }) => {
 let tenant: SubjectTenant;
 let service: ToolServer;
 beforeAll(async () => {
-  tenant = await startSubjectTenant({ modelProvider: model });
+  const runtime = await startTestTenant({
+    protocol: 19,
+    applicationKey: APP,
+    vaultKek: Buffer.alloc(32, 7).toString("base64"),
+    modelProvider: model,
+  });
+  tenant = { runtime, close: () => runtime.close() };
   service = await startToolServer({ lookup_order: () => ({ status: "shipped" }) });
 });
 afterAll(async () => {
@@ -32,17 +41,22 @@ afterAll(async () => {
   await tenant?.close();
 });
 
-it("pauses a subject's turn on its own Agent for a rule naming the manifest, and streams its events", async () => {
+it("pauses a subject's turn in its own workspace for a rule naming the agent, and streams its events", async () => {
   const app = createClient({ url: tenant.runtime.url, key: APP });
   const desk = Agent({ id: "desk", name: "Desk" })
     .mcp(service.mcp({ lookup_order: { input: z.object({ orderId: z.string() }), output: z.object({ status: z.string() }) } }))
     .build();
-  await app.agentManifests.save({ agent: desk });
+  await app.agents.publish({ agent: desk });
   await setToolPolicy(tenant.runtime, [{ effect: "ask", tool: "lookup_order", agent: "desk" }]);
   const name = "app:admin";
-  const client = app.as(name, { scopes: ["agent-manifests:write", "sessions:own", "agents:write"] });
-  await app.agents.put("users/admin/desk", { manifest: "desk", owner: name });
-  const session = await client.createSession({ id: "sess-admin", agent: "users/admin/desk", ownerUserId: name });
+  const client = app.as(name, { scopes: ["agents:publish", "sessions:own", "workspaces:write"] });
+  await app.workspaces.put("users/admin/desk", { owner: name });
+  const session = await client.createSession({
+    id: "sess-admin",
+    agent: "desk",
+    workspace: "users/admin/desk",
+    ownerUserId: name,
+  });
 
   const streams = new AbortController();
   const seen: { type: string; sessionId: string }[] = [];
@@ -60,7 +74,7 @@ it("pauses a subject's turn on its own Agent for a rule naming the manifest, and
       await new Promise((resolve) => setTimeout(resolve, 25));
       view = await session.inspect();
     }
-    expect(view.status, "the rule `agent: desk` holds the call of the Agent users/admin/desk").toBe("paused");
+    expect(view.status, "the rule `agent: desk` holds the call in the workspace users/admin/desk").toBe("paused");
     expect(service.calls).toHaveLength(0);
     const interaction = (view.waits as { interaction?: { kind: string; id: string } }[]).find(
       (wait) => wait.interaction?.kind === "approval",

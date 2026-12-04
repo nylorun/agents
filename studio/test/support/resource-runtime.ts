@@ -57,7 +57,23 @@ const runtime = {
   harness: "nylorun",
   lifecycle: { idle: "15m" },
 };
-const agent = (id: string, fields: Record<string, unknown> = {}) => ({
+/**
+ * A workspace as `GET /v1/workspaces/{id}` answers it: its sandbox was last pointed at the
+ * version `manifest` names, its metadata are `labels`.
+ */
+const agent = (id: string, fields: Record<string, unknown> = {}) => asWorkspace(view(id, fields));
+const asWorkspace = (view: Record<string, any>) => {
+  const [name, version] = String(view.manifest).split("@");
+  return {
+    ...view,
+    keep: true,
+    metadata: view.labels,
+    sandboxAgent: { name, version: Number(version ?? view.resolvedVersion) },
+    sandbox: view.runtime,
+    deleteAt: null,
+  };
+};
+const view = (id: string, fields: Record<string, unknown> = {}) => ({
   id,
   manifest: "analyst-box@2",
   resolvedVersion: 2,
@@ -67,7 +83,7 @@ const agent = (id: string, fields: Record<string, unknown> = {}) => ({
   waitingFor: null,
   failedVersion: null,
   startCheck: null,
-  kind: "virtual",
+  kind: "none",
   harness: "nylorun",
   owner: null,
   labels: { project: "build" },
@@ -207,7 +223,9 @@ const secret = {
 };
 const summary = {
   id: SESSION,
-  agentId: AGENT,
+  workspace: AGENT,
+  agent: { name: "analyst-box", version: 2, hash: "m2" },
+  metadata: {},
   ownerUserId: "alice",
   status: "idle",
   activeTurnId: null,
@@ -372,16 +390,16 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         },
       });
     if (path === "/v1/tenant") return send(200, tenantStatus(TENANT, "Resource fixture", [AGENT, ASKING, POD]));
-    if (path === "/v1/agents") return send(200, { agents: [agent(AGENT), asking, pod(POD)] });
-    if (path === "/v1/agent-manifests")
+    if (path === "/v1/workspaces") return send(200, { workspaces: [agent(AGENT), asking, pod(POD)] });
+    if (path === "/v1/agents")
       return send(200, { manifests: [analystBox(3), { ...analystBox(1), name: "pod-box", manifest: { ...analystBox(1).manifest, name: "pod-box" } }] });
-    if (path === "/v1/agent-manifests/analyst-box") return send(200, analystBox(3));
-    if (path === "/v1/agent-manifests/digest" || path === "/v1/agent-manifests/digest/versions/1") return send(200, digest);
-    if (path === "/v1/agent-manifests/digest/versions") {
+    if (path === "/v1/agents/analyst-box") return send(200, analystBox(3));
+    if (path === "/v1/agents/digest" || path === "/v1/agents/digest/versions/1") return send(200, digest);
+    if (path === "/v1/agents/digest/versions") {
       const { manifest: _, name: __, ...rest } = digest;
       return send(200, { name: "digest", latest: 1, versions: [rest] });
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions")
+    if (path === "/v1/agents/analyst-box/versions")
       return send(200, {
         name: "analyst-box",
         latest: 3,
@@ -390,21 +408,21 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           return rest;
         }),
       });
-    if (/^\/v1\/agent-manifests\/analyst-box\/versions\/[1-3]$/.test(path))
+    if (/^\/v1\/agents\/analyst-box\/versions\/[1-3]$/.test(path))
       return send(200, analystBox(Number(path.split("/")[5])));
-    if (/^\/v1\/agent-manifests\/analyst-box\/versions\/[23]\/source$/.test(path)) {
+    if (/^\/v1\/agents\/analyst-box\/versions\/[23]\/source$/.test(path)) {
       const n = Number(path.split("/")[5]);
       return send(200, { name: "analyst-box", version: n, compiler: "agent-folder/1", ...sourceSize(n), entries: sourceEntries(n) });
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions/3/source/files/AGENT.md") {
+    if (path === "/v1/agents/analyst-box/versions/3/source/files/AGENT.md") {
       res.writeHead(200, { "content-type": "text/markdown" });
       return res.end(SOURCE_AGENT_MD);
     }
-    if (path === "/v1/agent-manifests/analyst-box/versions/3/source/files/files%2Flogo.png") {
+    if (path === "/v1/agents/analyst-box/versions/3/source/files/files%2Flogo.png") {
       res.writeHead(200, { "content-type": "image/png" });
       return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x00]));
     }
-    if (path === "/v1/agent-manifests/analyst-box/source/diff") {
+    if (path === "/v1/agents/analyst-box/source/diff") {
       if (url.searchParams.get("from") !== "2" || url.searchParams.get("to") !== "3")
         return send(404, { code: "not_found", message: "Version 1 of agent manifest analyst-box was saved as JSON: it has no source." });
       const [before, after] = [sourceEntries(2), sourceEntries(3)];
@@ -423,7 +441,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       return (res.writeHead(404), res.end());
     if (/^\/v1\/files\/sha256:[0-9a-f]{64}$/.test(path) && req.method === "PUT")
       return send(201, { file: path.slice("/v1/files/".length), size: Buffer.byteLength(raw), contentType: "application/octet-stream" });
-    if (path === "/v1/agent-manifests/uploaded" && req.method === "PUT") {
+    if (path === "/v1/agents/uploaded" && req.method === "PUT") {
       assert.equal(req.headers["content-type"], "application/vnd.nylorun.folder+json");
       const manifest = { manifestSchemaVersion: 8, name: "uploaded", description: "Uploaded from Studio.", harness: { instructions: ["Work."] } };
       if (url.searchParams.get("dryRun") === "true")
@@ -450,9 +468,9 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         warnings: [],
       });
     }
-    if (path.startsWith("/v1/agent-manifests/"))
+    if (path.startsWith("/v1/agents/"))
       return send(404, { code: "manifest_not_found", message: "Agent manifest not found" });
-    if (path === "/v1/agents/team%2Fbuild" && req.method === "GET")
+    if (path === "/v1/workspaces/team%2Fbuild" && req.method === "GET")
       return send(
         200,
         agent(AGENT, {
@@ -463,9 +481,9 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           ],
         }),
       );
-    if (path === "/v1/agents/team%2Fpod" && req.method === "GET") return send(200, pod(POD));
-    if (path === "/v1/agents/z-last" && req.method === "GET") return send(200, asking);
-    if (path === "/v1/agents/team%2Fbuild/versions")
+    if (path === "/v1/workspaces/team%2Fpod" && req.method === "GET") return send(200, pod(POD));
+    if (path === "/v1/workspaces/z-last" && req.method === "GET") return send(200, asking);
+    if (path === "/v1/workspaces/team%2Fbuild/versions")
       return send(200, {
         agentId: AGENT,
         artifactId: disk.artifactId,
@@ -475,7 +493,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           { version: 1, bytes: 2048, createdAt: time },
         ],
       });
-    if (path === "/v1/agents/team%2Fbuild/snapshot" && req.method === "POST")
+    if (path === "/v1/workspaces/team%2Fbuild/snapshot" && req.method === "POST")
       return send(200, {
         agentId: AGENT,
         artifactId: disk.artifactId,
@@ -488,11 +506,11 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         unchanged: false,
         createdAt: time,
       });
-    if (path === "/v1/agents/team%2Fbuild/restore" && req.method === "POST")
+    if (path === "/v1/workspaces/team%2Fbuild/restore" && req.method === "POST")
       return send(200, { agentId: AGENT, restored: JSON.parse(raw).version, status: "done" });
-    if (/^\/v1\/agents\/team%2Fbuild\/versions\/\d+$/.test(path) && req.method === "DELETE")
+    if (/^\/v1\/workspaces\/team%2Fbuild\/versions\/\d+$/.test(path) && req.method === "DELETE")
       return send(200, { agentId: AGENT, version: Number(path.split("/")[5]), deleted: true });
-    if (/^\/v1\/agents\/[^/]+\/fork$/.test(path) && req.method === "POST") {
+    if (/^\/v1\/workspaces\/[^/]+\/fork$/.test(path) && req.method === "POST") {
       const body = JSON.parse(raw);
       const plan = {
         source: decodeURIComponent(path.split("/")[3]!),
@@ -516,7 +534,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         plan: { ...plan, disk: typeof body.disk === "number" ? body.disk : 2 },
       });
     }
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "PUT") {
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "PUT") {
       const body = JSON.parse(raw);
       const id = decodeURIComponent(path.split("/")[3]!);
       const at = body.manifest.lastIndexOf("@");
@@ -533,12 +551,12 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       );
     }
     // Any other Agent Studio created reads back as a fresh virtual one.
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "GET" && !path.endsWith("/missing"))
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "GET" && !path.endsWith("/missing"))
       return send(200, agent(decodeURIComponent(path.split("/")[3]!), { sessions: [] }));
-    if (/^\/v1\/agents\/[^/]+$/.test(path) && req.method === "DELETE")
+    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "DELETE")
       return send(200, { id: decodeURIComponent(path.split("/")[3]!), deleted: true });
-    if (path === "/v1/agents/team%2Fbuild/secrets") return send(200, { secrets: [secret] });
-    if (/^\/v1\/agents\/team%2Fbuild\/secrets\/[^/]+$/.test(path) && req.method === "PUT") {
+    if (path === "/v1/workspaces/team%2Fbuild/secrets") return send(200, { secrets: [secret] });
+    if (/^\/v1\/workspaces\/team%2Fbuild\/secrets\/[^/]+$/.test(path) && req.method === "PUT") {
       const body = JSON.parse(raw);
       return send(200, {
         name: decodeURIComponent(path.split("/")[5]!),
@@ -547,19 +565,19 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         createdAt: time,
       });
     }
-    if (/^\/v1\/agents\/[^/]+\/secrets$/.test(path)) return send(200, { secrets: [] });
-    if (path === "/v1/agents/team%2Fbuild/triggers")
+    if (/^\/v1\/workspaces\/[^/]+\/secrets$/.test(path)) return send(200, { secrets: [] });
+    if (path === "/v1/workspaces/team%2Fbuild/triggers")
       return send(200, { triggers: [trigger(triggerStatus)] });
-    if (/^\/v1\/agents\/team%2Fbuild\/triggers\/weekly-kpi\/(?:pause|resume)$/.test(path) && req.method === "POST") {
+    if (/^\/v1\/workspaces\/team%2Fbuild\/triggers\/weekly-kpi\/(?:pause|resume)$/.test(path) && req.method === "POST") {
       triggerStatus = path.endsWith("/pause") ? "paused" : "active";
       return send(200, { triggers: [trigger(triggerStatus)] });
     }
-    if (path === "/v1/agents/team%2Fbuild/triggers/weekly-kpi/run" && req.method === "POST")
+    if (path === "/v1/workspaces/team%2Fbuild/triggers/weekly-kpi/run" && req.method === "POST")
       return send(200, { run: { ...run, id: "run-now", firedAt: "2026-10-11T00:00:00.000Z" } });
-    if (path === "/v1/agents/team%2Fbuild/runs") return send(200, { runs: [run], nextCursor: null });
-    if (path === "/v1/agents/team%2Fbuild/memories")
+    if (path === "/v1/workspaces/team%2Fbuild/runs") return send(200, { runs: [run], nextCursor: null });
+    if (path === "/v1/workspaces/team%2Fbuild/memories")
       return send(200, { memories: memories.map(({ content: _, ...rest }) => rest), nextCursor: null });
-    if (/^\/v1\/agents\/team%2Fbuild\/memories\/[^/]+$/.test(path)) {
+    if (/^\/v1\/workspaces\/team%2Fbuild\/memories\/[^/]+$/.test(path)) {
       const found = memories.find((m) => m.path === decodeURIComponent(path.split("/")[5]!));
       if (!found) return send(404, { code: "memory_not_found", message: "Memory not found" });
       if (req.method === "DELETE") {
@@ -568,26 +586,26 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       }
       return send(200, found);
     }
-    if (path === "/v1/agents/team%2Fbuild/memory_versions")
+    if (path === "/v1/workspaces/team%2Fbuild/memory_versions")
       return send(200, { versions: [memoryVersion], nextCursor: null });
-    if (path === "/v1/agents/team%2Fbuild/events") {
+    if (path === "/v1/workspaces/team%2Fbuild/events") {
       const seq = refreshes++;
       return send(200, {
         events: [
           {
-            schema: "nylorun.agent-event/1",
-            eventId: `agent_${seq}`,
+            schema: "nylorun.workspace-event/1",
+            eventId: `workspace_${seq}`,
             tenantId: TENANT,
-            agentId: AGENT,
+            workspaceId: AGENT,
             seq,
             time,
-            type: seq === 0 ? "agent.created" : "agent.attached",
+            type: seq === 0 ? "workspace.created" : "workspace.attached",
             payload: {},
           },
         ],
       });
     }
-    if (path.startsWith("/v1/agents/"))
+    if (path.startsWith("/v1/workspaces/"))
       return send(404, { code: "not_found", message: "Agent not found" });
     if (path === "/v1/sessions")
       return send(
@@ -790,9 +808,10 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       return send(200, { providers: [] });
     if (path === "/v1/tenant/model") return send(200, { configured: false });
     if (path === "/v1/tenant/credential-coverage" && req.method === "POST") {
-      const { agentId } = JSON.parse(raw);
+      const { agent, workspace } = JSON.parse(raw);
       return send(200, {
-        agentId,
+        agent: { name: String(agent).split("@")[0], version: 2 },
+        workspace,
         complete: true,
         entries: [
           {
@@ -802,7 +821,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
             url: "https://api.githubcopilot.com/mcp/",
             required: false,
             status: "covered",
-            credential: { agentId, name: "github" },
+            credential: { workspace, name: "github" },
             message: "Sends the Agent's github credential.",
           },
         ],

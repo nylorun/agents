@@ -827,7 +827,7 @@ describe("lifecycle.deleteAfter", { timeout: 60_000 }, () => {
         store,
         vault: new VaultService({ store, kek: () => Buffer.from(KEK, "base64") }),
         sandbox: { removeSandbox: async (id: string) => void removed.push(id) },
-        config: { logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } },
+        config: { protocol: 18, logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } },
       } as unknown as TenantContext;
       // An hour from now: 2h30 since "unused/old" was used, 1h since "unused/recent".
       await sweepUnusedAgents(ctx, Date.now() + 60 * 60_000);

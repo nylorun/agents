@@ -191,16 +191,12 @@ try {
         method: "PUT",
         body: { requestId: randomUUID(), idempotencyKey: randomUUID(), ...model.model },
       });
-      // Saves the agent manifest `id` (its harness and runtime sections) and makes the Agent `id`
-      // from it (protocol 16).
+      // Publishes the agent `id` (its harness and runtime sections); its sessions get workspaces of
+      // their own.
       const putAgent = async (id, harness, runtime) => {
-        await request(runtimeUrl, tenant, `/v1/agent-manifests/${id}`, {
-          method: "PUT",
-          body: { requestId: randomUUID(), manifestSchemaVersion: 8, name: id, harness, ...(runtime ? { runtime } : {}) },
-        });
         await request(runtimeUrl, tenant, `/v1/agents/${id}`, {
           method: "PUT",
-          body: { requestId: randomUUID(), manifest: id },
+          body: { requestId: randomUUID(), manifestSchemaVersion: 8, name: id, harness, ...(runtime ? { runtime } : {}) },
         });
       };
       await putAgent("bot", {});

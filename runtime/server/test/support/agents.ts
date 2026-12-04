@@ -1,8 +1,12 @@
 /**
- * Agent manifests and Agents over the Runtime API (protocol 16), for tests: save a loop
- * manifest (what an SDK builder makes: agent manifest v7's shape, or a workflow manifest v3) as an
- * agent manifest v8 with a runtime section, and make an Agent from it, so a session can open on it
+ * Agent manifests and Agents over the Runtime API, for tests: save a loop manifest (what an SDK
+ * builder makes: agent manifest v7's shape, or a workflow manifest v3) as an agent manifest v8
+ * with a runtime section, and make an Agent from it, so a session can open on it
  * (`PUT /v1/sessions/{id}` with `agent`).
+ *
+ * The calls follow the protocol the headers name (`Nylorun-Protocol`): under protocol 19 a save
+ * publishes the agent at `/v1/agents/{name}`, the Agent is a workspace (`/v1/workspaces/{id}`),
+ * and a session names the agent and the workspace.
  */
 import { expect } from "vitest";
 import { harnessSectionOf, lowerManifestV9 } from "@nylorun/core/define";
@@ -26,6 +30,13 @@ export type Loop = AgentManifest | WorkflowManifest;
 export type SecretBody = PutAgentSecretRequest | Omit<PutAgentSecretValueRequest, "requestId">;
 /** A built agent or flow (`{ id, manifest }`), or its loop manifest itself. */
 export type AgentSource = Loop | { readonly id: string; readonly manifest: Loop };
+
+/** Whether `headers` speak protocol 19. */
+export function speaks19(headers: Record<string, string>): boolean {
+  return Object.entries(headers).some(([key, value]) => key.toLowerCase() === "nylorun-protocol" && value === "19");
+}
+const manifestsPath = (headers: Record<string, string>) => (speaks19(headers) ? "/v1/agents" : "/v1/agent-manifests");
+const agentsPath = (headers: Record<string, string>) => (speaks19(headers) ? "/v1/workspaces" : "/v1/agents");
 
 const loopOf = (source: AgentSource): Loop => ("manifest" in source ? source.manifest : source);
 
@@ -77,7 +88,7 @@ export async function writeManifest(
   options: { ifMatch?: number; dryRun?: boolean } = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(
-    `${url}/v1/agent-manifests/${encodeURIComponent(manifest.name)}${options.dryRun ? "?dryRun=true" : ""}`,
+    `${url}${manifestsPath(headers)}/${encodeURIComponent(manifest.name)}${options.dryRun ? "?dryRun=true" : ""}`,
     {
       method: "PUT",
       headers: { ...headers, ...(options.ifMatch === undefined ? {} : { "if-match": String(options.ifMatch) }) },
@@ -133,17 +144,27 @@ export async function storeVersion(tenant: StoredTenant, manifest: AgentManifest
   );
 }
 
-/** `PUT /v1/agents/{id}`: the status and the answer. */
+/**
+ * `PUT /v1/agents/{id}`: the status and the answer. Under protocol 19, `PUT /v1/workspaces/{id}`
+ * with the owner and the labels as metadata; the manifest is the sessions' to name.
+ */
 export async function writeAgent(
   url: string,
   headers: Record<string, string>,
   id: string,
   body: PutAgentRequest,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const response = await fetch(`${url}/v1/agents/${encodeURIComponent(id)}`, {
+  const sent = speaks19(headers)
+    ? {
+        ...(body.requestId === undefined ? {} : { requestId: body.requestId }),
+        ...(body.owner === undefined ? {} : { owner: body.owner }),
+        ...(body.labels === undefined ? {} : { metadata: body.labels }),
+      }
+    : body;
+  const response = await fetch(`${url}${agentsPath(headers)}/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(sent),
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
@@ -206,7 +227,7 @@ export async function writeSecret(
   body: SecretBody,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(
-    `${url}/v1/agents/${encodeURIComponent(agentId)}/secrets/${encodeURIComponent(name)}`,
+    `${url}${agentsPath(headers)}/${encodeURIComponent(agentId)}/secrets/${encodeURIComponent(name)}`,
     { method: "PUT", headers, body: JSON.stringify(body) },
   );
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -225,13 +246,17 @@ export async function putSecret(
   return written.body;
 }
 
-/** `PUT /v1/sessions/{id}` on Agent `agent` for `ownerUserId`: the response. */
+/**
+ * `PUT /v1/sessions/{id}` on Agent `agent` for `ownerUserId`: the response. Under protocol 19,
+ * `agent` names the agent and `workspace` (default the same id, as `deploy` makes it) where it runs.
+ */
 export function openSession(
   url: string,
   headers: Record<string, string>,
   id: string,
-  body: { agent: string; ownerUserId: string; info?: Record<string, unknown>; requestId?: string },
+  body: { agent: string; workspace?: string; ownerUserId: string; info?: Record<string, unknown>; requestId?: string },
 ): Promise<Response> {
+  if (speaks19(headers)) body = { workspace: body.agent, ...body };
   return fetch(`${url}/v1/sessions/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers,

@@ -6,6 +6,8 @@ import {
   harnessDefinition,
   isNewSessionState,
   loadSessionDefinition,
+  newSessionAgent,
+  newSessionState,
   sessionHref,
 } from "../web/src/session-open.ts";
 
@@ -17,7 +19,7 @@ const flow = {
 };
 
 /** A client whose reads answer from `fields`; `features` are the Host's. */
-function reader({ features = ["session-reads"], session, agent, versions = {}, latest } = {}) {
+function reader({ features = ["session-reads"], session, pinned, versions = {}, latest } = {}) {
   const reads = [];
   return {
     reads,
@@ -28,14 +30,12 @@ function reader({ features = ["session-reads"], session, agent, versions = {}, l
         if (session instanceof Error) throw session;
         return session;
       },
+      inspect: async () => {
+        reads.push(`inspect ${id}`);
+        return { agent: pinned ?? null };
+      },
     }),
     agents: {
-      get: async (id) => {
-        reads.push(`agent ${id}`);
-        return agent;
-      },
-    },
-    agentManifests: {
       get: async (name, version) => {
         reads.push(`manifest ${name}${version === undefined ? "" : `@${version}`}`);
         if (version === undefined) {
@@ -53,6 +53,11 @@ test("only Studio's own New session state may create a session", () => {
   assert.equal(isNewSessionState(null), false);
   assert.equal(isNewSessionState(undefined), false);
   assert.equal(isNewSessionState({ newSession: "yes" }), false);
+  // Studio's "New session" names the agent it runs.
+  assert.equal(isNewSessionState(newSessionState("triage@2")), true);
+  assert.equal(newSessionAgent(newSessionState("triage@2")), "triage@2");
+  assert.equal(newSessionAgent(NEW_SESSION), undefined);
+  assert.equal(newSessionAgent({ agent: "triage" }), undefined);
 });
 
 test("a child session links to the generic session route", () => {
@@ -95,10 +100,10 @@ test("a flow's session is a workflow definition; a session closed by protocol 16
   assert.equal(pinned.latest, undefined);
 });
 
-test("without session reads, a session runs the version its Agent runs", async () => {
+test("without session reads, a session runs the agent version it pinned", async () => {
   const client = reader({
     features: [],
-    agent: { manifest: "triage@2", resolvedVersion: 2 },
+    pinned: { name: "triage", version: 2 },
     versions: { 2: { name: "triage", version: 2, hash: "h2", manifest: { name: "triage", harness } } },
     latest: 2,
   });
@@ -106,10 +111,10 @@ test("without session reads, a session runs the version its Agent runs", async (
   assert.equal(definition.name, "triage");
   assert.deepEqual(definition.rawManifest.instructions, ["Triage."]);
   assert.deepEqual(pinned, { kind: "agent", manifest: harness, version: { name: "triage", version: 2 }, latest: 2 });
-  assert.deepEqual(client.reads, ["agent users/alice/triage", "manifest triage@2", "manifest triage"]);
+  assert.deepEqual(client.reads, ["inspect s1", "manifest triage@2", "manifest triage"]);
 });
 
-test("a session whose manifest cannot be read still opens, named by its Agent", async () => {
+test("a session whose manifest cannot be read still opens, named by its workspace", async () => {
   const { definition, pinned } = await loadSessionDefinition(
     reader({ session: new Error("Session reads are off") }),
     "s1",

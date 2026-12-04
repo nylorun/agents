@@ -109,7 +109,7 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
         held.set(file, bytes);
         return Response.json({ sha256: file, size: bytes.length }, { status: 201 });
       }
-      if (path === "/v1/agent-manifests/assistant" && init?.method === "PUT") {
+      if (path === "/v1/agents/assistant" && init?.method === "PUT") {
         const body = JSON.parse(String(init.body));
         for (const hash of Object.values(body.harness.skills.triage.files))
           expect(held.has(hash as string)).toBe(true);
@@ -118,11 +118,11 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
       throw new Error(`unexpected ${init?.method} ${path}`);
     },
   });
-  await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
+  await client.agents.publish({ agent, runtime: { kind: "pod" } });
   expect(held.get(sha256(logo))).toEqual(logo);
   expect(calls.filter((call) => call.startsWith("PUT"))).toEqual([
     `PUT /v1/files/${sha256(logo)}`,
-    "PUT /v1/agent-manifests/assistant",
+    "PUT /v1/agents/assistant",
   ]);
   expect(calls.filter((call) => call.startsWith("HEAD"))).toHaveLength(2);
 });

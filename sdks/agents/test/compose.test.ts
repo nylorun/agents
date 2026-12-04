@@ -181,12 +181,12 @@ describe("composeManifest", () => {
       },
     });
     // Memory is refused before anything is sent: the Runtime no longer saves it.
-    await expect(client.agentManifests.save(composed, { ifMatch: 0 })).rejects.toThrow(/harness\.memory/);
+    await expect(client.agents.publish(composed, { ifMatch: 0 })).rejects.toThrow(/harness\.memory/);
     expect(sent).toEqual([]);
     const { memory: _, ...harness } = composed.manifest.harness as typeof composed.manifest.harness & { memory?: unknown };
-    await client.agentManifests.save({ ...composed, manifest: { ...composed.manifest, harness } }, { ifMatch: 0 });
+    await client.agents.publish({ ...composed, manifest: { ...composed.manifest, harness } }, { ifMatch: 0 });
     expect(sent.filter((call) => call.startsWith("PUT /v1/files/"))).toHaveLength(4);
-    expect(sent.at(-1)).toBe("PUT /v1/agent-manifests/triage");
+    expect(sent.at(-1)).toBe("PUT /v1/agents/triage");
   });
 
   it("finds the folders to apply: the folder itself, else each subfolder with an agent.manifest.json", async () => {

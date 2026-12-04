@@ -9,7 +9,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import {
   startEphemeralRuntime,
@@ -28,7 +27,7 @@ let rt: EphemeralRuntime;
 let issuer: TestIssuer;
 
 const app = {
-  "nylorun-protocol": String(PROTOCOL_VERSION),
+  "nylorun-protocol": "18",
   "nylorun-tenant": TENANT,
   authorization: `Bearer ${APPLICATION_KEY}`,
 };
@@ -123,7 +122,7 @@ function open(
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-sse-bytes-"));
   issuer = await testIssuer();
-  rt = await startEphemeralRuntime({
+  rt = await startEphemeralRuntime({ protocol: 18,
     issuers: issuer.configs,
     database: testPool(),
     hostRoot: root,
@@ -167,7 +166,7 @@ describe("session events", () => {
   it("ends an issuer token's stream with the nylorun.closed frame when the token expires", async () => {
     const token = await issuer.sign(SUBJECT, "sessions:own", { ttlSeconds: 2 });
     const stream = await open("GET", "/v1/sessions/s2/events", {
-      "nylorun-protocol": String(PROTOCOL_VERSION),
+      "nylorun-protocol": "18",
       "nylorun-tenant": TENANT,
       authorization: `Bearer ${String(token)}`,
     });

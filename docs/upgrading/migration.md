@@ -3,6 +3,101 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Agents, sessions and workspaces (protocol 19)
+
+**Breaking.** The Runtime speaks protocol 19: an agent is a named, versioned definition, a
+session names the agent it runs and the workspace it runs in, and a workspace is where sessions
+run. A protocol 16–18 client gets `426`, so upgrade the Runtime, `@nylorun/agents`,
+`@nylorun/admin`, Studio and the CLI together. Custom harnesses need no change: the Harness API
+is still 5, and `turn.start.agent.id` carries the workspace's id.
+
+This release starts from an empty database: no migration of protocol 18 data (agent manifests,
+Agents, their sessions and disks) is offered. Back up what you need, then start the new Runtime
+on a new database (locally, `nylorun local reset`, or a new Tenant) and publish your agents
+again. For this release only, `NYLORUN_RUNTIME_PROTOCOL=18` keeps a Host on protocol 18 for
+clients that have not moved.
+
+- **Agent manifests are agents.** `/v1/agent-manifests/{name}` is `/v1/agents/{name}`, with the
+  same body, versions, source, diff and `dryRun`. The `PUT` publishes the next version. Deleting
+  an agent while a session pins one of its versions is `409 agent_in_use` (was
+  `manifest_in_use`).
+- **Agents are workspaces.** What `/v1/agents/{id}` was, an id with a vault, a sandbox and its
+  `/workspace` disk, is a workspace at `/v1/workspaces/{id}`, and it names no agent: `POST`
+  (a new `ws_` id), `PUT` (get or create), `GET`, `PATCH` (`metadata`, `keep`, `owner`) and
+  `DELETE`. Labels are `metadata`. Stop, reset, events, snapshot, restore, disk versions and
+  secrets keep their routes under `/v1/workspaces/{id}`.
+- **Sessions name an agent and a workspace.** `PUT /v1/sessions/{id}` takes
+  `{ agent: "name" | "name@n", workspace?, metadata?, ownerUserId?, info?, role? }`.
+  `workspace` names a workspace, or a session meaning its workspace; left out, the session gets
+  a workspace of its own (`keep: false`), deleted with its last session. `ownerUserId` defaults
+  to `application` for an application key. Session reads carry `agent`, `workspace` and
+  `metadata` in place of `agentId` and `manifest`, and `GET /v1/sessions` filters on `agent`,
+  `workspace`, `status` and `metadata.<key>`.
+- **Sessions keep their version.** A session pins the version it opened on and never moves; a
+  new version reaches new sessions only. Pin a version with `name@n`.
+- **A workspace's sandbox follows its session.** Sessions running at once in one workspace need
+  the same sandbox settings, otherwise `409 workspace_sandbox_mismatch` with a `fix`. With no
+  turn running, the workspace is pointed at the new session's version and keeps `/workspace`;
+  setup runs again, so keep it idempotent.
+- **Sessions and workspaces can be deleted.** `DELETE /v1/sessions/{id}`,
+  `DELETE /v1/sessions?metadata.<key>=<value>`, and `DELETE /v1/workspaces/{id}`, which deletes
+  every session in it with its history (`409 workspace_busy` while a turn runs).
+- **Retention is the operator's.** A workspace a session made for itself (`keep: false`) is
+  deleted, with its sessions, once unused for the Tenant's `lifecycle.deleteAfter`
+  (`PUT /v1/tenant/sandbox`); a workspace you create keeps until deleted (`keep: true`). A
+  version's `runtime.lifecycle.deleteAfter` is ignored, with a publish warning.
+- **Names say workspace.**
+  - Scopes: `agents:write` is `workspaces:write`, `agent-manifests:write` is `agents:publish`,
+    `workspaces:read` is new, and `agents:read` reads agents. The old names are refused, with
+    the new one.
+  - The identity file: `agents` names the agents a token may open sessions on (`*` or names),
+    and `workspaces` holds the workspace grants (`p/*` prefixes and ids, as `agents` did). A
+    protocol 18 file (an `agents` entry with `/`, or `agents` without `workspaces`) stops the
+    boot. See [Identity and access](../self-hosting/identity.md#upgrading-from-protocol-18).
+  - Events: `agent.*` workspace events are `workspace.*` (`workspace.created`, `.resumed`,
+    `.suspended`, `.egress`, …), with `workspaceId`, and `workspace.repointed` is new.
+  - Error codes: `workspace_sandbox_mismatch`, `workspace_busy`, `workspace_not_found`,
+    `workspace_owner_mismatch`, `workspace_not_granted`, `agent_not_found`,
+    `agent_version_not_found` and `agent_in_use`.
+- **A2A and AG-UI route to agents.** `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` name
+  an agent (`name` or `name@n`, percent-encoded). Each context or thread opens a session in a
+  workspace of its own unless its first message names one: A2A's `message.metadata.workspace`,
+  AG-UI's `forwardedProps.nylorun.session.workspace`. `createA2aHandler` and `createAgUiHandler`
+  take agent names in `agents`, and the AG-UI `session` callback may answer `workspace` and
+  `metadata`.
+- **`@nylorun/agents`.** `client.agents` is the agents: `publish`, `publishFolder`, `plan`,
+  `planFolder`, `get`, `list`, `versions`, `source`, `sourceDiff` and `delete` (was
+  `client.agentManifests` with `save` and `saveFolder`). `client.workspaces` is the workspaces:
+  `create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `snapshot`, `restore`,
+  `versions`, `delete`, `events` and `secrets`. `createSession({ agent, workspace?, metadata?,
+  message? })` opens a session and, with `message`, starts its first turn; `listSessions` and
+  `sessions.page` filter on `agent`, `workspace`, `status` and `metadata`, and
+  `deleteSessions({ metadata })` deletes in bulk. `client.runs`, the trigger and memory methods,
+  `fork`, `restart` and `plan` of an Agent are gone.
+- **`@nylorun/admin`.** `tenant.reset` takes `sessions`, `workspaces` or `all`;
+  `tenant.exportAgentEvents` is `exportWorkspaceEvents`; `coverage({ agent, workspace })` and
+  `mcp.preview({ url, workspace })` name a workspace in place of `agentId`; `tenant.status()`
+  lists `workspaces`.
+- **The CLI.** `nylorun apply` publishes. `nylorun agents` is the agents (`list`, `get`,
+  `versions`, `diff`, `rm`), `nylorun workspaces` the workspaces, and `nylorun sessions create
+  --agent <name> [--workspace <id>]` opens a session. The old `agent-manifests` group and the
+  Agent verbs under `agents` are refused with the command to use, and `tenant reset` takes
+  `--sessions`, `--workspaces` or `--all`.
+- **The Management API.** `GET /v1/tenant/workspace-events` replaces
+  `/v1/tenant/agent-events`. `POST /v1/tenant/reset` takes `sessions` (with the workspaces
+  sessions made for themselves), `workspaces` or `all` (`agents` is refused).
+  `POST /v1/tenant/credential-coverage` takes `{ agent, workspace }`,
+  `POST /v1/tenant/mcp/preview` takes `workspace`, and `GET /v1/tenant` lists `workspaces`.
+- **Memory, triggers, fork and restart are gone.** Their routes are not served, and the
+  `nylorun-memory` and `nylorun-triggers` built-ins and `selfWake` are refused at publish
+  (`400 builtin_unavailable`).
+
+**To move an app,** publish each agent (`client.agents.publish`, or `nylorun apply`), create the
+workspaces your sessions share and write their secrets there (`client.workspaces.put(id)`,
+`client.workspaces.secrets.put(id, name, { value })`), then open sessions with
+`createSession({ agent: "triage", workspace: id })`. A session that needs no shared disk or
+credentials can leave `workspace` out.
+
 # Memory and triggers refused in new versions
 
 The Runtime no longer saves a new version that uses the memory or triggers built-ins. There is

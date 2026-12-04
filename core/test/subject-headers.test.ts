@@ -4,7 +4,7 @@ import {
   SCOPES_HEADER,
   SUBJECT_HEADER,
 } from "../src/compatibility.js";
-import { SUBJECT_SCOPES, parseSubjectHeaders } from "../src/contracts.js";
+import { SUBJECT_SCOPES, SUBJECT_SCOPES_19, parseSubjectHeaders } from "../src/contracts.js";
 
 describe("parseSubjectHeaders", () => {
   it("returns the subject and its scopes, collapsing duplicates", () => {
@@ -30,7 +30,7 @@ describe("parseSubjectHeaders", () => {
     expect(SUBJECT_SCOPES).toContain("agent-manifests:write");
     expect(SUBJECT_SCOPES).not.toContain("environments:write");
     for (const old of ["sandboxes:write", "environments:write"]) {
-      const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
+      const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`, 18);
       expect(parsed).toMatchObject({ ok: false });
       expect(!parsed.ok && parsed.message).toMatch(/agents:write/);
     }
@@ -40,8 +40,21 @@ describe("parseSubjectHeaders", () => {
     expect(parseSubjectHeaders("app:42", undefined).ok).toBe(false);
     expect(parseSubjectHeaders("app:42", " ").ok).toBe(false);
     expect(parseSubjectHeaders("app:42", "sessions:all").ok).toBe(false);
-    for (const scope of SUBJECT_SCOPES)
+    for (const scope of SUBJECT_SCOPES_19)
       expect(parseSubjectHeaders("app:42", scope).ok).toBe(true);
+    for (const scope of SUBJECT_SCOPES)
+      expect(parseSubjectHeaders("app:42", scope, 18).ok).toBe(true);
+  });
+
+  it("reads protocol 19 scopes by default and names the renamed ones", () => {
+    for (const [old, renamed] of [
+      ["agents:write", "workspaces:write"],
+      ["agent-manifests:write", "agents:publish"],
+    ]) {
+      const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
+      expect(parsed).toMatchObject({ ok: false });
+      expect(!parsed.ok && parsed.message).toContain(renamed);
+    }
   });
 
   it("accepts 1-200 visible ASCII characters and reserves host and installation", () => {

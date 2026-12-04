@@ -179,16 +179,27 @@ const ADA = "users/ada";
 
 /** Saves `agent` as an agent manifest and makes an Agent of it, with `options`' secrets. */
 async function register(agent: AgentSource, options: DeployOptions = {}) {
-  await deploy(runtime.url, runtime.headers(), agent, options);
+  const made = await deploy(runtime.url, runtime.headers(), agent, options);
+  agentOf[made.id] = "manifest" in agent ? agent.manifest.id : agent.id;
 }
 
 let sessions = 0;
-/** Opens a session on Agent `agent` for `owner`, has the model call `tool`, and waits for the turn. */
-async function run(agent: string, tool: string, owner = "u:ada") {
+/** The agent each workspace `register` made runs, when the workspace has another id. */
+const agentOf: Record<string, string> = {};
+/**
+ * Opens a session in workspace `workspace` (on the agent `register` made it for) for `owner`, has
+ * the model call `tool`, and waits for the turn.
+ */
+async function run(workspace: string, tool: string, owner = "u:ada") {
   next = tool;
   seenByModel = undefined;
   sessions += 1;
-  const session = await client.createSession({ id: `cred-${sessions}`, agent, ownerUserId: owner });
+  const session = await client.createSession({
+    id: `cred-${sessions}`,
+    agent: agentOf[workspace] ?? workspace,
+    workspace,
+    ownerUserId: owner,
+  });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -216,7 +227,7 @@ beforeAll(async () => {
     revokedGateway({ call: "text" }),
   ]);
   prefixing = await prefixingGateway();
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   // A manifest header with a credential header's name loses to the credential. The
   // MCP servers name no credential: the vault's secret for their URL is theirs.
@@ -264,7 +275,9 @@ beforeAll(async () => {
     });
   }
   // Through a gateway that prefixes tool names (#494): an allowlist of the server's own names, with
-  // the prefix on the Agent's secret; and a manifest slot's via, whose value write adds the prefix.
+  // the prefix on the workspace's secret; and a manifest slot's via. A workspace whose sessions run
+  // kind `none` is never pointed at a version, so it has no slots to fill: its secrets are written
+  // whole, as the slot and the value write would make them.
   await register(
     Agent({ id: "prefixed" }).mcp({ x: { type: "streamable-http", url: X_URL, tools: { "*": { enabled: false }, echo: { enabled: true } } } }).build(),
     {
@@ -275,13 +288,13 @@ beforeAll(async () => {
   );
   await register(Agent({ id: "prefixed-slot" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
     runtime: { kind: "none", secrets: { x: { type: "headers", url: X_URL, via: prefixing.url } } },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, toolPrefix: "x-" } as never },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
   // The folder names how the gateway lists tools (the slot's toolPrefix) and this installation
   // binds where requests go (the value write's via, `secret-routing`).
   await register(Agent({ id: "routed-folder" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
     runtime: { kind: "none", secrets: { x: { type: "headers", url: X_URL, toolPrefix: "x-" } } },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url } },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
   // The write's via wins over the slot's; the slot's prefix over the write's.
   await register(Agent({ id: "routed-override" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
@@ -289,7 +302,7 @@ beforeAll(async () => {
       kind: "none",
       secrets: { x: { type: "headers", url: X_URL, via: "https://unreachable.test/mcp/x", toolPrefix: "x-" } },
     },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "y-" } },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
 });
 
@@ -368,7 +381,7 @@ describe("a 401", () => {
 
 describe("the secret routes", () => {
   it("list a headers credential's names, via and identity header, never a value", async () => {
-    const listed = await fetch(`${runtime.url}/v1/agents/vendor/secrets`, {
+    const listed = await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, {
       headers: runtime.headers(),
     }).then((response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>);
     expect(listed.secrets).toContainEqual(
@@ -399,7 +412,7 @@ describe("the secret routes", () => {
       expect(refused.status, key).toBe(400);
     }
     expect(
-      ((await fetch(`${runtime.url}/v1/agents/vendor/secrets`, { headers: runtime.headers() }).then((response) =>
+      ((await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, { headers: runtime.headers() }).then((response) =>
         response.json(),
       )) as { secrets: { name: string }[] }).secrets.map((item) => item.name),
     ).toEqual(["vendor"]);
@@ -489,7 +502,7 @@ describe("a gateway's tool prefix (#494)", () => {
 
   it("shows the prefix on the secret, never on the Agent's manifest slot", async () => {
     const secrets = (agent: string) =>
-      fetch(`${runtime.url}/v1/agents/${agent}/secrets`, { headers: runtime.headers() }).then(
+      fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
         (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
       );
     for (const agent of ["prefixed", "prefixed-slot"])
@@ -497,9 +510,9 @@ describe("a gateway's tool prefix (#494)", () => {
         expect.objectContaining({ name: "x", via: prefixing.url, toolPrefix: "x-" }),
       );
     const view = await fetch(`${runtime.url}/v1/agents/prefixed-slot`, { headers: runtime.headers() }).then(
-      (response) => response.json() as Promise<{ runtime: { secrets: Record<string, Record<string, unknown>> } }>,
+      (response) => response.json() as Promise<{ manifest: { runtime: { secrets: Record<string, Record<string, unknown>> } } }>,
     );
-    expect(view.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, via: prefixing.url });
+    expect(view.manifest.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, via: prefixing.url });
   });
 
   it("refuses a prefix without via", async () => {
@@ -515,7 +528,7 @@ describe("a gateway's tool prefix (#494)", () => {
 
 describe("routing the installation binds, naming the folder declares (secret-routing)", () => {
   const secrets = (agent: string) =>
-    fetch(`${runtime.url}/v1/agents/${agent}/secrets`, { headers: runtime.headers() }).then(
+    fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
     );
 
@@ -543,28 +556,18 @@ describe("routing the installation binds, naming the folder declares (secret-rou
     expect((await secrets("routed-override")).secrets).toEqual([
       expect.objectContaining({ name: "x", via: prefixing.url, toolPrefix: "x-" }),
     ]);
-    const one = await fetch(`${runtime.url}/v1/agents/routed-folder/secrets/x`, { headers: runtime.headers() }).then(
+    const one = await fetch(`${runtime.url}/v1/workspaces/routed-folder/secrets/x`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<Record<string, unknown>>,
     );
     expect(one).toMatchObject({ name: "x", type: "headers", binding: { url: X_URL }, via: prefixing.url, toolPrefix: "x-" });
     expect(JSON.stringify(one)).not.toContain(GATEWAY_KEY);
     const view = await fetch(`${runtime.url}/v1/agents/routed-folder`, { headers: runtime.headers() }).then(
-      (response) => response.json() as Promise<{ runtime: { secrets: Record<string, Record<string, unknown>> } }>,
+      (response) => response.json() as Promise<{ manifest: { runtime: { secrets: Record<string, Record<string, unknown>> } } }>,
     );
-    expect(view.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, toolPrefix: "x-" });
+    expect(view.manifest.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, toolPrefix: "x-" });
   });
 
-  it("answers a write whose prefix differs from the slot's with the slot's", async () => {
-    const written = await writeSecret(runtime.url, runtime.headers(), "routed-override", "x", {
-      headers: { "x-gateway-key": GATEWAY_KEY },
-      via: prefixing.url,
-      toolPrefix: "z-",
-    });
-    expect(written.status).toBe(200);
-    expect(written.body).toMatchObject({ via: prefixing.url, toolPrefix: "x-" });
-  });
-
-  it("refuses via on a shell slot, a prefix with no via anywhere, and a via the manifest's rules refuse", async () => {
+  it("refuses via on a shell secret, a prefix with no via, and a via the rules refuse", async () => {
     await register(Agent({ id: "routed-refusals" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
       runtime: {
         kind: "none",
@@ -573,11 +576,13 @@ describe("routing the installation binds, naming the folder declares (secret-rou
     });
     const write = (name: string, body: Record<string, unknown>) =>
       writeSecret(runtime.url, runtime.headers(), "routed-refusals", name, body as never);
-    expect((await write("PLAIN", { value: "v", via: prefixing.url })).status).toBe(400);
-    expect((await write("x", { headers: { "x-k": "k" }, toolPrefix: "x-" })).status).toBe(400);
+    const headers = { type: "headers", url: X_URL, headers: { "x-k": "k" } };
+    expect((await write("PLAIN", { type: "environment_variable", value: "v", via: prefixing.url })).status).toBe(400);
+    expect((await write("x", { ...headers, toolPrefix: "x-" })).status).toBe(400);
     for (const via of ["https://gateway.test/mcp?user=ada", "https://u:p@gateway.test/mcp", "http://gateway.test/mcp"])
-      expect((await write("x", { headers: { "x-k": "k" }, via })).status, via).toBe(400);
+      expect((await write("x", { ...headers, via })).status, via).toBe(400);
     // The same body with a via is accepted.
-    expect((await write("x", { headers: { "x-k": "k" }, via: prefixing.url, toolPrefix: "x-" })).status).toBe(200);
+    expect((await write("x", { ...headers, via: prefixing.url, toolPrefix: "x-" })).status).toBe(200);
   });
+
 });

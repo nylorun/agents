@@ -79,6 +79,7 @@ it.each([
       applicationKey: APP,
       vaultKek: null,
       modelProvider: model(stats),
+      protocol: 19,
     });
     try {
       const client = createClient({
@@ -86,12 +87,12 @@ it.each([
         key: runtime.applicationKey,
         tenant: runtime.tenantId,
       });
-      await client.agentManifests.save({
+      await client.agents.publish({
         agent: Agent({ id: "writer", name: "Writer" }).instructions("Write files.").build(),
         runtime: { kind: "pod" },
       });
-      await client.agents.put("env-long", { manifest: "writer" });
-      const session = await client.createSession({ id: "long", agent: "env-long", ownerUserId: "ada" });
+      await client.workspaces.put("env-long");
+      const session = await client.createSession({ id: "long", agent: "writer", workspace: "env-long", ownerUserId: "ada" });
       for (let turn = 0; turn < TURNS; turn++) {
         await session.input(`Write batch ${turn}.`, { idempotencyKey: `m${turn}` });
         expect((await settle(session)).status).toBe("completed");

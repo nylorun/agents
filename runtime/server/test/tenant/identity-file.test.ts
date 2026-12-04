@@ -5,8 +5,12 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { IdentityFileError, JWKS_FETCH_DEFAULTS, parseIdentityFile } from "../../src/tenant/identity-file.js";
+import { IdentityFileError, JWKS_FETCH_DEFAULTS, parseIdentityFile as parseIdentityFileOf } from "../../src/tenant/identity-file.js";
 import { createTrustedIssuers, MAX_ISSUER_TOKEN_BYTES } from "../../src/tenant/issuers.js";
+
+/** This suite's identity files are protocol 18's. */
+const parseIdentityFile = (text: string, where?: string, options: Parameters<typeof parseIdentityFileOf>[2] = {}) =>
+  parseIdentityFileOf(text, where, { protocol: 18, ...options });
 
 const BASE = {
   name: "keycloak",

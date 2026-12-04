@@ -1,20 +1,20 @@
 /**
  * The end-to-end test of MCP credentials without OAuth, and the rest of the MCP client: one
  * agent, run end to end over the Runtime and Management APIs, the way an operator and an app
- * would. The operator saves the agent manifest, whose runtime section declares a secret slot per
- * credential; the app makes the Agents and fills their vaults; the operator previews a server's
- * tools with an Agent's credentials. The agent reaches
+ * would. The operator publishes the agent, whose runtime section declares a secret slot per
+ * credential; the app makes the workspaces and fills their vaults; the operator previews a
+ * server's tools with a workspace's credentials. The agent reaches
  *
  * - `keyed`, an MCP server taking two headers (`headers`);
  * - `personal`, one taking the session owner's own token (`bearer`), which only the owner's
- *   Agent holds;
+ *   workspace holds;
  * - `vendor`, named `https://vendor.test/mcp` in the manifest, whose credential sends it to a
  *   fake gateway (`via`) with the owner in an identity header;
  * - `locked`, which answers `401` to a call; `catalog`, whose tools are deferred; and `down`,
  *   which stops listening before it is called.
  *
- * The app maps sessions to Agents (protocol 16): an installation session runs on `shared`, Ada's
- * sessions on her own `users/ada`, which holds the shared keys and her token. Each case
+ * The app maps sessions to workspaces: an installation session runs in `shared`, Ada's sessions
+ * in her own `users/ada`, which holds the shared keys and her token. Each case
  * checks what the model saw, what the servers received, and that no credential value
  * reached the session's record. With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes every
  * call; otherwise the Tenant does, in process.
@@ -31,7 +31,7 @@ import type { ModelCall, PromptContentPart } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { withTestSessionStore } from "./support/store.js";
-import { manifestOf, putAgent, putSecret, saveManifest } from "./support/agents.js";
+import { manifestOf, putAgent, putSecret, saveManifest, type SecretBody } from "./support/agents.js";
 
 const APP = "r2b-exit-app-key-aaaaaaaaaaaaaaaa";
 const API_KEY = "exit-api-key-plaintext-1a2b3c4d";
@@ -171,7 +171,7 @@ let gateway: Awaited<ReturnType<typeof mcpServer>>;
 let locked: Awaited<ReturnType<typeof mcpServer>>;
 let catalog: Awaited<ReturnType<typeof mcpServer>>;
 let down: Awaited<ReturnType<typeof mcpServer>>;
-/** The installation's Agent, and Ada's own (guarded for her sessions). */
+/** The installation's workspace, and Ada's own (guarded for her sessions). */
 const SHARED = "shared";
 const ADA = "users/ada";
 const sessionIds: string[] = [];
@@ -186,8 +186,11 @@ async function management(path: string, body: unknown) {
   return { status: response.status, text, body: JSON.parse(text) as Record<string, any> };
 }
 
-/** Writes slot `name`'s value into each of `agentIds`' vaults. */
-async function credential(agentIds: readonly string[], name: string, body: { value: string } | { headers: Record<string, string> }) {
+/**
+ * Writes secret `name` into each of `agentIds`' (workspaces') vaults. A new workspace has run no
+ * version yet, so it knows no slots: each write is typed, with the slot's binding.
+ */
+async function credential(agentIds: readonly string[], name: string, body: SecretBody) {
   for (const agentId of agentIds) await putSecret(runtime.url, runtime.headers(), agentId, name, body);
 }
 
@@ -201,7 +204,7 @@ const recordOf = (id: string) =>
 
 /**
  * Opens a session of the agent for `owner`, has the model make `script`'s calls, and waits for
- * the turn. Ada's sessions run on her Agent; an installation session on the shared one.
+ * the turn. Ada's sessions run in her workspace; an installation session in the shared one.
  */
 async function run(owner: "u:ada" | "installation", ...script: Step[]) {
   steps = [...script];
@@ -209,7 +212,12 @@ async function run(owner: "u:ada" | "installation", ...script: Step[]) {
   offered = [];
   const id = `exit-${sessionIds.length + 1}`;
   sessionIds.push(id);
-  const session = await client.createSession({ id, agent: owner === "installation" ? SHARED : ADA, ownerUserId: owner });
+  const session = await client.createSession({
+    id,
+    agent: "exit",
+    workspace: owner === "installation" ? SHARED : ADA,
+    ownerUserId: owner,
+  });
   await session.input("go", { idempotencyKey: `m-${id}` });
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
@@ -282,7 +290,7 @@ beforeAll(async () => {
       })),
     ),
   ]);
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
 
   // The operator's part: the agent manifest, each credential a slot of its runtime section.
@@ -312,15 +320,21 @@ beforeAll(async () => {
     }),
   );
 
-  // The app's part: the installation's Agent, Ada's, and each slot's value in each; Ada's own
-  // token only in hers.
+  // The app's part: the installation's workspace, Ada's, and each slot's value in each; Ada's
+  // own token only in hers.
   await putAgent(runtime.url, runtime.headers(), SHARED, { manifest: "exit" });
   await putAgent(runtime.url, runtime.headers(), ADA, { manifest: "exit", owner: "u:ada" });
   const both = [SHARED, ADA];
-  await credential(both, "keyed", { headers: { "X-API-Key": API_KEY, "X-App-Key": APP_KEY } });
-  await credential([ADA], "personal", { value: ADA_TOKEN });
-  await credential(both, "vendor", { headers: { "x-gateway-key": GATEWAY_KEY } });
-  await credential(both, "locked", { value: LOCKED_TOKEN });
+  await credential(both, "keyed", { type: "headers", url: keyed.url, headers: { "X-API-Key": API_KEY, "X-App-Key": APP_KEY } });
+  await credential([ADA], "personal", { type: "bearer", url: personal.url, value: ADA_TOKEN });
+  await credential(both, "vendor", {
+    type: "headers",
+    url: VENDOR_URL,
+    via: gateway.url,
+    identity: { header: "X-User-Id" },
+    headers: { "x-gateway-key": GATEWAY_KEY },
+  });
+  await credential(both, "locked", { type: "bearer", url: locked.url, value: LOCKED_TOKEN });
 }, 60_000);
 
 afterAll(async () => {
@@ -330,7 +344,7 @@ afterAll(async () => {
 
 describe("MCP credentials and client, end to end", () => {
   it("the operator previews a server's tools with an Agent's credentials", async () => {
-    const preview = await management("/v1/tenant/mcp/preview", { url: keyed.url, name: "keyed", agentId: SHARED });
+    const preview = await management("/v1/tenant/mcp/preview", { url: keyed.url, name: "keyed", workspace: SHARED });
     expect(preview.status, preview.text).toBe(200);
     expect(preview.body).toMatchObject({ credentialSent: true, serverInfo: { name: "keyed" } });
     expect(preview.body.tools.map((tool: { serverToolName: string }) => tool.serverToolName)).toEqual(
@@ -339,7 +353,7 @@ describe("MCP credentials and client, end to end", () => {
     expect(preview.body.renamed).toEqual([{ serverToolName: "issues.create", name: "keyed__issues_create" }]);
     expect(keyed.seen.map((request) => request.method)).not.toContain("tools/call");
     // The gateway's server previews through its via, with no identity: no person asked.
-    const vendor = await management("/v1/tenant/mcp/preview", { url: VENDOR_URL, name: "vendor", agentId: SHARED });
+    const vendor = await management("/v1/tenant/mcp/preview", { url: VENDOR_URL, name: "vendor", workspace: SHARED });
     expect(vendor.status, vendor.text).toBe(200);
     expect(vendor.body.tools).toEqual([expect.objectContaining({ modelName: "vendor__echo" })]);
     expect(gateway.seen.at(-1)!.headers["x-user-id"]).toBeUndefined();

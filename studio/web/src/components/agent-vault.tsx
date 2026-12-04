@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
-import type { AgentView } from "@nylorun/agents";
+import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import { Plus, X } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
@@ -63,7 +63,7 @@ export function AgentVault({
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const id = agent.id;
-  const load = useCallback((signal: AbortSignal) => sdk.agents.secrets.list(id, { signal }), [sdk, id]);
+  const load = useCallback((signal: AbortSignal) => sdk.workspaces.secrets.list(id, { signal }), [sdk, id]);
   const read = useRead(load);
   const [search, setSearch] = useState("");
   const [value, setValue] = useState<"any" | "set" | "unset">("any");
@@ -86,7 +86,7 @@ export function AgentVault({
     setError("");
     setNotice("");
     try {
-      await sdk.agents.secrets.delete(id, row.name);
+      await sdk.workspaces.secrets.delete(id, row.name);
       setPanel(undefined);
       setNotice(`Deleted ${row.name}.`);
       read.reload();
@@ -190,7 +190,7 @@ export function AgentVault({
           actions={actions(open, true)}
           onClose={() => setPanel(undefined)}
           onSave={async (body) => {
-            const written = await sdk.agents.secrets.put(id, open.name, body);
+            const written = await sdk.workspaces.secrets.put(id, open.name, body);
             if (leaks(written, "headers" in body ? Object.values(body.headers) : [body.value]))
               throw new Error("The Runtime returned the secret.");
             setPanel(undefined);

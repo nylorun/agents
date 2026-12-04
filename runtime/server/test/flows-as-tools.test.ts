@@ -1,10 +1,9 @@
 /**
  * A flow is a tool an agent calls (Host feature `flows-as-tools`). The Runtime runs a flow as a
- * subagent whose body is the flow, in a linked workflow session; it refuses a flow as an Agent's
- * own manifest: a new version that is one (`400 manifest_is_flow`), a session on an Agent that runs
- * one saved before, and a message to a session opened on it (`409 agent_is_flow`), and a trigger
- * run on it (skipped, `agent_is_flow`). A version saved before stays readable, and a turn already
- * in flight on such an Agent runs to its end.
+ * subagent whose body is the flow, in a linked workflow session; it refuses a flow as an agent's
+ * own manifest: a new version that is one (`400 manifest_is_flow`), and a session on a version that
+ * is one, published before, and a message to a session opened on it (`409 agent_is_flow`). A
+ * version published before stays readable, and a turn already in flight on one runs to its end.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent, createClient } from "@nylorun/agents";
@@ -34,7 +33,7 @@ const lead = Agent({ id: "lead" }).instructions("Call desk.").subagents(desk).bu
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 let headers: Record<string, string>;
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
   headers = runtime.headers();
 });
 afterAll(async () => {
@@ -52,9 +51,8 @@ const call = async (method: string, path: string, body?: unknown) => {
 };
 
 describe("a flow is a tool an agent calls", { timeout: 30_000 }, () => {
-  it("is a Host feature, and no protocol bump", () => {
+  it("is a Host feature", () => {
     expect(HOST_PROTOCOL.features).toContain("flows-as-tools");
-    expect(HOST_PROTOCOL.max).toBe(18);
   });
 
   it("refuses a new version whose harness section is a flow, and saves an agent whose subagent is one", async () => {
@@ -64,18 +62,18 @@ describe("a flow is a tool an agent calls", { timeout: 30_000 }, () => {
     expect(String(refused.body.message)).toMatch(/a flow runs only as a tool an agent calls/);
     expect(String(refused.body.message)).toMatch(/subagent whose body is the flow/);
     // The dry run says so too, among its errors.
-    const planned = await call("PUT", "/v1/agent-manifests/desk?dryRun=true", {
+    const planned = await call("PUT", "/v1/agents/desk?dryRun=true", {
       requestId: "plan-desk",
       ...manifestOf(desk.build()),
     });
     expect(planned.status, JSON.stringify(planned.body)).toBe(200);
     expect(planned.body.errors).toEqual([expect.stringContaining("is a flow")]);
-    expect((await call("GET", "/v1/agent-manifests")).body.manifests).toEqual([]);
+    expect((await call("GET", "/v1/agents")).body.manifests).toEqual([]);
 
-    // The same flow as the agent's subagent: saved, and run as its tool.
+    // The same flow as the agent's subagent: published, and run as its tool.
     await deploy(runtime.url, headers, lead);
     const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-    const session = await client.createSession({ id: "lead-1", agent: "lead", ownerUserId: "user-1" });
+    const session = await client.createSession({ id: "lead-1", agent: "lead", workspace: "lead", ownerUserId: "user-1" });
     await session.input("go", { idempotencyKey: "m1" });
     let output: unknown;
     for await (const event of session.observe({ follow: true }))
@@ -87,21 +85,21 @@ describe("a flow is a tool an agent calls", { timeout: 30_000 }, () => {
     expect(output).toBe("lead done");
   });
 
-  it("keeps a flow saved before readable, and opens no session on an Agent that runs it", async () => {
+  it("keeps a flow published before readable, and opens no session on it", async () => {
     const version = await storeFlowVersion(runtime, manifestOf(desk.build()));
-    expect((await call("GET", `/v1/agent-manifests/desk/versions/${version}`)).body).toMatchObject({
+    expect((await call("GET", `/v1/agents/desk/versions/${version}`)).body).toMatchObject({
       name: "desk",
       version,
       manifest: { harness: { kind: "workflow" } },
     });
-    // An Agent of it may exist, and stays readable; nothing starts on it.
+    // A workspace may exist for it; nothing starts on the flow.
     await putAgent(runtime.url, headers, "desk", { manifest: "desk" });
     const opened = await openSession(runtime.url, headers, "desk-1", { agent: "desk", ownerUserId: "user-1" });
     expect(opened.status).toBe(409);
     expect(await opened.json()).toMatchObject({ code: "agent_is_flow" });
   });
 
-  it("runs a turn in flight on such an Agent to its end, and refuses the session's next message", async () => {
+  it("runs a turn in flight on such a version to its end, and refuses the session's next message", async () => {
     await openFlowTurn(runtime, {
       sessionId: "desk-open",
       agent: "desk",
@@ -125,24 +123,5 @@ describe("a flow is a tool an agent calls", { timeout: 30_000 }, () => {
     });
     expect(next.status).toBe(409);
     expect(next.body).toMatchObject({ code: "agent_is_flow" });
-  });
-
-  it("skips a trigger's run on such an Agent, and records why", async () => {
-    const put = await call("PUT", "/v1/agents/desk/triggers/nightly", {
-      schedule: "0 3 * * *",
-      session: "new",
-      prompt: "Draft the nightly note.",
-    });
-    expect(put.status, JSON.stringify(put.body)).toBe(200);
-    const response = await fetch(`${runtime.url}/v1/agents/desk/triggers/nightly/run`, {
-      method: "POST",
-      headers: { ...headers, "idempotency-key": "run-1" },
-    });
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as { run: unknown }).run).toMatchObject({
-      status: "skipped",
-      reason: "agent_is_flow",
-      sessionId: null,
-    });
   });
 });

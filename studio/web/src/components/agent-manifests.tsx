@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { AgentManifestView } from "@nylorun/agents";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { FolderTree, X } from "lucide-react";
@@ -17,6 +17,7 @@ import { fullTime, shortTime } from "@/time-format";
 import { Button } from "@/components/ui/button";
 import { ReadState } from "@/components/resource-layout";
 import { NewAgentSheet } from "@/components/agents";
+import { useStartSession } from "@/components/new-session";
 import { UploadFolder } from "@/components/folder-upload";
 import { ManifestSource } from "@/components/manifest-source";
 import { ViewOption, ViewSwitch } from "@/components/view-switch";
@@ -59,10 +60,10 @@ type Type = "any" | "agent" | "flow";
 type Use = "any" | "used" | "unused";
 
 /**
- * The Tenant's agent manifests (protocol 16): one line each with its latest version,
- * the kind of Agent it makes, how many Agents were made from it and when it was saved, searched
- * and filtered on top. A manifest is not edited here: its folder is saved from its repository
- * (`nylorun apply`) or uploaded (Upload folder). A row opens the manifest beside the
+ * The Tenant's agents (protocol 19): one line each with its latest version, the kind of sandbox
+ * its sessions get, how many workspaces' sandboxes were last pointed at it and when it was
+ * published, searched and filtered on top. An agent is not edited here: its folder is published
+ * from its repository (`nylorun apply`) or uploaded (Upload folder). A row opens the manifest beside the
  * list (`?selected=<name>&version=<n>`), as a readable spec or, with `&view=source`, the folder
  * it was saved from.
  */
@@ -77,7 +78,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
   const [type, setType] = useState<Type>("any");
   const [use, setUse] = useState<Use>("any");
   const [creating, setCreating] = useState<{ name: string; version: number }>();
-  const navigate = useNavigate();
+  const startSession = useStartSession();
   const manifests = [...catalog.manifests].sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map<string, number>();
   for (const agent of catalog.agents)
@@ -135,7 +136,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
             onChange={setType}
           />
           <FilterMenu
-            label="Agents"
+            label="Workspaces"
             value={use}
             options={[
               { value: "any", label: "Any" },
@@ -162,7 +163,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
               {wide ? <th className={headClass}>Description</th> : null}
               <th className={`${headClass} w-20`}>Latest</th>
               <th className={`${headClass} w-28`}>Kind</th>
-              <th className={`${headClass} w-20 text-right`}>Agents</th>
+              <th className={`${headClass} w-20 text-right`}>Workspaces</th>
               {wide ? <th className={`${headClass} w-36`}>Saved</th> : null}
               <th className={`${headClass} w-12`}>
                 <span className="sr-only">Actions</span>
@@ -246,7 +247,11 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
                         actions={[
                           { label: "Open", onSelect: () => open(manifest.name) },
                           {
-                            label: `New Agent from v${manifest.version}…`,
+                            label: `New session on v${manifest.version}`,
+                            onSelect: () => startSession({ agent: `${manifest.name}@${manifest.version}` }),
+                          },
+                          {
+                            label: `New workspace from v${manifest.version}…`,
                             onSelect: () => setCreating({ name: manifest.name, version: manifest.version }),
                           },
                           { label: "Copy name", onSelect: () => void navigator.clipboard.writeText(manifest.name) },
@@ -271,6 +276,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
           onVersion={(v) => open(selected, v)}
           onView={(v) => open(selected, version, v)}
           onCreate={(v) => setCreating({ name: selected, version: v })}
+          onStart={(v) => startSession({ agent: `${selected}@${v}` })}
           onClose={() => open()}
         />
       ) : null}
@@ -281,10 +287,10 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
           manifest={creating.name}
           version={creating.version}
           onClose={() => setCreating(undefined)}
-          onCreated={(agent) => {
+          onCreated={(agent, ref) => {
             setCreating(undefined);
             catalog.reload();
-            void navigate(agentPath(agent.id));
+            startSession({ agent: ref, workspace: agent.id });
           }}
         />
       ) : null}
@@ -307,6 +313,7 @@ function ManifestPane({
   onVersion,
   onView,
   onCreate,
+  onStart,
   onClose,
 }: Readonly<{
   tenantId: string;
@@ -317,13 +324,15 @@ function ManifestPane({
   onVersion: (version: number) => void;
   onView: (view: PaneView) => void;
   onCreate: (version: number) => void;
+  /** Opens a session on that version, in a workspace of its own. */
+  onStart: (version: number) => void;
   onClose: () => void;
 }>) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
-  const loadVersions = useCallback((signal: AbortSignal) => sdk.agentManifests.versions(name, { signal }), [sdk, name]);
+  const loadVersions = useCallback((signal: AbortSignal) => sdk.agents.versions(name, { signal }), [sdk, name]);
   const versions = useRead(loadVersions);
   const loadVersion = useCallback(
-    (signal: AbortSignal) => sdk.agentManifests.get(name, version, { signal }),
+    (signal: AbortSignal) => sdk.agents.get(name, version, { signal }),
     [sdk, name, version],
   );
   const read = useRead(loadVersion);
@@ -370,7 +379,8 @@ function ManifestPane({
           actions={
             shown
               ? [
-                  { label: `New Agent from v${shown.version}…`, onSelect: () => onCreate(shown.version) },
+                  { label: `New session on v${shown.version}`, onSelect: () => onStart(shown.version) },
+                  { label: `New workspace from v${shown.version}…`, onSelect: () => onCreate(shown.version) },
                   { label: json ? "Hide JSON" : "View JSON", onSelect: () => setJson((on) => !on) },
                   { label: "Copy name", onSelect: () => void navigator.clipboard.writeText(name) },
                 ]
@@ -409,18 +419,18 @@ function ManifestPane({
               <div className="space-y-3 px-5 pt-4 pb-1">
                 {shown.manifest.description ? <p className="text-sm">{shown.manifest.description}</p> : null}
                 <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-                  <span className="mr-1 text-muted-foreground">Agents</span>
+                  <span className="mr-1 text-muted-foreground">Workspaces</span>
                   {agents.length ? (
                     agents.map((agent) => (
                       <Link
                         key={agent.id}
                         to={agentPath(agent.id)}
-                        title={`${agent.id} · ${stateLabel(agent.state)} · runs v${agent.resolvedVersion}, ${agent.tracking === "tracking" ? "tracking" : "pinned"}`}
+                        title={`${agent.id} · ${stateLabel(agent.state)} · its sandbox runs v${agent.sandboxAgent?.version ?? "—"}`}
                         className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs hover:bg-muted"
                       >
                         <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", stateDot(agent.state))} />
                         <span className="truncate font-mono">{agent.id}</span>
-                        <span className="text-muted-foreground">v{agent.resolvedVersion}</span>
+                        <span className="text-muted-foreground">v{agent.sandboxAgent?.version ?? "—"}</span>
                       </Link>
                     ))
                   ) : (

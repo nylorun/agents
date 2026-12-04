@@ -98,6 +98,8 @@ export async function runFlow(
   client: AgentsClient,
   options: {
     readonly agent?: string;
+    /** Where the caller's session runs (protocol 19): a workspace id, or a session's. Default: its own. */
+    readonly workspace?: string;
     readonly sessionId: string;
     readonly message: string;
     readonly ownerUserId?: string;
@@ -107,6 +109,7 @@ export async function runFlow(
   const session = await client.createSession({
     id: options.sessionId,
     agent: options.agent ?? CALLER,
+    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ownerUserId: options.ownerUserId ?? "user-1",
   });
   const seen: FlowEvent[] = [];

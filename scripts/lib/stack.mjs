@@ -21,6 +21,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { root, run } from "./repo.mjs";
+import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 
 /** Tags `ensureImages` builds when no image is named in the environment. */
 export const LOCAL_IMAGES = Object.freeze({
@@ -432,8 +433,8 @@ export async function hostTenant(stack) {
   return { id: tenant.id, key: await key };
 }
 
-/** The protocol the checks speak: the Host accepts 16 only (protocol 16, agents from one manifest). */
-export const PROTOCOL = "16";
+/** The protocol the checks speak: this checkout's clients' (`PROTOCOL_VERSION`). */
+export const PROTOCOL = String(PROTOCOL_VERSION);
 
 /**
  * Headers for the Tenant's APIs (an application key for the Runtime API, a management key for

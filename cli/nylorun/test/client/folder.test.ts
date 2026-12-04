@@ -94,7 +94,7 @@ describe("nylorun init and check", () => {
       ],
     });
     expect(deps.lines.at(-1)).toBe(
-      "Next: nylorun check ../agents/hello, then nylorun apply ../agents/hello --agent to save it and make the Agent hello, then nylorun chat hello.",
+      "Next: nylorun check ../agents/hello, then nylorun apply ../agents/hello to publish it, then nylorun chat hello.",
     );
 
     // A second folder beside it changes nothing of the project's.
@@ -102,7 +102,7 @@ describe("nylorun init and check", () => {
     expect(await initCommand(again, ["agents/other"])).toBe(0);
     expect(again.lines).toEqual([
       "Wrote agents/other/AGENT.md.",
-      "Next: nylorun check agents/other, then nylorun apply agents/other --agent to save it and make the Agent other, then nylorun chat other.",
+      "Next: nylorun check agents/other, then nylorun apply agents/other to publish it, then nylorun chat other.",
     ]);
     expect(JSON.parse(await readFile(join(dir, ".vscode", "settings.json"), "utf8"))).toEqual(settings);
 
@@ -123,11 +123,11 @@ describe("nylorun init and check", () => {
     for (const url of urls) expect(ids).toContain(url);
   });
 
-  it("--example scaffolds an MCP server and a trigger that check without an error", async () => {
+  it("--example scaffolds an MCP server that checks without an error", async () => {
     const dir = await temporaryDir();
     const deps = await remote(dir);
     expect(await initCommand(deps, ["hello", "--example"])).toBe(0);
-    expect(deps.lines[0]).toBe("Wrote hello/: AGENT.md, mcp.json, triggers/new-order.md, README.md.");
+    expect(deps.lines[0]).toBe("Wrote hello/: AGENT.md, mcp.json, README.md.");
     expect(await readFile(join(dir, "hello", "mcp.json"), "utf8")).toContain('"Authorization": "Bearer ${ORDERS_MCP_TOKEN}"');
     expect(await checkCommand(deps, ["hello", "--json"])).toBe(0);
     const [report] = JSON.parse(deps.lines.at(-1)!).folders;
@@ -136,7 +136,7 @@ describe("nylorun init and check", () => {
     expect(report.manifest.harness.tools).toBeUndefined();
     expect(report.manifest.harness.mcpServers).toMatchObject({ orders: { url: "https://orders.example.com/mcp" } });
     expect(Object.keys(report.manifest.runtime.secrets).sort()).toEqual(["ORDERS_MCP_TOKEN"]);
-    expect(Object.keys(report.manifest.runtime.triggers)).toEqual(["new-order"]);
+    expect(report.manifest.runtime.triggers).toBeUndefined();
     await expect(initCommand(deps, ["hello", "--example"])).rejects.toMatchObject({ exitCode: 1 });
   });
 
@@ -270,7 +270,7 @@ describe("nylorun apply on an agent folder", () => {
         held.add(path);
         return json({ sha256: path.slice(10), size: 1 }, 201);
       }
-      if (path.startsWith("/v1/agent-manifests/support")) {
+      if (path.startsWith("/v1/agents/support")) {
         expect(new Headers(init!.headers).get("content-type")).toBe(AGENT_FOLDER_MEDIA_TYPE);
         if (path.endsWith("?dryRun=true"))
           return json({
@@ -293,15 +293,15 @@ describe("nylorun apply on an agent folder", () => {
     });
     expect(await applyCommand(deps, ["support"])).toBe(0);
     expect(deps.lines).toEqual(["support: new, version 1", "  support/README.md info: Kept with the source"]);
-    expect(deps.errors).toEqual(["Saved agent manifest support version 1 on http://runtime.test."]);
+    expect(deps.errors).toEqual(["Published agent support version 1 on http://runtime.test."]);
     const calls = deps.fetch.requests
       .filter((request) => !request.url.endsWith("/health"))
       .map((request) => `${request.init?.method ?? "GET"} ${request.url.slice(URL_.length)}`);
     expect(calls.filter((call) => !call.startsWith("HEAD"))).toEqual([
       `PUT /v1/files/sha256:${hex(AGENT)}`,
       `PUT /v1/files/sha256:${hex("# Support\n")}`,
-      "PUT /v1/agent-manifests/support?dryRun=true",
-      "PUT /v1/agent-manifests/support",
+      "PUT /v1/agents/support?dryRun=true",
+      "PUT /v1/agents/support",
     ]);
   });
 
@@ -310,7 +310,7 @@ describe("nylorun apply on an agent folder", () => {
     await write(dir, { "support/AGENT.md": AGENT });
     const deps = await remote(dir, (method, path) => {
       if (method === "HEAD") return new Response(null, { status: 200 });
-      if (path === "/v1/agent-manifests/support?dryRun=true")
+      if (path === "/v1/agents/support?dryRun=true")
         return json({
           name: "support",
           from: 1,

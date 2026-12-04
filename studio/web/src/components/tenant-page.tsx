@@ -50,26 +50,26 @@ const tabTrigger =
 /** A tab's content: it fills the page below the tabs and scrolls on its own. */
 const tabContent = "flex min-h-0 flex-1 flex-col overflow-auto data-[state=inactive]:hidden";
 
-type ResetScope = "sessions" | "agents" | "all";
+type ResetScope = "sessions" | "workspaces" | "all";
 
 const RESETS: Record<ResetScope, { label: string; confirm: string; done: string }> = {
   sessions: {
     label: "Reset sessions…",
     confirm:
-      "Reset sessions? Every session is deleted with its record and its artifacts, once the turns in progress end. Agents, manifests and settings stay. This cannot be undone.",
+      "Reset sessions? Every session is deleted with its record and its artifacts, and so is every workspace a session made for itself, once the turns in progress end. Agents, kept workspaces and settings stay. This cannot be undone.",
     done: "Every session was deleted.",
   },
-  agents: {
-    label: "Reset Agents…",
+  workspaces: {
+    label: "Reset workspaces…",
     confirm:
-      "Reset Agents? Every Agent is deleted with its vault, disk, memories and triggers, once the turns in progress end. Sessions stay but can take no new turn; manifests and settings stay. This cannot be undone.",
-    done: "Every Agent was deleted.",
+      "Reset workspaces? Every workspace is deleted with its vault, its disk and every session in it, once the turns in progress end. Agents and settings stay. This cannot be undone.",
+    done: "Every workspace was deleted.",
   },
   all: {
     label: "Reset everything…",
     confirm:
-      "Reset everything? Every session, Agent, agent manifest and artifact is deleted, with the model usage and budgets, once the turns in progress end. The Tenant's models, settings, tool policy, limits and keys stay. This cannot be undone.",
-    done: "The Tenant was reset: its sessions, Agents, manifests, artifacts, usage and budgets were deleted.",
+      "Reset everything? Every session, workspace, agent and artifact is deleted, with the model usage and budgets, once the turns in progress end. The Tenant's models, settings, tool policy, limits and keys stay. This cannot be undone.",
+    done: "The Tenant was reset: its sessions, workspaces, agents, artifacts, usage and budgets were deleted.",
   },
 };
 
@@ -143,7 +143,7 @@ export function TenantPage({
   const model = s ? modelText(s.model) : undefined;
   const actions: MenuAction[] = [
     { label: "Copy Tenant ID", onSelect: () => void navigator.clipboard.writeText(tenant.id) },
-    ...(["sessions", "agents", "all"] as const).map((scope, index) => ({
+    ...(["sessions", "workspaces", "all"] as const).map((scope, index) => ({
       label: RESETS[scope].label,
       onSelect: () => void reset(scope),
       destructive: true,
@@ -181,7 +181,7 @@ export function TenantPage({
                 </span>
                 <Dot />
                 <span>
-                  {s.agents.length === 1 ? "1 Agent" : `${s.agents.length} Agents`} ·{" "}
+                  {s.workspaces.length === 1 ? "1 workspace" : `${s.workspaces.length} workspaces`} ·{" "}
                   {s.counts.sessions === 1 ? "1 session" : `${s.counts.sessions} sessions`}
                 </span>
               </>
@@ -219,7 +219,7 @@ export function TenantPage({
           <ModelSettings {...props} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`compute:${tabRevision}`} value="compute" className={tabContent}>
-          <TenantCompute {...props} {...(s ? { agents: s.agents.length } : {})} />
+          <TenantCompute {...props} {...(s ? { agents: s.workspaces.length } : {})} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content key={`policy:${tabRevision}`} value="policy" className={tabContent}>
           <TenantPolicy {...props} manifests={catalog.manifests.map((m) => m.name)} />

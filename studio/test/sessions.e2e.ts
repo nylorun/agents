@@ -286,15 +286,15 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     };
     if (path === "/health") return send(200, { status: "ok", protocol });
     if (path === "/v1/tenant") return send(200, { tenant: { id: TENANT, name: "orders" } });
-    if (path === "/v1/agents") return send(200, { agents: agents() });
-    const agentMatch = /^\/v1\/agents\/([^/]+)$/u.exec(path);
+    if (path === "/v1/workspaces") return send(200, { workspaces: agents() });
+    const agentMatch = /^\/v1\/workspaces\/([^/]+)$/u.exec(path);
     if (agentMatch) {
       const found = agents().find((agent) => agent.id === decodeURIComponent(agentMatch[1]!));
       return found ? send(200, found) : send(404, { code: "not_found", message: "Agent not found" });
     }
-    if (path === "/v1/agent-manifests")
+    if (path === "/v1/agents")
       return send(200, { manifests: [MANIFESTS.orders![2], MANIFESTS.shipping![1]] });
-    const manifestMatch = /^\/v1\/agent-manifests\/([^/]+)(?:\/versions\/(\d+))?$/u.exec(path);
+    const manifestMatch = /^\/v1\/agents\/([^/]+)(?:\/versions\/(\d+))?$/u.exec(path);
     if (manifestMatch) {
       const versions = MANIFESTS[manifestMatch[1]!]!;
       return send(200, versions[Number(manifestMatch[2] ?? Math.max(...Object.keys(versions).map(Number)))]);

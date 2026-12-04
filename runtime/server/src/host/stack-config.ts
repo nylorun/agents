@@ -433,10 +433,11 @@ export interface TenantSettings {
    */
   managementKeyFile?: string;
   /**
-   * `NYLORUN_RUNTIME_PROTOCOL`: the protocol the Host speaks, `18` (default) or `19` (agents as
-   * definitions, workspaces where sessions run). A Host speaks one; a client of the other gets `426`.
+   * `NYLORUN_RUNTIME_PROTOCOL`: the protocol the Host speaks, `19` (default: agents as
+   * definitions, workspaces where sessions run) or `18` (Agents made from agent manifests, for
+   * protocol 16–18 clients). A Host speaks one; a client of the other gets `426`.
    */
-  protocol?: 19;
+  protocol?: 18;
 }
 
 export class StackConfigError extends Error {
@@ -1070,7 +1071,7 @@ function parseTenant(env: EnvSnapshot): TenantSettings {
   const creation = read(env, "NYLORUN_TENANT_CREATION") ?? "off";
   if (creation !== "on" && creation !== "off")
     throw new StackConfigError(`NYLORUN_TENANT_CREATION must be on or off, not ${creation}`);
-  const protocol = read(env, "NYLORUN_RUNTIME_PROTOCOL")?.trim() ?? "18";
+  const protocol = read(env, "NYLORUN_RUNTIME_PROTOCOL")?.trim() ?? "19";
   if (protocol !== "18" && protocol !== "19")
     throw new StackConfigError(`NYLORUN_RUNTIME_PROTOCOL must be 18 or 19, not ${protocol}`);
   return {
@@ -1079,7 +1080,7 @@ function parseTenant(env: EnvSnapshot): TenantSettings {
     ...(creation === "on" ? { creation: true } : {}),
     ...(identityFile ? { identityFile } : {}),
     ...(managementKeyFile ? { managementKeyFile } : {}),
-    ...(protocol === "19" ? { protocol: 19 as const } : {}),
+    ...(protocol === "18" ? { protocol: 18 as const } : {}),
   };
 }
 

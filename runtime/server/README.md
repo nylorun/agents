@@ -4,7 +4,7 @@ The independent OSS **Runtime Host** consumes `@nylorun/harness/run` and
 `@nylorun/core/contracts`. Cloud installs published `@nylorun/harness` from npm
 and does not import this package. Every Tenant serves two APIs on one URL: the
 **Runtime API** for developers (agents, sessions with AG-UI and
-A2A, Environments and their secrets, artifacts), whose client is `@nylorun/agents`, and the
+A2A, workspaces and their secrets, artifacts), whose client is `@nylorun/agents`, and the
 **Management API** for operators (`/v1/tenant/*`), whose client is `@nylorun/admin`.
 
 Requires Node 24+. Build from the repository root:
@@ -43,8 +43,8 @@ or deleted key stops authenticating at once. A database written by a Runtime tha
 database (`tenant_<id>` schemas), or by a pre-release build of one Tenant per database
 (`schema_version` tables), is refused: this release starts fresh on a new database. Restate runs one advance of a session at a time, delivers its wakes and holds
 its timers and the Tenant's sweep (Durable Session Execution), and journals no effect:
-checkpoints, effects, events and the outbox are the Session Store's, and a wake or a pod
-Environment's reconcile is written to the outbox in the transaction that causes it, so a commit
+checkpoints, effects, events and the outbox are the Session Store's, and a wake or a
+workspace sandbox's reconcile is written to the outbox in the transaction that causes it, so a commit
 never loses it; every session's events are relayed from the record to
 its own S2 stream, which history and SSE read (Durable Streams). One image runs every **service**,
 and `--service` picks what a process runs: `core` serves the Runtime API, the
@@ -102,7 +102,7 @@ is refused with `409 run_stale`. A `gates` process needs only
 (`NYLORUN_GATES_LISTEN_HOST`, `NYLORUN_GATES_LISTEN_PORT`, default 4100, and
 `NYLORUN_GATES_ALLOWED_HOSTS`) and the Host's `tenant/` directory, which it
 never writes; it serves the database's one Tenant. A session's MCP servers
-get their credentials from the vault of its Environment only: a `bearer` token
+get their credentials from the vault of its workspace only: a `bearer` token
 or a `headers` map per URL, sent to an MCP gateway instead when it has `via`,
 with the session owner in its identity header
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)); the credential resolver is gone
@@ -111,7 +111,7 @@ with the session owner in its identity header
 (`--service gates,keys,egress`, for pod sandboxes) the same process runs
 egress-gate on `NYLORUN_EGRESS_LISTEN_HOST`:`NYLORUN_EGRESS_LISTEN_PORT`
 (default `0.0.0.0:4200`): a CONNECT proxy that admits a pod's egress token and
-tunnels only to the hosts its Environment allows (`network.allowedHosts`), on 443 or 80, never to a
+tunnels only to the hosts its sandbox allows (`network.allowedHosts`), on 443 or 80, never to a
 private address. `NYLORUN_PACKING` (`combined` or `split`) is logged at startup.
 
 The Host has one listener, which serves both APIs. Host work runs on the machine
@@ -171,7 +171,7 @@ are refused from browsers before they are looked up. The Runtime sends no CORS h
 `OPTIONS` with `204` and `Allow` only: the operator's reverse proxy answers preflights
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#calling-the-runtime-from-browsers-and-apps)). Missing or
 unsupported protocol → `426` before authentication, unless the request sends neither
-`Nylorun-Protocol` nor `Authorization` (the Host serves protocol 15 only; protocol 15 moves
+`Nylorun-Protocol` nor `Authorization` (the Host serves protocol 19, below; protocol 15 moves
 `read_artifact` and `save_artifact` to our harness, which runs them over the Harness API's
 artifact seam, and closes every agent session that pinned them; protocol 14 adds
 environment manifests (`/v1/environment-manifests/{name}`): an Environment is made from one
@@ -222,8 +222,8 @@ https://cdn.jsdelivr.net/npm/@nylorun/runtime@<version>/dist/management-openapi.
 ```
 
 Each document has described tags, in the order a developer uses them. The Runtime API's are
-grouped (`x-tagGroups`): Agents (Agents, Definition files), Sessions (Sessions API, AG-UI,
-A2A), Environments, Artifacts and Service (health, readiness, `/v1/me`, the JWKS and the
+grouped (`x-tagGroups`): Agents (Agents, Definition files, Workspaces), Sessions (Sessions API,
+AG-UI, A2A), Artifacts and Service (health, readiness, `/v1/me`, the JWKS and the
 document; the `/openapi.json` alias is served but not listed). The Management API's are
 Tenant, Application keys, Models, Credential coverage, MCP servers, Signing keys and Settings. Each operation's
 `security` says which credentials it takes (application key and trusted issuer's token in
@@ -231,7 +231,9 @@ the Runtime API; management key in the Management API), and its
 `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields say
 who may call it. Event streams are `text/event-stream` with an `itemSchema`. `runtime/server/openapi/` holds the committed snapshots: a change to a route changes
 them (`node scripts/build-openapi.mjs --write`), and `check-package` fails until they are
-updated.
+updated. `openapi.json` and `management-openapi.json` describe protocol 19, the default;
+`openapi-18.json` and `management-openapi-18.json` describe a Host started with
+`NYLORUN_RUNTIME_PROTOCOL=18`.
 
 ## Embedding and tests
 
@@ -256,15 +258,15 @@ const runtime = await startEphemeralRuntime({
 });
 ```
 
-Save agents with `PUT /v1/agents/{agentId}` using the application principal (`saveAgent`
-in `@nylorun/agents`). The Runtime runs the agent from its manifest and never calls your
+Publish agents with `PUT /v1/agents/{name}` using the application principal
+(`client.agents.publish` in `@nylorun/agents`). The Runtime runs the agent from its manifest and never calls your
 code during a session: a definition with a tool that would (`tool({ run })`, a flow's tool
 stage) is refused, and so is an HTTP tool (`400 http_tools_removed`: HTTP tools are no longer
 supported). Your services are reached as tools through remote MCP servers, whose URLs must be
 reachable from the Runtime. Each URL gets a
-credential in the vault of the Environment a session names (`PUT
-/v1/environments/{id}/secrets/{name}`), the operator previews an MCP server's tools
-(`nylorun tenant mcp inspect --environment <id>`),
+credential in the vault of the workspace a session runs in (`PUT
+/v1/workspaces/{id}/secrets/{name}`), the operator previews an MCP server's tools
+(`POST /v1/tenant/mcp/preview` with `workspace`),
 and the manifest says which tools are enabled, and which to defer (a hint the harness
 follows; [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)). Which calls wait for a
 person, or are refused, is the Tenant's tool policy, which names an MCP tool by `server` and
@@ -284,10 +286,10 @@ read from Durable Streams (S2). An advance owns its session through a lease with
 an epoch; a Worker that takes over after a crash marks in-flight model effects
 `uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
-A session that names an Environment of kind `pod` gets a sandbox, its spec pinned
-on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
+A session whose agent version has a runtime of kind `pod` runs in its workspace's sandbox, its
+spec pinned on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
 (protocol 15), and runs the calls in it. The agent declares nothing, and no tool name is
-reserved: each call names what runs it. The Tenant owns each Environment; backend names are
+reserved: each call names what runs it. The Tenant owns each workspace; backend names are
 prefixed `nylorun-<tenant-id>-`.
 
 ## Local Project workflow
@@ -319,7 +321,7 @@ Definitions have no `agent.run()`; applications use `@nylorun/agents`.
 ## Session reads
 
 Hosts advertising `session-reads` serve pinned session manifests, recorded usage, model-call
-pages and opt-in session/history/Environment pagination. `calls-export` adds the Management API's
+pages and opt-in session/history/workspace pagination. `calls-export` adds the Management API's
 unfiltered, resumable model ledger export (`GET /v1/tenant/calls/model`, a management key) in
 safe transaction order. `tool-calls` adds `GET /v1/sessions/{id}/calls/tool`: each tool call of
 the session from the effect journal, with its input, status and sends. Existing list/history
@@ -333,21 +335,23 @@ Hosts advertising `session-delete` serve `DELETE /v1/sessions/{id}` (`session.de
 commands and artifacts) and the sessions of flows it opened; the usage ledger keeps its model
 calls, so the Tenant's usage and budgets do not change. A turn running refuses it
 (`409 session_busy`: cancel the turn first), and a session that is gone answers
-`deleted: false`. The Agent stays. Object store bytes and the session's stream are deleted after
+`deleted: false`. Its workspace stays, unless the session made it for itself (`keep: false`)
+and was the last session in it. Object store bytes and the session's stream are deleted after
 the commit through a deletion outbox the Tenant sweep retries, so a failed delete is tried again
 rather than lost; until its stream is gone, a session with the same id is not opened again
 (`409 session_busy`, with `Retry-After`).
 
-## Protocol 19 (behind `NYLORUN_RUNTIME_PROTOCOL`)
+## Protocol 19: agents, sessions and workspaces
 
-A Host speaks protocol 18 unless `NYLORUN_RUNTIME_PROTOCOL=19` (or `startEphemeralRuntime({
-protocol: 19 })`). It speaks one protocol: a client of the other gets `426`, and `/health`
-reports the range it serves. Released clients speak protocol 18. Under protocol 19:
+A Host speaks protocol 19. `NYLORUN_RUNTIME_PROTOCOL=18` (or `startEphemeralRuntime({
+protocol: 18 })`) keeps it on protocol 18 (agent manifests and Agents) for protocol 16–18
+clients, for this release only. A Host speaks one protocol: a client of the other gets `426`,
+and `/health` reports the range it serves. Under protocol 19:
 
 - **Agents are definitions** at `/v1/agents/{name}`: publish (`PUT`), versions, source, diff and
   delete, as agent manifests are at `/v1/agent-manifests` in protocol 18. A publish moves no
   session; `agents` on a version counts the sessions that pinned it, and a delete is refused while
-  one does (`409 manifest_in_use`). A version's `runtime.lifecycle.deleteAfter` is ignored, with
+  one does (`409 agent_in_use`). A version's `runtime.lifecycle.deleteAfter` is ignored, with
   the warning `lifecycle_delete_after_ignored`.
 - **Workspaces** at `/v1/workspaces`: `POST` (a new `ws_` id, once per `idempotencyKey`), `PUT
   /{id}` (get or create), `GET` (filters `metadata.<key>`, `keep`, `state`; `limit` pages),
@@ -391,8 +395,8 @@ reports the range it serves. Released clients speak protocol 18. Under protocol 
   `GET /v1/tenant/workspace-events` (in place of `/v1/tenant/agent-events`) carry
   `workspace.*` events: `workspace.created`, `.attached`, `.detached`, `.deleted`, the sandbox's
   `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`,
-  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`). Protocol 18 reads
-  keep `agent.*`.
+  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`). A protocol 18 Host's
+  reads keep `agent.*`.
 - **Management API**: `POST /v1/tenant/reset` takes `sessions` (with the workspaces sessions
   made for themselves), `workspaces` (with every session in them) or `all`; `agents` is refused
   with a `fix`. `POST /v1/tenant/credential-coverage` takes `{agent: name | name@n, workspace}`
@@ -404,7 +408,7 @@ reports the range it serves. Released clients speak protocol 18. Under protocol 
 Hosts advertising `turns` keep a turn index, written with the events that change each turn, and
 serve it as a change feed: `GET /v1/turns?changedAfter=<cursor>&limit=<1..500>` pages the turns a
 caller may see in the order they changed (a turn again each time it changes), each with its
-session, Agent, status, start and end, last change, totals and A2A context and task. Pass the
+session, workspace (`agentId`), status, start and end, last change, totals and A2A context and task. Pass the
 page's `cursor` as `changedAfter` to read on; `sessionId` reads one session's turns. An application
 key reads the whole Tenant, a subject only its own sessions'. The A2A endpoint answers `ListTasks`
 from the same index.

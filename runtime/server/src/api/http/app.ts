@@ -49,8 +49,8 @@ export type TenantEnv = {
 
 const apps = new Map<RuntimeProtocol, OpenAPIHono<TenantEnv>>();
 
-/** The Runtime and Management APIs' app of `protocol` (default 18), built on first use. */
-export function tenantApi(protocol: RuntimeProtocol = 18): OpenAPIHono<TenantEnv> {
+/** The Runtime and Management APIs' app of `protocol` (default 19), built on first use. */
+export function tenantApi(protocol: RuntimeProtocol = 19): OpenAPIHono<TenantEnv> {
   let app = apps.get(protocol);
   if (!app) apps.set(protocol, (app = build(protocol)));
   return app;
@@ -60,7 +60,7 @@ export function tenantApi(protocol: RuntimeProtocol = 18): OpenAPIHono<TenantEnv
 export function findTenantRoute(
   method: string,
   segments: readonly string[],
-  protocol: RuntimeProtocol = 18,
+  protocol: RuntimeProtocol = 19,
 ): RouteAccess | undefined {
   return declaredRoute(tenantApi(protocol), method, segments);
 }
@@ -69,7 +69,7 @@ export function findTenantRoute(
 export function findTenantRoutePattern(
   method: string,
   segments: readonly string[],
-  protocol: RuntimeProtocol = 18,
+  protocol: RuntimeProtocol = 19,
 ): string | undefined {
   return declaredRoutePattern(tenantApi(protocol), method, segments);
 }

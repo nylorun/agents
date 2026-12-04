@@ -145,11 +145,11 @@ describe("parseStackConfig", () => {
     });
   });
 
-  it("reads the protocol the Host speaks, 18 by default", () => {
+  it("reads the protocol the Host speaks, 19 by default", () => {
     const env = { NYLORUN_HOME: "/home/u/.nylorun" };
     expect(parseStackConfig(env, []).tenant).toEqual({ name: "default" });
-    expect(parseStackConfig({ ...env, NYLORUN_RUNTIME_PROTOCOL: "18" }, []).tenant).toEqual({ name: "default" });
-    expect(parseStackConfig({ ...env, NYLORUN_RUNTIME_PROTOCOL: "19" }, []).tenant).toEqual({ name: "default", protocol: 19 });
+    expect(parseStackConfig({ ...env, NYLORUN_RUNTIME_PROTOCOL: "19" }, []).tenant).toEqual({ name: "default" });
+    expect(parseStackConfig({ ...env, NYLORUN_RUNTIME_PROTOCOL: "18" }, []).tenant).toEqual({ name: "default", protocol: 18 });
     expect(() => parseStackConfig({ ...env, NYLORUN_RUNTIME_PROTOCOL: "17" }, [])).toThrow(StackConfigError);
   });
 

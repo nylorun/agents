@@ -67,6 +67,7 @@ it("advertises transcript-events", () => {
 
 it("writes message.assistant per model step and tool.completed for Runtime-run tools", async () => {
   const runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: script(
@@ -87,9 +88,9 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   });
   try {
     const agent = Agent({ id: "bot", name: "Bot" }).instructions("Write, then read.").build();
-    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
-    await client.agents.put("env-s1", { manifest: "bot" });
-    const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("env-s1");
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "env-s1", ownerUserId: "ada" });
     await session.input("write then read", { idempotencyKey: "m1" });
     expect((await settle(session, ["completed", "failed"])).status).toBe(
       "completed"
@@ -150,7 +151,7 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
     expect(completed!.payload).toMatchObject({
       output: "Done.",
       durationMs: expect.any(Number),
-      // The Agent the session runs on (protocol 16), not its manifest.
+      // The workspace the session runs in, not its agent.
       agentId: "env-s1",
       totals: { steps: 0, tokens: 0, costUsd: 0 },
     });
@@ -161,6 +162,7 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
 
 it("pauses for approval on an MCP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
   const runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     modelProvider: script(
       [{ text: "Saving it.", call: { name: "tools__save", args: { note: "hi" } } }],
@@ -184,8 +186,7 @@ it("pauses for approval on an MCP tool with an output schema, with the call id o
     )
     .build();
   try {
-    await client.agentManifests.save({ agent });
-    await client.agents.put("notes", { manifest: "notes" });
+    await client.agents.publish({ agent });
     await setToolPolicy(runtime, [{ effect: "ask", tool: "save" }]);
     const session = await client.createSession({ id: "s1", agent: "notes", ownerUserId: "ada" });
     await session.input("save hi", { idempotencyKey: "m1" });
@@ -248,6 +249,7 @@ it("pauses for approval on an MCP tool with an output schema, with the call id o
 
 it("writes one message.assistant for a step that said nothing, which history skips", async () => {
   const runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     modelProvider: async () => ({ output: [] }),
   });
@@ -257,8 +259,7 @@ it("writes one message.assistant for a step that said nothing, which history ski
     tenant: runtime.tenantId,
   });
   try {
-    await client.agentManifests.save({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Say nothing.").build() });
-    await client.agents.put("bot", { manifest: "bot" });
+    await client.agents.publish({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Say nothing.").build() });
     const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     await settle(session, ["completed", "failed"]);

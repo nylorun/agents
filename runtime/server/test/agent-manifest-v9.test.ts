@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HOST_PROTOCOL, PROTOCOL_VERSION, hashManifest } from "@nylorun/core/compatibility";
+import { HOST_PROTOCOL_18 as HOST_PROTOCOL, hashManifest } from "@nylorun/core/compatibility";
 import { AGENT_FOLDER_MEDIA_TYPE, type AgentManifestV8, type AgentManifestV9 } from "@nylorun/core/contracts";
 import { lowerManifestV9 } from "@nylorun/core/define";
 import { pluginOf } from "@nylorun/core/engine";
@@ -15,7 +15,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { openSession, putAgent, saveManifest, writeManifest } from "./support/agents.js";
 
 const APP = "agent-manifest-v9-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": String(PROTOCOL_VERSION) };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "18" };
 const encoder = new TextEncoder();
 
 /** The tool names of each model call. */

@@ -1,24 +1,24 @@
 /**
  * The Management API client (`/v1/tenant/*`, protocol 8): the Tenant's settings, models,
  * credential coverage, MCP server previews, signing keys and application keys, with a
- * management key. An Agent's secrets are written on the Runtime API
- * (`@nylorun/agents`, `client.agents.secrets`). It imports nothing from
+ * management key. A workspace's secrets are written on the Runtime API
+ * (`@nylorun/agents`, `client.workspaces.secrets`). It imports nothing from
  * Node, so a browser app that reaches the Runtime through its own proxy (Studio) uses it too:
  * `@nylorun/admin/client`. `createAdmin()` in the package's main entry finds the URL and key.
  */
 import { parseBody, requestHeaders } from "@nylorun/core/transport";
 import {
-  AgentEventExportPageSchema,
+  WorkspaceEventsExportSchema,
   ModelCallExportPageSchema,
-  type AgentEventExportPage,
-  type AgentEventType,
-  type CredentialCoverage,
-  type CredentialCoverageRequest,
+  type WorkspaceEventsExport,
+  type WorkspaceEventType,
+  type CredentialCoverageV19 as CredentialCoverage,
+  type CredentialCoverageRequestV19 as CredentialCoverageRequest,
   type HostModelCatalog,
   type HostModelView,
   type ListProvidersResponse,
   type McpPreview,
-  type McpPreviewRequest,
+  type McpPreviewRequestV19 as McpPreviewRequest,
   type ModelCallExportPage,
   type ModelBudgets,
   type ModelInputsView,
@@ -34,7 +34,7 @@ import {
   type PutTenantEnvironmentsRequest,
   type PutTenantLimitsRequest,
   type PutTenantSkillsRequest,
-  type ResetTenantRequest,
+  type ResetTenantRequestV19 as ResetTenantRequest,
   type ResetTenantResponse,
   type SeedTenantConfigRequest,
   type SeedTenantConfigResponse,
@@ -46,7 +46,7 @@ import {
   type TenantSandboxView,
   type TenantLimitsView,
   type TenantSkillsView,
-  type TenantStatus,
+  type TenantStatusV19 as TenantStatus,
   type ToolPolicy,
 } from "@nylorun/core/contracts";
 import { AdminError, rejection } from "./errors.js";
@@ -74,7 +74,11 @@ export interface ManagementTenant {
   status(): Promise<TenantStatus>;
   /** Seeds the Tenant's configuration where it is unset (`nylorun start` does this). */
   seed(request: Body<SeedTenantConfigRequest>): Promise<SeedTenantConfigResponse>;
-  /** Resets the Tenant's sessions (`sessions`), its Agents and their sessions (`agents`), or `all`. */
+  /**
+   * Resets the Tenant: its `sessions` (with the workspaces sessions made for themselves,
+   * `keep: false`), its `workspaces` (with every session in them), or `all` of it, its agents
+   * included.
+   */
   reset(request: Body<ResetTenantRequest>): Promise<ResetTenantResponse>;
   /**
    * A page of the Tenant's audit (Host feature `tenant-audit`), newest first: keys,
@@ -85,17 +89,17 @@ export interface ManagementTenant {
    */
   audit(query?: TenantAuditQuery): Promise<TenantAuditPage>;
   /**
-   * Every Agent's events (`GET /v1/tenant/agent-events`), in safe transaction order: pages from
-   * `after` until `caughtUp`, only `types` when given. Keep each page's `next` with what you derive
-   * from it, and pass it as `after` to resume. A computer's awake time starts at `agent.resumed`
-   * and ends at the same Agent's next `agent.suspended`, `.failed`, `.lost`, `.reset`,
-   * `.deleted`, `.start_failed` or `.resumed`.
+   * Every workspace's events (`GET /v1/tenant/workspace-events`), in safe transaction order:
+   * pages from `after` until `caughtUp`, only `types` when given. Keep each page's `next` with what
+   * you derive from it, and pass it as `after` to resume. A sandbox's awake time starts at
+   * `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`,
+   * `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`.
    */
-  exportAgentEvents(options?: {
+  exportWorkspaceEvents(options?: {
     after?: string;
-    types?: readonly AgentEventType[];
+    types?: readonly WorkspaceEventType[];
     limit?: number;
-  }): AsyncIterable<AgentEventExportPage>;
+  }): AsyncIterable<WorkspaceEventsExport>;
 }
 
 /** What `tenant.audit` reads. */
@@ -136,8 +140,8 @@ export interface ManagementModels {
    */
   setInputs(request: Body<PutModelInputsRequest>): Promise<ModelInputsView>;
   /**
-   * What the Tenant's model calls used, for one scope and period: the Tenant, the Agents made
-   * from one agent manifest (`scope: "manifest"`, `id` its name), or one turn.
+   * What the Tenant's model calls used, for one scope and period: the Tenant, the sessions of
+   * one agent (`scope: "manifest"`, `id` its name), or one turn.
    */
   usage(query: ModelUsageQuery): Promise<ModelUsageTotals>;
   /**
@@ -150,7 +154,7 @@ export interface ManagementModels {
     get(): Promise<ModelBudgets>;
     /**
      * Replaces every budget; an empty list removes every cap. A `manifest` budget caps the
-     * sessions of every Agent made from the agent manifest `id` names.
+     * sessions of the agent `id` names.
      */
     put(request: Body<PutModelBudgetsRequest>): Promise<ModelBudgets>;
   };
@@ -159,7 +163,7 @@ export interface ManagementModels {
 export interface ManagementMcp {
   /**
    * A remote MCP server's tools before an agent names it: the Runtime connects with
-   * the credential for `url` in the vault of Agent `agentId` (none without one), lists the
+   * the credential for `url` in the vault of workspace `workspace` (none without one), lists the
    * tools and closes; it never calls
    * one. Each tool has the name the model would call it, made with `name` (default: from the
    * URL's host). A server that needs a person's sign-in answers `authRequired`, with its
@@ -188,7 +192,7 @@ export interface ManagementSettings {
      */
     get(): Promise<TenantSandboxView>;
     /**
-     * Replaces the Tenant's settings for Agents' environments: limits, the pods' stop grace and
+     * Replaces the Tenant's settings for workspaces' sandboxes: limits, the pods' stop grace and
      * placement. A setting left out takes its default, so change one by
      * putting `get()`'s `config` back with that change.
      */
@@ -224,9 +228,9 @@ export class ManagementClient {
   readonly keys: ManagementKeys;
   readonly models: ManagementModels;
   /**
-   * Which secret of Agent `agentId`'s vault each remote MCP server of the manifest
-   * version it runs would get in its sessions (`covered`), or none (`missing`). Host feature
-   * `credential-coverage`.
+   * Which secret of workspace `workspace`'s vault each remote MCP server of agent version
+   * `agent` (`name` or `name@n`) would get in a session there (`covered`), or none
+   * (`missing`). Host feature `credential-coverage`.
    */
   readonly coverage: (request: Body<CredentialCoverageRequest>) => Promise<CredentialCoverage>;
   readonly mcp: ManagementMcp;
@@ -266,7 +270,7 @@ export class ManagementClient {
         const text = search.toString();
         return call("GET", `/v1/tenant/audit${text ? `?${text}` : ""}`);
       },
-      exportAgentEvents: (options = {}) => this.pageAgentEvents(options),
+      exportWorkspaceEvents: (options = {}) => this.pageWorkspaceEvents(options),
     };
     this.keys = {
       list: async () => (await call<{ keys: OperatorKey[] }>("GET", "/v1/tenant/keys")).keys,
@@ -345,23 +349,23 @@ export class ManagementClient {
     };
   }
 
-  private async *pageAgentEvents(options: {
+  private async *pageWorkspaceEvents(options: {
     after?: string;
-    types?: readonly AgentEventType[];
+    types?: readonly WorkspaceEventType[];
     limit?: number;
-  }): AsyncIterable<AgentEventExportPage> {
+  }): AsyncIterable<WorkspaceEventsExport> {
     let after = options.after;
     while (true) {
       const query = new URLSearchParams({ limit: String(options.limit ?? 500) });
       if (options.types !== undefined && options.types.length > 0) query.set("types", options.types.join(","));
       if (after !== undefined) query.set("after", after);
-      const page = AgentEventExportPageSchema.parse(
-        await this.request<unknown>("GET", `/v1/tenant/agent-events?${query}`),
+      const page = WorkspaceEventsExportSchema.parse(
+        await this.request<unknown>("GET", `/v1/tenant/workspace-events?${query}`),
       );
       yield page;
       if (page.caughtUp) return;
       if (page.next === null || page.next === after)
-        throw new Error("Agent events export did not advance its cursor");
+        throw new Error("Workspace events export did not advance its cursor");
       after = page.next;
     }
   }

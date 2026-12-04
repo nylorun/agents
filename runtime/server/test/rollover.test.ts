@@ -51,15 +51,16 @@ async function open(model: ModelProvider, rollover: { steps?: number; ms?: numbe
     vaultKek: null,
     modelProvider: model,
     rollover,
+    protocol: 19,
   });
   closers.push(() => runtime.close());
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-  await client.agentManifests.save({
+  await client.agents.publish({
     agent: Agent({ id: "writer", name: "Writer" }).instructions("Write.").build(),
     runtime: { kind: "pod" },
   });
-  await client.agents.put("env-s1", { manifest: "writer" });
-  const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });
+  await client.workspaces.put("env-s1");
+  const session = await client.createSession({ id: "s1", agent: "writer", workspace: "env-s1", ownerUserId: "ada" });
   return { runtime, session };
 }
 

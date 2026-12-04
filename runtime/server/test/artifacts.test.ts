@@ -481,9 +481,11 @@ for (const gate of ["in-process", "http"] as const)
   });
 
 it("works through the @nylorun/agents client: upload, list, Range, link, delete", async () => {
-  const runtime = await boot();
-  await openSession(runtime, "s1");
+  // The client speaks protocol 19: an agent `bot`, and a session in its own workspace.
+  const runtime = await boot({ protocol: 19 });
   const client = createClient({ url: runtime.url, key: APP });
+  await client.agents.publish({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build() });
+  await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
   const ada = client.as("ada");
   const { artifact } = await ada.artifacts.upload(new Blob(["from a client"], { type: "text/plain" }), {
     name: "client.txt",

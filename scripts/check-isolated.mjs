@@ -72,7 +72,7 @@ try {
       assert.equal(typeof openTenantRuntime, 'function');
       assert.equal(openapi.openapi, '3.2.0');
       // Named components: the contracts' schemas reached zod-to-openapi as one Zod.
-      assert.ok(openapi.components.schemas.SessionView);
+      assert.ok(openapi.components.schemas.SessionViewV19);
       assert.equal(management.info.title, 'Nylorun Management API');
       const hostRoot = join(process.cwd(), 'host-root');
       await mkdir(join(hostRoot, 'home'), { recursive: true });

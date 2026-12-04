@@ -44,7 +44,7 @@ it("stops when a page does not advance its cursor", async () => {
   await expect(pages.next()).rejects.toThrow(/did not advance/);
 });
 
-it("drains every Agent's events by type, resuming from each page's position", async () => {
+it("drains every workspace's events by type, resuming from each page's position", async () => {
   const paths: string[] = [];
   const client = createManagementClient({
     url: "http://runtime/",
@@ -53,13 +53,13 @@ it("drains every Agent's events by type, resuming from each page's position", as
       const url = new URL(String(input));
       paths.push(url.pathname + url.search);
       const event = {
-        schema: "nylorun.agent-event/1",
+        schema: "nylorun.workspace-event/1",
         eventId: "e1",
         tenantId: "t",
-        agentId: "a",
+        workspaceId: "a",
         seq: 0,
         time: "2026-11-24T10:00:00.000Z",
-        type: "agent.resumed",
+        type: "workspace.resumed",
         payload: { cause: "use" },
       };
       return Response.json({
@@ -71,11 +71,11 @@ it("drains every Agent's events by type, resuming from each page's position", as
     },
   });
   const seen: string[] = [];
-  for await (const page of client.tenant.exportAgentEvents({ types: ["agent.resumed", "agent.suspended"] }))
+  for await (const page of client.tenant.exportWorkspaceEvents({ types: ["workspace.resumed", "workspace.suspended"] }))
     seen.push(...page.events.map((event) => event.type));
-  expect(seen).toEqual(["agent.resumed"]);
+  expect(seen).toEqual(["workspace.resumed"]);
   expect(paths).toEqual([
-    "/v1/tenant/agent-events?limit=500&types=agent.resumed%2Cagent.suspended",
-    "/v1/tenant/agent-events?limit=500&types=agent.resumed%2Cagent.suspended&after=p1",
+    "/v1/tenant/workspace-events?limit=500&types=workspace.resumed%2Cworkspace.suspended",
+    "/v1/tenant/workspace-events?limit=500&types=workspace.resumed%2Cworkspace.suspended&after=p1",
   ]);
 });

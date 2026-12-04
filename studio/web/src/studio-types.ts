@@ -40,8 +40,10 @@ export type AgentManifest = StudioDefinition;
 /** One row of the Tenant's session list (`GET /v1/sessions`). */
 export type SessionSummary = {
   session: string;
-  /** The Agent the session runs on. */
-  agentId: string;
+  /** The workspace the session runs in. */
+  workspace: string;
+  /** The agent version it pinned (`name@n`), or null before it pinned one. */
+  agent: string | null;
   ownerUserId: string;
   status: string;
   /** When the session opened (ISO); null when the Runtime lists no times (no `session-reads`). */

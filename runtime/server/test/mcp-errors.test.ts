@@ -153,7 +153,7 @@ async function run(agent: string, tool: string) {
   next = tool;
   seenByModel = undefined;
   sessions += 1;
-  const session = await client.createSession({ id: `err-${sessions}`, agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id: `err-${sessions}`, agent, workspace: agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -175,7 +175,7 @@ async function run(agent: string, tool: string) {
 
 beforeAll(async () => {
   [faulty, vanishing] = await Promise.all([faultyServer(), vanishingServer()]);
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   // The MCP server names no credential: the vault's secret for its URL is its own.
   await register(Agent({ id: "faulty" }).mcp({ faulty: { type: "streamable-http", url: faulty.url } }).build(), {

@@ -82,7 +82,7 @@ export function describeCallerV19(scope: AuthScope): MeBodyV19 {
   }
 }
 
-export function meRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function meRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   tenantRoute(
     api,

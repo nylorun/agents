@@ -8,7 +8,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import type { ZodType } from "zod";
 import {
   ERROR_CODES,
@@ -77,7 +76,7 @@ let computers: LocalComputers;
 
 function app(extra: Record<string, string> = {}): Record<string, string> {
   return {
-    "nylorun-protocol": String(PROTOCOL_VERSION),
+    "nylorun-protocol": "18",
     authorization: `Bearer ${rt.applicationKey}`,
     ...extra,
   };
@@ -85,7 +84,7 @@ function app(extra: Record<string, string> = {}): Record<string, string> {
 
 /** The Management API's key (protocol 8): every `/v1/tenant/*` route takes it alone. */
 function management(): Record<string, string> {
-  return { "nylorun-protocol": String(PROTOCOL_VERSION), authorization: `Bearer ${rt.managementKey}` };
+  return { "nylorun-protocol": "18", authorization: `Bearer ${rt.managementKey}` };
 }
 
 /** Sends the request and returns its body, which must parse to itself with `schema`. */
@@ -118,7 +117,7 @@ async function answer(
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-responses-"));
   computers = await localComputers({ root: join(root, "pods"), env: { PATH: process.env.PATH } });
-  rt = await startEphemeralRuntime({
+  rt = await startEphemeralRuntime({ protocol: 18,
     pods: computers.pods,
     database: testPool(),
     hostRoot: root,

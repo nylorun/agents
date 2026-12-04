@@ -77,16 +77,16 @@ afterEach(async () => {
 
 type Event = FlowEvent;
 
-/** Saves the caller of `workflow` and its Agent, sends `message`, and returns how the flow's turn ended. */
+/** Publishes the caller of `workflow`, sends `message`, and returns how the flow's turn ended. */
 async function run(workflow: BuiltWorkflow, message: string, provider: ModelProvider = model()) {
   const tenant = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     modelProvider: withFlowCaller(provider, workflow.manifest.id),
   });
   cleanups.push(() => tenant.close());
   const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-  await client.agentManifests.save({ agent: flowCaller(workflow) });
-  await client.agents.put(CALLER, { manifest: CALLER });
+  await client.agents.publish({ agent: flowCaller(workflow) });
   const result = await runFlow(client, { sessionId: "desk-session", message });
   return { ...result, client };
 }
@@ -126,32 +126,29 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
     expect(result.events.some((e) => e.type === "loop.iteration")).toBe(false);
     expect(result.events.some((e) => e.type.startsWith("action."))).toBe(false);
 
-    // Leaves are embedded: only the caller's manifest is saved.
-    expect((await result.client.agentManifests.list()).map((manifest) => manifest.name)).toEqual([CALLER]);
-    // Each leaf's session runs on the caller's Agent, under its manifest version.
+    // Leaves are embedded: only the caller is published.
+    expect((await result.client.agents.list()).map((manifest) => manifest.name)).toEqual([CALLER]);
+    // Each leaf's session runs in the caller's workspace, on the caller's version.
+    const { workspace } = await result.client.session("desk-session").inspect();
     for (const { sessionId } of linked(result.events))
       expect(await result.client.session(sessionId).inspect()).toMatchObject({
-        agentId: CALLER,
-        manifest: { name: CALLER, version: 1 },
+        workspace,
+        agent: { name: CALLER, version: 1 },
         status: "completed",
       });
   });
 
   it("refuses a flow with a tool stage: it would run the developer's code", async () => {
     const caller = flowCaller(Agent({ id: "desk", description: "Runs the desk." }).pipe(writer, split).build());
-    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: model() });
+    const tenant = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model() });
     cleanups.push(() => tenant.close());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-    await expect(client.agentManifests.save({ agent: caller })).rejects.toThrow(/tool stage 'split'.*runs your code/);
+    await expect(client.agents.publish({ agent: caller })).rejects.toThrow(/tool stage 'split'.*runs your code/);
     // The Runtime refuses it too, when a client sends it anyway.
-    const response = await writeManifest(
-      tenant.url,
-      { authorization: `Bearer ${tenant.applicationKey}`, "content-type": "application/json" },
-      manifestOf(caller),
-    );
+    const response = await writeManifest(tenant.url, tenant.headers(), manifestOf(caller));
     expect(response.status).toBe(400);
     expect(JSON.stringify(response.body)).toMatch(/runs agents from their manifests alone/);
-    expect(await client.agentManifests.list()).toEqual([]);
+    expect(await client.agents.list()).toEqual([]);
   });
 
   it("shows a later agent the original request beside its own input", async () => {

@@ -25,7 +25,7 @@ export interface StackDoctorReport {
   noTenant?: string;
   /**
    * The cluster sandboxes run on (every sandbox is a pod): the Tenant's, else a local one
-   * `nylorun local sandbox enable` would pick. Not a failure: Agents of kind none need none.
+   * `nylorun local sandbox enable` would pick. Not a failure: agents of kind none need none.
    */
   kubernetes?: { ok: boolean; context?: string; enabled: boolean; problem?: string };
 }
@@ -53,7 +53,7 @@ async function checkKubernetes(kubectl: KubectlRunner, home: string | undefined)
 /**
  * `nylorun doctor`: check the prerequisites of a local Tenant (Node 24+,
  * Docker, Compose v2, and a Kubernetes cluster for its sandboxes) and, when they pass, the
- * Tenant's health. A missing cluster is a warning: Agents of kind none run without one. Prints the fix
+ * Tenant's health. A missing cluster is a warning: agents of kind none run without one. Prints the fix
  * for each problem and returns 1 when a prerequisite is missing or a running
  * Tenant is unhealthy; installs and starts nothing.
  */

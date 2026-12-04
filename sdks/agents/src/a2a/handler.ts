@@ -37,11 +37,10 @@ export interface A2aCardOptions {
 
 export interface A2aHandlerOptions {
   /**
-   * The Agents this endpoint serves, by id (`client.agents`, protocol 16), or as
-   * `client.agents.get` answers them: a partner's tasks run in sessions on them. Nothing else is
-   * reachable.
+   * The agents this endpoint serves, by name (or `name@n`), or as `client.agents.get` answers
+   * them: a partner's tasks run in sessions on them. Nothing else is reachable.
    */
-  agents: readonly (string | { readonly id: string })[];
+  agents: readonly (string | { readonly name: string })[];
   /**
    * The partner the request is from, authenticated by the host. `undefined` answers `401`;
    * there is no anonymous mode. Not called for the Agent Card, which is public.
@@ -104,7 +103,7 @@ function normalizeBase(basePath = "/"): string {
 
 export function createA2aHandler(options: A2aHandlerOptions): A2aHandler {
   const allowed = new Set(
-    options.agents.map((agent) => (typeof agent === "string" ? agent : agent.id))
+    options.agents.map((agent) => (typeof agent === "string" ? agent : agent.name))
   );
   const base = normalizeBase(options.basePath);
   const publicUrl = options.publicUrl?.replace(/\/+$/, "");

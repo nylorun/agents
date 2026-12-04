@@ -13,32 +13,36 @@ const client = createClient({
   url: "http://127.0.0.1:8787",
   key: "server",
 });
-// Protocol 16: an agent is saved as an agent manifest, and sessions run on an Agent made from it.
-await client.agentManifests.save({ agent, runtime: { kind: "pod", network: { allowedHosts: [] } } });
-await client.agents.put("users/local/web", { manifest: "test", owner: "local" });
-const session = await client.createSession({ agent: "users/local/web", ownerUserId: "local" });
-await client.createSession({ id: "web-1", agent: "users/local/web", ownerUserId: "local", info: { from: "types" } });
-// @ts-expect-error Sessions name an Agent: there is no inline sandbox.
-await client.createSession({ agent: "users/local/web", ownerUserId: "local", sandbox: "virtual" });
-// @ts-expect-error Sessions name an Agent, not a definition and an Environment (protocol 16).
+// Protocol 19: an agent is published as a version, and a session names it and, optionally, the
+// workspace it runs in.
+await client.agents.publish({ agent, runtime: { kind: "pod", network: { allowedHosts: [] } } });
+await client.workspaces.put("users/local/web", { owner: "local" });
+const session = await client.createSession({ agent: "test", workspace: "users/local/web", ownerUserId: "local" });
+await client.createSession({ id: "web-1", agent: "test@1", ownerUserId: "local", info: { from: "types" } });
+await client.createSession({ agent: "test", message: "Say hello.", metadata: { ticket: "1" } });
+// @ts-expect-error Sessions name an agent and a workspace: there is no inline sandbox.
+await client.createSession({ agent: "test", ownerUserId: "local", sandbox: "virtual" });
+// @ts-expect-error Sessions name an agent and a workspace, not an Agent id and an Environment.
 await client.createSession({ agentId: agent.manifest.id, ownerUserId: "local", environment: "users/local/web" });
+// @ts-expect-error Agent manifests are agents in protocol 19: publish with client.agents.
+void client.agentManifests;
 await session.input("hello", { idempotencyKey: "input-1" });
 await session.history();
 await session.cancel({ idempotencyKey: "cancel-1" });
-// Definitions are saved, never served: tools are remote MCP servers the Runtime calls itself.
-await client.agentManifests.save({
+// Definitions are published, never served: tools are remote MCP servers the Runtime calls itself.
+await client.agents.publish({
   agent: Agent({ id: "orders", name: "Orders" })
     .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } })
     .build(),
 });
-await client.agentManifests.save({ agent, runtime: { kind: "pod" } }, { ifMatch: 0, requestId: "save-1" });
-await client.agentManifests.plan({ agent });
-// @ts-expect-error saveAgent was removed in protocol 16: save an agent manifest.
+await client.agents.publish({ agent, runtime: { kind: "pod" } }, { ifMatch: 0, requestId: "publish-1" });
+await client.agents.plan({ agent });
+// @ts-expect-error saveAgent was removed in protocol 16: publish an agent.
 await client.saveAgent(agent);
 // With no connection fields the client resolves the Project link (what the starter does).
 const linked = await createClient();
-await linked.agentManifests.save({ agent });
-await linked.agents.put("test", { manifest: "test" });
+await linked.agents.publish({ agent });
+await linked.createSession({ agent: "test" });
 // @ts-expect-error HTTP tools were removed: serve the tool from a remote MCP server.
 void sdk.http;
 // @ts-expect-error Action handlers were removed: the Runtime runs agents from their manifests alone.

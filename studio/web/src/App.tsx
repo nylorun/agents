@@ -86,6 +86,7 @@ import {
   STUDIO_OWNER,
   isNewSessionState,
   loadSessionDefinition,
+  newSessionAgent,
 } from "@/session-open";
 import {
   agentPath,
@@ -691,18 +692,25 @@ function SessionRedirect({
   sessionId: string;
 }) {
   const navigate = useNavigate();
-  const { search, hash } = useLocation();
+  const { search, hash, state } = useLocation();
+  // Studio's own "New session" on an agent with no workspace: the session gets one of its own.
+  const agent = newSessionAgent(state);
   const [problem, setProblem] = useState<string | undefined>();
   useEffect(() => {
     const abort = new AbortController();
-    studioClient(tenantId)
-      .session(sessionId)
-      .inspect(abort.signal)
+    const sdk = studioClient(tenantId);
+    const inspect = () => sdk.session(sessionId).inspect(abort.signal);
+    inspect()
+      .catch(async (cause: unknown) => {
+        if (agent === undefined || (cause as { status?: unknown }).status !== 404) throw cause;
+        await sdk.createSession({ id: sessionId, agent, ownerUserId: STUDIO_OWNER });
+        return inspect();
+      })
       .then((view) => {
         if (abort.signal.aborted) return;
-        if (!view.agentId) return setProblem("not-found");
+        if (!view.workspace) return setProblem("not-found");
         void navigate(
-          `/agents/${encodeURIComponent(view.agentId)}/sessions/${encodeURIComponent(sessionId)}${search}${hash}`,
+          `/agents/${encodeURIComponent(view.workspace)}/sessions/${encodeURIComponent(sessionId)}${search}${hash}`,
           { replace: true },
         );
       })
@@ -712,7 +720,7 @@ function SessionRedirect({
         setProblem(cause instanceof Error ? cause.message : String(cause));
       });
     return () => abort.abort();
-  }, [tenantId, sessionId, navigate, search, hash]);
+  }, [tenantId, sessionId, navigate, search, hash, agent]);
   if (problem === undefined)
     return <p className="p-8 text-muted-foreground">Opening the session…</p>;
   return (
@@ -746,10 +754,10 @@ type SessionLoad =
   | { kind: "failed"; message: string };
 
 /**
- * Opens a session by reading it. Only Studio's own "New session" creates one, on
- * the Agent its route names: a PUT with Studio's parameters would answer 409 for
- * a session an application created with another owner, Agent or info. What it
- * runs is the loop manifest it pinned.
+ * Opens a session by reading it. Only Studio's own "New session" creates one, on the agent its
+ * state names, in the workspace its route names: a PUT with Studio's parameters would answer 409
+ * for a session an application created with another owner, agent or info. What it runs is the
+ * loop manifest it pinned.
  */
 function SessionWorkspace({
   routeAgentId,
@@ -764,31 +772,34 @@ function SessionWorkspace({
 }) {
   const location = useLocation();
   const create = isNewSessionState(location.state);
+  const newAgent = newSessionAgent(location.state);
   const [load, setLoad] = useState<SessionLoad>({ kind: "loading" });
   useEffect(() => {
     const abort = new AbortController();
     const sdk = studioClient(tenantId);
     void (async () => {
+      // The workspace the session runs in.
       let agentId: string;
       try {
-        agentId = (await sdk.session(sessionId).inspect(abort.signal)).agentId;
+        agentId = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
       } catch (cause) {
         if ((cause as { status?: unknown }).status !== 404) throw cause;
-        if (!create) {
+        if (!create || newAgent === undefined) {
           if (!abort.signal.aborted) setLoad({ kind: "not-found" });
           return;
         }
         await sdk.createSession({
           id: sessionId,
-          agent: routeAgentId,
+          agent: newAgent,
+          workspace: routeAgentId,
           ownerUserId: STUDIO_OWNER,
         });
         agentId = routeAgentId;
       }
       const [{ definition, pinned }, hasSandbox] = await Promise.all([
         loadSessionDefinition(sdk, sessionId, agentId, abort.signal),
-        // An Agent that cannot be read, such as a deleted one, counts as a sandbox.
-        sdk.agents.get(agentId, { signal: abort.signal }).then(
+        // A workspace that cannot be read, such as a deleted one, counts as a sandbox.
+        sdk.workspaces.get(agentId, { signal: abort.signal }).then(
           (found) => found.kind !== "none",
           () => true,
         ),
@@ -803,7 +814,7 @@ function SessionWorkspace({
         });
     });
     return () => abort.abort();
-  }, [tenantId, sessionId, routeAgentId, create]);
+  }, [tenantId, sessionId, routeAgentId, create, newAgent]);
 
   if (load.kind === "loading")
     return <p className="p-8 text-muted-foreground">Opening the session…</p>;
@@ -1165,7 +1176,7 @@ function SessionView({
               to={agentPath(agentId)}
               title={agentId}
             >
-              Agent: {agentId}
+              Workspace: {agentId}
             </Link>
             <Button
               variant="ghost"

@@ -26,7 +26,7 @@ const APP = "telemetry-runtime-token-aaaaaaaaaaaaaaaa";
 const headers = {
   authorization: `Bearer ${APP}`,
   "content-type": "application/json",
-  // Protocol 17 queues a message sent while a turn runs.
+  // Protocol 17 queued a message sent while a turn runs; protocol 19 names agents and workspaces.
   "nylorun-protocol": String(PROTOCOL_VERSION),
 };
 const INBOUND = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -55,7 +55,7 @@ async function boot(test: TestTelemetry) {
 
 /** A Tenant served without the Host app, whose model `model` answers. */
 async function bootTenant(test: TestTelemetry, model: ModelProvider) {
-  const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, protocol: 19 });
   open.push(() => runtime.close());
   open.push(() => test.close());
   return setUp(runtime, []);

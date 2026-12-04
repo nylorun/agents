@@ -6,7 +6,6 @@
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { AGENT_FOLDER_MEDIA_TYPE, type AgentManifestV9, type RuntimeSection } from "@nylorun/core/contracts";
 import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
@@ -14,7 +13,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { manifestOf, openSession, putAgent, storeVersion, writeManifest } from "./support/agents.js";
 
 const APP = "builtins-refused-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": String(PROTOCOL_VERSION) };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "18" };
 const encoder = new TextEncoder();
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" }] });
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();

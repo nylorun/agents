@@ -219,13 +219,11 @@ export async function publicCreatorSmoke(versions, pins) {
           });
           await eventually(
             async () =>
-              (await runtimeGet(runtimeUrl, key, "/v1/agent-manifests")).manifests?.some(
+              (await runtimeGet(runtimeUrl, key, "/v1/agents")).manifests?.some(
                 (manifest) => manifest.name === "assistant",
               ) &&
-              (await runtimeGet(runtimeUrl, key, "/v1/agents")).agents?.some(
-                (agent) => agent.id === "assistant" && agent.manifest === "assistant",
-              ),
-            { timeout: 120_000, message: 'the saved agent manifest "assistant" and its Agent' },
+              (await runtimeGet(runtimeUrl, key, "/v1/sessions?agent=assistant")).sessions?.length > 0,
+            { timeout: 120_000, message: 'the published agent "assistant" and a session on it' },
           );
 
           const studioUrl = bannerField(
@@ -238,11 +236,11 @@ export async function publicCreatorSmoke(versions, pins) {
           const hello = await (await studio.get("/_studio/hello")).json();
           assert.equal(hello.tenant?.id, tenantId, "Studio serves the Tenant");
           const proxied = await studio.get(
-            `/_studio/tenants/${tenantId}/runtime/v1/agents`,
+            `/_studio/tenants/${tenantId}/runtime/v1/sessions`,
           );
           assert.equal(proxied.status, 200, await proxied.clone().text());
           console.log(
-            `PASS: @nylorun/create-agent@${versions.creator}, nylorun@${versions.nylorun} and @nylorun/cli@${versions.cli} on ghcr.io/nylorun/runtime:${pins.runtime} and studio:${pins.studio}: project linked to its Tenant, agent manifest saved and its Agent made, Studio login works.`,
+            `PASS: @nylorun/create-agent@${versions.creator}, nylorun@${versions.nylorun} and @nylorun/cli@${versions.cli} on ghcr.io/nylorun/runtime:${pins.runtime} and studio:${pins.studio}: project linked to its Tenant, agent published and a session opened on it, Studio login works.`,
           );
         } finally {
           // Stop the Project before the Tenant is reset.

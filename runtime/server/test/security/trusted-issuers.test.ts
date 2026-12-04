@@ -13,13 +13,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
-import { PROTOCOL_HEADER, PROTOCOL_VERSION, SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER, SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import { startEphemeralRuntime, type EphemeralRuntime } from "../../src/tenant/ephemeral.js";
-import { parseIdentityFile } from "../../src/tenant/identity-file.js";
+import { parseIdentityFile as parseIdentityFileOf } from "../../src/tenant/identity-file.js";
 import { createTrustedIssuers } from "../../src/tenant/issuers.js";
 import { testPool } from "../support/store.js";
 import { deploy } from "../support/agents.js";
+
+/** This suite's identity files are protocol 18's. */
+const parseIdentityFile = (text: string, where?: string, options: Parameters<typeof parseIdentityFileOf>[2] = {}) =>
+  parseIdentityFileOf(text, where, { protocol: 18, ...options });
 
 const ISS = "https://idp.test/realms/eng";
 const STATIC_ISS = "https://static.test";
@@ -81,7 +85,7 @@ async function call(
   const response = await fetch(`${runtime.url}${path}`, {
     method,
     headers: {
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      [PROTOCOL_HEADER]: "18",
       authorization: `Bearer ${bearer}`,
       "content-type": "application/json",
       ...options.headers,
@@ -146,7 +150,7 @@ ${edPem
     allowedScopes: [sessions:own]
 `;
   root = await mkdtemp(join(tmpdir(), "nylorun-issuers-"));
-  runtime = await startEphemeralRuntime({
+  runtime = await startEphemeralRuntime({ protocol: 18,
     database: testPool(),
     hostRoot: root,
     issuers: createTrustedIssuers(parseIdentityFile(file, "identity.yaml"), {
@@ -154,7 +158,7 @@ ${edPem
     }),
   });
   const headers = {
-    [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+    [PROTOCOL_HEADER]: "18",
     authorization: `Bearer ${runtime.applicationKey}`,
     "content-type": "application/json",
   };

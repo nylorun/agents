@@ -71,7 +71,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
 
   it("stops a runaway loop at the turn's token cap", { timeout: 30_000 }, async () => {
     const provider = runaway();
-    const runtime = await startTestTenant({
+    const runtime = await startTestTenant({ protocol: 19,
       applicationKey: APP,
       useHostModel: true,
       modelCall: { retryBaseDelayMs: 1 },
@@ -102,7 +102,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
       .build();
     await deploy(runtime.url, runtime.headers(), agent);
 
-    const session = await client.createSession({ id: "s1", agent: "looper", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "looper", workspace: "looper", ownerUserId: "ada" });
     await session.input("go", { idempotencyKey: "m1" });
     const view = await settle(session);
     expect(view.status).toBe("failed");

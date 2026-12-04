@@ -148,7 +148,7 @@ const routes = (): Route[] => [
 
 /** The subject scopes a route declares (`api/http/define.ts`), if it is a route. */
 function declaredScopes(method: string, path: readonly string[]) {
-  return findTenantRoute(method, path)?.scopes;
+  return findTenantRoute(method, path, 18)?.scopes;
 }
 
 describe("route declarations", () => {

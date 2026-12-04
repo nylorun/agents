@@ -15,11 +15,17 @@ import {
   stateLabel,
 } from "../web/src/agent-list.ts";
 
-const agent = (id, manifest, fields = {}) => ({
-  id,
-  manifest,
-  resolvedVersion: 1,
-  labels: {},
+/** A workspace whose sandbox was last pointed at `name@version` (`name` alone: version 1). */
+const agent = (id, manifest, fields = {}) => {
+  const [name, version] = manifest.split("@");
+  return {
+    id,
+    sandboxAgent: { name, version: Number(version ?? 1) },
+    metadata: {},
+    ...rest(fields),
+  };
+};
+const rest = (fields) => ({
   state: "sleeping",
   owner: null,
   lastUsedAt: "2026-10-15T00:00:00.000Z",
@@ -52,19 +58,20 @@ test("the list is filtered to a state, a manifest, an owner and labels by its qu
   assert.deepEqual(agentFilter("?manifest="), { labels: [] });
 });
 
-test("an Agent names the manifest it tracks or pins, and the version it runs", () => {
-  assert.equal(manifestNameOf({ manifest: "triage" }), "triage");
-  assert.equal(manifestNameOf({ manifest: "triage@3" }), "triage");
-  assert.equal(manifestVersionOf({ manifest: "triage", resolvedVersion: 4 }), "triage@4");
-  assert.deepEqual(labelsOf({ labels: { team: "a", env: "dev" } }), ["env=dev", "team=a"]);
+test("a workspace names the agent version its sandbox was last pointed at, and its metadata", () => {
+  assert.equal(manifestNameOf({ sandboxAgent: { name: "triage", version: 3 } }), "triage");
+  assert.equal(manifestNameOf({ sandboxAgent: null }), "");
+  assert.equal(manifestVersionOf({ sandboxAgent: { name: "triage", version: 4 } }), "triage@4");
+  assert.equal(manifestVersionOf({ sandboxAgent: null }), "—");
+  assert.deepEqual(labelsOf({ metadata: { team: "a", env: "dev" } }), ["env=dev", "team=a"]);
   assert.equal(stateLabel("input_required"), "Input required");
 });
 
-test("filters keep the Agents with the state, manifest, owner and every label", () => {
+test("filters keep the workspaces with the state, agent, owner and every metadata entry", () => {
   const agents = [
-    agent("a", "triage", { labels: { team: "a" }, owner: "alice" }),
+    agent("a", "triage", { metadata: { team: "a" }, owner: "alice" }),
     agent("b", "triage@2", { state: "working" }),
-    agent("c", "ship", { labels: { team: "a", env: "dev" } }),
+    agent("c", "ship", { metadata: { team: "a", env: "dev" } }),
   ];
   const ids = (filter) => filterAgents(agents, { labels: [], ...filter }).map((a) => a.id);
   assert.deepEqual(ids({ manifest: "triage" }), ["a", "b"]);
@@ -74,7 +81,7 @@ test("filters keep the Agents with the state, manifest, owner and every label", 
   assert.deepEqual(ids({ labels: ["team=a", "env=dev"] }), ["c"]);
 });
 
-test("Agents that need input or fail come first, then the latest activity", () => {
+test("workspaces that need input or fail come first, then the latest activity", () => {
   const agents = [
     agent("old", "t", { lastUsedAt: "2026-10-01T00:00:00.000Z" }),
     agent("failing", "t", { state: "failing", lastUsedAt: "2026-10-01T00:00:00.000Z" }),
@@ -83,8 +90,8 @@ test("Agents that need input or fail come first, then the latest activity", () =
   ];
   // A session's event is activity too.
   const activity = agentActivity(agents, [
-    { agentId: "old", createdAt: null, lastEventAt: "2026-10-05T00:00:00.000Z" },
-    { agentId: "busy", createdAt: "2026-10-03T00:00:00.000Z", lastEventAt: null },
+    { workspace: "old", createdAt: null, lastEventAt: "2026-10-05T00:00:00.000Z" },
+    { workspace: "busy", createdAt: "2026-10-03T00:00:00.000Z", lastEventAt: null },
   ]);
   assert.equal(activity.get("old"), "2026-10-05T00:00:00.000Z");
   assert.equal(activity.get("busy"), "2026-10-03T00:00:00.000Z");
@@ -96,7 +103,7 @@ test("Agents that need input or fail come first, then the latest activity", () =
   assert.equal(agents[0].id, "old");
 });
 
-test("groups list each saved manifest, then any other an Agent names, with their Agents", () => {
+test("groups list each agent, then any other a workspace's sandbox names, with their workspaces", () => {
   const groups = agentGroups(
     [manifest("triage"), manifest("analyst", { kind: "workflow" })],
     [agent("a", "triage"), agent("b", "gone@1"), agent("c", "triage@3", { state: "failing" })],

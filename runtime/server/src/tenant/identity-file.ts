@@ -15,12 +15,12 @@
  *     # Optional, with their defaults:
  *     subject: "{sub}"                           # scalar claims only
  *     scopes: { claim: scope }                   # or { fixed: [sessions:own, agents:read] }
- *     allowedScopes: [agents:read, sessions:own, agents:write]   # add studio to grant it
- *     agents: ["{org_id}/*", support]            # Agent grants; absent reaches no Agent
- *     # Protocol 19 (NYLORUN_RUNTIME_PROTOCOL=19): agents names agents (definitions), and
- *     # workspaces holds what agents held, so a file of protocol 16–18 is refused, never misread:
- *     # agents: [support, "*"]                    # the agents its tokens open sessions on
- *     # workspaces: ["{org_id}/*"]                # the workspaces they reach besides their own
+ *     allowedScopes: [agents:read, sessions:own, workspaces:write]   # add studio to grant it
+ *     agents: [support, "*"]                     # the agents its tokens open sessions on
+ *     workspaces: ["{org_id}/*"]                 # the workspaces they reach besides their own
+ *     # Protocol 16–18 (NYLORUN_RUNTIME_PROTOCOL=18): agents holds the Agent grants
+ *     # (`["{org_id}/*", support]`), and allowedScopes names agents:write. A file of one protocol
+ *     # is refused by a Host of the other, never misread.
  *     jwksFetch:                                 # how the JWKS is fetched and cached
  *       timeoutMs: 5000                          # one fetch
  *       maxBytes: 262144                         # the largest JWKS read
@@ -274,7 +274,7 @@ export interface ParseIdentityFileOptions {
   /** Told of every key the file has but does not define, which is ignored. */
   readonly warn?: (message: string) => void;
   /**
-   * The protocol the Host speaks (default 18). Protocol 19 reads `agents` as agent names and
+   * The protocol the Host speaks (default 19). Protocol 19 reads `agents` as agent names and
    * `workspaces` as workspace grants, and names scopes otherwise (`ISSUER_SCOPES_19`).
    */
   readonly protocol?: RuntimeProtocol;
@@ -337,10 +337,10 @@ export function parseIdentityFile(
       return fail(`${where}: environments: Environments are Agents in protocol 16: move the grants to agents`);
     if (scopesNamed.includes('"environments:write"'))
       return fail(`${where}: environments:write: renamed agents:write in protocol 16`);
-    const protocol = options.protocol ?? 18;
+    const protocol = options.protocol ?? 19;
     const has = (key: string) => !!entry && typeof entry === "object" && key in entry;
     if (protocol === 18 && has("workspaces"))
-      return fail(`${where}: workspaces: workspace grants are protocol 19's (NYLORUN_RUNTIME_PROTOCOL=19); in protocol 16–18 agents holds them`);
+      return fail(`${where}: workspaces: workspace grants are protocol 19's; in protocol 16–18 (NYLORUN_RUNTIME_PROTOCOL=18) agents holds them`);
     if (protocol === 19) {
       for (const [old, now] of Object.entries(RENAMED_SCOPES_19))
         if (scopesNamed.includes(`"${old}"`))

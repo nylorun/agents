@@ -8,7 +8,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import { MeResponseV19Schema, SessionViewV19Schema } from "@nylorun/core/contracts";
+import type { IncomingMessage } from "node:http";
 import { createTrustedIssuers } from "../src/tenant/issuers.js";
+import { protectedResourceMetadata } from "../src/tenant/resource-server.js";
 import { IdentityFileError, parseIdentityFile } from "../src/tenant/identity-file.js";
 import { manifestOf } from "./support/agents.js";
 import { testIssuer, type TestIssuer } from "./support/issuer.js";
@@ -136,6 +138,16 @@ describe("a token caller", () => {
   });
 });
 
+describe("protected resource metadata", () => {
+  it("names the workspace scopes the identity file allows", () => {
+    const metadata = protectedResourceMetadata(
+      { publicUrl: "https://agents.test", issuers: createTrustedIssuers(issuer.configs) },
+      {} as IncomingMessage,
+    );
+    expect(metadata?.scopes_supported).toEqual(["agents:read", "workspaces:read", "workspaces:write", "sessions:own"]);
+  });
+});
+
 describe("a subject's scopes", () => {
   it("are protocol 19's: agents:write and agent-manifests:write are refused with their new names", async () => {
     const subject = (scopes: string) => ({ "Nylorun-Subject": "dave", "Nylorun-Scopes": scopes });
@@ -177,7 +189,7 @@ ${entry}`;
     expect(() => parse(`    agents: ["{org}/*"]\n    workspaces: []`)).toThrow(/an agent's name has no \//);
     expect(() => parse(`    workspaces: []\n    allowedScopes: [agents:write]`)).toThrow(/renamed workspaces:write/);
     expect(() =>
-      parseIdentityFile(file(`    workspaces: ["{org}/*"]`), "identity.yaml"),
+      parseIdentityFile(file(`    workspaces: ["{org}/*"]`), "identity.yaml", { protocol: 18 }),
     ).toThrow(/workspace grants are protocol 19's/);
   });
 });

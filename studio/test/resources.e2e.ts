@@ -103,8 +103,8 @@ test("Agents: Studio opens on the Agents list, each sidebar Agent opens its page
     await page.waitForURL((url) => url.pathname.endsWith("/agents") && url.search === "");
     await page.getByRole("link", { name: AGENT, exact: true }).waitFor();
     // The whole list, as the session list: no pages to load.
-    assert.ok(requests.some((r) => r.path === "/v1/agents"));
-    assert.equal(requests.filter((r) => r.path.startsWith("/v1/agents?")).length, 0);
+    assert.ok(requests.some((r) => r.path === "/v1/workspaces"));
+    assert.equal(requests.filter((r) => r.path.startsWith("/v1/workspaces?")).length, 0);
     // How many of an Agent's sessions wait on a person.
     await page.locator("tbody tr", { hasText: ASKING }).getByText("1 waiting", { exact: true }).waitFor();
     await page.getByRole("searchbox", { name: "Search Agents" }).fill("pod");
@@ -192,7 +192,7 @@ test("Agents: Studio opens on the Agents list, each sidebar Agent opens its page
     await page.getByRole("cell", { name: "agent.attached" }).waitFor();
     await page.getByRole("tab", { name: "Activity", exact: true, selected: true }).waitFor();
     const events = requests.filter((r) => r.path.includes("/agents/team%2Fbuild/events")).map((r) => r.path);
-    assert.equal(events[0], "/v1/agents/team%2Fbuild/events?from=0");
+    assert.equal(events[0], "/v1/workspaces/team%2Fbuild/events?from=0");
     // Its artifacts: each session's, read one session at a time.
     await page.getByRole("tab", { name: "Artifacts", exact: true }).click();
     await page.getByRole("cell", { name: "report.html", exact: true }).waitFor();
@@ -230,7 +230,7 @@ test("a session's Manifest tab, under Deployed, shows where it runs: the version
     await panel.getByText("Sends github", { exact: true }).waitFor();
     const coverage = requests.find((r) => r.path === "/v1/tenant/credential-coverage");
     const { requestId: _id, ...checked } = coverage?.body as Record<string, unknown>;
-    assert.deepEqual(checked, { agentId: AGENT });
+    assert.deepEqual(checked, { agent: "analyst-box@2", workspace: AGENT });
     // Its disk, and the other session on it.
     await panel.getByText("v2", { exact: true }).waitFor();
     await panel.getByRole("link", { name: "s-other", exact: true }).waitFor();
@@ -309,7 +309,7 @@ test("agent manifests are one table on the Tenant's page; a row opens the manife
     await page.getByRole("menuitemradio", { name: "v2" }).click();
     await page.waitForURL(/\/tenant\?tab=manifests&selected=analyst-box&version=2$/u);
     await pane.getByText(/^v2 of 3 · from folder · saved /u).waitFor();
-    assert.ok(requests.some((r) => r.path === "/v1/agent-manifests/analyst-box/versions/2"));
+    assert.ok(requests.some((r) => r.path === "/v1/agents/analyst-box/versions/2"));
     await pane.getByRole("button", { name: "analyst-box actions" }).click();
     await page.getByRole("menuitem", { name: "New Agent from v2…" }).waitFor();
     await page.keyboard.press("Escape");
@@ -343,8 +343,8 @@ test("a version saved from a folder is marked, and its Source view lists its fil
     await files.getByRole("button", { name: /^AGENT\.md, changed, /u }).waitFor();
     await files.getByRole("button", { name: /^skills\/sql\/SKILL\.md, added, /u }).waitFor();
     await files.getByText("README.md", { exact: true }).waitFor();
-    assert.ok(requests.some((r) => r.path === "/v1/agent-manifests/analyst-box/versions/3/source"));
-    assert.ok(requests.some((r) => r.path === "/v1/agent-manifests/analyst-box/source/diff?from=2&to=3"));
+    assert.ok(requests.some((r) => r.path === "/v1/agents/analyst-box/versions/3/source"));
+    assert.ok(requests.some((r) => r.path === "/v1/agents/analyst-box/source/diff?from=2&to=3"));
     // A text file opens beside it; a binary one says so.
     await files.getByRole("button", { name: /^AGENT\.md,/u }).click();
     const panel = page.getByRole("dialog", { name: "AGENT.md" });
@@ -395,7 +395,7 @@ test("Upload folder hashes a picked folder, uploads the files the Runtime lacks,
           `HEAD /v1/files/sha256:${sha("# Uploaded\n")}`,
           `PUT /v1/files/sha256:${sha("# Uploaded\n")}`,
         ]);
-        const plan = requests.find((r) => r.method === "PUT" && r.path === "/v1/agent-manifests/uploaded?dryRun=true");
+        const plan = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/uploaded?dryRun=true");
         assert.deepEqual((plan?.body as { entries: unknown[] }).entries, [
           { path: "AGENT.md", size: AGENT_MD.length, sha256: sha(AGENT_MD) },
           { path: "README.md", size: 11, sha256: sha("# Uploaded\n") },
@@ -403,7 +403,7 @@ test("Upload folder hashes a picked folder, uploads the files the Runtime lacks,
         await panel.getByRole("button", { name: "Save v1" }).click();
         // Saved as the plan was made: over no version yet; the manifest opens on its source.
         await page.waitForURL(/selected=uploaded&version=1&view=source$/u);
-        const save = requests.find((r) => r.method === "PUT" && r.path === "/v1/agent-manifests/uploaded");
+        const save = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/uploaded");
         assert.equal(save?.ifMatch, "0");
         assert.equal(await page.getByRole("dialog", { name: "Upload uploaded" }).count(), 0);
       },
@@ -428,7 +428,7 @@ test("an Agent is made from a manifest version, its labels and owner edited, for
       await pinned.getByRole("textbox", { name: "ID", exact: true }).fill("data/one");
       await pinned.getByRole("button", { name: "Create Agent" }).click();
       await page.waitForURL(/\/agents\/data%2Fone$/u);
-      const made = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/data%2Fone");
+      const made = requests.find((r) => r.method === "PUT" && r.path === "/v1/workspaces/data%2Fone");
       const { requestId: _made, ...body } = made?.body as Record<string, unknown>;
       assert.deepEqual(body, { manifest: "analyst-box@2", owner: "local-developer" });
 
@@ -442,7 +442,7 @@ test("an Agent is made from a manifest version, its labels and owner edited, for
       await sheet.getByRole("textbox", { name: "Labels" }).fill("project=web");
       await sheet.getByRole("button", { name: "Create Agent" }).click();
       await page.waitForURL(/\/agents\/users%2Falice%2Fweb$/u);
-      const created = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/users%2Falice%2Fweb");
+      const created = requests.find((r) => r.method === "PUT" && r.path === "/v1/workspaces/users%2Falice%2Fweb");
       const { requestId: _id, ...tracking } = created?.body as Record<string, unknown>;
       assert.deepEqual(tracking, { manifest: "analyst-box", labels: { project: "web" } });
 
@@ -453,7 +453,7 @@ test("an Agent is made from a manifest version, its labels and owner edited, for
       await edit.getByRole("textbox", { name: "Labels" }).fill("project=build\nteam=a");
       await edit.getByRole("button", { name: "Save labels and owner" }).click();
       await edit.waitFor({ state: "hidden" });
-      const edited = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/team%2Fbuild");
+      const edited = requests.find((r) => r.method === "PUT" && r.path === "/v1/workspaces/team%2Fbuild");
       const { requestId: _edit, ...change } = edited?.body as Record<string, unknown>;
       // An edit names the version it runs: it moves nothing.
       assert.deepEqual(change, { manifest: "analyst-box@2", labels: { project: "build", team: "a" }, owner: null });
@@ -468,7 +468,7 @@ test("an Agent is made from a manifest version, its labels and owner edited, for
       await fork.getByText("Secrets copied: github.", { exact: true }).waitFor();
       await fork.getByRole("button", { name: "Fork", exact: true }).click();
       await page.waitForURL(/\/agents\/team%2Fbuild-v3$/u);
-      const forked = requests.filter((r) => r.method === "POST" && r.path === "/v1/agents/team%2Fbuild/fork");
+      const forked = requests.filter((r) => r.method === "POST" && r.path === "/v1/workspaces/team%2Fbuild/fork");
       assert.equal(forked.length, 2);
       assert.equal((forked[0]!.body as { dryRun?: boolean }).dryRun, true);
       const { requestId: _fork, ...forkBody } = forked[1]!.body as Record<string, unknown>;
@@ -485,7 +485,7 @@ test("an Agent is made from a manifest version, its labels and owner edited, for
       await page.waitForURL((url) => url.pathname.endsWith("/agents"));
       // The confirmation says sessions still run on it.
       assert.match(confirmation, /2 sessions run on it/u);
-      assert.ok(requests.some((r) => r.method === "DELETE" && r.path === "/v1/agents/team%2Fbuild"));
+      assert.ok(requests.some((r) => r.method === "DELETE" && r.path === "/v1/workspaces/team%2Fbuild"));
     },
     false,
     true,
@@ -532,7 +532,7 @@ test("an Agent's Vault sets a declared slot's value and nothing else, also throu
       assert.equal(await panel.locator("input").count(), 1);
       await panel.getByRole("button", { name: "Save", exact: true }).click();
       await page.getByText("Saved github.", { exact: false }).waitFor();
-      const written = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/team%2Fbuild/secrets/github");
+      const written = requests.find((r) => r.method === "PUT" && r.path === "/v1/workspaces/team%2Fbuild/secrets/github");
       assert.ok(written, JSON.stringify(requests.map((r) => `${r.method} ${r.path}`)));
       const { requestId: _id, ...body } = written.body as Record<string, unknown>;
       assert.deepEqual(body, { value: "ghp_secret_value" });
@@ -566,13 +566,13 @@ test("an Agent's Triggers tab pauses, resumes and runs a trigger, and lists its 
       await page.getByRole("button", { name: "Actions for weekly-kpi" }).click();
       await page.getByRole("menuitem", { name: "Run now" }).click();
       await page.getByText("Ran weekly-kpi", { exact: false }).waitFor();
-      const posts = requests.filter((r) => r.method === "POST" && r.path.startsWith("/v1/agents/team%2Fbuild/triggers/"));
+      const posts = requests.filter((r) => r.method === "POST" && r.path.startsWith("/v1/workspaces/team%2Fbuild/triggers/"));
       assert.deepEqual(
         posts.map((r) => r.path),
         [
-          "/v1/agents/team%2Fbuild/triggers/weekly-kpi/pause",
-          "/v1/agents/team%2Fbuild/triggers/weekly-kpi/resume",
-          "/v1/agents/team%2Fbuild/triggers/weekly-kpi/run",
+          "/v1/workspaces/team%2Fbuild/triggers/weekly-kpi/pause",
+          "/v1/workspaces/team%2Fbuild/triggers/weekly-kpi/resume",
+          "/v1/workspaces/team%2Fbuild/triggers/weekly-kpi/run",
         ],
       );
     },
@@ -599,7 +599,7 @@ test("an Agent's Memory tab reads a memory and its history, and deletes it", asy
       await page.getByText("Deleted conventions/release.md.", { exact: true }).waitFor();
       await page.getByText("It keeps no memories yet.", { exact: true }).waitFor();
       assert.ok(
-        requests.some((r) => r.method === "DELETE" && r.path === "/v1/agents/team%2Fbuild/memories/conventions%2Frelease.md"),
+        requests.some((r) => r.method === "DELETE" && r.path === "/v1/workspaces/team%2Fbuild/memories/conventions%2Frelease.md"),
       );
     },
     false,
@@ -616,7 +616,7 @@ test("an Agent's Disk tab keeps, browses, restores, forks from and deletes disk 
       await page.getByRole("button", { name: "Disk actions" }).click();
       await page.getByRole("menuitem", { name: "Snapshot now" }).click();
       await page.getByText("Kept version 3: 12 entries", { exact: false }).waitFor();
-      assert.ok(requests.some((r) => r.method === "POST" && r.path === "/v1/agents/team%2Fbuild/snapshot"));
+      assert.ok(requests.some((r) => r.method === "POST" && r.path === "/v1/workspaces/team%2Fbuild/snapshot"));
 
       // A version's files, through the folder artifact the Agent owns.
       await page.getByRole("button", { name: "Actions for version 1" }).click();
@@ -637,7 +637,7 @@ test("an Agent's Disk tab keeps, browses, restores, forks from and deletes disk 
       await page.getByText("Restored version 1.", { exact: true }).waitFor();
       // Restoring changes the disk of every session on it.
       assert.match(confirmation, /2 sessions run on it/u);
-      const restore = requests.find((r) => r.path === "/v1/agents/team%2Fbuild/restore");
+      const restore = requests.find((r) => r.path === "/v1/workspaces/team%2Fbuild/restore");
       assert.equal((restore?.body as { version: number }).version, 1);
 
       // A fork whose disk starts from a version, with the secrets its manifest declares.
@@ -648,7 +648,7 @@ test("an Agent's Disk tab keeps, browses, restores, forks from and deletes disk 
       await fork.getByRole("textbox", { name: "Agent manifest" }).fill("");
       await fork.getByRole("button", { name: "Fork", exact: true }).click();
       await page.waitForURL(/\/agents\/team%2Fbuild-fork$/u);
-      const created = requests.find((r) => r.method === "POST" && r.path === "/v1/agents/team%2Fbuild/fork");
+      const created = requests.find((r) => r.method === "POST" && r.path === "/v1/workspaces/team%2Fbuild/fork");
       const { requestId: _id, ...forked } = created!.body as Record<string, unknown>;
       assert.deepEqual(forked, { id: "team/build-fork", disk: 2, secrets: "copy" });
 
@@ -657,7 +657,7 @@ test("an Agent's Disk tab keeps, browses, restores, forks from and deletes disk 
       await page.getByRole("button", { name: "Actions for version 1" }).click();
       await page.getByRole("menuitem", { name: "Delete…" }).click();
       await page.getByText("Deleted version 1.", { exact: true }).waitFor();
-      assert.ok(requests.some((r) => r.method === "DELETE" && r.path === "/v1/agents/team%2Fbuild/versions/1"));
+      assert.ok(requests.some((r) => r.method === "DELETE" && r.path === "/v1/workspaces/team%2Fbuild/versions/1"));
     },
     false,
     true,

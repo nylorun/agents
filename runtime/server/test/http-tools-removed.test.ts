@@ -33,7 +33,7 @@ let service: Server;
 let hits = 0;
 let serviceUrl: string;
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: "http-tools-removed-app-key-aaaaaaa", modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: "http-tools-removed-app-key-aaaaaaa", modelProvider: model });
   headers = runtime.headers();
   service = createServer((_req, res) => {
     hits += 1;
@@ -127,7 +127,7 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
     const planned = await writeManifest(runtime.url, headers, body, { dryRun: true });
     expect(planned.status, JSON.stringify(planned.body)).toBe(200);
     expect(planned.body.errors).toContain(refused.body.message);
-    expect((await call("GET", `/v1/agent-manifests/${body.name}`)).status).toBe(404);
+    expect((await call("GET", `/v1/agents/${body.name}`)).status).toBe(404);
   });
 
   it("are refused before the gaps between the sections", async () => {
@@ -141,7 +141,7 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
   it("in a version saved before still read", async () => {
     const before = manifest("legacy", { instructions: ["Look orders up."], tools: [lookup] });
     const version = await storeFlowVersion(runtime, before);
-    const read = await call("GET", `/v1/agent-manifests/legacy/versions/${version}`);
+    const read = await call("GET", `/v1/agents/legacy/versions/${version}`);
     expect(read.status, JSON.stringify(read.body)).toBe(200);
     expect(read.body.manifest.harness.tools).toEqual([lookup]);
   });
@@ -153,7 +153,7 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
     );
     await putAgent(runtime.url, headers, "pinned", { manifest: "pinned" });
     const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-    const session = await client.createSession({ id: "pinned-1", agent: "pinned", ownerUserId: "user-1" });
+    const session = await client.createSession({ id: "pinned-1", agent: "pinned", workspace: "pinned", ownerUserId: "user-1" });
     await session.input("Where is o1?", { idempotencyKey: "m1" });
     const events: { type: string; payload: any }[] = [];
     for await (const event of session.observe({ follow: true })) {

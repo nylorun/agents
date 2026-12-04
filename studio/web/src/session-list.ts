@@ -1,8 +1,13 @@
 import type { SessionSummary } from "@/studio-types";
 
-/** A session's page, under the Agent it runs on. */
-export function sessionPath(agentId: string, sessionId: string): string {
-  return `/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}`;
+/** A session's page, under the workspace it runs in. */
+export function sessionPath(workspace: string, sessionId: string): string {
+  return `/agents/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/** The agent version a session pinned, as Studio shows it: `triage@3`; null before it pinned one. */
+export function agentRefOf(agent: { name: string; version: number } | null): string | null {
+  return agent ? `${agent.name}@${agent.version}` : null;
 }
 
 /** The page size Studio reads the session list in (the Runtime's most). */
@@ -13,12 +18,21 @@ export type SessionLister = {
   hostFeatures(): Promise<readonly string[]>;
   sessions: {
     page(options: { limit: number; cursor?: string }): Promise<{
-      sessions: readonly (Omit<SessionSummary, "session"> & { id: string })[];
+      sessions: readonly (Omit<SessionSummary, "session" | "agent"> & {
+        id: string;
+        agent: { name: string; version: number } | null;
+      })[];
       nextCursor: string | null;
     }>;
   };
   listSessions(): Promise<{
-    sessions: readonly { id: string; agentId: string; ownerUserId: string; status: string }[];
+    sessions: readonly {
+      id: string;
+      workspace: string;
+      agent: { name: string; version: number } | null;
+      ownerUserId: string;
+      status: string;
+    }[];
   }>;
 };
 
@@ -38,7 +52,8 @@ export async function loadSessions(client: SessionLister): Promise<SessionSummar
       for (const s of page.sessions)
         sessions.push({
           session: s.id,
-          agentId: s.agentId,
+          workspace: s.workspace,
+          agent: agentRefOf(s.agent),
           ownerUserId: s.ownerUserId,
           status: s.status,
           createdAt: s.createdAt,
@@ -51,7 +66,8 @@ export async function loadSessions(client: SessionLister): Promise<SessionSummar
   const listed = await client.listSessions();
   return listed.sessions.map((s) => ({
     session: s.id,
-    agentId: s.agentId,
+    workspace: s.workspace,
+    agent: agentRefOf(s.agent),
     ownerUserId: s.ownerUserId,
     status: s.status,
     createdAt: null,

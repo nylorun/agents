@@ -409,7 +409,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
     {
       title: "Holds",
       rows: [
-        { label: "Agents", state: String(status.agents.length), tone: "idle", detail: "", tab: "manifests" },
+        { label: "Workspaces", state: String(status.workspaces.length), tone: "idle", detail: "" },
         {
           label: "Sessions",
           state: String(status.counts.sessions),

@@ -1,11 +1,14 @@
 /**
- * The Agents list (protocol 16): one row per Agent, with the agent manifest version it runs,
- * its owner, its derived state, its sessions and its last activity, grouped by manifest in the
- * sidebar as sessions are by Agent. `/agents?state=<state>`, `?manifest=<name>`,
- * `?owner=<owner>` and `?label=key=value` (repeated) filter it; Agents whose sessions wait on a
+ * The workspaces list (protocol 19): one row per workspace, with the agent version its sandbox
+ * was last pointed at, its owner, its derived state, its sessions and its last activity, grouped
+ * by that agent in the sidebar. `/agents?state=<state>`, `?manifest=<name>`, `?owner=<owner>`
+ * and `?label=key=value` (repeated, its metadata) filter it; workspaces whose sessions wait on a
  * person or fail come first. No React here, so `node --test` covers it.
  */
-import type { AgentManifestView, AgentView } from "@nylorun/agents";
+import type { AgentManifestView, WorkspaceView } from "@nylorun/agents";
+
+/** A workspace, as the list reads it. */
+type AgentView = WorkspaceView;
 
 /** The query parameters of `/agents` that filter the list. */
 export const STATE_FILTER = "state";
@@ -51,20 +54,22 @@ export function agentFilter(search: string): AgentFilter {
   };
 }
 
-/** The name of the manifest an Agent was made from: `triage` of `triage` or `triage@3`. */
-export function manifestNameOf(agent: Pick<AgentView, "manifest">): string {
-  const at = agent.manifest.lastIndexOf("@");
-  return at > 0 ? agent.manifest.slice(0, at) : agent.manifest;
+/**
+ * The name of the agent a workspace's sandbox was last pointed at; empty before any session with
+ * a sandbox ran in it.
+ */
+export function manifestNameOf(agent: Pick<AgentView, "sandboxAgent">): string {
+  return agent.sandboxAgent?.name ?? "";
 }
 
-/** The version an Agent runs, as the list shows it: `triage@3`. */
-export function manifestVersionOf(agent: Pick<AgentView, "manifest" | "resolvedVersion">): string {
-  return `${manifestNameOf(agent)}@${agent.resolvedVersion}`;
+/** The agent version a workspace's sandbox was last pointed at, as the list shows it: `triage@3`. */
+export function manifestVersionOf(agent: Pick<AgentView, "sandboxAgent">): string {
+  return agent.sandboxAgent ? `${agent.sandboxAgent.name}@${agent.sandboxAgent.version}` : "—";
 }
 
-/** `key=value` for each of an Agent's labels, in key order. */
-export function labelsOf(agent: Pick<AgentView, "labels">): string[] {
-  return Object.entries(agent.labels)
+/** `key=value` for each of a workspace's metadata entries, in key order. */
+export function labelsOf(agent: Pick<AgentView, "metadata">): string[] {
+  return Object.entries(agent.metadata)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${key}=${value}`);
 }
@@ -75,7 +80,7 @@ export function ownerOf(agent: Pick<AgentView, "owner">): string {
 }
 
 /** The Agents the filter keeps, in the order given. */
-export function filterAgents<T extends Pick<AgentView, "manifest" | "labels" | "state" | "owner">>(
+export function filterAgents<T extends Pick<AgentView, "sandboxAgent" | "metadata" | "state" | "owner">>(
   agents: readonly T[],
   filter: AgentFilter,
 ): T[] {
@@ -85,14 +90,15 @@ export function filterAgents<T extends Pick<AgentView, "manifest" | "labels" | "
     if (filter.owner !== undefined && ownerOf(agent) !== filter.owner) return false;
     return filter.labels.every((label) => {
       const at = label.indexOf("=");
-      return agent.labels[label.slice(0, at)] === label.slice(at + 1);
+      return agent.metadata[label.slice(0, at)] === label.slice(at + 1);
     });
   });
 }
 
 /** What the list knows of a session to say when an Agent was last active. */
 export type SessionActivity = {
-  readonly agentId: string;
+  /** The workspace the session runs in. */
+  readonly workspace: string;
   readonly createdAt: string | null;
   readonly lastEventAt: string | null;
 };
@@ -112,7 +118,7 @@ export function agentActivity(
     if (known === undefined || Date.parse(value) > Date.parse(known)) at.set(id, value);
   };
   for (const agent of agents) later(agent.id, agent.lastUsedAt);
-  for (const session of sessions) later(session.agentId, session.lastEventAt ?? session.createdAt);
+  for (const session of sessions) later(session.workspace, session.lastEventAt ?? session.createdAt);
   return at;
 }
 

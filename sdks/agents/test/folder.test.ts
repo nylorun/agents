@@ -170,19 +170,19 @@ describe("checkFolder", () => {
   });
 });
 
-describe("client.agentManifests folders", () => {
+describe("client.agents folders", () => {
   it("uploads the files the Runtime lacks, then sends the folder by hash", async () => {
     const dir = folder({ "AGENT.md": AGENT, "README.md": "# Support\n" });
     const { client, sent } = fake((method) =>
       method === "HEAD" ? new Response(null, { status: 404 }) : Response.json({ manifest: { name: "support", version: 1 }, unchanged: false, warnings: [] }),
     );
-    await client.agentManifests.saveFolder(await packFolder(dir), { requestId: "req-1" });
+    await client.agents.publishFolder(await packFolder(dir), { requestId: "req-1" });
     expect(sent.map((item) => `${item.method} ${item.path}`)).toEqual([
       `HEAD /v1/files/sha256:${hex(AGENT)}`,
       `PUT /v1/files/sha256:${hex(AGENT)}`,
       `HEAD /v1/files/sha256:${hex("# Support\n")}`,
       `PUT /v1/files/sha256:${hex("# Support\n")}`,
-      "PUT /v1/agent-manifests/support",
+      "PUT /v1/agents/support",
     ]);
     expect(sent.at(-1)).toMatchObject({
       contentType: AGENT_FOLDER_MEDIA_TYPE,
@@ -199,11 +199,11 @@ describe("client.agentManifests folders", () => {
 
   it("plans with dryRun, and refuses a folder that does not compile before sending anything", async () => {
     const { client, sent } = fake((method) => (method === "HEAD" ? new Response(null, { status: 200 }) : Response.json({ name: "support" })));
-    await client.agentManifests.planFolder(await packFolder(folder({ "AGENT.md": AGENT })));
+    await client.agents.planFolder(await packFolder(folder({ "AGENT.md": AGENT })));
     expect(sent.at(-1)).toMatchObject({ method: "PUT", search: "?dryRun=true" });
     const before = sent.length;
     const broken = await packFolder(folder({ "AGENT.md": "---\nname: support\n---\n" }));
-    await expect(client.agentManifests.saveFolder(broken)).rejects.toBeInstanceOf(FolderInvalidError);
+    await expect(client.agents.publishFolder(broken)).rejects.toBeInstanceOf(FolderInvalidError);
     expect(sent.length).toBe(before);
   });
 });

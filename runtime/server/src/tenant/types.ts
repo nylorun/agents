@@ -46,7 +46,7 @@ export interface TenantConfig {
   paths: TenantPaths;
   /**
    * The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`, `tenant/protocol.ts`): 19 serves
-   * agents as definitions and workspaces where sessions run. Absent: 18.
+   * agents as definitions and workspaces where sessions run. Absent: 19.
    */
   protocol?: import("./protocol.js").RuntimeProtocol;
   /**

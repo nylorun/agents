@@ -5452,7 +5452,7 @@ export function parseSubjectHeaders(
   subject: string,
   scopes: string | undefined,
   /** The protocol the Host speaks: protocol 19 names its scopes otherwise (`SUBJECT_SCOPES_19`). */
-  protocol: 18 | 19 = 18
+  protocol: 18 | 19 = 19
 ):
   | { ok: true; subject: string; scopes: ReadonlySet<SubjectScope> }
   | { ok: false; message: string } {

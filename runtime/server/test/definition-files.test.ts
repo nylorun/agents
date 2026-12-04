@@ -33,7 +33,7 @@ afterEach(async () => {
 type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, ...options });
+  const runtime = await startTestTenant({ applicationKey: APP, protocol: 19, ...options });
   closers.push(() => runtime.close());
   return runtime;
 }
@@ -250,7 +250,7 @@ describe("PUT and HEAD /v1/files/{file}", () => {
     expect(managed.status).toBe(403);
     expect(await managed.json()).toMatchObject({ code: "key_role_mismatch" });
     expect((await head(runtime, file, management)).status).toBe(403);
-    const subject = { ...auth, "nylorun-subject": "ada", "nylorun-scopes": "sessions:own agents:write" };
+    const subject = { ...auth, "nylorun-subject": "ada", "nylorun-scopes": "sessions:own workspaces:write" };
     expect((await put(runtime, file, LABELS, subject)).status).toBe(403);
     // A GET of the path is no route.
     expect((await fetch(`${runtime.url}/v1/files/${file}`, { headers: auth })).status).toBe(404);
@@ -412,21 +412,24 @@ describe("skill limits", () => {
     });
     const fits = await saveOn(runtime, manifest("tight", {}), { kind: "pod", limits: { skills: { totalBytes: 500 } } });
     expect(fits.status, JSON.stringify(fits.body)).toBe(200);
-    expect((await putAgent(runtime.url, json, "tight", { manifest: "tight" })).limits).toMatchObject({
-      skills: { totalBytes: 500 },
-    });
+    // A workspace whose sandbox follows the version takes its limit.
+    await putAgent(runtime.url, json, "tight", { manifest: "tight" });
+    const inTight = await openSession(runtime.url, json, "s0", { agent: "tight", ownerUserId: "ada" });
+    expect(inTight.status, await inTight.clone().text()).toBe(200);
+    const tightView = await (await fetch(`${runtime.url}/v1/workspaces/tight`, { headers: auth })).json();
+    expect(tightView.limits).toMatchObject({ skills: { totalBytes: 500 } });
 
-    // A session opens only where its agent's skills fit the limit in force now: an Agent made
-    // with the Tenant's takes the Tenant's, lowered since.
+    // A session opens only where its agent's skills fit the limit in force now: a version with
+    // the Tenant's takes the Tenant's, lowered since.
     await putAgent(runtime.url, json, "plain", { manifest: "bot" });
-    const opened = await openSession(runtime.url, json, "s1", { agent: "plain", ownerUserId: "ada" });
+    const opened = await openSession(runtime.url, json, "s1", { agent: "bot", workspace: "plain", ownerUserId: "ada" });
     expect(opened.status, await opened.clone().text()).toBe(200);
     expect((await call("PUT", "/v1/tenant/skills", { limits: { totalBytes: 500 } }, manage)).status).toBe(200);
-    const refused = await openSession(runtime.url, json, "s2", { agent: "plain", ownerUserId: "ada" });
+    const refused = await openSession(runtime.url, json, "s2", { agent: "bot", workspace: "plain", ownerUserId: "ada" });
     expect(refused.status).toBe(413);
     expect(await refused.json()).toMatchObject({
       code: "limit_exceeded",
-      message: expect.stringContaining("Agent plain allows a skill's files at most 500 bytes together"),
+      message: expect.stringContaining("bot@1 allows a skill's files at most 500 bytes together"),
       details: { limitBytes: 500, skills: [{ name: "triage", bytes }] },
     });
   });
@@ -446,11 +449,11 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
     const agent = Agent({ id: "triager", instructions: "Triage." }).skills(skillsFolder()).build();
     const client = new AgentsClient({ url: runtime.url, key: APP });
     // The SDK uploads the skill's files before it saves the manifest.
-    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
     for (const contents of [SKILL_MD, LABELS, LOGO, SCRIPT])
       expect((await head(runtime, sha256(contents))).status).toBe(200);
-    await client.agents.put("triager", { manifest: "triager" });
-    const session = await client.createSession({ agent: "triager", ownerUserId: "ada" });
+    await client.workspaces.put("triager");
+    const session = await client.createSession({ agent: "triager", workspace: "triager", ownerUserId: "ada" });
     await session.input("Triage this.", { idempotencyKey: "m1" });
     expect(await settle(runtime, session.id)).toBe("completed");
     const [loaded, labels, logo, unknown] = await toolOutcomes(runtime, session.id);
@@ -495,9 +498,9 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
       ]),
     });
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
-    await client.agents.put("triage", { manifest: "triager" });
-    const session = await client.createSession({ agent: "triage", ownerUserId: "ada" });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("triage");
+    const session = await client.createSession({ agent: "triager", workspace: "triage", ownerUserId: "ada" });
     await session.input("Triage this.", { idempotencyKey: "m1" });
     expect(await settle(runtime, session.id)).toBe("completed");
     const [loaded, ran, logo, big] = await toolOutcomes(runtime, session.id);
@@ -543,9 +546,9 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
       ]),
     });
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
-    await client.agents.put("review", { manifest: "reviewer" });
-    const session = await client.createSession({ agent: "review", ownerUserId: "ada" });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("review");
+    const session = await client.createSession({ agent: "reviewer", workspace: "review", ownerUserId: "ada" });
     await session.input("Review this.", { idempotencyKey: "m1" });
     expect(await settle(runtime, session.id)).toBe("completed");
     const [loaded, ran] = await toolOutcomes(runtime, session.id);

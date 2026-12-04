@@ -9,7 +9,7 @@ import { EVENT_TYPES } from "@nylorun/core/contracts";
 import { eventComponentName } from "../../src/api/components.js";
 import { tenantApi } from "../../src/api/http/app.js";
 
-const document = new OpenApiGeneratorV32(tenantApi().openAPIRegistry.definitions).generateDocument({
+const document = new OpenApiGeneratorV32(tenantApi(18).openAPIRegistry.definitions).generateDocument({
   openapi: "3.2.0",
   info: { title: "Nylorun Runtime Tenant API", version: "test" },
 });

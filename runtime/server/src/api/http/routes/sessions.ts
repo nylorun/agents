@@ -144,7 +144,7 @@ const sessionQueryV19 = pageQuery.extend({
   ownerUserId: z.string().optional().meta({ description: "Only this owner's sessions (an application key)" }),
 });
 
-export function sessionRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function sessionRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   tenantRoute(
     api,

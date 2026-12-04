@@ -1,20 +1,24 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
-import { NEW_SESSION } from "@/session-open";
+import { newSessionState, sessionHref } from "@/session-open";
 import { sessionPath } from "@/session-list";
 
 /**
- * Starts a new session on `agent` (protocol 16): a new session id under the Agent's route, opened
+ * Starts a new session on `agent` (`name` or `name@n`, protocol 19): a new session id, opened
  * with Studio's own New session state, so the session page creates it
- * (`PUT /v1/sessions/{id} { agent }`). The session runs on the Agent: its compute, its vault's
- * credentials, and the manifest version it runs, which the session pins.
+ * (`PUT /v1/sessions/{id} { agent, workspace }`). With `workspace` the session runs there: its
+ * sandbox and its vault's credentials; without one it gets a workspace of its own. The session
+ * pins the agent version.
  */
-export function useStartSession(): (agent: Pick<AgentView, "id">) => void {
+export function useStartSession(): (target: { agent: string; workspace?: string }) => void {
   const navigate = useNavigate();
   return useCallback(
-    (agent: Pick<AgentView, "id">) =>
-      void navigate(sessionPath(agent.id, crypto.randomUUID()), { state: NEW_SESSION }),
+    (target: { agent: string; workspace?: string }) => {
+      const id = crypto.randomUUID();
+      void navigate(target.workspace === undefined ? sessionHref(id) : sessionPath(target.workspace, id), {
+        state: newSessionState(target.agent),
+      });
+    },
     [navigate],
   );
 }
