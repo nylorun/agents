@@ -112,8 +112,8 @@ export function useArtifactSelection(scope: ArtifactSelectionScope = "page") {
       if (value === null) next.delete(field);
       else if (value !== undefined) next.set(field, value);
     }
-    if (scope === "session" && values.selected) next.set("inspector", "record");
-    if (scope === "agent" && values.selected) next.set("tab", "artifacts");
+    if (scope === "session" && values.selected) next.set("inspector", "files");
+    if (scope === "agent" && values.selected) next.set("tab", "files");
     if (scope === "disk" && values.selected) next.set("tab", "disk");
     setQuery(next, { replace });
   }
@@ -469,20 +469,29 @@ function ArtifactTable({
   );
 }
 
+/**
+ * A session's Files tab: the files of the workspace it runs in (every session's there, and its
+ * uploads; `GET /v1/artifacts?workspace=`), or, without `workspace`, the session's own. An open
+ * file takes the whole tab, with the previous and next beside it.
+ */
 export function SessionArtifacts({
   tenantId,
   sessionId,
+  workspace,
   revision,
 }: {
   tenantId: string;
   sessionId: string;
+  /** The workspace whose files it lists; the session's own when omitted. */
+  workspace?: string;
   revision: string;
 }) {
   const selection = useArtifactSelection("session");
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
-    (signal: AbortSignal) => sdk.artifacts.list({ sessionId, signal }),
-    [sdk, sessionId, revision],
+    (signal: AbortSignal) =>
+      sdk.artifacts.list(workspace === undefined ? { sessionId, signal } : { workspace, signal }),
+    [sdk, sessionId, workspace, revision],
   );
   const read = useRead(load);
   const artifacts = read.data ?? [];
@@ -514,7 +523,7 @@ export function SessionArtifacts({
             }
           >
             <ChevronLeft className="size-4" />
-            Artifacts
+            Files
           </Button>
           <span className="flex-1" />
           {index >= 0 ? (
@@ -554,14 +563,14 @@ export function SessionArtifacts({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">
           {read.data
-            ? `${artifacts.length} artifact${artifacts.length === 1 ? "" : "s"}`
-            : "Artifacts"}
+            ? `${artifacts.length} file${artifacts.length === 1 ? "" : "s"}${workspace === undefined ? " of this session" : " in its workspace"}`
+            : "Files"}
         </h2>
         <Button
           size="icon"
           variant="ghost"
-          aria-label="Refresh artifacts"
-          title="Refresh artifacts"
+          aria-label="Refresh files"
+          title="Refresh files"
           disabled={read.pending}
           onClick={read.reload}
         >
@@ -617,7 +626,9 @@ export function SessionArtifacts({
         empty={
           read.data?.length
             ? undefined
-            : "No artifacts yet. They appear when a client uploads a file to the session or a turn saves or exports outputs."
+            : workspace === undefined
+              ? "No files yet. They appear when a client uploads a file to the session or a turn saves or exports outputs."
+              : "No files in its workspace yet. They appear when a client uploads a file to a session in it or a turn saves or exports outputs."
         }
       />
     </div>

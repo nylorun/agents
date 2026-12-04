@@ -2,8 +2,8 @@ import { useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { createTenantClient, createTenantManagementClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
-import { workspacePath } from "@/agent-path";
-import { sessionPath } from "@/agent-path";
+import { sessionPath, workspacePath } from "@/agent-path";
+import { keepText } from "@/workspace-list";
 import { coverageCounts, type Coverage } from "@/credential-coverage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,22 +15,23 @@ import { EgressRow, egressOf } from "@/components/workspace-egress";
 import type { ManifestVersion as PinnedVersion } from "@/manifest/model";
 
 /**
- * A session's Manifest tab, Deployed view: where the session runs. It shows its workspace (its
- * state and sandbox), the agent version the session pinned when it opened, what its MCP servers
- * get from the workspace's secrets, its disk, the connections its sandbox opened while this
- * session's turns ran, and the other sessions in it. It only reads: what changes a workspace (a
- * reset, a restore, a secret) changes it for every session in it, so those are on the
- * workspace's own page.
+ * A session's Agent tab, Workspace view: where the session runs. It shows its workspace (its
+ * state, sandbox, whether it is kept), the agent version the session pinned when it opened beside
+ * the one the sandbox was last pointed at, what its MCP servers get from the workspace's secrets,
+ * its disk, the connections its sandbox opened while this session's turns ran, and the other
+ * sessions in it. It only reads: what changes a workspace (a reset, a restore, a secret) changes
+ * it for every session in it, so those are on the workspace's own page.
  */
-export function SessionAgentPanel({
+export function SessionWorkspacePanel({
   tenantId,
   sessionId,
-  agentId,
+  workspace: agentId,
   version,
 }: {
   tenantId: string;
   sessionId: string;
-  agentId: string;
+  /** The workspace it runs in. */
+  workspace: string;
   /** The agent version the session pinned, when known. */
   version?: PinnedVersion;
 }) {
@@ -87,6 +88,7 @@ export function SessionAgentPanel({
             <Metadata
               entries={[
                 ["Opened on", version ? `${version.name} v${version.version}` : "—"],
+                ["Kept", keepText(s)],
                 [
                   "Its sandbox runs",
                   <span>
@@ -240,7 +242,7 @@ function SessionConnections({
       )}
       {read.data?.truncated ? (
         <Link className="text-xs underline" to={workspacePath(agentId, "activity")}>
-          Older connections: the Agent's activity
+          Older connections: the workspace's activity
         </Link>
       ) : null}
     </Section>

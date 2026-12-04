@@ -927,3 +927,8 @@ The embedder's backend mints the login token with the admin key
 `NYLORUN_STUDIO_FRAME_ANCESTORS`, empty by default: list your app's origins with
 `nylorun start --studio-embed-origin <origin>`. The message `open.session`
 (`{ sessionId }`) asks the embedding app to open that session in its own UI.
+
+`studioRoute(tenant, place)` names the page to open, for `init.route` and `navigate`: a session
+(`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), a workspace
+(`{ workspace }`), or a list (`{ page: "sessions" | "agents" | "workspaces" | "tenant" |
+"artifacts" }`). Studio reports each page it shows in `route.changed`.

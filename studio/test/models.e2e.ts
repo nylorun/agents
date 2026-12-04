@@ -124,8 +124,8 @@ async function withModels(run: (context: { page: Page; puts: Put[] }) => Promise
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(url);
-    // The Tenant's root opens its Agents.
-    await page.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
+    // The Tenant's root opens its sessions.
+    await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
     await page.goto(`${studio.url}/tenants/${TENANT}/tenant?tab=models`);
     await run({ page, puts: runtime.puts });
     assert.deepEqual(pageErrors, []);

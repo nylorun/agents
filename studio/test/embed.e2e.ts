@@ -13,12 +13,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Browser, type BrowserType, type Frame, type Page } from "playwright";
 import { PROTOCOL_FEATURES, PROTOCOL_VERSION } from "@nylorun/agents";
+import { studioRoute } from "@nylorun/agents/studio-embed";
 import { startStudioServer } from "../dist/server.js";
 import { tenantStatus } from "./support/tenant-status.ts";
 
 const ADMIN_KEY = "e".repeat(64);
 const TENANT = "tn_00000000000000000000000001";
-const AGENT = "agent-one";
+const WORKSPACE = "ws-one";
 const SESSION = "s1";
 const WEB_ROOT = fileURLToPath(new URL("../dist/web", import.meta.url));
 
@@ -31,18 +32,17 @@ async function listen(server: Server, port = 0): Promise<number> {
 }
 
 /**
- * Just enough Runtime for the dashboard to open one session on one Agent. `listsMissing`
- * answers `{}` where the dashboard expects provider and Agent lists.
+ * Just enough Runtime for the dashboard to open one session, on agent `one`, in one workspace.
+ * `listsMissing` answers `{}` where the dashboard expects the provider and workspace lists.
  */
 async function fakeRuntime({ listsMissing = false } = {}) {
   const time = "2026-10-10T00:00:00.000Z";
   const session = {
     id: SESSION,
-    workspace: AGENT,
+    workspace: WORKSPACE,
     agent: { name: "one", version: 1, hash: "h" },
     metadata: {},
     ownerUserId: "local-developer",
-    manifestHash: "h",
     harness: "nylorun",
     status: "idle",
     activeTurnId: null,
@@ -59,32 +59,29 @@ async function fakeRuntime({ listsMissing = false } = {}) {
     createdAt: time,
     agents: 1,
   };
-  const agent = {
-    id: AGENT,
-    manifest: "one",
-    resolvedVersion: 1,
-    manifestHash: "h",
-    tracking: "tracking",
-    kind: "none",
-    harness: "nylorun",
+  const workspace = {
+    id: WORKSPACE,
     owner: null,
-    labels: {},
     state: "sleeping",
     attention: [],
     desired: "on",
     compute: { state: "ready" },
-    runtime: { harness: "nylorun", lifecycle: {} },
     limits: {
       artifacts: { fileBytes: 1, totalBytes: 1 },
       skills: { totalBytes: 1 },
       disk: { versionBytes: 1, versionEntries: 1 },
     },
     sessions: [{ id: SESSION, ownerUserId: "local-developer", status: "idle", activeTurnId: null }],
-    slots: [],
-    forkedFrom: null,
+    disk: null,
     lastUsedAt: time,
     createdAt: time,
     updatedAt: time,
+    keep: true,
+    metadata: {},
+    kind: "none",
+    sandbox: null,
+    sandboxAgent: { name: "one", version: 1 },
+    deleteAt: null,
   };
   const server = createServer(async (req, res) => {
     for await (const _ of req) void _;
@@ -97,16 +94,17 @@ async function fakeRuntime({ listsMissing = false } = {}) {
           protocol: {
             min: PROTOCOL_VERSION,
             max: PROTOCOL_VERSION,
-            // With `session-reads`, a session's manifest is its own; without, its Agent's version's.
-            features: [...PROTOCOL_FEATURES, ...(listsMissing ? ["session-reads"] : [])],
+            // With `session-reads`, a session's manifest is its own; without, its agent version's
+            // harness. With `session-model`, its message box has a model picker.
+            features: [...PROTOCOL_FEATURES, ...(listsMissing ? ["session-reads", "session-model"] : [])],
           },
         }),
       );
     if (path === "/v1/tenant") return res.end(JSON.stringify(tenantStatus(TENANT, "orders")));
     if (listsMissing && ["/v1/tenant/providers", "/v1/tenant/models", "/v1/workspaces"].includes(path ?? ""))
       return res.end(JSON.stringify({}));
-    if (path === "/v1/workspaces") return res.end(JSON.stringify({ workspaces: [agent] }));
-    if (path === `/v1/workspaces/${AGENT}`) return res.end(JSON.stringify(agent));
+    if (path === "/v1/workspaces") return res.end(JSON.stringify({ workspaces: [workspace] }));
+    if (path === `/v1/workspaces/${WORKSPACE}`) return res.end(JSON.stringify(workspace));
     if (path === "/v1/agents") return res.end(JSON.stringify({ manifests: [manifest] }));
     if (path === "/v1/agents/one" || path === "/v1/agents/one/versions/1")
       return res.end(JSON.stringify(manifest));
@@ -114,14 +112,25 @@ async function fakeRuntime({ listsMissing = false } = {}) {
       return res.end(
         JSON.stringify({
           sessionId: SESSION,
-          agentId: AGENT,
+          agentId: WORKSPACE,
           definition: { name: "one", version: 1 },
           manifestHash: "h",
           manifest: { manifestSchemaVersion: 7, id: "one", instructions: ["Be one."] },
         }),
       );
-    if (path === "/v1/sessions")
-      return res.end(JSON.stringify({ sessions: [{ id: SESSION, workspace: AGENT, agent: { name: "one", version: 1, hash: "h" }, metadata: {}, ownerUserId: "local-developer", status: "idle", activeTurnId: null }] }));
+    if (path === "/v1/sessions") {
+      const summary = { id: SESSION, workspace: WORKSPACE, agent: { name: "one", version: 1, hash: "h" }, metadata: {}, ownerUserId: "local-developer", status: "idle", activeTurnId: null };
+      // With `session-reads`, a page of sessions with their times.
+      return res.end(
+        JSON.stringify(
+          (req.url ?? "").includes("limit=")
+            ? { sessions: [{ ...summary, lastTurnId: null, createdAt: time, lastEventAt: null }], nextCursor: null }
+            : { sessions: [summary] },
+        ),
+      );
+    }
+    if (path === `/v1/sessions/${SESSION}/model`)
+      return res.end(JSON.stringify({ configured: true, source: "tenant", provider: "openai", model: "gpt-test" }));
     if (path === `/v1/sessions/${SESSION}`) return res.end(JSON.stringify(session));
     if (path.endsWith("/events")) {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -151,7 +160,7 @@ async function embedder(studioUrl: string, port = 0) {
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
     res.end(`<!doctype html><title>embedder</title>
-<iframe id="studio" style="width:1000px;height:700px" src="${studioUrl}/tenants/${TENANT}/sessions/${SESSION}?embed=1"></iframe>
+<iframe id="studio" style="width:1000px;height:700px" src="${studioUrl}${studioRoute(TENANT, { session: SESSION })}?embed=1"></iframe>
 <script>
   const studioOrigin = ${JSON.stringify(new URL(studioUrl).origin)};
   const frame = document.getElementById("studio");
@@ -242,17 +251,15 @@ for (const [name, browserType] of [
         });
         await page.goto(embedderOrigin);
 
-        // Handshake, then the session route replaces itself with the one under its Agent.
+        // Handshake; the session's page is its own route, reported once signed in, and stays.
         await waitForMessage(page, (m) => m.kind === "ready", "ready");
         await waitForMessage(page, (m) => m.kind === "session", "session");
-        const fullRoute = `/tenants/${TENANT}/agents/${AGENT}/sessions/${SESSION}`;
-        await waitForMessage(page, (m) => m.kind === "route.changed" && m.route === fullRoute, "route.changed");
-        // The page Studio was opened on is reported once signed in, before the redirect.
+        const sessionRoute = studioRoute(TENANT, { session: SESSION });
+        await waitForMessage(page, (m) => m.kind === "route.changed" && m.route === sessionRoute, "route.changed");
+        // Its header links its workspace (shown on wide frames only).
+        await studioFrame(page, studioUrl).locator("a", { hasText: `Workspace: ${WORKSPACE}` }).waitFor({ state: "attached" });
         const routes = (await messages(page)).filter((m) => m.kind === "route.changed").map((m) => m.route);
-        assert.ok(
-          routes.includes(`/tenants/${TENANT}/sessions/${SESSION}`) || routes[0] === fullRoute,
-          JSON.stringify(routes),
-        );
+        assert.deepEqual([...new Set(routes)], [sessionRoute]);
         const session = (await messages(page)).find((m) => m.kind === "session")!;
         assert.equal(session.tenant, TENANT);
         assert.equal(session.subject, "user_1");
@@ -271,11 +278,18 @@ for (const [name, browserType] of [
         await frame.waitForFunction(() => document.documentElement.classList.contains("dark"));
         assert.equal(await frame.evaluate(() => document.documentElement.style.getPropertyValue("--primary")), "#3366ff");
 
-        // The app navigates; Studio reports the route back.
-        await page.evaluate((route) => (window as any).__post("navigate", { route }), `/tenants/${TENANT}/agents`);
-        await waitForMessage(page, (m) => m.kind === "route.changed" && m.route === `/tenants/${TENANT}/agents`, "agents route");
+        // The app navigates to each kind of page; Studio reports the route back.
+        for (const place of [{ page: "agents" }, { agent: "one" }, { workspace: WORKSPACE }, { page: "sessions" }] as const) {
+          const route = studioRoute(TENANT, place);
+          await page.evaluate((route) => (window as any).__post("navigate", { route }), route);
+          await waitForMessage(page, (m) => m.kind === "route.changed" && m.route === route, route);
+        }
+        await studioFrame(page, studioUrl).getByRole("link", { name: SESSION, exact: true }).first().waitFor();
         // A route outside the installation's one Tenant is refused.
-        await page.evaluate(() => (window as any).__post("navigate", { route: "/tenants/tn_other/agents" }));
+        await page.evaluate(
+          (route) => (window as any).__post("navigate", { route }),
+          studioRoute("tn_other", { page: "sessions" }),
+        );
         await waitForMessage(page, (m) => m.kind === "error" && m.code === "route_other_tenant", "route_other_tenant");
 
         // No token in storage or cookies.
@@ -341,17 +355,16 @@ test("a normal browser tab on loopback opens the one Tenant with no sign-in, and
       });
       const { url } = (await minted.json()) as { url: string };
       const page = await browser.newPage();
-      // AP19: the published loopback address needs no sign-in.
+      // The published loopback address needs no sign-in.
       const local = await browser.newPage();
       await local.goto(studioUrl);
-      // The Tenant's root opens its Agents.
-      await local.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
-      await local.getByText(AGENT).first().waitFor();
+      // The Tenant's root opens its sessions.
+      await local.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
+      await local.getByText(WORKSPACE).first().waitFor();
       // `/login` sends the browser to `/`, which redirects to the Tenant.
       await page.goto(url);
-      // The Tenant's root opens its Agents.
-      await page.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
-      await page.getByText(AGENT).first().waitFor();
+      await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
+      await page.getByText(WORKSPACE).first().waitFor();
       await page.getByText("orders").first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.dataset.embed), undefined);
     });
@@ -360,7 +373,7 @@ test("a normal browser tab on loopback opens the one Tenant with no sign-in, and
   }
 });
 
-test("a Runtime answering {} for provider and Agent lists leaves the dashboard rendered", async () => {
+test("a Runtime answering {} for provider and workspace lists leaves the dashboard rendered", async () => {
   const browser = await chromium.launch();
   try {
     await withStack(
@@ -374,17 +387,17 @@ test("a Runtime answering {} for provider and Agent lists leaves the dashboard r
         const pageErrors: string[] = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         await page.goto(url);
-        // The Tenant's root opens its Agents.
-        await page.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
+        // The Tenant's root opens its sessions.
+        await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
 
         // The session's model picker reports the missing lists instead of crashing.
-        await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${SESSION}`);
+        await page.goto(`${studioUrl}${studioRoute(TENANT, { session: SESSION })}`);
         await page.getByText("The Runtime did not return connected model providers.").waitFor();
-        await page.getByText(AGENT).first().waitFor();
+        await page.getByText(WORKSPACE).first().waitFor();
 
-        // The Agents page reports the missing list instead of crashing.
-        await page.goto(`${studioUrl}/tenants/${TENANT}/agents`);
-        await page.getByText("The Runtime did not return the Tenant's Agents.").waitFor();
+        // The workspaces page reports the missing list instead of crashing.
+        await page.goto(`${studioUrl}${studioRoute(TENANT, { page: "workspaces" })}`);
+        await page.getByText("The Runtime did not return the Tenant's workspaces.").waitFor();
         assert.equal(await page.getByText("Something went wrong in this view").count(), 0);
         assert.deepEqual(pageErrors, []);
       },
