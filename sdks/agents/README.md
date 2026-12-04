@@ -777,6 +777,7 @@ await session.inputParts(
 );
 
 const files = await client.artifacts.list({ sessionId }); // what the user and the agent saved
+const shared = await client.artifacts.list({ workspace }); // every session's in one workspace
 const part = await client.artifacts.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
 const { url } = await client.artifacts.link(files[0].artifactId); // no credential needed, 5 minutes
 ```

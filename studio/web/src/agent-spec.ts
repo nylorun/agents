@@ -487,7 +487,7 @@ function runtimeSections({ kind, runtime, doc, slots, limits, agent }: RuntimeIn
             id: "limits:artifacts",
             label: "Artifacts",
             value: `${sizeText(artifacts.fileBytes)} a file · ${sizeText(artifacts.totalBytes)} in all`,
-            tab: "artifacts" as const,
+            tab: "files" as const,
             json: artifacts,
           },
         ]

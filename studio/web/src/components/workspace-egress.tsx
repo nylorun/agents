@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import type { WorkspaceEvent as AgentEvent, EgressRunningTurn } from "@nylorun/agents";
 import { sessionPath } from "@/agent-path";
 import { Badge } from "@/components/ui/badge";
-import { date } from "@/components/agents";
+import { date } from "@/components/workspaces";
 
 /** The payload of an `agent.egress` event, as Studio reads it. */
 export interface EgressPayload {

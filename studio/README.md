@@ -122,12 +122,28 @@ its status, and a count of those that wait on a person; **Workspaces** those tha
 sessions made for themselves. The sidebar's header shows the Tenant and the Runtime's
 status, and selecting the Tenant opens its page (`/tenant`), which holds its models and the
 rest of its configuration.
-Hovering a workspace in the sidebar shows a **+** that opens a new session in it on the
-agent its sandbox was last pointed at (`PUT /v1/sessions/{id} { agent, workspace }`, owner
-`local-developer`), as do the workspace page's **New session** (which asks for the agent
-when no session ran there yet) and the **New session** of its row's ⋯. An agent's
-**New session on vN** opens a session in a workspace of its own. A workspace whose owner
-guard names another owner offers none.
+### New session
+
+**New session**, at the top of the sidebar and on the sessions list, opens the picker:
+
+- the agent, and its version: the latest by default, or an earlier one (a session keeps
+  the version it opens on);
+- where it runs: **a workspace of its own** (the default; not kept, so it goes with the
+  session, or once unused for the Tenant's retention), **an existing workspace** (found by
+  id or metadata, with whether it is kept and, if not, when it is deleted: `deleteAt`), or
+  **an earlier session's workspace**;
+- the session's metadata, one `key=value` per line.
+
+**Open session** sends `PUT /v1/sessions/{id} { agent, workspace?, metadata? }` (owner
+`local-developer`; `workspace` is a workspace id, or a session id meaning its workspace) and
+opens the session. A refusal shows the Runtime's message and its fix: a
+`409 workspace_sandbox_mismatch`, while a session in that workspace runs a version with
+other sandbox settings, says to wait for its turn, cancel it, or open the session in
+another workspace. A workspace page's **New session**, a workspace's or a session's ⋯, and
+an agent's **New session on vN…** open the picker on that workspace, session's workspace
+or version. Hovering a workspace in the sidebar shows a **+** that opens a session in it
+at once, on the agent its sandbox was last pointed at. A workspace whose owner guard names
+another owner offers none.
 
 A session's **Manifest** tab, under **Deployed**, shows where it runs: its workspace (linked to its
 page), its kind, state and compute, the agent version the session opened on beside the
@@ -180,23 +196,26 @@ itself (`keep: false`) goes with its last session or the Tenant's retention.
 The workspaces table (`/workspaces`, `GET /v1/workspaces`) lists every
 workspace in single-line rows: its id (with its metadata), the agent version its sandbox
 was last pointed at (`triage@3`), its state (`working`, `sleeping`, `input_required`,
-`failing`, `paused`; the reasons behind it in a tooltip), its kind, its sessions (and how
-many wait on a person) and its last activity; a row opens its page, and its ⋯ opens it,
-starts a session in it or copies its id. Workspaces that need input, then those failing,
-come first; the rest by last activity. It filters by state, agent, owner and metadata
-(`?state=`, `?manifest=<name>`, `?owner=<owner>` or `?owner=-` for none, repeated
-`?label=key=value`), and its search by id or agent; an agent in the table filters on it,
+`failing`, `paused`; the reasons behind it in a tooltip), its kind (`· own` when a session
+made it for itself), its sessions (and how many wait on a person) and its last activity; a
+row opens its page, and its ⋯ opens it, starts a session in it or copies its id. Workspaces
+that need input, then those failing, come first; the rest by last activity. It filters by
+state, agent, owner, whether it is kept and metadata (`?state=`, `?manifest=<name>`,
+`?owner=<owner>` or `?owner=-` for none, `?keep=true|false`, repeated `?label=key=value`),
+and its search by id or agent; an agent in the table filters on it,
 and so does a metadata entry. **New workspace** makes one (`PUT /v1/workspaces/{id}
 { owner?, metadata? }`): its id, owner guard (`local-developer` by default) and metadata,
 and the agent and version its first session runs, which opens next.
 
 Each workspace's page is `/workspaces/<id>` (the id percent-encoded as one segment). Its
 header names the agent version its sandbox was last pointed at (linked to it), whether it
-is kept, its kind, owner guard and metadata, with **New session** and a ⋯ menu: **Edit
-metadata and owner** (`PATCH /v1/workspaces/{id}`), **Stop compute** and **Reset disk**
-for a pod, and **Delete workspace**, which deletes every session in it too; confirmations
-name how many sessions run in it. The app header's Refresh reads the page and its open
-tab again.
+is kept (and, when it is not, when it is deleted if unused: `deleteAt`), its kind, owner
+guard and metadata, with **New session** and a ⋯ menu: **Edit metadata and owner**
+(`PATCH /v1/workspaces/{id}`), **Keep until deleted** or **Stop keeping it…**
+(`PATCH … { keep }`), **Stop compute** and **Reset disk** for a pod, and **Delete
+workspace**, which deletes every session in it too (`DELETE /v1/workspaces/{id}`); its
+confirmation names how many sessions go with it. The app header's Refresh reads the page
+and its open tab again.
 
 Its tabs (`?tab=`) are one full-width table each, of single-line rows, with a search,
 filter menus and a count; a row's actions are behind its ⋯ and a row opens its
@@ -204,8 +223,8 @@ details in a panel on the right. It opens on its sessions:
 
 - **Sessions**: the sessions in it, by last activity, filtered by who started them
   and their status; a row opens the session. None is marked special.
-- **Artifacts**: what its sessions made, read one session at a time
-  (`GET /v1/artifacts?sessionId=…`), and the input files its sandbox copies in,
+- **Files**: what its sessions made and were sent, and what was uploaded into it
+  (`GET /v1/artifacts?workspace=<id>`), and the input files its sandbox copies in,
   filtered by source and session; a row opens the artifact inspector.
 - **Disk** (not for kind `none`): its disk versions, newest first. **Snapshot now**
   (the toolbar's ⋯) keeps one; a row's **Restore** puts one back (a pod gets a new
@@ -225,7 +244,7 @@ details in a panel on the right. It opens on its sessions:
   Secret reads return names, types and bindings, never values.
 
 The tabs it had before still open their place: `?tab=overview` opens Sessions,
-`secrets` Vault and `events` Activity; `setup`, `manifest`, `triggers` and `memory`
+`artifacts` Files, `secrets` Vault and `events` Activity; `setup`, `manifest`, `triggers` and `memory`
 open Sessions.
 
 ## The Tenant
@@ -289,8 +308,9 @@ part of the manifest as JSON. **Source** (`&view=source`) is the agent folder th
 was published from, read only: its files as a tree, each marked when it was added or
 changed since the version before (`source/diff`), with the removed ones last; a file
 opens beside it, its text (up to 256 KiB) or, for one that is not text, its size. A
-version published as JSON has no source, and says so. Its ⋯ opens a session on the
-version shown in a workspace of its own (**New session on v<n>**), makes a workspace
+version published as JSON has no source, and says so. **Sessions** (`&view=sessions`) lists
+the sessions on the version shown, or on any version, each with its workspace and status.
+Its ⋯ opens the new-session picker on the version shown (**New session on v<n>…**), makes a workspace
 whose first session runs it (**New workspace from v<n>…**), shows the whole manifest as
 JSON, or copies its name. `/agent-manifests`, `/agent-manifests/<name>` and the Tenant's
 Manifests tab before (`/tenant?tab=manifests&selected=<name>`) open it so too.
@@ -318,7 +338,7 @@ selection and tabs in the URL.
 ## Artifacts
 
 Artifacts open from where they belong: a session's Record tab, a
-workspace's Artifacts and Disk tabs; the sidebar has no entry for
+workspace's Files and Disk tabs; the sidebar has no entry for
 them. `/artifacts` is every artifact the Tenant holds, newest first, 50 at a
 time with **Load more** (`GET /v1/artifacts?limit=50`, Host feature
 `artifact-reads`), filtered by kind, session and labels (`?kind=`,

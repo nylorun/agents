@@ -8,7 +8,7 @@ import {
   labelsText,
   manifestRef,
   parseLabels,
-} from "../web/src/agent-form.ts";
+} from "../web/src/workspace-form.ts";
 
 const form = (fields) => ({ ...EMPTY_AGENT_FORM, ...fields });
 

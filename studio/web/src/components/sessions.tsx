@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useNewSession } from "@/components/new-session";
 import type { AgentCatalog } from "@/resources/agents";
 import type { Connection, SessionSummary } from "@/studio-types";
 import { agentPath, sessionPath, workspacePath } from "@/agent-path";
@@ -13,7 +16,7 @@ import {
   type SessionFilter,
 } from "@/session-list";
 import { fullTime, shortTime } from "@/time-format";
-import { sessionTone } from "@/components/agent-sessions-tab";
+import { sessionTone } from "@/components/workspace-sessions";
 import {
   ActionMenu,
   EmptyRow,
@@ -50,6 +53,7 @@ export function Sessions({
   const { search: query } = useLocation();
   const filter = sessionFilter(query);
   const [search, setSearch] = useState("");
+  const newSession = useNewSession();
   const go = (patch: Partial<Record<keyof SessionFilter, string>>) => {
     const next: SessionFilter = { ...filter };
     for (const [key, value] of Object.entries(patch) as [keyof SessionFilter, string][]) {
@@ -93,6 +97,14 @@ export function Sessions({
           onChange={(value) => go({ status: value })}
         />
         <ToolbarCount>{countText(rows.length, sessions.length, "session", "sessions")}</ToolbarCount>
+        <Button
+          size="sm"
+          disabled={catalog.manifests.length === 0}
+          onClick={() => newSession(filter.agent ? { agent: filter.agent } : {})}
+        >
+          <Plus />
+          New session
+        </Button>
       </TableToolbar>
       <TableFrame minWidth={860}>
         <thead>
@@ -165,6 +177,10 @@ export function Sessions({
                     actions={[
                       { label: "Open", onSelect: open },
                       { label: "Open its workspace", onSelect: () => void navigate(workspacePath(s.workspace)) },
+                      {
+                        label: "New session in its workspace…",
+                        onSelect: () => newSession({ session: s.session, ...(pin ? { agent: pin.name } : {}) }),
+                      },
                       { label: "Copy session id", onSelect: () => void navigator.clipboard.writeText(s.session) },
                     ]}
                   />

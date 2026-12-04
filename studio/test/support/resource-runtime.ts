@@ -303,6 +303,8 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     ifMatch?: string;
   }[] = [];
   let refreshes = 0;
+  // The sessions Studio opened.
+  const created = new Map<string, Record<string, unknown>>();
   let triggerStatus = "active";
   // The Tenant's settings, as its page reads and changes them.
   let toolRules: unknown[] = [
@@ -624,6 +626,37 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
             }
           : { sessions: [summary] },
       );
+    // A new session: in the workspace named (or a session's), or one of its own. The workspace
+    // whose session waits on a person runs other sandbox settings: a session on another version
+    // is refused there, as the Runtime does while a turn runs.
+    const opened = path.match(/^\/v1\/sessions\/([^/]+)$/u);
+    if (req.method === "PUT" && opened) {
+      const body = JSON.parse(raw) as { agent: string; workspace?: string; metadata?: Record<string, string>; ownerUserId?: string };
+      const named = body.workspace === SESSION ? AGENT : body.workspace;
+      if (named === ASKING)
+        return send(409, {
+          status: "rejected",
+          code: "workspace_sandbox_mismatch",
+          message: `Workspace ${ASKING}'s sandbox runs analyst-box@3 for session s-asking, and ${body.agent} needs other sandbox settings (kind).`,
+          fix: "Wait for those turns to end, or cancel them, then send again; or open this session in another workspace.",
+        });
+      const id = decodeURIComponent(opened[1]!);
+      const [name, version] = body.agent.split("@");
+      const session = {
+        ...summary,
+        id,
+        ownerUserId: body.ownerUserId ?? "application",
+        agent: { name, version: Number(version ?? 3), hash: `m${version ?? 3}` },
+        workspace: named ?? `ws_${id.slice(0, 8)}`,
+        metadata: body.metadata ?? {},
+        status: "idle",
+        activeTurnId: null,
+      };
+      created.set(id, session);
+      return send(200, session);
+    }
+    const made = opened ? created.get(decodeURIComponent(opened[1]!)) : undefined;
+    if (made && req.method === "GET") return send(200, made);
     if (path === `/v1/sessions/${SESSION}`)
       return send(200, {
         ...summary,
@@ -674,7 +707,11 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     }
     if (path === "/v1/artifacts")
       return send(200, {
-        artifacts: [file, folder].map(({ versions: _, ...a }) => a),
+        // A workspace's: its sessions' and its uploads. The resource session runs in AGENT.
+        artifacts: (url.searchParams.has("workspace") && url.searchParams.get("workspace") !== AGENT
+          ? []
+          : [file, folder]
+        ).map(({ versions: _, ...a }) => a),
       });
     if (path === "/v1/artifacts/a-report") return send(200, file);
     if (path === "/v1/artifacts/a-disk") return send(200, disk);

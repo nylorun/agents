@@ -25,6 +25,7 @@ test("an agent's page names its version and view; a session has one page", () =>
   assert.equal(agentPath("team/triage", 3), "/agents/team%2Ftriage?version=3");
   assert.equal(agentPath("triage", 3, "source"), "/agents/triage?version=3&view=source");
   assert.equal(agentPath("triage", undefined, "spec"), "/agents/triage");
+  assert.equal(agentPath("triage", 2, "sessions"), "/agents/triage?version=2&view=sessions");
   assert.equal(sessionPath("wf_a/b"), "/sessions/wf_a%2Fb");
 });
 
@@ -47,6 +48,7 @@ test("a workspace opens on its sessions, and the tabs it had before open where t
   // A workspace has no manifest, triggers or memory tab: those open its sessions.
   for (const gone of ["setup", "manifest", "triggers", "memory"]) assert.equal(workspaceTabOf(gone), "sessions");
   assert.equal(workspaceTabOf("events"), "activity");
+  assert.equal(workspaceTabOf("artifacts"), "files");
   assert.equal(workspaceTabOf("nope"), undefined);
 });
 

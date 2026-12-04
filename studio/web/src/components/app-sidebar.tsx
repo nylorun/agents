@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import type { WorkspaceView as AgentView } from "@nylorun/agents";
-import { Boxes, Bot, Building2, LoaderCircle, MessagesSquare, Plus } from "lucide-react";
+import { Boxes, Bot, Building2, LoaderCircle, MessagesSquare, Plus, SquarePen } from "lucide-react";
 import type { Connection, SessionSummary } from "@/studio-types";
 import { shortTenantId, type StudioTenantInfo } from "@/config";
 import { embedded } from "@/embed/index.ts";
-import { useStartSession } from "@/components/new-session";
-import { manifestVersionOf, stateLabel, waitingSessions } from "@/agent-list";
+import { useNewSession, useStartSession } from "@/components/new-session";
+import { manifestVersionOf, stateLabel, waitingSessions } from "@/workspace-list";
 import { agentPath, sessionPath, tenantPath, workspacePath } from "@/agent-path";
 import { needsPerson, sortSessions } from "@/session-list";
 import { agentUnavailable } from "@/credential-coverage";
@@ -201,6 +201,7 @@ export function AppSidebar({
   const recent: readonly SessionSummary[] = sortSessions(connection.sessions, "newest").slice(0, RECENT_SESSIONS);
   const waiting = connection.sessions.filter((session) => needsPerson(session.status)).length;
   const sessionsKnown = connection.status !== "Connecting";
+  const newSession = useNewSession();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -239,6 +240,17 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
+              {/* Opens the picker: the agent, its version, and where the session runs. */}
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip="New session"
+                  disabled={catalog.manifests.length === 0}
+                  onClick={() => newSession()}
+                >
+                  <SquarePen />
+                  <span>New session</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={place.page === "agents" && place.id === undefined} tooltip="Agents">
                   <Link to={agentPath()}>

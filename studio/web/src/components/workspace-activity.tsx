@@ -11,7 +11,7 @@ import { useRead } from "@/resources/reads";
 import { sessionPath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { EgressRow, egressOf } from "@/components/agent-egress";
+import { EgressRow, egressOf } from "@/components/workspace-egress";
 import {
   ActionMenu,
   CodeBlock,
@@ -64,7 +64,7 @@ function sessionOf(event: AgentEvent): string | undefined {
  * egress-gate. A connection is the workspace's: the turns listed were running when it opened. A
  * row opens the event.
  */
-export function AgentActivity({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
+export function WorkspaceActivity({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
   const [view, setView] = useState<View>("any");
   return <ActivityTable key={view} tenantId={tenantId} id={agent.id} view={view} onView={setView} />;
 }
