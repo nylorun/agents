@@ -191,9 +191,9 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     cleanups.push(() => new Promise<void>((resolve) => echo.close(() => resolve())));
     let gate: EgressGate | undefined;
     const backend = {
-      name: "virtual",
+      name: "local",
       isolation: "process",
-      probe: async () => ({ name: "virtual", isolation: "process", available: true, reason: "test" }),
+      probe: async () => ({ name: "local", isolation: "process", available: true, reason: "test" }),
       unmet: () => undefined,
       open: async () => ({
         // The command reaches the network through egress-gate, as a pod's would.
@@ -212,7 +212,7 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       applicationKey: APP,
       modelProvider: model,
       vaultKek: Buffer.alloc(32, 7).toString("base64"),
-      sandbox: { backend: "virtual", backends: [backend] },
+      sandbox: { backends: [backend] },
     });
     cleanups.push(() => runtime.close());
     const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
@@ -240,7 +240,7 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       .build().manifest;
     await deploy(runtime.url, headers, manifest, {
       id: "ws/s1",
-      runtime: { kind: "virtual" },
+      runtime: { kind: "pod" },
       secrets: { notes: { requestId: "k", type: "bearer", url: mcpUrl, value: MCP_TOKEN } },
     });
     const opened = await openSession(runtime.url, headers, "s1", { agent: "ws/s1", ownerUserId: OWNER });

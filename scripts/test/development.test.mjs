@@ -20,6 +20,7 @@ test("options: --no-studio implies --no-open; unknown and repeated flags fail", 
     open: false,
     watch: false,
   });
+  assert.deepEqual(developmentOptions(["--sandboxes"]), { studio: true, open: true, watch: true, sandboxes: true });
   assert.throws(() => developmentOptions(["--port", "4200"]), /Unknown option/);
   assert.throws(() => developmentOptions(["--no-open", "--no-open"]), /Repeated option/);
 });

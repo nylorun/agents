@@ -104,7 +104,7 @@ describe(".nyloignore", () => {
 describe("runtime.json extends", () => {
   it("packs the merge, the folder's own keys winning, and names its origin; the file on disk is unchanged", async () => {
     const repo = folder({
-      "platform/base.runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: ["a.example.com"], mode: "allowlist" }, limits: { turnSeconds: 60 } }),
+      "platform/base.runtime.json": JSON.stringify({ kind: "pod", network: { allowedHosts: ["a.example.com"], mode: "allowlist" }, limits: { turnSeconds: 60 } }),
       "platform/pod.runtime.json": JSON.stringify({ $schema: "https://example.com/x.json", extends: "./base.runtime.json", kind: "pod", limits: { turnSeconds: 120 } }),
       "agents/triage/AGENT.md": AGENT,
       "agents/triage/runtime.json": JSON.stringify({ extends: "../../platform/pod.runtime.json", network: { allowedHosts: ["b.example.com"] } }),
@@ -146,13 +146,13 @@ describe("runtime.json extends", () => {
 
   it("compiles the merged runtime section offline", async () => {
     const repo = folder({
-      "shared/runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: [] } }),
+      "shared/runtime.json": JSON.stringify({ kind: "pod", network: { allowedHosts: [] } }),
       "agent/AGENT.md": AGENT,
       "agent/runtime.json": JSON.stringify({ extends: "../shared/runtime.json" }),
     });
     const result = await checkFolder(await packFolder(join(repo, "agent")));
     expect(result.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-    expect(result.manifest?.runtime).toMatchObject({ kind: "virtual", network: { allowedHosts: [] } });
+    expect(result.manifest?.runtime).toMatchObject({ kind: "pod", network: { allowedHosts: [] } });
   });
 });
 
@@ -163,7 +163,7 @@ describe("checkFolder", () => {
   });
 
   it("names each problem by file, line and column", async () => {
-    const result = await checkFolder(await packFolder(folder({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "virtual",\n  "netwrk": {}\n}\n' })));
+    const result = await checkFolder(await packFolder(folder({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "pod",\n  "netwrk": {}\n}\n' })));
     expect(result.manifest).toBeUndefined();
     const error = result.diagnostics.find((item) => item.severity === "error")!;
     expect(diagnosticLine(error)).toMatch(/^runtime\.json:3:3 error: /);

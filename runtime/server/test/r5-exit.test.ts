@@ -9,7 +9,9 @@
  * is a Tool Gate client that stops waiting for an answer it sent for (`lostHops`); a crash is a
  * takeover of a session whose owner died mid call.
  */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agent } from "@nylorun/agents";
@@ -19,7 +21,6 @@ import { IDEMPOTENCY_META_KEY } from "../src/mcp/connect.js";
 import type { ToolGate } from "../src/gates/tool-gate.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { MemoryExecution } from "../src/execution/memory.js";
-import type { SandboxBackend } from "../src/sandbox/types.js";
 import type { TenantRuntime } from "../src/tenant/runtime.js";
 import { TenantWorkers } from "../src/tenant/worker.js";
 import { deploy } from "./support/agents.js";
@@ -165,30 +166,41 @@ async function boot(options: {
   agent: ReturnType<ReturnType<typeof Agent>["build"]>;
   toolGate?: ToolGate;
   manual?: boolean;
-  sandbox?: SandboxBackend;
+  /** The session is on a pod Agent: its commands run in its computer. */
+  sandbox?: boolean;
   /** The Agent's id; by default `ws/s1` with a sandbox, else the manifest's name. */
   agentId?: string;
 }): Promise<Started> {
+  const execution = new MemoryExecution();
+  const workers = new TenantWorkers();
   const runtime = await startTestTenant({
     applicationKey: APP,
     modelProvider: options.model,
     ...(options.toolGate ? { toolGate: options.toolGate } : {}),
     ...(options.manual
       ? {
-          // Never started: only the test advances.
-          execution: { execution: new MemoryExecution(), workers: new TenantWorkers() },
+          // Only the test advances sessions.
+          execution: { execution, workers },
           workerId: "worker-a",
           ownerLeaseMs: 60_000,
           sweepIntervalMs: 60_000,
         }
       : {}),
-    ...(options.sandbox ? { sandbox: { backend: "virtual" as const, backends: [options.sandbox] } } : {}),
   });
   open.push(() => runtime.close());
+  if (options.manual && options.sandbox) {
+    // A computer is made ready by its pod's reconciles: the execution runs those, and nothing else.
+    await execution.start({
+      advance: async () => ({ status: "done" }),
+      sweep: async () => {},
+      sandbox: workers.handlers.sandbox!,
+    });
+    open.push(() => execution.stop());
+  }
   const agent = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
   await deploy(runtime.url, headers, options.agent, {
     id: agent,
-    ...(options.sandbox ? { runtime: { kind: "virtual" as const } } : {}),
+    ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
   });
   const response = await fetch(`${runtime.url}/v1/sessions/s1`, {
     method: "PUT",
@@ -341,42 +353,40 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
   });
 
   it("fails a sandbox command a crash interrupted to the model, and never runs it again", async () => {
-    let execs = 0;
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => (entered = resolve));
-    const backend: SandboxBackend = {
-      name: "virtual",
-      isolation: "process",
-      probe: async () => ({ name: "virtual", isolation: "process", available: true, reason: "test" }),
-      unmet: () => undefined,
-      open: async () => ({
-        async exec() {
-          execs += 1;
-          entered();
-          await released;
-          return { exitCode: 0, stdout: "", stderr: "", killed: false, timedOut: false };
-        },
-        readFile: async () => undefined,
-        writeFile: async () => {},
-        stop: async () => {},
-      }),
-      remove: async () => {},
-      list: async () => [],
-    };
+    // The command notes each run in the workspace, then waits until the test releases it.
+    const command = "echo run >> /workspace/runs; until [ -e /workspace/release ]; do sleep 0.05; done";
     const seen: unknown[] = [];
     const runtime = await boot({
-      model: oneCall("bash", { command: "git push" }, seen),
+      model: oneCall("bash", { command }, seen),
       agent: Agent({ id: "bot", name: "Bot" }).build(),
       manual: true,
-      sandbox: backend,
+      sandbox: true,
     });
+    // The Agent's computer's workspace, once it has one.
+    const pods = join(runtime.root, "pods");
+    const workspace = () => {
+      const [pod] = existsSync(pods) ? readdirSync(pods) : [];
+      return pod === undefined ? undefined : join(pods, pod, "workspace");
+    };
+    const runs = () => {
+      const directory = workspace();
+      return directory && existsSync(join(directory, "runs"))
+        ? readFileSync(join(directory, "runs"), "utf8").trim().split("\n")
+        : [];
+    };
+    const release = () => {
+      const directory = workspace();
+      if (directory && existsSync(directory)) writeFileSync(join(directory, "release"), "");
+    };
     open.push(async () => release());
     await say(runtime);
     const worker = (runtime.handle as TenantRuntime).worker;
     const stale = worker.advance("s1", new AbortController().signal);
-    await started; // `bash` is invoking under worker-a
+    // `bash` is running under worker-a.
+    for (let attempt = 0; runs().length === 0; attempt += 1) {
+      if (attempt > 600) throw new Error("The command did not start");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     // The owner died: another Worker's lease on the session has expired too.
     const other = await openTestSessionStore(runtime);
     try {
@@ -396,7 +406,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     expect(await toolEvents(runtime)).toEqual([
       expect.objectContaining({ toolName: "bash", kind: "sandbox", status: "failed", attempts: 1 }),
     ]);
-    expect(execs).toBe(1);
+    expect(runs()).toEqual(["run"]);
   });
 
   it("names the manifest, not the Agent, as the run token's root agent (protocol 16)", async () => {

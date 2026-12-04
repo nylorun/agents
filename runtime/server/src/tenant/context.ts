@@ -143,7 +143,7 @@ export interface Session {
    */
   flowRootId?: string;
   /**
-   * The Environment's sandbox spec when the session opened (kinds `virtual` and `pod`).
+   * The Environment's sandbox spec when the session opened (kind `pod`).
    * Absent without an Environment, or for kind `none`.
    */
   sandbox?: SandboxManifest;

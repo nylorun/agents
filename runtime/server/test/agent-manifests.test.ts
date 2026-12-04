@@ -41,11 +41,22 @@ async function call(method: string, path: string, body?: unknown, headers: Recor
 const manifests = (name: string, rest = "") => `/v1/agent-manifests/${name}${rest}`;
 const agents = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work.").build();
-/** A manifest named `name` running `bot` on a virtual runtime with `runtime`'s fields. */
+/** A manifest named `name` running `bot` on a pod with `runtime`'s fields. */
 const box = (name = "box", runtime: Record<string, unknown> = {}, top: Partial<AgentManifestV8> = {}): AgentManifestV8 => ({
-  ...manifestOf(bot, { name, runtime: { kind: "virtual", network: { allowedHosts: ["api.github.com"] }, ...runtime } as never }),
+  ...manifestOf(bot, { name, runtime: { kind: "pod", network: { allowedHosts: ["api.github.com"] }, ...runtime } as never }),
   ...top,
 });
+
+/** Reads with `read` until `ok` holds, or fails naming `what` after `ms`. */
+async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => boolean, ms = 20_000): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (ok(value)) return value;
+    if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 function open(id: string, agent: string): Promise<Reply> {
   return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent, ownerUserId: "app:ada" });
@@ -56,7 +67,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
-    sandbox: { backend: "virtual" },
   });
 });
 
@@ -110,21 +120,29 @@ describe("saving", () => {
   it("plans a save with dryRun: changes by section, errors, warnings and the Agents behind", async () => {
     await call("PUT", manifests("planned"), box("planned"));
     expect((await call("PUT", agents("planned/one"), { manifest: "planned" })).status).toBe(200);
-    const next = box("planned", { network: { allowedHosts: ["api.github.com", "pypi.org"] }, kind: "pod", image: "python:3.13-slim" });
-    const plan = await call("PUT", `${manifests("planned")}?dryRun=true`, {
-      ...next,
-      harness: { ...next.harness, instructions: ["Work harder."] },
-    });
+    const next = box("planned", { network: { allowedHosts: ["api.github.com", "pypi.org"] }, image: "python:3.13-slim" });
+    const instructed = { ...next, harness: { ...next.harness, instructions: ["Work harder."] } };
+    // A new image moves the tracking Agent at its pod's next start.
+    const moving = await call("PUT", `${manifests("planned")}?dryRun=true`, instructed);
+    expect(moving.status, JSON.stringify(moving.body)).toBe(200);
+    expect(moving.body).toMatchObject({ name: "planned", from: 1, to: 2, unchanged: false, errors: [], behind: 0, moves: { now: 0, nextStart: 1, secrets: 0 } });
+    expect(moving.body.changes.map((change: { section: string; path: string; op: string }) => `${change.section} ${change.path} ${change.op}`)).toEqual([
+      "harness instructions replace",
+      "runtime image add",
+      "runtime network.allowedHosts replace",
+    ]);
+    expect(moving.body.warnings.map((warning: { code: string }) => warning.code)).toEqual(["image_tag", "agents_move"]);
+    // Other storage, a fixed field, cannot move it: it stays behind.
+    const plan = await call("PUT", `${manifests("planned")}?dryRun=true`, { ...instructed, runtime: { ...instructed.runtime, storage: "10GiB" } });
     expect(plan.status, JSON.stringify(plan.body)).toBe(200);
-    // A tracking Agent of kind virtual cannot move to kind pod (a fixed field): it stays behind.
     expect(plan.body).toMatchObject({ name: "planned", from: 1, to: 2, unchanged: false, errors: [], behind: 1, moves: { now: 0, nextStart: 0, secrets: 0 } });
     expect(plan.body.changes.map((change: { section: string; path: string; op: string }) => `${change.section} ${change.path} ${change.op}`)).toEqual([
       "harness instructions replace",
       "runtime image add",
-      "runtime kind replace",
       "runtime network.allowedHosts replace",
+      "runtime storage add",
     ]);
-    expect(plan.body.warnings.map((warning: { code: string }) => warning.code)).toEqual(["image_tag", "pods_unavailable", "agents_behind"]);
+    expect(plan.body.warnings.map((warning: { code: string }) => warning.code)).toEqual(["image_tag", "agents_behind"]);
     expect(plan.body.warnings.at(-1).message).toContain("1 Agent stays on an older version of planned");
     // Nothing was saved.
     expect((await call("GET", manifests("planned"))).body.version).toBe(1);
@@ -168,7 +186,12 @@ describe("the checks between the sections", () => {
     expect((await call("GET", manifests("linear"))).status).toBe(404);
     // A custom harness needs a pod with an image.
     const custom = await call("PUT", manifests("custom"), { ...box("custom"), harness: { id: "acme-loop" } });
-    expect(custom.body.details.gaps).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "virtual"']);
+    expect(custom.body.details.gaps).toEqual([`harness.id "acme-loop" needs runtime.image: a custom harness runs from its pod's image`]);
+    const bare = await call("PUT", manifests("custom"), {
+      ...manifestOf(bot, { name: "custom", runtime: { kind: "none" } }),
+      harness: { id: "acme-loop" },
+    });
+    expect(bare.body.details.gaps).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "none"']);
   });
 
   it("saves the server once the slot is declared, bound to the server's URL", async () => {
@@ -213,14 +236,15 @@ describe("Agents made from a manifest", () => {
       manifest: "pinned",
       resolvedVersion: 1,
       tracking: "tracking",
-      kind: "virtual",
+      kind: "pod",
       harness: "nylorun",
       owner: "app:ada",
       labels: { team: "a" },
       state: "sleeping",
       attention: [],
       desired: "on",
-      compute: { state: "ready" },
+      // Its pod is made after the answer.
+      compute: { state: "creating" },
       runtime: { network: { allowedHosts: ["api.github.com"] }, lifecycle: { idle: "5m" } },
       sessions: [],
       forkedFrom: null,
@@ -232,7 +256,7 @@ describe("Agents made from a manifest", () => {
     expect(saved.body.warnings.map((warning: { code: string }) => warning.code)).toEqual(["agents_behind"]);
     const again = await call("PUT", agents("pinned/one"), { manifest: "pinned@1", labels: { team: "b" } });
     expect(again.body).toMatchObject({ resolvedVersion: 1, runtime: { lifecycle: { idle: "5m" } }, labels: { team: "b" } });
-    // A bare name tracks: it moves to the latest at once (kind virtual), and with each save after.
+    // A bare name tracks: it moves to the latest at once (only its idle changed), and with each save after.
     const tracked = await call("PUT", agents("pinned/one"), { manifest: "pinned" });
     expect(tracked.body).toMatchObject({ resolvedVersion: 2, tracking: "tracking", targetVersion: null, runtime: { lifecycle: { idle: "10m" } } });
     const third = await call("PUT", manifests("pinned"), box("pinned", { lifecycle: { idle: "15m" } }));
@@ -272,7 +296,7 @@ describe("Agents made from a manifest", () => {
   it("refuses a missing manifest, a bad reference and inline fields", async () => {
     expect((await call("PUT", agents("strict/none"), { manifest: "nothing" })).body).toMatchObject({ code: "manifest_not_found" });
     expect((await call("PUT", agents("strict/bad"), { manifest: "box@0" })).status).toBe(400);
-    expect((await call("PUT", agents("strict/inline"), { kind: "virtual" })).status).toBe(400);
+    expect((await call("PUT", agents("strict/inline"), { kind: "pod" })).status).toBe(400);
     expect((await call("PUT", agents("strict/old"), { manifest: "box", ownerUserId: "x" })).status).toBe(400);
   });
 
@@ -300,7 +324,13 @@ describe("Agents made from a manifest", () => {
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ code: "manifest_in_use", details: { agents: 1 } });
     expect((await call("DELETE", agents("held/one"))).status).toBe(200);
-    expect((await call("DELETE", manifests("held"))).body).toEqual({ name: "held", deleted: true });
+    // The Agent's row goes once its pod is gone: until then it still names the manifest.
+    const deleted = await until(
+      "the manifest deleted",
+      () => call("DELETE", manifests("held")),
+      (reply) => reply.body.code !== "manifest_in_use",
+    );
+    expect(deleted.body).toEqual({ name: "held", deleted: true });
     expect((await call("DELETE", manifests("held"))).body).toEqual({ name: "held", deleted: false });
   });
 });
@@ -395,7 +425,7 @@ describe("forking", { timeout: 60_000 }, () => {
       plan: {
         source: "forks/v1",
         id: "forks/v2",
-        kind: "virtual",
+        kind: "pod",
         manifest: { name: "forked", version: 2 },
         disk: "latest",
         setup: false,

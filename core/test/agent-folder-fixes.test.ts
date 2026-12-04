@@ -40,7 +40,7 @@ function fixed(files: Record<string, string>) {
 const AGENT = "---\nname: shop\ndescription: Looks up orders.\n---\nLook up the order the user names.\n";
 /** A sandbox with the slots the skills' secrets name. */
 const RUNTIME = JSON.stringify({
-  kind: "virtual",
+  kind: "pod",
   secrets: Object.fromEntries(["LABELS_TOKEN", "LABELS_URL", "NOTES_TOKEN"].map((name) => [name, { type: "environment_secret", allowedHosts: ["labels.example.com"] }])),
 });
 const SKILL = (extra = "") => `---\nname: labels\ndescription: Pick a label.\n${extra}---\nUse the house labels.\n`;

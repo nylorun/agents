@@ -13,7 +13,7 @@ import {
   type PodSpec,
   type PodStatus,
   type SandboxesClient,
-} from "../../src/sandbox/pods/client.js";
+} from "../sandbox/pods/client.js";
 
 interface FakeSandbox {
   spec: PodSpec;

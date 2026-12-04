@@ -12,7 +12,8 @@
  * - Builds (or reuses, see scripts/lib/stack.mjs) the Runtime and Studio
  *   images and, under a temporary NYLORUN_HOME, runs `nylorun start` in the
  *   project with NYLORUN_TENANT naming the test Tenant (its containers and
- *   the Project link), then the project's `npm run dev`: the
+ *   the Project link), `nylorun local sandbox enable` on the local cluster
+ *   (its sandboxes are pods), then the project's `npm run dev`: the
  *   starter saves the agent manifest `assistant` and makes the Agent
  *   `assistant` (it serves nothing), and `nylorun studio` lands on that Tenant
  *   (303 + cookie, /_studio/hello, the Tenant proxy).
@@ -198,6 +199,8 @@ try {
       // NYLORUN_TENANT) and links the project.
       const { runtimeUrl } = await stack.start([], { cwd: project });
       assert.match(runtimeUrl ?? "", /^http:\/\/localhost:\d+$/);
+      // The starter's Agent has a sandbox, a pod: the Tenant's sandboxes run on the local cluster.
+      await stack.enableSandboxes();
       const { link, credentials } = await readProject(project);
       assert.equal(link.format, 3);
       assert.equal(link.tenant, env.NYLORUN_TENANT, "the link names the Tenant");
@@ -251,7 +254,7 @@ try {
       });
       await dev.line((line) => line.includes(SAVED), 120_000);
       const first = await saved("a helpful assistant");
-      assert.equal(first.agent.kind, "virtual", "the Agent runs the starter's runtime section");
+      assert.equal(first.agent.kind, "pod", "the Agent runs the starter's runtime section");
       assert.equal(first.agent.resolvedVersion, first.latest.version);
 
       // No model: the starter's .env names none (step 9 seeds the fixture model). The

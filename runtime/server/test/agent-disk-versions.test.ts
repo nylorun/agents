@@ -1,8 +1,8 @@
 /**
- * Disk versions of a virtual Agent: a snapshot keeps a version of the workspace (an
- * unchanged one makes none), a restore puts one back at once, `from` creates a new Agent from
- * another's version that then diverges, versions list and delete, a turn holds the disk, and
- * deleting the Agent deletes its versions.
+ * Disk versions of a pod Agent: a snapshot keeps a version of the workspace (an unchanged one
+ * makes none), a restore gives the pod a new volume seeded from one before its next use, `from`
+ * creates a new Agent from another's version that then diverges, versions list and delete, a
+ * turn holds the disk, and deleting the Agent deletes its versions.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -18,8 +18,8 @@ const KEK = Buffer.alloc(32, 9).toString("base64");
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "bot" }).instructions("Work.").build();
-/** Agent manifest `name`: bot's loop with `section` (kind virtual by default). */
-const save = (name: string, section: RuntimeSection = { kind: "virtual" }) =>
+/** Agent manifest `name`: bot's loop with `section` (kind pod by default). */
+const save = (name: string, section: RuntimeSection = { kind: "pod" }) =>
   saveManifest(runtime.url, headers, manifestOf(bot, { name, runtime: section }));
 let gate: Promise<void> | undefined;
 const model: ModelProvider = async () => {
@@ -43,7 +43,7 @@ async function call(method: string, path: string, body?: unknown) {
   return { status: response.status, body: parsed };
 }
 const path = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
-/** `PUT /v1/agents/{id}` from manifest `manifest` (default `ws`, kind virtual). */
+/** `PUT /v1/agents/{id}` from manifest `manifest` (default `ws`, kind pod). */
 const make = (id: string, body: Record<string, unknown> = {}) => call("PUT", path(id), { manifest: "ws", ...body });
 let opened = 0;
 async function session(agent: string): Promise<string> {
@@ -60,15 +60,15 @@ async function read(sessionId: string, file: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, vaultKek: KEK, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, vaultKek: KEK, modelProvider: model });
   await save("ws");
 });
 afterAll(async () => {
   await runtime?.close();
 });
 
-describe("disk versions of a virtual Agent", { timeout: 60_000 }, () => {
-  it("snapshots, makes no version of an unchanged disk, and restores a version at once", async () => {
+describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
+  it("snapshots, makes no version of an unchanged disk, and restores a version onto a new volume", async () => {
     expect((await make("disk/a")).status).toBe(200);
     expect((await call("GET", path("disk/a"))).body.disk).toEqual({ latestVersion: null, operation: null });
     const s = await session("disk/a");
@@ -107,7 +107,8 @@ describe("disk versions of a virtual Agent", { timeout: 60_000 }, () => {
 
     const restored = await call("POST", `${path("disk/a")}/restore`, { version: 1 });
     expect(restored.status, JSON.stringify(restored.body)).toBe(200);
-    expect(restored.body).toEqual({ agentId: "disk/a", restored: 1, status: "done" });
+    // A new volume, seeded from the version before the Agent's next use.
+    expect(restored.body).toEqual({ agentId: "disk/a", restored: 1, status: "pending", volumeGeneration: 1 });
     expect(await read(s, "notes.txt")).toContain("one");
     expect(await read(s, "later.txt")).toContain("sandbox.not_found");
     expect(await read(s, "app/src/main.ts")).toContain("export {}");
@@ -118,7 +119,7 @@ describe("disk versions of a virtual Agent", { timeout: 60_000 }, () => {
   });
 
   it("refuses a snapshot past the Agent's own total, which its manifest sets", async () => {
-    await save("tight", { kind: "virtual", limits: { artifacts: { totalBytes: 10 } } });
+    await save("tight", { kind: "pod", limits: { artifacts: { totalBytes: 10 } } });
     expect((await make("disk/tight", { manifest: "tight" })).status).toBe(200);
     const s = await session("disk/tight");
     expect((await write(s, "notes.txt", "twenty bytes of text")).status).toBe(200);
@@ -137,11 +138,11 @@ describe("disk versions of a virtual Agent", { timeout: 60_000 }, () => {
     const over = await writeManifest(
       runtime.url,
       headers,
-      manifestOf(bot, { name: "over", runtime: { kind: "virtual", limits: { disk: { versionEntries: 1_000_000 } } } }),
+      manifestOf(bot, { name: "over", runtime: { kind: "pod", limits: { disk: { versionEntries: 1_000_000 } } } }),
     );
     expect(over.status).toBe(400);
     expect(JSON.stringify(over.body)).toContain("limits.disk.versionEntries asks for 1000000 entries");
-    await save("few", { kind: "virtual", limits: { disk: { versionBytes: 5 } } });
+    await save("few", { kind: "pod", limits: { disk: { versionBytes: 5 } } });
     expect((await make("disk/few", { manifest: "few" })).status).toBe(200);
     const s = await session("disk/few");
     expect((await write(s, "notes.txt", "twenty bytes of text")).status).toBe(200);

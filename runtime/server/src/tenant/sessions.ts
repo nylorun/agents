@@ -12,7 +12,7 @@ import type { Environment, Tx } from "../store/types.js";
 import { readSandboxConfig } from "../sandbox/tenant-config.js";
 import { checkPlacement, requirePods } from "../sandbox/placement.js";
 import { pinOf } from "./agent-versions.js";
-import { openAgent, recordAttachment } from "./agents.js";
+import { openAgent, recordAttachment, refuseVirtualAgent } from "./agents.js";
 import {
   harnessOf,
   reachesAgent,
@@ -64,7 +64,7 @@ export async function listSessions(
  * subject, must be the session's owner: another owner's session id is the 404 of a missing one
  * (not the 409 of a mismatch), and so is an Agent whose owner guard names another owner.
  *
- * The session runs on its Agent for its life: the Agent's sandbox (kinds `virtual` and `pod`) is
+ * The session runs on its Agent for its life: the Agent's sandbox (kind `pod`) is
  * the session's, with the spec of what the Agent runs pinned now, and the Agent's vault holds the
  * session's credentials. It pins the manifest version the Agent runs (`definition`), as the loop
  * manifest that version's harness section makes, and the harness that section names (`pinOf`);
@@ -128,6 +128,7 @@ export async function openSessionIn(
     ownerUserId: body.ownerUserId,
     opaque,
   });
+  refuseVirtualAgent(agent, ctx.pods !== undefined);
   // The version the Agent runs, both sections: its loop manifest, harness and sandbox spec.
   const { pin, version } = await pinOf(t, agent);
   // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): the Runtime opens

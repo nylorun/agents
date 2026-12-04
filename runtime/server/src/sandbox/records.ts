@@ -41,7 +41,7 @@ export function sessionWorkspaceKey(scope: string, sessionId: string): string {
 
 /**
  * The key of sandbox resource `environmentId`'s workspace: apart from every session key (16 hex
- * characters after the prefix). The virtual backend keeps it in `<sandboxes>/<key>/workspace`.
+ * characters after the prefix).
  */
 export function sandboxWorkspaceKey(scope: string, environmentId: string): string {
   return `${workspacePrefix(scope)}sbx-${createHash("sha256").update(environmentId).digest("hex").slice(0, 16)}`;

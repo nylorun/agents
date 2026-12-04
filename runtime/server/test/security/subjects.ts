@@ -109,23 +109,23 @@ export async function createSession(
 
 /**
  * An Agent guarded for `as.subject` (`owner`), made from the manifest `bot` (of kind `none`) or
- * `bot-virtual` (kind `virtual`), with one bearer credential in its vault, created with the
+ * `bot-pod` (kind `pod`), with one bearer credential in its vault, created with the
  * application key alone: only `as.subject`'s sessions may run on it. Its id is `env-<subject>`,
  * unless `id` names another.
  */
 export async function createEnvironment(
   tenant: SubjectTenant,
   as: As,
-  options: { id?: string; url?: string; kind?: "virtual" | "none" } = {}
+  options: { id?: string; url?: string; kind?: "pod" | "none" } = {}
 ): Promise<{ environmentId: string; secretName: string }> {
   const environmentId = options.id ?? `env-${as.subject.replace(/[^A-Za-z0-9._-]/g, "-")}`;
   const path = `/v1/agents/${encodeURIComponent(environmentId)}`;
   let manifest = "bot";
-  if (options.kind === "virtual") {
-    manifest = "bot-virtual";
+  if (options.kind === "pod") {
+    manifest = "bot-pod";
     const agent = Agent({ id: "bot", name: "Bot" }).build();
     const saved = await tenant.call("PUT", `/v1/agent-manifests/${manifest}`, {
-      body: manifestOf(agent, { name: manifest, runtime: { kind: "virtual" } }),
+      body: manifestOf(agent, { name: manifest, runtime: { kind: "pod" } }),
     });
     if (saved.status !== 200) throw new Error(`saving the agent manifest failed: ${saved.status} ${saved.text}`);
   }

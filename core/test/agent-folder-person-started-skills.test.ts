@@ -23,7 +23,7 @@ function compile(files: Record<string, string | Uint8Array>) {
 }
 const errors = (diagnostics: readonly AgentFolderDiagnostic[]) => diagnostics.filter((item) => item.severity === "error");
 const md = (front: string, body = "") => `---\n${front}---\n${body}`;
-const BASE = { "AGENT.md": md("name: bot\ndescription: A bot.\n", "Help.\n"), "runtime.json": JSON.stringify({ kind: "virtual" }) };
+const BASE = { "AGENT.md": md("name: bot\ndescription: A bot.\n", "Help.\n"), "runtime.json": JSON.stringify({ kind: "pod" }) };
 type Skill = { disableModelInvocation?: boolean };
 const skillsOf = (manifest: unknown) => (manifest as { harness: { skills: Record<string, Skill> } }).harness.skills;
 

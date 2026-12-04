@@ -6,7 +6,4 @@ export {
   type ResolvedFile,
 } from "../artifacts/files.js";
 export { projectAsset } from "../assets.js";
-export {
-  probeSandboxBackends,
-  type SandboxSelectionReport,
-} from "../sandbox/select.js";
+export type { SandboxSelectionReport } from "../sandbox/select.js";

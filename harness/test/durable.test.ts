@@ -157,7 +157,7 @@ describe("durable reconstruction", () => {
 });
 
 describe("our engine's own tools (protocol 15)", () => {
-  const sandboxed = { id: "env", kind: "virtual" as const, sandbox: { workspace: "/workspace" } };
+  const sandboxed = { id: "env", kind: "pod" as const, sandbox: { workspace: "/workspace" } };
   const options = {
     artifactPageBytes: 1024,
     sandboxTools: DEFAULT_SANDBOX_TOOL_LIMITS,

@@ -332,11 +332,12 @@ export const OPTIONAL_HOST_FEATURES = [
    */
   "a2a-steer",
   /**
-   * An Agent becomes a computer: on a Runtime whose pods are computers, a
-   * `PUT /v1/agents/{id}` that moves a `virtual` Agent to a `pod` version changes its kind in place,
-   * keeping its id, sessions, memory, vault and triggers; `from` seeds the new volume from a disk
-   * version of another Agent with the same owner. `agent.version_changed` records `kindFrom` and
-   * `kindTo`. A manifest save never changes an Agent's kind.
+   * A `virtual` Agent moves to a pod: on a Runtime with sandbox pods, a `PUT /v1/agents/{id}`
+   * that moves an Agent of kind `virtual` (saved before that kind was removed) to a `pod` version
+   * changes its kind in place, keeping its id, sessions, memory, vault and triggers; `from` seeds
+   * the new volume from a disk version of its own, or of another Agent with the same owner.
+   * `agent.version_changed` records `kindFrom` and `kindTo`. A manifest save never changes an
+   * Agent's kind.
    */
   "computer-move",
   /**
@@ -488,6 +489,13 @@ export const ERROR_CODES = [
   "agent_busy",
   /** The Agent is gone, or its kind cannot run on this Runtime. */
   "agent_unavailable",
+  /**
+   * Kind `virtual` was removed: every sandbox runs as a pod on Kubernetes. `400` when a manifest
+   * that names it is saved (set `runtime.kind` to `pod` or `none`); `409` when an Agent saved with
+   * it is made, forked or opens a session or a turn (move it to a `pod` version with
+   * `PUT /v1/agents/{id}`).
+   */
+  "virtual_sandbox_removed",
   /** The Tenant's placement keeps this session's harness off the host its Agent needs. */
   "placement_refused",
   /** A pod Agent's volume or node is gone: only `POST /v1/agents/{id}/reset` brings it back. */

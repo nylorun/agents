@@ -53,7 +53,7 @@ const FOLDERS: Record<string, Record<string, string>> = {
   "agent-folder/1, with a computer": {
     "AGENT.md":
       "---\nname: helper\ndescription: Helps.\nmemory:\n  instructions: Keep preferences.\nloop:\n  plan: true\n  connections: true\n---\nHelp the person.\n",
-    "runtime.json": JSON.stringify({ kind: "virtual", selfWake: true }),
+    "runtime.json": JSON.stringify({ kind: "pod", selfWake: true }),
     "mcp.json": MCP,
     "skills/pdf/SKILL.md": SKILL,
     "skills/pdf/fill.py": "print(1)\n",
@@ -67,7 +67,7 @@ const FOLDERS: Record<string, Record<string, string>> = {
     "AGENT.md":
       "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nmemory:\n  index: false\nloop:\n  plan: true\nengine:\n  sandbox: [read, grep]\n  artifacts: { read: true }\n  outputs: true\n  instructions:\n    plan: engine/plan.md\n---\nHelp the person.\n",
     "engine/plan.md": "Keep a plan with update_plan.\n",
-    "runtime.json": JSON.stringify({ kind: "virtual" }),
+    "runtime.json": JSON.stringify({ kind: "pod" }),
     "mcp.json": MCP,
     "skills/pdf/SKILL.md": SKILL,
     "agents/scout/AGENT.md": SCOUT.replace("{engine}", "engine:\n  sandbox: [read]\n"),
@@ -89,7 +89,7 @@ const FOLDERS: Record<string, Record<string, string>> = {
   "agent-folder/2, migrated from the first": {
     "AGENT.md":
       "---\nname: helper\ndescription: Helps.\nformat: agent-folder/2\nmemory:\n  instructions: Keep preferences.\nloop:\n  plan: true\n  connections: true\nengine:\n  sandbox: [bash, read, write, edit, grep, glob]\n  artifacts: { read: true, save: true }\n  outputs: true\n  toolSearch: true\n---\nHelp the person.\n",
-    "runtime.json": JSON.stringify({ kind: "virtual", selfWake: true }),
+    "runtime.json": JSON.stringify({ kind: "pod", selfWake: true }),
     "mcp.json": MCP,
     "skills/pdf/SKILL.md": SKILL,
     "skills/pdf/fill.py": "print(1)\n",

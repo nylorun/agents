@@ -129,6 +129,7 @@
               "memory_conflict",
               "agent_busy",
               "agent_unavailable",
+              "virtual_sandbox_removed",
               "placement_refused",
               "agent_lost",
               "agent_owner_mismatch",

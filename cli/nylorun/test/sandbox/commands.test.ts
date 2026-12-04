@@ -40,14 +40,28 @@ function setup(home: string) {
 }
 
 describe("nylorun local sandbox", () => {
-  it("needs --context and a context from the kubeconfig", async () => {
+  it("picks a local cluster without --context, never the current one, and says how to make one", async () => {
+    const home = await temporaryHome();
+    await startedTenant(home);
+    const { deps, stack } = setup(home);
+    expect(await runSandboxCommand(["enable"], deps)).toBe(0);
+    expect(stack.errors).toContain("Using the local cluster kind-nylorun.");
+    expect((await readClusterFile(stackPaths(home).root))?.context).toBe("kind-nylorun");
+    // No local cluster in the kubeconfig: what to do, and its contexts.
+    const elsewhere = { ...deps, kubectl: healthyCluster({ contexts: ["prod", "staging"] }) };
+    await expect(runSandboxCommand(["enable"], elsewhere)).rejects.toMatchObject({
+      exitCode: 6,
+      message: expect.stringMatching(
+        /^Nylorun runs every Agent's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`.* Or pass one of your kubeconfig's contexts with --context: prod, staging\.$/,
+      ),
+    });
+    await expect(runSandboxCommand(["enable"], { ...deps, kubectl: healthyCluster({ contexts: [] }) })).rejects.toThrow(/no local cluster was found/);
+  });
+
+  it("refuses a context the kubeconfig does not have, and bad flags", async () => {
     const home = await temporaryHome();
     await startedTenant(home);
     const { deps } = setup(home);
-    await expect(runSandboxCommand(["enable"], deps)).rejects.toMatchObject({
-      exitCode: 2,
-      message: expect.stringMatching(/needs --context <name>/),
-    });
     await expect(runSandboxCommand(["enable", "--context", "prod"], deps)).rejects.toThrow(
       /Context prod is not in your kubeconfig. Contexts: docker-desktop, kind-nylorun/,
     );

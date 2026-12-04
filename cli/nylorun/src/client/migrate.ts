@@ -7,15 +7,15 @@
  * - `harness.manifest.json`: the loop (`harnessSectionOf`: instructions, tools, skills, MCP
  *   servers, output schema, the plugins they came from), the environment manifest's `harness` as
  *   `id`, and v7's `requires`, which the composer checks against the runtime;
- * - `runtime.manifest.json`: the environment manifest's fields without its identity; with none,
- *   kind `pod` when the agent requires one, `virtual` when it has skills or requires a sandbox,
- *   else `none`.
+ * - `runtime.manifest.json`: the environment manifest's fields without its identity (its kind
+ *   `virtual`, or none, which meant `virtual`, becomes `pod`: every sandbox is one); with none,
+ *   kind `pod` when the agent has skills or requires a sandbox, else `none`.
  *
  * It writes nothing over an existing file, reads nothing from a Runtime, and prints the gaps
  * `nylorun apply` would refuse, to fix in the files first.
  *
  * `nylorun migrate folder <dir>` (`convert.ts`) writes the agent folder of a three-file
- * folder.
+ * folder, and `nylorun migrate pod` (`migrate-pod.ts`) rewrites kind `virtual` to `pod`.
  */
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -35,6 +35,7 @@ import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
 import { migrateFolderCommand, migrateFolderUsage } from "./convert.js";
 import { migrateFormatCommand, migrateFormatUsage } from "./migrate-format.js";
+import { migratePodCommand, migratePodUsage } from "./migrate-pod.js";
 import { isHelp } from "../errors.js";
 import { readJson, usageError } from "./runtime.js";
 
@@ -83,8 +84,15 @@ function hasSkills(loop: AgentManifest | WorkflowManifest): boolean {
 export async function migrateCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
   const [version, ...rest] = args;
   if (version === "--help" || version === "-h") {
-    deps.out(`${migrateUsage}\n\n${migrateFolderUsage}\n\n${migrateFormatUsage}`);
+    deps.out(`${migrateUsage}\n\n${migrateFolderUsage}\n\n${migrateFormatUsage}\n\n${migratePodUsage}`);
     return 0;
+  }
+  if (version === "pod") {
+    if (rest.some(isHelp)) {
+      deps.out(migratePodUsage);
+      return 0;
+    }
+    return migratePodCommand(deps, rest);
   }
   if (version === "folder") {
     // `--to 2`, `3`, `4` or `plugin`: an agent folder made that format in place.
@@ -101,7 +109,7 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     return migrateFormatCommand(deps, resolve(deps.cwd ?? process.cwd(), others[0]!), value);
   }
   if (version !== "v8")
-    throw usageError(version === undefined ? migrateUsage : `nylorun migrate knows v8 and folder only.\n${migrateUsage}\n\n${migrateFolderUsage}`);
+    throw usageError(version === undefined ? migrateUsage : `nylorun migrate knows v8, folder and pod only.\n${migrateUsage}\n\n${migrateFolderUsage}\n\n${migratePodUsage}`);
   const flags = parseStackFlags(rest, { values: ["--runtime", "--name", "--out"] }, migrateUsage);
   if (flags.rest.length !== 1) throw usageError(`Usage: ${migrateUsage.split("\n")[0]}`);
   const cwd = deps.cwd ?? process.cwd();
@@ -120,14 +128,13 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     const environment = await readJson(resolve(cwd, runtimePath), "The environment manifest");
     if (typeof environment.harness === "string") harnessId = environment.harness;
     const fields = Object.fromEntries(Object.entries(environment).filter(([key]) => !ENVIRONMENT_IDENTITY.includes(key)));
-    // Environment manifest v1 made kind `virtual` when it named none.
-    const parsed = RuntimeManifestFileSchema.safeParse({ kind: "virtual", ...fields });
+    // Environment manifest v1 made kind `virtual` when it named none; every sandbox is a pod now.
+    const parsed = RuntimeManifestFileSchema.safeParse({ ...fields, kind: fields.kind === "none" ? "none" : "pod" });
     if (!parsed.success) throw usageError(`${runtimePath} does not make a runtime section:\n${issuesOf(parsed.error)}`);
     const { $schema: _, ...section } = parsed.data;
     runtime = section as RuntimeSection;
   } else {
-    const kind =
-      requires?.sandbox === "pod" ? "pod" : hasSkills(loop) || requires?.sandbox === "any" ? "virtual" : "none";
+    const kind = requires?.sandbox === "pod" || requires?.sandbox === "any" || hasSkills(loop) ? "pod" : "none";
     runtime = { kind };
   }
   const harness = harnessSectionOf(loop, harnessId === undefined ? {} : { harness: harnessId });

@@ -20,7 +20,7 @@ import { podHost } from "../../src/harness/pod.js";
 import { startHarnessService, type HarnessService } from "../../src/harness/service.js";
 import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, saveManifest } from "../support/agents.js";
 
@@ -120,7 +120,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: coreModel,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;

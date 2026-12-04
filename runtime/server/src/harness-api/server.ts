@@ -223,8 +223,6 @@ const OUTPUTS: readonly string[] = [
 export interface HarnessApiServerOptions {
   /** How long an offered run waits for a harness. Default `harnessApi.offerWaitMs` (Host tuning). */
   offerWaitMs?: number;
-  /** The sandbox backend preference a harness that serves workspaces selects with. */
-  sandboxPreference?: string;
 }
 
 export function createHarnessApiServer(
@@ -312,8 +310,8 @@ export function createHarnessApiServer(
         return {
           api: HARNESS_API_VERSION,
           tenantId: ctx.config.tenantId,
-          // A pod's engine runs its sandbox's backend, whatever the Tenant's preference.
-          sandbox: { backend: connection.host ? null : (options.sandboxPreference ?? null) },
+          // Nothing to choose: a harness runs the one backend it has (a pod's engine, `local`).
+          sandbox: { backend: null },
           renewEveryMs: renewEveryMs(ctx),
         };
       }

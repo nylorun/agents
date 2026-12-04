@@ -156,7 +156,8 @@ it("needs an image for a pod Agent whose harness is not ours: the image is the h
     kind: "recipe",
     recipe: { harness: "acme-mini", image: "ghcr.io/acme/mini:1" },
   });
-  expect(resolveRecipe("virtual", { harness: "acme-mini" }, config)).toMatchObject({ kind: "recipe" });
+  // Kind none runs no image: the sections' check, not the recipe, says where its harness runs.
+  expect(resolveRecipe("none", { harness: "acme-mini" }, config)).toMatchObject({ kind: "recipe" });
 });
 
 it("runs a custom harness's image as the pod's entrypoint, and copies our engine in only for ours", () => {
@@ -179,7 +180,7 @@ it("saves a custom harness only on a pod with an image", async () => {
   cleanups.push(() => runtime.close());
   for (const [runtimeSection, gap] of [
     [undefined, 'harness.id "acme-mini" needs runtime.kind "pod"; the manifest has no runtime section'],
-    [{ kind: "virtual" }, 'harness.id "acme-mini" needs runtime.kind "pod"; the runtime is "virtual"'],
+    [{ kind: "none" }, 'harness.id "acme-mini" needs runtime.kind "pod"; the runtime is "none"'],
     [{ kind: "pod" }, 'harness.id "acme-mini" needs runtime.image'],
   ] as const) {
     const saved = await writeManifest(

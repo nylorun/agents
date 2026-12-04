@@ -245,8 +245,9 @@ export const principals = nylorun.table("principals", {
  * version's runtime section resolved, `recipe`, and what the current compute runs, `applied`),
  * the owner guard, and when it was last used. Kind `pod` adds the pod's lifecycle columns.
  * Sessions name it by id (the session body's `agentId`, and `environmentId` for its environment).
- * Not the `sandboxes` document table, which holds the virtual backend's compute records, keyed by
- * workspace key.
+ * Not the `sandboxes` document table, which holds workspace compute records, keyed by workspace
+ * key. Kind `virtual` stays a value of the column: Agents saved before it was removed keep it
+ * until they move to a pod.
  */
 export const agents = nylorun.table(
   "agents",

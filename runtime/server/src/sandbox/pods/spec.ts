@@ -19,7 +19,7 @@ export const DEFAULT_STORAGE_GIB = 5;
 /** Where the engine in the pod keeps its records, plugin data and home (on the volume). */
 export const POD_HARNESS_ROOT = "/harness";
 
-/** What a pod's spec holds beyond a virtual sandbox's. */
+/** What a pod's spec holds beyond a session's sandbox spec: its volume's size. */
 export type PodSandboxSpec = SandboxManifest & { readonly storage?: string };
 
 /**

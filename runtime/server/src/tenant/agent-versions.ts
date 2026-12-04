@@ -12,7 +12,7 @@
  *   any other applies at once. A version that adds a required secret with no value the version
  *   can use waits for it (`resumeMove` after each secret write). Its manifest's name, kind,
  *   harness and storage are fixed for its life (`409 agent_fixed_field`), but for one kind
- *   change: a `PUT` on a `virtual` Agent may make it a computer (`becomeComputer`).
+ *   change: a `PUT` on a `virtual` Agent (a removed kind) may move it to a pod (`toPod`).
  * - **The start check** (pods): a start on a new version records what ran before
  *   (`startCheck`) until the new pod's harness joins (`passStartCheck`). A failed setup, a failed
  *   pod or a start past the Host's `tenant.upgradeStartMs` goes back to it (`revertStart`): the
@@ -63,7 +63,7 @@ export interface SessionPin {
   readonly loop?: Record<string, unknown>;
   /** The harness that runs its turns: the runtime's, or ours for a flow. */
   readonly harness: string;
-  /** The sandbox spec of the runtime the Agent's compute runs (kinds `virtual` and `pod`). */
+  /** The sandbox spec of the runtime the Agent's compute runs (kind `pod`). */
   readonly sandbox?: SandboxManifest;
 }
 
@@ -185,8 +185,8 @@ export interface Move {
  * the target's runtime resolved against the Tenant's limits (a `400` when it no longer fits),
  * what it changes, the fixed fields it would change, and the required secrets it would wait for.
  *
- * `becomeComputer`: a `PUT` on the Agent itself, on a Runtime whose pods are
- * computers, may move a `virtual` Agent to a `pod` version; its storage is then the new volume's.
+ * `toPod`: a `PUT` on the Agent itself, on a Runtime with sandbox pods, may move a `virtual`
+ * Agent (a removed kind) to a `pod` version; its storage is then the new volume's.
  * Every other kind change, and any kind change a save would make, is refused as a fixed field.
  */
 export async function planMove(
@@ -194,7 +194,7 @@ export async function planMove(
   agent: Environment,
   target: AgentManifestRow,
   tracking: Environment["manifestRef"],
-  options: { becomeComputer?: boolean } = {},
+  options: { toPod?: boolean } = {},
 ): Promise<Move> {
   const runtime = runtimeOf(target.body);
   const recipe = target.version === agent.manifestVersion ? agent.applied : await resolvedRuntime(t, target);
@@ -203,7 +203,7 @@ export async function planMove(
     if (canonical(from) !== canonical(to))
       refusals.push({ field, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
   };
-  const becomes = options.becomeComputer === true && agent.kind === "virtual" && runtime.kind === "pod";
+  const becomes = options.toPod === true && agent.kind === "virtual" && runtime.kind === "pod";
   if (!becomes) fixed("kind", agent.kind, runtime.kind);
   fixed("harness", agent.applied.harness, recipe.harness);
   if (!becomes) fixed("storage", agent.applied.storage, recipe.storage);

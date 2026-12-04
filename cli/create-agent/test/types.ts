@@ -14,7 +14,7 @@ const client = createClient({
   key: "server",
 });
 // Protocol 16: an agent is saved as an agent manifest, and sessions run on an Agent made from it.
-await client.agentManifests.save({ agent, runtime: { kind: "virtual", network: { allowedHosts: [] } } });
+await client.agentManifests.save({ agent, runtime: { kind: "pod", network: { allowedHosts: [] } } });
 await client.agents.put("users/local/web", { manifest: "test", owner: "local" });
 const session = await client.createSession({ agent: "users/local/web", ownerUserId: "local" });
 await client.createSession({ id: "web-1", agent: "users/local/web", ownerUserId: "local", info: { from: "types" } });
@@ -31,7 +31,7 @@ await client.agentManifests.save({
     .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } })
     .build(),
 });
-await client.agentManifests.save({ agent, runtime: { kind: "virtual" } }, { ifMatch: 0, requestId: "save-1" });
+await client.agentManifests.save({ agent, runtime: { kind: "pod" } }, { ifMatch: 0, requestId: "save-1" });
 await client.agentManifests.plan({ agent });
 // @ts-expect-error saveAgent was removed in protocol 16: save an agent manifest.
 await client.saveAgent(agent);

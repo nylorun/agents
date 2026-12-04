@@ -5,7 +5,10 @@ them): Node 24 or newer, and Docker with Compose v2 ([Docker
 Desktop](https://docs.docker.com/get-started/get-docker/),
 [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima)).
 The local Runtime and Studio run in Docker Compose, which `nylorun`
-manages. On Windows, work inside
+manages. An Agent's sandbox runs as a pod on Kubernetes: a local cluster
+([kind](https://kind.sigs.k8s.io): `kind create cluster --name nylorun`, or
+Docker Desktop's or OrbStack's Kubernetes) and `kubectl`; `npx nylorun@beta
+doctor` checks for one. On Windows, work inside
 [WSL2](https://learn.microsoft.com/windows/wsl/install) with Docker Desktop's WSL
 integration; native Windows is not supported.
 
@@ -32,8 +35,9 @@ ignored: the creator starts nothing and opens no browser.
 
 ```sh
 cd my-agent
-npx nylorun@beta start  # this project's Tenant (Docker) and the link in .nylorun/
-npm run dev             # tsx watch src/main.ts: saves the agents, makes their Agents
+npx nylorun@beta start                 # this project's Tenant (Docker) and the link in .nylorun/
+npx nylorun@beta local sandbox enable  # once: the Tenant's sandboxes as pods on your cluster
+npm run dev                            # tsx watch src/main.ts: saves the agents, makes their Agents
 npx nylorun studio      # a fresh Studio login on this project's Tenant
 npm run build
 npm start

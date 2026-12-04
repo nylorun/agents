@@ -67,7 +67,7 @@ it("compiles the folder to the manifest the TypeScript agent saves", async () =>
   expect(compiled.diagnostics).toEqual([]);
   const typescript = agentManifest({
     agent: createRepoBrief({ toolsUrl: TOOLS_URL, mcpUrl: DEEPWIKI_MCP_URL }),
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
   expect(prompted(compiled.manifest as unknown as Json)).toEqual(prompted(typescript as unknown as Json));
   // The agent's subagent is the flow; the flow's sub-flow embeds its own agents, as v3 nests
@@ -88,7 +88,7 @@ function withoutDisplayNames(manifest: Json): Json {
 }
 
 it("writes the TypeScript agent's manifest as a folder that compiles back to it, but for the display names", async () => {
-  const typescript = agentManifest({ agent: createRepoBrief({ toolsUrl: TOOLS_URL }), runtime: { kind: "virtual" } });
+  const typescript = agentManifest({ agent: createRepoBrief({ toolsUrl: TOOLS_URL }), runtime: { kind: "pod" } });
   // The skill's bytes, by the hashes the manifest names them by.
   const skill = join(EXAMPLES_ROOT, "agents/repo-brief/skills/repo-brief");
   const bytes = new Map<string, Uint8Array>();

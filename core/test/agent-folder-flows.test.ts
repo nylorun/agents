@@ -104,7 +104,7 @@ describe("agent folders: subagents", () => {
     const result = compile({
       "AGENT.md": agentMd("lead", "Leads.", "Lead.\n"),
       "agents/shop/AGENT.md": agentMd("shop", "Shops.", "Shop.\n", "format: 1\nmemory: { access: read_only }\n"),
-      "agents/shop/runtime.json": `{ "kind": "virtual" }`,
+      "agents/shop/runtime.json": `{ "kind": "pod" }`,
       "agents/shop/triggers/nightly.md": `---\nschedule: "0 2 * * *"\nsession: new\n---\nGo.\n`,
       "agents/shop/files/a.txt": "a",
       "agents/shop/agents/deeper/AGENT.md": agentMd("deeper", "Deeper.", "Deeper.\n"),
@@ -351,7 +351,7 @@ const PLUGIN = {
 describe("agent folders: vendored Agent Plugins", () => {
   it("folds a plugin's skills and servers as .plugin() does, labelled, and lists the plugin", () => {
     // The plugin's skill needs a sandbox, as any skill does.
-    const files = { "AGENT.md": agentMd("parent", "P.", "Parent.\n"), "runtime.json": `{ "kind": "virtual" }`, ...PLUGIN };
+    const files = { "AGENT.md": agentMd("parent", "P.", "Parent.\n"), "runtime.json": `{ "kind": "pod" }`, ...PLUGIN };
     const { hash } = folder(files);
     const result = compile(files);
     expect(errors(result.diagnostics)).toEqual([]);
@@ -375,7 +375,7 @@ describe("agent folders: vendored Agent Plugins", () => {
   it("keeps a plugin's other files as the package's, and gives its server the credential AGENT.md names", () => {
     const files = {
       "AGENT.md": agentMd("parent", "P.", "Parent.\n", "mcpServers:\n  github: { deferred: true, credential: GH_TOKEN }\n"),
-      "runtime.json": `{ "kind": "virtual" }`,
+      "runtime.json": `{ "kind": "pod" }`,
       ...PLUGIN,
       "plugins/docs/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "docs", homepage: "https://docs.example.com", tags: ["x"] }),
       "plugins/docs/hooks/hooks.json": "{}",
@@ -385,7 +385,7 @@ describe("agent folders: vendored Agent Plugins", () => {
     const result = compile(files);
     expect(errors(result.diagnostics)).toEqual([]);
     expect(result.manifest!.harness).toMatchObject({ mcpServers: { github: { deferred: true, credential: "GH_TOKEN", plugin: { name: "docs" } } }, plugins: [{ name: "docs" }] });
-    expect(result.manifest!.runtime).toEqual({ kind: "virtual", secrets: { GH_TOKEN: { type: "bearer", url: "https://mcp.example.com/github", required: true } } });
+    expect(result.manifest!.runtime).toEqual({ kind: "pod", secrets: { GH_TOKEN: { type: "bearer", url: "https://mcp.example.com/github", required: true } } });
     const others = result.diagnostics.filter((item) => item.severity !== "error" && item.code.startsWith("plugin_")).map((item) => [item.severity, item.code, item.file]);
     expect(others).toEqual([
       ["warning", "plugin_unknown_key", "plugins/docs/plugin.json"],
@@ -416,7 +416,7 @@ describe("agent folders: vendored Agent Plugins", () => {
   it("refuses a plugin.json without $schema or naming another format, and only that plugin", () => {
     const result = compile({
       "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       "plugins/plain/plugin.json": JSON.stringify({ name: "plain", version: "1.2.0" }),
       "plugins/plain/skills/triage/SKILL.md": "---\nname: triage\ndescription: Triage an issue.\n---\nBody.\n",
       "plugins/newer/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", name: "newer" }),
@@ -435,7 +435,7 @@ describe("agent folders: vendored Agent Plugins", () => {
     const skill = "---\nname: triage\ndescription: Triage an issue.\n---\nBody.\n";
     const result = compile({
       "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       // Claude Code's server file is a file of the package, not read.
       "plugins/claude/plugin.json": JSON.stringify({ $schema: PLUGIN_SCHEMA, name: "claude" }),
       "plugins/claude/.mcp.json": JSON.stringify({ mcpServers: { cc: { type: "http", url: "https://cc.example.com/mcp" } } }),
@@ -515,7 +515,7 @@ describe("agent folders: vendored Agent Plugins", () => {
   it("skips a plugin's skill that does not conform to Agent Skills, with warnings, and loads its siblings", () => {
     const result = compile({
       "AGENT.md": agentMd("parent", "P.", "Parent.\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       ...PLUGIN,
       "plugins/docs/skills/broken/SKILL.md": "---\nname: other\ndescription: Named for another folder.\n---\nBody.\n",
       "plugins/docs/skills/notes.md": "A file beside the skills.\n",

@@ -62,7 +62,7 @@ const AGENTS = [
     waitingFor: null,
     failedVersion: null,
     startCheck: null,
-    kind: "virtual",
+    kind: "pod",
     owner: "alice",
     labels: { project: "acme" },
     state: "working",
@@ -90,7 +90,7 @@ const MANIFESTS = [
     name: "box",
     version: 2,
     hash: "h2",
-    manifest: { manifestSchemaVersion: 8, name: "box", harness: { instructions: ["Help."] }, runtime: { kind: "virtual" } },
+    manifest: { manifestSchemaVersion: 8, name: "box", harness: { instructions: ["Help."] }, runtime: { kind: "pod" } },
     savedBy: { actor: "application" },
     createdAt: "2026-10-03T00:00:00.000Z",
     agents: 2,
@@ -142,7 +142,7 @@ async function running(options: { up?: boolean; features?: readonly string[] } =
       const plan = {
         source: "team-a/proj-42",
         id: body.id,
-        kind: "virtual",
+        kind: "pod",
         manifest: { name: "box", version: 2 },
         disk: body.dryRun ? "latest" : 4,
         setup: false,
@@ -191,9 +191,9 @@ describe("nylorun agents", () => {
     const { home, deps, fetch, docker, keys } = await running();
     expect(await agentsCommand(deps, ["list", "--label", "project=acme", "--state", "working", "--manifest", "box"])).toBe(0);
     expect(deps.lines).toEqual([
-      "ID              MANIFEST          KIND     STATE     SESSIONS  OWNER  LABELS",
-      "team-a/proj-42  box@1 tracks      virtual  working   1         alice  project=acme",
-      "user-7          box@2 → 3 pinned  pod      sleeping  0         -      -",
+      "ID              MANIFEST          KIND  STATE     SESSIONS  OWNER  LABELS",
+      "team-a/proj-42  box@1 tracks      pod   working   1         alice  project=acme",
+      "user-7          box@2 → 3 pinned  pod   sleeping  0         -      -",
     ]);
     const request = fetch.requests.find((item) => item.url.includes("/v1/agents"))!;
     // The SDK checks the Runtime's protocol once, before its first request.
@@ -373,9 +373,9 @@ describe("nylorun agent-manifests", () => {
     const { deps } = await running();
     expect(await agentManifestsCommand(deps, ["list"])).toBe(0);
     expect(deps.lines).toEqual([
-      "NAME  VERSION  KIND     HARNESS         AGENTS",
-      "box   2        virtual  nylorun         2",
-      "desk  1        none     nylorun (flow)  0",
+      "NAME  VERSION  KIND  HARNESS         AGENTS",
+      "box   2        pod   nylorun         2",
+      "desk  1        none  nylorun (flow)  0",
     ]);
   });
 

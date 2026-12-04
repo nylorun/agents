@@ -145,7 +145,7 @@ describe("composeManifest", () => {
     const root = project({}, { kind: "none", image: undefined, files: undefined, secrets: undefined });
     const composed = await composeManifest(join(root, "agents/triage"));
     expect(composed.gaps).toEqual([
-      'harness.requires.sandbox "any" needs runtime.kind "virtual" or "pod"; the runtime is "none"',
+      'harness.requires.sandbox "any" needs runtime.kind "pod"; the runtime is "none"',
       'harness.requires.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
       'harness.mcpServers.linear.credential "linear" is not a secret slot in runtime.secrets',
       'harness.skills.open-pr.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',

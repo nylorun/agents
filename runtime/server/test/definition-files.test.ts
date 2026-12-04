@@ -1,8 +1,8 @@
 /**
  * Definition files and skills: the upload route, an agent manifest refused while
  * it names a file the Runtime does not hold, the skill tools the Runtime serves itself, and a
- * skill's files in the session's virtual sandbox. Skills need a sandbox (protocol 16): every
- * manifest here that carries one has a runtime section of kind `virtual`.
+ * skill's files in the session's sandbox, its pod Agent's computer. Skills need a sandbox
+ * (protocol 16): every manifest here that carries one has a runtime section of kind `pod`.
  */
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ afterEach(async () => {
 type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, sandbox: { backend: "virtual" }, ...options });
+  const runtime = await startTestTenant({ applicationKey: APP, ...options });
   closers.push(() => runtime.close());
   return runtime;
 }
@@ -257,8 +257,8 @@ describe("PUT and HEAD /v1/files/{file}", () => {
   });
 });
 
-/** Saves loop manifest `document` (agent manifest v7's shape) as an agent manifest on a virtual sandbox. */
-const saveOn = (runtime: Runtime, document: unknown, runtimeSection: Record<string, unknown> = { kind: "virtual" }) =>
+/** Saves loop manifest `document` (agent manifest v7's shape) as an agent manifest of a pod Agent. */
+const saveOn = (runtime: Runtime, document: unknown, runtimeSection: Record<string, unknown> = { kind: "pod" }) =>
   writeManifest(runtime.url, json, manifestOf(document as Loop, { runtime: runtimeSection as never }));
 
 describe("an agent manifest naming definition files", () => {
@@ -395,14 +395,14 @@ describe("skill limits", () => {
     expect(twice.body).toMatchObject({ details: { limitBytes: 1000, skills: [{ name: "triage" }] } });
 
     // A manifest may not ask for more than the Tenant allows.
-    const above = await saveOn(runtime, manifest("roomy", {}), { kind: "virtual", limits: { skills: { totalBytes: 2000 } } });
+    const above = await saveOn(runtime, manifest("roomy", {}), { kind: "pod", limits: { skills: { totalBytes: 2000 } } });
     expect(above.status).toBe(400);
     expect(JSON.stringify(above.body)).toContain("limits.skills.totalBytes asks for 2000 bytes; this Tenant allows at most 1000.");
 
     // A manifest's lower limit holds its own skills to it.
     const bytes = 900 + Buffer.byteLength(SKILL_MD);
     const tight = await saveOn(runtime, manifest("tight", skill(files)), {
-      kind: "virtual",
+      kind: "pod",
       limits: { skills: { totalBytes: 500 } },
     });
     expect(tight.status).toBe(413);
@@ -410,7 +410,7 @@ describe("skill limits", () => {
       code: "limit_exceeded",
       details: { limitBytes: 500, skills: [{ name: "triage", bytes }] },
     });
-    const fits = await saveOn(runtime, manifest("tight", {}), { kind: "virtual", limits: { skills: { totalBytes: 500 } } });
+    const fits = await saveOn(runtime, manifest("tight", {}), { kind: "pod", limits: { skills: { totalBytes: 500 } } });
     expect(fits.status, JSON.stringify(fits.body)).toBe(200);
     expect((await putAgent(runtime.url, json, "tight", { manifest: "tight" })).limits).toMatchObject({
       skills: { totalBytes: 500 },
@@ -446,7 +446,7 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
     const agent = Agent({ id: "triager", instructions: "Triage." }).skills(skillsFolder()).build();
     const client = new AgentsClient({ url: runtime.url, key: APP });
     // The SDK uploads the skill's files before it saves the manifest.
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
     for (const contents of [SKILL_MD, LABELS, LOGO, SCRIPT])
       expect((await head(runtime, sha256(contents))).status).toBe(200);
     await client.agents.put("triager", { manifest: "triager" });
@@ -495,7 +495,7 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
       ]),
     });
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
     await client.agents.put("triage", { manifest: "triager" });
     const session = await client.createSession({ agent: "triage", ownerUserId: "ada" });
     await session.input("Triage this.", { idempotencyKey: "m1" });
@@ -543,7 +543,7 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
       ]),
     });
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
     await client.agents.put("review", { manifest: "reviewer" });
     const session = await client.createSession({ agent: "review", ownerUserId: "ada" });
     await session.input("Review this.", { idempotencyKey: "m1" });

@@ -56,7 +56,7 @@ function scripted(plays: { root: Call[]; child?: Call[] }) {
 }
 
 async function boot(modelProvider: ModelProvider): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, sandbox: { backend: "virtual" }, modelProvider });
+  const runtime = await startTestTenant({ applicationKey: APP, modelProvider });
   closers.push(() => runtime.close());
   return runtime;
 }
@@ -79,7 +79,7 @@ async function toolOutcomes(runtime: Runtime, sessionId: string) {
 
 async function session(runtime: Runtime, agent: ReturnType<ReturnType<typeof Agent>["build"]>) {
   const client = new AgentsClient({ url: runtime.url, key: APP });
-  await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+  await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
   await client.agents.put("reviewer", { manifest: agent.manifest.id });
   return client.createSession({ agent: "reviewer", ownerUserId: "ada" });
 }

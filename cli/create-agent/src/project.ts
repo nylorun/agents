@@ -105,11 +105,13 @@ export async function createProject(
 /**
  * After creation: `nylorun start` in the project creates and starts its
  * local Tenant (Runtime and Studio in Docker) and links the project to it;
- * then develop. The creator runs neither; the project itself
- * depends only on @nylorun/agents.
+ * `nylorun local sandbox enable` runs its sandboxes as pods on a local
+ * Kubernetes cluster; then develop. The creator runs none of them; the project
+ * itself depends only on @nylorun/agents.
  */
 const NEXT = [
-  "npx nylorun@beta start  # this project's Tenant (Docker) and the link in .nylorun/",
+  "npx nylorun@beta start                 # this project's Tenant (Docker) and the link in .nylorun/",
+  "npx nylorun@beta local sandbox enable  # its sandboxes as pods on your cluster (kind create cluster --name nylorun)",
   "npm run dev",
 ];
 

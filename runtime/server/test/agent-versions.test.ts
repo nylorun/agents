@@ -26,7 +26,7 @@ function recording(seen: string[]): ModelProvider {
 }
 
 async function boot(modelProvider: ModelProvider) {
-  return startTestTenant({ mode: "test", applicationKey: APP, vaultKek: null, modelProvider, sandbox: { backend: "virtual" } });
+  return startTestTenant({ mode: "test", applicationKey: APP, vaultKek: null, modelProvider });
 }
 
 type Runtime = Awaited<ReturnType<typeof boot>>;

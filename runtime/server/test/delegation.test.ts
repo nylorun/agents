@@ -113,7 +113,6 @@ async function boot(
     applicationKey: APP,
     vaultKek: null,
     modelProvider,
-    sandbox: { backend: "virtual" },
   });
   const service = await startToolServer({ search_orders: searchOrders });
   return {
@@ -269,7 +268,7 @@ it("gives an agent used as a tool its own MCP servers and the session's sandbox"
       });
     const bot = Agent({ id: "bot", tools: [coder] }).build();
     // The session runs on an Agent with a sandbox; the agent it uses as a tool shares it.
-    await start(runtime, bot.manifest, { kind: "virtual" });
+    await start(runtime, bot.manifest, { kind: "pod" });
     const done = await until(runtime, ["completed", "failed", "uncertain"]);
     expect(done.status).toBe("completed");
     expect(done.mcpSnapshot.servers).toEqual([

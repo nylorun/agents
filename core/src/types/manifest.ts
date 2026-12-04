@@ -255,7 +255,7 @@ export interface EngineBlockRef {
 
 /** What an agent needs of the Environment its session opens on (protocol 14). */
 export interface AgentRequirements {
-  /** `any`: kind `virtual` or `pod`; `pod`: kind `pod`; `none`: nothing. */
+  /** `any` and `pod`: kind `pod`; `none`: nothing. */
   readonly sandbox?: "none" | "any" | "pod";
   /** Secret names (environment variables) its skills' scripts read, which the vault must hold. */
   readonly secrets?: readonly string[];

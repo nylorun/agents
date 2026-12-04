@@ -15,7 +15,7 @@ assert.equal(p.dependencies['@nylorun/studio'],undefined);assert.equal(p.devDepe
 assert.equal(p.scripts.studio,undefined);assert.ok(!JSON.stringify(p).includes('nylorun-studio'));
 assert.match(files['.gitignore'],/\.nylorun\//);
 assert.equal(p.scripts.start,'node dist/src/main.js');
-assert.equal(JSON.parse(files['runtime/scratch.runtime.json']).kind,'virtual');assert.equal(files['environments/scratch.json'],undefined);
+assert.equal(JSON.parse(files['runtime/scratch.runtime.json']).kind,'pod');assert.equal(files['environments/scratch.json'],undefined);
 assert.ok(!files['agents/assistant/agent.ts'].match(/\bmodel\s*:/));
 // Admin is for the CLI, desktop and CI; starter apps must not depend on it.
 assert.equal(p.dependencies['@nylorun/admin'],undefined);

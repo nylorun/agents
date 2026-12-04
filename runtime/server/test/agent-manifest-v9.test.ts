@@ -28,7 +28,7 @@ const model: ModelProvider = async (effect) => {
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
 });
 
 afterAll(async () => {
@@ -107,7 +107,7 @@ describe("saving agent manifest v9", () => {
     const files: Record<string, string> = {
       "plugin.json": JSON.stringify({ name: "reader", description: "Reads files." }),
       "AGENT.md": "---\nname: reader\ndescription: Reads files.\nplugins:\n  - nylorun-sandbox: { tools: [read, grep] }\n---\nRead what the person asks for.\n",
-      "runtime.json": JSON.stringify({ kind: "virtual", harness: { toolSearch: false } }),
+      "runtime.json": JSON.stringify({ kind: "pod", harness: { toolSearch: false } }),
     };
     const hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
     const entries = Object.entries(files).map(([path, text]) => {
@@ -132,7 +132,7 @@ describe("saving agent manifest v9", () => {
     expect(saved.body.manifest).toMatchObject({ version: 1, source: { compiler: "agent-plugin/1", files: 3 } });
     const document = saved.body.manifest.document as AgentManifestV9;
     expect(document.plugin.plugins).toEqual([{ name: "nylorun-sandbox", tools: ["read", "grep"] }]);
-    expect(document.runtime).toEqual({ kind: "virtual", harness: { toolSearch: false } });
+    expect(document.runtime).toEqual({ kind: "pod", harness: { toolSearch: false } });
     expect(saved.body.manifest.manifest).toEqual(lowerManifestV9(document));
     expect(saved.body.manifest.hash).toBe(hashManifest(document as never));
   });

@@ -6,7 +6,7 @@ import type {
 } from "@nylorun/core/contracts";
 import type { SessionStore } from "../store/types.js";
 import type { VaultService } from "../vault/service.js";
-import type { WorkspacePort } from "../harness-api/workspace.js";
+import { podSandboxReport } from "../sandbox/placement.js";
 import type { TenantConfig } from "./types.js";
 import type { AuthScope, TenantContext } from "./context.js";
 import { apiActor } from "./audit.js";
@@ -24,7 +24,8 @@ export interface TenantStatusContext {
   config: TenantConfig;
   store: SessionStore;
   vault: VaultService;
-  sandbox: Pick<WorkspacePort, "report">;
+  /** Its sandbox pods (`TenantContext.pods`): what its sandbox backend is. */
+  pods: TenantContext["pods"];
   closing: boolean;
   modelConfigured: boolean;
   /**
@@ -96,7 +97,7 @@ export async function buildTenantStatus(
   }));
   const [modelView, sandboxReport, execution, streams] = await Promise.all([
     ctx.vault.getHostModel(),
-    ctx.sandbox.report(),
+    podSandboxReport(ctx.pods),
     ctx.stuckInvocations ? executionStatus(ctx.stuckInvocations) : undefined,
     ctx.streamsStatus?.(),
   ]);
@@ -153,16 +154,7 @@ export async function seedTenantConfig(
   const applied: string[] = [];
   const kept: string[] = [];
 
-  const backend = body.sandbox?.backend;
-  if (backend) {
-    const inserted = await ctx.store.tx(async (t) => {
-      if ((await t.getSetting("sandbox.backend")) !== undefined) return false;
-      await t.putSetting("sandbox.backend", backend);
-      await t.tenantEvent("settings.changed", { key: "sandbox.backend" }, by);
-      return true;
-    });
-    (inserted ? applied : kept).push("sandbox.backend");
-  }
+  // `sandbox.backend` is ignored: every sandbox is a pod, on the Tenant's cluster.
 
   const sandboxConfig = body.sandbox?.config;
   if (sandboxConfig) {

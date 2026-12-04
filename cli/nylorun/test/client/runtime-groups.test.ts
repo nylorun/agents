@@ -70,7 +70,7 @@ async function agentFolder(root: string, harness: Record<string, unknown> = {}) 
   await writeFile(join(root, "agents", "support", "skills", "triage", "SKILL.md"), SKILL);
   await writeFile(
     join(root, "shared", "runtime.manifest.json"),
-    JSON.stringify({ kind: "virtual", files: [{ path: "/workspace/kit", from: "./kit" }] }),
+    JSON.stringify({ kind: "pod", files: [{ path: "/workspace/kit", from: "./kit" }] }),
   );
   await writeFile(join(root, "shared", "kit", "run.sh"), "echo kit\n");
 }
@@ -132,7 +132,7 @@ describe("nylorun apply", () => {
 
   it("--dry-run saves nothing; a manifest with gaps is an error, saved by no one (exit 1)", async () => {
     const dir = await temporaryDir();
-    await agentFolder(dir, { requires: { sandbox: "pod" } });
+    await agentFolder(dir, { requires: { sandbox: "pod", secrets: ["GH_TOKEN"] } });
     const deps = Object.assign(
       await remote((method, path) => {
         if (method === "HEAD") return new Response(null, { status: 200 });
@@ -145,7 +145,7 @@ describe("nylorun apply", () => {
     expect(await applyCommand(deps, ["--dry-run"])).toBe(1);
     expect(deps.lines).toEqual([
       "support: new, version 1 (1 Agent on older versions)",
-      '  error: harness.requires.sandbox "pod" needs runtime.kind "pod"; the runtime is "virtual"',
+      '  error: harness.requires.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
     ]);
     expect(calls(deps).filter((call) => !call.startsWith("HEAD"))).toEqual(["PUT /v1/agent-manifests/support?dryRun=true"]);
     expect(deps.errors).toEqual([DEPRECATED, "Nothing was saved for a manifest with errors."]);
@@ -227,7 +227,7 @@ describe("nylorun migrate v8", () => {
     expect(deps.fetch.requests).toEqual([]);
   });
 
-  it("without an environment manifest, kind is virtual for skills or a sandbox, else none", async () => {
+  it("without an environment manifest, kind is pod for skills or a sandbox, else none", async () => {
     const dir = await temporaryDir();
     const { requires: _, ...plain } = v7;
     await writeFile(join(dir, "plain.json"), JSON.stringify({ ...plain, tools: [] }));
@@ -240,7 +240,7 @@ describe("nylorun migrate v8", () => {
     expect(await migrateCommand(deps, ["v8", "skilled.json", "--out", "skilled"])).toBe(0);
     const kind = async (out: string) => JSON.parse(await readFile(join(dir, out, "runtime.manifest.json"), "utf8")).kind;
     expect(await kind("plain")).toBe("none");
-    expect(await kind("skilled")).toBe("virtual");
+    expect(await kind("skilled")).toBe("pod");
   });
 });
 

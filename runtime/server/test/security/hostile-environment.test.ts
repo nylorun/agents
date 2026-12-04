@@ -24,7 +24,6 @@ it("hostile env does not influence vault, model, sandbox, or HOME layout", async
   const restore = applyHostileEnv(evil.path);
 
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
 
@@ -46,7 +45,6 @@ it("hostile env does not influence vault, model, sandbox, or HOME layout", async
       headers: a.managementHeaders(),
       body: JSON.stringify({
         requestId: randomUUID(),
-        sandbox: { backend: "virtual" },
         model: {
           provider: "openai",
           model: "gpt-4o-mini",

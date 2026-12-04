@@ -12,7 +12,7 @@ import { deploy, manifestOf, writeManifest } from "./support/agents.js";
 
 let runtime: Started;
 beforeAll(async () => {
-  runtime = await boot({ sandbox: { backend: "virtual" } });
+  runtime = await boot({});
   // Agent manifest `bot` (and Agent `bot`), which the Agents here are made from.
   await deploy(runtime.url, server, plain);
 });

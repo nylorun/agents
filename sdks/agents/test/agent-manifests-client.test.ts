@@ -78,7 +78,7 @@ describe("client.agentManifests", () => {
       .requires({ secrets: ["REGION"] })
       .build();
     const runtime = {
-      kind: "virtual" as const,
+      kind: "pod" as const,
       secrets: {
         items: { type: "bearer" as const, url: "https://items.example.com/mcp" },
         REGION: { type: "environment_variable" as const },
@@ -110,7 +110,7 @@ describe("client.agentManifests", () => {
       "---\nname: open-pr\ndescription: Open a pull request.\nsecrets: [GH_TOKEN]\n---\nRun gh.\n",
     );
     const agent = Agent({ id: "builder" }).instructions("Build.").skills(root).build();
-    const runtime = { kind: "virtual" as const, secrets: { GH_TOKEN: { type: "environment_variable" as const } } };
+    const runtime = { kind: "pod" as const, secrets: { GH_TOKEN: { type: "environment_variable" as const } } };
     const memory = { access: "read_only" as const, instructions: "Keep the build conventions." };
     const { harness } = agentManifest({ agent, runtime, memory });
     expect(harness).toMatchObject({ memory, skills: { "open-pr": { name: "open-pr", secrets: ["GH_TOKEN"] } } });
@@ -120,13 +120,25 @@ describe("client.agentManifests", () => {
     expect(() => agentManifest({ agent: flow, memory })).toThrow(/flow, whose harness section has none/);
   });
 
+  it("refuses kind virtual, which was removed, before sending anything", async () => {
+    const { client, sent } = fake();
+    const agent = Agent({ id: "builder" }).instructions("Build.");
+    await expect(client.agentManifests.save({ agent, runtime: { kind: "virtual" } })).rejects.toThrow(
+      /runtime\.kind "virtual" was removed: every sandbox runs as a pod on Kubernetes\. Set it to "pod"/,
+    );
+    await expect(
+      client.agentManifests.save({ ...agentManifest({ agent, runtime: { kind: "pod" } }), runtime: { kind: "virtual" } }),
+    ).rejects.toThrow(/"virtual" was removed/);
+    expect(sent).toEqual([]);
+  });
+
   it("refuses an agent that misses its requires, and a code tool, before sending anything", async () => {
     const { client, sent } = fake();
     const needsPod = Agent({ id: "builder" }).instructions("Build.").requires({ sandbox: "pod", secrets: ["GH_TOKEN"] });
-    const refusal = await client.agentManifests.save({ agent: needsPod, runtime: { kind: "virtual" } }).catch((e) => e);
+    const refusal = await client.agentManifests.save({ agent: needsPod, runtime: { kind: "none" } }).catch((e) => e);
     expect(refusal).toBeInstanceOf(ManifestGapsError);
     expect(refusal.gaps).toEqual([
-      'requires.sandbox "pod" needs runtime.kind "pod"; the runtime is "virtual"',
+      'requires.sandbox "pod" needs runtime.kind "pod"; the runtime is "none"',
       'requires.secrets "GH_TOKEN" is not a secret slot in runtime.secrets',
     ]);
     const note = tool({ name: "note", input: z.object({ text: z.string() }), run: async ({ text }) => text });
@@ -157,7 +169,7 @@ describe("client.agentManifests", () => {
     );
     expect(plan.errors).toEqual([
       "from the Runtime",
-      'requires.sandbox "any" needs runtime.kind "virtual" or "pod"; the runtime is "none"',
+      'requires.sandbox "any" needs runtime.kind "pod"; the runtime is "none"',
     ]);
     expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
       `HEAD /v1/files/${data}`,

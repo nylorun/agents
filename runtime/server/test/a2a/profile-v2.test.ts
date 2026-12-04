@@ -111,7 +111,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),
-    sandbox: { backend: "virtual" },
     sweepIntervalMs: 200,
     a2a: { push: { secret: SECRET, allowHosts: [`127.0.0.1:${port}`] } },
     streams,
@@ -136,12 +135,12 @@ beforeAll(async () => {
   const writer = Agent({ id: "writer", name: "Writer" }).instructions("Write.").build();
   await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, writer, {
     name: "writer",
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
   const disked = Agent({ id: "disked", name: "Disked" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
   await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, disked, {
     name: "disked",
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
 }, 60_000);

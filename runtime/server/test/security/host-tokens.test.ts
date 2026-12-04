@@ -14,7 +14,7 @@ import { HARNESS_API_HEADER, wsPort } from "../../src/harness/ws-port.js";
 import { startHarnessListener, HOST_JOIN_PATH, HOST_RENEW_PATH, type HarnessListener } from "../../src/harness-api/ws-server.js";
 import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, putAgent, saveManifest } from "../support/agents.js";
 
@@ -86,7 +86,6 @@ beforeAll(async () => {
   runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: KEK,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -101,7 +100,7 @@ beforeAll(async () => {
   });
   base = listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, "");
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("x").build();
-  for (const [name, kind] of [["bot-pod", "pod"], ["bot-virtual", "virtual"]] as const)
+  for (const [name, kind] of [["bot-pod", "pod"], ["bot-none", "none"]] as const)
     await saveManifest(runtime.url, HEADERS, manifestOf(agent, { name, runtime: { kind } }));
 });
 
@@ -178,11 +177,14 @@ describe("host tokens", { timeout: 60_000 }, () => {
     const refused = await call("POST", "/v1/sessions/ht-b/sandbox/read", { path: "x" });
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("agent_unavailable");
-    // A session on an Agent that is not a pod is never served by a host either: the in-process
-    // harness holds those workspaces.
-    await putAgent(runtime.url, HEADERS, "ht/plain", { manifest: "bot-virtual" });
+    // A session on an Agent that is not a pod is never served by a host either: it has no
+    // sandbox to send there.
+    await putAgent(runtime.url, HEADERS, "ht/plain", { manifest: "bot-none" });
     expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
-    expect((await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).status).toBe(200);
+    expect(await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).toMatchObject({
+      status: 404,
+      body: { message: "Session has no sandbox" },
+    });
     // Nor does it lease a turn of one: the host's lease waits while the turn completes elsewhere.
     let leased = false;
     void channel.request("lease", {}).then(() => (leased = true), () => undefined);

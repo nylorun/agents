@@ -20,7 +20,10 @@ import { DEFAULT_HARNESS } from "../utils/harness-id.js";
 // Agent manifest v9 lowers to the v8 body every function here reads (`agent-plugin.ts`).
 export { lowerManifestV9, lowerManifestV9Checked, type ManifestV9Issue } from "./agent-plugin.js";
 
-/** What the loop needs of the runtime: a pod, any sandbox (`virtual` or `pod`), or nothing. */
+/**
+ * What the loop needs of the runtime: a pod for a custom harness, a sandbox for skills (also a
+ * pod: every sandbox is one), or nothing.
+ */
 export type SandboxNeed = "pod" | "sandbox" | "none";
 
 export function isWorkflowHarness(harness: HarnessSection): harness is WorkflowHarnessSection {
@@ -54,7 +57,7 @@ export function sandboxNeedOf(harness: HarnessSection): SandboxNeed {
 /** Whether a runtime of `kind` gives the loop what it needs. */
 export function kindMeets(kind: RuntimeSection["kind"], need: SandboxNeed): boolean {
   if (need === "pod") return kind === "pod";
-  if (need === "sandbox") return kind === "virtual" || kind === "pod";
+  if (need === "sandbox") return kind === "pod";
   return true;
 }
 

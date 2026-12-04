@@ -32,7 +32,7 @@ const md = (front: string, body = "") => `---\n${front}---\n${body}`;
 type Plugin = { name: string; version?: string; files?: Record<string, string> };
 const pluginsOf = (manifest: unknown) => ((manifest as { harness: { plugins?: Plugin[] } }).harness.plugins ?? []);
 const ROOT = (format: number) => md(`name: bot\ndescription: A bot.\nformat: agent-folder/${format}\nplugins: [nylorun-sandbox]\n`, "Help.\n");
-const RUNTIME = { "runtime.json": JSON.stringify({ kind: "virtual" }) };
+const RUNTIME = { "runtime.json": JSON.stringify({ kind: "pod" }) };
 const SKILL = md("name: checklist\ndescription: A review checklist.\n", "Read resources/standard.md.\n");
 
 /** Every file of a folder on disk, by path. */

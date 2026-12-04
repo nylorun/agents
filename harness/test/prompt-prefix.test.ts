@@ -50,7 +50,7 @@ async function firstCall(sandboxed: boolean): Promise<unknown> {
   };
   const runsOn = {
     id: "env",
-    kind: sandboxed ? ("virtual" as const) : ("none" as const),
+    kind: sandboxed ? ("pod" as const) : ("none" as const),
     ...(sandboxed ? { sandbox: { workspace: "/workspace" } } : {}),
   };
   await runDurable({

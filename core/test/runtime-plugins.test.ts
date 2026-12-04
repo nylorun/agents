@@ -49,7 +49,7 @@ const codes = (diagnostics: readonly AgentFolderDiagnostic[], severity: AgentFol
   diagnostics.filter((item) => item.severity === severity).map((item) => item.code);
 const agent = (front: string, body = "Help.") => `---\nname: helper\ndescription: Helps.\nformat: agent-folder/3\n${front}---\n${body}\n`;
 const ALL = `plugins: [${PLUGIN_NAMES.join(", ")}]\n`;
-const POD = JSON.stringify({ kind: "virtual", network: { allowedHosts: ["pypi.org", "github.com"] } });
+const POD = JSON.stringify({ kind: "pod", network: { allowedHosts: ["pypi.org", "github.com"] } });
 const harnessOf = (manifest: unknown) => (manifest as { harness: Record<string, any> }).harness;
 
 describe("the plugin bundle", () => {
@@ -145,7 +145,7 @@ describe("agent-folder/3", () => {
   it("refuses the keys the plugins replace, naming migrate", () => {
     const result = compile({
       "AGENT.md": agent(`${ALL}memory: { access: read_write }\nloop: { plan: true }\nengine: { sandbox: [bash], triggers: true }\n`),
-      "runtime.json": JSON.stringify({ kind: "virtual", selfWake: true }),
+      "runtime.json": JSON.stringify({ kind: "pod", selfWake: true }),
     });
     expect(codes(result.diagnostics).filter((code) => code === "v3_refused")).toHaveLength(5);
     expect(result.diagnostics.find((item) => item.code === "v3_refused")!.message).toContain("migrate folder <dir> --to 3");
@@ -154,7 +154,7 @@ describe("agent-folder/3", () => {
   it("keeps loop as the harness's own settings, such as compaction, beside what the plugins stand for", () => {
     const result = compile({
       "AGENT.md": agent(`${ALL}loop:\n  compaction:\n    threshold: 40000\n    roles: { builder: { threshold: 120000 } }\n`),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
     });
     expect(result.diagnostics).toEqual([]);
     expect(result.manifest!.harness.loop).toEqual({
@@ -163,7 +163,7 @@ describe("agent-folder/3", () => {
       connections: true,
       ask: true,
     });
-    const bad = compile({ "AGENT.md": agent(`${ALL}loop: { compaction: { threshold: 0 } }\n`), "runtime.json": JSON.stringify({ kind: "virtual" }) });
+    const bad = compile({ "AGENT.md": agent(`${ALL}loop: { compaction: { threshold: 0 } }\n`), "runtime.json": JSON.stringify({ kind: "pod" }) });
     expect(bad.diagnostics.map((item) => item.message)).toEqual(["loop.compaction.threshold is a positive whole number of tokens"]);
   });
 

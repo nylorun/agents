@@ -41,7 +41,6 @@ type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
   const runtime = await startTestTenant({
     applicationKey: APP,
-    sandbox: { backend: "virtual" },
     ...options,
   });
   closers.push(() => runtime.close());
@@ -49,7 +48,7 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promis
 }
 
 /**
- * Opens session `id` for `owner`: on Agent `agent` (a sandbox's, of kind virtual unless `section`
+ * Opens session `id` for `owner`: on Agent `agent` (a sandbox's, of kind pod unless `section`
  * says otherwise, made from manifest `agent`), or on Agent `bot`, of kind none.
  */
 async function openSession(
@@ -57,7 +56,7 @@ async function openSession(
   id: string,
   owner = "ada",
   agent?: string,
-  section: RuntimeSection = { kind: "virtual" },
+  section: RuntimeSection = { kind: "pod" },
 ): Promise<void> {
   const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
   await deploy(runtime.url, json, bot, agent === undefined ? {} : { name: agent, runtime: section });
@@ -275,7 +274,7 @@ it("holds an Agent's artifacts to its manifest's limits, within the Tenant's", a
   const runtime = await boot();
   const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
   const save = (name: string, limits: RuntimeSection["limits"]) =>
-    writeManifest(runtime.url, json, manifestOf(bot, { name, runtime: { kind: "virtual", limits } }));
+    writeManifest(runtime.url, json, manifestOf(bot, { name, runtime: { kind: "pod", limits } }));
   // Above the Tenant's own limit (100 MiB per file by default): refused when it is saved.
   const above = await save("big", { artifacts: { fileBytes: 200 * 1024 * 1024 } });
   expect(above.status).toBe(400);
@@ -601,8 +600,8 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
   const runtime = await boot({
     modelProvider: scripted(
       [
-        // The virtual shell writes text (UTF-8), so the bytes stay below 0x80.
-        { name: "bash", args: { command: "printf 'PNG\\x00\\x01\\x7f' > /workspace/chart.png" } },
+        // Octal escapes, which every sh's printf reads; 0xff is no UTF-8: the bytes stay as written.
+        { name: "bash", args: { command: "printf 'PNG\\000\\001\\177\\377' > /workspace/chart.png" } },
         { name: "save_artifact", args: { path: "chart.png" } },
         { name: "save_artifact", args: { content: "# Report", name: "report.md" } },
         { name: "save_artifact", args: { path: "missing.txt" } },
@@ -630,7 +629,7 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
     `${runtime.url}/v1/artifacts/${listed.artifacts[0]!.artifactId}/versions/1/content`,
     { headers: auth },
   );
-  expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f]);
+  expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f, 0xff]);
 
   const history = await items(runtime, "s1");
   const created = history.filter((item) => item.type === "artifact.created");

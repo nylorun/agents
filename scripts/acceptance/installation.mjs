@@ -181,17 +181,13 @@ async function i5(temporary, packed) {
   await installProject(runtimeRoot, packed, ["core", "harness", "runtime"]);
   const dist = join(runtimeRoot, "node_modules/@nylorun/runtime/dist");
   const { SandboxManager } = await import(pathToFileURL(join(dist, "sandbox/manager.js")).href);
-  const { virtualBackend } = await import(
-    pathToFileURL(join(dist, "adapters/sandbox/virtual.js")).href
-  );
-
   const listed = [];
   const removed = [];
   const fakeBackend = {
-    name: "virtual",
-    isolation: "process",
+    name: "local",
+    isolation: "container",
     async probe() {
-      return { name: "virtual", isolation: "process", available: true, reason: "acceptance fake" };
+      return { name: "local", isolation: "container", available: true, reason: "acceptance fake" };
     },
     unmet() {
       return undefined;
@@ -239,7 +235,6 @@ async function i5(temporary, packed) {
     scope: tenantA,
     records: memoryRecords(),
     backends: [fakeBackend],
-    preference: "auto",
     ephemeral: false,
     emit() {},
   });
@@ -249,24 +244,7 @@ async function i5(temporary, packed) {
   assert.ok(removed.every((key) => key.startsWith(`nylorun-${tenantA}-`)));
   assert.ok(!removed.some((key) => key.includes("other-tenant")), "never removes foreign keys");
 
-  const sandboxes = join(temporary, "h5-sandboxes");
-  const virtualA = virtualBackend({ root: join(sandboxes, tenantA) });
-  const virtualB = virtualBackend({ root: join(sandboxes, tenantB) });
-  await mkdir(join(sandboxes, tenantA), { recursive: true });
-  await mkdir(join(sandboxes, tenantB), { recursive: true });
-  const spec = (key) => ({
-    key,
-    image: "virtual",
-    cpus: 1,
-    memoryMiB: 512,
-    network: { preset: "none", hosts: [], suffixes: [] },
-  });
-  await virtualA.open(spec(`nylorun-${tenantA}-aaaaaaaaaaaaaaaa`));
-  await virtualB.open(spec(`nylorun-${tenantB}-bbbbbbbbbbbbbbbb`));
-  assert.ok((await virtualA.list(`nylorun-${tenantA}-`)).every((k) => k.startsWith(`nylorun-${tenantA}-`)));
-  assert.ok((await virtualB.list(`nylorun-${tenantB}-`)).every((k) => k.startsWith(`nylorun-${tenantB}-`)));
-  assert.equal((await virtualA.list(`nylorun-${tenantB}-`)).length, 0);
-  pass("I5", "sandbox reconcile lists only its own prefix; virtual backends stay Tenant-scoped");
+  pass("I5", "sandbox reconcile lists only its own prefix");
 }
 
 // ── I1: one Tenant per installation ──
@@ -289,11 +267,11 @@ async function i1(url, stack, adminKey) {
   await request(url, "/v1/tenant/config/seed", {
     method: "PUT",
     key: managementKey,
-    body: { requestId: randomUUID(), sandbox: { backend: "virtual" } },
+    body: { requestId: randomUUID(), sandbox: { backend: "auto" } },
   }).then(ok);
   // An agent manifest, an Agent made from it with its vault, and a session on the Agent
   // (protocol 16) are the Runtime API's, with the application key.
-  await putManifest(url, key, "installation-agent", { runtime: { kind: "virtual" } });
+  await putManifest(url, key, "installation-agent", { runtime: { kind: "none" } });
   const agent = "acceptance/installation";
   const path = `/v1/agents/${encodeURIComponent(agent)}`;
   await putAgent(url, key, agent, "installation-agent");
@@ -306,7 +284,7 @@ async function i1(url, stack, adminKey) {
   assert.deepEqual([...(await manifests(url, key)).keys()], ["installation-agent"]);
   assert.deepEqual(
     (await runtimeGet(url, key, "/v1/agents")).agents.map((a) => [a.id, a.manifest, a.kind]),
-    [[agent, "installation-agent", "virtual"]],
+    [[agent, "installation-agent", "none"]],
   );
   assert.equal(await status(url, "/v1/sessions/sess-installation", key), 200);
   assert.equal(await status(url, path, key), 200);

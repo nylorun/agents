@@ -58,7 +58,7 @@ const TRIAGE_MCP = `{
 `;
 
 const TRIAGE_RUNTIME = `{
-  "kind": "virtual",
+  "kind": "pod",
   "network": { "allowedHosts": [] },
   "secrets": {
     "GITHUB_TOKEN": {

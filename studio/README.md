@@ -156,7 +156,7 @@ Images, PDF, Audio and Video in `settings.inputs` (text only when none).
 ## Agents
 
 An Agent (protocol 16) is the live instance of one version of an agent manifest:
-its compute (kind `virtual`, `pod` or `none`), one vault of secrets, versions of
+its compute (kind `pod`, a sandbox on the Tenant's cluster, or `none`), one vault of secrets, versions of
 its disk, and the sessions that run on it. It is made only from a saved manifest,
 tracking it (`name`: its latest version, and each version saved later) or pinned
 (`name@n`), and moves in place: its page moves it (Move to vN, Pin, Track), restarts

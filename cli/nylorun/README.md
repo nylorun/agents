@@ -60,6 +60,7 @@ nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name 
 nylorun migrate folder <dir> [--out <dir>]   # the agent folder of a three-file folder; reads no Runtime
 nylorun migrate folder <dir> --to 2   # make an agent folder agent-folder/2, declaring what it gets today
 nylorun migrate folder <dir> --to 3   # make an agent-folder/2 folder agent-folder/3, with the Runtime's plugins
+nylorun migrate pod [<dir|file>]   # rewrite runtime kind virtual (removed) to pod in its JSON files; names code to change by hand
 nylorun export --folder <name>[@<n>] [--out <dir>]   # the agent folder of a saved manifest (JSON or TypeScript)
 nylorun pull <name>[@<n>] [--out <dir>]   # the folder a version was saved from, byte for byte
 nylorun agent-manifests list [--json]       # name, latest version, runtime kind, harness, Agents
@@ -118,7 +119,7 @@ nylorun local ls [--json]          # the Tenants on this machine, with their sta
 nylorun local delete <tenant> --yes   # remove a Tenant: containers, volumes, Host root and vault key
 nylorun local logs [service] [--tenant <name>] [-f] [--tail <n>]   # postgres, restate, s2-lite, rustfs, gateway, runtime, harness, studio, sandboxes
 nylorun local reset [--tenant <name>] [--yes]   # delete the Tenant's volumes, Tenant directory and vault key; the next start creates it anew
-nylorun local sandbox enable --context <name> [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
+nylorun local sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
 nylorun local sandbox disable [--tenant <name>] [--delete-namespace]
 nylorun local sandbox status [--tenant <name>] [--json]   # pods on a Kubernetes context (see Sandboxes)
 nylorun local telemetry [status|enable|disable]   # Studio's anonymous usage analytics
@@ -242,11 +243,12 @@ its own `.gitignore` of `*`):
 
 Later starts reuse the Tenant and rewrite the link only when the Tenant's name,
 URL, Host or id changed (after `nylorun local reset`, for example). When it writes a
-new link, `start` seeds the Tenant from the project's `.env`: the sandbox
-backend (`NYLORUN_SANDBOX=auto|virtual`) and the model credential
+new link, `start` seeds the Tenant from the project's `.env`: the model credential
 (`MODEL_PROVIDER`, `MODEL`, `MODEL_PROVIDER_API_KEY`, `MODEL_PROVIDER_BASE_URL`,
 or `.nylorun/auth.json`), unless the Tenant has a model or
 `NYLORUN_DEV_MODEL=fixture`. `.env` never configures the containers.
+`NYLORUN_SANDBOX` chooses nothing any more: every sandbox is a pod. A Tenant with
+no sandbox pods yet gets a line saying so after `start`.
 
 A fresh clone or a second worktree has no link: `nylorun start` there creates a
 new Tenant, or `nylorun start --tenant <name>` attaches it to an existing one so
@@ -408,11 +410,13 @@ A session gets a sandbox from the Agent it runs on (`createSession({ agent: id }
 protocol 16): an Agent has its own id (`PUT /v1/agents/{id}`, `client.agents` in
 `@nylorun/agents`), is made from a saved agent manifest, has the sandbox its
 manifest's `runtime.kind` gives and one vault of secrets, and outlives its
-sessions. Kind `virtual` runs on the Runtime's **virtual** backend: an emulated
-shell in the Runtime process, with no extra containers. It is not a VM or
-container boundary. Kind `pod` runs in a pod on a cluster (below); kind `none`
-has no sandbox, and a manifest with no runtime section makes Agents of kind
-`none`.
+sessions. Every sandbox is a pod: kind `pod` runs in a pod on the Tenant's
+Kubernetes cluster (below); kind `none` has no sandbox, and a manifest with no
+runtime section makes Agents of kind `none`. Kind `virtual`, an emulated shell in
+the Runtime's harness, was removed: `nylorun migrate pod` rewrites it in a
+project's files, and `nylorun agents put <id> --manifest <name>` moves an Agent
+made with it to a pod version of its manifest, keeping its id, sessions, memory
+and vault.
 
 `nylorun agents list` lists the Tenant's Agents with the manifest version each
 runs, its kind, state, sessions, owner and labels; `nylorun agents rm <id>`
@@ -421,12 +425,15 @@ starts a stopped Tenant (exit 3). The Tenant's limits for Agents
 (`limits.environments`, `idle`, resources, network) are `PUT /v1/tenant/sandbox`
 on the Management API (`nylorun tenant settings sandbox`).
 
-### Pods on a cluster (preview)
+### Pods on a cluster
 
-`nylorun local sandbox enable --context <name>` prepares a Kubernetes context for the
+`nylorun local sandbox enable [--context <name>]` prepares a Kubernetes context for the
 Tenant's sandboxes as pods ([agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)
-v1.0.10): Docker Desktop's cluster (`--context docker-desktop`) or kind. It only
-touches the context you name. It installs the pinned agent-sandbox controller
+v1.0.10). Without `--context` it uses a local cluster: `kind-nylorun` (made with
+`kind create cluster --name nylorun`), else OrbStack's (`orbstack`) or Docker
+Desktop's (`docker-desktop`), never the kubeconfig's current context; with none,
+it says how to make one. `nylorun doctor` reports which it would use. It only
+touches the context it uses. It installs the pinned agent-sandbox controller
 when the cluster has none (and refuses another version), creates the namespace
 `nylorun-sbx-<tenant>` with a ServiceAccount limited to Sandbox lifecycle, proves
 with a probe that the cluster enforces NetworkPolicy (and refuses it otherwise),
@@ -818,8 +825,9 @@ writes the three files from an agent manifest v7 (as `nylorun agents save` took
 it) and the environment manifest v1 its sessions ran in: the environment
 manifest's fields become the runtime file, its `harness` the harness file's `id`,
 and v7's `requires` stays in the harness file for `apply` to check. With no
-environment manifest the kind is `pod` when the agent requires one, `virtual`
-when it has skills or requires a sandbox, else `none`. It overwrites no file and
+environment manifest the kind is `pod` when the agent has skills or requires a
+sandbox, else `none`; an environment manifest of kind `virtual`, or with no kind,
+becomes `pod`. It overwrites no file and
 prints the gaps to fix before `apply`. The three files are deprecated: `nylorun
 migrate folder agents/triage --out <dir>` then writes them as an agent folder.
 

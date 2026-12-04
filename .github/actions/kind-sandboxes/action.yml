@@ -1,0 +1,64 @@
+name: Kind sandboxes
+description: >-
+  A kind cluster named nylorun for pod sandboxes (every sandbox is a pod), its API
+  server on docker0's gateway (scripts/sandbox/kind.yaml), holding the images
+  sandbox pods run, with the agent-sandbox controller the CLI pins installed.
+  `nylorun local sandbox enable --context kind-nylorun --host-address 172.17.0.1`
+  then finds the controller and never downloads it.
+inputs:
+  github-token:
+    description: Reads agent-sandbox's release through the API.
+    required: true
+  runtime-image:
+    description: The Runtime image sandbox pods copy the engine from.
+    required: true
+  images:
+    description: More images to load into the cluster, space-separated.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: kind cluster
+      uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+      with:
+        version: v0.33.0
+        cluster_name: nylorun
+        config: scripts/sandbox/kind.yaml
+        node_image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    # The images sandbox pods use: the engine is copied from the runtime image into a
+    # python:3.13-slim pod. Saved for the runner's platform only: with Docker's containerd
+    # image store, a pulled multi-platform image holds this platform's layers alone, and kind's
+    # import of all platforms (kind load docker-image) fails on the others' missing digests.
+    - name: Load the pod images into kind
+      shell: bash
+      env:
+        RUNTIME_IMAGE: ${{ inputs.runtime-image }}
+        EXTRA_IMAGES: ${{ inputs.images }}
+      run: |
+        set -euo pipefail
+        platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+        images=("$RUNTIME_IMAGE" python:3.13-slim)
+        docker pull --platform "$platform" python:3.13-slim
+        for image in $EXTRA_IMAGES; do
+          docker pull --platform "$platform" "$image"
+          images+=("$image")
+        done
+        docker save --platform "$platform" --output "$RUNNER_TEMP/pod-images.tar" "${images[@]}"
+        kind load image-archive --name nylorun "$RUNNER_TEMP/pod-images.tar"
+    # agent-sandbox's release manifest through the API with the workflow's token, checked against
+    # the sha256 the CLI pins: an anonymous download from a runner is sometimes answered with an
+    # error status (HTTP 618) for minutes at a time.
+    - name: agent-sandbox controller
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        version="$(sed -n 's/^export const CONTROLLER_VERSION = "\(.*\)";$/\1/p' cli/nylorun/src/sandbox/manifests.ts)"
+        sha256="$(sed -n 's/^export const CONTROLLER_SHA256 = "\(.*\)";$/\1/p' cli/nylorun/src/sandbox/manifests.ts)"
+        gh release download "$version" --repo kubernetes-sigs/agent-sandbox --pattern sandbox.yaml --dir "$RUNNER_TEMP"
+        echo "$sha256  $RUNNER_TEMP/sandbox.yaml" | sha256sum --check
+        kubectl --context kind-nylorun apply --server-side -f "$RUNNER_TEMP/sandbox.yaml"
+        kubectl --context kind-nylorun wait --for condition=Established --timeout=120s crd/sandboxes.agents.x-k8s.io
+        kubectl --context kind-nylorun rollout status deployment/agent-sandbox-controller -n agent-sandbox-system --timeout=180s

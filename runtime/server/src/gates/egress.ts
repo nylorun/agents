@@ -654,8 +654,8 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
 
 /**
  * `EgressSandboxes` over the Tenant's `sandbox_resources` (one indexed read): a pod sandbox's
- * host epoch, the pod that joined at it and its spec's allowlist; nothing for a virtual
- * Environment, or one deleted or lost, as `staleHost` judges a host token. An Agent with an
+ * host epoch, the pod that joined at it and its spec's allowlist; nothing for an Environment
+ * that is no pod, or one deleted or lost, as `staleHost` judges a host token. An Agent with an
  * owner guard also gets its owner and, when the Tenant sets one, its egress ceiling (one more
  * read, of the Tenant's `environments.config`).
  */

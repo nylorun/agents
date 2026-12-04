@@ -58,11 +58,6 @@
   "overrides": {
     "@scalar/json-magic": {
       "undici": "7.30.1"
-    },
-    "just-bash": {
-      "guarded-fetch": {
-        "undici": "7.30.1"
-      }
     }
   },
   "devDependencies": {

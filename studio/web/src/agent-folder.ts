@@ -252,7 +252,7 @@ export type PlanChangeLine = Readonly<{
   mark: "+" | "-" | "~";
   /** The field, with its section: `harness.mcpServers.github`, or `description` at the top. */
   field: string;
-  /** What it becomes, what it was, or both: `"virtual" → "pod"`. */
+  /** What it becomes, what it was, or both: `"none" → "pod"`. */
   text: string;
 }>;
 

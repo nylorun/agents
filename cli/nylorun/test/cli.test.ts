@@ -117,7 +117,7 @@ describe("nylorun", () => {
     expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}put <id> --manifest <name\[@n\]> \[--owner <user>\]/m);
     expect(nylorun(["sessions", "--help"]).stdout).toMatch(/^ {2}exec <id> \[--timeout <s>\] -- <command>/m);
     expect(nylorun(["artifacts", "--help"]).stdout).toMatch(/^ {2}upload <file\|->/m);
-    expect(nylorun(["local", "sandbox", "--help"]).stdout).toMatch(/sandbox enable --context <name>/);
+    expect(nylorun(["local", "sandbox", "--help"]).stdout).toMatch(/sandbox enable \[--context <name>\]/);
   });
 
   it("the agent manifest commands have their own help", () => {
@@ -166,7 +166,7 @@ describe("nylorun", () => {
     [["agent-manifests"], /^nylorun agent-manifests <command>/m],
     [["agent-manifests", "get", "bad name"], /is not an agent manifest's name/],
     [["migrate"], /^nylorun migrate v8 <agent\.json>/m],
-    [["migrate", "v7", "a.json"], /nylorun migrate knows v8 and folder only/],
+    [["migrate", "v7", "a.json"], /nylorun migrate knows v8, folder and pod only/],
     [["sessions", "create", "--agent", "a", "--owner", "u", "--environment", "e"], /--environment was removed in protocol 16/],
     [["sessions", "nope"], /^Unknown sessions command nope\./m],
     [["artifacts"], /^nylorun artifacts <command>/m],

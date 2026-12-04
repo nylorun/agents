@@ -57,14 +57,26 @@ let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work in the sandbox.").build();
 const appHeaders = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 
-async function call(
+function call(
   method: string,
   path: string,
   body?: unknown,
   key: string = APP,
   headers: Record<string, string> = {},
 ): Promise<Reply> {
-  const response = await fetch(`${runtime.url}${path}`, {
+  return callAt(runtime.url, method, path, body, key, headers);
+}
+
+/** `call` on the Tenant at `url`. */
+async function callAt(
+  url: string,
+  method: string,
+  path: string,
+  body?: unknown,
+  key: string = APP,
+  headers: Record<string, string> = {},
+): Promise<Reply> {
+  const response = await fetch(`${url}${path}`, {
     method,
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -86,7 +98,7 @@ function save(name: string, section?: RuntimeSection): Promise<number> {
   return saveManifest(runtime.url, appHeaders, manifestOf(bot, { name, ...(section ? { runtime: section } : {}) }));
 }
 
-/** `PUT /v1/agents/{id}` from manifest `manifest` (default `ws`, kind virtual). */
+/** `PUT /v1/agents/{id}` from manifest `manifest` (default `ws`, kind pod). */
 function make(
   id: string,
   options: { manifest?: string; labels?: Record<string, string>; owner?: string | null } = {},
@@ -159,6 +171,17 @@ async function settled(sessionId: string): Promise<string> {
   throw new Error(`session ${sessionId} did not settle`);
 }
 
+/** Reads with `read` until `ok` holds, or fails naming `what` after `ms`. */
+async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => boolean, ms = 20_000): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (ok(value)) return value;
+    if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 function tool(sessionId: string, name: string, input: Record<string, unknown>) {
   return call("POST", `/v1/sessions/${sessionId}/sandbox/${name}`, input);
 }
@@ -170,12 +193,11 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
-    sandbox: { backend: "virtual" },
   });
-  // Agent `bot`, of kind none; manifest `ws` makes virtual ones.
+  // Agent `bot`, of kind none; manifest `ws` makes pod ones.
   await save("bot");
   expect((await make("bot", { manifest: "bot" })).status).toBe(200);
-  await save("ws", { kind: "virtual" });
+  await save("ws", { kind: "pod" });
 });
 
 afterAll(async () => {
@@ -183,8 +205,8 @@ afterAll(async () => {
 });
 
 describe("the resource", { timeout: 60_000 }, () => {
-  it("creates a virtual Agent once, by an id with slashes, and finds it again", async () => {
-    await save("github", { kind: "virtual", network: { allowedHosts: ["api.github.com"] } });
+  it("creates a pod Agent once, by an id with slashes, and finds it again", async () => {
+    await save("github", { kind: "pod", network: { allowedHosts: ["api.github.com"] } });
     const created = await make("team-a/proj-42", { manifest: "github", labels: { project: "acme" } });
     expect(created.status, JSON.stringify(created.body)).toBe(200);
     expect(created.body).toMatchObject({
@@ -192,13 +214,14 @@ describe("the resource", { timeout: 60_000 }, () => {
       manifest: "github",
       resolvedVersion: 1,
       tracking: "tracking",
-      kind: "virtual",
+      kind: "pod",
       harness: "nylorun",
       labels: { project: "acme" },
       state: "sleeping",
       attention: [],
       desired: "on",
-      compute: { state: "ready" },
+      // Its pod is made after the answer.
+      compute: { state: "creating", pod: { desired: "running", observed: "creating", volumeGeneration: 0 } },
       sessions: [],
       slots: [],
       owner: null,
@@ -209,7 +232,6 @@ describe("the resource", { timeout: 60_000 }, () => {
     expect(created.body.manifestHash).toMatch(/^[0-9a-f]{64}$/);
     for (const gone of ["version", "appliedVersion", "manifestName", "manifestVersion", "ownerUserId", "pod"])
       expect(created.body).not.toHaveProperty(gone);
-    expect(created.body.compute.pod).toBeUndefined();
     // Idempotent: the same call, or one without labels, finds it unchanged.
     const again = await make("team-a/proj-42", { manifest: "github" });
     expect(again.body).toMatchObject({
@@ -236,12 +258,12 @@ describe("the resource", { timeout: 60_000 }, () => {
     expect(unknown.body.code).toBe("manifest_not_found");
     expect((await make("team-a/unknown", { manifest: "github@7" })).body.code).toBe("manifest_not_found");
     // The recipe fields of an Environment are the manifest's runtime section now.
-    expect((await call("PUT", path("team-a/inline"), { manifest: "ws", kind: "virtual" })).status).toBe(400);
+    expect((await call("PUT", path("team-a/inline"), { manifest: "ws", kind: "pod" })).status).toBe(400);
   });
 
   it("moves between versions of its manifest: labels and the owner guard change, another manifest is refused", async () => {
     const id = "recipe/ws";
-    await save("cpu1", { kind: "virtual", resources: { cpus: 1 } });
+    await save("cpu1", { kind: "pod", resources: { cpus: 1 } });
     const created = await make(id, { manifest: "cpu1", labels: { a: "1", b: "2" } });
     expect(created.body).toMatchObject({ resolvedVersion: 1, runtime: { resources: { cpus: 1 } } });
     // The same manifest again finds it unchanged: get-or-create stays one call.
@@ -255,7 +277,7 @@ describe("the resource", { timeout: 60_000 }, () => {
     });
     expect(changed.body.message).toContain("/fork");
     // A newer version of its own manifest moves it, as it tracks the manifest; name@n pins it back.
-    expect(await save("cpu1", { kind: "virtual", resources: { cpus: 1 }, lifecycle: { idle: "5m" } })).toBe(2);
+    expect(await save("cpu1", { kind: "pod", resources: { cpus: 1 }, lifecycle: { idle: "5m" } })).toBe(2);
     expect((await call("GET", path(id))).body).toMatchObject({ resolvedVersion: 2, runtime: { lifecycle: { idle: "5m" } } });
     expect((await make(id, { manifest: "cpu1@1" })).body).toMatchObject({ resolvedVersion: 1, manifest: "cpu1@1", tracking: "pinned" });
     expect((await call("GET", path(id))).body.runtime.lifecycle).toEqual({});
@@ -277,15 +299,15 @@ describe("the resource", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses pod fields in a virtual runtime section and sandbox fields in kind none, at save", async () => {
-    const pod = await writeManifest(
+  it("refuses kind virtual and sandbox fields in kind none, at save", async () => {
+    const virtual = await writeManifest(
       runtime.url,
       appHeaders,
-      manifestOf(bot, { name: "fixed", runtime: { kind: "virtual", image: "python:3.13-slim", storage: "5GiB" } }),
+      manifestOf(bot, { name: "fixed", runtime: { kind: "virtual", network: { allowedHosts: ["api.github.com"] } } }),
     );
-    expect(pod.status).toBe(400);
-    expect(String(pod.body.message)).toContain("image is for kind pod");
-    expect(String(pod.body.message)).toContain("storage is for kind pod");
+    expect(virtual.status).toBe(400);
+    expect(virtual.body.code).toBe("virtual_sandbox_removed");
+    expect(String(virtual.body.message)).toContain('runtime.kind "virtual" was removed');
     expect((await call("GET", "/v1/agent-manifests/fixed")).status).toBe(404);
     for (const field of [
       { image: "python:3.13-slim" },
@@ -321,29 +343,35 @@ describe("the resource", { timeout: 60_000 }, () => {
     const stop = await call("POST", `${path("plain/ws")}/stop`);
     expect(stop.status).toBe(400);
     expect(stop.body.message).toContain("only a pod Agent stops and resets");
-    // Kind virtual neither.
-    await make("plain/virtual");
-    expect((await call("POST", `${path("plain/virtual")}/stop`)).status).toBe(400);
+    const reset = await call("POST", `${path("plain/ws")}/reset`);
+    expect(reset.status).toBe(400);
+    expect(reset.body.message).toContain("only a pod Agent stops and resets");
   });
 
   it("refuses kind pod without sandbox pods (no cluster)", async () => {
-    // The manifest saves, with a warning; an Agent made from it is refused.
-    const saved = await writeManifest(runtime.url, appHeaders, manifestOf(bot, { name: "pods", runtime: { kind: "pod" } }));
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    expect(JSON.stringify(saved.body)).toContain("pods_unavailable");
-    const refused = await make("pods/one", { manifest: "pods" });
-    expect(refused.status).toBe(409);
-    expect(refused.body.message).toContain("nylorun local sandbox enable --context");
-    expect(refused.body.code).toBe("agent_unavailable");
-    expect((await call("GET", path("pods/one"))).status).toBe(404);
-    // Without sandbox pods, reset still says what is wrong with the Agent first:
-    // a missing one is a 404, one of another kind a 400.
-    expect((await call("POST", `${path("pods/missing")}/reset`)).status).toBe(404);
-    await make("pods/virtual");
-    const reset = await call("POST", `${path("pods/virtual")}/reset`);
-    expect(reset.status).toBe(400);
-    expect(reset.body.message).toContain("only a pod Agent stops and resets");
-    expect((await call("POST", `${path("bot")}/reset`)).status).toBe(400);
+    const bare = await startTestTenant({ applicationKey: APP, vaultKek: KEK, modelProvider: model, computers: false });
+    const on = (method: string, route: string, body?: unknown) => callAt(bare.url, method, route, body);
+    try {
+      // The manifest saves, with a warning; an Agent made from it is refused.
+      const saved = await writeManifest(bare.url, appHeaders, manifestOf(bot, { name: "pods", runtime: { kind: "pod" } }));
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(JSON.stringify(saved.body)).toContain("pods_unavailable");
+      const refused = await on("PUT", path("pods/one"), { manifest: "pods" });
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toContain("run `nylorun local sandbox enable`");
+      expect(refused.body.code).toBe("agent_unavailable");
+      expect((await on("GET", path("pods/one"))).status).toBe(404);
+      // Without sandbox pods, reset still says what is wrong with the Agent first:
+      // a missing one is a 404, one of another kind a 400.
+      expect((await on("POST", `${path("pods/missing")}/reset`)).status).toBe(404);
+      expect(await saveManifest(bare.url, appHeaders, manifestOf(bot, { name: "plain" }))).toBe(1);
+      expect((await on("PUT", path("pods/plain"), { manifest: "plain" })).status).toBe(200);
+      const reset = await on("POST", `${path("pods/plain")}/reset`);
+      expect(reset.status).toBe(400);
+      expect(reset.body.message).toContain("only a pod Agent stops and resets");
+    } finally {
+      await bare.close();
+    }
   });
 
   it("refuses the session fields protocols 11 and 16 removed", async () => {
@@ -417,14 +445,17 @@ describe("sessions on an Agent", { timeout: 60_000 }, () => {
       [0, "agent.created", undefined],
       [1, "agent.attached", "share-a"],
       [2, "agent.attached", "share-b"],
-      [3, "agent.detached", "share-a"],
-      [4, "agent.detached", "share-b"],
-      [5, "agent.attached", "share-c"],
+      // The first sandbox call wakes its pod.
+      [3, "agent.resumed", undefined],
+      [4, "agent.running", undefined],
+      [5, "agent.detached", "share-a"],
+      [6, "agent.detached", "share-b"],
+      [7, "agent.attached", "share-c"],
     ]);
     expect(events.body.events[0]).toMatchObject({
       schema: "nylorun.agent-event/1",
       agentId: "shared/ws",
-      payload: { kind: "virtual", labels: {}, manifest: { name: "ws", version: 1, tracking: "tracking" } },
+      payload: { kind: "pod", labels: {}, manifest: { name: "ws", version: 1, tracking: "tracking" } },
     });
   });
 
@@ -487,7 +518,11 @@ describe("sessions on an Agent", { timeout: 60_000 }, () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("agent_unavailable");
     // Made again with the same id, it starts empty.
-    await make("gone/ws");
+    await until(
+      "made again once the deleted one's pod is gone",
+      () => make("gone/ws"),
+      (reply) => reply.body.code !== "agent_busy",
+    );
     expect(JSON.stringify((await tool("gone-a", "read", { path: "f.txt" })).body)).not.toContain('"x"');
     expect((await message("gone-a")).status).toBe(200);
     expect(await settled("gone-a")).toBe("completed");
@@ -704,7 +739,7 @@ describe("the Tenant limit", { timeout: 60_000 }, () => {
 
 describe("lifecycle.deleteAfter", { timeout: 60_000 }, () => {
   it("deletes an Agent unused that long, with its vault, and keeps one used since", async () => {
-    await save("unused", { kind: "virtual", lifecycle: { deleteAfter: "2h" } });
+    await save("unused", { kind: "pod", lifecycle: { deleteAfter: "2h" } });
     for (const id of ["unused/old", "unused/recent"]) {
       const created = await make(id, { manifest: "unused" });
       expect(created.status, JSON.stringify(created.body)).toBe(200);

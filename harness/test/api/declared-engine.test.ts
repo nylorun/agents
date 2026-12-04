@@ -40,7 +40,7 @@ function turnStart(manifest: AgentManifest, fields: Partial<TurnStart> = {}): Tu
     options: { fixtureModel: false },
     routing: { rootManifest: manifest },
     limits: RUNTIME_LIMIT_DEFAULTS,
-    agent: { id: "ag_1", kind: "virtual", sandbox: { workspace: "/workspace" } },
+    agent: { id: "ag_1", kind: "pod", sandbox: { workspace: "/workspace" } },
     ...fields,
   } as TurnStart;
 }

@@ -13,7 +13,7 @@ import type {
   EnvironmentSecretSlots,
   EnvironmentSetupCommand,
 } from "@nylorun/core/contracts";
-import { DEFAULT_HARNESS } from "@nylorun/core/contracts";
+import { DEFAULT_HARNESS, virtualKindRefusal } from "@nylorun/core/contracts";
 import { parseSandboxDuration, type SandboxManifest } from "@nylorun/core/define";
 import type { PodSandboxSpec } from "./pods/spec.js";
 import { memoryMiB, type EffectiveSandboxConfig } from "./tenant-config.js";
@@ -48,6 +48,8 @@ export function resolveRecipe(
   config: EffectiveSandboxConfig,
 ): RecipeResolution {
   const { limits } = config;
+  const removed = virtualKindRefusal(kind);
+  if (removed) return { kind: "error", errors: [removed] };
   const errors: string[] = [];
   const pod = kind === "pod";
   // Any harness id: placement decides where it may run, when a session opens.
@@ -68,22 +70,10 @@ export function resolveRecipe(
       recipe: { harness, lifecycle: { ...lifecycle }, ...limitsOf(request), ...slotsOf(request) },
     };
   }
-  if (request.image !== undefined && !pod)
-    errors.push("image is for kind pod: a virtual Agent runs no images.");
-  if (request.storage !== undefined && !pod)
-    errors.push("storage is for kind pod: a virtual Agent has no volume.");
-  for (const field of ["setup", "files"] as const)
-    if (request[field] !== undefined && request[field]!.length > 0 && !pod)
-      errors.push(`${field} is for kind pod: it runs when a pod's disk is made or reset.`);
   const allow = (request.network?.allowedHosts ?? []).map((host) => host.toLowerCase());
-  for (const host of allow) {
+  for (const host of allow)
     if (!withinCeiling(host, limits.network))
       errors.push(`network.allowedHosts includes ${host}, which this Tenant does not allow.`);
-    else if (host.startsWith("*.") && !pod)
-      errors.push(
-        `network.allowedHosts includes ${host}; a virtual Agent allows exact host names only, such as ${host.slice(2)}.`,
-      );
-  }
   const cpus = request.resources?.cpus ?? limits.defaultResources.cpus;
   const memory =
     request.resources?.memory === undefined
@@ -105,8 +95,8 @@ export function resolveRecipe(
       network: { allowedHosts: [...new Set(allow)].sort() },
       harness,
       lifecycle: { ...lifecycle },
-      ...(pod && request.setup?.length ? { setup: request.setup.map((command) => ({ ...command })) } : {}),
-      ...(pod && request.files?.length ? { files: request.files.map((file) => ({ ...file })) } : {}),
+      ...(request.setup?.length ? { setup: request.setup.map((command) => ({ ...command })) } : {}),
+      ...(request.files?.length ? { files: request.files.map((file) => ({ ...file })) } : {}),
       ...limitsOf(request),
       ...slotsOf(request),
     },
@@ -128,8 +118,8 @@ function slotsOf(request: RecipeRequest): Pick<EnvironmentRecipe, "secrets"> {
 }
 
 /**
- * The sandbox spec of a recipe: what a session pins when it opens and the virtual
- * workspace runs. Idle is the Agent's `lifecycle.idle`, else the Tenant's.
+ * The sandbox spec of a recipe: what a session pins when it opens and its pod runs. Idle is
+ * the Agent's `lifecycle.idle`, else the Tenant's.
  */
 export function sandboxSpecOf(recipe: EnvironmentRecipe, tenantIdle: string): SandboxManifest {
   const allow = recipe.network?.allowedHosts ?? [];

@@ -46,8 +46,8 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
  * A Runtime whose harness the test drives (it says our id, `nylorun`, in `hello`), and session
  * s1 on an Agent of `kind`.
  */
-async function start(kind: "none" | "virtual") {
-  const runtime = await boot({ harness: "remote", sandbox: { backend: "virtual" } });
+async function start(kind: "none" | "pod") {
+  const runtime = await boot({ harness: "remote" });
   cleanups.push(() => runtime.close());
   const acme = attach(runtime);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
@@ -141,8 +141,8 @@ it("routes by kind in a session without a sandbox: only the harness's own runs",
 });
 
 it("runs a sandbox operation in a session with a sandbox, and states its workspace and spec", async () => {
-  const { input, intent, finish } = await start("virtual");
-  expect(input.agent).toEqual({ id: "env-virtual", kind: "virtual", sandbox: { workspace: "/workspace" } });
+  const { input, intent, finish } = await start("pod");
+  expect(input.agent).toEqual({ id: "env-pod", kind: "pod", sandbox: { workspace: "/workspace" } });
   expect(input.routing.sandbox?.spec).toMatchObject({ idle: "15m", network: { preset: "none" } });
   expect(await intent("bash", { kind: "sandbox" })).toMatchObject({ status: "execute" });
   // A sandbox call names one of the operations; any other name runs nothing.

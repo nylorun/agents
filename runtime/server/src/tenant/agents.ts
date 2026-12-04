@@ -14,10 +14,10 @@
  * - **No scope, no main session**. The Runtime decides nothing about who uses an
  *   Agent or which sessions it has: the app opens sessions on it with ids it picks, and deleting
  *   a session (a sessions reset) only detaches it.
- * - **Its environment: one sandbox, one vault.** Kind `virtual` (a just-bash workspace in the
- *   harness container, keyed by the Agent id and created on the first tool call), `pod` (an
- *   agent-sandbox pod on the Tenant's cluster, Host feature `sandbox-pods`, created at once) or
- *   `none` (no compute). Each has one vault (`vault/service.ts`), created and deleted with it in
+ * - **Its environment: one sandbox, one vault.** Kind `pod` (a pod on the Tenant's cluster, Host
+ *   feature `sandbox-pods`, created at once) or `none` (no compute). Kind `virtual` was removed:
+ *   an Agent saved with it still reads, runs nothing (`409 virtual_sandbox_removed`) and moves
+ *   to a pod with a `PUT` (`moveToPod`). Each has one vault (`vault/service.ts`), created and deleted with it in
  *   one transaction. The store calls this part the Agent's environment (`Environment`, keyed by
  *   the Agent's id).
  * - **State on read.** `state` is derived when it is read, the first rule that holds: `paused`
@@ -64,17 +64,18 @@ import {
   type ForkAgentResponse,
   type PutAgentRequest,
   type PutAgentSecretRequest,
+  VIRTUAL_KIND_REMOVED,
+  virtualKindRefusal,
 } from "@nylorun/core/contracts";
 import { isWorkflowManifest, parseSandboxDuration, runtimeOf } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
-import type { Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
+import type { AgentManifestRow, Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
-import { sandboxWorkspaceKey } from "../sandbox/records.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { podName } from "../sandbox/pods/name.js";
 import { podLifecycleConfig } from "../sandbox/pods/spec.js";
 import { CRASHED, SETUP_FAILED } from "../sandbox/pods/lifecycle.js";
-import { requirePods } from "../sandbox/placement.js";
+import { ENABLE_PODS, requirePods } from "../sandbox/placement.js";
 import type { SandboxRouteDeps } from "../core/sandbox-routes.js";
 import { deleteDiskArtifact, forkSeedOf, runPendingSeed, snapshotEnvironment } from "../artifacts/disk.js";
 import { manifestChanges, manifestRecipeRequest } from "./agent-manifests.js";
@@ -235,13 +236,6 @@ async function viewOf(
   owner: string | undefined,
 ): Promise<AgentView> {
   const sessions = await t.sessionsOnEnvironment<Session>(environment.id);
-  const record =
-    environment.kind === "virtual"
-      ? await t.get<{ state?: string }>(
-          "sandboxes",
-          sandboxWorkspaceKey(ctx.config.tenantId, environment.id),
-        )
-      : undefined;
   const pod = environment.pod;
   const visible = sessions.filter((session) => owner === undefined || session.ownerUserId === owner);
   const { state, attention } = stateOf(
@@ -270,7 +264,8 @@ async function viewOf(
     desired: environment.desiredState,
     nextWakeAt: await t.nextWakeAt(environment.id),
     compute: {
-      state: pod ? podState(pod) : environment.kind === "none" ? "ready" : (record?.state ?? "ready"),
+      // A virtual Agent (a removed kind) runs nothing until it moves to a pod.
+      state: pod ? podState(pod) : environment.kind === "virtual" ? "stopped" : "ready",
       ...(pod
         ? {
             pod: {
@@ -473,9 +468,7 @@ export async function putAgent(
   const ref =
     parseAgentManifestRef(body.manifest) ??
     fail(400, "manifest is an agent manifest's name, or name@version such as triage@3.");
-  let becameComputer = false;
   const view = await ctx.store.tx(async (t) => {
-    becameComputer = false;
     const now = new Date().toISOString();
     const config = effectiveSandboxConfig(await readSandboxConfig(t));
     const tenantLimits = await readTenantLimits(t);
@@ -491,15 +484,14 @@ export async function putAgent(
     const found = async (existing: Environment): Promise<AgentView> => {
       if (fork !== undefined) fail(409, `Agent ${id} exists: a fork makes a new Agent, so name another id.`);
       checkGuard(scope, body.owner, existing.ownerUserId);
-      const move = await moveOf(t, existing, ref, { becomeComputer: ctx.pods?.computer !== undefined });
+      const move = await moveOf(t, existing, ref, { toPod: ctx.pods !== undefined });
       const becomes = move.plan.applies !== "refused" && runtimeOf(move.target.body).kind !== existing.kind;
       if (body.from !== undefined && !becomes)
-        fail(409, `Agent ${id} exists: from applies only when a PUT creates one, or makes a virtual Agent a computer.`);
+        fail(409, `Agent ${id} exists: from applies only when a PUT creates one, or moves a virtual Agent to a pod.`);
       // A tracking Agent named as it is made (get-or-create) stays where it can move to.
       const stays = move.plan.applies === "refused" && ref.version === undefined && existing.manifestRef === "tracking";
       if (becomes) {
-        await becomeComputer(ctx, t, existing, move, { scope, now, ...(body.from === undefined ? {} : { from: body.from }) });
-        becameComputer = true;
+        await moveToPod(ctx, t, existing, move, { scope, now, ...(body.from === undefined ? {} : { from: body.from }) });
       } else if (!stays) await moveAgent(t, existing, move, now);
       const patch: Parameters<Tx["updateEnvironment"]>[1] = { lastUsedAt: now };
       if (body.labels !== undefined && canonical(body.labels) !== canonical(existing.labels)) patch.labels = body.labels;
@@ -523,6 +515,7 @@ export async function putAgent(
       );
     const runtime = runtimeOf(manifest.body);
     const kind = runtime.kind;
+    refuseVirtualManifest(manifest);
     if (kind === "pod") await requirePods(ctx.pods, `Agent manifest ${manifest.name} is of kind pod, and a pod Agent`);
     const resolved = resolveRecipe(kind, manifestRecipeRequest(manifest.body), config);
     const errors = [
@@ -623,20 +616,6 @@ export async function putAgent(
     return viewOf(ctx, t, row, subjectOf(scope));
   });
   await armAgentTriggers(ctx, id);
-  // An Agent that became a computer leaves its virtual workspace behind: the disk is a workspace,
-  // and what a person keeps is saved elsewhere. Its disk versions stay.
-  if (becameComputer)
-    await ctx.sandbox.removeSandbox(id).catch((error: unknown) =>
-      ctx.config.logger.warn("virtual workspace not removed", {
-        agentId: id,
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  // A virtual fork's workspace is written at once (a pod's once its engine connects).
-  if (body.from !== undefined && view.kind === "virtual") {
-    await runPendingSeed(ctx, id);
-    return getAgent(ctx, id, scope);
-  }
   return view;
 }
 
@@ -649,7 +628,7 @@ async function moveOf(
   t: Tx,
   agent: Environment,
   ref: { name: string; version?: number },
-  options: { becomeComputer?: boolean } = {},
+  options: { toPod?: boolean } = {},
 ): Promise<Move> {
   if (ref.name !== agent.manifestName)
     fail(
@@ -666,15 +645,16 @@ async function moveOf(
 }
 
 /**
- * A `PUT` on `virtual` Agent `agent` (locked, live) that moves it to a `pod` version on a Runtime
- * whose pods are computers: the Environment row changes in place. Its id, sessions,
- * memory, vault, triggers, events and labels stay; its kind becomes `pod`, with a new computer on
- * a new volume as a created pod Agent gets one, seeded from `from` (a disk version of another
- * Agent with the same owner, checked as a fork's) when it is given. Recorded as
- * `agent.version_changed` with `kindFrom` and `kindTo`. Refused while a turn runs or a disk copy
- * holds it (`agent_busy`), and for a version that would not apply at once (`request_rejected`).
+ * A `PUT` on `virtual` Agent `agent` (locked, live; a kind that was removed) that moves it to a
+ * `pod` version on a Runtime with sandbox pods: the Environment row changes in place. Its id,
+ * sessions, memory, vault, triggers, events and labels stay; its kind becomes `pod`, with a new
+ * pod on a new volume as a created pod Agent gets one, seeded from `from` (a disk version of its
+ * own, or of another Agent with the same owner, checked as a fork's) when it is given. Recorded
+ * as `agent.version_changed` with `kindFrom` and `kindTo`. Refused while a turn runs or a disk
+ * copy holds it (`agent_busy`), and for a version that would not apply at once
+ * (`request_rejected`).
  */
-async function becomeComputer(
+async function moveToPod(
   ctx: TenantContext,
   t: Tx,
   agent: Environment,
@@ -684,22 +664,21 @@ async function becomeComputer(
   const { plan, target, recipe } = move;
   const { now } = options;
   const id = agent.id;
-  await requirePods(ctx.pods, `Agent ${id} becoming a computer`);
+  await requirePods(ctx.pods, `Agent ${id} moving to a pod`);
   await refuseBusy(t, id);
   if (diskHeld(agent) || (agent.diskSeed !== undefined && !agent.diskSeed.written))
     failRetryLater(`Agent ${id}'s disk is being copied. Try again shortly.`, "agent_busy");
   if (plan.applies !== "now")
     fail(
       409,
-      `Agent ${id} becomes a computer only on a version that applies at once, and ${target.name}@${target.version} ${plan.missingSecrets.length > 0 ? `waits for a value of ${plan.missingSecrets.join(", ")}, which its version does not declare yet: declare the slot on a virtual version and set it first` : "does not"}.`,
+      `Agent ${id} moves to a pod only on a version that applies at once, and ${target.name}@${target.version} ${plan.missingSecrets.length > 0 ? `waits for a value of ${plan.missingSecrets.join(", ")}: set ${plan.missingSecrets.length === 1 ? "it" : "them"} once the Agent runs a version that declares ${plan.missingSecrets.length === 1 ? "it" : "them"}, or declare ${plan.missingSecrets.length === 1 ? "it" : "them"} optional` : "does not"}.`,
       { code: "request_rejected", details: { applies: plan.applies, missingSecrets: plan.missingSecrets } },
     );
   await checkFiles(t, recipe.files);
   let seed: { artifactId: string; version: number } | undefined;
   if (options.from) {
-    if (options.from.agent === id) fail(400, "from names a disk version of another Agent: this one has no computer yet.");
     seed = await forkSource(t, options.scope, "pod", options.from);
-    const source = await liveEnvironment(t, options.from.agent);
+    const source = options.from.agent === id ? agent : await liveEnvironment(t, options.from.agent);
     if (source?.ownerUserId !== agent.ownerUserId)
       fail(409, `Agent ${options.from.agent} is for another owner than Agent ${id}: from names a disk version of an Agent with the same owner.`, {
         code: "agent_owner_mismatch",
@@ -772,7 +751,7 @@ export async function planAgentPut(
     fail(400, "manifest is an agent manifest's name, or name@version such as triage@3.");
   return ctx.store.tx(async (t) => {
     const agent = (await liveEnvironment(t, id)) ?? fail(404, "Agent not found: a dry run plans the move of an existing Agent.");
-    return { dryRun: true as const, plan: (await moveOf(t, agent, ref, { becomeComputer: ctx.pods?.computer !== undefined })).plan };
+    return { dryRun: true as const, plan: (await moveOf(t, agent, ref, { toPod: ctx.pods !== undefined })).plan };
   });
 }
 
@@ -983,6 +962,7 @@ export async function forkAgent(
           : `Agent manifest ${ref.name} has no version ${ref.version}.`,
         { code: "manifest_not_found" },
       );
+    refuseVirtualManifest(manifest);
     const runtime = runtimeOf(manifest.body);
     const kind = runtime.kind;
     const resolved = resolveRecipe(kind, manifestRecipeRequest(manifest.body), effectiveSandboxConfig(await readSandboxConfig(t)));
@@ -1330,7 +1310,7 @@ export async function stopAgent(
  * `POST /v1/agents/{id}/restart`: applies a pending version now, refused during a
  * turn. With `retry`, it first moves the Agent to the version that failed to start again. A
  * running pod stops, so the next turn starts it on the version; a stopped or failed one is asked
- * to run at once. Kinds `virtual` and `none` apply a version at once anyway.
+ * to run at once. Kind `none` applies a version at once anyway.
  */
 export async function restartAgent(
   ctx: TenantContext,
@@ -1515,6 +1495,30 @@ export async function openAgent(
   return environment;
 }
 
+/**
+ * Refuses Agent `agent` when its kind is `virtual`, which was removed: it runs nothing until a
+ * `PUT` moves it to a `pod` version (`409 virtual_sandbox_removed`). `pods`: whether this
+ * Runtime has sandbox pods, so the message names the next step.
+ */
+export function refuseVirtualAgent(agent: Pick<Environment, "id" | "kind" | "manifestName">, pods: boolean): void {
+  if (agent.kind !== "virtual") return;
+  const path = `/v1/agents/${encodeURIComponent(agent.id)}`;
+  fail(
+    409,
+    `Agent ${agent.id} has kind "virtual", which was removed: every sandbox runs as a pod on Kubernetes. Move it to a pod in place, keeping its id, sessions, memory and vault: save ${agent.manifestName} with runtime.kind "pod", then PUT ${path} with manifest "${agent.manifestName}" (and from: one of its disk versions, to start its volume from)${pods ? "" : `. This Runtime has no sandbox pods yet: ${ENABLE_PODS}`}.`,
+    { code: VIRTUAL_KIND_REMOVED, details: { agentId: agent.id } },
+  );
+}
+
+/** Refuses making an Agent from a manifest version saved with kind `virtual` (`409`). */
+function refuseVirtualManifest(manifest: Pick<AgentManifestRow, "name" | "version" | "body">): void {
+  const refusal = virtualKindRefusal(runtimeOf(manifest.body).kind);
+  if (refusal)
+    fail(409, `Agent manifest ${manifest.name}@${manifest.version} has kind "virtual". ${refusal} Save a new version, then make the Agent from it.`, {
+      code: VIRTUAL_KIND_REMOVED,
+    });
+}
+
 /** Records the attachment on the session's log and on the Environment's stream. */
 export async function recordAttachment(t: Tx, sessionId: string, agentId: string) {
   await t.event(sessionId, null, "agent.attached", { agentId });
@@ -1578,12 +1582,13 @@ export async function checkAgentTurn(
       details: { harness: harnessOf(session), agentHarness: runs },
     });
   if (environment.kind === "none") return;
+  refuseVirtualAgent(environment, ctx?.pods !== undefined);
   // A snapshot or restore copies the disk between turns; a seed's turn waits.
   refuseDiskCopy(environment);
   const pod = environment.pod;
   if (!pod) return;
   if (!ctx?.pods)
-    fail(409, `Agent ${id} runs on a pod, and this Runtime has no sandbox pods: run \`nylorun local sandbox enable --context <name>\`.`, {
+    fail(409, `Agent ${id} runs on a pod, and this Runtime has no sandbox pods: ${ENABLE_PODS}.`, {
       code: "agent_unavailable",
     });
   if (pod.observed === "lost")
@@ -1676,9 +1681,33 @@ export async function rearmPodTimers(ctx: TenantContext): Promise<void> {
 /** Session lookups for the sandbox route handlers (`core/sandbox-routes.ts`). */
 export function sandboxRouteDeps(ctx: TenantContext): SandboxRouteDeps {
   return {
-    sandbox: ctx.sandbox,
+    sandbox: {
+      run: async (ref, spec, tool, input, signal) => {
+        if (ref.environmentId !== undefined) await awaitComputerSeed(ctx, ref.environmentId, signal);
+        return ctx.sandbox.run(ref, spec, tool, input, signal);
+      },
+    },
     session: (id) => ctx.store.tx((t) => sessionOf(t, id)),
   };
+}
+
+/**
+ * Waits until computer `id`'s pending disk seed (a restore's, a fork's, `from`'s) is written,
+ * starting it, as `computer.open` does before a turn's first call: an app's tool before it would
+ * find a new, empty volume, and what it wrote would be cleared by the seed's copy. A pod with an
+ * engine waits for its seed itself (the join says it is `seeding`).
+ */
+async function awaitComputerSeed(ctx: TenantContext, id: string, signal: AbortSignal): Promise<void> {
+  if (!ctx.pods?.computer) return;
+  const deadline = Date.now() + hostTuning().pods.readyDeadlineMs;
+  for (;;) {
+    const environment = await ctx.store.tx((t) => t.environment(id));
+    if (!environment?.diskSeed || environment.diskSeed.written || environment.kind !== "pod") return;
+    void runPendingSeed(ctx, id);
+    if (Date.now() > deadline) failRetryLater(`Agent ${id}'s disk is still being copied.`, "agent_busy");
+    if (signal.aborted) throw signal.reason;
+    await new Promise((resolve) => setTimeout(resolve, hostTuning().pods.enginePollMs));
+  }
 }
 
 /** The limits an Agent's view shows: its storage's, without its triggers'. */

@@ -25,7 +25,7 @@ const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" 
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
 });
 
 afterAll(async () => {

@@ -351,8 +351,8 @@ const removedFieldError =
 export const ENVIRONMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * What an agent needs of the Environment its session opens on (protocol 14), checked when a
- * session opens (`409 environment_unsuitable`). `sandbox`: `any` needs kind `virtual` or `pod`,
- * `pod` needs kind `pod`, `none` needs nothing. `secrets`: names its skills' scripts read, which
+ * session opens (`409 environment_unsuitable`). `sandbox`: `any` and `pod` need kind `pod`,
+ * `none` needs nothing. `secrets`: names its skills' scripts read, which
  * the Environment's vault must hold. The agent names no Environment: the app still maps.
  */
 const agentRequirementsSchema = z
@@ -791,14 +791,32 @@ export const AgentGrantSchema = z.string().refine(isAgentGrant, {
 });
 
 /**
- * `virtual`: a just-bash workspace in the harness container, no cluster (a local convenience).
- * `pod`: an agent-sandbox pod with its own volume (Host feature `sandbox-pods`). `none`: no
- * compute, only the vault, for agents whose tools are remote MCP servers.
+ * The kinds an Agent has. `pod`: its sandbox, a pod on Kubernetes with its own volume (Host
+ * feature `sandbox-pods`). `none`: no compute, only the vault, for agents whose tools are remote
+ * MCP servers.
+ *
+ * `virtual` (an emulated shell in the harness container) was removed: a manifest that names it is
+ * refused at save (`virtual_sandbox_removed`, `virtualKindRefusal`). It parses only so that
+ * versions and Agents saved before still read; such an Agent runs no turn until a `PUT` moves it
+ * to a `pod` version.
  */
 export const ENVIRONMENT_KINDS = ["virtual", "pod", "none"] as const;
 export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
+/** The kinds a manifest may name when it is saved. */
+export const RUNTIME_KINDS = ["pod", "none"] as const;
 /** The kinds with a sandbox (a disk and the sandbox tools). */
 export type SandboxKind = Exclude<EnvironmentKind, "none">;
+/** The error code of a manifest or Agent with kind `virtual`. */
+export const VIRTUAL_KIND_REMOVED = "virtual_sandbox_removed";
+
+/**
+ * Why kind `kind` is refused (kind `virtual`, which was removed), naming the fix; undefined for
+ * any other kind. `where` names the field in the message, default `runtime.kind`.
+ */
+export function virtualKindRefusal(kind: unknown, where = "runtime.kind"): string | undefined {
+  if (kind !== "virtual") return undefined;
+  return `${where} "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod" (the Runtime needs a cluster: \`nylorun local sandbox enable\`) or to "none" for an agent with no sandbox.`;
+}
 
 const LABEL_KEY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._/-]*[A-Za-z0-9])?$/;
 const LABEL_VALUE_PATTERN = /^[\x20-\x7e]*$/;
@@ -1004,7 +1022,10 @@ export type EnvironmentLimits = z.infer<typeof EnvironmentLimitsSchema>;
  * around an Agent's loop. Environment manifest v1's fields, which they were until protocol 16.
  */
 const runtimeFields = {
-  /** `virtual`, `pod` (needs sandbox pods, `nylorun local sandbox enable`) or `none`. Fixed. */
+  /**
+   * `pod` (needs sandbox pods, `nylorun local sandbox enable`) or `none`. Fixed. `virtual` parses
+   * only in what was saved before it was removed (`virtualKindRefusal`).
+   */
   kind: z.enum(ENVIRONMENT_KINDS),
   /** Pods only: the workload image, by digest (default `python:3.13-slim`). */
   image: z.string().min(1).optional(),
@@ -1041,9 +1062,9 @@ const runtimeFields = {
  * disk, vault and sessions stay. A harness-only change applies at once; a runtime change of a pod
  * waits for its next start; one that adds a required secret waits for its value. Its manifest's
  * name, kind, harness and storage are fixed (`409 agent_fixed_field`); fork it to change them. One
- * kind change is not: on a Runtime whose pods are computers, a `PUT` that moves a `virtual` Agent to
- * a `pod` version makes it a computer in place, with its id, sessions, memory, vault and
- * triggers. `?dryRun=true` answers the move's plan (`AgentMovePlan`) and changes nothing.
+ * kind change is not: on a Runtime with sandbox pods, a `PUT` that moves a `virtual` Agent (saved
+ * before that kind was removed) to a `pod` version gives it a pod in place, with its id, sessions,
+ * memory, vault and triggers. `?dryRun=true` answers the move's plan (`AgentMovePlan`) and changes nothing.
  */
 export const PutAgentRequestSchema = z
   .object({
@@ -1058,9 +1079,9 @@ export const PutAgentRequestSchema = z
     labels: EnvironmentLabelsSchema.optional(),
     /**
      * Only when the `PUT` creates the Agent (Host feature `environment-disk-versions`): its disk
-     * starts from this version of another Agent's disk. Its vault starts empty. Or when it makes a
-     * `virtual` Agent a computer (Host feature `computer-move`): its new volume starts from this
-     * version of another Agent's disk, an Agent with the same owner.
+     * starts from this version of another Agent's disk. Its vault starts empty. Or when it moves a
+     * `virtual` Agent to a pod (Host feature `computer-move`): its new volume starts from this
+     * version of its own disk, or of another Agent's with the same owner.
      */
     from: z
       .object({
@@ -1138,8 +1159,8 @@ export const AgentPodViewSchema = z
 export type AgentPodView = z.infer<typeof AgentPodViewSchema>;
 
 /**
- * The compute states an Agent's environment reports (`compute.state`): `ready` until a tool
- * first runs in a virtual one, then `creating`, `running` or `stopped`. An open set: clients must
+ * The compute states an Agent's environment reports (`compute.state`): `ready` (no compute to
+ * start), `creating`, `running` or `stopped`. An open set: clients must
  * accept values they do not know.
  */
 export const COMPUTE_STATES = ["ready", "creating", "running", "stopped"] as const;
@@ -1312,7 +1333,7 @@ export const AgentRestoreSchema = z
     agentId: z.string(),
     restored: z.number().int().positive(),
     /**
-     * `done` once the version is back (a virtual Agent); `pending` while a pod's new volume is
+     * `done` once the version is back; `pending` while a pod's new volume is
      * seeded (`disk.operation` in the view until it ends; turns wait for it).
      */
     status: z.enum(["done", "pending"]),
@@ -1531,7 +1552,7 @@ export const AGENT_EVENT_PAYLOADS = {
     .passthrough(),
   /**
    * Runs version `to` of its manifest now: turns that start from here run it. `kindFrom` and
-   * `kindTo` when the move changed its kind: a `virtual` Agent became a computer.
+   * `kindTo` when the move changed its kind: a `virtual` Agent moved to a pod.
    */
   "agent.version_changed": z
     .object({
@@ -2689,7 +2710,7 @@ const runtimeSectionObject = z
   .strictObject(
     {
       kind: z.enum(ENVIRONMENT_KINDS, {
-        error: () => `runtime.kind is required: ${ENVIRONMENT_KINDS.join(", ")}`,
+        error: () => `runtime.kind is required: ${RUNTIME_KINDS.join(" or ")}`,
       }),
       image: runtimeFields.image,
       resources: runtimeFields.resources,
@@ -5303,6 +5324,10 @@ export const SeedTenantConfigRequestSchema = z
     requestId: RequestIdSchema,
     sandbox: z
       .object({
+        /**
+         * Ignored: the Runtime's sandboxes are pods, chosen by the Tenant's cluster. `virtual`
+         * parses so that an older client's seed is still accepted.
+         */
         backend: z.enum(["auto", "virtual"]).optional(),
         /** Seeds Tenant setting `environments.config` when it is absent. */
         config: TenantEnvironmentsConfigSchema.optional(),
@@ -5769,6 +5794,10 @@ export const EffectiveSandboxConfigSchema = z
   })
   .strict();
 export type EffectiveSandboxConfig = z.infer<typeof EffectiveSandboxConfigSchema>;
+/**
+ * `local`: pods, the sandbox the engine runs in. `virtual` was removed; it parses only in the
+ * answer of a Runtime from before.
+ */
 const SandboxBackendNameSchema = z.enum(["virtual", "local"]);
 const SandboxIsolationSchema = z.enum(["process", "container"]);
 /**

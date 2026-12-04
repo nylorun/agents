@@ -18,6 +18,7 @@ import { Agent, PROTOCOL_VERSION, createClient } from "@nylorun/agents";
 import { toNodeListener } from "@nylorun/agents/ag-ui";
 import { codeToolRefusal, flowDelegateManifest, skillFolderOf, type AgentManifest } from "@nylorun/core/define";
 import { startEphemeralRuntime, type EphemeralRuntime } from "@nylorun/runtime";
+import { localComputers, type LocalComputers } from "@nylorun/runtime/testing";
 import { REPO_BRIEF_SKILLS, createRepoBrief } from "../agents/repo-brief/agent.js";
 import { publishBriefCode, publishedBriefs } from "../agents/repo-brief/publish.js";
 import { tools as clock } from "../agents/shared/tools/catalog/now.js";
@@ -186,6 +187,9 @@ function fakeDeepWiki(asked: { repoName: string; question: string }[]): Server {
 let hostRoot: string;
 let database: Awaited<ReturnType<typeof testDatabase>>;
 let runtime: EphemeralRuntime;
+/** The Agent's sandbox, a pod, in this process: no cluster in a unit test. */
+let computers: LocalComputers;
+let podsRoot: string;
 const servers: Server[] = [];
 const asked: { repoName: string; question: string }[] = [];
 let toolsUrl: string;
@@ -194,7 +198,10 @@ let mcpUrl: string;
 beforeAll(async () => {
   hostRoot = await mkdtemp(join(tmpdir(), "examples-repo-brief-"));
   database = await testDatabase();
-  runtime = await startEphemeralRuntime({ hostRoot, model: { kind: "vault" }, database: database.url });
+  // Outside the Host root, which the Runtime removes on close: a skill's files are read-only.
+  podsRoot = await mkdtemp(join(tmpdir(), "examples-repo-brief-pods-"));
+  computers = await localComputers({ root: podsRoot, env: { PATH: process.env.PATH } });
+  runtime = await startEphemeralRuntime({ hostRoot, model: { kind: "vault" }, database: database.url, pods: computers.pods });
   const model = stubModel();
   const deepwiki = fakeDeepWiki(asked);
   const tools = createServer(toNodeListener({ fetch: toolsService({ briefs: [publishBriefCode], clock }) }));
@@ -227,6 +234,8 @@ afterAll(async () => {
     await new Promise((resolve) => server.close(resolve));
   }
   await runtime?.close();
+  await computers?.close();
+  if (podsRoot) await rm(podsRoot, { recursive: true, force: true });
   await database?.drop();
   await rm(hostRoot, { recursive: true, force: true });
 });
@@ -244,8 +253,8 @@ it("declares no code the Runtime would have to call", () => {
 
 it("researches, writes, checks and publishes a brief in one turn", { timeout: 60_000 }, async () => {
   const client = createClient({ url: runtime.url, key: runtime.applicationKey });
-  // The writer's shell is the virtual runtime's; the flow's child sessions run on the same Agent.
-  await client.agentManifests.save({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "virtual" } });
+  // The writer's shell is the Agent's pod; the flow's child sessions run on the same Agent.
+  await client.agentManifests.save({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "pod" } });
   await client.agents.put("users/ada/repo-brief", { manifest: "repo-brief", owner: "ada" });
   const session = await client.createSession({ agent: "users/ada/repo-brief", ownerUserId: "ada" });
   const own: { type: string; payload: any }[] = [];

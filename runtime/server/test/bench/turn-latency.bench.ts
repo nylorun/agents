@@ -69,7 +69,6 @@ async function open(harness: "memory" | "ws", extra: Partial<StartTestTenantOpti
   const runtime = await startTestTenant({
     applicationKey: APP,
     harness,
-    sandbox: { backend: "virtual" },
     sweepIntervalMs: 600_000,
     modelProvider: (effect, signal) => models[effect.agentId]!(effect, signal),
     // Never started: the bench runs every advance itself.

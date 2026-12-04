@@ -16,7 +16,6 @@ const agent = Agent({ id: "log-bot", name: "Log Bot" }).build();
 
 it("Host log omits Tenant records, bearer, API keys, and KEK material", async () => {
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
   const a = host.tenant;

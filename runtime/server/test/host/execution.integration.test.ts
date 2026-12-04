@@ -181,7 +181,6 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     let calls = 0;
     const runtime = await tenant({
       execution: host.tenantExecution,
-      sandbox: { backend: "virtual" },
       rollover: { steps: 2 },
       modelProvider: async (effect) => {
         const step = calls++;
@@ -200,7 +199,7 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     });
     await openSession(runtime, "s1", true);
     // A second session on an Agent with a sandbox, so the model's writes run in the Runtime.
-    await deploy(runtime.url, server, plain, { name: "long", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, server, plain, { name: "long", runtime: { kind: "pod" } });
     const opened = await fetch(`${runtime.url}/v1/sessions/long`, {
       method: "PUT",
       headers: server,

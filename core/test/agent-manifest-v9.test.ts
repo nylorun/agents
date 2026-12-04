@@ -52,7 +52,7 @@ describe("agent manifest v9: the schema", () => {
         model: "anthropic/claude-sonnet-4-5",
         plugins: [{ name: "nylorun-memory", settings: { access: "read_only" } }, { name: "nylorun-sandbox", tools: ["read"] }, { name: "support-kit", version: "1.0.0" }],
       },
-      runtime: { kind: "virtual", harness: { loop: { compaction: { threshold: 1000 } }, toolSearch: true }, roles: { builder: "anthropic/claude-opus-4-1" } },
+      runtime: { kind: "pod", harness: { loop: { compaction: { threshold: 1000 } }, toolSearch: true }, roles: { builder: "anthropic/claude-opus-4-1" } },
     });
     expect(manifest.plugin.plugins).toHaveLength(3);
     expect(AgentManifestSchemaAny.parse(manifest)).toEqual(manifest);
@@ -118,7 +118,15 @@ describe("agent manifest v9: lowering", () => {
     expect(lowered.runtime).toBeUndefined();
   });
 
-  for (const kind of ["none", "virtual"] as const)
+  it("does not lower kind virtual, which was removed", () => {
+    const { manifest, issues } = lowerManifestV9Checked(
+      v9({ manifestSchemaVersion: 9, name: "old", plugin: { instructions: ["Hi."] }, runtime: { kind: "virtual" } }),
+    );
+    expect(manifest).toBeUndefined();
+    expect(issues).toContainEqual({ path: ["runtime", "kind"], message: expect.stringContaining('runtime.kind "virtual" was removed') });
+  });
+
+  for (const kind of ["none", "pod"] as const)
     it(`lowers every combination of the Runtime's plugins, with a subagent, as agent-folder/3 compiles it (kind ${kind})`, () => {
       const computer = kind !== "none";
       for (const names of subsets) {
@@ -162,7 +170,7 @@ describe("agent manifest v9: lowering", () => {
         ].join("\n"),
         "Do the work.\n",
       ),
-      "runtime.json": JSON.stringify({ kind: "virtual", network: { allowedHosts: ["api.example.com"] } }),
+      "runtime.json": JSON.stringify({ kind: "pod", network: { allowedHosts: ["api.example.com"] } }),
     });
     expect(errors(folder.diagnostics)).toEqual([]);
     const lowered = lowerManifestV9(
@@ -181,7 +189,7 @@ describe("agent manifest v9: lowering", () => {
           ],
         },
         runtime: {
-          kind: "virtual",
+          kind: "pod",
           network: { allowedHosts: ["api.example.com"] },
           harness: { loop: { compaction: { threshold: 50000 } }, outputs: true, toolSearch: false },
           roles: { builder: "anthropic/claude-opus-4-1" },
@@ -263,7 +271,7 @@ describe("agent plugin folders", () => {
     const plugin = compile({
       "plugin.json": JSON.stringify({ name: "bot", description: "A bot." }),
       "AGENT.md": PLUGIN_ROOT("  - nylorun-memory\n  - nylorun-plan\n  - nylorun-artifacts\n  - nylorun-sandbox: { tools: [bash, read, grep, glob] }\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } }),
+      "runtime.json": JSON.stringify({ kind: "pod", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } }),
       ...LIBRARY,
     });
     const v4 = compile({
@@ -271,7 +279,7 @@ describe("agent plugin folders", () => {
         "nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox",
         "mcpServers:\n  nylorun:\n    tools: { write: { enabled: false }, edit: { enabled: false } }\nloop: { compaction: { threshold: 40000 } }\nroles: { builder: anthropic/claude-opus-4-1 }\n",
       ),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       ...LIBRARY,
     });
     expect(errors(plugin.diagnostics)).toEqual([]);
@@ -287,7 +295,7 @@ describe("agent plugin folders", () => {
       { name: "nylorun-artifacts" },
       { name: "nylorun-sandbox", tools: ["bash", "read", "grep", "glob"] },
     ]);
-    expect(document.runtime).toEqual({ kind: "virtual", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } });
+    expect(document.runtime).toEqual({ kind: "pod", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } });
     expect(document.plugin.tools!.map((item) => item.name).sort()).toEqual(["history", "reviewer"]);
     expect(lowerManifestV9(document)).toEqual(plugin.manifest);
   });
@@ -310,12 +318,12 @@ describe("agent plugin folders", () => {
     const listed = compile({
       "plugin.json": JSON.stringify({ name: "bot" }),
       "AGENT.md": PLUGIN_ROOT("  - kit\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       ...kit,
     });
     expect(errors(listed.diagnostics)).toEqual([]);
     expect(listed.document!.plugin.plugins).toEqual([{ name: "kit", version: "1.0.0" }]);
-    const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "runtime.json": JSON.stringify({ kind: "virtual" }), ...kit });
+    const unlisted = compile({ "plugin.json": JSON.stringify({ name: "bot" }), "AGENT.md": PLUGIN_ROOT("  - nylorun-plan\n"), "runtime.json": JSON.stringify({ kind: "pod" }), ...kit });
     expect(errors(unlisted.diagnostics).map((item) => item.code)).toEqual(["plugin_unlisted"]);
   });
 
@@ -335,7 +343,7 @@ describe("agent plugin folders", () => {
     const result = compile({
       "plugin.json": JSON.stringify({ name: "other" }),
       "AGENT.md": PLUGIN_ROOT("  - nylorun-sandbox: { tools: [bsh] }\n  - nylorun-plan: { access: read_only }\n  - nowhere\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual", harness: { loop: { ask: true } } }),
+      "runtime.json": JSON.stringify({ kind: "pod", harness: { loop: { ask: true } } }),
     });
     expect(errors(result.diagnostics).map((item) => item.code).sort()).toEqual(["name_mismatch", "plugin_unknown", "tool_unknown", "unknown_key", "value_invalid"]);
   });
@@ -396,7 +404,7 @@ describe("migrating a folder to an agent plugin", () => {
         "nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox",
         "metadata: { team: support } # who owns it\nloop: { compaction: { threshold: 40000 } }\nroles: { builder: anthropic/claude-opus-4-1 }\nengine: { toolSearch: true }\nmcpServers:\n  nylorun:\n    tools: { '*': { enabled: false }, read: { enabled: true }, grep: { enabled: true }, memory: { enabled: true }, update_plan: { enabled: true }, read_artifact: { enabled: true } }\n",
       ),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       ...LIBRARY,
     };
     const after = migrated(before, 4, true);
@@ -422,7 +430,7 @@ describe("migrating a folder to an agent plugin", () => {
         "name: notes\ndescription: Keeps notes.\nformat: agent-folder/2\nmemory: { access: read_only, instructions: Keep it short., index: false }\nloop: { plan: true, connections: true }\nengine: { sandbox: [read], artifacts: { read: true } }\n",
         "Keep notes.\n",
       ),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
     };
     const now = compile(migrated(before, 2, true));
     expect(errors(now.diagnostics)).toEqual([]);
@@ -439,14 +447,14 @@ describe("migrating a folder to an agent plugin", () => {
   it("declares what an agent-folder/1 folder gets by default, and lists its vendored plugins", () => {
     const before = {
       "AGENT.md": md("name: helper\ndescription: Helps.\n", "Help.\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       "plugins/kit/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "kit" }),
       "plugins/kit/skills/notes/SKILL.md": md("name: notes\ndescription: Takes notes.\n", "Notes.\n"),
     };
     const now = compile(migrated(before, 1, true, ["kit"]));
     expect(errors(now.diagnostics)).toEqual([]);
     expect(now.document!.plugin.plugins!.map((plugin) => plugin.name)).toEqual(["nylorun-artifacts", "nylorun-sandbox", "kit"]);
-    expect(now.document!.runtime).toEqual({ kind: "virtual", harness: { toolSearch: true, outputs: true } });
+    expect(now.document!.runtime).toEqual({ kind: "pod", harness: { toolSearch: true, outputs: true } });
   });
 
   it("refuses a replaced wording", () => {

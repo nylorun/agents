@@ -25,9 +25,6 @@
 // 5. The same for a graceful stop (SIGTERM) mid-call.
 // 5a. The harness killed (kill -9) mid model call: the gateway keeps the call; the
 //     restarted harness re-sends and joins it, so the stub saw one call.
-// 5b. The harness killed mid `bash`: a sandbox call has no key to dedupe on, so it
-//     fails to the model as `tool.interrupted` and is never run again; the
-//     turn completes.
 // 6. Every call crossed the gateway (one model_call line per call); the
 //    runtime runs with the gate.
 // 7. Gateway stopped: the turn fails with model.transient, nothing becomes
@@ -344,50 +341,6 @@ try {
         "one provider call: the restarted harness joined the call the gateway kept",
       );
       console.log(`[failure] harness killed mid model call: one provider call (${elapsed()})`);
-
-      // 5b. The harness killed mid `bash`: the workspace call is lost with it. A sandbox call has
-      // no key to dedupe on, so it fails to the model as `tool.interrupted` at once and is never
-      // run again; the model answers and the turn completes. Nothing is uncertain.
-      await putAgent("sandboxed", {}, { kind: "virtual" });
-      await request(runtimeUrl, tenant, "/v1/sessions/s3", {
-        method: "PUT",
-        body: { requestId: randomUUID(), agent: "sandboxed", ownerUserId: "failure-smoke" },
-      });
-      await request(runtimeUrl, tenant, "/v1/sessions/s3/commands", {
-        method: "POST",
-        body: { type: "message", requestId: "b1", idempotencyKey: "b1", content: 'call bash {"command":"sleep 120"}' },
-      });
-      await eventually(
-        async () =>
-          (await stack.psql(
-            `SELECT count(*) FROM ${schema}.effects WHERE session_id = 's3' AND kind = 'tool' AND status = 'invoking'`,
-          )) === "1",
-        { timeout: 60_000, interval: 250, message: "bash to be running in the harness" },
-      );
-      await stack.compose(["kill", "harness"]);
-      await stack.compose(["start", "harness"]);
-      await harnessHealthy();
-      const bashed = await eventually(
-        async () => {
-          const view = await runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/s3");
-          return ["completed", "failed", "cancelled", "uncertain"].includes(view.status) ? view : undefined;
-        },
-        { timeout: 180_000, interval: 1000, message: "the bash turn to settle" },
-      );
-      assert.equal(bashed.status, "completed", JSON.stringify(bashed));
-      assert.deepEqual(bashed.uncertainEffects ?? [], [], JSON.stringify(bashed.uncertainEffects));
-      const bashHistory = await historyWith(
-        () => runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/s3/items"),
-        "turn.completed",
-      );
-      assert.equal(count(bashHistory, "effect.uncertain"), 0, types(bashHistory).join(", "));
-      const bashCalls = bashHistory.items.filter((item) => item.type === "tool.completed");
-      assert.equal(bashCalls.length, 1, types(bashHistory).join(", "));
-      assert.equal(bashCalls[0].payload.toolName, "bash", JSON.stringify(bashCalls[0].payload));
-      assert.equal(bashCalls[0].payload.status, "failed", JSON.stringify(bashCalls[0].payload));
-      assert.equal(bashCalls[0].payload.attempts, 1, "bash was sent once and never run again");
-      assert.equal(bashCalls[0].payload.error?.code, "tool.interrupted", JSON.stringify(bashCalls[0].payload));
-      console.log(`[failure] harness killed mid bash: tool.interrupted to the model, run once (${elapsed()})`);
 
       // 6. Every call crossed the gateway, and the runtime runs with it.
       const gatewayLogs = (await stack.compose(["logs", "--no-log-prefix", "gateway"])).split("\n");

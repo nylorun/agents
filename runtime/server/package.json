@@ -26,6 +26,10 @@
       "import": "./dist/core/runtime.js"
     },
     "./server": "./dist/host/main.js",
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
     "./configuration": {
       "types": "./dist/configuration.d.ts",
       "import": "./dist/configuration.js"
@@ -83,7 +87,6 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.18",
     "jose": "^6.2.17",
-    "just-bash": "3.6.0",
     "pg": "8.23.1",
     "pg-logical-replication": "2.6.0",
     "postgres": "^3.4.9",

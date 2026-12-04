@@ -309,7 +309,7 @@ async function migrateToPlugin(deps: StackDeps, dir: string): Promise<number> {
     agentMd: await read(AGENT_FOLDER_FILE),
     ...(runtimeJson === undefined ? {} : { runtimeJson }),
     format,
-    computer: kind === "virtual" || kind === "pod",
+    computer: kind === "pod",
     vendored,
   });
   if (!edit.ok) throw new CliError(`${join(where, AGENT_FOLDER_FILE)}: ${edit.reason}. Nothing was written.`, 1);
@@ -380,7 +380,7 @@ export async function migrateFormatCommand(deps: StackDeps, dir: string, to: str
   const harness = before.manifest.harness;
   if ("kind" in harness) throw new CliError(`${where} is a flow: migrate each agent folder it holds instead.`, 1);
   const kind = before.manifest.runtime?.kind ?? "none";
-  const computer = kind === "virtual" || kind === "pod";
+  const computer = kind === "pod";
   // The root, then each subagent (`agents/<id>/`), each with the declarations it gets today.
   const edits = new Map<string, string>();
   const read = async (path: string) => readFile(join(dir, ...path.split("/")), "utf8");

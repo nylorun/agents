@@ -55,8 +55,11 @@ export interface TenantConfig {
    * (`tenants`) and connects to each.
    */
   hostedTenantIds?: () => readonly string[];
-  sandbox: {
-    backend: "auto" | "virtual";
+  /**
+   * Tests only: backends this process runs sandboxes on itself. A Runtime runs none: every
+   * sandbox is a pod (`TenantOpenHooks.pods`).
+   */
+  sandbox?: {
     backends?: readonly SandboxBackend[];
   };
   model: TenantModelConfig;

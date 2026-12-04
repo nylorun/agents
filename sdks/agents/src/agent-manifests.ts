@@ -40,6 +40,7 @@ import {
   type AgentManifestView,
   type DeleteAgentManifestResponse,
   type RuntimeSection,
+  virtualKindRefusal,
   type SaveAgentManifestResponse,
 } from "@nylorun/core/contracts";
 import {
@@ -198,8 +199,8 @@ const quoted = (value: string) => JSON.stringify(value);
 
 /**
  * Where a runtime section misses what a harness `requires` (agent manifest v7's, and
- * `harness.manifest.json`'s): `sandbox: "any"` needs kind `virtual` or `pod`, `"pod"` needs a
- * pod, and each of `secrets` must be a declared slot. The API never sees `requires`, so the SDK
+ * `harness.manifest.json`'s): `sandbox: "any"` and `"pod"` need kind `pod` (every sandbox is a
+ * pod), and each of `secrets` must be a declared slot. The API never sees `requires`, so the SDK
  * and the CLI check it while they compose.
  */
 export function requirementGaps(
@@ -210,8 +211,8 @@ export function requirementGaps(
   if (!requires) return gaps;
   const kind = runtime?.kind ?? "none";
   const kindText = runtime === undefined ? "the manifest has no runtime section" : `the runtime is ${quoted(kind)}`;
-  if (requires.sandbox === "any" && kind !== "virtual" && kind !== "pod")
-    gaps.push(`requires.sandbox "any" needs runtime.kind "virtual" or "pod"; ${kindText}`);
+  if (requires.sandbox === "any" && kind !== "pod")
+    gaps.push(`requires.sandbox "any" needs runtime.kind "pod"; ${kindText}`);
   if (requires.sandbox === "pod" && kind !== "pod") gaps.push(`requires.sandbox "pod" needs runtime.kind "pod"; ${kindText}`);
   for (const name of requires.secrets ?? [])
     if (runtime?.secrets?.[name] === undefined)
@@ -230,8 +231,9 @@ function parseManifest(value: unknown): AgentManifestV8 {
   throw new TypeError(`Agent manifest${typeof name === "string" ? ` ${name}` : ""} is not valid:\n${issues.join("\n")}`);
 }
 
-function refuse(loop: AgentManifest | WorkflowManifest): void {
-  const refusal = httpToolRefusal(loop) ?? codeToolRefusal(loop) ?? approvalRefusal(loop);
+function refuse(loop: AgentManifest | WorkflowManifest, runtime?: RuntimeSection): void {
+  const refusal =
+    httpToolRefusal(loop) ?? codeToolRefusal(loop) ?? approvalRefusal(loop) ?? virtualKindRefusal(runtime?.kind);
   if (refusal) throw new Error(refusal);
 }
 
@@ -289,23 +291,24 @@ function prepare(input: AgentManifestInput): {
       harness,
       ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
     });
+    refuse(loop, manifest.runtime);
     const requires = "kind" in loop ? undefined : loop.requires;
     return { manifest, lowered: manifest, files: skillFilesOf(agent), gaps: requirementGaps(requires, manifest.runtime) };
   }
   if ("files" in input && "gaps" in input) {
     const manifest = parseManifest(input.manifest);
-    refuse(loopManifestOf(manifest));
+    refuse(loopManifestOf(manifest), manifest.runtime);
     return { manifest, lowered: manifest, files: new Map(input.files), gaps: [...input.gaps] };
   }
   const { $schema: _, ...document } = input as AgentManifestDocument;
   if (document.manifestSchemaVersion === 9) {
     const manifest = parseManifestV9(document);
     const lowered = lowerManifestV9(manifest);
-    refuse(loopManifestOf(lowered));
+    refuse(loopManifestOf(lowered), lowered.runtime);
     return { manifest, lowered, files: new Map(), gaps: [] };
   }
   const manifest = parseManifest({ manifestSchemaVersion: AGENT_MANIFEST_V8_SCHEMA_VERSION, ...document });
-  refuse(loopManifestOf(manifest));
+  refuse(loopManifestOf(manifest), manifest.runtime);
   return { manifest, lowered: manifest, files: new Map(), gaps: [] };
 }
 

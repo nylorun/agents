@@ -193,7 +193,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Agents"],
       summary: "Create, find or move an Agent",
       description:
-        "Creates the Agent, its vault and its compute from a saved agent manifest, within the Tenant's limits, or answers the one with this id, so get-or-create is one call. `manifest: \"name\"` records that it tracks the manifest (its latest version, and each version saved later) and `\"name@n\"` that it is pinned; the version it runs is `resolvedVersion`. On an existing one, labels replace, `owner` sets or (with `null`) clears the owner guard, and `manifest` moves it with its id, disk, vault and sessions: a harness-only change applies at once (each session's next turn runs it), a runtime change of a pod at its next start (`targetVersion`, `waitingFor: start`), and a version that adds a required secret once a value is set (`waitingFor: secrets`). Its manifest's name, kind, harness and storage are fixed (`409 agent_fixed_field`): fork it to change them. One kind change is not: on a Runtime whose pods are computers, a `PUT` that moves a `virtual` Agent to a `pod` version makes it a computer in place, keeping its id, sessions, memory, vault, triggers, events and labels; `from` then seeds its new volume from a disk version of another Agent with the same owner, its virtual workspace is deleted, and `agent.version_changed` records `kindFrom` and `kindTo`. A manifest save never does: a tracking Agent stays on its version. `?dryRun=true` answers the move's plan and changes nothing. Creating an Agent opens no session. Kind `pod` needs sandbox pods (`nylorun local sandbox enable`) and is created at once.",
+        "Creates the Agent, its vault and its compute from a saved agent manifest, within the Tenant's limits, or answers the one with this id, so get-or-create is one call. `manifest: \"name\"` records that it tracks the manifest (its latest version, and each version saved later) and `\"name@n\"` that it is pinned; the version it runs is `resolvedVersion`. On an existing one, labels replace, `owner` sets or (with `null`) clears the owner guard, and `manifest` moves it with its id, disk, vault and sessions: a harness-only change applies at once (each session's next turn runs it), a runtime change of a pod at its next start (`targetVersion`, `waitingFor: start`), and a version that adds a required secret once a value is set (`waitingFor: secrets`). Its manifest's name, kind, harness and storage are fixed (`409 agent_fixed_field`): fork it to change them. One kind change is not: on a Runtime with sandbox pods, a `PUT` that moves an Agent of kind `virtual` (a kind that was removed) to a `pod` version gives it a pod in place, keeping its id, sessions, memory, vault, triggers, events and labels; `from` then seeds its new volume from a disk version of its own or of another Agent with the same owner, and `agent.version_changed` records `kindFrom` and `kindTo`. A manifest save never does: a tracking Agent stays on its version. `?dryRun=true` answers the move's plan and changes nothing. Creating an Agent opens no session. Kind `pod` needs sandbox pods (`nylorun local sandbox enable`) and is created at once. A manifest version saved with kind `virtual` makes no Agent (`409 virtual_sandbox_removed`).",
       request: {
         params: agentId,
         query: z.object({
@@ -206,7 +206,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>): void {
         404: { description: "No agent manifest has this name or version (`manifest_not_found`), or a dry run names no Agent" },
         409: {
           description:
-            "A move would change its manifest's name, its kind, harness or storage (`agent_fixed_field`; a `virtual` Agent becomes a computer only on a Runtime whose pods are computers), the Tenant holds as many Agents as it allows (`limit_exceeded`), kind pod without sandbox pods (`agent_unavailable`), it is being deleted, or it becomes a computer while a turn runs or its disk is copied (`agent_busy`), or on a version that would wait for a secret (`request_rejected`)",
+            "A move would change its manifest's name, its kind, harness or storage (`agent_fixed_field`; a `virtual` Agent moves only to a `pod` version, on a Runtime with sandbox pods), the Tenant holds as many Agents as it allows (`limit_exceeded`), kind pod without sandbox pods (`agent_unavailable`), it is being deleted, or it moves to a pod while a turn runs or its disk is copied (`agent_busy`), or on a version that would wait for a secret (`request_rejected`)",
         },
       },
     },
@@ -356,7 +356,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Agents"],
       summary: "Restart an Agent on its pending version",
       description:
-        "Applies a version the Agent waits to apply: a running pod stops, so the next turn starts it on the version, on the same volume; a stopped or failed one is asked to run at once. `retry: true` first moves it to the version that failed to start (`failedVersion`) again. Kinds `virtual` and `none` apply a version at once, so there is nothing to wait for. Refused during a turn (`agent_busy`). The body is optional.",
+        "Applies a version the Agent waits to apply: a running pod stops, so the next turn starts it on the version, on the same volume; a stopped or failed one is asked to run at once. `retry: true` first moves it to the version that failed to start (`failedVersion`) again. Kind `none` applies a version at once, so there is nothing to wait for. Refused during a turn (`agent_busy`). The body is optional.",
       request: {
         params: agentId,
         body: { required: false, content: { "application/json": { schema: RestartAgentRequest } } },
@@ -414,7 +414,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Agents"],
       summary: "Restore a version of an Agent's disk",
       description:
-        "Puts disk version `version` (or `latest`) back. A virtual Agent's workspace is rewritten at once (`done`); a pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The Agent keeps its id, vault and sessions. Refused during a turn or another copy (`agent_busy`).",
+        "Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The Agent keeps its id, vault and sessions. Refused during a turn or another copy (`agent_busy`).",
       request: {
         params: agentId,
         body: { required: true, content: { "application/json": { schema: RestoreAgentRequest } } },
