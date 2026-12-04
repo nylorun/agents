@@ -14,8 +14,9 @@
  *   turn starts it on the new recipe; a workspace with no sandbox yet gets its pod.
  * - **Storage** is fixed once a workspace has a volume: a version with other storage runs in
  *   another workspace (`409 workspace_sandbox_mismatch`).
- * - **A version with no sandbox** (`kind: none`) never conflicts and never repoints: it runs with
- *   no sandbox tools.
+ * - **A version with no sandbox** (`kind: none`) never conflicts: it runs with no sandbox tools.
+ *   It leaves a workspace that has a pod as it is; a workspace with no sandbox follows it as
+ *   it would follow a version with the same sandbox settings, so its secret slots apply.
  *
  * Settings that do not restart a sandbox (idle, limits, secret slots) follow the session that
  * repointed it, or the session that starts a turn when no other session has one.
@@ -66,13 +67,16 @@ export async function pointWorkspace(
   session: Pick<Session, "id">,
   runtime: SessionRuntime,
 ): Promise<Environment> {
-  if (runtime.kind === "none") return workspace;
+  // A version with no sandbox never repoints a pod.
+  if (runtime.kind === "none" && workspace.kind !== "none") return workspace;
   const others = await runningOthers(t, workspace.id, session.id);
-  const differs = sandboxDifferences(workspace, runtime);
+  // With no sandbox on either side, nothing restarts: the recipe follows the session as a whole.
+  const differs = runtime.kind === "none" ? [] : sandboxDifferences(workspace, runtime);
   const storage = workspace.kind === "pod" && canonical(workspace.recipe.storage ?? null) !== canonical(runtime.recipe.storage ?? null);
   if (differs.length === 0 && !storage) {
     // The same sandbox: what needs no restart follows this session while no other turn runs.
-    const soft = SOFT_FIELDS.some((field) => canonical(workspace.recipe[field] ?? null) !== canonical(runtime.recipe[field] ?? null));
+    const fields = runtime.kind === "none" ? [...SANDBOX_FIELDS, ...SOFT_FIELDS] : SOFT_FIELDS;
+    const soft = fields.some((field) => canonical(workspace.recipe[field] ?? null) !== canonical(runtime.recipe[field] ?? null));
     const moved = canonical(workspace.sandboxAgent ?? null) !== canonical(runtime.agent);
     if ((!soft && !moved) || others.length > 0) return workspace;
     const now = new Date().toISOString();

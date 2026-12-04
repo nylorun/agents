@@ -6957,7 +6957,10 @@ export const WorkspaceViewSchema = AgentViewSchema.pick({
     kind: z.enum(RUNTIME_KINDS),
     /** What its sandbox runs: the runtime section of `sandboxAgent`, resolved; `null` before then. */
     sandbox: EnvironmentRecipeSchema.nullable(),
-    /** The agent version its sandbox was last pointed at, or `null`. */
+    /**
+     * The agent version its sandbox was last pointed at (with no sandbox, the version whose
+     * settings, such as its secret slots, it follows), or `null`.
+     */
     sandboxAgent: AgentVersionPinSchema.nullable(),
     /**
      * When it will be deleted if it stays unused: its `lastUsedAt` plus the Tenant's retention,

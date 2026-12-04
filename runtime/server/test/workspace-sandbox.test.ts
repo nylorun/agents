@@ -7,7 +7,7 @@
  * - other settings while another session's turn runs are `409 workspace_sandbox_mismatch`, with
  *   the sessions, the settings and a fix; with no turn, the workspace is repointed and keeps
  *   `/workspace`, at open and at a turn start;
- * - a version with no sandbox neither conflicts nor repoints;
+ * - a version with no sandbox neither conflicts nor repoints a pod;
  * - another storage size is refused once the workspace has a volume.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
