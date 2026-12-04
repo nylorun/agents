@@ -311,7 +311,7 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
     const config = { limits: { idle: "30m" }, placement: { nylorun: { hosts: ["sandbox"] } } };
     const view = {
       preference: "auto",
-      backend: "virtual",
+      backend: "local",
       config,
       effective: {
         limits: {

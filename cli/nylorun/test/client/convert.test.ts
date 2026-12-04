@@ -66,7 +66,7 @@ const TRIAGE: AgentManifestV8 = {
     },
   },
   runtime: {
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: [] },
     secrets: { GITHUB_TOKEN: { type: "bearer", url: "https://api.githubcopilot.com/mcp/", description: "A GitHub token that may read issues" } },
   },
@@ -184,7 +184,7 @@ async function threeFile(root: string, skill = SKILL): Promise<string> {
     "agents/support/skills/labels/SKILL.md": skill,
     "agents/support/skills/labels/labels.txt": "bug\nfeature\n",
     "agents/support/runtime.manifest.json": {
-      kind: "virtual",
+      kind: "pod",
       secrets: {
         BILLING_MCP: { type: "bearer", url: "https://mcp.billing.example.com/sse", description: "The billing MCP key" },
         LABELS_TOKEN: { type: "environment_secret", allowedHosts: ["labels.example.com"] },

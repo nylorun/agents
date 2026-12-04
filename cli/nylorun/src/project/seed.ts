@@ -99,9 +99,7 @@ async function call(
 }
 
 /**
- * Seed a new Project's Tenant from the Project's `.env`: the sandbox backend
- * (`NYLORUN_SANDBOX=auto|virtual`, `PUT /v1/tenant/config/seed`, which keeps settings the
- * Tenant has) and the model credential (`MODEL_PROVIDER`, `MODEL`, `MODEL_PROVIDER_API_KEY`,
+ * Seed a new Project's Tenant from the Project's `.env`: the model credential (`MODEL_PROVIDER`, `MODEL`, `MODEL_PROVIDER_API_KEY`,
  * `MODEL_PROVIDER_BASE_URL`, or `.nylorun/auth.json`), stored in the Tenant's vault unless the
  * Tenant has a model or `NYLORUN_DEV_MODEL=fixture`.
  */
@@ -116,16 +114,7 @@ export async function seedTenant(input: {
   const base = input.runtimeUrl.replace(/\/$/, "");
   const result: SeedResult = { applied: [], kept: [] };
 
-  const sandbox = env.NYLORUN_SANDBOX?.trim();
-  if (sandbox === "auto" || sandbox === "virtual") {
-    const body = (await call(input.fetch, `${base}/v1/tenant/config/seed`, input.managementKey, {
-      method: "PUT",
-      body: { requestId: randomUUID(), sandbox: { backend: sandbox } },
-    })) as { applied?: unknown; kept?: unknown };
-    if (Array.isArray(body.applied)) result.applied = body.applied.map(String);
-    if (Array.isArray(body.kept)) result.kept = body.kept.map(String);
-  }
-
+  // Every sandbox is a pod: `NYLORUN_SANDBOX` (auto or virtual) chooses nothing any more.
   if (env.NYLORUN_DEV_MODEL?.trim() === "fixture") return result;
   const seeded = modelFromEnv(env, input.projectRoot);
   if (!seeded) return result;

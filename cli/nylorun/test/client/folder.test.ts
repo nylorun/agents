@@ -44,7 +44,7 @@ describe("nylorun init and check", () => {
     const md = (front: string, body: string) => `---\n${front}---\n${body}`;
     await write(join(dir, "bot"), {
       "AGENT.md": md("name: bot\ndescription: A bot.\nformat: agent-folder/4\nplugins: [nylorun-sandbox]\n", "Help.\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       "agents/history.md": md("name: history\ndescription: Searches past work.\n", "Search.\n"),
       "plugins/review/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "review", version: "1.2.0" }),
       "plugins/review/agents/design_critic.md": md("name: review-design\ndescription: Critiques a design.\nlicense: Apache-2.0\n", "Critique.\n"),
@@ -155,7 +155,7 @@ describe("nylorun init and check", () => {
 
   it("prints every problem by file, line and column, and exits 1", async () => {
     const dir = await temporaryDir();
-    await write(dir, { "agents/support/AGENT.md": AGENT, "agents/support/runtime.json": '{\n  "kind": "virtual",\n  "netwrk": {}\n}\n' });
+    await write(dir, { "agents/support/AGENT.md": AGENT, "agents/support/runtime.json": '{\n  "kind": "pod",\n  "netwrk": {}\n}\n' });
     const deps = await remote(dir);
     expect(await checkCommand(deps, ["agents"])).toBe(1);
     expect(deps.errors[0]).toMatch(/^agents\/support\/runtime\.json:3:3 error: /);
@@ -172,7 +172,7 @@ describe("nylorun check --fix", () => {
     "support/triggers/daily.md": '---\r\nschedule: "0 9 * * *"\r\nsession: new\r\n---\r\nSummarise the day.\r\n',
     "support/mcp.json": '{\n  "mcpServers": {\n    "billing": {\n      "type": "streamable-http",\n      "url": "https://billing.example.com/mcp",\n      "hedaers": { "X-Team": "billing" }\n    }\n  }\n}\n',
     "support/skills/labels/SKILL.md": SKILL("secrets: [LABELS_TOKEN]\n"),
-    "support/runtime.json": '{ "kind": "virtual", "secrets": { "LABELS_TOKEN": { "type": "environment_secret", "allowedHosts": ["labels.example.com"] } } }\n',
+    "support/runtime.json": '{ "kind": "pod", "secrets": { "LABELS_TOKEN": { "type": "environment_secret", "allowedHosts": ["labels.example.com"] } } }\n',
   };
   const snapshot = async (dir: string, files: Record<string, string>) =>
     Object.fromEntries(await Promise.all(Object.keys(files).map(async (path) => [path, await readFile(join(dir, path), "utf8")] as const)));

@@ -30,6 +30,7 @@ import {
   type ComposeService,
   type DockerRunner,
 } from "./docker.js";
+import { readClusterFile } from "../sandbox/cluster-file.js";
 import type { HarnessMode, SandboxStackEnv } from "./env-file.js";
 import { readAdminKey, readHostConfig, STACK_CLIENT_HOST } from "./host-files.js";
 import { runtimeImageOverridden, stackImages } from "./images.js";
@@ -890,10 +891,16 @@ async function start(deps: StackDeps, args: readonly string[]): Promise<number> 
     deps.out(`Studio    ${started.studioUrl}`);
     deps.err(STUDIO_SIGN_IN_HINT);
   }
+  // Every sandbox is a pod: without a cluster, only Agents of kind none run.
+  if (!(await readClusterFile(ctx.paths.root))) deps.err(NO_PODS_HINT);
   await alsoRunning(ctx);
   deps.err(HELP_HINT);
   return 0;
 }
+
+/** After `start`, for a Tenant whose sandboxes have no cluster yet. */
+const NO_PODS_HINT =
+  "No sandbox pods yet: an Agent with a sandbox (runtime kind pod) runs once this Tenant has a Kubernetes cluster. Run nylorun local sandbox enable (nylorun doctor checks for one).";
 
 /** After `start`: the machine's other running Tenants and their memory, on stderr. */
 async function alsoRunning(ctx: Context): Promise<void> {

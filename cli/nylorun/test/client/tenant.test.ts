@@ -49,7 +49,7 @@ async function runtime(options: { tenantOpen?: boolean } = {}) {
           path: "/nylorun/tenant",
           checks: { store: true, scheduler: true, model: false, schema: true },
           counts: { sessions: 3, runningSessions: 1, uncertainEffects: 0 },
-          sandbox: { backend: "virtual", retained: 0 },
+          sandbox: { backend: "local", retained: 0 },
         }),
       );
     }

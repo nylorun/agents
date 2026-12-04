@@ -21,7 +21,7 @@ import {
   writeClusterFiles,
   type ClusterFile,
 } from "./cluster-file.js";
-import { contexts, kube, type Kube, type KubectlRunner } from "./kubectl.js";
+import { contexts, kube, localContext, NO_CLUSTER, type Kube, type KubectlRunner } from "./kubectl.js";
 import {
   CONTROLLER_DEPLOYMENT,
   CONTROLLER_NAMESPACE,
@@ -59,8 +59,9 @@ import { rm, writeFile } from "node:fs/promises";
 import { sandboxesDir } from "./cluster-file.js";
 import { cliTuning } from "../tuning.js";
 
-export const sandboxUsage = `  sandbox enable --context <name> [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
-                                      run the Tenant's sandboxes as pods on that kubeconfig context (agent-sandbox ${CONTROLLER_VERSION}),
+export const sandboxUsage = `  sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
+                                      run the Tenant's sandboxes as pods on that kubeconfig context (agent-sandbox ${CONTROLLER_VERSION}; default
+                                      kind-nylorun, else orbstack or docker-desktop),
                                       or as Agent Substrate actors (--backend substrate, preview: Kubernetes 1.37 with Substrate v1.0 installed)
   sandbox disable [--tenant <name>] [--delete-namespace]
                                       stop the sandboxes service and forget the cluster
@@ -68,7 +69,7 @@ export const sandboxUsage = `  sandbox enable --context <name> [--tenant <name>]
                                       the cluster, the sandboxes service's readiness and what it reports`;
 
 const ENABLE_USAGE =
-  "nylorun local sandbox enable --context <name> [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]";
+  "nylorun local sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]";
 
 /** The default workload image, pre-pulled with the Runtime image. */
 export const DEFAULT_SANDBOX_IMAGE = "python:3.13-slim";
@@ -460,11 +461,7 @@ async function enable(deps: SandboxDeps, args: readonly string[]): Promise<numbe
     ENABLE_USAGE,
   );
   if (flags.rest.length) throw usageError(`Usage: ${ENABLE_USAGE}`);
-  const context = flags.values.get("--context");
-  if (!context)
-    throw usageError(
-      `nylorun local sandbox enable needs --context <name>: the kubeconfig context to run pods in (never the current one implicitly). Usage: ${ENABLE_USAGE}`,
-    );
+  const named = flags.values.get("--context");
   const backend = flags.values.get("--backend") ?? "agent-sandbox";
   if (backend !== "agent-sandbox" && backend !== "substrate")
     throw usageError(`--backend must be agent-sandbox or substrate, not ${backend}. Usage: ${ENABLE_USAGE}`);
@@ -478,8 +475,18 @@ async function enable(deps: SandboxDeps, args: readonly string[]): Promise<numbe
   const tenant = await selectTenant(stack, name === undefined ? {} : { name });
   await dockerPreflight(stack.docker);
   const known = await contexts(deps.kubectl);
-  if (!known.includes(context))
-    throw usageError(`Context ${context} is not in your kubeconfig. Contexts: ${known.join(", ") || "(none)"}.`);
+  if (named !== undefined && !known.includes(named))
+    throw usageError(`Context ${named} is not in your kubeconfig. Contexts: ${known.join(", ") || "(none)"}.`);
+  // Without --context, a local cluster: never the kubeconfig's current context.
+  const context = named ?? localContext(known);
+  if (context === undefined)
+    throw new CliError(
+      known.length === 0
+        ? NO_CLUSTER
+        : `${NO_CLUSTER} Or pass one of your kubeconfig's contexts with --context: ${known.join(", ")}.`,
+      6,
+    );
+  if (named === undefined) stack.err(`Using the local cluster ${context}.`);
 
   const persisted = (await readStackEnv(tenant.paths))?.sandboxes;
   const reserved = await reservedSandboxPorts(stack, tenant.paths.root);
@@ -641,7 +648,7 @@ async function status(deps: SandboxDeps, args: readonly string[]): Promise<numbe
   const cluster = await readClusterFile(tenant.paths.root);
   if (!cluster) {
     if (flags.booleans.has("--json")) stack.out(JSON.stringify({ enabled: false }, null, 2));
-    else stack.out(`Sandboxes are not enabled for Tenant ${tenant.name}. Run "nylorun local sandbox enable --context <name>".`);
+    else stack.out(`Sandboxes are not enabled for Tenant ${tenant.name}: every sandbox is a pod. Run "nylorun local sandbox enable".`);
     return 3;
   }
   await dockerPreflight(stack.docker);
