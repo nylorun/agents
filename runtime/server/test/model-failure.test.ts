@@ -51,7 +51,7 @@ function provider(reply: Reply) {
 }
 
 async function tenant(idleTimeoutMs = 5_000) {
-  const runtime = await startTestTenant({ protocol: 19,
+  const runtime = await startTestTenant({ 
     applicationKey: APP,
     useHostModel: true,
     modelCall: { retryBaseDelayMs: 1, idleTimeoutMs },

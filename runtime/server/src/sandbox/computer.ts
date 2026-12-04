@@ -19,7 +19,6 @@ import { posix } from "node:path";
 import type { TenantContext } from "../tenant/context.js";
 import { fail, failRetryLater } from "../tenant/http.js";
 import { wakePod } from "../tenant/agents.js";
-import { passStartCheck } from "../tenant/agent-versions.js";
 import { computerBackend, type ComputerAccess } from "../adapters/sandbox/computer.js";
 import { SandboxManager } from "./manager.js";
 import { memorySandboxRecords } from "./records.js";
@@ -271,8 +270,6 @@ async function openOnce(ctx: TenantContext, id: string, signal?: AbortSignal): P
   const backend = computerBackend({ open: async () => (access = await computerAccess(ctx, id, signal)) });
   const handle = await backend.open({ key: id, cpus: 1, memoryMiB: 1024, network: { preset: "none", hosts: [], suffixes: [] } });
   await prepareComputerDisk(ctx, id, handle, signal);
-  const environment = await ctx.store.tx((t) => t.environment(id));
-  if (environment?.startCheck && environment.pod) await passStartCheck(ctx, id, environment.pod.hostEpoch);
   return access;
 }
 

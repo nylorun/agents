@@ -1,7 +1,7 @@
 /**
- * `POST /v1/tenant/credential-coverage`: what a session on an Agent would send for each remote
- * MCP server credential its manifest version declares, decided as the session's
- * calls decide it: the Agent's secret bound to the URL, or none.
+ * `POST /v1/tenant/credential-coverage`: what a session on an agent version would send in a
+ * workspace for each remote MCP server credential the version declares, decided as the session's
+ * calls decide it: the workspace's secret bound to the URL, or none.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -55,8 +55,8 @@ const triage = Agent({ id: "triage" })
   .build();
 
 /**
- * Saves `triage` with its secret slots (`billing`, the billing server's, a bearer through a
- * gateway) and makes Agent `triage` from it, whose vault holds nothing.
+ * Publishes `triage` with its secret slots (`billing`, the billing server's, a bearer through a
+ * gateway) and makes workspace `triage`, whose vault holds nothing.
  */
 async function boot() {
   const runtime = await startTestTenant({ applicationKey: APP, managementKey: MANAGEMENT, vaultKek: KEK });
@@ -80,16 +80,23 @@ async function boot() {
 }
 
 async function agent(runtime: Started, id: string) {
-  await putAgent(runtime.url, application, id, { manifest: "triage" });
+  await putAgent(runtime.url, application, id, {} as never);
 }
 
-/** Writes slot `name`'s value into Agent `agentId`'s vault. */
-async function secret(runtime: Started, agentId: string, name: string, token: string) {
-  await putSecret(runtime.url, application, agentId, name, { value: token });
+/** The typed body of each slot: a workspace no pod session ran in takes no shorthand. */
+const SLOTS: Record<string, Record<string, unknown>> = {
+  tickets: { type: "bearer", url: TICKETS },
+  docs: { type: "bearer", url: DOCS },
+  billing: { type: "bearer", url: BILLING, via: GATEWAY },
+};
+
+/** Writes slot `name`'s value into workspace `workspace`'s vault. */
+async function secret(runtime: Started, workspace: string, name: string, token: string) {
+  await putSecret(runtime.url, application, workspace, name, { ...SLOTS[name], value: token } as never);
 }
 
 const coverage = (runtime: Started, body: Record<string, unknown>) =>
-  call(runtime, "POST", "/v1/tenant/credential-coverage", { agentId: "triage", ...body });
+  call(runtime, "POST", "/v1/tenant/credential-coverage", { agent: "triage", workspace: "triage", ...body });
 
 /** The entries by name, with what a test compares. */
 const byName = (body: { entries: any[] }) =>
@@ -114,18 +121,18 @@ describe("credentialNeeds", () => {
 });
 
 describe("POST /v1/tenant/credential-coverage", () => {
-  it("says what each declared URL would get on an Agent, and what a missing one does", async () => {
+  it("says what each declared URL would get in a workspace, and what a missing one does", async () => {
     const runtime = await boot();
     await agent(runtime, "support/triage");
     await secret(runtime, "support/triage", "tickets", SECRETS[0]!);
     // The manifest's `:443` is dropped, as the vault compares URLs.
     await secret(runtime, "support/triage", "docs", SECRETS[3]!);
 
-    // An Agent whose vault holds nothing: nothing is sent.
+    // A workspace whose vault holds nothing: nothing is sent.
     const none = await coverage(runtime, {});
     expect(none.status, none.text).toBe(200);
-    expect(none.body).toMatchObject({ agentId: "triage", complete: false });
-    expect(none.body).not.toHaveProperty("environmentId");
+    expect(none.body).toMatchObject({ agent: { name: "triage", version: 1 }, workspace: "triage", complete: false });
+    expect(none.body).not.toHaveProperty("agentId");
     expect(byName(none.body)).toEqual({
       tickets: { status: "missing", credential: undefined },
       billing: { status: "missing", credential: undefined },
@@ -137,14 +144,14 @@ describe("POST /v1/tenant/credential-coverage", () => {
     expect(tickets).toMatchObject({ kind: "mcp", required: false });
     expect(tickets.message).toContain("only a public server accepts");
 
-    // The Agent covers two of three.
-    const some = await coverage(runtime, { agentId: "support/triage" });
+    // The workspace covers two of three.
+    const some = await coverage(runtime, { workspace: "support/triage" });
     expect(some.status, some.text).toBe(200);
-    expect(some.body).toMatchObject({ agentId: "support/triage", complete: false });
+    expect(some.body).toMatchObject({ workspace: "support/triage", complete: false });
     expect(byName(some.body)).toEqual({
-      tickets: { status: "covered", credential: { agentId: "support/triage", name: "tickets" } },
+      tickets: { status: "covered", credential: { workspace: "support/triage", name: "tickets" } },
       billing: { status: "missing", credential: undefined },
-      docs: { status: "covered", credential: { agentId: "support/triage", name: "docs" } },
+      docs: { status: "covered", credential: { workspace: "support/triage", name: "docs" } },
     });
     expect(some.body.entries.find((entry: { name: string }) => entry.name === "docs")).toMatchObject({
       agentId: "researcher",
@@ -157,20 +164,20 @@ describe("POST /v1/tenant/credential-coverage", () => {
 
     // With the billing key, through the slot's gateway, it is complete.
     await secret(runtime, "support/triage", "billing", SECRETS[1]!);
-    const all = await coverage(runtime, { agentId: "support/triage" });
+    const all = await coverage(runtime, { workspace: "support/triage" });
     expect(all.body.complete).toBe(true);
     expect(all.body.entries.find((entry: { name: string }) => entry.name === "billing")).toMatchObject({
       status: "covered",
-      credential: { agentId: "support/triage", name: "billing", via: GATEWAY },
+      credential: { workspace: "support/triage", name: "billing", via: GATEWAY },
       message: `Sends 'billing' from Agent support/triage through ${GATEWAY}.`,
     });
 
-    // Another Agent's secrets are not this one's.
+    // Another workspace's secrets are not this one's.
     await agent(runtime, "support/other");
     await secret(runtime, "support/other", "billing", SECRETS[2]!);
-    expect(byName((await coverage(runtime, { agentId: "support/other" })).body)).toEqual({
+    expect(byName((await coverage(runtime, { workspace: "support/other" })).body)).toEqual({
       tickets: { status: "missing", credential: undefined },
-      billing: { status: "covered", credential: { agentId: "support/other", name: "billing", via: GATEWAY } },
+      billing: { status: "covered", credential: { workspace: "support/other", name: "billing", via: GATEWAY } },
       docs: { status: "missing", credential: undefined },
     });
 
@@ -179,15 +186,18 @@ describe("POST /v1/tenant/credential-coverage", () => {
       for (const value of SECRETS) expect(answer.text).not.toContain(value);
   });
 
-  it("refuses a missing Agent, and is the Management API's", async () => {
+  it("refuses a missing agent, version or workspace, and is the Management API's", async () => {
     const runtime = await boot();
-    expect((await coverage(runtime, { agentId: "missing" })).status).toBe(404);
-    expect((await coverage(runtime, { agentId: "not an id" })).status).toBe(400);
-    // The old requests' fields are gone (protocols 11 and 16).
+    expect((await coverage(runtime, { workspace: "missing" })).body).toMatchObject({ code: "workspace_not_found" });
+    expect((await coverage(runtime, { agent: "missing" })).body).toMatchObject({ code: "agent_not_found" });
+    expect((await coverage(runtime, { agent: "triage@9" })).body).toMatchObject({ code: "agent_version_not_found" });
+    expect((await coverage(runtime, { agent: "not an id" })).status).toBe(400);
+    // The old requests' fields are gone (protocols 11, 16 and 19).
     expect((await coverage(runtime, { vaultIds: [] })).status).toBe(400);
     expect((await coverage(runtime, { environmentId: "support/triage" })).status).toBe(400);
+    expect((await coverage(runtime, { agentId: "triage" })).status).toBe(400);
 
-    const app = await call(runtime, "POST", "/v1/tenant/credential-coverage", { agentId: "triage" }, application);
+    const app = await call(runtime, "POST", "/v1/tenant/credential-coverage", { agent: "triage", workspace: "triage" }, application);
     expect(app.status).toBe(403);
     expect(app.body.code).toBe("key_role_mismatch");
   });
@@ -195,7 +205,7 @@ describe("POST /v1/tenant/credential-coverage", () => {
   it("is empty and complete for an agent that names no credentials", async () => {
     const runtime = await boot();
     await deploy(runtime.url, application, Agent({ id: "plain" }).instructions("Hi.").build());
-    const answer = await coverage(runtime, { agentId: "plain" });
-    expect(answer.body).toEqual({ agentId: "plain", complete: true, entries: [] });
+    const answer = await coverage(runtime, { agent: "plain", workspace: "plain" });
+    expect(answer.body).toEqual({ agent: { name: "plain", version: 1 }, workspace: "plain", complete: true, entries: [] });
   });
 });

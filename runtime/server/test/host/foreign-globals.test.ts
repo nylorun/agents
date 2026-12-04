@@ -23,31 +23,31 @@ it("answers normally in a process whose Request and Response @hono/node-server r
   // `@hono/node-server` reports an answer it failed to write here, then destroys the response.
   const errors = vi.spyOn(console, "error");
   const root = await mkdtemp(join(tmpdir(), "nylorun-foreign-globals-"));
-  const rt = await startEphemeralRuntime({ protocol: 18,
+  const rt = await startEphemeralRuntime({ 
     database: testPool(),
     hostRoot: root,
     model: { kind: "fixture" },
   });
   try {
     const headers = {
-      "nylorun-protocol": "18",
+      "nylorun-protocol": "19",
       "nylorun-tenant": rt.tenantId,
       authorization: `Bearer ${rt.applicationKey}`,
       "content-type": "application/json",
     };
-    const saved = await fetch(`${rt.url}/v1/agent-manifests/bot`, {
+    const saved = await fetch(`${rt.url}/v1/agents/bot`, {
       method: "PUT",
       headers,
       body: JSON.stringify(manifestOf(Agent({ id: "bot", name: "Bot" }).build())),
     });
     expect(saved.status).toBe(200);
-    const put = await fetch(`${rt.url}/v1/agents/bot`, {
+    const put = await fetch(`${rt.url}/v1/workspaces/bot`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ requestId: "bot", manifest: "bot" }),
+      body: JSON.stringify({ requestId: "bot" }),
     });
     expect(put.status).toBe(200);
-    expect(await put.json()).toMatchObject({ id: "bot", manifest: "bot" });
+    expect(await put.json()).toMatchObject({ id: "bot" });
 
     const head = await fetch(`${rt.url}/v1/agents`, { method: "HEAD", headers });
     expect(head.status).toBe(404);
@@ -60,7 +60,7 @@ it("answers normally in a process whose Request and Response @hono/node-server r
     await fetch(`${rt.url}/v1/sessions/s1`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ requestId: "s1", agent: "bot", ownerUserId: "app:ann" }),
+      body: JSON.stringify({ requestId: "s1", agent: "bot", workspace: "bot", ownerUserId: "app:ann" }),
     });
     const stream = new AbortController();
     const events = await fetch(`${rt.url}/v1/sessions/s1/events`, {

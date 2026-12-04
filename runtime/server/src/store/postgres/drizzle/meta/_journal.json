@@ -407,6 +407,13 @@
       "when": 1796391131274,
       "tag": "0057_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796408111485,
+      "tag": "0058_protocol_19_cleanup",
+      "breakpoints": true
     }
   ]
 }

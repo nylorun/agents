@@ -114,6 +114,18 @@ describe("creating and changing workspaces", () => {
     expect((await call("POST", "/v1/workspaces/list-a/restart", {})).status).toBe(404);
     expect((await call("GET", "/v1/workspaces/list-a/triggers")).status).toBe(404);
   });
+
+  it("takes { value } as a plain variable in a workspace with no secret slots yet", async () => {
+    expect((await call("PUT", "/v1/workspaces/plain-vars", {})).status).toBe(200);
+    const written = await call("PUT", "/v1/workspaces/plain-vars/secrets/REGION", { value: "eu-west-1" });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    expect(written.body).toMatchObject({ name: "REGION", type: "environment_variable" });
+    expect(JSON.stringify(written.body)).not.toContain("eu-west-1");
+    // Headers and routing need a type that takes them: refused with what to send.
+    const headers = await call("PUT", "/v1/workspaces/plain-vars/secrets/GATEWAY", { headers: { "x-key": "k" } });
+    expect(headers.status).toBe(400);
+    expect(headers.body.message).toMatch(/no slot to take its type from/);
+  });
 });
 
 describe("deleting a workspace", () => {

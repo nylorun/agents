@@ -1,8 +1,7 @@
 /**
- * Sharing an Agent (protocol 16; an Environment from protocol 11): sessions on one Agent share its
- * sandbox's workspace, keyed by the Agent's id, and run their turns at the same time, a flow
- * tree's sessions and other sessions alike.
- * `{ session }` sharing is gone: the Agent is what sessions share.
+ * Sharing a workspace: sessions in one workspace share its sandbox's `/workspace`, keyed by the
+ * workspace's id, and run their turns at the same time, a flow tree's sessions and other sessions
+ * alike. `{ session }` sharing is gone: the workspace is what sessions share.
  */
 import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -19,7 +18,7 @@ import { withFlowCaller } from "./support/flows.js";
 
 const agentManifest = () => ({ manifestSchemaVersion: 7 as const, id: "bot", name: "Bot" });
 
-it("keys a session's workspace by its Agent, and its events by the session", () => {
+it("keys a session's workspace by its workspace, and its events by the session", () => {
   const spec = { network: { preset: "none" as const }, idle: "15m" };
   const sessions: SessionSandboxRef[] = [
     { id: "a", ownerUserId: "ada", manifest: agentManifest(), environmentId: "team/ws", sandbox: spec },
@@ -31,7 +30,7 @@ it("keys a session's workspace by its Agent, and its events by the session", () 
   ]);
   expect(sessionSandboxSpec(sessions[0]!)).toEqual(spec);
   expect(sessionHasSandbox(sessions[0]!)).toBe(true);
-  // An Agent of kind none: no sandbox.
+  // A version of kind none: no sandbox.
   const bare: SessionSandboxRef = { id: "c", ownerUserId: "ada", manifest: agentManifest() };
   expect(sandboxWorkspaceOf(bare)).toEqual({ ownerId: "c" });
   expect(sessionHasSandbox(bare)).toBe(false);
@@ -95,20 +94,21 @@ async function boot(model: ModelProvider) {
       const status = (await view(sessionId)).status as string;
       return ["completed", "failed", "cancelled"].includes(status) ? status : undefined;
     });
-  const open = async (id: string, agent: string, ownerUserId: string) => {
-    const opened = await openSession(tenant.url, headers, id, { agent, ownerUserId });
+  /** Opens session `id` on agent `agent` in workspace `workspace`. */
+  const open = async (id: string, workspace: string, ownerUserId: string, agent: string) => {
+    const opened = await openSession(tenant.url, headers, id, { agent, workspace, ownerUserId });
     expect(opened.status, await opened.clone().text()).toBe(200);
   };
   return { tenant, headers, call, open, message, view, until, settled };
 }
 
-it("shares the workspace of one Agent between sessions, and runs their turns at once", { timeout: 60_000 }, async () => {
+it("shares one workspace between sessions, and runs their turns at once", { timeout: 60_000 }, async () => {
   const { model, open: release } = gated("none");
   const { tenant, headers, call, open, message, view, until, settled } = await boot(model);
   const bot = Agent({ id: "bot", name: "bot" }).instructions("Work.").build();
   await deploy(tenant.url, headers, bot, { id: "team/ws", runtime: { kind: "pod" } });
-  await open("solo-a", "team/ws", "ada");
-  await open("solo-b", "team/ws", "bob");
+  await open("solo-a", "team/ws", "ada", "bot");
+  await open("solo-b", "team/ws", "bob", "bot");
 
   // One workspace: what one session writes, the other reads.
   expect(
@@ -129,7 +129,7 @@ it("shares the workspace of one Agent between sessions, and runs their turns at 
   expect(await settled("solo-b")).toBe("completed");
 });
 
-it("runs a flow tree's turns and another session's turn on one Agent together", { timeout: 60_000 }, async () => {
+it("runs a flow tree's turns and another session's turn in one workspace together", { timeout: 60_000 }, async () => {
   const { model, open: release } = gated("none");
   // The desk calls its flow at once; the flow's drafter waits at the gate.
   const { tenant, headers, call, open, message, view, until, settled } = await boot(
@@ -144,15 +144,14 @@ it("runs a flow tree's turns and another session's turn on one Agent together", 
     )
     .build();
   await deploy(tenant.url, headers, desk, { id: "desk/ws", runtime: { kind: "pod" } });
-  await open("desk-1", "desk/ws", "ada");
-  await open("outsider", "desk/ws", "ada");
+  await open("desk-1", "desk/ws", "ada", "desk");
+  await open("outsider", "desk/ws", "ada", "desk");
 
   expect((await message("desk-1")).status).toBe(200);
-  // The flow's agent started its own turn on the flow's Agent while the flow's turn holds it.
+  // The flow's agent started its own turn in the flow's workspace while the flow's turn holds it.
   const leaf = await until(async () => {
     const listed = (await call("GET", "/v1/sessions")).body.sessions as {
       id: string;
-      agentId: string;
       activeTurnId: string | null;
     }[];
     return listed.find(
@@ -160,7 +159,7 @@ it("runs a flow tree's turns and another session's turn on one Agent together", 
     )?.id;
   });
   expect((await view("desk-1")).activeTurnId).not.toBeNull();
-  expect((await view(leaf)).agentId).toBe("desk/ws");
+  expect((await view(leaf)).workspace).toBe("desk/ws");
   // Another session's turn starts beside the tree's.
   expect((await message("outsider")).status).toBe(200);
   await until(async () => ((await view("outsider")).activeTurnId ? true : undefined));
@@ -177,10 +176,11 @@ it("refuses the protocol 10 { session } share as an unknown field", { timeout: 6
     id: "lead/ws",
     runtime: { kind: "pod" },
   });
-  await open("lead-1", "lead/ws", "ada");
+  await open("lead-1", "lead/ws", "ada", "bot");
   const refused = await call("PUT", "/v1/sessions/helper-1", {
     requestId: "helper-1",
-    agent: "lead/ws",
+    agent: "bot",
+    workspace: "lead/ws",
     ownerUserId: "ada",
     sandbox: { session: "lead-1" },
   });

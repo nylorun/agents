@@ -62,8 +62,7 @@ export interface Session {
   manifest: any;
   manifestHash: string;
   /**
-   * The agent manifest version the session runs (protocol 16): its Agent's when it opened, and
-   * again at a turn's first segment when its Agent's version changed since (`repinTurn`).
+   * The agent version the session runs: the one it pinned when it opened, which no turn changes.
    * Absent on a session opened before protocol 16.
    */
   definition?: { name: string; version: number };
@@ -73,9 +72,8 @@ export interface Session {
   variants?: Record<string, AgentManifest>;
   /**
    * What the active turn's first message asked of its manifest: a variant (`manifest`) and the
-   * tools it may not use (`removeTools`, Host feature `remove-tools`). A turn's first segment that
-   * re-pins the session to its Agent's version applies it again to that version (`repinTurn`).
-   * Absent when the message asked for neither.
+   * tools it may not use (`removeTools`, Host feature `remove-tools`), applied to the version the
+   * session pinned. Absent when the message asked for neither.
    */
   turnRequest?: { turnId: string; manifest?: AgentManifest; removeTools?: string[] };
   info?: any;
@@ -225,14 +223,11 @@ export type AuthScope =
       subject: string;
       /** The issuer's scopes the token holds, which may add `studio`. */
       scopes: ReadonlySet<IssuerScope>;
-      /**
-       * The Agents it reaches: `*`, else exact ids or `p/*` prefixes; empty reaches none. In
-       * protocol 19 (`workspaces` set), the agents it may open sessions on: `*`, else names.
-       */
+      /** The agents it may open sessions on: `*`, else names; empty reaches none. */
       agents: readonly string[] | "*";
       /**
-       * Protocol 19: the workspaces it reaches (`*`, else ids and `p/*` prefixes), besides those
-       * whose owner guard is its subject. Absent in protocol 16–18.
+       * The workspaces it reaches (`*`, else ids and `p/*` prefixes), besides those whose owner
+       * guard is its subject. Absent reaches none but those.
        */
       workspaces?: readonly string[] | "*";
       expiresAt: number;

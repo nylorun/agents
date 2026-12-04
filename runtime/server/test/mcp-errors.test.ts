@@ -175,7 +175,7 @@ async function run(agent: string, tool: string) {
 
 beforeAll(async () => {
   [faulty, vanishing] = await Promise.all([faultyServer(), vanishingServer()]);
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   // The MCP server names no credential: the vault's secret for its URL is its own.
   await register(Agent({ id: "faulty" }).mcp({ faulty: { type: "streamable-http", url: faulty.url } }).build(), {

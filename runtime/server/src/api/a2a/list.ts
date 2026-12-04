@@ -162,9 +162,8 @@ export async function turnEventsOf(
 export interface ListCaller {
   readonly ctx: TenantContext;
   readonly access: SessionAccess;
+  /** The agent (`name` or `name@n`), whose sessions run in many workspaces. */
   readonly agentId: string;
-  /** Protocol 19: `agentId` names an agent (`name` or `name@n`), whose sessions run in many workspaces. */
-  readonly v19: boolean;
 }
 
 /** Builds one listed turn's task as `GetTask` does (`routes.ts`), or undefined when it has none. */
@@ -202,7 +201,7 @@ export async function listTasks(
   const { turns, total } = await ctx.store.tx((t) =>
     t.listTurns({
       ownerUserId: owner,
-      ...(caller.v19 ? { agentName: parseAgentRef(agentId)?.name ?? agentId } : { agentId }),
+      agentName: parseAgentRef(agentId)?.name ?? agentId,
       a2a: true,
       ...(params.contextId === undefined
         ? {}

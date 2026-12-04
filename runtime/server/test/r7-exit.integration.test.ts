@@ -216,7 +216,7 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       runtime: { kind: "pod" },
       secrets: { notes: { requestId: "k", type: "bearer", url: mcpUrl, value: MCP_TOKEN } },
     });
-    const opened = await openSession(runtime.url, headers, "s1", { agent: "ws/s1", ownerUserId: OWNER });
+    const opened = await openSession(runtime.url, headers, "s1", { agent: "bot", workspace: "ws/s1", ownerUserId: OWNER });
     expect(opened.ok, await opened.clone().text()).toBe(true);
 
     cleanups.push(() => dropSlot(runtime.tenantId, slot), () => dropSlot(runtime.tenantId, copy));
@@ -240,10 +240,10 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const ended = await turn();
     expect(ended.status, ended.error).toBe("completed");
     first = ended.turnId;
-    // egress-gate records curl's tunnel once it closes, on the Agent's stream, naming the turn
+    // egress-gate records curl's tunnel once it closes, on the workspace's stream, naming the turn
     // that ran; the write may land after the turn ends.
     await until("the tunnel's record", async () => {
-      const response = await fetch(`${runtime.url}/v1/agents/ws%2Fs1/events?types=agent.egress`, { headers });
+      const response = await fetch(`${runtime.url}/v1/workspaces/ws%2Fs1/events?types=workspace.egress`, { headers });
       const { events } = (await response.json()) as { events: { payload: { runningTurns: { sessionId: string; turnId: string }[] } }[] };
       return events.some((event) => event.payload.runningTurns.some((running) => running.sessionId === "s1" && running.turnId === first));
     });

@@ -45,11 +45,6 @@ export interface TenantConfig {
   mode: TenantMode;
   paths: TenantPaths;
   /**
-   * The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`, `tenant/protocol.ts`): 19 serves
-   * agents as definitions and workspaces where sessions run. Absent: 19.
-   */
-  protocol?: import("./protocol.js").RuntimeProtocol;
-  /**
    * The Host's hosted Tenants, which this Tenant's management key administers (`/v1/tenants`):
    * set for the Host's own Tenant when the Host allows Tenants to be created
    * (`NYLORUN_TENANT_CREATION=on`), and never for a hosted one.

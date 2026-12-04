@@ -697,7 +697,8 @@ agent memory are not served.** Publishing an agent with `runtime.triggers`,
 folder's `nylorun-triggers` or `nylorun-memory`) is `400 builtin_unavailable`, with the fields in
 `details.fields` and what to remove in `fix`; a dry run lists it among its errors. Their routes
 (`/v1/agents/{id}/triggers`, `/runs`, `/memories`, `/v1/webhooks/{id}`, `/v1/runs/stream`) are
-served only by a Host started with `NYLORUN_RUNTIME_PROTOCOL=18`, for this release.
+gone. A session opened on such a version before keeps its history; its next turn is
+`409 builtin_unavailable`.
 
 ## Postgres for session events
 
@@ -995,11 +996,11 @@ What only the Runtime checks:
 | `folderTextFileBytes` | One Markdown or JSON file of an agent folder the compiler reads (`422 folder_invalid` past it) | 1 MiB | One string |
 | `sessionQueuedMessages` | Messages one session's queue holds while its turn runs or waits (`429 queue_full` past it) | 100 | A JavaScript number |
 | `queuedStartMs` | How long queued messages wait for a workspace that refuses their turn's start (a disk copy, a lost pod) before they fail (`queue.failed`) | 15 min | A JavaScript number |
-| `triggersPerAgent` | Triggers one version's `runtime.triggers` declares, on a Host started with `NYLORUN_RUNTIME_PROTOCOL=18` | 20 | One request body |
-| `triggerMinIntervalMs` | The shortest gap between two runs of one schedule, checked at save over its next fires | 60 s | A JavaScript number; floor 60 s (cron is minute grained) |
-| `triggerRunsPerHour` | Runs one Agent's triggers start or queue in any hour; later ones are skipped (`rate_limited`) | 60 | A JavaScript number |
-| `triggerJitterPercent` | How far a schedule's fixed offset may move its runs, as a part of its interval | 10 | 50 |
-| `triggerJitterMaxMs` | The most that offset may be | 5 min | A JavaScript timer |
+| `triggersPerAgent` | Accepted and unused: triggers are not served | 20 | One request body |
+| `triggerMinIntervalMs` | Accepted and unused: triggers are not served | 60 s | A JavaScript number; floor 60 s (cron is minute grained) |
+| `triggerRunsPerHour` | Accepted and unused: triggers are not served | 60 | A JavaScript number |
+| `triggerJitterPercent` | Accepted and unused: triggers are not served | 10 | 50 |
+| `triggerJitterMaxMs` | Accepted and unused: triggers are not served | 5 min | A JavaScript timer |
 | `triggerPromptChars` | One trigger's `prompt` | 8,000 characters | One record entry, escaped |
 | `triggerRunRetentionMs` | How long an Agent's runs are kept | 30 days | A JavaScript number; floor 24 h (runs dedupe repeated fires) |
 | `wakeMaxAheadMs` | How far ahead `schedule_wake` may book a session's next turn (and at least `triggerMinIntervalMs` ahead) | 30 days | A JavaScript number; a long wait is armed in steps |
@@ -1127,8 +1128,6 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `tenant.signingKeyRotationGraceMs` | 60 s | Added to the longest token lifetime before a previous signing key may go (0 allowed) |
 | `tenant.retryAfterSeconds` | 5 | The `Retry-After` of a request refused while its workspace is busy or pods are not ready |
 | `tenant.seedLeaseMs` | 10 min | How long a pending disk seed of a workspace holds the disk before another process may take it over |
-| `tenant.upgradeIdleMs` | 1 min | On a Host started with `NYLORUN_RUNTIME_PROTOCOL=18`: the longest a pod Agent waiting to start on a new version stays idle before it stops (its own `lifecycle.idle` when shorter) |
-| `tenant.upgradeStartMs` | 10 min | On a Host started with `NYLORUN_RUNTIME_PROTOCOL=18`: how long a pod may take to start on a new version before the Agent goes back to the one it ran |
 | `sweep.intervalMs` | 5 s | The delay between sweep passes of the Tenant |
 | `sweep.batchSize` | 100 | Rows one sweep query reads at a time |
 | `sweep.signalRetentionMs` | 1 h | How long a control signal is kept |

@@ -1,7 +1,6 @@
 /**
- * Protocol 19 over the Runtime API, for tests: a test Tenant whose Host speaks protocol 19
- * (`NYLORUN_RUNTIME_PROTOCOL=19`), raw calls that send `Nylorun-Protocol: 19`, publishing an
- * agent at `/v1/agents/{name}`, and opening and messaging sessions on it.
+ * The Runtime API, for tests: a test Tenant, raw calls that send `Nylorun-Protocol: 19`,
+ * publishing an agent at `/v1/agents/{name}`, and opening and messaging sessions on it.
  */
 import { expect } from "vitest";
 import type { AgentManifestV8 } from "@nylorun/core/contracts";
@@ -14,9 +13,9 @@ export interface Reply {
   body: any;
 }
 
-/** A test Tenant speaking protocol 19. */
+/** A test Tenant (`startTestTenant`). */
 export function startP19Tenant(options: StartTestTenantOptions = {}): Promise<P19Runtime> {
-  return startTestTenant({ ...options, protocol: 19 });
+  return startTestTenant(options);
 }
 
 /** Raw calls to `runtime` with its application key (or `key`) and protocol 19. */

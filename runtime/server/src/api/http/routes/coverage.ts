@@ -1,13 +1,12 @@
 /**
- * `POST /v1/tenant/credential-coverage` (the Management API): what a session on an Agent would
- * send for each URL its manifest version names, from the Agent's vault. A dry run of each call's
- * credential choice (`VaultService.coverage`); no secret is read. An Agent's secrets themselves
- * are written on the Runtime API (`/v1/agents/{id}/secrets`, `routes/agents.ts`).
+ * `POST /v1/tenant/credential-coverage` (the Management API): what a session on an agent version
+ * would send for each URL the version names, from a workspace's vault. A dry run of each call's
+ * credential choice (`VaultService.coverage`); no secret is read. A workspace's secrets
+ * themselves are written on the Runtime API (`/v1/workspaces/{id}/secrets`, `routes/workspaces.ts`).
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import {
-  CredentialCoverageRequestSchema,
   CredentialCoverageRequestV19Schema,
   parseAgentRef,
   type CredentialCoverageV19 as CoverageV19Body,
@@ -15,8 +14,6 @@ import {
 import { loopManifestOf } from "@nylorun/core/define";
 import { liveEnvironment } from "../../../tenant/agents.js";
 import {
-  CredentialCoverage,
-  CredentialCoverageRequest,
   CredentialCoverageRequestV19,
   CredentialCoverageV19,
   Rejected,
@@ -26,7 +23,6 @@ import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
 import { fail } from "../../../tenant/http.js";
-import type { RuntimeProtocol } from "../../../tenant/protocol.js";
 
 /** A Management API route: a management key. */
 const MANAGEMENT: RouteAccess = { credentials: ["management"], scopes: "never" };
@@ -35,48 +31,11 @@ const json = (schema: z.ZodType, description: string) => ({
   content: { "application/json": { schema } },
 });
 
-export function coverageRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
-  if (protocol === 19) {
-    coverageRouteV19(api);
-    return;
-  }
-  tenantRoute(
-    api,
-    MANAGEMENT,
-    {
-      method: "post",
-      path: "/v1/tenant/credential-coverage",
-      tags: ["Agents"],
-      summary: "Check an Agent's credentials",
-      description:
-        "For each remote MCP server that Agent `agentId`'s manifest version declares (its own, its agents used as tools' and a flow's agents'), the credential its sessions would send: the Agent's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
-      request: {
-        body: { required: true, content: { "application/json": { schema: CredentialCoverageRequest } } },
-      },
-      responses: {
-        200: json(CredentialCoverage, "One entry per declared URL"),
-        404: json(Rejected, "No such Agent"),
-      },
-    },
-    async (c) => {
-      const request = CredentialCoverageRequestSchema.parse(await readJson(c));
-      const tenant = c.env.tenant;
-      const manifest = await tenant.store.tx(async (t) => {
-        const agent = (await liveEnvironment(t, request.agentId)) ?? fail(404, "Agent not found");
-        const version =
-          (await t.agentManifest(agent.manifestName!, agent.manifestVersion!)) ?? fail(404, "Agent not found");
-        return loopManifestOf(version.body);
-      });
-      return jsonResponse(200, await tenant.vault.coverage(manifest, request));
-    },
-  );
-}
-
 /**
- * Protocol 19: what a session on agent version `agent` would send in workspace `workspace`, from
+ * What a session on agent version `agent` would send in workspace `workspace`, from
  * that workspace's vault. A workspace names no agent, so the request names both.
  */
-function coverageRouteV19(api: OpenAPIHono<TenantEnv>): void {
+export function coverageRoutes(api: OpenAPIHono<TenantEnv>): void {
   tenantRoute(
     api,
     MANAGEMENT,

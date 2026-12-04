@@ -15,7 +15,6 @@
  * session keeps its advances apart.
  */
 import { computerManagers, openComputer } from "../sandbox/computer.js";
-import type { ServerResponse, IncomingMessage } from "node:http";
 import { mkdirSync } from "node:fs";
 import type { HarnessStatus, TenantEnvelope } from "@nylorun/core/contracts";
 import {
@@ -80,7 +79,6 @@ import { providerModelGate } from "../gates/provider-gate.js";
 import { inProcessKeys, type Keys } from "../keys/keys.js";
 import type { RunGrants } from "./run-grants.js";
 import { tenantApi } from "../api/http/app.js";
-import { protocolOf } from "./protocol.js";
 import { createFsBlobStore, type BlobStore } from "../blob/index.js";
 import type { HarnessChannel, MemoryPortsOptions } from "@nylorun/core/harness-api";
 import {
@@ -103,7 +101,6 @@ import {
 import { hostAuthority, type HostAuthority } from "../sandbox/join.js";
 import { harnessOfToken } from "./harness-tokens.js";
 import { reconcileSandbox } from "../sandbox/pods/reconcile.js";
-import { fireTimer } from "./triggers.js";
 import type { TenantPods } from "./context.js";
 import type { TraceOptions } from "../traces/options.js";
 import { hostTuning } from "../tuning.js";
@@ -532,7 +529,8 @@ export class TenantRuntime implements TenantHandle {
         advance: (sessionId, signal) => advance(ctx, sessionId, signal),
         sweep: () => sweep(ctx),
         sandbox: (sandboxId, trigger) => reconcileSandbox(ctx, sandboxId, trigger),
-        fire: (key) => fireTimer(ctx, key),
+        // Durable timers armed triggers, which this Runtime no longer runs: one still armed is dropped.
+        fire: async () => {},
       };
       const unregister = workers.register(config.tenantId, worker);
       detach = async () => {
@@ -562,7 +560,7 @@ export class TenantRuntime implements TenantHandle {
   }
 
   async fetch(request: Request, node: NodeBindings): Promise<Response> {
-    return await tenantApi(protocolOf(this.ctx)).fetch(request, { ...node, tenant: this.ctx });
+    return await tenantApi().fetch(request, { ...node, tenant: this.ctx });
   }
 
 

@@ -63,7 +63,6 @@ import {
   isNull,
   lt,
   lte,
-  ne,
   or,
   sql,
   type SQL,
@@ -446,16 +445,7 @@ function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): E
     updatedAt: row.updatedAt,
     ...(row.diskOp ? { diskOp: row.diskOp as Environment["diskOp"] } : {}),
     ...(row.diskSeed ? { diskSeed: row.diskSeed as Environment["diskSeed"] } : {}),
-    // A protocol 19 workspace names no manifest (`Environment`).
-    ...(row.manifestName !== null ? { manifestName: row.manifestName } : {}),
-    ...(row.manifestVersion !== null ? { manifestVersion: row.manifestVersion } : {}),
-    ...(row.manifestRef !== null ? { manifestRef: row.manifestRef } : {}),
-    ...(row.manifestHash !== null ? { manifestHash: row.manifestHash } : {}),
     desiredState: row.desiredState,
-    ...(row.forkedFrom ? { forkedFrom: row.forkedFrom as Environment["forkedFrom"] } : {}),
-    ...(row.targetVersion !== null ? { targetVersion: row.targetVersion } : {}),
-    ...(row.failedVersion !== null ? { failedVersion: row.failedVersion } : {}),
-    ...(row.startCheck ? { startCheck: row.startCheck as Environment["startCheck"] } : {}),
     ...(row.k8sName !== null && row.desired !== null && row.observed !== null
       ? {
           pod: {
@@ -1208,24 +1198,13 @@ class PostgresTx implements Tx {
     if (found) return "exists";
     const [counted] = await this.db.select({ n: count() }).from(workspaces);
     if ((counted?.n ?? 0) >= limit) return "limit";
-    const {
-      pod, ownerUserId, diskOp, diskSeed, forkedFrom, targetVersion, failedVersion, startCheck, sandboxAgent,
-      manifestName, manifestVersion, manifestRef, manifestHash, ...environment
-    } = row;
+    const { pod, ownerUserId, diskOp, diskSeed, sandboxAgent, ...environment } = row;
     await this.db.insert(workspaces).values({
       ...environment,
-      manifestName: manifestName ?? null,
-      manifestVersion: manifestVersion ?? null,
-      manifestRef: manifestRef ?? null,
-      manifestHash: manifestHash ?? null,
       sandboxAgent: sandboxAgent ?? null,
       ownerUserId: ownerUserId ?? null,
       diskOp: diskOp ?? null,
       diskSeed: diskSeed ?? null,
-      forkedFrom: forkedFrom ?? null,
-      targetVersion: targetVersion ?? null,
-      failedVersion: failedVersion ?? null,
-      startCheck: startCheck ?? null,
       ...(pod ? podColumns(pod) : {}),
     });
     return "created";
@@ -1241,13 +1220,7 @@ class PostgresTx implements Tx {
       version?: number;
       applied?: Environment["applied"];
       appliedVersion?: number;
-      manifestVersion?: number;
-      manifestHash?: string;
-      manifestRef?: Environment["manifestRef"];
       sandboxAgent?: Environment["sandboxAgent"];
-      targetVersion?: number | null;
-      failedVersion?: number | null;
-      startCheck?: Environment["startCheck"] | null;
       ownerUserId?: string | null;
       lastUsedAt?: string;
       diskOp?: Environment["diskOp"] | null;
@@ -1259,18 +1232,9 @@ class PostgresTx implements Tx {
     const columns = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined),
     );
-    // The version its sandbox runs follows the manifest version it runs.
-    const sandboxAgent =
-      patch.sandboxAgent !== undefined || (patch.manifestVersion === undefined && patch.manifestHash === undefined)
-        ? {}
-        : {
-            sandboxAgent: sql`json_build_object('name', ${workspaces.manifestName}, 'version', ${
-              patch.manifestVersion ?? workspaces.manifestVersion
-            }::integer, 'hash', ${patch.manifestHash ?? workspaces.manifestHash}::text)`,
-          };
     await this.db
       .update(workspaces)
-      .set({ ...columns, ...sandboxAgent, updatedAt })
+      .set({ ...columns, updatedAt })
       .where(eq(workspaces.id, id));
   }
 
@@ -1361,16 +1325,6 @@ class PostgresTx implements Tx {
       .where(eq(agentManifests.name, name))
       .returning({ version: agentManifests.version });
     return deleted.length;
-  }
-
-  async agentsOfManifest(name: string): Promise<Map<number, number>> {
-    this.check();
-    const rows = await this.db
-      .select({ version: workspaces.manifestVersion, n: count() })
-      .from(workspaces)
-      .where(and(eq(workspaces.manifestName, name), isNotNull(workspaces.manifestVersion)))
-      .groupBy(workspaces.manifestVersion);
-    return new Map(rows.map((row) => [row.version!, row.n]));
   }
 
   async sessionsOfAgent(name: string): Promise<Map<number, number>> {

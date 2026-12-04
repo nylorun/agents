@@ -329,49 +329,22 @@ export const workspaces = nylorun.table(
      */
     diskSeed: jsonText(),
     /**
-     * Protocol 16–18: the agent manifest it was made from and the version of it that it runs (a
-     * move changes it: `PUT /v1/agents/{id}`, and a save of the manifest for a tracking one).
-     * Null for a workspace made with no manifest.
-     */
-    manifestName: textC(),
-    manifestVersion: integer(),
-    /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-    manifestRef: text({ enum: ["tracking", "pinned"] }),
-    /** The hash of the manifest version it runs. */
-    manifestHash: textC(),
-    /**
      * Whether it stays until it is deleted. `false` for a workspace a session made for itself:
      * the Tenant's retention deletes it once it has gone unused that long.
      */
     keep: boolean().notNull().default(true),
     /**
-     * The agent version its sandbox was last pointed at, `{ name, version, hash }`: the manifest
-     * version it runs, for an Agent of protocol 16–18. Null before any session with a sandbox ran
-     * in it.
+     * The agent version its sandbox was last pointed at, `{ name, version, hash }`. Null before
+     * any session with a sandbox ran in it.
      */
     sandboxAgent: jsonText(),
     /** `on`, or `off` once paused; nothing sets `off` yet. */
     desiredState: text({ enum: ["on", "off"] }).notNull().default("on"),
-    /** The Agent it was forked from: `{ agent, disk }`. Never changed. */
-    forkedFrom: jsonText(),
-    /**
-     * The manifest version it is moving to while it is outdated: it waits for its
-     * required secrets, or for its pod's next start. `manifestVersion` stays the one it runs.
-     */
-    targetVersion: integer(),
-    /** A version that failed to start: a tracking Agent does not move to it again on its own. */
-    failedVersion: integer(),
-    /**
-     * While a pod starts on a new version: `{ from, startedAt }`, what it ran before, which a
-     * failed start reverts to. Cleared when the new pod's harness joins.
-     */
-    startCheck: jsonText(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
   (t) => [
     check("workspaces_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
-    index("workspaces_manifest").on(t.manifestName, t.manifestVersion),
     primaryKey({ name: "workspaces_pkey", columns: [t.id, t.tenantId] }),
   ],
 );

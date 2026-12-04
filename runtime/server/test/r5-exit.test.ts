@@ -166,9 +166,9 @@ async function boot(options: {
   agent: ReturnType<ReturnType<typeof Agent>["build"]>;
   toolGate?: ToolGate;
   manual?: boolean;
-  /** The session is on a pod Agent: its commands run in its computer. */
+  /** The session's agent runs in a pod: its commands run in its workspace's computer. */
   sandbox?: boolean;
-  /** The Agent's id; by default `ws/s1` with a sandbox, else the manifest's name. */
+  /** The workspace's id; by default `ws/s1` with a sandbox, else the agent's name. */
   agentId?: string;
 }): Promise<Started> {
   const execution = new MemoryExecution();
@@ -197,15 +197,15 @@ async function boot(options: {
     });
     open.push(() => execution.stop());
   }
-  const agent = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
+  const workspace = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
   await deploy(runtime.url, headers, options.agent, {
-    id: agent,
+    id: workspace,
     ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
   });
   const response = await fetch(`${runtime.url}/v1/sessions/s1`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ requestId: "session-s1", agent, ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: "session-s1", agent: options.agent.id, workspace, ownerUserId: "u" }),
   });
   expect(response.ok, await response.clone().text()).toBe(true);
   return runtime;
@@ -362,7 +362,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
       manual: true,
       sandbox: true,
     });
-    // The Agent's computer's workspace, once it has one.
+    // The workspace's computer's directory, once it has one.
     const pods = join(runtime.root, "pods");
     const workspace = () => {
       const [pod] = existsSync(pods) ? readdirSync(pods) : [];
@@ -409,7 +409,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     expect(runs()).toEqual(["run"]);
   });
 
-  it("names the manifest, not the Agent, as the run token's root agent (protocol 16)", async () => {
+  it("names the agent, not the workspace, as the run token's root agent", async () => {
     const service = await refundService({ hold: true });
     const runtime = await boot({
       model: oneCall(REFUND, { charge: "ch_6", amount: 30 }),

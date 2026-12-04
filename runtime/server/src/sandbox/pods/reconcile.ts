@@ -27,7 +27,7 @@ import { decide, type PodRow, type PodTimer, type PodTrigger } from "./lifecycle
 import { podLifecycleConfig, podSpecOf } from "./spec.js";
 import { podKeysOf } from "./keys.js";
 import { hostTuning } from "../../tuning.js";
-import { idleMsOf, revertStart } from "../../tenant/agent-versions.js";
+import { idleMsOf } from "../../tenant/agent-versions.js";
 import { computerActivity, computerDiskBytes, measureDiskNow } from "../computer.js";
 
 /** What a reconcile asks of the `Sandbox` object next. */
@@ -66,7 +66,6 @@ export async function reconcileSandbox(
       return undefined;
     }
   };
-  // While a start would apply a new version, it idles at most `tenant.upgradeIdleMs`.
   const lifecycle = { ...podLifecycleConfig(config, row.recipe), idleMs: idleMsOf(config, row) };
   const current = await status(row.pod.k8sName);
   let decision = decide({
@@ -222,12 +221,6 @@ export async function reconcileSandbox(
       await t.updateEnvironmentPod(sandboxId, finalPatch, new Date().toISOString());
     for (const item of decision.events) await t.agentEvent(sandboxId, item.type, item.payload as never);
     if (epochMoved) await t.signal({ type: "host.revoked", sandboxId, epoch: finalPatch.hostEpoch! });
-    // A pod that failed to start on a new version goes back to the version it ran.
-    if (finalPatch.observed === "failed" && current.startCheck) {
-      const failed = (await t.environment(sandboxId, { lock: true }))!;
-      await revertStart(t, failed, finalPatch.reason ?? "The pod failed", new Date().toISOString());
-      return { kind: "changed" as const };
-    }
     return { kind: "written" as const };
   });
   if (written.kind === "changed") return { retryAfterMs: 0 };

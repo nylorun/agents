@@ -58,7 +58,7 @@
         "session-delete"
       ]
     },
-    "description": "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
+    "description": "For developers: agents, workspaces, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
   },
   "servers": [
     {
@@ -26596,7 +26596,7 @@
           "Agents"
         ],
         "summary": "Publish an agent",
-        "description": "Protocol 19: publishes the definition as the agent's next version. A session pins the version it opened on and keeps it, so a publish moves no session; a new session takes the latest unless it names `name@n`. `runtime.lifecycle.deleteAfter` is ignored (`lifecycle_delete_after_ignored`): the Tenant's retention deletes the workspaces sessions make for themselves. As for protocol 16–18: Saves the manifest as its next version, or answers the latest unchanged when nothing differs. Every Agent that tracks the manifest moves to the new version: at once, at its pod's next start for a runtime change a pod applies only when it starts, or once a required secret the version adds is set; a pinned one stays, and so does one whose kind, harness or storage the version changes (`agents_behind`). The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), warnings, the Agents it would move (`moves`) and how many stay on older versions (`behind`); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
+        "description": "Publishes the definition as the agent's next version, or answers the latest unchanged when nothing differs. A session pins the version it opened on and keeps it, so a publish moves no session; a new session takes the latest unless it names `name@n`. `runtime.lifecycle.deleteAfter` is ignored (`lifecycle_delete_after_ignored`): the Tenant's retention deletes the workspaces sessions make for themselves. The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), and warnings (`moves` and `behind` are always zero: a publish moves no session); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
         "security": [
           {
             "applicationKey": []
@@ -34827,10 +34827,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts"
+              "description": "The workspace: an upload with no session is in it; a list is of its artifacts"
             },
             "required": false,
-            "description": "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts",
+            "description": "The workspace: an upload with no session is in it; a list is of its artifacts",
             "name": "workspace",
             "in": "query"
           },
@@ -35040,10 +35040,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts"
+              "description": "The workspace: an upload with no session is in it; a list is of its artifacts"
             },
             "required": false,
-            "description": "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts",
+            "description": "The workspace: an upload with no session is in it; a list is of its artifacts",
             "name": "workspace",
             "in": "query"
           },
@@ -37177,7 +37177,7 @@
   "tags": [
     {
       "name": "Agents",
-      "description": "Agents (protocol 19): named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session."
+      "description": "Agents: named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session."
     },
     {
       "name": "Definition files",
@@ -37185,7 +37185,7 @@
     },
     {
       "name": "Workspaces",
-      "description": "Where sessions run (protocol 19): an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox."
+      "description": "Where sessions run: an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox."
     },
     {
       "name": "Sessions API",

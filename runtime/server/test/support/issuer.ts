@@ -7,7 +7,7 @@
  */
 import { createPublicKey } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { ISSUER_SCOPES, ISSUER_SCOPES_19, type IssuerScope } from "@nylorun/core/contracts";
+import { ISSUER_SCOPES_19, type IssuerScope } from "@nylorun/core/contracts";
 import { parseIdentityFile, type TrustedIssuerConfig } from "../../src/tenant/identity-file.js";
 
 export const TEST_ISSUER = "https://issuer.test";
@@ -31,18 +31,14 @@ export async function testIssuer(
     name?: string;
     /** The `iss` its tokens carry. Default `https://issuer.test`. */
     iss?: string;
-    /**
-     * Agent grant templates over signed claims (protocol 16), such as `{team}/*` or `bot`: what
-     * its tokens reach. Default `["*"]`, every Agent; `[]` reaches none.
-     */
+    /** The agents its tokens open sessions on, by name. Default `["*"]`, every agent. */
     agents?: readonly string[];
     /** `maxLifetime`, e.g. `15m`. */
     maxLifetime?: string;
     /**
-     * Protocol 19: `agents` are agent names (default `["*"]`), and `workspaces` the workspace
-     * grant templates (default `[]`: only the workspaces its subject owns).
+     * Workspace grant templates over signed claims, such as `{team}/*` or `bot`: the workspaces
+     * its tokens reach. Default `[]`: only the workspaces its subject owns.
      */
-    protocol?: 19;
     workspaces?: readonly string[];
   } = {},
 ): Promise<TestIssuer> {
@@ -67,15 +63,12 @@ ${pem
   .join("\n")}
     subject: "{sub}"
     scopes: { claim: scp }
-    allowedScopes: [${(options.protocol === 19 ? ISSUER_SCOPES_19 : ISSUER_SCOPES).join(", ")}]
-    agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]${
-      options.protocol === 19
-        ? `\n    workspaces: [${(options.workspaces ?? []).map((grant) => JSON.stringify(grant)).join(", ")}]`
-        : ""
-    }
+    allowedScopes: [${ISSUER_SCOPES_19.join(", ")}]
+    agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]
+    workspaces: [${(options.workspaces ?? []).map((grant) => JSON.stringify(grant)).join(", ")}]
     maxLifetime: ${options.maxLifetime ?? "15m"}
 `;
-  const configs = parseIdentityFile(file, "test identity file", { protocol: options.protocol ?? 18 });
+  const configs = parseIdentityFile(file, "test identity file");
   const privateKey: CryptoKey = pair.privateKey;
   return {
     configs,

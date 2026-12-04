@@ -102,21 +102,17 @@ import {
 import { currentModelDescriptor } from "../../model/descriptor.js";
 import { decodeCursor, encodeCursor } from "../../record/cursor.js";
 import { accessOf, mayUseAgent } from "../../tenant/auth.js";
-import { protocolOf } from "../../tenant/protocol.js";
 import { putSessionV19 } from "../../tenant/sessions-v19.js";
 import { cancelQueuedMessage, command } from "../../tenant/commands.js";
 import {
   loadSession,
-  reachesAgent,
   type AuthScope,
   type Session,
   type SessionAccess,
   type TenantContext,
 } from "../../tenant/context.js";
-import { agentGrantsOf, liveEnvironment } from "../../tenant/agents.js";
 import { HttpError, fail } from "../../tenant/http.js";
 import { observeSession, readHistory } from "../../tenant/session-streams.js";
-import { putSession } from "../../tenant/sessions.js";
 import type { QueuedMessageRow, TurnRow } from "../../store/types.js";
 import { readRuntimeLimits } from "../../tenant/runtime-limits.js";
 import { traceKey } from "../../traces/key.js";
@@ -127,10 +123,8 @@ interface Caller {
   readonly ctx: TenantContext;
   readonly scope: AuthScope;
   readonly access: SessionAccess;
-  /** The path's agent: an Agent's id, or in protocol 19 an agent's name (or `name@n`). */
+  /** The path's agent: an agent's name (or `name@n`); a context opens a session on it. */
   readonly agentId: string;
-  /** Protocol 19: a context opens a session on the agent, in a workspace of its own. */
-  readonly v19: boolean;
   /** The request's trace context: a message's turn joins the caller's trace. */
   readonly trace?: TraceContext;
   /** The profile extensions the request activated (`A2A-Extensions`). */
@@ -219,7 +213,6 @@ export async function a2aCall(
     scope,
     access,
     agentId,
-    v19: protocolOf(ctx) === 19,
     ...(input.trace ? { trace: input.trace } : {}),
     extensions: input.extensions,
     baseUrl: input.baseUrl,
@@ -282,37 +275,22 @@ async function operation(
 }
 
 /**
- * What the card of Agent `agentId` says (the manifest version it runs), or a `404` when it is
- * missing or the caller may not use it. Every caller's session runs on that Agent, with its disk
- * and vault: an app that serves several audiences makes an Agent for each.
- *
- * Protocol 19: `agentId` names an agent (`name`, its latest version, or `name@n`), and each
- * context runs in a workspace of its own unless its first message names one.
+ * What the card of agent `agentId` says (`name`, its latest version, or `name@n`), or a `404`
+ * when it is missing or the caller may not use it. Each context runs in a workspace of its own
+ * unless its first message names one.
  */
 async function definitionFor(
   ctx: TenantContext,
   agentId: string,
   scope: AuthScope
 ): Promise<CardDefinition> {
-  if (protocolOf(ctx) === 19) {
-    const ref = parseAgentRef(agentId) ?? fail(404, "Agent not found");
-    if (!mayUseAgent(scope, ref.name)) return fail(404, "Agent not found");
-    return ctx.store.tx(async (t) => {
-      const version = (await t.agentManifest(ref.name, ref.version)) ?? fail(404, "Agent not found");
-      return {
-        manifest: { id: agentId, ...(version.body.description === undefined ? {} : { description: version.body.description }) },
-        version: `${version.name}@${version.version}`,
-      };
-    });
-  }
-  const access = accessOf(scope);
-  if (!reachesAgent(access, agentId)) return fail(404, "Agent not found");
+  const ref = parseAgentRef(agentId) ?? fail(404, "Agent not found");
+  if (!mayUseAgent(scope, ref.name)) return fail(404, "Agent not found");
   return ctx.store.tx(async (t) => {
-    const agent = (await liveEnvironment(t, agentId)) ?? fail(404, "Agent not found");
-    const version = await t.agentManifest(agent.manifestName!, agent.manifestVersion!);
+    const version = (await t.agentManifest(ref.name, ref.version)) ?? fail(404, "Agent not found");
     return {
-      manifest: { id: agentId, ...(version?.body.description === undefined ? {} : { description: version.body.description }) },
-      version: `${agent.manifestName}@${agent.manifestVersion}`,
+      manifest: { id: agentId, ...(version.body.description === undefined ? {} : { description: version.body.description }) },
+      version: `${version.name}@${version.version}`,
     };
   });
 }
@@ -519,22 +497,7 @@ async function openContext(
     });
   }
   try {
-    if (caller.v19)
-      return await putSessionV19(
-        caller.ctx,
-        sessionId,
-        {
-          requestId: randomUUID(),
-          agent: caller.agentId,
-          ownerUserId: caller.access.owner,
-          info: { a2a },
-          ...(role === undefined ? {} : { role }),
-          ...(workspace === undefined ? {} : { workspace }),
-        },
-        caller.scope,
-        { createOnly: true }
-      );
-    return await putSession(
+    return await putSessionV19(
       caller.ctx,
       sessionId,
       {
@@ -543,14 +506,15 @@ async function openContext(
         ownerUserId: caller.access.owner,
         info: { a2a },
         ...(role === undefined ? {} : { role }),
+        ...(workspace === undefined ? {} : { workspace }),
       },
-      caller.access,
-      agentGrantsOf(caller.scope) === undefined ? {} : { agentGrants: agentGrantsOf(caller.scope)! }
+      caller.scope,
+      { createOnly: true }
     );
   } catch (error) {
     if (error instanceof HttpError && error.rejection.code === "unknown_role")
       return a2aFail("invalidParams", error.message, {}, "message.metadata.role");
-    // Protocol 19: the workspace the message names cannot take the context's session.
+    // The workspace the message names cannot take the context's session.
     if (
       error instanceof HttpError &&
       ["workspace_not_found", "workspace_owner_mismatch", "workspace_sandbox_mismatch"].includes(error.rejection.code ?? "")

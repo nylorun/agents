@@ -1,7 +1,7 @@
 /**
  * The harness service over WebSocket: the Harness API listener accepts only the harness
  * credential, on its path, with its header and an allowed Host; and a harness process with no
- * store and no sandbox of its own runs a turn with `bash` in the Agent's computer and claims its
+ * store and no sandbox of its own runs a turn with `bash` in the workspace's computer and claims its
  * sandbox events, while the session's sandbox routes reach the computer from core, with or
  * without a harness connected.
  */
@@ -101,7 +101,7 @@ const bashOnce: ModelProvider = async (effect) => {
   };
 };
 
-it("runs a turn with bash in the Agent's computer from a harness service with no store and no sandbox of its own", async () => {
+it("runs a turn with bash in the workspace's computer from a harness service with no store and no sandbox of its own", async () => {
   const runtime = await boot({ harness: "remote", modelProvider: bashOnce });
   cleanups.push(() => runtime.close());
   const listener = await listen(runtime);
@@ -134,7 +134,7 @@ it("runs a turn with bash in the Agent's computer from a harness service with no
 
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("Use the sandbox.").build();
   await deploy(runtime.url, server, agent, { id: "ws/u", runtime: { kind: "pod" } });
-  expect((await api("PUT", "/v1/sessions/s1", { requestId: "s", agent: "ws/u", ownerUserId: "u" })).status).toBe(200);
+  expect((await api("PUT", "/v1/sessions/s1", { requestId: "s", agent: "bot", workspace: "ws/u", ownerUserId: "u" })).status).toBe(200);
   await api("POST", "/v1/sessions/s1/commands", { type: "message", requestId: "m", idempotencyKey: "m", content: "go" });
   let view: any;
   for (let i = 0; i < 400; i += 1) {
@@ -144,7 +144,7 @@ it("runs a turn with bash in the Agent's computer from a harness service with no
   }
   expect(view.status).toBe("completed");
 
-  // The harness claims its sandbox events: the Agent's computer, reached through the gateway.
+  // The harness claims its sandbox events: the workspace's computer, reached through the gateway.
   const items = (await api("GET", "/v1/sessions/s1/items")).body.items as { type: string; payload: any }[];
   expect(
     items.filter((item) => item.type === "environment.state").map((item) => [item.payload.state, item.payload.backend])

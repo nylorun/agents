@@ -3,6 +3,31 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Protocol 16–18 removed
+
+**Breaking.** A Host serves protocol 19 only: a protocol 16–18 client gets `426`, and
+`NYLORUN_RUNTIME_PROTOCOL` is no longer read. Upgrade every client to a protocol 19 release
+first (see the next entry).
+
+- **No Agents, moves, fork or restart.** `/v1/agent-manifests`, `/v1/agents/{id}` as an Agent
+  (with `restart` and `fork`), `/v1/agents/{id}/triggers`, `/runs`, `/memories`,
+  `/v1/webhooks/{id}`, `/v1/runs/stream` and `/v1/tenant/agent-events` are gone, and so are the
+  optional Host features `agent-triggers`, `api-triggers` and `computer-move`. A session keeps the
+  version it opened on; a publish moves none.
+- **Stored data.** Migration `0058` drops what a workspace kept of the Agent it was: its
+  manifest name, version and hash, its tracking or pinned reference, the version it moved to or
+  failed on, its start check and where it was forked from. The version its sandbox runs stays
+  (`sandboxAgent`). Memories, memory versions, triggers and their runs stay in the database,
+  unread.
+- **Sessions on removed built-ins.** A session opened before on a version that uses memory,
+  triggers or `selfWake` keeps its history, and its next turn is refused with
+  `409 builtin_unavailable`: publish a version without them and open a new session.
+- **Secrets without slots.** `PUT /v1/workspaces/{id}/secrets/{name}` with `{ "value": "…" }` in
+  a workspace whose sandbox runs no version with secret slots (a new workspace, say) writes an
+  `environment_variable`; it was `400`.
+- **Host tuning.** `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are gone: a tuning file
+  that sets them stops the Host at start, naming the key. Remove them.
+
 # Agents, sessions and workspaces (protocol 19)
 
 **Breaking.** The Runtime speaks protocol 19: an agent is a named, versioned definition, a
@@ -14,8 +39,7 @@ is still 5, and `turn.start.agent.id` carries the workspace's id.
 This release starts from an empty database: no migration of protocol 18 data (agent manifests,
 Agents, their sessions and disks) is offered. Back up what you need, then start the new Runtime
 on a new database (locally, `nylorun local reset`, or a new Tenant) and publish your agents
-again. For this release only, `NYLORUN_RUNTIME_PROTOCOL=18` keeps a Host on protocol 18 for
-clients that have not moved.
+again.
 
 - **Agent manifests are agents.** `/v1/agent-manifests/{name}` is `/v1/agents/{name}`, with the
   same body, versions, source, diff and `dryRun`. The `PUT` publishes the next version. Deleting

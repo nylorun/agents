@@ -55,7 +55,7 @@ async function boot(test: TestTelemetry) {
 
 /** A Tenant served without the Host app, whose model `model` answers. */
 async function bootTenant(test: TestTelemetry, model: ModelProvider) {
-  const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, protocol: 19 });
+  const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   open.push(() => runtime.close());
   open.push(() => test.close());
   return setUp(runtime, []);

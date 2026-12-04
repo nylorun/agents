@@ -231,9 +231,7 @@ the Runtime API; management key in the Management API), and its
 `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields say
 who may call it. Event streams are `text/event-stream` with an `itemSchema`. `runtime/server/openapi/` holds the committed snapshots: a change to a route changes
 them (`node scripts/build-openapi.mjs --write`), and `check-package` fails until they are
-updated. `openapi.json` and `management-openapi.json` describe protocol 19, the default;
-`openapi-18.json` and `management-openapi-18.json` describe a Host started with
-`NYLORUN_RUNTIME_PROTOCOL=18`.
+updated.
 
 ## Embedding and tests
 
@@ -343,13 +341,12 @@ rather than lost; until its stream is gone, a session with the same id is not op
 
 ## Protocol 19: agents, sessions and workspaces
 
-A Host speaks protocol 19. `NYLORUN_RUNTIME_PROTOCOL=18` (or `startEphemeralRuntime({
-protocol: 18 })`) keeps it on protocol 18 (agent manifests and Agents) for protocol 16–18
-clients, for this release only. A Host speaks one protocol: a client of the other gets `426`,
-and `/health` reports the range it serves. Under protocol 19:
+A Host speaks protocol 19 only: a protocol 16–18 client gets `426`, and `/health` reports the
+range it serves. Agents made from manifests, their moves, fork and restart, and the triggers,
+runs, memories and webhooks routes are gone. Under protocol 19:
 
 - **Agents are definitions** at `/v1/agents/{name}`: publish (`PUT`), versions, source, diff and
-  delete, as agent manifests are at `/v1/agent-manifests` in protocol 18. A publish moves no
+  delete. A publish moves no
   session; `agents` on a version counts the sessions that pinned it, and a delete is refused while
   one does (`409 agent_in_use`). A version's `runtime.lifecycle.deleteAfter` is ignored, with
   the warning `lifecycle_delete_after_ignored`.
@@ -357,8 +354,9 @@ and `/health` reports the range it serves. Under protocol 19:
   /{id}` (get or create), `GET` (filters `metadata.<key>`, `keep`, `state`; `limit` pages),
   `GET`, `PATCH` (`metadata`, `keep`, `owner`) and `DELETE /{id}`, which deletes every session in
   it with its history and the files uploaded into it (`409 workspace_busy` while a turn runs).
-  Stop, reset, events, snapshot, restore, disk versions and secrets keep their protocol 18 routes
-  under `/v1/workspaces/{id}`.
+  Stop, reset, events, snapshot, restore, disk versions and secrets are under
+  `/v1/workspaces/{id}`. A secret write in a workspace whose sandbox runs no version with secret
+  slots takes a typed body, or `{ value }` for a plain variable (`environment_variable`).
 - **Sessions** open with `PUT /v1/sessions/{id}` `{ agent: "name" | "name@n", workspace?,
   metadata?, ownerUserId?, info?, role? }` and pin that version for their life. `workspace` names
   a workspace, or a session meaning its workspace (a workspace with the id wins); left out, the
@@ -395,8 +393,7 @@ and `/health` reports the range it serves. Under protocol 19:
   `GET /v1/tenant/workspace-events` (in place of `/v1/tenant/agent-events`) carry
   `workspace.*` events: `workspace.created`, `.attached`, `.detached`, `.deleted`, the sandbox's
   `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`,
-  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`). A protocol 18 Host's
-  reads keep `agent.*`.
+  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`).
 - **Management API**: `POST /v1/tenant/reset` takes `sessions` (with the workspaces sessions
   made for themselves), `workspaces` (with every session in them) or `all`; `agents` is refused
   with a `fix`. `POST /v1/tenant/credential-coverage` takes `{agent: name | name@n, workspace}`

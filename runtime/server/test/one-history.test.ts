@@ -64,7 +64,6 @@ async function open(provider: ModelProvider, rollover?: { steps: number }) {
     vaultKek: null,
     modelProvider: provider,
     ...(rollover ? { rollover } : {}),
-    protocol: 19,
   });
   restore.push(() => runtime.close());
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });

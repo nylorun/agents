@@ -231,7 +231,7 @@ function once(name: string): Seen[] {
 
 beforeAll(async () => {
   const files = await mcpServer();
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   reader = Agent({ id: "reader" })
     .mcp({ files: { type: "streamable-http", url: files.url } })

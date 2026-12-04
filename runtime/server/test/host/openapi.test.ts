@@ -18,7 +18,7 @@ let root: string;
 let rt: EphemeralRuntime;
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-openapi-"));
-  rt = await startEphemeralRuntime({ protocol: 18, database: testPool(), hostRoot: root, model: { kind: "fixture" } });
+  rt = await startEphemeralRuntime({ database: testPool(), hostRoot: root, model: { kind: "fixture" } });
 });
 afterAll(async () => {
   await rt?.close();
@@ -33,7 +33,7 @@ const operations = (document: { paths?: Record<string, unknown> }) =>
   );
 
 it("makes two valid OpenAPI 3.2 documents", async () => {
-  for (const document of [runtimeDocument(18), managementDocument(18)]) {
+  for (const document of [runtimeDocument(), managementDocument()]) {
     expect(document.openapi).toBe("3.2.0");
     expect(document.info.version).toBe(RUNTIME_VERSION);
     const { valid, errors } = await validate(structuredClone(document));
@@ -41,18 +41,18 @@ it("makes two valid OpenAPI 3.2 documents", async () => {
     expect(valid).toBe(true);
     expect(operations(document).filter((operation) => operation.includes("/v1/admin"))).toEqual([]);
   }
-  expect(runtimeDocument(18).info.title).toBe("Nylorun Runtime API");
-  expect(managementDocument(18).info.title).toBe("Nylorun Management API");
+  expect(runtimeDocument().info.title).toBe("Nylorun Runtime API");
+  expect(managementDocument().info.title).toBe("Nylorun Management API");
 });
 
 it("documents every operation in one document, with who may call it; /v1/me in both", () => {
-  const runtime = operations(runtimeDocument(18));
-  const management = operations(managementDocument(18));
+  const runtime = operations(runtimeDocument());
+  const management = operations(managementDocument());
   expect(new Set(runtime).size).toBe(runtime.length);
   expect(new Set(management).size).toBe(management.length);
   // Every Tenant route the app declares, and /health, /ready, the protected resource metadata
   // and the two documents (not the /openapi.json alias); /v1/me is the one operation in both.
-  const routes = tenantApi(18).openAPIRegistry.definitions.filter((d) => d.type === "route");
+  const routes = tenantApi().openAPIRegistry.definitions.filter((d) => d.type === "route");
   expect(new Set([...runtime, ...management]).size).toBe(routes.length + 5);
   expect(runtime.filter((operation) => management.includes(operation))).toEqual(["GET /v1/me"]);
   // The Management API is /v1/tenant/*, the hosted Tenants (/v1/tenants), /v1/me and its document.
@@ -61,7 +61,7 @@ it("documents every operation in one document, with who may call it; /v1/me in b
       /^(GET|PUT|POST|DELETE) (\/v1\/tenants?(\/|$)|\/v1\/me$|\/openapi\/management\.json$)/,
     );
   for (const operation of runtime) expect(operation, operation).not.toMatch(/ \/v1\/tenant/);
-  for (const document of [runtimeDocument(18), managementDocument(18)])
+  for (const document of [runtimeDocument(), managementDocument()])
     for (const [path, item] of Object.entries(document.paths ?? {}))
       if (path.startsWith("/v1/"))
         for (const operation of Object.values(item as Record<string, Record<string, unknown>>))
@@ -69,7 +69,7 @@ it("documents every operation in one document, with who may call it; /v1/me in b
 });
 
 it("describes and groups the tags, every operation in one of them, in the order they are used", () => {
-  const runtime = runtimeDocument(18) as unknown as {
+  const runtime = runtimeDocument() as unknown as {
     tags: { name: string; description: string }[];
     "x-tagGroups": { name: string; tags: string[] }[];
     paths: Record<string, Record<string, { tags: string[] }>>;
@@ -80,13 +80,11 @@ it("describes and groups the tags, every operation in one of them, in the order 
     "Artifacts",
     "Service",
   ]);
-  // Environments are Agents, made from agent manifests (protocol 16).
+  // Agents are definitions, and sessions run in workspaces.
   expect(runtime["x-tagGroups"].find((group) => group.name === "Agents")?.tags).toEqual([
-    "Agent manifests",
-    "Definition files",
     "Agents",
-    "Triggers",
-    "Memory",
+    "Definition files",
+    "Workspaces",
   ]);
   for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/environment/);
   expect(runtime["x-tagGroups"].find((group) => group.name === "Sessions")?.tags).toEqual([
@@ -98,7 +96,7 @@ it("describes and groups the tags, every operation in one of them, in the order 
   const grouped = runtime["x-tagGroups"].flatMap((group) => group.tags);
   expect(runtime.tags.map((tag) => tag.name)).toEqual(grouped);
   for (const tag of runtime.tags) expect(tag.description.length, tag.name).toBeGreaterThan(20);
-  const management = managementDocument(18) as unknown as typeof runtime;
+  const management = managementDocument() as unknown as typeof runtime;
   expect(management.tags.map((tag) => tag.name)).toEqual([
     "Tenant",
     "Application keys",
@@ -122,9 +120,9 @@ it("describes and groups the tags, every operation in one of them, in the order 
 
 it("serves both documents to anyone, but not to a browser", async () => {
   for (const [path, document] of [
-    ["/openapi.json", runtimeDocument(18)],
-    ["/openapi/runtime.json", runtimeDocument(18)],
-    ["/openapi/management.json", managementDocument(18)],
+    ["/openapi.json", runtimeDocument()],
+    ["/openapi/runtime.json", runtimeDocument()],
+    ["/openapi/management.json", managementDocument()],
   ] as const) {
     const served = await fetch(`${rt.url}${path}`);
     expect(served.status, path).toBe(200);
@@ -153,6 +151,6 @@ it("names no internal roadmap code in either document", () => {
     const found = snapshot.split("\n").filter((line) => ROADMAP_CODE.test(line));
     expect(found, name).toEqual([]);
   }
-  for (const document of [runtimeDocument(18), managementDocument(18)])
+  for (const document of [runtimeDocument(), managementDocument()])
     expect(JSON.stringify(document)).not.toMatch(ROADMAP_CODE);
 });

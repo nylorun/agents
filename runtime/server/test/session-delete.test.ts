@@ -62,8 +62,9 @@ async function call(method: string, path: string, body?: unknown, headers: Recor
 
 const actingFor = (subject: string) => ({ "nylorun-subject": subject, "nylorun-scopes": "sessions:own" });
 
-async function open(id: string, agent = "bot", owner = "app:ada"): Promise<void> {
-  const opened = await call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent, ownerUserId: owner });
+/** Opens session `id` on agent `bot` in workspace `workspace` for `owner`. */
+async function open(id: string, workspace = "bot", owner = "app:ada"): Promise<void> {
+  const opened = await call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent: "bot", workspace, ownerUserId: owner });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
 }
 
@@ -112,7 +113,7 @@ function contextOf(store: Awaited<ReturnType<typeof openTestSessionStore>>, remo
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: KEK, modelProvider: model });
   await saveManifest(runtime.url, appHeaders, manifestOf(bot, { name: "bot" }));
-  for (const id of ["bot", "own"]) expect((await call("PUT", `/v1/agents/${id}`, { manifest: "bot" })).status).toBe(200);
+  for (const id of ["bot", "own"]) expect((await call("PUT", `/v1/workspaces/${id}`, {})).status).toBe(200);
 });
 afterAll(async () => {
   for (const id of [...holds.keys()]) release(id);
@@ -160,9 +161,9 @@ describe("DELETE /v1/sessions/{id}", { timeout: 60_000 }, () => {
       expect((await call("GET", "/v1/sessions/s1")).status).toBe(404);
       expect((await call("GET", "/v1/sessions/s1/items")).status).toBe(404);
       expect((await call("GET", `/v1/artifacts/${artifact}`)).status).toBe(404);
-      // Its Agent stays; its stream says the session left.
-      expect((await call("GET", "/v1/agents/bot")).status).toBe(200);
-      const events = await call("GET", "/v1/agents/bot/events?types=agent.detached");
+      // Its workspace stays; its stream says the session left.
+      expect((await call("GET", "/v1/workspaces/bot")).status).toBe(200);
+      const events = await call("GET", "/v1/workspaces/bot/events?types=workspace.detached");
       expect(events.body.events.at(-1)).toMatchObject({ payload: { sessionId: "s1", reason: "delete" } });
       await store.tx(async (t) => {
         expect(await t.listArtifacts({ sessionId: "s1" })).toEqual([]);
@@ -237,13 +238,13 @@ describe("DELETE /v1/sessions/{id}", { timeout: 60_000 }, () => {
     }
     expect((await call("DELETE", "/v1/sessions/own-1")).body).toEqual({ id: "own-1", deleted: true, workspaceDeleted: false });
     expect((await call("DELETE", "/v1/sessions/own-2")).body).toEqual({ id: "own-2", deleted: true, workspaceDeleted: true });
-    expect((await call("GET", "/v1/agents/own")).status).toBe(404);
+    expect((await call("GET", "/v1/workspaces/own")).status).toBe(404);
   });
 });
 
 describe("deleteWorkspace", { timeout: 60_000 }, () => {
   it("deletes the workspace with every session in it, refused while a turn runs", async () => {
-    expect((await call("PUT", "/v1/agents/cascade", { manifest: "bot" })).status).toBe(200);
+    expect((await call("PUT", "/v1/workspaces/cascade", {})).status).toBe(200);
     await open("c-1", "cascade");
     await open("c-2", "cascade");
     await message("c-1");
@@ -275,6 +276,6 @@ describe("deleteWorkspace", { timeout: 60_000 }, () => {
     // The uploaded file's bytes went after the commit.
     expect(blobs.length).toBe(1);
     for (const id of ["c-1", "c-2"]) expect((await call("GET", `/v1/sessions/${id}`)).status).toBe(404);
-    expect((await call("GET", "/v1/agents/cascade")).status).toBe(404);
+    expect((await call("GET", "/v1/workspaces/cascade")).status).toBe(404);
   });
 });

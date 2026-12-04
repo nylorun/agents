@@ -45,21 +45,21 @@ interface Route {
 /** The Management API's routes take no application key, with or without a subject. */
 const isManagement = (route: Route) => route.path.startsWith("/v1/tenant");
 
-const MANIFEST_READ: readonly SubjectScope[] = ["agents:read", "agents:write", "agent-manifests:write"];
-const AGENT_READ: readonly SubjectScope[] = ["sessions:own", "agents:read", "agents:write"];
+const AGENT_READ: readonly SubjectScope[] = ["agents:read", "agents:publish"];
+const WORKSPACE_READ: readonly SubjectScope[] = ["sessions:own", "workspaces:read", "workspaces:write"];
 
 const routes = (): Route[] => [
-  { method: "GET", path: "/v1/agent-manifests", needs: MANIFEST_READ },
+  { method: "GET", path: "/v1/agents", needs: AGENT_READ },
   {
     method: "PUT",
-    path: "/v1/agent-manifests/drafted",
-    needs: ["agent-manifests:write"],
+    path: "/v1/agents/drafted",
+    needs: ["agents:publish"],
     body: () => manifestOf(Agent({ id: "drafted", name: "Drafted" }).build()),
   },
-  { method: "GET", path: "/v1/agent-manifests/bot", needs: MANIFEST_READ },
-  { method: "GET", path: "/v1/agent-manifests/bot/versions", needs: MANIFEST_READ },
-  { method: "GET", path: "/v1/agent-manifests/bot/versions/1", needs: MANIFEST_READ },
-  { method: "DELETE", path: "/v1/agent-manifests/drafted", needs: ["agent-manifests:write"] },
+  { method: "GET", path: "/v1/agents/bot", needs: AGENT_READ },
+  { method: "GET", path: "/v1/agents/bot/versions", needs: AGENT_READ },
+  { method: "GET", path: "/v1/agents/bot/versions/1", needs: AGENT_READ },
+  { method: "DELETE", path: "/v1/agents/drafted", needs: ["agents:publish"] },
   { method: "GET", path: "/v1/sessions", needs: ["sessions:own"] },
   {
     method: "PUT",
@@ -76,22 +76,22 @@ const routes = (): Route[] => [
     needs: ["sessions:own"],
     body: () => ({ requestId: "c", idempotencyKey: "c", type: "cancel" }),
   },
-  { method: "GET", path: "/v1/agents", needs: AGENT_READ },
+  { method: "GET", path: "/v1/workspaces", needs: WORKSPACE_READ },
   {
     method: "PUT",
-    path: "/v1/agents/probe-agent",
-    needs: ["agents:write"],
-    body: () => ({ requestId: "probe-agent", manifest: "bot" }),
+    path: "/v1/workspaces/probe-workspace",
+    needs: ["workspaces:write"],
+    body: () => ({ requestId: "probe-workspace" }),
   },
-  { method: "GET", path: `/v1/agents/${agentId}`, needs: AGENT_READ },
-  { method: "GET", path: `/v1/agents/${agentId}/events`, needs: AGENT_READ },
-  { method: "GET", path: `/v1/agents/${agentId}/versions`, needs: AGENT_READ },
-  { method: "GET", path: `/v1/agents/${agentId}/secrets`, needs: AGENT_READ },
-  { method: "GET", path: `/v1/agents/${agentId}/secrets/${secretName}`, needs: AGENT_READ },
+  { method: "GET", path: `/v1/workspaces/${agentId}`, needs: WORKSPACE_READ },
+  { method: "GET", path: `/v1/workspaces/${agentId}/events`, needs: WORKSPACE_READ },
+  { method: "GET", path: `/v1/workspaces/${agentId}/versions`, needs: WORKSPACE_READ },
+  { method: "GET", path: `/v1/workspaces/${agentId}/secrets`, needs: WORKSPACE_READ },
+  { method: "GET", path: `/v1/workspaces/${agentId}/secrets/${secretName}`, needs: WORKSPACE_READ },
   {
     method: "PUT",
-    path: `/v1/agents/${agentId}/secrets/probe`,
-    needs: ["agents:write"],
+    path: `/v1/workspaces/${agentId}/secrets/probe`,
+    needs: ["workspaces:write"],
     body: () => ({
       requestId: "probe-secret",
       type: "bearer",
@@ -99,28 +99,22 @@ const routes = (): Route[] => [
       value: "probe-token",
     }),
   },
-  { method: "DELETE", path: `/v1/agents/${agentId}/secrets/probe`, needs: ["agents:write"] },
-  { method: "POST", path: `/v1/agents/${agentId}/stop`, needs: ["agents:write"] },
-  { method: "POST", path: `/v1/agents/${agentId}/reset`, needs: ["agents:write"] },
-  { method: "POST", path: `/v1/agents/${agentId}/snapshot`, needs: ["agents:write"], body: () => ({}) },
-  {
-    method: "POST",
-    path: `/v1/agents/${agentId}/fork`,
-    needs: ["agents:write"],
-    body: () => ({ id: "forked", dryRun: true }),
-  },
-  { method: "DELETE", path: "/v1/agents/doomed", needs: ["agents:write"] },
+  { method: "DELETE", path: `/v1/workspaces/${agentId}/secrets/probe`, needs: ["workspaces:write"] },
+  { method: "POST", path: `/v1/workspaces/${agentId}/stop`, needs: ["workspaces:write"] },
+  { method: "POST", path: `/v1/workspaces/${agentId}/reset`, needs: ["workspaces:write"] },
+  { method: "POST", path: `/v1/workspaces/${agentId}/snapshot`, needs: ["workspaces:write"], body: () => ({}) },
+  { method: "DELETE", path: "/v1/workspaces/doomed", needs: ["workspaces:write"] },
   {
     method: "POST",
     path: "/v1/tenant/credential-coverage",
     needs: "never",
-    body: () => ({ agentId }),
+    body: () => ({ agent: "bot", workspace: agentId }),
   },
   {
     method: "POST",
     path: "/v1/tenant/mcp/preview",
     needs: "never",
-    body: () => ({ url: "https://mcp.example.com/tools", agentId }),
+    body: () => ({ url: "https://mcp.example.com/tools", workspace: agentId }),
   },
   // `tenant:settings` is retired (protocol 8): no scope reaches the Tenant's settings.
   { method: "GET", path: "/v1/tenant", needs: "never" },
@@ -148,7 +142,7 @@ const routes = (): Route[] => [
 
 /** The subject scopes a route declares (`api/http/define.ts`), if it is a route. */
 function declaredScopes(method: string, path: readonly string[]) {
-  return findTenantRoute(method, path, 18)?.scopes;
+  return findTenantRoute(method, path)?.scopes;
 }
 
 describe("route declarations", () => {
@@ -166,8 +160,14 @@ describe("route declarations", () => {
       ["GET", "v1/nothing"],
       ["PATCH", "v1/agents/bot"],
       ["POST", "v1/sessions"],
+      // Agents made from agent manifests are gone (protocol 19).
+      ["GET", "v1/agent-manifests"],
+      ["POST", "v1/agents/bot/fork"],
+      ["POST", "v1/agents/bot/restart"],
+      ["GET", "v1/agents/bot/triggers"],
+      ["GET", "v1/agents/bot/memories"],
       ["GET", "v1/sessions/s/items/extra"],
-      // Environments are Agents, made from agent manifests (protocol 16).
+      // Environments are workspaces.
       ["GET", "v1/environments"],
       ["PUT", "v1/environments/e"],
       ["GET", "v1/environment-manifests"],
@@ -206,14 +206,14 @@ it("refuses a route without its scope before reading the request", async () => {
     expect(reply.body.details.scopes).toEqual(route.needs === "never" ? [] : route.needs);
   }
   // Nothing the refused writes named exists, and the reset did not run.
-  const manifests = await tenant.call("GET", "/v1/agent-manifests");
+  const manifests = await tenant.call("GET", "/v1/agents");
   expect(manifests.body.manifests.map((m: { name: string }) => m.name)).toEqual(["bot"]);
   expect((await tenant.call("GET", "/v1/sessions/fresh")).status).toBe(404);
   expect((await tenant.call("GET", "/v1/sessions/owned")).status).toBe(200);
-  expect((await tenant.call("GET", "/v1/agents/probe-agent")).status).toBe(404);
-  expect((await tenant.call("GET", "/v1/agents/doomed")).status).toBe(200);
+  expect((await tenant.call("GET", "/v1/workspaces/probe-workspace")).status).toBe(404);
+  expect((await tenant.call("GET", "/v1/workspaces/doomed")).status).toBe(200);
   expect(
-    (await tenant.call("GET", `/v1/agents/${agentId}/secrets`)).body.secrets.map(
+    (await tenant.call("GET", `/v1/workspaces/${agentId}/secrets`)).body.secrets.map(
       (secret: { name: string }) => secret.name
     )
   ).toEqual([secretName]);
@@ -242,7 +242,7 @@ it("answers a subject on a route the table does not know with 404", async () => 
   expect(reply.status).toBe(404);
 });
 
-it("refuses the old scopes sandboxes:write and environments:write with a 400 naming agents:write", async () => {
+it("refuses the old scopes with a 400 naming the new one", async () => {
   for (const scopes of [
     "sandboxes:write",
     "sessions:own sandboxes:write",
@@ -255,9 +255,19 @@ it("refuses the old scopes sandboxes:write and environments:write with a 400 nam
     expect(reply.status, scopes).toBe(400);
     expect(reply.text, scopes).toContain("agents:write");
   }
+  for (const [scopes, now] of [
+    ["agents:write", "workspaces:write"],
+    ["agent-manifests:write", "agents:publish"],
+  ]) {
+    const reply = await tenant.call("GET", "/v1/agents", {
+      as: { subject: "app:probe", scopes },
+    });
+    expect(reply.status, scopes).toBe(400);
+    expect(reply.text, scopes).toContain(now);
+  }
   // The new name passes.
-  const renamed = await tenant.call("GET", "/v1/agents", {
-    as: { subject: "app:probe", scopes: "agents:write" },
+  const renamed = await tenant.call("GET", "/v1/workspaces", {
+    as: { subject: "app:probe", scopes: "workspaces:write" },
   });
   expect(renamed.status).toBe(200);
 });

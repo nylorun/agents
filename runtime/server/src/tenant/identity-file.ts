@@ -18,9 +18,8 @@
  *     allowedScopes: [agents:read, sessions:own, workspaces:write]   # add studio to grant it
  *     agents: [support, "*"]                     # the agents its tokens open sessions on
  *     workspaces: ["{org_id}/*"]                 # the workspaces they reach besides their own
- *     # Protocol 16–18 (NYLORUN_RUNTIME_PROTOCOL=18): agents holds the Agent grants
- *     # (`["{org_id}/*", support]`), and allowedScopes names agents:write. A file of one protocol
- *     # is refused by a Host of the other, never misread.
+ *     # A protocol 16–18 file (agents holding Agent ids or p/* prefixes, agents:write) is
+ *     # refused with what to change, never misread.
  *     jwksFetch:                                 # how the JWKS is fetched and cached
  *       timeoutMs: 5000                          # one fetch
  *       maxBytes: 262144                         # the largest JWKS read
@@ -33,17 +32,14 @@ import { createPublicKey, type KeyObject } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import {
-  ISSUER_SCOPES,
   ISSUER_SCOPES_19,
   isAgentGrant,
   isAgentNameGrant,
   RENAMED_SCOPES_19,
   TIMER_MAX_MS,
-  TOKEN_SCOPES,
   TOKEN_SCOPES_19,
   type IssuerScope,
 } from "@nylorun/core/contracts";
-import type { RuntimeProtocol } from "./protocol.js";
 
 /** The JWT algorithms an issuer may sign with. */
 export const ISSUER_ALGORITHMS = ["RS256", "ES256", "EdDSA"] as const;
@@ -52,7 +48,7 @@ export type IssuerAlgorithm = (typeof ISSUER_ALGORITHMS)[number];
 /** An entry's defaults: the `sub` claim, the RFC 9068 `scope` claim, every token scope but `studio`. */
 const DEFAULT_SUBJECT = "{sub}";
 const DEFAULT_SCOPES = { claim: "scope" } as const;
-const DEFAULT_ALLOWED_SCOPES: Record<RuntimeProtocol, readonly IssuerScope[]> = { 18: TOKEN_SCOPES, 19: TOKEN_SCOPES_19 };
+const DEFAULT_ALLOWED_SCOPES: readonly IssuerScope[] = TOKEN_SCOPES_19;
 /**
  * An issuer's name, 1–32 characters as an application key's id: an identifier's grammar is the
  * protocol's (it names the issuer in tokens and principals), so its length is a constant.
@@ -193,12 +189,12 @@ const issuerScopeSchema = (scopes: readonly [IssuerScope, ...IssuerScope[]]) =>
 const grants = (what: string, valid: (value: unknown) => boolean, rule: string) =>
   z.array(template(what).refine((value) => valid(renderTemplate(value, () => "x")), rule)).optional();
 
-/** An identity file entry as protocol `protocol` reads it. */
-const issuerEntrySchema = (protocol: RuntimeProtocol) => {
-  const IssuerScopeSchema = issuerScopeSchema(
-    (protocol === 19 ? ISSUER_SCOPES_19 : ISSUER_SCOPES) as unknown as readonly [IssuerScope, ...IssuerScope[]],
-  );
-  return z
+const IssuerScopeSchema = issuerScopeSchema(
+  ISSUER_SCOPES_19 as unknown as readonly [IssuerScope, ...IssuerScope[]],
+);
+
+/** An identity file entry. */
+const IssuerEntrySchema = z
   .object({
     name: z.string().regex(ISSUER_NAME, "must match ^[a-z][a-z0-9-]{0,31}$"),
     issuer: z
@@ -231,12 +227,9 @@ const issuerEntrySchema = (protocol: RuntimeProtocol) => {
         z.object({ fixed: z.array(IssuerScopeSchema) }).strict(),
       ], { error: "must be { claim: <name> } or { fixed: [<scope>, ...] }" })
       .default(DEFAULT_SCOPES),
-    allowedScopes: z.array(IssuerScopeSchema).min(1).default([...DEFAULT_ALLOWED_SCOPES[protocol]]),
+    allowedScopes: z.array(IssuerScopeSchema).min(1).default([...DEFAULT_ALLOWED_SCOPES]),
     // A rendered grant must be a grant: checked here with a sample value per claim.
-    agents:
-      protocol === 19
-        ? grants("an agent grant", isAgentNameGrant, "must render to * or an agent's name, as support")
-        : grants("an Agent grant", isAgentGrant, "must render to *, an Agent id or a prefix ending in /*, as {org_id}/*"),
+    agents: grants("an agent grant", isAgentNameGrant, "must render to * or an agent's name, as support"),
     workspaces: grants(
       "a workspace grant",
       isAgentGrant,
@@ -254,8 +247,6 @@ const issuerEntrySchema = (protocol: RuntimeProtocol) => {
       .strict()
       .optional(),
   });
-};
-const IssuerEntrySchema = issuerEntrySchema(18);
 
 const IdentityFileSchema = z.object({ issuers: z.array(z.unknown()) });
 
@@ -273,11 +264,6 @@ function unknownKeys(value: unknown, known: ReadonlySet<string>): string[] {
 export interface ParseIdentityFileOptions {
   /** Told of every key the file has but does not define, which is ignored. */
   readonly warn?: (message: string) => void;
-  /**
-   * The protocol the Host speaks (default 19). Protocol 19 reads `agents` as agent names and
-   * `workspaces` as workspace grants, and names scopes otherwise (`ISSUER_SCOPES_19`).
-   */
-  readonly protocol?: RuntimeProtocol;
 }
 
 function issueText(issues: readonly z.core.$ZodIssue[]): string {
@@ -337,25 +323,20 @@ export function parseIdentityFile(
       return fail(`${where}: environments: Environments are Agents in protocol 16: move the grants to agents`);
     if (scopesNamed.includes('"environments:write"'))
       return fail(`${where}: environments:write: renamed agents:write in protocol 16`);
-    const protocol = options.protocol ?? 19;
     const has = (key: string) => !!entry && typeof entry === "object" && key in entry;
-    if (protocol === 18 && has("workspaces"))
-      return fail(`${where}: workspaces: workspace grants are protocol 19's; in protocol 16–18 (NYLORUN_RUNTIME_PROTOCOL=18) agents holds them`);
-    if (protocol === 19) {
-      for (const [old, now] of Object.entries(RENAMED_SCOPES_19))
-        if (scopesNamed.includes(`"${old}"`))
-          return fail(`${where}: ${old}: renamed ${now} in protocol 19, where agents:* scopes name agents (definitions)`);
-      const agents = (entry as { agents?: unknown }).agents;
-      if (has("agents") && !has("workspaces"))
-        return fail(
-          `${where}: agents: in protocol 19 agents names the agents its tokens open sessions on, and workspaces the workspaces they reach: move the grants of protocol 16–18 (ids, p/*) to workspaces, and set agents to agent names or *`,
-        );
-      if (Array.isArray(agents) && agents.some((grant) => typeof grant === "string" && grant.includes("/")))
-        return fail(
-          `${where}: agents: an agent's name has no /: in protocol 19 the grants of protocol 16–18 (ids, p/*) go in workspaces`,
-        );
-    }
-    const parsed = (protocol === 19 ? issuerEntrySchema(19) : IssuerEntrySchema).safeParse(entry);
+    for (const [old, now] of Object.entries(RENAMED_SCOPES_19))
+      if (scopesNamed.includes(`"${old}"`))
+        return fail(`${where}: ${old}: renamed ${now} in protocol 19, where agents:* scopes name agents (definitions)`);
+    const agents = (entry as { agents?: unknown }).agents;
+    if (has("agents") && !has("workspaces"))
+      return fail(
+        `${where}: agents: in protocol 19 agents names the agents its tokens open sessions on, and workspaces the workspaces they reach: move the grants of protocol 16–18 (ids, p/*) to workspaces, and set agents to agent names or *`,
+      );
+    if (Array.isArray(agents) && agents.some((grant) => typeof grant === "string" && grant.includes("/")))
+      return fail(
+        `${where}: agents: an agent's name has no /: in protocol 19 the grants of protocol 16–18 (ids, p/*) go in workspaces`,
+      );
+    const parsed = IssuerEntrySchema.safeParse(entry);
     if (!parsed.success) return fail(`${where}: ${issueText(parsed.error.issues)}`);
     ignored(where, unknownKeys(entry, ENTRY_KEYS));
     const value = parsed.data;
@@ -390,7 +371,7 @@ export function parseIdentityFile(
       scopes: value.scopes,
       allowedScopes: [...new Set(value.allowedScopes)],
       ...(value.agents ? { agents: [...new Set(value.agents)] } : {}),
-      ...(protocol === 19 ? { workspaces: [...new Set(value.workspaces ?? [])] } : {}),
+      workspaces: [...new Set(value.workspaces ?? [])],
     });
   });
   return issuers;

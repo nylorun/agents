@@ -128,14 +128,14 @@ async function boot(
 async function start(
   runtime: { url: string },
   manifest: unknown,
-  /** The runtime section of the Agent the session runs on; none (kind `none`) without one. */
+  /** The runtime section of the agent the session runs; none (kind `none`) without one. */
   runtimeSection?: RuntimeSection
 ) {
   await deploy(runtime.url, serverHeaders, manifest as AgentSource, {
     id: "env-s1",
     ...(runtimeSection ? { runtime: runtimeSection } : {}),
   });
-  const session = await openSession(runtime.url, serverHeaders, "s1", { agent: "env-s1", ownerUserId: "ada" });
+  const session = await openSession(runtime.url, serverHeaders, "s1", { agent: (manifest as { id: string }).id, workspace: "env-s1", ownerUserId: "ada" });
   expect(session.ok, await session.clone().text()).toBe(true);
   const message = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
     method: "POST",

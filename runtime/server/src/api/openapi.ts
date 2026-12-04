@@ -18,14 +18,13 @@ import { HealthResponseSchema, ReadyResponseSchema } from "@nylorun/core/contrac
 import { z } from "zod";
 import { RUNTIME_VERSION } from "../version.js";
 import { tenantApi } from "./http/app.js";
-import { hostProtocolOf, type RuntimeProtocol } from "../tenant/protocol.js";
+import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 
 type OpenApiDocument = ReturnType<OpenApiGeneratorV32["generateDocument"]>;
 
-/** The protocol range a document describes: the Host's when it speaks `protocol`. */
-function protocolInfo(protocol: RuntimeProtocol) {
-  const range = hostProtocolOf(protocol);
-  return { min: range.min, max: range.max, features: [...range.features] };
+/** The protocol range a document describes: the Host's. */
+function protocolInfo() {
+  return { min: HOST_PROTOCOL.min, max: HOST_PROTOCOL.max, features: [...HOST_PROTOCOL.features] };
 }
 
 const bearer = (description: string, bearerFormat?: string) => ({
@@ -156,20 +155,20 @@ interface Tag {
 
 const RUNTIME_TAGS: readonly Tag[] = [
   {
-    name: "Agent manifests",
+    name: "Agents",
     group: "Agents",
     description:
-      "Named, versioned agent manifests (protocol 16): one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is saved. Save one with a plan first (`?dryRun=true`) and `If-Match`; an Agent runs one version at a time, and a save moves every Agent that tracks the manifest to the new version, while a pinned one stays. `client.agentManifests` in `@nylorun/agents`, and `nylorun apply`.",
+      "Agents: named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session.",
     operations: [
-      "PUT /v1/agent-manifests/{name}",
-      "GET /v1/agent-manifests",
-      "GET /v1/agent-manifests/{name}",
-      "GET /v1/agent-manifests/{name}/versions",
-      "GET /v1/agent-manifests/{name}/versions/{version}",
-      "GET /v1/agent-manifests/{name}/versions/{version}/source",
-      "GET /v1/agent-manifests/{name}/versions/{version}/source/files/{path}",
-      "GET /v1/agent-manifests/{name}/source/diff",
-      "DELETE /v1/agent-manifests/{name}",
+      "PUT /v1/agents/{name}",
+      "GET /v1/agents",
+      "GET /v1/agents/{name}",
+      "GET /v1/agents/{name}/versions",
+      "GET /v1/agents/{name}/versions/{version}",
+      "GET /v1/agents/{name}/versions/{version}/source",
+      "GET /v1/agents/{name}/versions/{version}/source/files/{path}",
+      "GET /v1/agents/{name}/source/diff",
+      "DELETE /v1/agents/{name}",
     ],
   },
   {
@@ -180,60 +179,28 @@ const RUNTIME_TAGS: readonly Tag[] = [
     operations: ["PUT /v1/files/{file}", "HEAD /v1/files/{file}"],
   },
   {
-    name: "Agents",
+    name: "Workspaces",
     group: "Agents",
     description:
-      "The live instances of agent manifests: an Agent has a stable id, its manifest version, one sandbox (a pod with its own volume, or none), one vault of secrets for its shell and MCP servers, its disk versions, and its sessions. Its `state` says whether it is working, sleeping, needs a person (`input_required`), is failing or paused. Create or find one from a saved manifest, watch its lifecycle, stop, reset, fork or delete it, and write its secrets. In `@nylorun/agents`.",
+      "Where sessions run: an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.",
     operations: [
-      "PUT /v1/agents/{agentId}",
-      "GET /v1/agents",
-      "GET /v1/agents/{agentId}",
-      "GET /v1/agents/{agentId}/events",
-      "POST /v1/agents/{agentId}/stop",
-      "POST /v1/agents/{agentId}/reset",
-      "POST /v1/agents/{agentId}/restart",
-      "DELETE /v1/agents/{agentId}",
-      "GET /v1/agents/{agentId}/secrets",
-      "GET /v1/agents/{agentId}/secrets/{name}",
-      "PUT /v1/agents/{agentId}/secrets/{name}",
-      "DELETE /v1/agents/{agentId}/secrets/{name}",
-      "POST /v1/agents/{agentId}/snapshot",
-      "POST /v1/agents/{agentId}/restore",
-      "POST /v1/agents/{agentId}/fork",
-      "GET /v1/agents/{agentId}/versions",
-      "DELETE /v1/agents/{agentId}/versions/{version}",
-    ],
-  },
-  {
-    name: "Triggers",
-    group: "Agents",
-    description:
-      "What starts an Agent's turns with no client connected: the schedules, one-shot times and webhook endpoints its manifest's `runtime.triggers` declare, and the schedules and follow-ups its agents set up with the `triggers` tool (`engine.triggers`). Each trigger's status is the Agent's: pause and resume it, run it now, delete one an agent made, make a webhook trigger's signing secret, and read its runs (`started`, `queued`, `skipped` or `failed`, with a reason), an Agent's or the whole Tenant's as a stream. In `@nylorun/agents` and `nylorun agents triggers`.",
-    operations: [
-      "GET /v1/agents/{agentId}/triggers",
-      "PUT /v1/agents/{agentId}/triggers/{triggerId}",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/pause",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/resume",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/run",
-      "DELETE /v1/agents/{agentId}/triggers/{triggerId}",
-      "GET /v1/agents/{agentId}/runs",
-      "GET /v1/runs/stream",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/secret",
-      "POST /v1/webhooks/{endpointId}",
-    ],
-  },
-  {
-    name: "Memory",
-    group: "Agents",
-    description:
-      "An Agent's memories: Markdown files under `/memories` it keeps across sessions, wakes and upgrades, shaped like Anthropic's memory stores. List and read them, write one whole (with a `content_sha256` precondition), delete one or a folder, and read the version every change leaves, with who made it. In `@nylorun/agents` and `nylorun agents memories`.",
-    operations: [
-      "GET /v1/agents/{agentId}/memories",
-      "GET /v1/agents/{agentId}/memories/{path}",
-      "PUT /v1/agents/{agentId}/memories/{path}",
-      "DELETE /v1/agents/{agentId}/memories/{path}",
-      "GET /v1/agents/{agentId}/memory_versions",
-      "GET /v1/agents/{agentId}/memory_versions/{versionId}",
+      "POST /v1/workspaces",
+      "PUT /v1/workspaces/{workspaceId}",
+      "GET /v1/workspaces",
+      "GET /v1/workspaces/{workspaceId}",
+      "PATCH /v1/workspaces/{workspaceId}",
+      "DELETE /v1/workspaces/{workspaceId}",
+      "GET /v1/workspaces/{workspaceId}/events",
+      "POST /v1/workspaces/{workspaceId}/stop",
+      "POST /v1/workspaces/{workspaceId}/reset",
+      "GET /v1/workspaces/{workspaceId}/secrets",
+      "GET /v1/workspaces/{workspaceId}/secrets/{name}",
+      "PUT /v1/workspaces/{workspaceId}/secrets/{name}",
+      "DELETE /v1/workspaces/{workspaceId}/secrets/{name}",
+      "POST /v1/workspaces/{workspaceId}/snapshot",
+      "POST /v1/workspaces/{workspaceId}/restore",
+      "GET /v1/workspaces/{workspaceId}/versions",
+      "DELETE /v1/workspaces/{workspaceId}/versions/{version}",
     ],
   },
   {
@@ -245,6 +212,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "PUT /v1/sessions/{sessionId}",
       "GET /v1/sessions",
       "GET /v1/sessions/{sessionId}",
+      "DELETE /v1/sessions",
       "DELETE /v1/sessions/{sessionId}",
       "POST /v1/sessions/{sessionId}/commands",
       "GET /v1/sessions/{sessionId}/events",
@@ -360,7 +328,7 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
       "PUT /v1/tenant/model/selection",
       "GET /v1/tenant/usage",
       "GET /v1/tenant/calls/model",
-      "GET /v1/tenant/agent-events",
+      "GET /v1/tenant/workspace-events",
       "GET /v1/tenant/budgets",
       "PUT /v1/tenant/budgets",
     ],
@@ -374,7 +342,7 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
   {
     name: "Credential coverage",
     description:
-      "Which secret of an Agent's vault each of its manifest's MCP servers would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
+      "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
     operations: ["POST /v1/tenant/credential-coverage"],
   },
   {
@@ -415,89 +383,6 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
     ],
   },
 ];
-
-/**
- * Protocol 19's Runtime API tags: agents are definitions at `/v1/agents/{name}`, workspaces keep
- * an Agent's sandbox routes, and triggers, runs and memories are not served.
- */
-function protocol19Tags(tags: readonly Tag[]): Tag[] {
-  const workspace = "/v1/workspaces/{workspaceId}";
-  const instanceOnly = new Set([
-    "PUT /v1/agents/{agentId}",
-    "GET /v1/agents",
-    "GET /v1/agents/{agentId}",
-    "DELETE /v1/agents/{agentId}",
-    "POST /v1/agents/{agentId}/restart",
-    "POST /v1/agents/{agentId}/fork",
-  ]);
-  return tags.flatMap((tag): Tag[] => {
-    switch (tag.name) {
-      case "Agent manifests":
-        return [
-          {
-            ...tag,
-            name: "Agents",
-            description:
-              "Agents (protocol 19): named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session.",
-            operations: tag.operations.map((name) => name.replace("/v1/agent-manifests", "/v1/agents")),
-          },
-        ];
-      case "Agents":
-        return [
-          {
-            ...tag,
-            name: "Workspaces",
-            description:
-              "Where sessions run (protocol 19): an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.",
-            operations: [
-              "POST /v1/workspaces",
-              "PUT /v1/workspaces/{workspaceId}",
-              "GET /v1/workspaces",
-              "GET /v1/workspaces/{workspaceId}",
-              "PATCH /v1/workspaces/{workspaceId}",
-              "DELETE /v1/workspaces/{workspaceId}",
-              ...tag.operations
-                .filter((name) => !instanceOnly.has(name))
-                .map((name) => name.replace("/v1/agents/{agentId}", workspace)),
-            ],
-          },
-        ];
-      case "Triggers":
-      case "Memory":
-        return [];
-      case "Sessions API":
-        return [{ ...tag, operations: [...tag.operations.slice(0, 4), "DELETE /v1/sessions", ...tag.operations.slice(4)] }];
-      default:
-        return [tag];
-    }
-  });
-}
-
-/**
- * Protocol 19's Management API tags: workspaces' events in place of Agents', and coverage of an
- * agent version in a workspace.
- */
-function protocol19ManagementTags(tags: readonly Tag[]): Tag[] {
-  return tags.map((tag): Tag => {
-    switch (tag.name) {
-      case "Models":
-        return {
-          ...tag,
-          operations: tag.operations.map((name) =>
-            name === "GET /v1/tenant/agent-events" ? "GET /v1/tenant/workspace-events" : name,
-          ),
-        };
-      case "Credential coverage":
-        return {
-          ...tag,
-          description:
-            "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
-        };
-      default:
-        return tag;
-    }
-  });
-}
 
 const METHODS = ["get", "head", "put", "post", "delete", "patch"] as const;
 const SERVERS = [
@@ -573,22 +458,21 @@ function document(
   } as OpenApiDocument;
 }
 
-const built = new Map<RuntimeProtocol, { runtime: OpenApiDocument; management: OpenApiDocument }>();
+let built: { runtime: OpenApiDocument; management: OpenApiDocument } | undefined;
 
-/** Both reference documents of `protocol`, built once from every route; throws when one is left out. */
-function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; management: OpenApiDocument } {
-  const done = built.get(protocol);
-  if (done) return done;
+/** Both reference documents, built once from every route; throws when one is left out. */
+function documents(): { runtime: OpenApiDocument; management: OpenApiDocument } {
+  if (built) return built;
   const host = hostRoutes();
   tenantSchemes(host);
-  const runtimeTags = protocol === 19 ? protocol19Tags(RUNTIME_TAGS) : RUNTIME_TAGS;
-  const managementTags = protocol === 19 ? protocol19ManagementTags(MANAGEMENT_TAGS) : MANAGEMENT_TAGS;
+  const runtimeTags = RUNTIME_TAGS;
+  const managementTags = MANAGEMENT_TAGS;
   const all = new OpenApiGeneratorV32([
     ...host.definitions,
-    ...tenantApi(protocol).openAPIRegistry.definitions,
+    ...tenantApi().openAPIRegistry.definitions,
   ]).generateDocument({
     openapi: "3.2.0",
-    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": protocolInfo(protocol) },
+    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": protocolInfo() },
     servers: SERVERS,
   });
   const listed = new Set([...runtimeTags, ...managementTags].flatMap((tag) => tag.operations));
@@ -600,7 +484,7 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
     runtime: document(all, runtimeTags, {
       title: "Nylorun Runtime API",
       description:
-        "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
+        "For developers: agents, workspaces, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
     }),
     management: document(all, managementTags, {
       title: "Nylorun Management API",
@@ -608,16 +492,16 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
         "For operators: the Tenant's models, vaults, signing keys, settings and application keys, at `/v1/tenant/*` on the Tenant's URL, through `@nylorun/admin`. Every operation takes a management key, acting as itself: never for a subject and never from a browser. Management keys are issued only on the Tenant's machine (`nylorun tenant keys put <id> --management`) or from `NYLORUN_MANAGEMENT_KEY_FILE`.",
     }),
   };
-  built.set(protocol, made);
+  built = made;
   return made;
 }
 
-/** The Runtime API's document of `protocol` (default 19): `/openapi/runtime.json` and `/openapi.json`. */
-export function runtimeDocument(protocol: RuntimeProtocol = 19): OpenApiDocument {
-  return documents(protocol).runtime;
+/** The Runtime API's document: `/openapi/runtime.json` and `/openapi.json`. */
+export function runtimeDocument(): OpenApiDocument {
+  return documents().runtime;
 }
 
-/** The Management API's document of `protocol` (default 19): `/openapi/management.json`. */
-export function managementDocument(protocol: RuntimeProtocol = 19): OpenApiDocument {
-  return documents(protocol).management;
+/** The Management API's document: `/openapi/management.json`. */
+export function managementDocument(): OpenApiDocument {
+  return documents().management;
 }

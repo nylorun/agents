@@ -227,7 +227,7 @@ beforeAll(async () => {
     revokedGateway({ call: "text" }),
   ]);
   prefixing = await prefixingGateway();
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   // A manifest header with a credential header's name loses to the credential. The
   // MCP servers name no credential: the vault's secret for their URL is theirs.

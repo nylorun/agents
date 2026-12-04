@@ -55,7 +55,7 @@ import { flowLimitsOf } from "../core/limits.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { bulkOutcomes } from "../harness-api/record.js";
 import type { JsonValue } from "@nylorun/core/define";
-import type { EventWriter, LiveEvent } from "@nylorun/core/contracts";
+import type { EventWriter } from "@nylorun/core/contracts";
 import { redactTokens } from "../harness-api/redact.js";
 import {
   aggregateWaits,
@@ -89,12 +89,7 @@ import type { RunEnd } from "../harness-api/server.js";
 import { touchAgent } from "./agents.js";
 import { endTurn, pauseTurn } from "./turn-timing.js";
 import { hostTuning } from "../tuning.js";
-import {
-  AdvanceAbort,
-  AdvanceDeadlineError,
-  abortKind,
-  type AdvanceAbortKind,
-} from "./worker.js";
+import { AdvanceDeadlineError, abortKind, type AdvanceAbortKind } from "./worker.js";
 
 /**
  * A segment stopped by a `shutdown` or `ownership.lost` abort before it settled. Never
@@ -349,13 +344,10 @@ async function runRemoteSegment(
     const unusable = podUnusable(ctx, segment);
     if (unusable) throw new Error(unusable);
     // A computer's run goes to the harness container; `computer.open` waits for its
-    // seed, runs its setup and passes its start check.
+    // seed and runs its setup.
     const computer = ctx.pods?.computer !== undefined;
     // A new volume being seeded from a disk version takes no turn until it holds it.
     if (!computer && segment.pod?.seeding) throw new HarnessUnavailable();
-    // A pod starting on a new version takes no turn until its harness joins: a start
-    // that fails goes back to the version it ran, and the turn's first segment re-pins to it.
-    if (!computer && segment.pod?.starting) throw new HarnessUnavailable();
     const pod = computer ? undefined : segment.pod?.id;
     if (started.environmentId !== undefined) placed.environment = started.environmentId;
     end = await ctx.harness.offer({

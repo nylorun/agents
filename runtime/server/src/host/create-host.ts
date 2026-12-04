@@ -10,7 +10,6 @@ import type { Logger, TenantModule } from "../tenant/types.js";
 import { createHostApp } from "./app.js";
 import { hostTuning } from "../tuning.js";
 import type { HostConfigFile } from "./config.js";
-import type { RuntimeProtocol } from "../tenant/protocol.js";
 import { isLoopbackHost, type ContainerListen } from "./stack-config.js";
 import {
   bindListener as bind,
@@ -33,8 +32,6 @@ export interface CreateHostOptions {
   coreVersion: string;
   /** Process id reported by `/health`. Defaults to `process.pid`. */
   pid?: number;
-  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`). Default 19. */
-  protocol?: RuntimeProtocol;
   /**
    * Container mode: bind this address and port instead of host.json's, and
    * accept only `allowedHosts` in the `Host` check (replacing the
@@ -91,7 +88,6 @@ export function createHost(options: CreateHostOptions): HostServer {
     hostId: config.hostId,
     coreVersion,
     pid,
-    ...(options.protocol === undefined ? {} : { protocol: options.protocol }),
     ...(options.readiness ? { readiness: options.readiness } : {}),
     ...(options.resourceServer ? { resourceServer: options.resourceServer } : {}),
     listening: () => Boolean(server?.listening),

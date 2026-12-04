@@ -40,7 +40,7 @@ beforeAll(async () => {
       })
     )
     .build();
-  runtime = await startTestTenant({ protocol: 19,
+  runtime = await startTestTenant({ 
     applicationKey: APP,
     modelProvider: async (effect: {
       input?: { prompt?: { kind?: string }[] };

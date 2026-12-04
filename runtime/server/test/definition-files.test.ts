@@ -33,7 +33,7 @@ afterEach(async () => {
 type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, protocol: 19, ...options });
+  const runtime = await startTestTenant({ applicationKey: APP, ...options });
   closers.push(() => runtime.close());
   return runtime;
 }

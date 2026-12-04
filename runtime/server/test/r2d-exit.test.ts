@@ -127,7 +127,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   linearUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
 
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey });
   const coder = Agent({ id: "coder" }).instructions("Write and review code in the workspace.").build();
   const network = { allowedHosts: ["github.com", "registry.npmjs.org"] };

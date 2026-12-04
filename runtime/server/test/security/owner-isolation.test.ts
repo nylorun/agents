@@ -1,7 +1,6 @@
 /**
  * Owner enforcement: two subjects on one Tenant never reach each other's sessions, nor open a
- * session on an Agent guarded for the other (its `owner`; protocol 16, an Environment's
- * `ownerUserId` from protocol 11).
+ * session in a workspace guarded for the other (its `owner`).
  * Another owner's resource answers exactly what a missing one does, so a subject cannot learn
  * which ids exist. Requests without `Nylorun-Subject` keep today's answers.
  */
@@ -45,7 +44,7 @@ it("lists only the subject's own sessions", async () => {
   expect(ids(await tenant.call("GET", "/v1/sessions", { as: ada }))).toEqual(["ada-s"]);
   expect(ids(await tenant.call("GET", "/v1/sessions", { as: bao }))).toEqual(["bao-s"]);
   expect(
-    ids(await tenant.call("GET", "/v1/sessions?agentId=bot", { as: bao }))
+    ids(await tenant.call("GET", "/v1/sessions?workspace=bot", { as: bao }))
   ).toEqual(["bao-s"]);
   expect(ids(await tenant.call("GET", "/v1/sessions"))).toEqual(["ada-s", "bao-s"]);
 });
@@ -125,35 +124,35 @@ it("answers PUT on another owner's session id with 404, not 409", async () => {
   expect(mismatch.status).toBe(409);
 });
 
-it("refuses secret writes to a subject without agents:write, its own Agent included", async () => {
+it("refuses secret writes to a subject without workspaces:write, its own workspace included", async () => {
   const { environmentId, secretName } = adaEnvironment;
   const body = { requestId: "steal", type: "bearer", url: "https://mcp.example.com/tools", value: "mine" };
   for (const [method, path, sent] of [
-    ["PUT", `/v1/agents/${environmentId}/secrets/${secretName}`, body],
-    ["DELETE", `/v1/agents/${environmentId}/secrets/${secretName}`, undefined],
-    ["PUT", `/v1/agents/${environmentId}`, { requestId: "take", manifest: "bot", owner: null }],
-    ["DELETE", `/v1/agents/${environmentId}`, undefined],
+    ["PUT", `/v1/workspaces/${environmentId}/secrets/${secretName}`, body],
+    ["DELETE", `/v1/workspaces/${environmentId}/secrets/${secretName}`, undefined],
+    ["PATCH", `/v1/workspaces/${environmentId}`, { requestId: "take", owner: null }],
+    ["DELETE", `/v1/workspaces/${environmentId}`, undefined],
   ] as const)
     for (const as of [ada, bao]) {
       const reply = await tenant.call(method, path, { as, ...(sent ? { body: sent } : {}) });
       expect(reply.status, `${method} ${path}`).toBe(403);
     }
   // Nothing changed: the guard and the secret are still there.
-  const view = await tenant.call("GET", `/v1/agents/${environmentId}`);
+  const view = await tenant.call("GET", `/v1/workspaces/${environmentId}`);
   expect(view.body.owner).toBe(ada.subject);
   expect(
-    (await tenant.call("GET", `/v1/agents/${environmentId}/secrets`)).body.secrets.map(
+    (await tenant.call("GET", `/v1/workspaces/${environmentId}/secrets`)).body.secrets.map(
       (secret: { name: string }) => secret.name
     )
   ).toEqual([secretName]);
-  // A subject sees only its own sessions on an Agent.
-  expect((await tenant.call("GET", `/v1/agents/${environmentId}`, { as: bao })).body.sessions).toEqual([]);
+  // A subject sees only its own sessions in a workspace.
+  expect((await tenant.call("GET", `/v1/workspaces/${environmentId}`, { as: bao })).body.sessions).toEqual([]);
 });
 
 it("refuses the Management API to a subject (protocol 8)", async () => {
   for (const [method, path, body] of [
-    ["POST", "/v1/tenant/credential-coverage", { agentId: adaEnvironment.environmentId }],
-    ["POST", "/v1/tenant/mcp/preview", { url: "https://mcp.example.com/tools", agentId: adaEnvironment.environmentId }],
+    ["POST", "/v1/tenant/credential-coverage", { agent: "bot", workspace: adaEnvironment.environmentId }],
+    ["POST", "/v1/tenant/mcp/preview", { url: "https://mcp.example.com/tools", workspace: adaEnvironment.environmentId }],
     ["GET", "/v1/tenant", undefined],
   ] as const)
     for (const as of [ada, bao]) {
@@ -172,33 +171,34 @@ it("refuses the Management API to a subject (protocol 8)", async () => {
     }
 });
 
-it("does not let a session open on an Agent guarded for another owner", async () => {
+it("does not let a session open in a workspace guarded for another owner", async () => {
   const other = await createSession(tenant, "bao-v", bao, {
-    agent: adaEnvironment.environmentId,
+    workspace: adaEnvironment.environmentId,
   });
   const missing = await createSession(tenant, "bao-v", bao, {
-    agent: "env-missing",
+    workspace: "env-missing",
   });
-  // Acting for a person: exactly the 404 of a missing Agent.
+  // Acting for a person: exactly the 404 of a missing workspace, which names the id it was sent.
   expect(other.status).toBe(404);
-  expect(other.text).toBe(missing.text);
+  expect(other.text.replaceAll(adaEnvironment.environmentId, "<id>")).toBe(missing.text.replaceAll("env-missing", "<id>"));
   expect((await tenant.call("GET", "/v1/sessions/bao-v")).status).toBe(404);
-  // Its own Agent opens.
+  // Its own workspace opens.
   const own = await createSession(tenant, "bao-v2", bao, {
-    agent: baoEnvironment.environmentId,
+    workspace: baoEnvironment.environmentId,
   });
   expect(own.status).toBe(200);
-  expect(own.body).toMatchObject({ agentId: baoEnvironment.environmentId, manifest: { name: "bot", version: 1 } });
+  expect(own.body).toMatchObject({ workspace: baoEnvironment.environmentId, agent: { name: "bot", version: 1 } });
   // Without a subject, the mismatch is a 403 that names it.
   const operator = await tenant.call("PUT", "/v1/sessions/op-v", {
     body: {
       requestId: "op-v",
-      agent: adaEnvironment.environmentId,
+      agent: "bot",
+      workspace: adaEnvironment.environmentId,
       ownerUserId: bao.subject,
     },
   });
   expect(operator.status).toBe(403);
-  expect(operator.body.code).toBe("agent_owner_mismatch");
+  expect(operator.body.code).toBe("workspace_owner_mismatch");
   // The removed fields are refused, not ignored (protocols 11 and 16).
   for (const extra of [
     { vaultIds: ["vlt_x"] },
@@ -211,14 +211,14 @@ it("does not let a session open on an Agent guarded for another owner", async ()
   }
 });
 
-it("refuses a turn when the Agent's guard moves to another owner", async () => {
+it("refuses a turn when the workspace's guard moves to another owner", async () => {
   const environmentId = "env-moved";
   await createEnvironment(tenant, bao, { id: environmentId });
   expect(
-    (await createSession(tenant, "bao-moved", bao, { agent: environmentId })).status
+    (await createSession(tenant, "bao-moved", bao, { workspace: environmentId })).status
   ).toBe(200);
-  const moved = await tenant.call("PUT", `/v1/agents/${environmentId}`, {
-    body: { requestId: "move", manifest: "bot", owner: ada.subject },
+  const moved = await tenant.call("PATCH", `/v1/workspaces/${environmentId}`, {
+    body: { requestId: "move", owner: ada.subject },
   });
   expect(moved.status).toBe(200);
   const turn = await tenant.call("POST", "/v1/sessions/bao-moved/commands", {
@@ -226,5 +226,5 @@ it("refuses a turn when the Agent's guard moves to another owner", async () => {
     body: { requestId: "m-moved", idempotencyKey: "m-moved", type: "message", content: "hi" },
   });
   expect(turn.status).toBe(403);
-  expect(turn.body.code).toBe("agent_owner_mismatch");
+  expect(turn.body.code).toBe("workspace_owner_mismatch");
 });

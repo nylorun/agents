@@ -1,5 +1,5 @@
 /**
- * A workspace's lifecycle stream (protocol 19): the events of `WORKSPACE_EVENT_TYPES` on the
+ * A workspace's lifecycle stream: the events of `WORKSPACE_EVENT_TYPES` on the
  * `nylorun.workspace-event/1` envelope. It is the same stream as an Agent's
  * (`nylorun_streams.workspace_events`, `agent.ts`), numbered from 0 per workspace id:
  *
@@ -9,7 +9,7 @@
  *   lifecycle, egress) is written as the Agent's event, which the code that runs the sandbox
  *   records for either, and read as the workspace's (`asWorkspaceEvent`).
  *
- * So a protocol 19 read shows only `workspace.*` events, and a protocol 18 read only `agent.*`.
+ * So a read shows only `workspace.*` events.
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -91,13 +91,8 @@ const SHARED: Partial<Record<AgentEventType, WorkspaceEventType>> = {
   "agent.egress": "workspace.egress",
 };
 
-/** Whether a stored event is an Agent's (protocol 18 reads show only these). */
-export function isAgentEvent(event: AgentEvent | WorkspaceEvent): event is AgentEvent {
-  return event.schema === AGENT_EVENT_SCHEMA;
-}
-
 /**
- * A stored event of a workspace's stream as protocol 19 reads it: a workspace event as it is,
+ * A stored event of a workspace's stream as a read shows it: a workspace event as it is,
  * an Agent event its sandbox recorded renamed, and undefined for one only an Agent has.
  */
 export function asWorkspaceEvent(event: AgentEvent | WorkspaceEvent): WorkspaceEvent | undefined {

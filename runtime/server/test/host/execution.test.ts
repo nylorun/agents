@@ -5,7 +5,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { TenantStatusSchema } from "@nylorun/core/contracts";
+import { TenantStatusV19Schema } from "@nylorun/core/contracts";
 import { MemoryExecution } from "../../src/execution/memory.js";
 import type {
   AdvanceResult,
@@ -283,7 +283,7 @@ describe("Tenant status", () => {
     });
     const runtime = await boot({ execution: created.tenantExecution });
     open.push(runtime);
-    const status = TenantStatusSchema.parse(
+    const status = TenantStatusV19Schema.parse(
       await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()
     );
     expect(asked).toEqual([runtime.tenantId]);
@@ -314,7 +314,7 @@ describe("Tenant status", () => {
     open.push(runtime);
     const response = await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() });
     expect(response.status).toBe(200);
-    expect(TenantStatusSchema.parse(await response.json()).execution).toEqual({
+    expect(TenantStatusV19Schema.parse(await response.json()).execution).toEqual({
       stuckInvocations: [],
       error: "admin API unreachable",
     });
@@ -323,7 +323,7 @@ describe("Tenant status", () => {
   it("omits execution when the execution cannot report stuck invocations", async () => {
     const runtime = await boot({});
     open.push(runtime);
-    const status = TenantStatusSchema.parse(
+    const status = TenantStatusV19Schema.parse(
       await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()
     );
     expect(status.execution).toBeUndefined();

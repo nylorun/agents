@@ -126,7 +126,12 @@ async function namedWorkspace(
 /** Refuses a session of `ownerUserId` in `workspace` when its owner guard names another owner. */
 function checkWorkspaceOwner(workspace: Environment, ownerUserId: string, opaque: boolean): void {
   if (workspace.ownerUserId === undefined || workspace.ownerUserId === ownerUserId) return;
-  if (opaque) fail(404, `No workspace has the id ${workspace.id}.`, { code: "workspace_not_found" });
+  // The same 404 as a workspace that is not there (`namedWorkspace`): a guard tells nothing.
+  if (opaque)
+    fail(404, `No workspace has the id ${workspace.id}, and no session of yours does.`, {
+      code: "workspace_not_found",
+      fix: "Name a workspace (GET /v1/workspaces) or a session, or leave workspace out for a workspace of the session's own.",
+    });
   fail(403, `Workspace ${workspace.id} is for another owner's sessions (its owner guard).`, {
     code: "workspace_owner_mismatch",
     fix: "Open the session for that owner, or in another workspace.",

@@ -47,9 +47,9 @@ import { deleteWorkspace as deleteWorkspaceIn } from "./session-delete.js";
 import type { DeleteWorkspaceResponse } from "@nylorun/core/contracts";
 import type { VaultActor } from "../vault/service.js";
 
-/** The owner guard a protocol 19 token caller's own workspace gets: its subject. */
+/** The owner guard a token caller's own workspace gets: its subject. */
 function ownGuardOf(scope: AuthScope): string | undefined {
-  return scope.kind === "token" && scope.workspaces !== undefined ? scope.subject : undefined;
+  return scope.kind === "token" ? scope.subject : undefined;
 }
 
 /** What a workspace with no sandbox yet runs: nothing, on our harness. */

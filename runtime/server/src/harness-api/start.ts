@@ -27,8 +27,6 @@ import { sandboxWorkspaceOf } from "../sandbox/share.js";
 import { ownedTx } from "../store/ownership.js";
 import type { SandboxPodState, Tx } from "../store/types.js";
 import { harnessOf, type Lease, type Session, type TenantContext } from "../tenant/context.js";
-import { repinTurn } from "../tenant/agent-versions.js";
-import { protocolOf } from "../tenant/protocol.js";
 import { noteSessionModel, sessionModelRecordOf } from "../tenant/session-model.js";
 import { HARNESS_ID } from "../sandbox/placement.js";
 import {
@@ -93,8 +91,6 @@ export interface SegmentStart {
     readonly id: string;
     readonly pod: SandboxPodState;
     readonly seeding?: boolean;
-    /** It starts on a new version and has not joined yet: a failed start goes back. */
-    readonly starting?: boolean;
   };
   /** The turn's span context: what `TurnStart.trace` hands the harness. */
   readonly trace?: TraceContext;
@@ -124,9 +120,7 @@ export async function startSegment(
     id,
     lease.epoch,
     async (t, current) => {
-      // A turn's first segment runs the version its Agent runs now; in protocol 19 a session
-      // keeps the version it pinned when it opened.
-      if (options.harness && protocolOf(ctx) !== 19 && (await repinTurn(t, current))) await t.put("sessions", id, current);
+      // A session keeps the version it pinned when it opened: no segment re-pins it.
       // The model the segment's calls use, and why: `session.model` when it changed since.
       if (
         options.harness &&
@@ -180,7 +174,6 @@ export async function startSegment(
                 id: resource.id,
                 pod: resource.pod,
                 ...(resource.diskSeed ? { seeding: true } : {}),
-                ...(resource.startCheck ? { starting: true } : {}),
               },
             }
           : {}),

@@ -290,7 +290,7 @@ beforeAll(async () => {
       })),
     ),
   ]);
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
 
   // The operator's part: the agent manifest, each credential a slot of its runtime section.

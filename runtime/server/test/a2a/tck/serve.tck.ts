@@ -29,7 +29,6 @@ const model: ModelProvider = async () => ({ output: [{ type: "text", text: "Hell
 
 it.runIf(process.env.NYLORUN_A2A_TCK === "1")("serves an example agent for the A2A TCK", async () => {
   const runtime = await startTestTenant({
-    protocol: 19,
     vaultKek: null,
     modelProvider: model,
     // Pushes reach the TCK's webhook receiver on this machine, on a port it picks.

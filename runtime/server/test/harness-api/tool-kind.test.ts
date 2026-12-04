@@ -53,7 +53,7 @@ async function start(kind: "none" | "pod") {
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   const env = `env-${kind}`;
   await deploy(runtime.url, server, plain, { id: env, ...(kind === "none" ? {} : { runtime: { kind } }) });
-  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: env, ownerUserId: "u" });
+  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", workspace: env, ownerUserId: "u" });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const leased = acme.request("lease", {});
   const sent = await call(runtime, "POST", "/v1/sessions/s1/commands", {

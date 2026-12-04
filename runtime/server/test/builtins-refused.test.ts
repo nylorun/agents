@@ -1,8 +1,9 @@
 /**
- * The Runtime does not save new versions that use the memory or triggers built-ins:
- * `PUT /v1/agent-manifests/{name}` answers `400 builtin_unavailable` with the fields and a `fix`,
- * for agent manifest v8 and v9 and for agent folders, and a dry run lists the refusal in its
- * errors. Versions saved before still read and still run.
+ * The Runtime does not publish new versions that use the memory or triggers built-ins:
+ * `PUT /v1/agents/{name}` answers `400 builtin_unavailable` with the fields and a `fix`, for
+ * agent manifest v8 and v9 and for agent folders, and a dry run lists the refusal in its errors.
+ * Versions saved before still read, but run nothing: a session does not open on one, and a
+ * session opened on one before starts no new turn.
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -10,10 +11,12 @@ import { AGENT_FOLDER_MEDIA_TYPE, type AgentManifestV9, type RuntimeSection } fr
 import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
-import { manifestOf, openSession, putAgent, storeVersion, writeManifest } from "./support/agents.js";
+import { manifestOf, openSession, putAgent, saveManifest, storeVersion, writeManifest } from "./support/agents.js";
+import { withTestSessionStore } from "./support/store.js";
+import type { Session } from "../src/tenant/context.js";
 
 const APP = "builtins-refused-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "18" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "19" };
 const encoder = new TextEncoder();
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" }] });
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
@@ -56,7 +59,7 @@ async function saveFolder(name: string, files: Record<string, string>): Promise<
   }
   return call(
     "PUT",
-    `/v1/agent-manifests/${name}`,
+    `/v1/agents/${name}`,
     { format: "nylorun.folder.v2", entries: entries.map(({ path, size, sha256 }) => ({ path, size, sha256 })) },
     { "content-type": AGENT_FOLDER_MEDIA_TYPE },
   );
@@ -89,7 +92,7 @@ describe("publish refuses memory, triggers and selfWake", () => {
     );
     expectRefused(all, ["harness.memory", "harness.engine.triggers", "runtime.triggers", "runtime.selfWake"]);
     for (const name of ["v8-memory", "v8-engine", "v8-triggers", "v8-wake", "v8-all"])
-      expect((await call("GET", `/v1/agent-manifests/${name}`)).status).toBe(404);
+      expect((await call("GET", `/v1/agents/${name}`)).status).toBe(404);
     // What it does not refuse: selfWake off, and no triggers.
     const plain = await writeManifest(runtime.url, headers, manifestOf(bot, { name: "v8-plain", runtime: { kind: "none", selfWake: false, triggers: {} } as RuntimeSection }));
     expect(plain.status, JSON.stringify(plain.body)).toBe(200);
@@ -122,28 +125,34 @@ describe("publish refuses memory, triggers and selfWake", () => {
     expect((plan.body.errors as string[]).join(" ")).toContain("harness.memory");
   });
 
-  it("still reads and runs a version saved before", async () => {
+  it("still reads a version saved before, and runs nothing on it", async () => {
     const version = await storeVersion(
       runtime,
       manifestOf(bot, { name: "kept", memory: { access: "read_write" }, runtime: { kind: "none", triggers: trigger, selfWake: true } as RuntimeSection }),
     );
-    const read = await call("GET", "/v1/agent-manifests/kept");
+    const read = await call("GET", "/v1/agents/kept");
     expect(read.status).toBe(200);
     expect(read.body).toMatchObject({ version, manifest: { harness: { memory: { access: "read_write" } } } });
-    await putAgent(runtime.url, headers, "kept", { manifest: "kept" });
-    const opened = await openSession(runtime.url, headers, "kept-1", { agent: "kept", ownerUserId: "ada" });
+    await putAgent(runtime.url, headers, "kept", {} as never);
+    // A session does not open on it.
+    const refused = await openSession(runtime.url, headers, "kept-0", { agent: "kept", ownerUserId: "ada" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "builtin_unavailable" });
+
+    // A session opened on it before keeps its history, and its next turn is refused.
+    await saveManifest(runtime.url, headers, manifestOf(bot, { name: "plain" }));
+    const opened = await openSession(runtime.url, headers, "kept-1", { agent: "plain", workspace: "kept", ownerUserId: "ada" });
     expect(opened.status, await opened.clone().text()).toBe(200);
+    await withTestSessionStore(runtime, (store) =>
+      store.tx(async (t) => {
+        const session = (await t.lockSession<Session>("kept-1"))!;
+        session.definition = { name: "kept", version };
+        await t.put("sessions", "kept-1", session);
+      }),
+    );
     const sent = await call("POST", "/v1/sessions/kept-1/commands", { type: "message", requestId: "r1", idempotencyKey: "k1", content: "Hi." });
-    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
-    const deadline = Date.now() + 20_000;
-    for (;;) {
-      const session = await call("GET", "/v1/sessions/kept-1");
-      if (session.body.activeTurnId === null && session.body.queuedMessages === 0) {
-        expect(session.body.status).not.toBe("failed");
-        break;
-      }
-      if (Date.now() > deadline) throw new Error(`timed out; last ${JSON.stringify(session.body)}`);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    expect(sent.status, JSON.stringify(sent.body)).toBe(409);
+    expect(sent.body).toMatchObject({ code: "builtin_unavailable", fix: expect.stringContaining("Publish a version without them") });
+    expect((await call("GET", "/v1/sessions/kept-1")).status).toBe(200);
   });
 });

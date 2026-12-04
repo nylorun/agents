@@ -30,6 +30,7 @@ import { Hono, type Context } from "hono";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import {
   checkCompatibility,
+  HOST_PROTOCOL,
   PROTOCOL_HEADER,
   TENANT_HEADER,
   type ErrorCode,
@@ -37,7 +38,6 @@ import {
 } from "@nylorun/core/compatibility";
 import type { Logger, NodeBindings, TenantModule } from "../tenant/types.js";
 import { RUNTIME_VERSION } from "../version.js";
-import { hostProtocolOf, type RuntimeProtocol } from "../tenant/protocol.js";
 import { context as otelContext } from "@opentelemetry/api";
 import { findTenantRoute, findTenantRoutePattern } from "../api/http/app.js";
 import { CLIENT_HEADER, clientOf, endRequest, methodOf, OTHER_ROUTE, startServerSpan } from "../telemetry/http.js";
@@ -79,8 +79,6 @@ export interface HostAppOptions {
   hostId: string;
   coreVersion: string;
   pid: number;
-  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`): its routes and its range. Default 19. */
-  protocol?: RuntimeProtocol;
   readiness?: () => Promise<{ ok: boolean; checks: Record<string, boolean> }>;
   /** The public URL and trusted issuers the OAuth metadata and challenges name. */
   resourceServer?: ResourceServerConfig;
@@ -92,8 +90,7 @@ export interface HostAppOptions {
 export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
   const { module, logger } = options;
   const resourceServer = options.resourceServer ?? {};
-  const protocolSpoken = options.protocol ?? 19;
-  const range = hostProtocolOf(protocolSpoken);
+  const range = HOST_PROTOCOL;
   const app = new Hono<HostEnv>();
 
   app.use(async (c, next) => {
@@ -101,7 +98,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
     const clock = performance.now();
     const { incoming } = c.env;
     // Telemetry: the request's server span, active for all it runs, and its duration.
-    const route = routeOf(incoming, protocolSpoken);
+    const route = routeOf(incoming);
     const labels = {
       method: methodOf(incoming.method),
       route,
@@ -148,7 +145,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
     }
     // CORS is the operator's proxy's: an OPTIONS request gets no CORS header.
     if (incoming.method === "OPTIONS")
-      return new Response(null, { status: 204, headers: { allow: protocolSpoken === 19 ? ALLOWED_METHODS_19 : ALLOWED_METHODS } });
+      return new Response(null, { status: 204, headers: { allow: ALLOWED_METHODS } });
     await next();
   });
 
@@ -158,7 +155,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
       requestHasBody(incoming) &&
       !isJsonContentType(headerValue(incoming, "content-type")) &&
       // An artifact upload's body is the file itself, of any type.
-      tenantRouteOf(incoming, protocolSpoken)?.bytes !== true
+      tenantRouteOf(incoming)?.bytes !== true
     )
       return rejectedResponse(
         415,
@@ -204,9 +201,9 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
 
     // The two APIs' descriptions: public, as the npm package that ships them.
     if ((pathname === "/openapi.json" || pathname === "/openapi/runtime.json") && incoming.method === "GET")
-      return jsonResponse(200, runtimeDocument(protocolSpoken), { "cache-control": "no-cache" });
+      return jsonResponse(200, runtimeDocument(), { "cache-control": "no-cache" });
     if (pathname === "/openapi/management.json" && incoming.method === "GET")
-      return jsonResponse(200, managementDocument(protocolSpoken), { "cache-control": "no-cache" });
+      return jsonResponse(200, managementDocument(), { "cache-control": "no-cache" });
 
     // RFC 9728: where the Runtime API's tokens come from. None without trusted issuers.
     if (isProtectedResourcePath(pathname) && incoming.method === "GET") {
@@ -223,7 +220,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
 
     const protocol = headerValue(incoming, PROTOCOL_HEADER);
     // A generic OAuth client sends neither header: answer it the challenge, not the 426.
-    const route = tenantRouteOf(incoming, protocolSpoken);
+    const route = tenantRouteOf(incoming);
     if (
       protocol === undefined &&
       headerValue(incoming, "authorization") === undefined &&
@@ -297,9 +294,7 @@ export function createHostApp(options: HostAppOptions): Hono<HostEnv> {
 }
 
 /** The methods the Runtime serves, for an `OPTIONS` answer's `Allow`. */
-const ALLOWED_METHODS = "GET, POST, PUT, DELETE, OPTIONS";
-/** Protocol 19 adds `PATCH` (`PATCH /v1/workspaces/{id}`). */
-const ALLOWED_METHODS_19 = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+const ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 
 function isProtectedResourcePath(pathname: string): boolean {
   return pathname === PROTECTED_RESOURCE_PATH || pathname.startsWith(`${PROTECTED_RESOURCE_PATH}/`);
@@ -319,10 +314,10 @@ function segmentsOf(incoming: IncomingMessage): string[] | undefined {
 }
 
 /** The Tenant route a request names, if any; a malformed path names none. */
-function tenantRouteOf(incoming: IncomingMessage, protocol: RuntimeProtocol) {
+function tenantRouteOf(incoming: IncomingMessage) {
   const segments = segmentsOf(incoming);
   if (segments?.[0] !== "v1") return undefined;
-  return findTenantRoute(incoming.method ?? "GET", segments, protocol);
+  return findTenantRoute(incoming.method ?? "GET", segments);
 }
 
 /** The Host's own routes, as `http.route` names them. */
@@ -339,7 +334,7 @@ const HOST_ROUTES: ReadonlySet<string> = new Set([
  * A request's `http.route`: the Host's own route, or the Tenant route's declared pattern; `other`
  * for anything else, so an id never becomes a label.
  */
-function routeOf(incoming: IncomingMessage, protocol: RuntimeProtocol): string {
+function routeOf(incoming: IncomingMessage): string {
   const pathname = pathnameOf(incoming);
   if (HOST_ROUTES.has(pathname)) return pathname;
   if (isProtectedResourcePath(pathname)) return PROTECTED_RESOURCE_PATH;
@@ -347,9 +342,9 @@ function routeOf(incoming: IncomingMessage, protocol: RuntimeProtocol): string {
   if (segments?.[0] !== "v1") return OTHER_ROUTE;
   const method = (incoming.method ?? "GET").toUpperCase();
   return (
-    findTenantRoutePattern(method, segments, protocol) ??
+    findTenantRoutePattern(method, segments) ??
     // Hono answers a HEAD request with the GET route.
-    (method === "HEAD" ? findTenantRoutePattern("GET", segments, protocol) : undefined) ??
+    (method === "HEAD" ? findTenantRoutePattern("GET", segments) : undefined) ??
     OTHER_ROUTE
   );
 }

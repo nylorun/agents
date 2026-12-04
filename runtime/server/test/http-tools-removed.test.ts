@@ -33,7 +33,7 @@ let service: Server;
 let hits = 0;
 let serviceUrl: string;
 beforeAll(async () => {
-  runtime = await startTestTenant({ protocol: 19, applicationKey: "http-tools-removed-app-key-aaaaaaa", modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: "http-tools-removed-app-key-aaaaaaa", modelProvider: model });
   headers = runtime.headers();
   service = createServer((_req, res) => {
     hits += 1;

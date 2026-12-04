@@ -71,7 +71,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
 
   it("stops a runaway loop at the turn's token cap", { timeout: 30_000 }, async () => {
     const provider = runaway();
-    const runtime = await startTestTenant({ protocol: 19,
+    const runtime = await startTestTenant({ 
       applicationKey: APP,
       useHostModel: true,
       modelCall: { retryBaseDelayMs: 1 },

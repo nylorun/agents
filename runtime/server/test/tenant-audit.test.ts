@@ -283,11 +283,11 @@ describe("vault credentials on the Tenant's stream", () => {
       server,
       manifestOf(Agent({ id: "bot", name: "Bot" }).mcp({ remote: { type: "streamable-http", url } }).build()),
     );
-    expect((await call("PUT", "/v1/agents/shared", { manifest: "bot" })).status).toBe(200);
+    expect((await call("PUT", "/v1/workspaces/shared", {})).status).toBe(200);
     // Written by the application key acting for a person: the event names both.
-    const acting = { ...server, "nylorun-subject": "u:ann", "nylorun-scopes": "agents:write" };
-    expect((await call("PUT", "/v1/agents/shared/secrets/token", { type: "bearer", url, value: TOKEN }, acting)).status).toBe(200);
-    expect((await call("PUT", "/v1/sessions/s-1", { requestId: "open-1", agent: "shared", ownerUserId: "u:ann" })).status).toBe(200);
+    const acting = { ...server, "nylorun-subject": "u:ann", "nylorun-scopes": "workspaces:write" };
+    expect((await call("PUT", "/v1/workspaces/shared/secrets/token", { type: "bearer", url, value: TOKEN }, acting)).status).toBe(200);
+    expect((await call("PUT", "/v1/sessions/s-1", { requestId: "open-1", agent: "bot", workspace: "shared", ownerUserId: "u:ann" })).status).toBe(200);
     expect(
       (await call("POST", "/v1/sessions/s-1/commands", { type: "message", requestId: "m-1", idempotencyKey: "m-1", content: "go" }))
         .status,
@@ -300,7 +300,7 @@ describe("vault credentials on the Tenant's stream", () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    expect((await call("DELETE", "/v1/agents/shared/secrets/token")).status).toBe(200);
+    expect((await call("DELETE", "/v1/workspaces/shared/secrets/token")).status).toBe(200);
 
     const admin = createManagementClient({ url: runtime.url, key: MANAGEMENT });
     const events = await allEvents(admin, ["credential.created", "credential.used", "credential.deleted"]);

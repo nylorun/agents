@@ -33,7 +33,7 @@ import {
   type RecordedOutcome,
 } from "@nylorun/core/harness-api";
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
-import { isSandboxToolName, type AgentManifest } from "@nylorun/core/define";
+import { isSandboxToolName } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import {
   isFlowEffect,
@@ -67,10 +67,7 @@ import { redactTokens } from "./redact.js";
 import { toolCallDecision } from "../gates/policy.js";
 import type { Tx } from "../store/types.js";
 import { traceKey } from "../traces/key.js";
-import { armTrigger, serveRuntimeTool } from "../tenant/triggers.js";
-import { serveTriggersTool, triggersRefusal } from "../tenant/agent-triggers.js";
 import { serveMemoryTool } from "../memory/tool.js";
-import type { AgentTriggerRow } from "../store/types.js";
 import { effectSpanOf, traceparentOf, turnTraceIdOf, type TraceKey } from "../traces/ids.js";
 import {
   firstSend,
@@ -139,10 +136,7 @@ export async function recordIntent(
   const request = effect as HostEffect;
   // Read before the transaction: the first read of the Tenant may create the key.
   const key = await traceKey(ctx.store);
-  /** Triggers a `triggers` call wrote: armed once the transaction commits. */
-  const toArm: AgentTriggerRow[] = [];
   const answer = await ctx.store.tx(async (t): Promise<IntentAnswer | "flow"> => {
-    toArm.length = 0;
     const s = await ownedSession(t, lease, request.sessionId);
     if (s.status === "cancelled" || s.activeTurnId !== request.turnId) throw TURN_CANCELLED();
     // A tool call's span context, kept on its row.
@@ -177,7 +171,7 @@ export async function recordIntent(
         runtimeOperationOf((existing.request as HostEffect).target) !== undefined &&
         existing.approval?.approved === true
       )
-        return { status: "completed", outcome: await serveRuntimeRow(t, s, existing, scope, toArm) };
+        return { status: "completed", outcome: await serveRuntimeRow(t, s, existing, scope) };
       // A tool call a crash, a shutdown or a lost gate hop interrupted.
       if (existing.status === "invoking" && existing.request.kind === "tool")
         return resend(t, s, existing, recoversToolCalls(ctx));
@@ -261,7 +255,7 @@ export async function recordIntent(
           ? { kind: "failed", code: "tool.unknown", message: `The Runtime does not serve ${listed} to this agent` }
           : undefined;
       // Off means off: a call the session's agent cannot make is refused unasked.
-      const unavailable = unlisted ?? (operation === "triggers" ? await triggersRefusal(t, s, request) : undefined);
+      const unavailable = unlisted;
       if (unavailable) {
         row.attempts = 0;
         return { status: "completed", outcome: await settleToolRow(t, s, row, unavailable, { writer: coreIn(scope) }) };
@@ -285,7 +279,7 @@ export async function recordIntent(
       }
       const decided = await bypolicy(t, s, row, "runtime");
       if (decided) return decided;
-      return { status: "completed", outcome: await serveRuntimeRow(t, s, row, scope, toArm) };
+      return { status: "completed", outcome: await serveRuntimeRow(t, s, row, scope) };
     }
     const refused = request.kind === "tool" ? refusal(s, request) : undefined;
     if (refused) {
@@ -319,14 +313,6 @@ export async function recordIntent(
     await t.put("effects", request.effectId, row);
     return { status: "execute", ...(row.traceparent ? { traceparent: row.traceparent } : {}) };
   });
-  // No I/O in the transaction: the triggers it wrote are armed now; the sweep arms what this misses.
-  for (const row of toArm)
-    await armTrigger(ctx, row).catch((error: unknown) =>
-      ctx.config.logger.warn("trigger not armed after its call; the sweep arms it", {
-        triggerId: row.triggerId,
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
   if (answer !== "flow") return answer;
   if (!isFlowEffect(request)) return { status: "pending" };
   return resolveNewFlowEffect(ctx, request, signal, lease);
@@ -342,27 +328,28 @@ async function listsRuntimeTool(t: Tx, s: Session, agentId: string | undefined, 
 }
 
 /**
- * Serves the `runtime` effect of tool row `row` in `t` and settles the row:
- * `memory`, `schedule_wake`, `triggers` or `update_plan`. Rows a `triggers` call wrote go on
- * `toArm`. (`ask` and `request_connection` wait for a person instead: `respond` settles them.)
+ * Serves the `runtime` effect of tool row `row` in `t` and settles the row: `memory` or
+ * `update_plan`. `schedule_wake` and `triggers` are not served: a version that declares them
+ * starts no turn (`builtin_unavailable`), so a call is a failure the model reads. (`ask` and
+ * `request_connection` wait for a person instead: `respond` settles them.)
  */
 async function serveRuntimeRow(
   t: Tx,
   s: Session,
   row: StoredEffect,
   scope: RecordScope,
-  toArm: AgentTriggerRow[],
 ): Promise<{ value: unknown }> {
   const request = row.request as HostEffect;
   const operation = runtimeOperationOf(request.target);
   let served: unknown;
   if (operation === "memory") served = await serveMemoryTool(t, s, request);
   else if (operation === "update_plan") served = await recordPlan(t, s, request, scope);
-  else if (operation === "triggers") {
-    const result = await serveTriggersTool(t, s, request);
-    toArm.push(...result.arm);
-    served = result.outcome;
-  } else served = await serveRuntimeTool(t, s, request);
+  else
+    served = {
+      kind: "failed",
+      code: "tool.unavailable",
+      message: `This Runtime does not serve ${operation ?? "this tool"}: agent triggers and wakes are not available.`,
+    };
   return settleToolRow(t, s, row, served, { writer: coreIn(scope) });
 }
 

@@ -56,7 +56,7 @@ function scripted(plays: { root: Call[]; child?: Call[] }) {
 }
 
 async function boot(modelProvider: ModelProvider): Promise<Runtime> {
-  const runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider });
+  const runtime = await startTestTenant({ applicationKey: APP, modelProvider });
   closers.push(() => runtime.close());
   return runtime;
 }

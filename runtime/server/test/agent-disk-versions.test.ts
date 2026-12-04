@@ -1,8 +1,7 @@
 /**
- * Disk versions of a pod Agent: a snapshot keeps a version of the workspace (an unchanged one
- * makes none), a restore gives the pod a new volume seeded from one before its next use, `from`
- * creates a new Agent from another's version that then diverges, versions list and delete, a
- * turn holds the disk, and deleting the Agent deletes its versions.
+ * Disk versions of a pod workspace: a snapshot keeps a version of `/workspace` (an unchanged one
+ * makes none), a restore gives the pod a new volume seeded from one before its next use, versions
+ * list and delete, a turn holds the disk, and deleting the workspace deletes its versions.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -42,14 +41,25 @@ async function call(method: string, path: string, body?: unknown) {
   }
   return { status: response.status, body: parsed };
 }
-const path = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
-/** `PUT /v1/agents/{id}` from manifest `manifest` (default `ws`, kind pod). */
-const make = (id: string, body: Record<string, unknown> = {}) => call("PUT", path(id), { manifest: "ws", ...body });
+const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
+/** The agent each workspace's sessions run (default `ws`, kind pod). */
+const agentOf = new Map<string, string>();
+/** `PUT /v1/workspaces/{id}`, whose sessions run agent `agent`. */
+const make = (id: string, agent = "ws") => {
+  agentOf.set(id, agent);
+  return call("PUT", path(id), {});
+};
 let opened = 0;
-async function session(agent: string): Promise<string> {
+/** A new session in workspace `workspace`, on its agent: its sandbox follows the agent's version. */
+async function session(workspace: string): Promise<string> {
   opened += 1;
   const id = `disk-s${opened}`;
-  const reply = await call("PUT", `/v1/sessions/${id}`, { requestId: id, agent, ownerUserId: "app:ada" });
+  const reply = await call("PUT", `/v1/sessions/${id}`, {
+    requestId: id,
+    agent: agentOf.get(workspace) ?? "ws",
+    workspace,
+    ownerUserId: "app:ada",
+  });
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
   return id;
 }
@@ -67,11 +77,11 @@ afterAll(async () => {
   await runtime?.close();
 });
 
-describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
+describe("disk versions of a pod workspace", { timeout: 60_000 }, () => {
   it("snapshots, makes no version of an unchanged disk, and restores a version onto a new volume", async () => {
     expect((await make("disk/a")).status).toBe(200);
-    expect((await call("GET", path("disk/a"))).body.disk).toEqual({ latestVersion: null, operation: null });
     const s = await session("disk/a");
+    expect((await call("GET", path("disk/a"))).body.disk).toEqual({ latestVersion: null, operation: null });
     expect((await write(s, "notes.txt", "one\n")).status).toBe(200);
     expect((await write(s, "app/src/main.ts", "export {};\n")).status).toBe(200);
 
@@ -92,7 +102,7 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
     const versions = await call("GET", `${path("disk/a")}/versions`);
     expect(versions.body).toMatchObject({ agentId: "disk/a", artifactId: first.body.artifactId, latest: 2 });
     expect(versions.body.versions.map((v: { version: number }) => v.version)).toEqual([2, 1]);
-    // The artifact names the Agent whose disk it holds, also in artifact pages.
+    // The artifact names the workspace whose disk it holds, also in artifact pages.
     const artifact = await call("GET", `/v1/artifacts/${first.body.artifactId}`);
     expect(artifact.body).toMatchObject({ agentId: "disk/a", name: "disk", kind: "folder" });
     expect(artifact.body.environmentId).toBeUndefined();
@@ -107,7 +117,7 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
 
     const restored = await call("POST", `${path("disk/a")}/restore`, { version: 1 });
     expect(restored.status, JSON.stringify(restored.body)).toBe(200);
-    // A new volume, seeded from the version before the Agent's next use.
+    // A new volume, seeded from the version before the workspace's next use.
     expect(restored.body).toEqual({ agentId: "disk/a", restored: 1, status: "pending", volumeGeneration: 1 });
     expect(await read(s, "notes.txt")).toContain("one");
     expect(await read(s, "later.txt")).toContain("sandbox.not_found");
@@ -118,9 +128,9 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
     expect((await call("GET", path("disk/a"))).body.disk).toEqual({ latestVersion: 3, operation: null });
   });
 
-  it("refuses a snapshot past the Agent's own total, which its manifest sets", async () => {
+  it("refuses a snapshot past the workspace's own total, which its agent version sets", async () => {
     await save("tight", { kind: "pod", limits: { artifacts: { totalBytes: 10 } } });
-    expect((await make("disk/tight", { manifest: "tight" })).status).toBe(200);
+    expect((await make("disk/tight", "tight")).status).toBe(200);
     const s = await session("disk/tight");
     expect((await write(s, "notes.txt", "twenty bytes of text")).status).toBe(200);
     const refused = await call("POST", `${path("disk/tight")}/snapshot`);
@@ -133,7 +143,7 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
     expect((await call("GET", path("disk/tight"))).body.disk).toEqual({ latestVersion: null, operation: null });
   });
 
-  it("holds a version to the Agent's limits.disk, within the Tenant's diskVersion limits", async () => {
+  it("holds a version to the version's limits.disk, within the Tenant's diskVersion limits", async () => {
     // A manifest may not ask for more than the Tenant allows: refused at save.
     const over = await writeManifest(
       runtime.url,
@@ -143,7 +153,7 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
     expect(over.status).toBe(400);
     expect(JSON.stringify(over.body)).toContain("limits.disk.versionEntries asks for 1000000 entries");
     await save("few", { kind: "pod", limits: { disk: { versionBytes: 5 } } });
-    expect((await make("disk/few", { manifest: "few" })).status).toBe(200);
+    expect((await make("disk/few", "few")).status).toBe(200);
     const s = await session("disk/few");
     expect((await write(s, "notes.txt", "twenty bytes of text")).status).toBe(200);
     const refused = await call("POST", `${path("disk/few")}/snapshot`);
@@ -154,25 +164,6 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
       versionBytes: 5,
       versionEntries: RUNTIME_LIMIT_DEFAULTS.diskVersionEntries,
     });
-  });
-
-  it("creates an Agent from another's version, which then diverges", async () => {
-    const forked = await make("disk/b", { from: { agent: "disk/a", version: 2 } });
-    expect(forked.status, JSON.stringify(forked.body)).toBe(200);
-    const b = await session("disk/b");
-    expect(await read(b, "notes.txt")).toContain("two");
-    expect(await read(b, "later.txt")).toContain("later");
-    await write(b, "notes.txt", "b's own\n");
-    const a = await session("disk/a");
-    expect(await read(a, "notes.txt")).toContain("one");
-    expect((await call("GET", path("disk/b"))).body.forkedFrom).toBeNull();
-    // `from` only creates; a missing version or Agent is refused.
-    expect((await make("disk/b", { from: { agent: "disk/a", version: 1 } })).status).toBe(409);
-    expect((await make("disk/c", { from: { agent: "disk/a", version: 9 } })).status).toBe(404);
-    expect((await make("disk/c", { from: { agent: "disk/none", version: "latest" } })).status).toBe(404);
-    const latest = await make("disk/c", { from: { agent: "disk/a", version: "latest" } });
-    expect(latest.status, JSON.stringify(latest.body)).toBe(200);
-    expect(await read(await session("disk/c"), "notes.txt")).toContain("one");
   });
 
   it("refuses a snapshot or restore during a turn, and on kind none", async () => {
@@ -196,12 +187,14 @@ describe("disk versions of a pod Agent", { timeout: 60_000 }, () => {
       if ((await call("POST", `${path("disk/a")}/snapshot`)).status === 201) break;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
+    // A workspace whose sessions run a version with no sandbox has no disk.
     await saveManifest(runtime.url, headers, manifestOf(bot, { name: "plain" }));
-    expect((await make("disk/none", { manifest: "plain" })).status).toBe(200);
+    expect((await make("disk/none", "plain")).status).toBe(200);
+    await session("disk/none");
     expect((await call("POST", `${path("disk/none")}/snapshot`)).status).toBe(400);
   });
 
-  it("deletes a version, and the Agent's versions with it", async () => {
+  it("deletes a version, and the workspace's versions with it", async () => {
     const deleted = await call("DELETE", `${path("disk/a")}/versions/1`);
     expect(deleted.body).toEqual({ agentId: "disk/a", version: 1, deleted: true });
     expect((await call("DELETE", `${path("disk/a")}/versions/1`)).body.deleted).toBe(false);

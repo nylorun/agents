@@ -188,7 +188,7 @@ beforeAll(async () => {
     ["alpha", "beta", "gamma", "delta", "epsilon"].map((name) => ({ name, description: `The ${name} tool.` })),
   );
 
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   await put(
     Agent({ id: "allow" })

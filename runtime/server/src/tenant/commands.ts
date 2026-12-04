@@ -628,7 +628,7 @@ async function beginMessageTurn(
     const resolved = turnManifestFor({ pinned: s.manifest, pinnedHash: s.manifestHash, request: request ?? {} });
     if (!resolved.ok) return fail(400, resolved.message);
     if (resolved.hash !== s.manifestHash) variantStore(s).put(resolved.hash, resolved.manifest);
-    // A turn's first segment applies the request again to the version it re-pins (`repinTurn`).
+    // A steered message joins the running turn only when it asks the same of it.
     if (request)
       s.turnRequest = {
         turnId,

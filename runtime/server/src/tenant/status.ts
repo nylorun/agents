@@ -87,14 +87,8 @@ async function executionStatus(
   }
 }
 
-/** Build `TenantStatusSchema` with secrets redacted. */
-export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatus>;
-/** Protocol 19: the Tenant's workspaces, by id, in place of its Agents. */
-export async function buildTenantStatus(ctx: TenantStatusContext, protocol: 18 | 19): Promise<TenantStatus | TenantStatusV19>;
-export async function buildTenantStatus(
-  ctx: TenantStatusContext,
-  protocol: 18 | 19 = 18,
-): Promise<TenantStatus | TenantStatusV19> {
+/** Build `TenantStatusV19Schema` with secrets redacted: the Tenant's workspaces, by id. */
+export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatusV19> {
   const health = await ctx.store.health();
   const { counts, rows } = await ctx.store.tx(async (t) => ({
     counts: await t.counts(),
@@ -107,14 +101,14 @@ export async function buildTenantStatus(
     ctx.streamsStatus?.(),
   ]);
 
-  // The Tenant's Agents; a pod Agent being deleted is none.
-  const agents = rows
+  // The Tenant's workspaces; a pod being deleted is none.
+  const workspaces = rows
     .filter((row) => row.pod?.desired !== "deleted")
     .map((row) => row.id)
     .sort()
-    .map((agentId) => ({ agentId }));
+    .map((workspaceId) => ({ workspaceId }));
 
-  const status: TenantStatus = {
+  return {
     tenant: ctx.envelope,
     path: ctx.config.paths.root,
     checks: {
@@ -124,7 +118,7 @@ export async function buildTenantStatus(
       schema: health.ok,
     },
     model: modelView,
-    agents,
+    workspaces,
     counts: {
       sessions: counts.sessions,
       runningSessions: counts.runningSessions,
@@ -138,9 +132,6 @@ export async function buildTenantStatus(
     ...(execution ? { execution } : {}),
     ...(streams ? { streams } : {}),
   };
-  if (protocol === 18) return status;
-  const { agents: _agents, ...rest } = status;
-  return { ...rest, workspaces: agents.map(({ agentId }) => ({ workspaceId: agentId })) };
 }
 
 /**
