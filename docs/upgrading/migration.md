@@ -27,6 +27,27 @@ first (see the next entry).
   `environment_variable`; it was `400`.
 - **Host tuning.** `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are gone: a tuning file
   that sets them stops the Host at start, naming the key. Remove them.
+- **Error codes say workspace.** A workspace's refusals are `workspace_busy`,
+  `workspace_lost`, `workspace_unavailable`, `workspace_owner_mismatch` and
+  `workspace_not_granted` (`agent_busy`, `agent_lost`, `agent_unavailable`,
+  `agent_owner_mismatch` and `agent_not_granted` before), and a missing agent or version is
+  `agent_not_found` or `agent_version_not_found` (`manifest_not_found` before). The codes of
+  removed features (`agent_fixed_field`, `manifest_in_use`, `trigger_expired`, `trigger_paused`,
+  `memory_conflict`) are gone.
+- **`@nylorun/core` drops the protocol 16–18 names.** The Agent instance schemas
+  (`AgentViewSchema`, `PutAgentRequestSchema`, `ListAgentsResponseSchema`, `AgentPageSchema`,
+  `DeleteAgentResponseSchema`, fork, move, restart and dry-run plans) and the trigger and run
+  route schemas are gone. The protocol 19 schemas lose their `V19` suffix
+  (`PutSessionRequestSchema`, `SessionViewSchema`, `SessionSummarySchema`,
+  `ListSessionsResponseSchema`, `SessionListItemSchema`, `SessionPageSchema`, `MeResponseSchema`,
+  `ResetTenantRequestSchema`, `CredentialCoverageRequestSchema`, `CredentialCoverageSchema`,
+  `TenantStatusSchema`, `McpPreviewRequestSchema`), and so do the scopes (`SUBJECT_SCOPES`,
+  `TOKEN_SCOPES`, `ISSUER_SCOPES`, `CALLER_SCOPES`, `RENAMED_SCOPES`); `parseSubjectHeaders`
+  takes no protocol. The OpenAPI components are renamed the same way.
+- **Fix: secret slots of a version with no sandbox.** A session on a `kind: none` version now
+  points a workspace with no sandbox at its version, as one on a pod version does, so the
+  version's secret slots apply: `{ "value": "…" }` takes the slot's type and URL, and the MCP
+  server gets the credential. A workspace with a pod is left as it is.
 
 # Agents, sessions and workspaces (protocol 19)
 
@@ -80,9 +101,9 @@ again.
     boot. See [Identity and access](../self-hosting/identity.md#upgrading-from-protocol-18).
   - Events: `agent.*` workspace events are `workspace.*` (`workspace.created`, `.resumed`,
     `.suspended`, `.egress`, …), with `workspaceId`, and `workspace.repointed` is new.
-  - Error codes: `workspace_sandbox_mismatch`, `workspace_busy`, `workspace_not_found`,
-    `workspace_owner_mismatch`, `workspace_not_granted`, `agent_not_found`,
-    `agent_version_not_found` and `agent_in_use`.
+  - Error codes: `workspace_sandbox_mismatch`, `workspace_busy`, `workspace_lost`,
+    `workspace_unavailable`, `workspace_not_found`, `workspace_owner_mismatch`,
+    `workspace_not_granted`, `agent_not_found`, `agent_version_not_found` and `agent_in_use`.
 - **A2A and AG-UI route to agents.** `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` name
   an agent (`name` or `name@n`, percent-encoded). Each context or thread opens a session in a
   workspace of its own unless its first message names one: A2A's `message.metadata.workspace`,

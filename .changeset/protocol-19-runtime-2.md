@@ -3,7 +3,7 @@
 "@nylorun/core": minor
 ---
 
-Protocol 19, behind `NYLORUN_RUNTIME_PROTOCOL=19` (the default stays 18, and protocol 18 is unchanged):
+Protocol 19, continued:
 
 - A2A and AG-UI name an agent (`name`, or `name@n`): each context or thread opens a session on it in a workspace of its own, unless its first message names one (A2A `message.metadata.workspace`, AG-UI `forwardedProps.nylorun.session.workspace`).
 - Scopes: `agents:read` and `agents:publish` for agents, `workspaces:read` and `workspaces:write` for workspaces; `agents:write` and `agent-manifests:write` are refused with their new names.
