@@ -233,11 +233,25 @@ jobs:
       # The public creator smoke speaks this checkout's protocol: scripts/lib/stack.mjs imports
       # PROTOCOL_VERSION from @nylorun/core, which runs from its build.
       - run: npm run build --workspace @nylorun/core
+      # The public creator smoke opens a session on the starter's agent, whose sandbox is a pod:
+      # a kind cluster holding the Runtime image nylorun pins, as CI's smoke-starter has.
+      - name: The pinned Runtime image
+        id: pins
+        run: |
+          image="ghcr.io/nylorun/runtime:$(node -p "require('./cli/nylorun/package.json').nylorun.runtime")"
+          docker pull --platform linux/amd64 "$image"
+          echo "runtime=$image" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/kind-sandboxes
+        with:
+          github-token: ${{ github.token }}
+          runtime-image: ${{ steps.pins.outputs.runtime }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-packages
           path: .tmp/release-artifacts/
       - run: node scripts/release/publish.mjs
         env:
+          NYLORUN_TEST_KUBE_CONTEXT: kind-nylorun
+          NYLORUN_TEST_HOST_ADDRESS: 172.17.0.1
           # Optional first-publication fallback; npm prefers configured OIDC trust.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
