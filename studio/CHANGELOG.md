@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.39.11-beta
+
+### Patch Changes
+
+- 59b2447: **Breaking: protocol 19, agents, sessions and workspaces.** Clients speak protocol 19 and a Runtime serves it by default; a protocol 16–18 client gets `426`. Upgrade the Runtime, the SDKs, the CLI and Studio together, and start from an empty database: protocol 18 data is not migrated. Custom harnesses need no change (Harness API 5). See "Agents, sessions and workspaces (protocol 19)" in `docs/upgrading/migration.md`.
+
+  - `@nylorun/core`: `PROTOCOL_VERSION` is 19, `PROTOCOL_FEATURES` and `HOST_PROTOCOL` are protocol 19's, and `parseSubjectHeaders` reads protocol 19 scopes.
+  - `@nylorun/runtime`: serves protocol 19, and so do `startEphemeralRuntime` and the OpenAPI documents. The protected resource metadata names the workspace scopes.
+  - `@nylorun/agents`: `client.agents` is agents (definitions) at `/v1/agents/{name}`: `publish`, `publishFolder`, `plan`, `planFolder`, `get`, `list`, `versions`, `source`, `sourceDiff` and `delete` (`client.agentManifests` and `save` are gone). `client.workspaces` replaces the Agents client: `create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `snapshot`, `restore`, `versions`, `delete`, `events` and `secrets`; fork, restart, triggers, memories and `client.runs` are gone. `createSession({ agent, workspace?, metadata?, message? })` opens a session on `name` or `name@n`, in a workspace or one of its own, and sends its first message; `listSessions` and `sessions.page` filter on `agent`, `workspace`, `status` and `metadata`, and `deleteSessions({ metadata })` deletes by metadata. Session views carry `agent`, `workspace` and `metadata` in place of `agentId`. The AG-UI and A2A handlers take agent names, and AG-UI's `session` may name a `workspace` and `metadata`.
+  - `@nylorun/admin`: `tenant.reset` takes `sessions`, `workspaces` or `all`; `tenant.exportWorkspaceEvents` replaces `exportAgentEvents`; `coverage({ agent, workspace })`; `mcp.preview({ workspace })`; `tenant.status()` lists `workspaces`.
+  - `nylorun`: `apply` publishes (`--agent` is refused); `nylorun agents` is agents (definitions: `list`, `get`, `versions`, `diff`, `rm`); `nylorun workspaces` replaces the Agent verbs; `sessions create --agent [--workspace] [--message]`, `sessions list` filters and `sessions rm`; `chat <agent>[@n] [--workspace]`; `tenant reset --sessions|--workspaces|--all`. The old verbs and `agent-manifests` are refused with what to run instead, and the scopes `agents:write` and `agent-manifests:write` with their new names.
+  - `@nylorun/create-agent`: the starter publishes its agents, then opens one session with a first message and prints the reply.
+  - Studio: works on protocol 19; its Agent pages show workspaces, and the Triggers, Memory and Fork tabs are gone.
+
+- c7713b7: Sessions can be deleted with their history (Host feature `session-delete`).
+
+  - `DELETE /v1/sessions/{id}` (`session.delete()` in `@nylorun/agents`) deletes the session, its events and items, turns, queued messages, commands and artifacts, and the sessions of flows it opened. The answer is `{ id, deleted, workspaceDeleted }`. The usage ledger keeps the session's model calls, a running turn refuses the delete (`409 session_busy`), and a caller acting for a person deletes only its own sessions. The Tenant's audit records `session.deleted`, and the Agent's stream records `agent.detached` with reason `delete`.
+  - Object store keys and session streams that a delete frees go through a new deletion outbox (`nylorun.deletions`, migration `0057_deletions`). They are deleted after the commit, and the Tenant sweep retries failures with backoff. Deleting an Agent, an artifact, a disk version or the Tenant's sessions no longer ignores a failed Object store delete.
+
+- 40a165e: Studio's session inspector follows protocol 19: its tabs are **Agent** (the version the session pinned, and the workspace it runs in), **Files** (its workspace's files, or the session's own), **Events** and **Usage**. Old `?inspector=` names (`manifest`, `record`, `artifacts`, `environment`) still open their place. An embedded Studio's session page is `/tenants/<id>/sessions/<sessionId>`, which it no longer leaves for a route under the workspace. Studio's browser tests run on protocol 19.
+
+  `@nylorun/agents`: `studioRoute(tenant, place)` in `@nylorun/agents/studio-embed` names the Studio page an embedder opens: a session, an agent, a workspace, or a list.
+
+- 9eacdba: Studio's agents, workspaces and new-session picker for protocol 19. **New session** (atop the sidebar, and on the sessions list, an agent's version, a workspace or a session) picks the agent and its version (the latest by default), where the session runs (a workspace of its own, an existing workspace, or an earlier session's) and its metadata; a refusal such as `409 workspace_sandbox_mismatch` shows with its fix. An agent's page lists the sessions on each version. A workspace's page shows whether it is kept and, if not, its `deleteAt`, keeps or stops keeping it, names how many sessions its delete takes with it, and lists its files (its sessions' and its uploads) in a Files tab; the workspaces list filters on `?keep=`.
+
+  `@nylorun/agents`: `artifacts.list({ workspace })` and `artifacts.page({ workspace })` read one workspace's artifacts, and `artifacts.upload(…, { workspace })` uploads into one (protocol 19).
+
+- f47046a: Studio's routes and sidebar follow protocol 19: agents at `/agents` and `/agents/<name>?version=<n>` (the Tenant's Manifests tab moved there), sessions at `/sessions` and `/sessions/<id>` (each session's own page; Studio opens on the sessions), and workspaces at `/workspaces` and `/workspaces/<id>`. The sidebar has three groups: Agents with their latest versions, recent Sessions with their status and how many wait on a person, and the kept Workspaces. Old links redirect, including a session's page under its workspace and the workspace links from when they lived at `/agents`.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Updated dependencies [909016f]
+- Updated dependencies [f98b697]
+- Updated dependencies [59b2447]
+- Updated dependencies [c7713b7]
+- Updated dependencies [40a165e]
+- Updated dependencies [9eacdba]
+- Updated dependencies [55d7a32]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/agents@0.45.0-beta
+  - @nylorun/admin@0.24.0-beta
+
 ## 0.39.10-beta
 
 ### Patch Changes
