@@ -242,6 +242,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const cursor = readCursor(tenantId, "artifacts", {
           sessionId: filters.sessionId ?? null,
           kind: filters.kind ?? null,
+          ...(filters.workspaceId === undefined ? {} : { workspaceId: filters.workspaceId }),
           labels: Object.entries(filters.labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
         });
         const key = keyOf(cursor.decode(page.cursor), 2, true);
@@ -263,6 +264,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 ? undefined
                 : eq(artifacts.sessionId, filters.sessionId),
               filters.kind === undefined ? undefined : eq(artifacts.kind, filters.kind),
+              filters.workspaceId === undefined ? undefined : eq(artifacts.workspaceId, filters.workspaceId),
               // A file stored only for the model is never listed.
               isNull(artifacts.audience),
               // Labels are a flat string map serialized by JSON.stringify. Match its exact
@@ -307,6 +309,10 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
               filters.agentId === undefined ? undefined : eq(sessions.agentId, filters.agentId),
               filters.status === undefined ? undefined : eq(sessions.status, filters.status),
               filters.manifest === undefined ? undefined : eq(sessions.manifestName, filters.manifest),
+              filters.workspaceId === undefined ? undefined : eq(sessions.workspaceId, filters.workspaceId),
+              filters.metadata === undefined
+                ? undefined
+                : sql`nylorun.doc(${sessions.body}) -> 'metadata' @> ${JSON.stringify(filters.metadata)}::jsonb`,
               filters.ownerUserId === undefined
                 ? undefined
                 : eq(sessions.ownerUserId, filters.ownerUserId),

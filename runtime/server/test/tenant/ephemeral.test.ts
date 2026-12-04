@@ -166,3 +166,32 @@ it("creates its Tenant once, as a Host does, and serves it again on the same dat
   });
   expect(admin.status).toBe(401);
 });
+
+it("speaks protocol 19 when asked: its range, its routes, and 426 to a protocol 18 client", async () => {
+  const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-19-"));
+  roots.push(hostRoot);
+  const runtime = await startEphemeralRuntime({
+    hostRoot,
+    protocol: 19,
+    model: { kind: "scripted", output: "ok" },
+    database: testDatabaseUrl(fileDatabaseName()),
+  });
+  closers.push(runtime);
+  const health = (await (await fetch(`${runtime.url}/health`)).json()) as { protocol: { min: number; max: number; features: string[] } };
+  expect(health.protocol).toMatchObject({ min: 19, max: 19 });
+  expect(health.protocol.features).toContain("workspaces");
+  expect(health.protocol.features).not.toContain("agents");
+  const headers = (protocol: number) => ({
+    authorization: `Bearer ${runtime.applicationKey}`,
+    [PROTOCOL_HEADER]: String(protocol),
+    "content-type": "application/json",
+  });
+  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(PROTOCOL_VERSION) })).status).toBe(426);
+  const created = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PATCH", headers: headers(19), body: "{}" });
+  expect(created.status).toBe(404);
+  const put = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PUT", headers: headers(19), body: "{}" });
+  expect(put.status, await put.clone().text()).toBe(200);
+  const patched = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PATCH", headers: headers(19), body: JSON.stringify({ keep: false }) });
+  expect(((await patched.json()) as { keep: boolean }).keep).toBe(false);
+  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(19) })).status).toBe(404);
+});

@@ -14,19 +14,19 @@ import {
   OpenApiGeneratorV32,
   type RouteConfig,
 } from "@asteasolutions/zod-to-openapi";
-import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import { HealthResponseSchema, ReadyResponseSchema } from "@nylorun/core/contracts";
 import { z } from "zod";
 import { RUNTIME_VERSION } from "../version.js";
 import { tenantApi } from "./http/app.js";
+import { hostProtocolOf, type RuntimeProtocol } from "../tenant/protocol.js";
 
 type OpenApiDocument = ReturnType<OpenApiGeneratorV32["generateDocument"]>;
 
-const PROTOCOL = {
-  min: HOST_PROTOCOL.min,
-  max: HOST_PROTOCOL.max,
-  features: [...HOST_PROTOCOL.features],
-};
+/** The protocol range a document describes: the Host's when it speaks `protocol`. */
+function protocolInfo(protocol: RuntimeProtocol) {
+  const range = hostProtocolOf(protocol);
+  return { min: range.min, max: range.max, features: [...range.features] };
+}
 
 const bearer = (description: string, bearerFormat?: string) => ({
   type: "http" as const,
@@ -416,6 +416,63 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
   },
 ];
 
+/**
+ * Protocol 19's Runtime API tags: agents are definitions at `/v1/agents/{name}`, workspaces keep
+ * an Agent's sandbox routes, and triggers, runs and memories are not served.
+ */
+function protocol19Tags(tags: readonly Tag[]): Tag[] {
+  const workspace = "/v1/workspaces/{workspaceId}";
+  const instanceOnly = new Set([
+    "PUT /v1/agents/{agentId}",
+    "GET /v1/agents",
+    "GET /v1/agents/{agentId}",
+    "DELETE /v1/agents/{agentId}",
+    "POST /v1/agents/{agentId}/restart",
+    "POST /v1/agents/{agentId}/fork",
+  ]);
+  return tags.flatMap((tag): Tag[] => {
+    switch (tag.name) {
+      case "Agent manifests":
+        return [
+          {
+            ...tag,
+            name: "Agents",
+            description:
+              "Agents (protocol 19): named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session.",
+            operations: tag.operations.map((name) => name.replace("/v1/agent-manifests", "/v1/agents")),
+          },
+        ];
+      case "Agents":
+        return [
+          {
+            ...tag,
+            name: "Workspaces",
+            description:
+              "Where sessions run (protocol 19): an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.",
+            operations: [
+              "POST /v1/workspaces",
+              "PUT /v1/workspaces/{workspaceId}",
+              "GET /v1/workspaces",
+              "GET /v1/workspaces/{workspaceId}",
+              "PATCH /v1/workspaces/{workspaceId}",
+              "DELETE /v1/workspaces/{workspaceId}",
+              ...tag.operations
+                .filter((name) => !instanceOnly.has(name))
+                .map((name) => name.replace("/v1/agents/{agentId}", workspace)),
+            ],
+          },
+        ];
+      case "Triggers":
+      case "Memory":
+        return [];
+      case "Sessions API":
+        return [{ ...tag, operations: [...tag.operations.slice(0, 4), "DELETE /v1/sessions", ...tag.operations.slice(4)] }];
+      default:
+        return [tag];
+    }
+  });
+}
+
 const METHODS = ["get", "head", "put", "post", "delete", "patch"] as const;
 const SERVERS = [
   {
@@ -490,28 +547,30 @@ function document(
   } as OpenApiDocument;
 }
 
-let built: { runtime: OpenApiDocument; management: OpenApiDocument } | undefined;
+const built = new Map<RuntimeProtocol, { runtime: OpenApiDocument; management: OpenApiDocument }>();
 
-/** Both reference documents, built once from every route; throws when one is left out. */
-function documents(): { runtime: OpenApiDocument; management: OpenApiDocument } {
-  if (built) return built;
+/** Both reference documents of `protocol`, built once from every route; throws when one is left out. */
+function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; management: OpenApiDocument } {
+  const done = built.get(protocol);
+  if (done) return done;
   const host = hostRoutes();
   tenantSchemes(host);
+  const runtimeTags = protocol === 19 ? protocol19Tags(RUNTIME_TAGS) : RUNTIME_TAGS;
   const all = new OpenApiGeneratorV32([
     ...host.definitions,
-    ...tenantApi().openAPIRegistry.definitions,
+    ...tenantApi(protocol).openAPIRegistry.definitions,
   ]).generateDocument({
     openapi: "3.2.0",
-    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": PROTOCOL },
+    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": protocolInfo(protocol) },
     servers: SERVERS,
   });
-  const listed = new Set([...RUNTIME_TAGS, ...MANAGEMENT_TAGS].flatMap((tag) => tag.operations));
+  const listed = new Set([...runtimeTags, ...MANAGEMENT_TAGS].flatMap((tag) => tag.operations));
   for (const [path, item] of Object.entries(all.paths ?? {}))
     for (const method of METHODS)
       if ((item as Record<string, unknown>)[method] && !listed.has(`${method.toUpperCase()} ${path}`))
         throw new Error(`${method.toUpperCase()} ${path} is in no reference tag (api/openapi.ts)`);
-  built = {
-    runtime: document(all, RUNTIME_TAGS, {
+  const made = {
+    runtime: document(all, runtimeTags, {
       title: "Nylorun Runtime API",
       description:
         "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
@@ -522,15 +581,16 @@ function documents(): { runtime: OpenApiDocument; management: OpenApiDocument } 
         "For operators: the Tenant's models, vaults, signing keys, settings and application keys, at `/v1/tenant/*` on the Tenant's URL, through `@nylorun/admin`. Every operation takes a management key, acting as itself: never for a subject and never from a browser. Management keys are issued only on the Tenant's machine (`nylorun tenant keys put <id> --management`) or from `NYLORUN_MANAGEMENT_KEY_FILE`.",
     }),
   };
-  return built;
+  built.set(protocol, made);
+  return made;
 }
 
-/** The Runtime API's document: `/openapi/runtime.json` and `/openapi.json`. */
-export function runtimeDocument(): OpenApiDocument {
-  return documents().runtime;
+/** The Runtime API's document of `protocol` (default 18): `/openapi/runtime.json` and `/openapi.json`. */
+export function runtimeDocument(protocol: RuntimeProtocol = 18): OpenApiDocument {
+  return documents(protocol).runtime;
 }
 
-/** The Management API's document: `/openapi/management.json`. */
-export function managementDocument(): OpenApiDocument {
-  return documents().management;
+/** The Management API's document of `protocol` (default 18): `/openapi/management.json`. */
+export function managementDocument(protocol: RuntimeProtocol = 18): OpenApiDocument {
+  return documents(protocol).management;
 }

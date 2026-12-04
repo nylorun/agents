@@ -21,6 +21,8 @@ export interface Rejection {
   readonly details?: unknown;
   /** What to do about it, for a person. */
   readonly fix?: string;
+  /** A page that explains it (a URL). */
+  readonly docs?: string;
 }
 
 export class HttpError extends Error {

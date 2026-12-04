@@ -20,9 +20,12 @@ if (mode !== undefined && mode !== "--write" && mode !== "--check")
 const { managementDocument, runtimeDocument } = await import(
   new URL("dist/api/openapi.js", root).href
 );
+// Protocol 18, which the Host speaks by default, and protocol 19 (`NYLORUN_RUNTIME_PROTOCOL=19`).
 const documents = {
   "openapi.json": runtimeDocument(),
   "management-openapi.json": managementDocument(),
+  "openapi-19.json": runtimeDocument(19),
+  "management-openapi-19.json": managementDocument(19),
 };
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 

@@ -7052,9 +7052,15 @@ export const DeleteSessionResponseSchema = z
   .object({ id: z.string(), deleted: z.boolean(), workspaceDeleted: z.boolean() })
   .strict();
 export type DeleteSessionResponse = z.infer<typeof DeleteSessionResponseSchema>;
-/** `DELETE /v1/sessions?metadata.<key>=<value>` (protocol 19): the sessions it deleted. */
+/**
+ * `DELETE /v1/sessions?metadata.<key>=<value>` (protocol 19): the sessions it deleted, and those
+ * it left (`skipped`, absent when none), each with why: `session_busy` while a turn runs.
+ */
 export const DeleteSessionsResponseSchema = z
-  .object({ deleted: z.array(z.string()) })
+  .object({
+    deleted: z.array(z.string()),
+    skipped: z.array(z.object({ id: z.string(), code: z.string() }).strict()).optional(),
+  })
   .strict();
 export type DeleteSessionsResponse = z.infer<typeof DeleteSessionsResponseSchema>;
 

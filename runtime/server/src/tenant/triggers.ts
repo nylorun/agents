@@ -199,7 +199,7 @@ export async function triggersOf(t: Tx, agent: Environment): Promise<Record<stri
 
 /** What the manifest version an Agent runs says of triggers: its own, and whether it declares the capability. */
 async function pinnedOf(t: Tx, agent: Environment): Promise<{ triggers: Record<string, Trigger>; declared: boolean; plugin: boolean }> {
-  const body = (await t.agentManifest(agent.manifestName, agent.manifestVersion))?.body as AgentManifestV8 | undefined;
+  const body = (await t.agentManifest(agent.manifestName!, agent.manifestVersion!))?.body as AgentManifestV8 | undefined;
   const harness = body?.harness as { engine?: { triggers?: unknown; plugins?: { name?: unknown }[] } } | undefined;
   const plugins = harness?.engine?.plugins;
   return {
@@ -285,7 +285,7 @@ export async function createAgentTriggers(t: Tx, agent: Environment, now = new D
  * (`reconcileTriggers`).
  */
 export async function mergeAgentTriggers(t: Tx, agent: Environment, from: number, now = new Date()): Promise<void> {
-  const before = (((await t.agentManifest(agent.manifestName, from))?.body as AgentManifestV8 | undefined)?.runtime?.triggers ??
+  const before = (((await t.agentManifest(agent.manifestName!, from))?.body as AgentManifestV8 | undefined)?.runtime?.triggers ??
     {}) as Record<string, Trigger>;
   const { triggers: after, declared } = await pinnedOf(t, agent);
   const limits = await readRuntimeLimits(t);
@@ -555,7 +555,7 @@ async function runOutcome(
   if (agent.desiredState === "off") return skipped("paused");
   // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`): an Agent that runs
   // a flow saved before starts no turn, so its triggers' runs start nothing.
-  const version = await t.agentManifest(agent.manifestName, agent.manifestVersion);
+  const version = await t.agentManifest(agent.manifestName!, agent.manifestVersion!);
   if (version && isWorkflowHarness(version.body.harness)) return skipped("agent_is_flow");
   // The hourly cap in force: the manifest's `runtime.limits.triggers.runsPerHour`, never above the Tenant's.
   const { runsPerHour } = triggerLimitsInForce(await readRuntimeLimits(t), agent.applied?.limits);

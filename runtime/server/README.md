@@ -338,6 +338,39 @@ the commit through a deletion outbox the Tenant sweep retries, so a failed delet
 rather than lost; until its stream is gone, a session with the same id is not opened again
 (`409 session_busy`, with `Retry-After`).
 
+## Protocol 19 (behind `NYLORUN_RUNTIME_PROTOCOL`)
+
+A Host speaks protocol 18 unless `NYLORUN_RUNTIME_PROTOCOL=19` (or `startEphemeralRuntime({
+protocol: 19 })`). It speaks one protocol: a client of the other gets `426`, and `/health`
+reports the range it serves. Released clients speak protocol 18. Under protocol 19:
+
+- **Agents are definitions** at `/v1/agents/{name}`: publish (`PUT`), versions, source, diff and
+  delete, as agent manifests are at `/v1/agent-manifests` in protocol 18. A publish moves no
+  session; `agents` on a version counts the sessions that pinned it, and a delete is refused while
+  one does (`409 manifest_in_use`). A version's `runtime.lifecycle.deleteAfter` is ignored, with
+  the warning `lifecycle_delete_after_ignored`.
+- **Workspaces** at `/v1/workspaces`: `POST` (a new `ws_` id, once per `idempotencyKey`), `PUT
+  /{id}` (get or create), `GET` (filters `metadata.<key>`, `keep`, `state`; `limit` pages),
+  `GET`, `PATCH` (`metadata`, `keep`, `owner`) and `DELETE /{id}`, which deletes every session in
+  it with its history and the files uploaded into it (`409 workspace_busy` while a turn runs).
+  Stop, reset, events, snapshot, restore, disk versions and secrets keep their protocol 18 routes
+  under `/v1/workspaces/{id}`.
+- **Sessions** open with `PUT /v1/sessions/{id}` `{ agent: "name" | "name@n", workspace?,
+  metadata?, ownerUserId?, info?, role? }` and pin that version for their life. `workspace` names
+  a workspace, or a session meaning its workspace (a workspace with the id wins); left out, the
+  session gets a workspace of its own (`keep: false`), deleted with its last session or by the
+  Tenant's retention. Reads carry `agent`, `workspace` and `metadata` in place of `agentId` and
+  `manifest`; `GET /v1/sessions` filters on `agent`, `workspace`, `status` and
+  `metadata.<key>`, and `DELETE /v1/sessions?metadata.<key>=<value>` deletes every match.
+- **A workspace's sandbox follows its sessions.** Sessions running at once need the same sandbox
+  settings (kind, image, resources, network, setup, files, harness): another session's turn on
+  other settings is `409 workspace_sandbox_mismatch`, with the sessions and a `fix`. With no
+  turn running, the workspace is repointed to the session's version and keeps `/workspace`; a
+  setup that differs runs again on it, so setup must be idempotent. Storage is fixed once the
+  workspace has a volume.
+- **Files**: `POST /v1/artifacts?workspace=` uploads into a workspace, and `GET
+  /v1/artifacts?workspace=` lists a workspace's files, uploads and session outputs alike.
+
 ## Turns
 
 Hosts advertising `turns` keep a turn index, written with the events that change each turn, and

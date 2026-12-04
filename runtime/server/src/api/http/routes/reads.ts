@@ -17,6 +17,7 @@ import { readAccess, readStoreOf } from "../../../reads/access.js";
 import { requireApplication, requirePrincipal } from "../../../tenant/auth.js";
 import { fail } from "../../../tenant/http.js";
 import { readRuntimeLimits } from "../../../tenant/runtime-limits.js";
+import type { SessionFilters } from "../../../reads/types.js";
 import type { TenantEnv } from "../app.js";
 import { tenantRoute } from "../define.js";
 import { jsonResponse } from "../respond.js";
@@ -94,11 +95,13 @@ export async function sessionPage(
   ctx: TenantEnv["Bindings"]["tenant"],
   scope: TenantEnv["Variables"]["scope"],
   query: Record<string, string>,
+  /** Protocol 19's filters beside the query's: the workspace, and metadata. */
+  more: Pick<SessionFilters, "workspaceId" | "metadata"> = {},
 ) {
   const { limit, cursor, ...filters } = parseQuery(sessionPageQuery, query);
   if (limit === undefined) return fail(400, "Pagination requires limit");
   if (filters.ownerUserId !== undefined) requireApplication(scope);
-  return readStoreOf(ctx).sessions(filters, { limit: await pageSize(ctx, limit), cursor }, readAccess(scope));
+  return readStoreOf(ctx).sessions({ ...filters, ...more }, { limit: await pageSize(ctx, limit), cursor }, readAccess(scope));
 }
 export function readRoutes(api: OpenAPIHono<TenantEnv>): void {
   const sessionId = z.object({ sessionId: z.string() });

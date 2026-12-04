@@ -1,8 +1,12 @@
 /**
- * The Runtime and Management APIs as one Hono app: one for every open Tenant, which arrives with each request as
- * the `tenant` binding. Every route is declared once (`define.ts`) in `routes/`, `../ag-ui/`
- * and `../a2a/`. A request no route matches exactly is authenticated like any other, then
- * answered `404 Route not found`.
+ * The Runtime and Management APIs as one Hono app per protocol a Host may speak: one for every
+ * open Tenant, which arrives with each request as the `tenant` binding. Every route is declared
+ * once (`define.ts`) in `routes/`, `../ag-ui/` and `../a2a/`. A request no route matches exactly
+ * is authenticated like any other, then answered `404 Route not found`.
+ *
+ * Protocol 19 (`NYLORUN_RUNTIME_PROTOCOL=19`) serves agents as definitions at `/v1/agents/{name}`
+ * and workspaces at `/v1/workspaces/{id}`, in place of protocol 18's Agents, agent manifests,
+ * triggers, runs and memories.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
@@ -30,6 +34,9 @@ import { auditRoutes } from "./routes/audit.js";
 import { tenantRoutes } from "./routes/tenant.js";
 import { coverageRoutes } from "./routes/coverage.js";
 import { mcpRoutes } from "./routes/mcp.js";
+import { agentDefinitionRoutes } from "./routes/agent-definitions.js";
+import { workspaceRoutes } from "./routes/workspaces.js";
+import type { RuntimeProtocol } from "../../tenant/protocol.js";
 
 export type TenantBindings = NodeBindings & { readonly tenant: TenantContext };
 export type TenantEnv = {
@@ -40,33 +47,38 @@ export type TenantEnv = {
   };
 };
 
-let app: OpenAPIHono<TenantEnv> | undefined;
+const apps = new Map<RuntimeProtocol, OpenAPIHono<TenantEnv>>();
 
-/** The Runtime and Management APIs' app, built on first use. */
-export function tenantApi(): OpenAPIHono<TenantEnv> {
-  return (app ??= build());
+/** The Runtime and Management APIs' app of `protocol` (default 18), built on first use. */
+export function tenantApi(protocol: RuntimeProtocol = 18): OpenAPIHono<TenantEnv> {
+  let app = apps.get(protocol);
+  if (!app) apps.set(protocol, (app = build(protocol)));
+  return app;
 }
 
 /** Who may call `method` on a Tenant path (its decoded segments), if it is a route. */
 export function findTenantRoute(
   method: string,
   segments: readonly string[],
+  protocol: RuntimeProtocol = 18,
 ): RouteAccess | undefined {
-  tenantApi();
-  return declaredRoute(method, segments);
+  return declaredRoute(tenantApi(protocol), method, segments);
 }
 
 /** The pattern of the Tenant route `method` on a path names (`http.route`), if it is one. */
-export function findTenantRoutePattern(method: string, segments: readonly string[]): string | undefined {
-  tenantApi();
-  return declaredRoutePattern(method, segments);
+export function findTenantRoutePattern(
+  method: string,
+  segments: readonly string[],
+  protocol: RuntimeProtocol = 18,
+): string | undefined {
+  return declaredRoutePattern(tenantApi(protocol), method, segments);
 }
 
-function build(): OpenAPIHono<TenantEnv> {
+function build(protocol: RuntimeProtocol): OpenAPIHono<TenantEnv> {
   const api = new OpenAPIHono<TenantEnv>();
   // Hono serves HEAD with the GET route; only the declared HEAD routes answer one.
   api.use(async (c, next) =>
-    c.req.method === "HEAD" && !declaredRoute("HEAD", pathSegments(c.env.incoming))
+    c.req.method === "HEAD" && !declaredRoute(api, "HEAD", pathSegments(c.env.incoming))
       ? await routeNotFound(c)
       : await next(),
   );
@@ -75,15 +87,20 @@ function build(): OpenAPIHono<TenantEnv> {
     pathSegments(c.env.incoming);
     await next();
   });
-  sessionRoutes(api);
+  sessionRoutes(api, protocol);
   fileRoutes(api);
-  agentRoutes(api);
-  triggerRoutes(api);
-  runRoutes(api);
-  memoryRoutes(api);
-  webhookRoutes(api);
-  agentManifestRoutes(api);
-  artifactRoutes(api);
+  if (protocol === 19) {
+    agentDefinitionRoutes(api);
+    workspaceRoutes(api);
+  } else {
+    agentRoutes(api);
+    triggerRoutes(api);
+    runRoutes(api);
+    memoryRoutes(api);
+    webhookRoutes(api);
+    agentManifestRoutes(api);
+  }
+  artifactRoutes(api, protocol);
   tenantRoutes(api);
   keyRoutes(api);
   hostedTenantRoutes(api);

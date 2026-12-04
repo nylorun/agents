@@ -70,6 +70,16 @@ export function totalSubject(total: ArtifactTotal): string {
 }
 
 /** The Environment a session's artifacts belong to, if it names one. */
+/**
+ * The workspace an artifact of session `sessionId` is in (protocol 19: `artifacts.workspace_id`,
+ * for uploads and outputs alike); `null` without a session or before protocol 19.
+ */
+export async function workspaceOfSession(t: Tx, sessionId: string | null, protocol: number): Promise<string | null> {
+  if (sessionId === null || protocol !== 19) return null;
+  const session = await t.get<{ workspaceId?: string; environmentId?: string }>("sessions", sessionId);
+  return session?.workspaceId ?? session?.environmentId ?? null;
+}
+
 export async function environmentOfSession(t: Tx, sessionId: string | null): Promise<string | undefined> {
   if (sessionId === null) return undefined;
   return (await t.get<{ environmentId?: string }>("sessions", sessionId))?.environmentId;

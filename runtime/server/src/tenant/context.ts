@@ -131,6 +131,13 @@ export interface Session {
   environmentId?: string;
   /** The workspace the session runs in: its Agent's id, as `environmentId`, in protocol 16–18. */
   workspaceId?: string;
+  /**
+   * Protocol 19: the runtime of the agent version it pinned when it opened, resolved then (its
+   * kind, recipe and version). Its workspace's sandbox follows it (`workspace-sandbox.ts`).
+   */
+  runtime?: import("./workspace-sandbox.js").SessionRuntime;
+  /** Protocol 19: the developer's key-value pairs, which the Runtime filters on and never reads. */
+  metadata?: Record<string, string>;
   /** The Agent's recipe version when the session last pinned (shown, never enforced). */
   environmentVersion?: number;
   /**

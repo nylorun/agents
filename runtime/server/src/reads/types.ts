@@ -21,12 +21,18 @@ export type SessionFilters = {
   /** Sessions that pinned a version of this agent manifest. */
   manifest?: string;
   ownerUserId?: string;
+  /** Sessions in this workspace (protocol 19). */
+  workspaceId?: string;
+  /** Sessions with every pair of this metadata (protocol 19). */
+  metadata?: Record<string, string>;
 };
 export type PageOptions = { limit: number; cursor?: string };
 /** A page of the turn change feed: rows in the order they changed, and where to read on. */
 export type TurnChangeRows = { turns: TurnRow[]; cursor: string; hasMore: boolean };
 export type ArtifactFilters = {
   sessionId?: string;
+  /** Artifacts in this workspace (protocol 19). */
+  workspaceId?: string;
   kind?: ArtifactKind;
   labels: Record<string, string>;
 };

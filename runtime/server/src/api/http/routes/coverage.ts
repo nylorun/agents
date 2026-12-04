@@ -48,7 +48,7 @@ export function coverageRoutes(api: OpenAPIHono<TenantEnv>): void {
       const manifest = await tenant.store.tx(async (t) => {
         const agent = (await liveEnvironment(t, request.agentId)) ?? fail(404, "Agent not found");
         const version =
-          (await t.agentManifest(agent.manifestName, agent.manifestVersion)) ?? fail(404, "Agent not found");
+          (await t.agentManifest(agent.manifestName!, agent.manifestVersion!)) ?? fail(404, "Agent not found");
         return loopManifestOf(version.body);
       });
       return jsonResponse(200, await tenant.vault.coverage(manifest, request));

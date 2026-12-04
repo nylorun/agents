@@ -28,6 +28,7 @@ import { ownedTx } from "../store/ownership.js";
 import type { SandboxPodState, Tx } from "../store/types.js";
 import { harnessOf, type Lease, type Session, type TenantContext } from "../tenant/context.js";
 import { repinTurn } from "../tenant/agent-versions.js";
+import { protocolOf } from "../tenant/protocol.js";
 import { noteSessionModel, sessionModelRecordOf } from "../tenant/session-model.js";
 import { HARNESS_ID } from "../sandbox/placement.js";
 import {
@@ -123,8 +124,9 @@ export async function startSegment(
     id,
     lease.epoch,
     async (t, current) => {
-      // A turn's first segment runs the version its Agent runs now.
-      if (options.harness && (await repinTurn(t, current))) await t.put("sessions", id, current);
+      // A turn's first segment runs the version its Agent runs now; in protocol 19 a session
+      // keeps the version it pinned when it opened.
+      if (options.harness && protocolOf(ctx) !== 19 && (await repinTurn(t, current))) await t.put("sessions", id, current);
       // The model the segment's calls use, and why: `session.model` when it changed since.
       if (
         options.harness &&

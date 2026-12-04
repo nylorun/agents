@@ -80,6 +80,7 @@ import { providerModelGate } from "../gates/provider-gate.js";
 import { inProcessKeys, type Keys } from "../keys/keys.js";
 import type { RunGrants } from "./run-grants.js";
 import { tenantApi } from "../api/http/app.js";
+import { protocolOf } from "./protocol.js";
 import { createFsBlobStore, type BlobStore } from "../blob/index.js";
 import type { HarnessChannel, MemoryPortsOptions } from "@nylorun/core/harness-api";
 import {
@@ -561,7 +562,7 @@ export class TenantRuntime implements TenantHandle {
   }
 
   async fetch(request: Request, node: NodeBindings): Promise<Response> {
-    return await tenantApi().fetch(request, { ...node, tenant: this.ctx });
+    return await tenantApi(protocolOf(this.ctx)).fetch(request, { ...node, tenant: this.ctx });
   }
 
 

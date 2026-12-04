@@ -63,6 +63,7 @@ import { readAccess, readStoreOf } from "../../../reads/access.js";
 import type { TenantContext } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
 import type { TenantEnv } from "../app.js";
+import type { RuntimeProtocol } from "../../../tenant/protocol.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
@@ -332,7 +333,14 @@ function zipResponse(
   });
 }
 
-export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
+/** Protocol 19's `workspace` query parameter: the workspace an upload or a list is in. */
+const workspaceQuery = {
+  workspace: z.string().optional().meta({ description: "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts" }),
+};
+
+export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+  const v19 = protocol === 19;
+  const pageQueryOf = v19 ? artifactPageQuery.extend(workspaceQuery).strict() : artifactPageQuery;
   tenantRoute(
     api,
     UPLOAD,
@@ -348,6 +356,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
           name: z.string().meta({ description: "The file's name, e.g. `brief.pdf`" }),
           sessionId: z.string().optional().meta({ description: "The session it belongs to" }),
           label: labelQuery,
+          ...(v19 ? workspaceQuery : {}),
         }),
         body: fileBody,
       },
@@ -361,6 +370,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const request = c.req.raw;
       const name = c.req.query("name");
       const sessionId = c.req.query("sessionId");
+      const workspace = v19 ? c.req.query("workspace") : undefined;
       const labels = await settableLabels(c.env.tenant, labelsOf(c.req.queries("label")));
       const contentType = declaredType(request);
       const uploaded = await uploadArtifact(
@@ -369,6 +379,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
           ...(name === undefined ? {} : { name }),
           ...(contentType === undefined ? {} : { contentType }),
           ...(sessionId === undefined ? {} : { sessionId }),
+          ...(workspace === undefined ? {} : { workspaceId: workspace }),
           ...(labels === undefined ? {} : { labels }),
           ...(declaredLength(request) === undefined ? {} : { declaredBytes: declaredLength(request)! }),
           source: "upload",
@@ -430,7 +441,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
         "An application key as itself sees all artifacts, including Tenant-owned; a caller acting for a person sees only their sessions' artifacts of allowed agents. Authorization is checked on every page. " +
         "Newer inserts appear on a fresh traversal, not in pages already passed.",
       request: {
-        query: artifactPageQuery,
+        query: pageQueryOf,
       },
       responses: {
         200: json(z.union([ListArtifactsResponse, ArtifactPage]), "The artifacts; explicit limit opts into pagination"),
@@ -438,14 +449,20 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     },
     async (c) => {
       const sessionId = c.req.query("sessionId");
+      const workspace = v19 ? c.req.query("workspace") : undefined;
       if (c.req.query("limit") !== undefined) {
-        const { limit: asked, cursor, kind } = parseQuery(artifactPageQuery, c.req.query());
+        const { limit: asked, cursor, kind } = parseQuery(pageQueryOf, c.req.query());
         if (asked === undefined) return fail(400, "Pagination requires limit");
         const limit = await pageSize(c.env.tenant, asked);
         return jsonResponse(
           200,
           await readStoreOf(c.env.tenant).artifacts(
-            { sessionId, kind, labels: labelsOf(c.req.queries("label")) ?? {} },
+            {
+              sessionId,
+              kind,
+              labels: labelsOf(c.req.queries("label")) ?? {},
+              ...(workspace === undefined ? {} : { workspaceId: workspace }),
+            },
             { limit, cursor },
             readAccess(c.get("scope")),
           ),
@@ -455,7 +472,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
         200,
         await listArtifacts(
           c.env.tenant,
-          sessionId === undefined ? {} : { sessionId },
+          { ...(sessionId === undefined ? {} : { sessionId }), ...(workspace === undefined ? {} : { workspaceId: workspace }) },
           accessOf(c.get("scope")),
         ),
       );
