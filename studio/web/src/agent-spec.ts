@@ -44,7 +44,8 @@ export type SpecSection = {
 
 const KIND_LABELS: Record<string, string> = {
   pod: "Pod, with its own volume",
-  virtual: "Virtual workspace in the harness",
+  // Saved before kind virtual was removed: it runs nothing until it moves to a pod.
+  virtual: "Virtual (removed): move it to a pod version to run it",
   none: "None: a vault with no compute",
 };
 

@@ -28,7 +28,7 @@ export type RepoBriefServices = Readonly<{ toolsUrl?: string; mcpUrl?: string }>
  * `clock`. The editor verifies each draft, and the publisher publishes it with `publish_brief`,
  * a tool of the tools service's MCP server `briefs`. The Runtime runs all of it from the
  * manifest: no code of this project runs during a session, so save it with a runtime that has
- * a sandbox (`agentManifests.save({ agent, runtime: { kind: "virtual" } })`) for the writer's
+ * a sandbox (`agentManifests.save({ agent, runtime: { kind: "pod" } })`) for the writer's
  * shell, and open the session on an Agent made from it (`createSession({ agent: id })`): the
  * flow's sessions run on the same Agent.
  */

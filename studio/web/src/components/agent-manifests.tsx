@@ -37,7 +37,7 @@ import {
 } from "@/components/data-table";
 import { STATUS_DOT } from "@/lib/status";
 
-/** What runs a manifest's Agents: `virtual`, `pod`, or `none` without a runtime section. */
+/** What runs a manifest's Agents: `pod`, or `none` without a runtime section (`virtual` saved before it was removed). */
 const kindOf = (manifest: Pick<AgentManifestView, "manifest">) => manifest.manifest.runtime?.kind ?? "none";
 
 const EDIT_HINT =
@@ -54,7 +54,7 @@ type PaneView = "spec" | "source";
 const stateDot = (state: string) =>
   state === "failing" || state === "input_required" ? STATUS_DOT.attention : STATUS_DOT.running;
 
-type Kind = "any" | "pod" | "virtual" | "none";
+type Kind = "any" | "pod" | "none";
 type Type = "any" | "agent" | "flow";
 type Use = "any" | "used" | "unused";
 
@@ -120,7 +120,6 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
             options={[
               { value: "any", label: "Any" },
               { value: "pod", label: "pod" },
-              { value: "virtual", label: "virtual" },
               { value: "none", label: "none" },
             ]}
             onChange={setKind}

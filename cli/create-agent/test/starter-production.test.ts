@@ -45,7 +45,7 @@ it("starter source imports only @nylorun/agents among Nylorun packages", async (
       "// sessions run on (named after it); nothing here keeps running. The client finds the Runtime",
       "// through the Project link, or NYLORUN_RUNTIME_URL and NYLORUN_SERVER_KEY.",
       "const client = await createClient();",
-      "// The runtime section the agents share: a virtual workspace with no network.",
+      "// The runtime section the agents share: a sandbox (a pod on the Tenant's cluster) with no network.",
       "const { $schema: _, ...runtime } = JSON.parse(",
       "  await readFile(new URL(\"../runtime/scratch.runtime.json\", import.meta.url), \"utf8\"),",
       ");",
@@ -63,7 +63,7 @@ it("starter source imports only @nylorun/agents among Nylorun packages", async (
   expect(files["environments/scratch.json"]).toBeUndefined();
   expect(JSON.parse(files["runtime/scratch.runtime.json"]!)).toEqual({
     $schema: "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: [] },
   });
   for (const [path, content] of sources) {

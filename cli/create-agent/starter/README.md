@@ -8,6 +8,13 @@ you; `npx nylorun@beta doctor` checks them.
   Desktop](https://docs.docker.com/get-started/get-docker/),
   [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima).
   The local Runtime and Studio run in Docker Compose.
+- A Kubernetes cluster and `kubectl`: every Agent's sandbox runs as a pod on
+  it. [kind](https://kind.sigs.k8s.io) on your Docker engine is the simplest
+  (`kind create cluster --name nylorun`, once per machine); Docker Desktop's or
+  OrbStack's built-in Kubernetes works too. On Linux, create the kind cluster
+  with its API server on Docker's bridge, so the Tenant's containers reach it
+  (a file with `networking.apiServerAddress: "172.17.0.1"`, passed with
+  `--config`), and pass `--host-address 172.17.0.1` to `sandbox enable`.
 
 On Windows, use [WSL2](https://learn.microsoft.com/windows/wsl/install): install
 Node inside your WSL distribution, enable Docker Desktop's WSL integration, and
@@ -19,7 +26,8 @@ holds their sessions in its **Tenant**, one per installation; this project
 attaches to its own local Tenant through a **Project link**. `src/main.ts`
 saves each agent in `agents/index.ts` to the Runtime as an agent manifest
 (`client.agentManifests.save`), with the runtime section in
-`runtime/scratch.runtime.json` (a virtual workspace with no network), makes the
+`runtime/scratch.runtime.json` (a sandbox with no network: kind `pod`, a pod
+on the Tenant's cluster with its own `/workspace`), makes the
 **Agent** its sessions run on (`client.agents.put`, named after the agent), and
 exits; from then on the Runtime runs them from what was saved. The Agent tracks
 its manifest: each save moves it to the new version in place, and each
@@ -31,9 +39,16 @@ and manages the Tenant: its status, reset and model provider
 (`npx nylorun@beta <command>`).
 
 ```sh
-npx nylorun@beta start  # this project's Tenant and the link; the first run pulls the images
+npx nylorun@beta start                 # this project's Tenant and the link; the first run pulls the images
+npx nylorun@beta local sandbox enable  # once per Tenant: its sandboxes run as pods on your cluster
 npm run dev
 ```
+
+`sandbox enable` uses the cluster `kind-nylorun`, else OrbStack's or Docker
+Desktop's (`--context <name>` picks another), and installs what the Tenant needs
+there. Until it has run, saving works but the assistant's Agent is refused
+(`agent_unavailable`) and the message says what to run. An agent that needs no
+sandbox can use `"kind": "none"` instead.
 
 `nylorun start` in this directory sets up the project's Tenant on the first
 run (named after the directory, under `~/.nylorun/tenants/<name>/`) and just

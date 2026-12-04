@@ -37,16 +37,16 @@ Optional integration variables are loaded from `.env`. Interior Design uses `OPE
 
 ## Data analyst (sandbox)
 
-[`agents/release/analyst.ts`](./agents/release/analyst.ts) is a plain agent. The sandbox comes from the runtime section its manifest is saved with, not the agent: `src/main.ts` saves it with a virtual one and makes the Agent `analyst` (one sandbox and one vault, with its own id). Sessions run on an Agent; another Agent of the same manifest has a sandbox of its own:
+[`agents/release/analyst.ts`](./agents/release/analyst.ts) is a plain agent. The sandbox comes from the runtime section its manifest is saved with, not the agent: `src/main.ts` saves it with one of kind `pod` and makes the Agent `analyst` (one sandbox and one vault, with its own id). Sessions run on an Agent; another Agent of the same manifest has a sandbox of its own:
 
 ```ts
 const client = await createClient();
-await client.agentManifests.save({ agent: analyst, runtime: { kind: "virtual" } });
+await client.agentManifests.save({ agent: analyst, runtime: { kind: "pod" } });
 await client.agents.put("users/alice/analyst", { manifest: "analyst", owner: "alice" });
 await client.createSession({ id: "alice-sales", agent: "users/alice/analyst", ownerUserId: "alice" });
 ```
 
-In Studio, pick the Agent when you start the session. The model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` in a sandboxed shell with a persistent `/workspace`, kept with the Agent across its sessions. Kind `virtual` runs those tools in an emulated shell in the Runtime; it is not a VM boundary (kind `pod` runs them in a pod: `npx nylorun local sandbox enable`). `npx nylorun doctor sandbox` reports the backend and the Tenant's limits. Try in Studio:
+In Studio, pick the Agent when you start the session. The model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` in a sandboxed shell with a persistent `/workspace`, kept with the Agent across its sessions. Every sandbox is a pod on the Tenant's Kubernetes cluster: run `npx nylorun local sandbox enable` once in `examples/` (with a local cluster such as `kind create cluster --name nylorun`), or start the contributor loop with `npm run dev -- --sandboxes`. Until then the Agents with a sandbox are refused, and the error says what to run. `npx nylorun doctor sandbox` reports the cluster and the Tenant's limits. Try in Studio:
 
 - `Create sales.csv with three regions and numbers, then total them with awk.`
 - `Download https://example.com with curl.` The request is blocked: a sandbox reaches only the hosts its runtime allows (`network.allowedHosts`), within the Tenant's ceiling.
