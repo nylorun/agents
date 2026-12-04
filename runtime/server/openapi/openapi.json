@@ -29196,7 +29196,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Stop a pod Agent",
+        "summary": "Stop a pod workspace",
         "description": "Suspends the pod: its volume is kept, and the next turn of one of its sessions starts it again. Refused during a turn (`workspace_busy`).",
         "security": [
           {
@@ -29331,7 +29331,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Reset a pod Agent",
+        "summary": "Reset a pod workspace",
         "description": "A new pod on a new, empty volume with the recipe applied; the old pod and volume are deleted. The way out of `workspace_lost`. Refused during a turn (`workspace_busy`).",
         "security": [
           {
@@ -29466,7 +29466,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "List an Agent's secrets",
+        "summary": "List a workspace's secrets",
         "description": "Each secret's name, type and binding (its URL, or its hosts and header). Never a value.",
         "security": [
           {
@@ -29607,7 +29607,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Get an Agent's secret",
+        "summary": "Get a workspace's secret",
         "description": "Its name, type and binding. Never its value.",
         "security": [
           {
@@ -29756,8 +29756,8 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Write an Agent's secret",
-        "description": "Creates or replaces one credential of the Agent's vault: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the Agent's manifest declares secret slots (while it moves to another version, that version's), send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
+        "summary": "Write a workspace's secret",
+        "description": "Creates or replaces one credential of the workspace's vault: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`. The same name and type re-seals the value and binding; another type replaces it. A rotated value is used from the next request. A second credential for a host or a URL is `409 credential_conflict`. When the agent version the workspace follows declares secret slots, send only the value (`{ value }`, or `{ headers }` for a `headers` slot): the type and binding come from the slot, and a name it does not declare is `409 secret_not_in_manifest`. A `bearer` or `headers` slot's write may add `via`, where this installation sends the credential's requests (it wins over the slot's `via`; the slot's `url` still picks the credential), and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's.",
         "security": [
           {
             "applicationKey": []
@@ -30146,7 +30146,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Delete an Agent's secret",
+        "summary": "Delete a workspace's secret",
         "description": "The next request that would have used it gets none.",
         "security": [
           {
@@ -30295,8 +30295,8 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Snapshot an Agent's disk",
-        "description": "Between turns, a new version of the Agent's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the Agent owns. Unchanged files are stored once; an unchanged disk makes no version (`unchanged`). A stopped pod is started first. Refused during a turn or another copy (`workspace_busy`).",
+        "summary": "Snapshot a workspace's disk",
+        "description": "Between turns, a new version of the workspace's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the workspace owns. Unchanged files are stored once; an unchanged disk makes no version (`unchanged`). A stopped pod is started first. Refused during a turn or another copy (`workspace_busy`).",
         "security": [
           {
             "applicationKey": []
@@ -30367,7 +30367,7 @@
             }
           },
           "400": {
-            "description": "The Agent is of kind none"
+            "description": "The workspace is of kind none"
           },
           "401": {
             "description": "No credential (`credential_required`), one the Tenant does not accept (`credential_invalid`), a token that expired (`token_expired`), or a token whose issuer's keys cannot be fetched now (`issuer_unavailable`). `WWW-Authenticate: Bearer` names the protected resource metadata (`resource_metadata`)",
@@ -30433,8 +30433,8 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Restore a version of an Agent's disk",
-        "description": "Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The Agent keeps its id, vault and sessions. Refused during a turn or another copy (`workspace_busy`).",
+        "summary": "Restore a version of a workspace's disk",
+        "description": "Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends). The workspace keeps its id, vault and sessions. Refused during a turn or another copy (`workspace_busy`).",
         "security": [
           {
             "applicationKey": []
@@ -30545,7 +30545,7 @@
             }
           },
           "404": {
-            "description": "No such Agent, or no such version"
+            "description": "No such workspace, or no such version"
           },
           "409": {
             "description": "A turn or another copy holds the disk (`workspace_busy`)"
@@ -30578,7 +30578,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "List an Agent's disk versions",
+        "summary": "List a workspace's disk versions",
         "description": "Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`.",
         "security": [
           {
@@ -30719,7 +30719,7 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Delete an Agent's disk version",
+        "summary": "Delete a workspace's disk version",
         "description": "Deletes the version, and the stored files no other version names. Refused while a seed reads it.",
         "security": [
           {
