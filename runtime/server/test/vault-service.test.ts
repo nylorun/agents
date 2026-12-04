@@ -42,7 +42,8 @@ function environmentRow(id: string): Environment {
   return {
     id,
     kind: "none",
-    labels: {},
+    metadata: {},
+    keep: true,
     recipe,
     applied: recipe,
     version: 1,

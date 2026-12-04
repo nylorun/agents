@@ -27,7 +27,7 @@ export async function asVirtual(
   const body = { ...row.body, runtime: { ...(row.body.runtime ?? {}), kind: "virtual" } };
   await sql`update nylorun.agent_manifests set body = ${JSON.stringify(body)}::text::json
     where name = ${manifest} and version = ${version}`;
-  await sql`update nylorun.agents set kind = 'virtual' where id = ${id}`;
+  await sql`update nylorun.workspaces set kind = 'virtual' where id = ${id}`;
   for (const session of options.sessions ?? [])
     await patchStoredSession(options.root!, tenantId, session, { sandbox: VIRTUAL_SESSION_SANDBOX });
 }

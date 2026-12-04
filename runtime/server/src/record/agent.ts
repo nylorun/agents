@@ -3,7 +3,7 @@
  * `agent.created`, `agent.attached`, `agent.detached` and `agent.deleted` (and the rest of
  * `AGENT_EVENT_TYPES`, egress-gate's `agent.egress` for every connection among them), on
  * the `nylorun.agent-event/1` envelope, numbered from 0 per Agent id in
- * `nylorun_streams.agent_events`. The record module is its only writer, as for session events;
+ * `nylorun_streams.workspace_events`. The record module is its only writer, as for session events;
  * the store runs the two statements through `AgentRecordWriter` in the caller's transaction, under
  * the Agent row's lock (or, for an Agent being created, its new row).
  *

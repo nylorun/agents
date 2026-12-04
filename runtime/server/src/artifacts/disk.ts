@@ -390,6 +390,7 @@ async function commitDiskVersion(
         createdAt,
         updatedAt: createdAt,
         environmentId: id,
+        workspaceId: null,
         audience: null,
       };
       await t.insertArtifact(artifact, version);

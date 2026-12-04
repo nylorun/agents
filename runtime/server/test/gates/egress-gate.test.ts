@@ -467,7 +467,8 @@ async function podAgent(id: string, allow: string[]): Promise<void> {
       {
         id,
         kind: "pod",
-        labels: {},
+        metadata: {},
+        keep: true,
         recipe,
         applied: recipe,
         version: 1,
@@ -724,7 +725,8 @@ describe("egress-gate helpers", () => {
     ): Environment => ({
       id,
       kind,
-      labels: {},
+      metadata: {},
+      keep: true,
       recipe: recipe(asked),
       applied: recipe(allow),
       version: 1,
@@ -763,7 +765,8 @@ describe("egress-gate helpers", () => {
         {
           id: "egress-owned",
           kind: "pod",
-          labels: {},
+          metadata: {},
+          keep: true,
           recipe: { harness: "nylorun", lifecycle: {}, network: { allowedHosts: ["a.example.com"] } },
           applied: { harness: "nylorun", lifecycle: {}, network: { allowedHosts: ["a.example.com"] } },
           version: 1,

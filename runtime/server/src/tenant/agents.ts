@@ -258,7 +258,7 @@ async function viewOf(
     kind: environment.kind,
     harness: environment.applied.harness,
     owner: environment.ownerUserId ?? null,
-    labels: environment.labels,
+    labels: environment.metadata,
     state,
     attention,
     desired: environment.desiredState,
@@ -494,7 +494,7 @@ export async function putAgent(
         await moveToPod(ctx, t, existing, move, { scope, now, ...(body.from === undefined ? {} : { from: body.from }) });
       } else if (!stays) await moveAgent(t, existing, move, now);
       const patch: Parameters<Tx["updateEnvironment"]>[1] = { lastUsedAt: now };
-      if (body.labels !== undefined && canonical(body.labels) !== canonical(existing.labels)) patch.labels = body.labels;
+      if (body.labels !== undefined && canonical(body.labels) !== canonical(existing.metadata)) patch.metadata = body.labels;
       if (body.owner !== undefined && (body.owner ?? undefined) !== existing.ownerUserId) patch.ownerUserId = body.owner;
       await t.updateEnvironment(id, patch, now);
       return viewOf(ctx, t, (await t.environment(id)) ?? existing, subjectOf(scope));
@@ -533,7 +533,8 @@ export async function putAgent(
     const row: Environment = {
       id,
       kind,
-      labels: body.labels ?? {},
+      metadata: body.labels ?? {},
+      keep: true,
       recipe,
       applied: recipe,
       version: 1,
@@ -546,6 +547,7 @@ export async function putAgent(
       manifestVersion: manifest.version,
       manifestRef: tracking,
       manifestHash: manifest.hash,
+      sandboxAgent: { name: manifest.name, version: manifest.version, hash: manifest.hash },
       desiredState: "on",
       ...(fork ? { forkedFrom: { agent: fork.source, disk: seed?.version ?? null } } : {}),
       ...(seed
@@ -595,7 +597,7 @@ export async function putAgent(
       fork.copied = await ctx.vault.insertEnvironmentSecretCopies(t, vaultId, fork.source, vaultActorOf(scope), fork.sealed.copies);
     await t.agentEvent(id, "agent.created", {
       kind,
-      labels: row.labels,
+      labels: row.metadata,
       manifest: { name: manifest.name, version: manifest.version, tracking },
       ...(seed ? { from: { agent: body.from!.agent, version: seed.version } } : {}),
       ...(row.forkedFrom ? { forkedFrom: row.forkedFrom } : {}),
@@ -1102,7 +1104,7 @@ export async function listAgents(
 ): Promise<{ agents: AgentView[]; next: string | null }> {
   const grants = agentGrantsOf(scope);
   return ctx.store.tx(async (t) => {
-    const found = await t.listEnvironments({ labels: filters.labels });
+    const found = await t.listEnvironments({ metadata: filters.labels });
     const views: AgentView[] = [];
     let next: string | null = null;
     for (const environment of found) {

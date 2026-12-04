@@ -181,6 +181,8 @@ export interface SessionRunState {
 export interface SessionDoc {
   id: string;
   agentId: string;
+  /** The workspace it runs in (its Agent's id in protocol 16–18). */
+  workspaceId?: string;
   status: SessionStatus | (string & {});
   activeTurnId: string | null;
 }
@@ -205,14 +207,22 @@ export interface SandboxDoc {
 }
 
 /**
- * An Agent's row (`agents`; an Environment's before protocol 16): what `PUT /v1/agents/{id}`
- * created. The Runtime's own code calls the part it runs on (its kind, recipe, pod, disk and
- * vault) the Agent's environment, keyed by the Agent's id.
+ * A workspace's row (`workspaces`): an Agent's in protocol 16–18, what `PUT /v1/agents/{id}`
+ * created (an Environment's before protocol 16). The Runtime's own code calls the part it runs on
+ * (its kind, recipe, pod, disk and vault) the environment, keyed by the workspace's id.
  */
 export interface Environment {
   id: string;
   kind: EnvironmentKind;
-  labels: Record<string, string>;
+  /** The developer's key-value pairs (an Agent's `labels` in protocol 16–18). */
+  metadata: Record<string, string>;
+  /**
+   * Whether it stays until it is deleted: `false` for one a session made for itself, which the
+   * Tenant's retention deletes once it has gone unused.
+   */
+  keep: boolean;
+  /** The agent version its sandbox was last pointed at: the manifest version an Agent runs. */
+  sandboxAgent?: SandboxAgent;
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
@@ -234,7 +244,11 @@ export interface Environment {
    * setup): the setup runs once the version is written (`written`), and the seed stays until it is done.
    */
   diskSeed?: DiskSeed;
-  /** The agent manifest it was made from and the version it resolved then, which it runs. */
+  /**
+   * The agent manifest it was made from and the version it resolved then, which it runs. Every
+   * row protocol 16–18 writes has them; the columns are null only for a workspace made with no
+   * manifest, which this Runtime does not make yet.
+   */
   manifestName: string;
   manifestVersion: number;
   /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
@@ -254,6 +268,13 @@ export interface Environment {
   failedVersion?: number;
   /** While a pod starts on a new version: what it ran before, which a failed start reverts to. */
   startCheck?: AgentStartCheck;
+}
+
+/** An agent version a workspace's sandbox runs: its name, version and hash. */
+export interface SandboxAgent {
+  name: string;
+  version: number;
+  hash: string;
 }
 
 /** What a pod Agent ran before it started on a new version, and since when it starts. */
@@ -834,15 +855,17 @@ export interface Tx {
   createEnvironment(row: Environment, limit: number): Promise<"created" | "exists" | "limit">;
   /**
    * Changes an Environment's columns other than its pod's (the caller holds the row's lock):
-   * its kind (an Agent that becomes a computer), labels, recipe and version, the applied recipe and its version, the manifest version it runs
-   * and how it names it, the owner guard (`null` clears it), and when it was last used.
+   * its kind (an Agent that becomes a computer), metadata, `keep`, recipe and version, the applied
+   * recipe and its version, the manifest version it runs (its `sandboxAgent` follows) and how it
+   * names it, the owner guard (`null` clears it), and when it was last used.
    */
   updateEnvironment(
     id: string,
     patch: {
       /** Only `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod. */
       kind?: Environment["kind"];
-      labels?: Record<string, string>;
+      metadata?: Record<string, string>;
+      keep?: boolean;
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;
@@ -864,11 +887,18 @@ export interface Tx {
   updateEnvironmentPod(id: string, patch: SandboxPodPatch, updatedAt: string): Promise<void>;
   /** Deletes the Environment; its vault and credentials go with it (foreign key). */
   deleteEnvironment(id: string): Promise<void>;
-  /** Environments by id, those with every label in `labels` when it is given. */
-  listEnvironments(filter?: { labels?: Record<string, string> }): Promise<Environment[]>;
+  /**
+   * Workspaces by id: those with every pair of `metadata` when it is given, and those whose
+   * `keep` is `keep` when it is given.
+   */
+  listEnvironments(filter?: { metadata?: Record<string, string>; keep?: boolean }): Promise<Environment[]>;
   /** Sessions on Agent `environmentId` (`Session.environmentId`), by id. */
   sessionsOnEnvironment<T extends SessionDoc = SessionDoc>(
     environmentId: string,
+  ): Promise<StoredSession<T>[]>;
+  /** Sessions in workspace `workspaceId` (`SessionDoc.workspaceId`), by id. */
+  sessionsInWorkspace<T extends SessionDoc = SessionDoc>(
+    workspaceId: string,
   ): Promise<StoredSession<T>[]>;
   /**
    * Appends an event to the Agent's lifecycle stream through the record module. The caller holds

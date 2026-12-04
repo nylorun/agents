@@ -122,7 +122,7 @@ export async function withPodSandbox({ name, context, hostAddress, step }, fn) {
       const joinedRow = async () => {
         const [k8sName = "", podUid = "", hostEpoch = "0", observed = ""] = (
           await stack.psql(
-            `SELECT k8s_name, coalesce(pod_uid, ''), host_epoch, observed FROM nylorun.agents WHERE id = '${sandboxId}'`,
+            `SELECT k8s_name, coalesce(pod_uid, ''), host_epoch, observed FROM nylorun.workspaces WHERE id = '${sandboxId}'`,
           )
         ).split("|");
         return { k8sName, podUid, epoch: Number(hostEpoch), observed };

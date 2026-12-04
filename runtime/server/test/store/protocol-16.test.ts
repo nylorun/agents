@@ -98,11 +98,12 @@ it("closes every open session, drops definitions and environment manifests, and 
       "nylorun_streams.environment_events",
     ])
       expect(await table(gone), gone).toBeNull();
-    for (const made of ["nylorun.agents", "nylorun.agent_manifests", "nylorun_streams.agent_events"])
+    // Migration 0056 renamed `agents` and `agent_events` to `workspaces` and `workspace_events`.
+    for (const made of ["nylorun.workspaces", "nylorun.agent_manifests", "nylorun_streams.workspace_events"])
       expect(await table(made), made).not.toBeNull();
     // The Environments went with their vaults, workspaces, disks and signals; the host's vault
     // and a session's artifact stay.
-    expect(await sql`select id from nylorun.agents`).toEqual([]);
+    expect(await sql`select id from nylorun.workspaces`).toEqual([]);
     expect(await sql`select id from nylorun.vaults`).toEqual([{ id: "host" }]);
     expect(await sql`select id from nylorun.sandbox_signals`).toEqual([]);
     expect(await sql`select id from nylorun.artifacts order by id`).toEqual([{ id: "af-session" }]);
