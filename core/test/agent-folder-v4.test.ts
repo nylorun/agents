@@ -32,7 +32,7 @@ const subagentTools = (manifest: unknown, id: string) => {
 const ROOT = (format: number, extra = "") =>
   md(`name: bot\ndescription: A bot.\nformat: agent-folder/${format}\nplugins: [nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox]\n${extra}`, "Help the person.\n");
 const LIBRARY = {
-  "runtime.json": JSON.stringify({ kind: "virtual" }),
+  "runtime.json": JSON.stringify({ kind: "pod" }),
 };
 /** The sandbox tools an agent's `nylorun-sandbox` plugin offers, by its embedded manifest. */
 const sandboxTools = (harness: Record<string, unknown>) =>
@@ -176,7 +176,7 @@ describe("agent-folder/4: flows", () => {
   it("lets a root driven by a flow hold the library its stages draw on", () => {
     const result = compile({
       "AGENT.md": md("name: brief\ndescription: Writes a brief.\nformat: agent-folder/4\n"),
-      "runtime.json": JSON.stringify({ kind: "virtual" }),
+      "runtime.json": JSON.stringify({ kind: "pod" }),
       "flow.json": JSON.stringify({ chain: [{ agent: "triage" }, { agent: "research" }] }),
       ...STAGES,
     });

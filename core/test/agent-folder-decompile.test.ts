@@ -62,7 +62,7 @@ const TRIAGE: AgentManifestV8 = {
     },
   },
   runtime: {
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: [] },
     secrets: {
       GITHUB_TOKEN: {
@@ -128,7 +128,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       description: "Writes the nightly brief.",
       harness: { instructions: ["Write the brief."] },
       runtime: {
-        kind: "virtual",
+        kind: "pod",
         triggers: {
           nightly: { schedule: "0 2 * * *", timezone: "Asia/Kolkata", session: "new", prompt: "Write the nightly brief.\n\nKeep it short." },
           often: { schedule: "* * * * *", session: "main", prompt: "Check." },
@@ -146,7 +146,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     ]);
     expect(text(folder, "triggers/often.md")).toBe('---\nschedule: "* * * * *"\nsession: main\n---\nCheck.\n');
     expect(JSON.parse(text(folder, "runtime.json"))).toEqual({
-      kind: "virtual",
+      kind: "pod",
       triggers: { padded: { schedule: "0 3 * * *", session: "new", prompt: "\nPadded.\n" } },
     });
   });
@@ -230,7 +230,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
           },
         },
       },
-      runtime: { kind: "virtual", secrets: { PUBLISH_TOKEN: { type: "environment_secret", allowedHosts: ["publish.example.com"] } } },
+      runtime: { kind: "pod", secrets: { PUBLISH_TOKEN: { type: "environment_secret", allowedHosts: ["publish.example.com"] } } },
     };
     const bytes = new Map([
       [hashOf(skill), encoder.encode(skill)],
@@ -260,7 +260,7 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
       name: "writer",
       description: "Writes.",
       harness: { skills: { pub: { name: "pub", description: "Publish.", files: { "SKILL.md": hashOf("x"), "run.sh": hashOf("y") } } } },
-      runtime: { kind: "virtual" },
+      runtime: { kind: "pod" },
     };
     const folder = folderOfManifest(manifest);
     expect(folder.exact).toBe(false);

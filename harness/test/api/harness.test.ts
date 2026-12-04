@@ -456,7 +456,7 @@ describe("a harness", () => {
       }),
     );
     await core.offer(
-      start({ agent: { id: "env", kind: "virtual", sandbox: { workspace: "/workspace" } } }),
+      start({ agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } } }),
     );
     expect(listed).toEqual(["/workspace/outputs"]);
     const methods = core.calls.map(([method, params]) =>

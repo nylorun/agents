@@ -91,7 +91,7 @@ describe("agentManifests.save with a flow agent", () => {
   it("PUTs one document, its harness section a flow", async () => {
     const desk = deskWith(pluginFolder());
     const { client, puts } = recording();
-    await client.agentManifests.save({ agent: desk, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent: desk, runtime: { kind: "pod" } });
     expect(puts.map((p) => p.path)).toEqual(["desk"]);
     expect(Object.keys(puts[0]!.body).sort()).toEqual(["harness", "manifestSchemaVersion", "name", "requestId", "runtime"]);
     const { harness } = puts[0]!.body;
@@ -119,7 +119,7 @@ describe("a flow agent used as a tool", () => {
 
   it("is saved inside its parent", async () => {
     const { client, puts } = recording();
-    await client.agentManifests.save({ agent: lead, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent: lead, runtime: { kind: "pod" } });
     expect(puts.map((p) => p.path)).toEqual(["lead"]);
     expect(puts[0]!.body.harness.tools[0].agent.kind).toBe("workflow");
   });

@@ -33,7 +33,7 @@ const pluginsOf = (manifest: unknown): Plugin[] => (manifest as { harness: { plu
 const ROOT = (format: number) => md(`name: bot\ndescription: A bot.\nformat: agent-folder/${format}\nplugins: [nylorun-sandbox]\n`, "Help the person.\n");
 const REVIEWER = md("name: reviewer\ndescription: Reviews a document.\n", "Review it with fresh eyes.\n");
 const PLUGIN = {
-  "runtime.json": JSON.stringify({ kind: "virtual" }),
+  "runtime.json": JSON.stringify({ kind: "pod" }),
   "plugins/review/plugin.json": JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "review", version: "1.2.0" }),
   "plugins/review/skills/checklist/SKILL.md": md("name: checklist\ndescription: A review checklist.\n", "Check each item.\n"),
   "plugins/review/agents/reviewer.md": REVIEWER,

@@ -22,7 +22,7 @@ it("folds plugins/<name>/ as .plugin() folds the same package", async () => {
   const root = mkdtempSync(join(tmpdir(), "nylorun-folder-plugin-"));
   write(root, "AGENT.md", "---\nname: parent\ndescription: Uses a plugin.\n---\nParent.\n");
   // The plugin's skill needs a sandbox, as any skill does.
-  write(root, "runtime.json", '{ "kind": "virtual" }');
+  write(root, "runtime.json", '{ "kind": "pod" }');
   const plugin = join(root, "plugins/docs");
   write(plugin, "plugin.json", JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "docs", version: "1.2.0" }));
   write(
@@ -38,14 +38,14 @@ it("folds plugins/<name>/ as .plugin() folds the same package", async () => {
 
   const compiled = await checkFolder(await packFolder(root));
   expect(compiled.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
-  const typescript = agentManifest({ agent: Agent({ id: "parent", description: "Uses a plugin." }).instructions("Parent.").plugin(plugin), runtime: { kind: "virtual" } });
+  const typescript = agentManifest({ agent: Agent({ id: "parent", description: "Uses a plugin." }).instructions("Parent.").plugin(plugin), runtime: { kind: "pod" } });
   expect(compiled.manifest).toEqual(typescript);
 });
 
 it("skips what .plugin() skips, so a plugin with parts Nylorun does not run folds the same way", async () => {
   const root = mkdtempSync(join(tmpdir(), "nylorun-folder-plugin-"));
   write(root, "AGENT.md", "---\nname: parent\ndescription: Uses a plugin.\n---\nParent.\n");
-  write(root, "runtime.json", '{ "kind": "virtual" }');
+  write(root, "runtime.json", '{ "kind": "pod" }');
   const plugin = join(root, "plugins/tools");
   write(plugin, "plugin.json", JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "tools", displayName: "Tools" }));
   write(
@@ -70,7 +70,7 @@ it("skips what .plugin() skips, so a plugin with parts Nylorun does not run fold
   expect(compiled.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
   // .plugin() says what it skipped as process warnings, as the folder does in its diagnostics.
   const warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-  const typescript = agentManifest({ agent: Agent({ id: "parent", description: "Uses a plugin." }).instructions("Parent.").plugin(plugin), runtime: { kind: "virtual" } });
+  const typescript = agentManifest({ agent: Agent({ id: "parent", description: "Uses a plugin." }).instructions("Parent.").plugin(plugin), runtime: { kind: "pod" } });
   expect(warnings.mock.calls.length).toBe(compiled.diagnostics.filter((item) => item.severity === "warning" && item.file?.startsWith("plugins/tools/")).length);
   warnings.mockRestore();
   expect(compiled.manifest).toEqual(typescript);

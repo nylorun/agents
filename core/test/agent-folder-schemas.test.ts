@@ -131,7 +131,7 @@ Answer questions about orders.
   "schemas/order.json": JSON.stringify({ type: "object", properties: { id: { type: "string" } }, required: ["id"] }),
   "runtime.json": JSON.stringify({
     $schema: `${FOLDER_SCHEMAS}runtime.json`,
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: ["api.github.com"] },
     secrets: { NOTES_TOKEN: { type: "environment_variable", description: "Read by the order-notes skill" } },
     selfWake: true,
@@ -258,7 +258,7 @@ Sort the inbox.
 `,
       "runtime.json": JSON.stringify({
         $schema: `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
-        kind: "virtual",
+        kind: "pod",
         harness: { loop: { compaction: { threshold: 40000 } }, toolSearch: true, outputs: true },
         roles: { builder: "anthropic/claude-opus-4-1" },
       }),
@@ -273,8 +273,8 @@ Sort the inbox.
       ["agent-plugin-md", { name: "a", description: "A.", memory: { access: "read_only" } }],
       ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-sandbox": { tools: ["read"] }, "nylorun-plan": {} }] }],
       ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-plan": { bogus: true } }] }],
-      ["agent-plugin-runtime", { kind: "virtual", harness: { bogus: true } }],
-      ["agent-plugin-runtime", { kind: "virtual", roles: { Builder: "anthropic/claude-opus-4-1" } }],
+      ["agent-plugin-runtime", { kind: "pod", harness: { bogus: true } }],
+      ["agent-plugin-runtime", { kind: "pod", roles: { Builder: "anthropic/claude-opus-4-1" } }],
     ];
     for (const [kind, instance] of refused) expect(schemaErrors(SCHEMAS[kind], instance), `${kind} ${JSON.stringify(instance)}`).not.toEqual([]);
   });
@@ -294,7 +294,7 @@ Sort the inbox.
       ["trigger-md", { schedule: "0 9 * * *", session: "s", prompt: "Go." }],
       ["runtime", {}],
       ["runtime", { kind: "virtal" }],
-      ["runtime", { kind: "virtual", bogus: true }],
+      ["runtime", { kind: "pod", bogus: true }],
       ["runtime", { kind: "none", triggers: { t: { schedule: "0 9 * * *", webhook: "standard-webhooks", session: "s", prompt: "Go." } } }],
       ["tool", { name: "t", inputSchema: {}, http: { url: "https://x.example.com" } }],
       ["tool", { inputSchema: {}, http: { url: "https://x.example.com" }, approval: "always" }],

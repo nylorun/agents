@@ -108,7 +108,7 @@ export function v3Declarations(
           fail("plugin_unknown", `${JSON.stringify(name)} is not one of the Runtime's plugins: ${PLUGIN_NAMES.join(", ")}.${close ? ` Did you mean '${close}'?` : ""}`, ["plugins", index]);
         } else if (names.includes(name)) fail("value_invalid", `plugins names ${name} twice`, ["plugins", index]);
         else if (pluginOf(name).requires.includes("computer") && !computer)
-          fail("plugin_needs_computer", `${name} needs a computer, and the runtime has none. Fix: set "kind": "virtual" (or "pod") in runtime.json, or leave it out`, ["plugins", index]);
+          fail("plugin_needs_computer", `${name} needs a computer, and the runtime has none. Fix: set "kind": "pod" in runtime.json, or leave it out`, ["plugins", index]);
         else if (role === "subagent" && parent !== undefined && !parent.some((item) => item.name === name))
           fail("plugin_subset", `${name}, and the agent that holds this subagent does not declare it: a subagent's plugins are a subset of its parent's`, ["plugins", index]);
         else names.push(name);

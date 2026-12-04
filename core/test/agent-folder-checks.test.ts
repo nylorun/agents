@@ -173,8 +173,8 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
     expect(errors(result.diagnostics)).toEqual([
       expect.objectContaining({ code: "runtime_kind", file: "files/data.csv", pointer: "/runtime/files", message: expect.stringContaining('add runtime.json with "kind": "pod"') }),
     ]);
-    const virtual = compile({ "AGENT.md": AGENT, "files/data.csv": "a,b\n", "runtime.json": '{ "kind": "virtual" }' });
-    expect(errors(virtual.diagnostics)[0]).toMatchObject({ code: "runtime_kind", file: "files/data.csv", message: expect.stringContaining('set "kind": "pod" in runtime.json') });
+    const none = compile({ "AGENT.md": AGENT, "files/data.csv": "a,b\n", "runtime.json": '{ "kind": "none" }' });
+    expect(errors(none.diagnostics)[0]).toMatchObject({ code: "runtime_kind", file: "files/data.csv", message: expect.stringContaining('set "kind": "pod" in runtime.json') });
   });
 
   it("refuses a sandbox field on kind none, at its key", () => {
@@ -190,12 +190,28 @@ describe("agent folders: the runtime's kind and the save checks, with positions"
         code: "manifest_inconsistent",
         file: "skills/brief/SKILL.md",
         pointer: "/harness/skills",
-        message: expect.stringContaining('harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none. Fix: add runtime.json with "kind": "virtual"'),
+        message: expect.stringContaining('harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none. Fix: add runtime.json with "kind": "pod"'),
       }),
     ]);
     const none = compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{\n  "kind": "none"\n}\n' });
     expect(errors(none.diagnostics)).toEqual([expect.objectContaining({ code: "manifest_inconsistent", file: "runtime.json", line: 2, column: 11 })]);
-    expect(errors(compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{ "kind": "virtual" }' }).diagnostics)).toEqual([]);
+    expect(errors(compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{ "kind": "pod" }' }).diagnostics)).toEqual([]);
+  });
+
+  it("refuses kind virtual, which was removed, at runtime.json's kind and nowhere else", () => {
+    const skill = { "skills/brief/SKILL.md": "---\nname: brief\ndescription: Write a brief.\n---\nWrite it.\n" };
+    const result = compile({ "AGENT.md": AGENT, ...skill, "runtime.json": '{\n  "kind": "virtual"\n}\n' });
+    expect(errors(result.diagnostics)).toEqual([
+      expect.objectContaining({
+        code: "virtual_sandbox_removed",
+        file: "runtime.json",
+        line: 2,
+        column: 11,
+        pointer: "/runtime/kind",
+        message: expect.stringContaining('"kind" "virtual" was removed: every sandbox runs as a pod on Kubernetes. Set it to "pod"'),
+      }),
+    ]);
+    expect(result.manifest).toBeUndefined();
   });
 
   it("refuses a custom harness off a pod, at AGENT.md's harness", () => {
@@ -314,7 +330,7 @@ describe("agent folders: messages in the compiler's own words", () => {
   it("says what a field takes, with a did-you-mean, and never zod's wording", () => {
     const kind = compile({ "AGENT.md": AGENT, "runtime.json": '{\n  "kind": "virtal"\n}' });
     expect(errors(kind.diagnostics)).toEqual([
-      expect.objectContaining({ file: "runtime.json", line: 2, column: 11, message: 'kind is "virtual", "pod" or "none", not "virtal". Did you mean \'virtual\'?' }),
+      expect.objectContaining({ file: "runtime.json", line: 2, column: 11, message: 'kind is "pod" or "none", not "virtal"' }),
     ]);
     const access = compile({ "AGENT.md": "---\nname: shop\ndescription: Orders.\nmemory: { access: read }\n---\nGo.\n" });
     expect(errors(access.diagnostics)[0]!.message).toBe('memory.access is "read_write" or "read_only", not "read"');

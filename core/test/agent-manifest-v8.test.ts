@@ -113,8 +113,8 @@ describe("checks between the sections", () => {
   });
 
   it("refuses a custom harness off a pod or without an image", () => {
-    const virtual = triage({ harness: { id: "acme-loop" }, runtime: { kind: "virtual" } });
-    expect(sectionGaps(virtual)).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "virtual"']);
+    const none = triage({ harness: { id: "acme-loop" }, runtime: { kind: "none" } });
+    expect(sectionGaps(none)).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "none"']);
     const imageless = triage({ harness: { id: "acme-loop" }, runtime: { kind: "pod" } });
     expect(sectionGaps(imageless)).toEqual([
       'harness.id "acme-loop" needs runtime.image: a custom harness runs from its pod\'s image',
@@ -171,7 +171,7 @@ describe("checks between the sections", () => {
     expect(sectionGaps({ harness: { skills: { labeler: SKILL } } })).toEqual([
       "harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none",
     ]);
-    expect(sectionGaps({ harness: { skills: { labeler: SKILL } }, runtime: { kind: "virtual" } })).toEqual([]);
+    expect(sectionGaps({ harness: { skills: { labeler: SKILL } }, runtime: { kind: "pod" } })).toEqual([]);
   });
 
   it("names every gap at once", () => {

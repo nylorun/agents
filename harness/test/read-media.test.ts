@@ -92,7 +92,7 @@ const run = (model?: ModelDescriptor): HarnessRun => ({
     ...(model ? { model } : {}),
     limits: RUNTIME_LIMIT_DEFAULTS,
     routing: { rootManifest: { id: "bot" } },
-    agent: { id: "env", kind: "virtual", sandbox: { workspace: "/workspace" } },
+    agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } },
   } as unknown as HarnessRun["start"],
   signal: new AbortController().signal,
 });

@@ -37,7 +37,7 @@ const codes = (diagnostics: readonly AgentFolderDiagnostic[], severity: AgentFol
   diagnostics.filter((item) => item.severity === severity).map((item) => item.code);
 
 const agent = (front: string, body = "Help.") => `---\nname: helper\ndescription: Helps.\n${front}---\n${body}\n`;
-const COMPUTER = JSON.stringify({ kind: "virtual" });
+const COMPUTER = JSON.stringify({ kind: "pod" });
 
 describe("agent-folder/2", () => {
   it("keeps agent-folder/1, and a folder with no format, exactly as before", () => {

@@ -58,6 +58,8 @@ import {
   type AgentFolderFix,
   type AgentManifestV8,
   type AgentManifestV9,
+  VIRTUAL_KIND_REMOVED,
+  virtualKindRefusal,
 } from "../contracts.js";
 import { cronScheduleIssue, isTimeZone, timeZoneNames } from "../definition/cron.js";
 import { RUNTIME_SERVER } from "../plugins/index.js";
@@ -212,7 +214,6 @@ const COMPACTION_KEYS: readonly string[] = ["threshold", "keepTokens"];
 const LOOP_TOOLS: Readonly<Record<string, string>> = { plan: "update_plan", connections: "request_connection", ask: "ask" };
 /** The runtime fields only a sandbox has, and the ones only a pod has. */
 const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "files"] as const;
-const POD_FIELDS = ["image", "storage", "setup", "files"] as const;
 /** What every secret warning says about where the folder goes, and where secrets usually go. */
 const KEPT_AS_SOURCE =
   "The folder is kept byte-exact as the version's source, readable by anyone with agents:read";
@@ -537,7 +538,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
     if (!bytes) return false;
     try {
       const value = JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, "")) as { kind?: unknown };
-      return value?.kind === "virtual" || value?.kind === "pod";
+      return value?.kind === "pod";
     } catch {
       return false;
     }
@@ -907,7 +908,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   // --- engine: (agent-folder/2; folder/engine.ts) -------------------------------
   /** Whether the session's Agent has a computer: the uploaded folder's runtime kind. */
   const runtimeKind = isObject(runtime) && typeof runtime.kind === "string" ? runtime.kind : "none";
-  const computer = scope?.engineFacts ? scope.engineFacts.computer : runtimeKind === "virtual" || runtimeKind === "pod";
+  const computer = scope?.engineFacts ? scope.engineFacts.computer : runtimeKind === "pod";
   const role = scope?.role === "subagent" ? "subagent" : "root";
   let declared: { engine: HarnessEngine; sources: Partial<Record<EngineBlockName, string>> } | undefined;
   /** The engine text files a block's wording was read from. */
@@ -1448,7 +1449,10 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
   const hasRuntimeFile = byPath.has(RUNTIME_FILE);
   // The harness and runtime sections against each other, at the field that asks. A nested
   // folder has no runtime section of its own: the root checks the whole manifest it embeds.
+  // Kind virtual was removed: its own error below says so, not the sandbox it no longer gives.
+  const removed = virtualKindRefusal(manifest.runtime?.kind, '"kind"');
   for (const gap of scope ? [] : sectionGapsAt(manifest)) {
+    if (removed && gap.path[1] === "skills") continue;
     let at = fromOrigins(gap.path);
     let fix = "";
     if (gap.path[1] === "id")
@@ -1459,16 +1463,17 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
       // What to change is the runtime's kind; with no runtime.json, the skill asks for it.
       const skill = [...kinds].find(([, kind]) => kind === "skill")?.[0];
       at = hasRuntimeFile ? { file: RUNTIME_FILE, path: ["kind"] } : skill ? { file: `skills/${skill.split("/")[1]}/${SKILL_ENTRY}`, path: [] } : at;
-      fix = hasRuntimeFile ? ': set "kind" to "virtual" or "pod" in runtime.json' : ': add runtime.json with "kind": "virtual" (or "pod")';
+      fix = hasRuntimeFile ? ': set "kind" to "pod" in runtime.json' : ': add runtime.json with "kind": "pod"';
     }
     error("manifest_inconsistent", `${gap.message}${fix ? `. Fix${fix}` : ""}`, at?.file, at?.path, { pointer: pointerOf(gap.path) });
   }
   // The runtime's kind against what the folder asks of it: a sandbox, or a pod's disk.
   const section = manifest.runtime;
-  if (section && section.kind !== "pod")
-    for (const field of section.kind === "none" ? SANDBOX_FIELDS : POD_FIELDS) {
+  if (removed) error(VIRTUAL_KIND_REMOVED, `${removed} Fix: set "kind": "pod" in runtime.json`, RUNTIME_FILE, ["kind"], { pointer: "/runtime/kind" });
+  else if (section?.kind === "none")
+    for (const field of SANDBOX_FIELDS) {
       const value = section[field];
-      if (value === undefined || (Array.isArray(value) && value.length === 0 && section.kind !== "none")) continue;
+      if (value === undefined) continue;
       const seededFrom = field === "files" ? [...kinds].find(([, kind]) => kind === "file")?.[0] : undefined;
       if (seededFrom) {
         error(
@@ -1482,9 +1487,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
       }
       error(
         "runtime_kind",
-        section.kind === "none"
-          ? `${field} is for an Agent with a sandbox: kind "none" has none. Fix: set "kind" to "virtual" or "pod"`
-          : `${field} ${POD_ONLY[field as (typeof POD_FIELDS)[number]]}`,
+        `${field} is for an Agent with a sandbox: kind "none" has none. Fix: set "kind" to "pod"`,
         RUNTIME_FILE,
         [field],
         { key: true, pointer: pointerOf(["runtime", field]) },
@@ -1557,14 +1560,6 @@ function discriminatorValues(path: readonly PropertyKey[]): string[] {
 /** Where a manifest path came from: its file, and the path in that file. */
 type Where = (path: readonly PropertyKey[]) => { file: string; path: readonly PropertyKey[] } | undefined;
 
-/** Why a runtime field needs kind `pod`, as the Runtime says it. */
-const POD_ONLY: Readonly<Record<(typeof POD_FIELDS)[number], string>> = {
-  image: 'is for kind "pod": a virtual Agent runs no images',
-  storage: 'is for kind "pod": a virtual Agent has no volume',
-  setup: 'is for kind "pod": it runs when a pod\'s disk is made or reset',
-  files: 'is for kind "pod": they are copied when a pod\'s disk is made or reset',
-};
-
 /** A few fields' meaning, for "x is required". */
 const FIELD_HINTS: Readonly<Record<string, string>> = {
   session: 'a session id, or "new" for a new session each run',
@@ -1600,6 +1595,9 @@ function valueText(value: unknown): string {
   return String(value);
 }
 
+/** Values a schema still parses but a folder may no longer use: runtime kind `virtual`. */
+const REMOVED_VALUES: ReadonlySet<string> = new Set(["virtual"]);
+
 const orList = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
 
 /**
@@ -1609,9 +1607,11 @@ const orList = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? ""
 function issueMessage(issue: z.core.$ZodIssue, field: string, value: unknown): string {
   const named = field === "" ? "The manifest" : field;
   if (issue.code === "invalid_value") {
-    const allowed = orList(issue.values.map((item) => show(item)));
+    // A removed value parses only in what was saved before: never offered.
+    const values = issue.values.filter((item) => typeof item !== "string" || !REMOVED_VALUES.has(item));
+    const allowed = orList(values.map((item) => show(item)));
     if (value === undefined) return `${named} is required: ${allowed}`;
-    const close = typeof value === "string" ? suggestion(value, issue.values.filter((item): item is string => typeof item === "string")) : undefined;
+    const close = typeof value === "string" ? suggestion(value, values.filter((item): item is string => typeof item === "string")) : undefined;
     return `${named} is ${allowed}, not ${show(value)}${close ? `. Did you mean '${close}'?` : ""}`;
   }
   const last = field.split(".").at(-1) ?? "";

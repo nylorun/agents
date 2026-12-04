@@ -46,7 +46,7 @@ export function folderFormatOf(value: unknown): 1 | 2 | undefined {
 /** What a folder inside another needs to know of the folder that holds it. */
 export interface EngineScopeFacts {
   readonly format: 1 | 2;
-  /** The uploaded folder's runtime has a computer (kind `virtual` or `pod`). */
+  /** The uploaded folder's runtime has a computer (kind `pod`). */
   readonly computer: boolean;
   /** The root agent's declarations, under format 2: a subagent's are a subset. */
   readonly engine?: HarnessEngine;
@@ -101,7 +101,7 @@ export function engineDeclarations(
   const needsComputer = (what: string, path: readonly PropertyKey[]) =>
     fail(
       "engine_needs_computer",
-      `${what} needs a computer, and the runtime has none. Fix: set "kind": "virtual" (or "pod") in runtime.json, or leave it out`,
+      `${what} needs a computer, and the runtime has none. Fix: set "kind": "pod" in runtime.json, or leave it out`,
       path,
     );
   const subset = (what: string, path: readonly PropertyKey[]) =>
