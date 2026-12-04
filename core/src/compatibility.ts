@@ -273,8 +273,9 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * A message's `removeTools`: the tools its turn may not use, by name (declared tools, agents
    * used as tools and their tools, `<server>__<tool>` and `<server>` for MCP), applied to the
-   * version the turn runs after its first segment re-pins it to the Agent's, so a session that
-   * always sends it still moves to new versions.
+   * version the turn runs. Protocol 16–18: that is the version after its first segment re-pins it
+   * to the Agent's, so a session that always sends it still moves to new versions. Protocol 19:
+   * the version the session pinned when it opened.
    */
   "remove-tools",
   /**
@@ -407,6 +408,51 @@ export const HOST_PROTOCOL: ProtocolRange = {
   min: 16,
   max: 18,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
+};
+
+/**
+ * What a client of protocol 19 requires of a Host: protocol 18's features without `agents`
+ * (Agents made from a manifest), with `workspaces` and `session-pinned`.
+ *
+ * Protocol 19: agents, sessions and workspaces. An agent is a named, versioned definition
+ * (`/v1/agents/{name}`, the agent manifest of protocol 16–18). A workspace
+ * (`/v1/workspaces/{id}`) is where sessions run: an id, `metadata`, a vault, a sandbox with its
+ * `/workspace` disk, and `keep`; it names no agent. A session names an agent and a version
+ * (`name` or `name@n`) and a workspace, or gets a workspace of its own (`keep: false`); it pins
+ * the version when it opens and never moves to another. Sessions running at once in one
+ * workspace need the same sandbox settings (`409 workspace_sandbox_mismatch`). Sessions and
+ * workspaces can be deleted. The memory and triggers built-ins are not served.
+ */
+export const PROTOCOL_19_FEATURES = [
+  ...PROTOCOL_FEATURES.filter((feature) => feature !== "agents"),
+  /**
+   * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
+   * agents are definitions at `/v1/agents/{name}`.
+   */
+  "workspaces",
+  /**
+   * Protocol 19: a session names its agent and version and pins that version when it opens; no
+   * turn moves it to another.
+   */
+  "session-pinned",
+] as const;
+export type Protocol19Feature = (typeof PROTOCOL_19_FEATURES)[number];
+/**
+ * The optional Host features of a protocol 19 Host: those of protocol 18 without the ones that
+ * need an Agent made from a manifest or the triggers built-in.
+ */
+const PROTOCOL_19_DROPPED_FEATURES: readonly OptionalHostFeature[] = ["agent-triggers", "api-triggers", "computer-move"];
+/**
+ * What a Host serves when it speaks protocol 19. Protocol 19 is not additive: a protocol 16–18
+ * client is answered `426`.
+ */
+export const HOST_PROTOCOL_19: ProtocolRange = {
+  min: 19,
+  max: 19,
+  features: [
+    ...PROTOCOL_19_FEATURES,
+    ...OPTIONAL_HOST_FEATURES.filter((feature) => !PROTOCOL_19_DROPPED_FEATURES.includes(feature)),
+  ],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;
 
@@ -586,6 +632,36 @@ export const ERROR_CODES = [
    * `person-started-skills`): `400`. `details.skills` lists the skills the agent has.
    */
   "unknown_skill",
+  /**
+   * A session opened in a workspace where other sessions are running on a version with other
+   * sandbox settings (protocol 19): `409`. `details` names both versions; `fix` says how to wait
+   * for them, or to open the session in another workspace.
+   */
+  "workspace_sandbox_mismatch",
+  /** Disk work (snapshot, restore, stop, reset) while a turn runs in the workspace (protocol 19). */
+  "workspace_busy",
+  /** A workspace's volume or node is gone (protocol 19): only a reset brings it back. */
+  "workspace_lost",
+  /** The workspace is gone, or its sandbox cannot run on this Runtime (protocol 19). */
+  "workspace_unavailable",
+  /**
+   * The workspace names an owner other than the session's owner (protocol 19): `403` to an
+   * application key; a caller acting for a person gets the opaque `404`.
+   */
+  "workspace_owner_mismatch",
+  /** A token caller's workspace grants do not reach the workspace (protocol 19). */
+  "workspace_not_granted",
+  /** No workspace has this id, nor does the session named in its place (protocol 19). */
+  "workspace_not_found",
+  /** No agent has this name (protocol 19). */
+  "agent_not_found",
+  /** The agent has no version with this number (protocol 19). */
+  "agent_version_not_found",
+  /**
+   * A definition that uses a built-in this Runtime does not serve, such as memory or triggers:
+   * `400` when it is saved. `fix` names what to remove.
+   */
+  "builtin_unavailable",
   "internal_error",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -660,7 +736,7 @@ let lastTime = -1;
 let lastRandom = "";
 
 function newPrefixedId(
-  prefix: "tn_" | "pr_" | "sk_" | "af_",
+  prefix: "tn_" | "pr_" | "sk_" | "af_" | "ws_",
   now?: number,
 ): string {
   const ms = now ?? Date.now();
@@ -700,6 +776,18 @@ export function newArtifactId(now?: number): string {
 
 export function isArtifactId(value: unknown): value is string {
   return typeof value === "string" && ARTIFACT_ID_PATTERN.test(value);
+}
+
+/**
+ * The prefix of the workspace ids the Runtime makes (protocol 19). A session's `workspace` that
+ * starts with it names a workspace; any other value names a session, meaning that session's
+ * workspace.
+ */
+export const WORKSPACE_ID_PREFIX = "ws_";
+
+/** A workspace id the Runtime makes: `ws_` + lowercase Crockford ULID. */
+export function newWorkspaceId(now?: number): string {
+  return newPrefixedId(WORKSPACE_ID_PREFIX, now);
 }
 
 type SemVerParts = {
