@@ -15,7 +15,8 @@
  *   turn runs), `sleeping`; `attention` names the sessions behind each that holds (`stateOf`).
  * - **Secret slots**: when the version its sandbox runs declares `secrets`, a secret write sends
  *   only the value, the binding comes from the slot, and a name it does not declare is
- *   `409 secret_not_in_manifest` (`secretRequestFor`).
+ *   `409 secret_not_in_manifest`; without slots, `{ value }` is a plain variable
+ *   (`secretRequestFor`).
  * - **Parallel turns.** Sessions in one workspace run their turns at the same time and share its
  *   `/workspace`; one turn per session stays. Disk work (snapshot, restore, stop, reset) waits
  *   until no turn runs, and a turn waits while a seed copies a disk.
@@ -509,7 +510,9 @@ export interface SecretWrite {
  * The secret write `raw` asks of workspace `id`. When the version its sandbox runs declares
  * secret slots, the name must be one (`409 secret_not_in_manifest`), and the body is `{ value }`
  * (or `{ headers }` for a `headers` slot) with the binding from the slot; a full typed body is
- * accepted only when its binding is the slot's. Without slots, a typed body. Either way a
+ * accepted only when its binding is the slot's. Without slots (a workspace no session has run in
+ * yet, or a version that declares none), a typed body, or `{ value }`, which is an
+ * `environment_variable` (a plain variable in the sandbox). Either way a
  * `bearer` or `headers` slot's write may add this installation's routing (Host feature
  * `secret-routing`): `via`, which wins over the slot's, and the gateway's `toolPrefix`, which
  * gives way to the slot's (a different one is accepted, with a warning in the log).
@@ -527,6 +530,26 @@ export async function secretRequestFor(
   return write;
 }
 
+/**
+ * A secret write with no slot to fill: a typed body, or `{ value }`, which is an
+ * `environment_variable` (`name` is the variable). `{ headers }` and routing need a type that
+ * takes them, so they are refused with what to send.
+ */
+function unslottedRequest(name: string, raw: unknown): PutAgentSecretRequest {
+  if (raw !== null && typeof raw === "object" && "type" in raw) return PutAgentSecretRequestSchema.parse(raw);
+  const { requestId, value, headers, via, toolPrefix } = PutAgentSecretValueRequestSchema.parse(raw);
+  if (headers !== undefined || via !== undefined || toolPrefix !== undefined || value === undefined)
+    fail(
+      400,
+      `Secret ${name} has no slot to take its type from: send { "value": "…" } for a plain variable, or a typed body ({ "type": "bearer", "url": "…", "value": "…" }, { "type": "headers", … }).`,
+    );
+  return PutAgentSecretRequestSchema.parse({
+    ...(requestId === undefined ? {} : { requestId }),
+    type: "environment_variable",
+    value,
+  });
+}
+
 async function parseSecretRequest(
   ctx: TenantContext,
   id: string,
@@ -536,7 +559,7 @@ async function parseSecretRequest(
   // A workspace has the slots of the version its sandbox runs.
   const environment = await ctx.store.tx((t) => liveEnvironment(t, id));
   const slots = environment?.applied.secrets;
-  if (!environment || slots === undefined) return { request: PutAgentSecretRequestSchema.parse(raw), viaFromSlot: false };
+  if (!environment || slots === undefined) return { request: unslottedRequest(name, raw), viaFromSlot: false };
   const named = `${environment.sandboxAgent?.name}@${environment.sandboxAgent?.version}`;
   const slot =
     slots[name] ??

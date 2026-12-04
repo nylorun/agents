@@ -10,4 +10,5 @@ Protocols 16–18 are removed: a Host serves protocol 19 only, and a protocol 16
 - A session keeps the version it opened on: no turn re-pins it. A session opened before on a version that uses memory, triggers or `selfWake` keeps its history, and its next turn is refused with `409 builtin_unavailable`.
 - Migration `0058_protocol_19_cleanup` drops the columns a workspace kept of the Agent it was (its manifest, tracking or pinned reference, move target, failed version, start check and fork source). The memory and trigger tables stay.
 - `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are no longer Host tuning keys.
+- Fix: a secret written as `{ "value": "…" }` to a workspace whose sandbox runs no version with secret slots (a new workspace, say) is an `environment_variable`, where it was `400`.
 - Fix: opening a session in a workspace guarded for another owner, acting for a subject, answers the same `404 workspace_not_found` as a workspace that is not there.
