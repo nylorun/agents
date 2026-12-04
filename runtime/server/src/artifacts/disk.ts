@@ -106,7 +106,7 @@ async function diskTarget(
   };
 }
 
-/** One disk operation through the workspace, or a `409 agent_unavailable`. */
+/** One disk operation through the workspace, or a `409 workspace_unavailable`. */
 async function diskOp(
   ctx: TenantContext,
   target: { ref: SandboxSessionRef; spec: SandboxManifest },
@@ -114,12 +114,12 @@ async function diskOp(
 ): Promise<DiskAnswer> {
   const answer = await ctx.sandbox.disk(target.ref, target.spec, op, new AbortController().signal);
   if ("code" in answer)
-    return fail(409, `The disk could not be reached: ${answer.message}`, { code: "agent_unavailable" });
+    return fail(409, `The disk could not be reached: ${answer.message}`, { code: "workspace_unavailable" });
   return answer;
 }
 
 /**
- * Takes the disk lease of Environment `id` for `kind`: refused (`409 agent_busy`) while a
+ * Takes the disk lease of Environment `id` for `kind`: refused (`409 workspace_busy`) while a
  * turn runs or another copy holds it; `400` for kind `none`, which has no disk.
  */
 async function lease(
@@ -131,12 +131,12 @@ async function lease(
 ): Promise<Environment> {
   return ctx.store.tx(async (t) => {
     const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
-    if (environment.kind === "none") fail(400, `Agent ${id} is of kind none: it has no disk.`);
+    if (environment.kind === "none") fail(400, `Workspace ${id} is of kind none: it has no disk.`);
     // Kind virtual was removed: its disk versions stay, to start a pod's volume from.
     refuseVirtualAgent(environment, ctx.pods !== undefined);
     const busy = (await t.sessionsOnEnvironment(id)).some((session) => (session as { activeTurnId?: string | null }).activeTurnId);
     if (busy || diskHeld(environment))
-      failRetryLater(`Agent ${id} has a turn running or its disk is being copied. Try again shortly.`, "agent_busy");
+      failRetryLater(`Workspace ${id} has a turn running or its disk is being copied. Try again shortly.`, "workspace_busy");
     const now = new Date();
     const operation = {
       kind,
@@ -207,7 +207,7 @@ async function awaitEngine(ctx: TenantContext, id: string, waitMs: number): Prom
   const deadline = Date.now() + waitMs;
   while (!ctx.harness.hosting(id)) {
     if (Date.now() > deadline)
-      failRetryLater(`Agent ${id}'s pod did not start within ${waitMs / 1000} s (the Runtime limit diskPodWaitMs).`, "agent_unavailable");
+      failRetryLater(`Workspace ${id}'s pod did not start within ${waitMs / 1000} s (the Runtime limit diskPodWaitMs).`, "workspace_unavailable");
     await new Promise((resolve) => setTimeout(resolve, hostTuning().pods.enginePollMs));
   }
 }
@@ -350,7 +350,7 @@ async function commitDiskVersion(
     if ((await contentEpoch(t)) !== epoch)
       for (const sha of fresh)
         if (!(await ctx.blobs.head(contentKey(sha))))
-          fail(409, "A file's bytes were removed while the snapshot ran; try again.", { code: "agent_busy" });
+          fail(409, "A file's bytes were removed while the snapshot ran; try again.", { code: "workspace_busy" });
     for (const total of quota.totals) {
       // A file adds bytes to a total unless an artifact it counts already holds the file.
       const scope = total.environmentId === undefined ? undefined : { environmentId: total.environmentId };
@@ -481,7 +481,7 @@ async function versionOf(t: Tx, id: string, version: number | "latest"): Promise
   const artifact = await t.diskArtifact(id);
   const number = version === "latest" ? artifact?.latestVersion : version;
   if (!artifact || !number || !(await t.artifactVersion(artifact.id, number)))
-    return fail(404, `Agent ${id} has no disk version ${version}`);
+    return fail(404, `Workspace ${id} has no disk version ${version}`);
   return { artifactId: artifact.id, version: number };
 }
 
@@ -504,7 +504,7 @@ export async function restoreEnvironment(
       const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
       const busy = (await t.sessionsOnEnvironment(id)).some((session) => (session as { activeTurnId?: string | null }).activeTurnId);
       if (busy || diskHeld(environment) || environment.pod!.retiring !== undefined)
-        failRetryLater(`Agent ${id} has a turn running, its disk is being copied or its last volume is still being deleted.`, "agent_busy");
+        failRetryLater(`Workspace ${id} has a turn running, its disk is being copied or its last volume is still being deleted.`, "workspace_busy");
       return newVolume(ctx, t, environment, { seed, reason: "restore" });
     });
     return { agentId: id, restored: seed.version, status: "pending", volumeGeneration };
@@ -696,7 +696,7 @@ export async function deleteEnvironmentVersion(
     const artifact = await t.diskArtifact(id, { lock: true });
     if (!artifact) return undefined;
     if (environment.diskSeed?.artifactId === artifact.id && environment.diskSeed.version === version)
-      failRetryLater(`A new volume of Agent ${id} is being seeded from version ${version}.`, "agent_busy");
+      failRetryLater(`A new volume of workspace ${id} is being seeded from version ${version}.`, "workspace_busy");
     await t.lockArtifactQuota();
     const content = await t.artifactContentShas({ artifactId: artifact.id });
     const key = await t.deleteArtifactVersion(artifact.id, version);

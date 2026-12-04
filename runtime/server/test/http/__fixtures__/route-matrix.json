@@ -397,8 +397,8 @@
     "application": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "application-browser": {
       "status": 403,
@@ -409,14 +409,14 @@
     "subject": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "subject-read": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "token": {
       "status": 403,
@@ -2711,7 +2711,7 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Agent agent-1 is of kind none: only a pod Agent stops and resets"
+      "message": "Workspace agent-1 is of kind none: only a pod workspace stops and resets"
     },
     "application-browser": {
       "status": 403,
@@ -2723,7 +2723,7 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Agent agent-1 is of kind none: only a pod Agent stops and resets"
+      "message": "Workspace agent-1 is of kind none: only a pod workspace stops and resets"
     },
     "subject-read": {
       "status": 403,

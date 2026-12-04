@@ -689,12 +689,12 @@ export const QUEUE_SCOPE: AuthScope = { kind: "application", principalId: "queue
 
 /**
  * The refusals of a queued turn's start that a later try may get past (Host feature
- * `queue-recovery`): the Agent's disk is being copied or it is being deleted (`agent_busy`), it
- * can't run now or was deleted and may be made again (`agent_unavailable`), its pod was lost and
- * may be reset (`agent_lost`). Any other refusal (a turn request the version no longer resolves,
+ * `queue-recovery`): the Agent's disk is being copied or it is being deleted (`workspace_busy`), it
+ * can't run now or was deleted and may be made again (`workspace_unavailable`), its pod was lost and
+ * may be reset (`workspace_lost`). Any other refusal (a turn request the version no longer resolves,
  * another harness, another owner's Agent) fails the messages at once.
  */
-const RETRIED_REFUSALS: ReadonlySet<string> = new Set(["agent_busy", "agent_unavailable", "agent_lost"]);
+const RETRIED_REFUSALS: ReadonlySet<string> = new Set(["workspace_busy", "workspace_unavailable", "workspace_lost"]);
 
 const retried = (error: HttpError): boolean =>
   error.status === 429 ||

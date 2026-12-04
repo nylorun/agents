@@ -21,14 +21,13 @@ import type {
   CostSplit,
   LiveEvent,
   ModelCall,
-  AgentView,
   ToolCall,
   SessionListItem,
   SessionManifestView,
   SessionUsageTotals,
 } from "@nylorun/core/contracts";
 import { isArtifactId } from "@nylorun/core/compatibility";
-import type { ReadAccess, ReadStore } from "../../reads/types.js";
+import type { ReadAccess, ReadStore, SessionRow } from "../../reads/types.js";
 import { readCursor } from "../../reads/cursor.js";
 import { fail } from "../../tenant/http.js";
 import { limitsInForce, readTenantLimits } from "../../tenant/limits.js";
@@ -72,8 +71,8 @@ function grantsWhere(column: typeof sessions.agentId | typeof turns.agentId, gra
   )!;
 }
 function accessWhere(access: ReadAccess): SQL | undefined {
-  if (access.v19 !== undefined) {
-    const names = access.v19.names;
+  if (access.token !== undefined) {
+    const names = access.token.names;
     return and(
       access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
       names === undefined
@@ -272,7 +271,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           .from(artifacts)
           .where(
             and(
-              access.owner === undefined && access.agents === undefined && access.v19 === undefined
+              access.owner === undefined && access.agents === undefined && access.token === undefined
                 ? undefined
                 : exists(
                     tx.select({ id: sessions.id })
@@ -343,7 +342,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           ...r,
           createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
           lastEventAt: r.lastEventAt ? new Date(r.lastEventAt).toISOString() : null,
-        })) as SessionListItem[];
+        })) as SessionRow[];
         const last = rows.slice(0, page.limit).at(-1);
         return {
           sessions: items,
@@ -519,7 +518,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 : undefined,
               filters.sessionId === undefined ? undefined : eq(turns.sessionId, filters.sessionId),
               access.owner === undefined ? undefined : eq(turns.ownerUserId, access.owner),
-              access.v19 !== undefined
+              access.token !== undefined
                 ? exists(tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, turns.sessionId), accessWhere(access))))
                 : access.agents === undefined
                   ? undefined

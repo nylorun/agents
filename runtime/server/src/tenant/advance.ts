@@ -244,9 +244,9 @@ function podUnusable(ctx: TenantContext, segment: SegmentStart): string | undefi
   if (!pod) return undefined;
   if (!ctx.pods) return `Environment ${pod.id} is a pod Environment, and this Runtime has no sandbox pods`;
   const state = pod.pod;
-  if (state.desired === "deleted") return `Agent ${pod.id} was deleted`;
-  if (state.observed === "lost") return `Agent ${pod.id} was lost: ${state.reason ?? "its volume is gone"}`;
-  if (state.observed === "failed") return `Agent ${pod.id} failed to start: ${state.reason ?? "its pod was not ready"}`;
+  if (state.desired === "deleted") return `Workspace ${pod.id} was deleted`;
+  if (state.observed === "lost") return `Workspace ${pod.id} was lost: ${state.reason ?? "its volume is gone"}`;
+  if (state.observed === "failed") return `Workspace ${pod.id} failed to start: ${state.reason ?? "its pod was not ready"}`;
   return undefined;
 }
 

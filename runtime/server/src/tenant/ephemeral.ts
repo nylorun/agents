@@ -75,7 +75,7 @@ export interface StartEphemeralRuntimeOptions {
   model?: TenantModelConfig;
   /**
    * Its sandbox pods: the sandboxes service and, for computers, the sandbox gateway
-   * (`TenantOpenHooks.pods`). Without them, an Agent of kind `pod` is `409 agent_unavailable`.
+   * (`TenantOpenHooks.pods`). Without them, an Agent of kind `pod` is `409 workspace_unavailable`.
    * Tests run them in process with `localComputers` (`@nylorun/runtime/testing`).
    */
   pods?: TenantOpenHooks["pods"];

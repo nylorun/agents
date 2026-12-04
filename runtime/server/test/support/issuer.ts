@@ -7,7 +7,7 @@
  */
 import { createPublicKey } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { ISSUER_SCOPES_19, type IssuerScope } from "@nylorun/core/contracts";
+import { ISSUER_SCOPES, type IssuerScope } from "@nylorun/core/contracts";
 import { parseIdentityFile, type TrustedIssuerConfig } from "../../src/tenant/identity-file.js";
 
 export const TEST_ISSUER = "https://issuer.test";
@@ -63,7 +63,7 @@ ${pem
   .join("\n")}
     subject: "{sub}"
     scopes: { claim: scp }
-    allowedScopes: [${ISSUER_SCOPES_19.join(", ")}]
+    allowedScopes: [${ISSUER_SCOPES.join(", ")}]
     agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]
     workspaces: [${(options.workspaces ?? []).map((grant) => JSON.stringify(grant)).join(", ")}]
     maxLifetime: ${options.maxLifetime ?? "15m"}

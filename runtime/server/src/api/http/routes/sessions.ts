@@ -9,7 +9,7 @@ import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { z } from "zod";
 import {
   PutSessionModelRequestSchema,
-  PutSessionRequestV19Schema,
+  PutSessionRequestSchema,
   SESSION_STATUSES,
   SessionCommandSchema,
 } from "@nylorun/core/contracts";
@@ -19,10 +19,10 @@ import {
   AcceptedResponse,
   DeleteSessionResponse,
   DeleteSessionsResponse,
-  ListSessionsResponseV19,
-  PutSessionRequestV19,
-  SessionPageV19,
-  SessionViewV19,
+  ListSessionsResponse,
+  PutSessionRequest,
+  SessionPage,
+  SessionView,
   QueuedResponse,
   HistoryPage,
   SessionEvent,
@@ -42,11 +42,11 @@ import { sandboxRouteDeps } from "../../../tenant/agents.js";
 import { readHistory, requestCursor, streamHolderOf, streamSessionEvents } from "../../../tenant/session-streams.js";
 import {
   deleteSessionsByMetadata,
-  listSessionsV19,
-  putSessionV19,
-  sessionPageV19,
-  sessionViewV19,
-} from "../../../tenant/sessions-v19.js";
+  listSessions,
+  putSession,
+  sessionPageView,
+  sessionView,
+} from "../../../tenant/session-open.js";
 import { deleteSession } from "../../../tenant/session-delete.js";
 import { chooseSessionModel, readSessionModel } from "../../../tenant/session-model.js";
 import type { TenantEnv } from "../app.js";
@@ -119,7 +119,7 @@ function metadataOf(query: Record<string, string>): Record<string, string> {
 }
 
 /** `GET /v1/sessions`'s query: the filters, and `limit` and `cursor` for pages. */
-const sessionQueryV19 = pageQuery.extend({
+const sessionQuery = pageQuery.extend({
   // `metadata.<key>=<value>`, as many as asked, are read apart (`metadataOf`).
   agent: z.string().optional().meta({ description: "Only sessions on this agent (its name)" }),
   workspace: z.string().optional().meta({ description: "Only sessions in this workspace" }),
@@ -173,9 +173,9 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       description:
         "The sessions on `agent`, in `workspace`, in `status` and with every `metadata.<key>=<value>` asked for. Acting for a person, only theirs. `limit` opts into pages, newest first.",
       request: {
-        query: sessionQueryV19,
+        query: sessionQuery,
       },
-      responses: { 200: json(z.union([ListSessionsResponseV19, SessionPageV19]), "The sessions; limit opts into pagination") },
+      responses: { 200: json(z.union([ListSessionsResponse, SessionPage]), "The sessions; limit opts into pagination") },
     },
     async (c) => {
       const scope = c.get("scope");
@@ -188,11 +188,11 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
           });
       const metadata = metadataOf(query);
       const known = Object.fromEntries(Object.entries(query).filter(([key]) => !key.startsWith("metadata.")));
-      const { limit, cursor, agent, workspace, status, ownerUserId } = parseQuery(sessionQueryV19, known);
+      const { limit, cursor, agent, workspace, status, ownerUserId } = parseQuery(sessionQuery, known);
       if (limit === undefined)
         return jsonResponse(
           200,
-          await listSessionsV19(
+          await listSessions(
             c.env.tenant,
             {
               metadata,
@@ -213,7 +213,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
         ...(workspace === undefined ? {} : { workspaceId: workspace }),
         ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
       });
-      return jsonResponse(200, await sessionPageV19(c.env.tenant, page));
+      return jsonResponse(200, await sessionPageView(c.env.tenant, page));
     },
   );
 
@@ -227,9 +227,9 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       summary: "Open a session",
       description:
         "Creates the session on an agent (`name`, its latest version now, or `name@n`), or answers the one already opened with the same body. It pins that version and keeps it: no publish moves it. It runs in `workspace`: a workspace id, or a session id meaning that session's workspace (a workspace with the id wins). Left out, the session gets a workspace of its own (`keep: false`), deleted with it. Sessions running at the same time in one workspace need the same sandbox settings (`409 workspace_sandbox_mismatch`, with `fix`); with no other turn in it, the workspace's sandbox is repointed to this version's, keeping `/workspace`. `role` (Host feature `model-roles`) runs it on the model the version names for that role. `ownerUserId` defaults to the subject a request acts for, else `application`.",
-      request: { params: sessionId, body: body(PutSessionRequestV19) },
+      request: { params: sessionId, body: body(PutSessionRequest) },
       responses: {
-        200: json(SessionViewV19, "The session"),
+        200: json(SessionView, "The session"),
         400: { description: "A role the version does not declare (`unknown_role`)" },
         404: { description: "No such agent (`agent_not_found`), version (`agent_version_not_found`) or workspace (`workspace_not_found`)" },
         409: {
@@ -241,12 +241,12 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const scope = c.get("scope");
       const ctx = c.env.tenant;
-      const request = PutSessionRequestV19Schema.parse(await readJson(c));
+      const request = PutSessionRequestSchema.parse(await readJson(c));
       // Agent code may trust `info`: only an app server sets it.
       if (scope.kind === "token" && request.info !== undefined)
         fail(403, "A token caller cannot set session info", { code: "scope_required" });
-      const session = await putSessionV19(ctx, c.req.param("sessionId")!, request, scope);
-      return jsonResponse(200, await ctx.store.tx((t) => sessionViewV19(t, session)));
+      const session = await putSession(ctx, c.req.param("sessionId")!, request, scope);
+      return jsonResponse(200, await ctx.store.tx((t) => sessionView(t, session)));
     },
   );
 
@@ -259,7 +259,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Sessions"],
       summary: "Get a session",
       request: { params: sessionId },
-      responses: { 200: json(SessionViewV19, "The session") },
+      responses: { 200: json(SessionView, "The session") },
     },
     async (c) => {
       const scope = c.get("scope");
@@ -269,7 +269,7 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
         200,
         await ctx.store.tx(async (t) => {
           const session = await sessionOf(t, id, accessOf(scope));
-          return sessionViewV19(t, session);
+          return sessionView(t, session);
         }),
       );
     },

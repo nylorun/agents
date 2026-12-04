@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { SessionViewV19Schema, WorkspaceViewSchema } from "@nylorun/core/contracts";
+import { SessionViewSchema, WorkspaceViewSchema } from "@nylorun/core/contracts";
 import type { ModelProvider } from "../src/core/provider.js";
 import { manifestOf, storeVersion } from "./support/agents.js";
 import { p19Client, startP19Tenant, type P19Runtime } from "./support/p19.js";
@@ -40,7 +40,7 @@ describe("opening a session on an agent", () => {
   it("takes the latest version for a name, and a workspace of its own", async () => {
     const opened = await api.open("s-latest", { agent: "bot", metadata: { ticket: "t-1" } });
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-    const view = SessionViewV19Schema.parse(opened.body);
+    const view = SessionViewSchema.parse(opened.body);
     expect(view.agent).toMatchObject({ name: "bot", version: 1 });
     expect(view.workspace).toMatch(/^ws_[0-9a-z]{26}$/);
     expect(view.metadata).toEqual({ ticket: "t-1" });

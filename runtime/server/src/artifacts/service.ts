@@ -480,7 +480,7 @@ export async function deleteArtifact(
   const keys = await ctx.store.tx(async (t) => {
     const found = await readableArtifact(t, id, access);
     if (found.environmentId !== null)
-      fail(409, `Artifact ${id} holds Agent ${found.environmentId}'s disk versions: delete them with DELETE /v1/agents/{id}/versions/{version}, or delete the Agent.`);
+      fail(409, `Artifact ${id} holds workspace ${found.environmentId}'s disk versions: delete them with DELETE /v1/workspaces/{id}/versions/{version}, or delete the workspace.`);
     if (found.sessionId !== null) await lockedSession(t, found.sessionId, access);
     if (found.kind === "folder") await t.lockArtifactQuota();
     const row = await readableArtifact(t, id, access, { lock: true });

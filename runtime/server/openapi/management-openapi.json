@@ -120,18 +120,10 @@
               "request_rejected",
               "invalid_request",
               "subject_required",
-              "agent_not_granted",
               "session_busy",
               "queue_full",
-              "trigger_expired",
-              "trigger_paused",
-              "memory_conflict",
-              "agent_busy",
-              "agent_unavailable",
               "virtual_sandbox_removed",
               "placement_refused",
-              "agent_lost",
-              "agent_owner_mismatch",
               "harness_mismatch",
               "session_closed",
               "issuer_unavailable",
@@ -139,11 +131,8 @@
               "credential_rejected",
               "mcp_preview_failed",
               "credential_conflict",
-              "agent_fixed_field",
               "secret_not_in_manifest",
               "manifest_inconsistent",
-              "manifest_not_found",
-              "manifest_in_use",
               "manifest_changed",
               "folder_invalid",
               "unknown_role",
@@ -157,6 +146,7 @@
               "workspace_not_found",
               "agent_not_found",
               "agent_version_not_found",
+              "agent_in_use",
               "builtin_unavailable",
               "internal_error"
             ]
@@ -367,7 +357,7 @@
         },
         "additionalProperties": false
       },
-      "TenantStatusV19": {
+      "TenantStatus": {
         "type": "object",
         "properties": {
           "tenant": {
@@ -839,7 +829,7 @@
         ],
         "additionalProperties": false
       },
-      "ResetTenantRequestV19": {
+      "ResetTenantRequest": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -3762,7 +3752,7 @@
         ],
         "additionalProperties": false
       },
-      "CredentialCoverageV19": {
+      "CredentialCoverage": {
         "type": "object",
         "properties": {
           "agent": {
@@ -3828,19 +3818,19 @@
                 "credential": {
                   "type": "object",
                   "properties": {
+                    "workspace": {
+                      "type": "string"
+                    },
                     "name": {
                       "type": "string"
                     },
                     "via": {
                       "type": "string"
-                    },
-                    "workspace": {
-                      "type": "string"
                     }
                   },
                   "required": [
-                    "name",
-                    "workspace"
+                    "workspace",
+                    "name"
                   ],
                   "additionalProperties": false
                 },
@@ -3869,7 +3859,7 @@
         ],
         "additionalProperties": false
       },
-      "CredentialCoverageRequestV19": {
+      "CredentialCoverageRequest": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -3990,7 +3980,7 @@
         ],
         "additionalProperties": false
       },
-      "McpPreviewRequestV19": {
+      "McpPreviewRequest": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -4269,7 +4259,7 @@
         ],
         "additionalProperties": false
       },
-      "MeResponseV19": {
+      "MeResponse": {
         "type": "object",
         "properties": {
           "subject": {
@@ -4656,7 +4646,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TenantStatusV19"
+                  "$ref": "#/components/schemas/TenantStatus"
                 }
               }
             }
@@ -4869,7 +4859,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResetTenantRequestV19"
+                "$ref": "#/components/schemas/ResetTenantRequest"
               }
             }
           }
@@ -5011,7 +5001,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeResponseV19"
+                  "$ref": "#/components/schemas/MeResponse"
                 }
               }
             }
@@ -7518,7 +7508,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CredentialCoverageRequestV19"
+                "$ref": "#/components/schemas/CredentialCoverageRequest"
               }
             }
           }
@@ -7529,7 +7519,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CredentialCoverageV19"
+                  "$ref": "#/components/schemas/CredentialCoverage"
                 }
               }
             }
@@ -7630,7 +7620,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpPreviewRequestV19"
+                "$ref": "#/components/schemas/McpPreviewRequest"
               }
             }
           }

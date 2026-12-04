@@ -71,10 +71,10 @@ export type {
   JsonObject,
 } from "@nylorun/core/define";
 export type {
-  SessionPageV19 as SessionPage,
-  SessionListItemV19 as SessionListItem,
-  SessionSummaryV19 as SessionSummary,
-  ListSessionsResponseV19 as ListSessionsResponse,
+  SessionPage,
+  SessionListItem,
+  SessionSummary,
+  ListSessionsResponse,
   SessionAgent,
   DeleteSessionResponse,
   DeleteSessionsResponse,
@@ -161,7 +161,7 @@ export {
   AGENT_STATES,
   COMPUTE_STATES,
   RUNTIME_LIMIT_DEFAULTS,
-  SUBJECT_SCOPES_19 as SUBJECT_SCOPES,
+  SUBJECT_SCOPES,
   isWorkspaceId,
   parseAgentRef,
 } from "@nylorun/core/contracts";

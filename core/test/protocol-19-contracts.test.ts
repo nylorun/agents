@@ -2,20 +2,17 @@ import { describe, expect, it } from "vitest";
 import { newWorkspaceId } from "../src/compatibility.js";
 import {
   AgentVersionRefSchema,
-  AgentViewSchema,
   DeleteSessionResponseSchema,
   DeleteSessionsResponseSchema,
   DeleteWorkspaceResponseSchema,
-  ListSessionsResponseV19Schema,
+  ListSessionsResponseSchema,
   ListWorkspaceEventsResponseSchema,
   ListWorkspacesResponseSchema,
   PatchWorkspaceRequestSchema,
   PutSessionRequestSchema,
-  PutSessionRequestV19Schema,
   PutWorkspaceRequestSchema,
-  SessionPageV19Schema,
+  SessionPageSchema,
   SessionViewSchema,
-  SessionViewV19Schema,
   WORKSPACE_EVENT_PAYLOADS,
   WORKSPACE_EVENT_TYPES,
   WorkspaceEventSchema,
@@ -124,11 +121,6 @@ describe("protocol 19: workspaces", () => {
     expect(DeleteWorkspaceResponseSchema.safeParse({ id: workspace.id, deleted: true }).success).toBe(false);
   });
 
-  it("leaves the protocol 18 Agent view as it was", () => {
-    expect(AgentViewSchema.safeParse(workspace).success).toBe(false);
-    expect(AgentViewSchema.shape.manifest).toBeDefined();
-  });
-
   it("types each workspace event's payload, with no trigger, memory, fork or move events", () => {
     expect(Object.keys(WORKSPACE_EVENT_PAYLOADS).sort()).toEqual([...WORKSPACE_EVENT_TYPES].sort());
     for (const type of WORKSPACE_EVENT_TYPES) expect(type).toMatch(/^workspace\./);
@@ -172,9 +164,9 @@ describe("protocol 19: workspaces", () => {
 
 describe("protocol 19: sessions", () => {
   it("opens a session on an agent version, in a workspace or its own", () => {
-    expect(PutSessionRequestV19Schema.parse({ requestId: "r1", agent: "triage" })).toEqual({ requestId: "r1", agent: "triage" });
+    expect(PutSessionRequestSchema.parse({ requestId: "r1", agent: "triage" })).toEqual({ requestId: "r1", agent: "triage" });
     expect(
-      PutSessionRequestV19Schema.parse({
+      PutSessionRequestSchema.parse({
         requestId: "r1",
         agent: "triage@3",
         workspace: workspace.id,
@@ -185,7 +177,7 @@ describe("protocol 19: sessions", () => {
       }),
     ).toMatchObject({ agent: "triage@3", workspace: workspace.id });
     // A session id in place of a workspace id: that session's workspace.
-    expect(PutSessionRequestV19Schema.parse({ requestId: "r1", agent: "triage", workspace: "s1" }).workspace).toBe("s1");
+    expect(PutSessionRequestSchema.parse({ requestId: "r1", agent: "triage", workspace: "s1" }).workspace).toBe("s1");
     for (const bad of [
       { requestId: "r1" },
       { requestId: "r1", agent: "triage@latest" },
@@ -193,27 +185,26 @@ describe("protocol 19: sessions", () => {
       { requestId: "r1", agent: "triage", metadata: { k: "\n" } },
       { requestId: "r1", agent: "triage", keep: true },
     ])
-      expect(PutSessionRequestV19Schema.safeParse(bad).success).toBe(false);
-    // Protocol 18's request still names an Agent instance and an owner.
-    expect(PutSessionRequestSchema.safeParse({ requestId: "r1", agent: "triage" }).success).toBe(false);
+      expect(PutSessionRequestSchema.safeParse(bad).success).toBe(false);
+    // Protocol 18's request named an Agent instance by id.
+    expect(PutSessionRequestSchema.safeParse({ requestId: "r1", agent: "users/alice/triage" }).success).toBe(false);
   });
 
   it("reads a session with its pinned agent, workspace and metadata in place of agentId", () => {
-    expect(SessionViewV19Schema.parse(session)).toEqual(session);
-    expect(SessionViewV19Schema.parse({ ...session, agent: null, deletedAt: now })).toMatchObject({ agent: null, deletedAt: now });
-    expect(SessionViewV19Schema.safeParse({ ...session, agentId: "a" }).success).toBe(false);
-    expect(SessionViewV19Schema.safeParse({ ...session, manifest: null }).success).toBe(false);
-    expect(SessionViewV19Schema.safeParse({ ...session, agent: { name: "triage", version: 3 } }).success).toBe(false);
-    expect(SessionViewSchema.safeParse(session).success).toBe(false);
+    expect(SessionViewSchema.parse(session)).toEqual(session);
+    expect(SessionViewSchema.parse({ ...session, agent: null, deletedAt: now })).toMatchObject({ agent: null, deletedAt: now });
+    expect(SessionViewSchema.safeParse({ ...session, agentId: "a" }).success).toBe(false);
+    expect(SessionViewSchema.safeParse({ ...session, manifest: null }).success).toBe(false);
+    expect(SessionViewSchema.safeParse({ ...session, agent: { name: "triage", version: 3 } }).success).toBe(false);
     const summary = { id: "s1", agent: session.agent, workspace: workspace.id, metadata: {}, ownerUserId: "application", status: "idle", activeTurnId: null };
-    expect(ListSessionsResponseV19Schema.parse({ sessions: [summary] }).sessions[0]).toEqual(summary);
+    expect(ListSessionsResponseSchema.parse({ sessions: [summary] }).sessions[0]).toEqual(summary);
     expect(
-      SessionPageV19Schema.parse({
+      SessionPageSchema.parse({
         sessions: [{ ...summary, lastTurnId: null, createdAt: now, lastEventAt: null }],
         nextCursor: "c",
       }).nextCursor,
     ).toBe("c");
-    expect(ListSessionsResponseV19Schema.safeParse({ sessions: [{ ...summary, agentId: "a" }] }).success).toBe(false);
+    expect(ListSessionsResponseSchema.safeParse({ sessions: [{ ...summary, agentId: "a" }] }).success).toBe(false);
   });
 
   it("answers a delete, one or by metadata", () => {

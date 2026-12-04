@@ -9,8 +9,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
-  CredentialCoverageV19Schema,
-  TenantStatusV19Schema,
+  CredentialCoverageSchema,
+  TenantStatusSchema,
   WorkspaceEventsExportSchema,
 } from "@nylorun/core/contracts";
 import { contextSessionId } from "../src/api/a2a/tasks.js";
@@ -177,7 +177,7 @@ describe("the Management API", () => {
       management(),
     );
     expect(coverage.status, JSON.stringify(coverage.body)).toBe(200);
-    expect(CredentialCoverageV19Schema.parse(coverage.body)).toEqual({
+    expect(CredentialCoverageSchema.parse(coverage.body)).toEqual({
       agent: { name: "bot", version: 1 },
       workspace: "team-a2a",
       complete: true,
@@ -192,7 +192,7 @@ describe("the Management API", () => {
   it("reports the Tenant's workspaces", async () => {
     const status = await call("GET", "/v1/tenant", undefined, management());
     expect(status.status).toBe(200);
-    const parsed = TenantStatusV19Schema.parse(status.body);
+    const parsed = TenantStatusSchema.parse(status.body);
     expect(parsed.workspaces.map((workspace) => workspace.workspaceId)).toContain("team-a2a");
   });
 

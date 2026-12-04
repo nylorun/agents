@@ -366,7 +366,7 @@ it("skips an export past its Agent's own total, which its manifest sets", async 
     name: "outputs",
     reason: "environment_total",
     limit: 20,
-    message: "Agent env-s1's artifacts may hold at most 20 bytes; this folder version adds 12 to 12",
+    message: "Workspace env-s1's artifacts may hold at most 20 bytes; this folder version adds 12 to 12",
   });
 });
 

@@ -4,7 +4,7 @@
  * `Nylorun-Subject` and `Nylorun-Scopes`.
  */
 import { SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
-import { SUBJECT_SCOPES_19, type SubjectScope } from "@nylorun/core/contracts";
+import { SUBJECT_SCOPES, type SubjectScope } from "@nylorun/core/contracts";
 import { manifestOf } from "../support/agents.js";
 import { Agent } from "@nylorun/core/define";
 import { startTestTenant, type StartTestTenantOptions } from "../support/tenant.js";
@@ -31,7 +31,7 @@ export interface Reply {
 }
 
 /** Every scope a subject can hold. */
-export const ALL_SCOPES: readonly SubjectScope[] = SUBJECT_SCOPES_19 as readonly SubjectScope[];
+export const ALL_SCOPES: readonly SubjectScope[] = SUBJECT_SCOPES as readonly SubjectScope[];
 
 export function subjectHeaders(as: As): Record<string, string> {
   return {

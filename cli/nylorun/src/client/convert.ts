@@ -34,7 +34,7 @@ export const exportUsage = `nylorun export --folder <name>[@<version>] [--out <d
 
 Writes the agent folder of a saved agent manifest (its latest version, or <version>), for one
 saved as JSON or from TypeScript: AGENT.md with its instructions, instructions/, tools/, mcp.json,
-triggers/ and runtime.json, subagents as agents/<name>/, and a flow as flow.json with its agents
+triggers/ and runtime.json, subagents as agents/<name>/, and a flow.json with its agents
 under agents/. It says whether the folder compiles back to the same manifest, and notes what it
 cannot write the same way. Skills' files are not in a saved manifest: see the notes.
 
@@ -149,7 +149,7 @@ export async function exportCommand(deps: StackDeps, args: readonly string[]): P
   const { client } = await runtimeClient(deps, flags);
   const view = await runtimeCall(() => client.agents.get(name, version));
   if (view.source)
-    deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it as it was saved.`);
+    deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it was saved.`);
   const out = resolve(cwd, flags.values.get("--out") ?? name);
   return writeDecompiled(deps, folderOfManifest(view.manifest), out, cwd);
 }
@@ -185,7 +185,8 @@ async function sourceOf(client: AgentsClient, name: string, version: number) {
   try {
     return await client.agents.source(name, version);
   } catch (error) {
-    if (error instanceof RuntimeError && error.status === 404 && (error.body as { code?: unknown } | undefined)?.code !== "manifest_not_found")
+    const code = error instanceof RuntimeError ? (error.body as { code?: unknown } | undefined)?.code : undefined;
+    if (error instanceof RuntimeError && error.status === 404 && code !== "agent_not_found" && code !== "agent_version_not_found")
       throw new CliError(
         `${name}@${version} was saved as JSON, not from a folder, so it has no source. nylorun export --folder ${name}@${version} writes a folder from its manifest.`,
         1,

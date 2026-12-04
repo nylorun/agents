@@ -2,11 +2,11 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
   HistoryPageSchema,
-  ListSessionsResponseV19Schema,
+  ListSessionsResponseSchema,
   ModelCallExportPageSchema,
   ModelCallsPageSchema,
   SessionManifestViewSchema,
-  SessionPageV19Schema,
+  SessionPageSchema,
   SessionUsageTotalsSchema,
 } from "@nylorun/core/contracts";
 import { AgentsClient } from "@nylorun/agents";
@@ -59,12 +59,12 @@ afterAll(async () => {
 });
 
 it("keeps legacy summaries strict and pages ties and legacy nulls without omissions", async () => {
-  expect(ListSessionsResponseV19Schema.safeParse(await json("/v1/sessions")).success).toBe(true);
-  expect(ListSessionsResponseV19Schema.safeParse(await json("/v1/sessions?cursor=ignored")).success).toBe(true);
+  expect(ListSessionsResponseSchema.safeParse(await json("/v1/sessions")).success).toBe(true);
+  expect(ListSessionsResponseSchema.safeParse(await json("/v1/sessions?cursor=ignored")).success).toBe(true);
   const found: string[] = [];
   let cursor: string | null = null;
   do {
-    const page = SessionPageV19Schema.parse(
+    const page = SessionPageSchema.parse(
       await json(`/v1/sessions?limit=1${cursor ? `&cursor=${cursor}` : ""}`),
     );
     found.push(...page.sessions.map((s) => s.id));

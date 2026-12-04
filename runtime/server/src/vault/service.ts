@@ -36,7 +36,7 @@
  *
  * // Coverage: what `authorize` would decide for each URL a manifest names, in one transaction,
  * // with no secret read and no audit row.
- * coverage(manifest: AgentManifest | WorkflowManifest, request: CredentialCoverageRequest): Promise<CredentialCoverage>
+ * coverage(manifest: AgentManifest | WorkflowManifest, environmentId: string): Promise<Pick<CredentialCoverage, "complete" | "entries">>
  *
  * // Host model credential: each opens its own transaction.
  * getHostModel(choice?: SessionModelChoice): Promise<HostModelView>
@@ -99,7 +99,6 @@ import type {
   CoverageCredential,
   CredentialCoverage,
   CredentialCoverageEntry,
-  CredentialCoverageRequest,
   CredentialIdentity,
   EnvironmentSecretInject,
   EnvironmentSecretSlot,
@@ -713,20 +712,19 @@ export class VaultService {
   // --- coverage --------------------------------------------------------------------
 
   /**
-   * What a session on Agent `request.agentId` would send for each URL `manifest` (its manifest
+   * What a session in workspace `environmentId` would send for each URL `manifest` (its agent
    * version's loop manifest) names (`credentialNeeds`), decided as `authorize` decides a call:
-   * the credential of the Agent's vault bound to the URL. Reads no secret, writes no audit row.
+   * the credential of the workspace's vault bound to the URL. Reads no secret, writes no audit row.
    */
   async coverage(
     manifest: AgentManifest | WorkflowManifest,
-    request: CredentialCoverageRequest,
-  ): Promise<CredentialCoverage> {
-    const environmentId: string | undefined = request.agentId;
+    environmentId: string,
+  ): Promise<Pick<CredentialCoverage, "complete" | "entries">> {
     return this.store.tx(async (t) => {
       const credentials: { row: UserCredentialRow; url?: string; slot?: EnvironmentSecretSlot }[] = [];
       {
         const vault = await this.environmentVault(t, environmentId);
-        const slots = environmentId === undefined ? undefined : await appliedSlots(t, environmentId);
+        const slots = await appliedSlots(t, environmentId);
         const live = liveFilterOf(slots);
         for (const row of await t.credentialsForVault(vault.id))
           if (isUserCredential(row) && live(row)) {
@@ -743,10 +741,9 @@ export class VaultService {
           return coverageEntry(need, need.url, undefined, environmentId, error.message);
         }
         const bound = credentials.find((item) => item.url === url);
-        return coverageEntry(need, url, bound && coverageCredential(environmentId!, bound.row, bound.slot), environmentId);
+        return coverageEntry(need, url, bound && coverageCredential(environmentId, bound.row, bound.slot), environmentId);
       });
       return {
-        agentId: request.agentId,
         complete: entries.every((entry) => entry.status === "covered"),
         entries,
       };
@@ -1162,7 +1159,7 @@ function bindingUrl(row: VaultCredentialRow): string | undefined {
 /** Where a credential is, for coverage, with the `via` in force (`routingOf`): never its value. */
 function coverageCredential(environmentId: string, row: UserCredentialRow, slot?: EnvironmentSecretSlot): CoverageCredential {
   const { via } = routingOf(credentialBinding(row), slot);
-  return { agentId: environmentId, name: row.name, ...(via === undefined ? {} : { via }) };
+  return { workspace: environmentId, name: row.name, ...(via === undefined ? {} : { via }) };
 }
 
 /** One coverage entry, with the sentence that says what the session would do. */
@@ -1170,18 +1167,15 @@ function coverageEntry(
   need: CredentialNeed,
   url: string,
   credential: CoverageCredential | undefined,
-  environmentId: string | undefined,
+  environmentId: string,
   invalid?: string,
 ): CredentialCoverageEntry {
-  const where =
-    environmentId === undefined
-      ? "Without an Agent, no credential is sent"
-      : `Agent ${environmentId} holds no credential for this URL`;
+  const where = `Workspace ${environmentId} holds no credential for this URL`;
   const message =
     invalid !== undefined
       ? `No credential can be bound to this URL (${invalid}).`
       : credential !== undefined
-        ? `Sends '${credential.name}' from Agent ${credential.agentId}${credential.via ? ` through ${credential.via}` : ""}.`
+        ? `Sends '${credential.name}' from workspace ${credential.workspace}${credential.via ? ` through ${credential.via}` : ""}.`
         : `${where}: the server is called without one, which only a public server accepts.`;
   return {
     kind: need.kind,

@@ -6,12 +6,12 @@
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import {
-  CALLER_SCOPES_19,
-  SUBJECT_SCOPES_19,
+  CALLER_SCOPES,
+  SUBJECT_SCOPES,
   type CallerScope,
-  type MeResponseV19 as MeBodyV19,
+  type MeResponse as MeBody,
 } from "@nylorun/core/contracts";
-import { MeResponseV19 } from "../../components.js";
+import { MeResponse } from "../../components.js";
 import type { AuthScope } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
 import type { TenantEnv } from "../app.js";
@@ -30,14 +30,14 @@ const grantsOf = (grants: readonly string[] | "*"): string[] | "*" => (grants ==
  * the workspaces its grants reach (a token caller also reaches those whose owner guard is its
  * subject).
  */
-export function describeCallerV19(scope: AuthScope): MeBodyV19 {
+export function describeCaller(scope: AuthScope): MeBody {
   switch (scope.kind) {
     case "application":
-      return { scopes: [...SUBJECT_SCOPES_19], agents: "*", workspaces: "*", via: `application:${scope.principalId}` };
+      return { scopes: [...SUBJECT_SCOPES], agents: "*", workspaces: "*", via: `application:${scope.principalId}` };
     case "subject":
       return {
         subject: scope.subject,
-        scopes: ordered(CALLER_SCOPES_19, scope.scopes),
+        scopes: ordered(CALLER_SCOPES, scope.scopes),
         agents: "*",
         workspaces: "*",
         via: "subject",
@@ -45,7 +45,7 @@ export function describeCallerV19(scope: AuthScope): MeBodyV19 {
     case "token":
       return {
         subject: scope.subject,
-        scopes: ordered(CALLER_SCOPES_19, scope.scopes),
+        scopes: ordered(CALLER_SCOPES, scope.scopes),
         agents: grantsOf(scope.agents),
         workspaces: grantsOf(scope.workspaces ?? []),
         via: `issuer:${scope.issuer}`,
@@ -75,10 +75,10 @@ export function meRoutes(api: OpenAPIHono<TenantEnv>): void {
       responses: {
         200: {
           description: "The caller",
-          content: { "application/json": { schema: MeResponseV19 } },
+          content: { "application/json": { schema: MeResponse } },
         },
       },
     },
-    (c) => jsonResponse(200, describeCallerV19(c.get("scope"))),
+    (c) => jsonResponse(200, describeCaller(c.get("scope"))),
   );
 }

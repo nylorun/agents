@@ -136,8 +136,8 @@ export function manifestFileOwner(name: string): string {
 }
 
 const notFound = (name: string, version?: number): never =>
-  fail(404, version === undefined ? `No agent manifest is named ${name}.` : `Agent manifest ${name} has no version ${version}.`, {
-    code: "manifest_not_found",
+  fail(404, version === undefined ? `No agent is named ${name}.` : `Agent ${name} has no version ${version}.`, {
+    code: version === undefined ? "agent_not_found" : "agent_version_not_found",
   });
 
 function viewOf(row: AgentManifestRow, counts: Map<number, number>): AgentManifestView {
@@ -665,10 +665,8 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
 }
 
 /**
- * `DELETE /v1/agent-manifests/{name}`: deletes every version, refused while any Agent was made
- * from one (`409 manifest_in_use`): the Agent names the version it runs. Protocol 19's
- * `DELETE /v1/agents/{name}` is refused while a session pins one (`409 agent_in_use`): a
- * workspace names no agent.
+ * `DELETE /v1/agents/{name}`: deletes every version, refused while a session pins one
+ * (`409 agent_in_use`): a workspace names no agent.
  */
 export async function deleteAgentManifest(ctx: TenantContext, name: string): Promise<{ name: string; deleted: boolean }> {
   return ctx.store.tx(async (t) => {

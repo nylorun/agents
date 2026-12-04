@@ -101,7 +101,7 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
    * Agents run as computers in this process (`localComputers`), unless `computers` is false.
    */
   pods?: TenantOpenHooks["pods"];
-  /** `false`: a Tenant with no sandbox pods, so kind `pod` is `409 agent_unavailable`. */
+  /** `false`: a Tenant with no sandbox pods, so kind `pod` is `409 workspace_unavailable`. */
   computers?: false;
   /** The outside credential provider (`TenantOpenHooks.credentialProvider`). */
   credentialProvider?: TenantOpenHooks["credentialProvider"];

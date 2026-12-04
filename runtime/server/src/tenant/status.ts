@@ -3,7 +3,6 @@ import type {
   SeedTenantConfigRequest,
   SeedTenantConfigResponse,
   TenantStatus,
-  TenantStatusV19,
 } from "@nylorun/core/contracts";
 import type { SessionStore } from "../store/types.js";
 import type { VaultService } from "../vault/service.js";
@@ -87,8 +86,8 @@ async function executionStatus(
   }
 }
 
-/** Build `TenantStatusV19Schema` with secrets redacted: the Tenant's workspaces, by id. */
-export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatusV19> {
+/** Build `TenantStatusSchema` with secrets redacted: the Tenant's workspaces, by id. */
+export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatus> {
   const health = await ctx.store.health();
   const { counts, rows } = await ctx.store.tx(async (t) => ({
     counts: await t.counts(),

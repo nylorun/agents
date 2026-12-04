@@ -184,7 +184,7 @@ describe("host tokens", { timeout: 60_000 }, () => {
     expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", workspace: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
     const refused = await call("POST", "/v1/sessions/ht-b/sandbox/read", { path: "x" });
     expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("agent_unavailable");
+    expect(refused.body.code).toBe("workspace_unavailable");
     // A session on a version with no pod is never served by a host either: it has no sandbox
     // to send there.
     await putAgent(runtime.url, HEADERS, "ht/plain", {} as never);

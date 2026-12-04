@@ -8,7 +8,7 @@
  * A session on a pod Environment runs on `sandbox` (on `harness-container` when pod Agents are
  * computers); every other session (a `none` Environment, or none) on `harness-container`. A host the Tenant does not allow is
  * `409 placement_refused`. A pod Environment needs sandbox pods: without a cluster (`nylorun
- * sandbox enable`), or with the sandboxes service not ready, it is `409 agent_unavailable`.
+ * sandbox enable`), or with the sandboxes service not ready, it is `409 workspace_unavailable`.
  */
 import {
   DEFAULT_HARNESS,
@@ -105,12 +105,12 @@ export async function podsReady(pods: TenantPods): Promise<boolean> {
 export async function requirePods(pods: TenantPods | undefined, what: string): Promise<TenantPods> {
   if (!pods)
     return fail(409, `${what} needs sandbox pods, and this Runtime has no cluster: ${ENABLE_PODS}.`, {
-      code: "agent_unavailable",
+      code: "workspace_unavailable",
     });
   if (!(await podsReady(pods)))
     failRetryLater(
       `${what} needs sandbox pods, and the sandboxes service is not ready. Check \`nylorun local sandbox status\`.`,
-      "agent_unavailable",
+      "workspace_unavailable",
     );
   return pods;
 }

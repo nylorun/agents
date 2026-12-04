@@ -243,7 +243,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     // With the pod gone, its workspace is unavailable rather than served elsewhere.
     const refused = await call("POST", "/v1/sessions/pod-s1/sandbox/read", { path: "from-pod.txt" });
     expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("agent_unavailable");
+    expect(refused.body.code).toBe("workspace_unavailable");
   });
 
   it("runs two sessions' turns at once in one pod's engine, their commands side by side", async () => {
@@ -368,7 +368,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     for (const action of ["stop", "reset"]) {
       const refused = await call("POST", `${path(id)}/${action}`);
       expect(refused.status, action).toBe(400);
-      expect(refused.body.message).toContain("only a pod Agent stops and resets");
+      expect(refused.body.message).toContain("only a pod workspace stops and resets");
     }
   });
 
@@ -417,7 +417,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     await expect(hosts.renew(joined.hostToken)).rejects.toBeInstanceOf(HostAuthError);
     expect((await open("lost-s1", "lost/one")).status).toBe(200);
     const refused = await message("lost-s1");
-    expect(refused.body.code).toBe("agent_lost");
+    expect(refused.body.code).toBe("workspace_lost");
 
     const reset = await call("POST", `${path("lost/one")}/reset`);
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
@@ -530,7 +530,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 5_100)); // the readiness cache
       const down = await open("place-s4", "place/one");
       expect(down.status).toBe(409);
-      expect(down.body.code).toBe("agent_unavailable");
+      expect(down.body.code).toBe("workspace_unavailable");
     } finally {
       fake.down = false;
     }

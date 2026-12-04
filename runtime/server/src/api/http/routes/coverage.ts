@@ -7,15 +7,15 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import {
-  CredentialCoverageRequestV19Schema,
+  CredentialCoverageRequestSchema,
   parseAgentRef,
-  type CredentialCoverageV19 as CoverageV19Body,
+  type CredentialCoverage as CoverageBody,
 } from "@nylorun/core/contracts";
 import { loopManifestOf } from "@nylorun/core/define";
 import { liveEnvironment } from "../../../tenant/agents.js";
 import {
-  CredentialCoverageRequestV19,
-  CredentialCoverageV19,
+  CredentialCoverageRequest,
+  CredentialCoverage,
   Rejected,
 } from "../../components.js";
 import type { TenantEnv } from "../app.js";
@@ -47,15 +47,15 @@ export function coverageRoutes(api: OpenAPIHono<TenantEnv>): void {
       description:
         "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential a session on it in workspace `workspace` would send: the workspace's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
       request: {
-        body: { required: true, content: { "application/json": { schema: CredentialCoverageRequestV19 } } },
+        body: { required: true, content: { "application/json": { schema: CredentialCoverageRequest } } },
       },
       responses: {
-        200: json(CredentialCoverageV19, "One entry per declared URL"),
+        200: json(CredentialCoverage, "One entry per declared URL"),
         404: json(Rejected, "No such agent, version or workspace (`agent_not_found`, `agent_version_not_found`, `workspace_not_found`)"),
       },
     },
     async (c) => {
-      const request = CredentialCoverageRequestV19Schema.parse(await readJson(c));
+      const request = CredentialCoverageRequestSchema.parse(await readJson(c));
       const tenant = c.env.tenant;
       const ref = parseAgentRef(request.agent)!;
       const { manifest, pin } = await tenant.store.tx(async (t) => {
@@ -68,24 +68,8 @@ export function coverageRoutes(api: OpenAPIHono<TenantEnv>): void {
           });
         return { manifest: loopManifestOf(version.body), pin: { name: version.name, version: version.version } };
       });
-      const coverage = await tenant.vault.coverage(manifest, { agentId: request.workspace });
-      const answer: CoverageV19Body = {
-        agent: pin,
-        workspace: request.workspace,
-        complete: coverage.complete,
-        entries: coverage.entries.map(({ credential, ...entry }) => ({
-          ...entry,
-          ...(credential === undefined
-            ? {}
-            : {
-                credential: {
-                  workspace: credential.agentId,
-                  name: credential.name,
-                  ...(credential.via === undefined ? {} : { via: credential.via }),
-                },
-              }),
-        })),
-      };
+      const coverage = await tenant.vault.coverage(manifest, request.workspace);
+      const answer: CoverageBody = { agent: pin, workspace: request.workspace, ...coverage };
       return jsonResponse(200, answer);
     },
   );

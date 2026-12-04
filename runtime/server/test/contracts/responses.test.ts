@@ -16,7 +16,7 @@ import {
   AgentManifestPlanSchema,
   AgentManifestVersionsSchema,
   AgentManifestViewSchema,
-  CredentialCoverageV19Schema,
+  CredentialCoverageSchema,
   DeleteAgentManifestResponseSchema,
   DeleteWorkspaceResponseSchema,
   DeletedResponseSchema,
@@ -31,20 +31,20 @@ import {
   ListAgentSecretsResponseSchema,
   ListWorkspacesResponseSchema,
   ListProvidersResponseSchema,
-  ListSessionsResponseV19Schema,
-  MeResponseV19Schema,
+  ListSessionsResponseSchema,
+  MeResponseSchema,
   ReadyResponseSchema,
   ResetTenantResponseSchema,
   SandboxToolOutcomeSchema,
   SaveAgentManifestResponseSchema,
   SessionItemsResponseSchema,
   SessionManifestViewSchema,
-  SessionViewV19Schema,
+  SessionViewSchema,
   SigningKeyListSchema,
   TenantSandboxViewSchema,
   ModelUsageTotalsSchema,
   ModelBudgetsSchema,
-  TenantStatusV19Schema,
+  TenantStatusSchema,
   WorkspacePageSchema,
   WorkspaceViewSchema,
 } from "@nylorun/core/contracts";
@@ -160,22 +160,22 @@ it("agents, workspaces and sessions", async () => {
   await answer(ListWorkspacesResponseSchema, "GET", "/v1/workspaces");
   await answer(WorkspacePageSchema, "GET", "/v1/workspaces?limit=1");
 
-  await answer(SessionViewV19Schema, "PUT", "/v1/sessions/s1", {
+  await answer(SessionViewSchema, "PUT", "/v1/sessions/s1", {
     body: { requestId: "s1", agent: "bot", ownerUserId: "app:ann" },
   });
-  await answer(SessionViewV19Schema, "PUT", "/v1/sessions/sb", {
+  await answer(SessionViewSchema, "PUT", "/v1/sessions/sb", {
     body: { requestId: "sb", agent: "box@1", workspace: "env", ownerUserId: "app:ann" },
   });
   await answer(AcceptedResponseSchema, "POST", "/v1/sessions/s1/commands", {
     body: { type: "message", requestId: "m1", idempotencyKey: "m1", content: "Hello" },
   });
-  await answer(SessionViewV19Schema, "GET", "/v1/sessions/s1");
-  expect(await answer(SessionViewV19Schema, "GET", "/v1/sessions/sb")).toMatchObject({
+  await answer(SessionViewSchema, "GET", "/v1/sessions/s1");
+  expect(await answer(SessionViewSchema, "GET", "/v1/sessions/sb")).toMatchObject({
     workspace: "env",
     agent: { name: "box", version: 1 },
   });
   await answer(SessionManifestViewSchema, "GET", "/v1/sessions/sb/manifest");
-  await answer(ListSessionsResponseV19Schema, "GET", "/v1/sessions");
+  await answer(ListSessionsResponseSchema, "GET", "/v1/sessions");
   await answer(SessionItemsResponseSchema, "GET", "/v1/sessions/s1/items");
   const outcome = await answer(SandboxToolOutcomeSchema, "POST", "/v1/sessions/sb/sandbox/bash", {
     body: { command: "echo hello" },
@@ -191,7 +191,7 @@ it("agents, workspaces and sessions", async () => {
 });
 
 it("Tenant settings", async () => {
-  await answer(TenantStatusV19Schema, "GET", "/v1/tenant");
+  await answer(TenantStatusSchema, "GET", "/v1/tenant");
   const catalog = await answer(HostModelCatalogSchema, "GET", "/v1/tenant/models");
   // What a catalog model reads, and what the operator may add (protocol 12).
   const groq = catalog.providers
@@ -344,7 +344,7 @@ it("workspace secrets and credential coverage", async () => {
   expect((await answer(ListAgentSecretsResponseSchema, "GET", base)).secrets).toHaveLength(4);
   await answer(AgentSecretViewSchema, "GET", `${base}/api`);
   await answer(AgentSecretViewSchema, "GET", `${base}/GITHUB_TOKEN`);
-  await answer(CredentialCoverageV19Schema, "POST", "/v1/tenant/credential-coverage", {
+  await answer(CredentialCoverageSchema, "POST", "/v1/tenant/credential-coverage", {
     body: { requestId: "coverage", agent: "bot", workspace: "keys" },
   });
   await answer(DeletedResponseSchema, "DELETE", `${base}/api`);
@@ -353,7 +353,7 @@ it("workspace secrets and credential coverage", async () => {
 
 it("access: signing keys, public keys, and the caller and workspace list for an issuer token", async () => {
   const token = await issuer.sign("app:ann", "sessions:own agents:read");
-  await answer(MeResponseV19Schema, "GET", "/v1/me", { headers: app({ authorization: `Bearer ${token}` }) });
+  await answer(MeResponseSchema, "GET", "/v1/me", { headers: app({ authorization: `Bearer ${token}` }) });
   await answer(ListWorkspacesResponseSchema, "GET", "/v1/workspaces", {
     headers: app({ authorization: `Bearer ${token}` }),
   });

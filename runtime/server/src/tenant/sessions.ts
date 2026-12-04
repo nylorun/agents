@@ -1,14 +1,14 @@
 /**
- * The session view every protocol 19 read builds on (`sessions-v19.ts`): its status, waits,
- * model and uncertain effects.
+ * What every session read says of the session itself (`session-open.ts` adds its agent and
+ * workspace): its status, waits, model and uncertain effects.
  */
 import { aggregateWaits, isWorkflowManifest } from "../core/flow-host.js";
 import type { Tx } from "../store/types.js";
 import { harnessOf, type Session } from "./context.js";
 import { sessionModelRecordOf } from "./session-model.js";
 
-/** The session resource returned by `GET`/`PUT /v1/sessions/:id`. */
-export async function sessionView(t: Tx, s: Session): Promise<unknown> {
+/** The session's own state, as `GET`/`PUT /v1/sessions/{id}` answer it. */
+export async function sessionStateView(t: Tx, s: Session): Promise<Record<string, unknown>> {
   let waits: unknown = Array.isArray(s.waits)
     ? s.waits.map((call: any) => ({
         invocationId: call.invocationId,
@@ -26,9 +26,7 @@ export async function sessionView(t: Tx, s: Session): Promise<unknown> {
   });
   return {
     id: s.id,
-    agentId: s.agentId,
     ownerUserId: s.ownerUserId,
-    manifest: s.definition ?? null,
     manifestHash: s.manifestHash,
     status: s.status,
     activeTurnId: s.activeTurnId,
