@@ -95,6 +95,8 @@ function recording(
     sweeps: 0,
     wake: (...args) => wake(inner, ...args),
     timer: (...args) => inner.timer(...args),
+    // A pod Agent's computer is made by its reconcile, which runs only when this is passed on.
+    ...(inner.sandbox ? { sandbox: inner.sandbox.bind(inner) } : {}),
     armSweep: (tenantId) => inner.armSweep(tenantId),
     disarmSweep: (tenantId) => inner.disarmSweep(tenantId),
     stop: () => inner.stop(),

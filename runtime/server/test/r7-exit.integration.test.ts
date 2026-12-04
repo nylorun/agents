@@ -9,12 +9,14 @@
  * The collector is `otel/opentelemetry-collector` with its file exporter, in the test stack's
  * `traces` profile (`NYLORUN_TEST_PROFILES=traces npm run test:stack:up`); without it this file
  * skips. One turn crosses an MCP server (with a bearer from the Agent's vault) and a sandbox
- * command, which opens a tunnel through egress-gate.
+ * command, `curl` on a test computer (`localComputers`) that opens a tunnel through egress-gate.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
-import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
+import { connect, createServer as createTcpServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,13 +26,13 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startEgressGate, storeEgressRecord, type EgressGate } from "../src/gates/egress.js";
-import type { SandboxBackend } from "../src/sandbox/types.js";
+import type { SessionStore } from "../src/store/types.js";
+import { localComputers } from "../src/testing/local-computers.js";
 import type { OtlpSpan } from "../src/traces/map.js";
 import { STACK_ENABLED, stackEndpoints } from "./stack/endpoints.js";
 import { deploy, openSession } from "./support/agents.js";
 import { openTestSessionStore, testTenantPool } from "./support/store.js";
 import { startTestTenant } from "./support/tenant.js";
-import { clientHelloFor } from "./support/tls-hello.js";
 import {
   confirmedOf,
   currentLsn,
@@ -115,35 +117,6 @@ async function mcpServer(): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
 }
 
-/**
- * Opens one tunnel through egress-gate to `releases.test:443` (an echo server), sends a TLS
- * ClientHello for that host, as the gate requires on 443, and closes it.
- */
-async function tunnelOnce(gate: EgressGate): Promise<void> {
-  const hello = await clientHelloFor("releases.test");
-  const socket: Socket = connect({ host: "127.0.0.1", port: Number(new URL(gate.url).port) });
-  await new Promise<void>((resolve, reject) => {
-    let head = "";
-    const onData = (chunk: Buffer) => {
-      head += chunk.toString("latin1");
-      if (!head.includes("\r\n\r\n")) return;
-      socket.off("data", onData);
-      if (!head.startsWith("HTTP/1.1 200")) return reject(new Error(head));
-      socket.once("data", () => resolve());
-      socket.write(hello);
-    };
-    socket.on("data", onData);
-    socket.once("error", reject);
-    socket.write(
-      `CONNECT releases.test:443 HTTP/1.1\r\nHost: releases.test:443\r\nProxy-Authorization: Bearer ${EGRESS_TOKEN}\r\n\r\n`,
-    );
-  });
-  await new Promise<void>((resolve) => {
-    socket.once("close", () => resolve());
-    socket.end();
-  });
-}
-
 /** Step 1: one call of each kind at once; step 2: an answer. */
 const model: ModelProvider = async (effect) => {
   const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
@@ -151,7 +124,7 @@ const model: ModelProvider = async (effect) => {
   return {
     output: [
       { type: "tool-call", id: "c-mcp", name: "notes__lookup", args: { id: 7 } },
-      { type: "tool-call", id: "c-bash", name: "bash", args: { command: "curl https://releases.test" } },
+      { type: "tool-call", id: "c-bash", name: "bash", args: { command: 'curl -sS --proxy "$EGRESS_GATE" https://releases.test' } },
     ],
   };
 };
@@ -189,35 +162,10 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const echo = createTcpServer((socket) => socket.pipe(socket));
     await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
     cleanups.push(() => new Promise<void>((resolve) => echo.close(() => resolve())));
-    let gate: EgressGate | undefined;
-    const backend = {
-      name: "local",
-      isolation: "process",
-      probe: async () => ({ name: "local", isolation: "process", available: true, reason: "test" }),
-      unmet: () => undefined,
-      open: async () => ({
-        // The command reaches the network through egress-gate, as a pod's would.
-        async exec() {
-          await tunnelOnce(gate!);
-          return { exitCode: 0, stdout: "200 OK", stderr: "", killed: false, timedOut: false };
-        },
-        readFile: async () => undefined,
-        writeFile: async () => {},
-        stop: async () => {},
-      }),
-      remove: async () => {},
-      list: async () => [],
-    } as unknown as SandboxBackend;
-    runtime = await startTestTenant({
-      applicationKey: APP,
-      modelProvider: model,
-      vaultKek: Buffer.alloc(32, 7).toString("base64"),
-      sandbox: { backends: [backend] },
-    });
-    cleanups.push(() => runtime.close());
-    const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
-    cleanups.push(() => store.close());
-    gate = await startEgressGate({
+    // egress-gate first, so the computer's commands can be given its address. It reads the
+    // Tenant and its store only once a connection arrives.
+    let store: SessionStore | undefined;
+    const gate: EgressGate = await startEgressGate({
       listen: { host: "127.0.0.1", port: 0 },
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       verify: async (raw) =>
@@ -229,9 +177,34 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       lookup: async () => [{ address: "127.0.0.1", family: 4 }],
       blocked: (address) => address !== "127.0.0.1",
       dial: (address) => connect({ host: address, port: (echo.address() as AddressInfo).port }),
-      record: storeEgressRecord(store),
+      record: {
+        runningTurns: (environmentId) => storeEgressRecord(store!).runningTurns(environmentId),
+        write: (connection) => storeEgressRecord(store!).write(connection),
+      },
     });
-    cleanups.push(() => gate!.close());
+    cleanups.push(() => gate.close());
+    // The Agent's pod runs here. Its commands reach the network through egress-gate with the
+    // egress token as the proxy password, as a pod's do; the test computer drops *_PROXY from
+    // its environment, so the command names the proxy itself ($EGRESS_GATE).
+    const podRoot = await mkdtemp(join(tmpdir(), "r7-exit-pods-"));
+    cleanups.push(() => rm(podRoot, { recursive: true, force: true }));
+    const proxy = new URL(gate.url);
+    proxy.username = "egress";
+    proxy.password = EGRESS_TOKEN;
+    const computers = await localComputers({
+      root: podRoot,
+      env: { PATH: process.env.PATH, EGRESS_GATE: proxy.href },
+    });
+    cleanups.push(() => computers.close());
+    runtime = await startTestTenant({
+      applicationKey: APP,
+      modelProvider: model,
+      vaultKek: Buffer.alloc(32, 7).toString("base64"),
+      pods: computers.pods,
+    });
+    cleanups.push(() => runtime.close());
+    store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
+    cleanups.push(() => store!.close());
 
     const mcpUrl = await mcpServer();
     const manifest = Agent({ id: "bot", name: "Bot" })
@@ -267,8 +240,8 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const ended = await turn();
     expect(ended.status, ended.error).toBe("completed");
     first = ended.turnId;
-    // egress-gate records a tunnel when it closes, after the command's answer, on the Agent's
-    // stream, naming the turn that ran.
+    // egress-gate records curl's tunnel once it closes, on the Agent's stream, naming the turn
+    // that ran; the write may land after the turn ends.
     await until("the tunnel's record", async () => {
       const response = await fetch(`${runtime.url}/v1/agents/ws%2Fs1/events?types=agent.egress`, { headers });
       const { events } = (await response.json()) as { events: { payload: { runningTurns: { sessionId: string; turnId: string }[] } }[] };
