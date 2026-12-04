@@ -20,8 +20,7 @@ import type { DeletionItem, Environment, StoredSession, Tx } from "../store/type
 import { collectContent } from "../artifacts/folders.js";
 import { apiActor } from "./audit.js";
 import { accessOf } from "./auth.js";
-import { agentGrantsOf, deleteIn, liveEnvironment, refuseDiskCopy, vaultActorOf } from "./agents.js";
-import { agentGranted } from "@nylorun/core/contracts";
+import { assertReachesIn, deleteIn, liveEnvironment, refuseDiskCopy, vaultActorOf } from "./agents.js";
 import { lockedSession, type AuthScope, type Session, type TenantContext } from "./context.js";
 import { drainDeletions, queueBlobDeletions, queueStreamDeletion } from "./deletions.js";
 import { fail } from "./http.js";
@@ -154,10 +153,7 @@ export async function deleteWorkspace(
     due?: (workspace: Environment) => boolean;
   } = {},
 ): Promise<DeleteWorkspaceResponse> {
-  if (scope !== "sweep") {
-    const grants = agentGrantsOf(scope);
-    if (grants !== undefined && !agentGranted(grants, id)) fail(404, "Agent not found");
-  }
+  if (scope !== "sweep") await assertReachesIn(ctx, scope, id);
   const done = await ctx.store.tx(async (t) => {
     if (!(await liveEnvironment(t, id))) return undefined;
     // Sessions before their workspace, as a turn start locks them.

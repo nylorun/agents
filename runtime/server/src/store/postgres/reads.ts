@@ -72,6 +72,25 @@ function grantsWhere(column: typeof sessions.agentId | typeof turns.agentId, gra
   )!;
 }
 function accessWhere(access: ReadAccess): SQL | undefined {
+  if (access.v19 !== undefined) {
+    const names = access.v19.names;
+    return and(
+      access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
+      names === undefined
+        ? undefined
+        : names.includes("*")
+          ? undefined
+          : names.length === 0
+            ? sql`false`
+            : inArray(sessions.manifestName, [...names]),
+      access.agents === undefined
+        ? undefined
+        : or(
+            grantsWhere(sessions.agentId, access.agents),
+            access.owner === undefined ? undefined : sql`${sessions.body}->>'workspaceOwner' = ${access.owner}`,
+          ),
+    );
+  }
   return and(
     access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
     access.agents === undefined ? undefined : grantsWhere(sessions.agentId, access.agents),
@@ -253,7 +272,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           .from(artifacts)
           .where(
             and(
-              access.owner === undefined && access.agents === undefined
+              access.owner === undefined && access.agents === undefined && access.v19 === undefined
                 ? undefined
                 : exists(
                     tx.select({ id: sessions.id })
@@ -500,7 +519,11 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 : undefined,
               filters.sessionId === undefined ? undefined : eq(turns.sessionId, filters.sessionId),
               access.owner === undefined ? undefined : eq(turns.ownerUserId, access.owner),
-              access.agents === undefined ? undefined : grantsWhere(turns.agentId, access.agents),
+              access.v19 !== undefined
+                ? exists(tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, turns.sessionId), accessWhere(access))))
+                : access.agents === undefined
+                  ? undefined
+                  : grantsWhere(turns.agentId, access.agents),
             ),
           )
           .orderBy(asc(turns.txid), asc(turns.sessionId), asc(turns.turnId))

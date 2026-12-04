@@ -103,7 +103,8 @@ describe("a workspace's sandbox follows its sessions", () => {
     expect(view.sandbox.resources).toMatchObject({ cpus: 1 });
     expect(await read("c", "notes.txt")).toContain("kept");
     const events = (await call("GET", "/v1/workspaces/shared/events")).body.events as { type: string; payload: any }[];
-    expect(events.filter((event) => event.payload.repointed).map((event) => event.payload.repointed)).toEqual([
+    expect(events.every((event) => event.type.startsWith("workspace."))).toBe(true);
+    expect(events.filter((event) => event.type === "workspace.repointed").map((event) => event.payload)).toEqual([
       { from: null, to: { name: "box", version: 1 }, kept: true },
       { from: { name: "box", version: 1 }, to: { name: "small", version: 1 }, kept: true },
     ]);

@@ -181,11 +181,9 @@ async function repoint(ctx: TenantContext, t: Tx, workspace: Environment, runtim
       await revokeHost(t, id, epoch);
     }
   }
-  await t.agentEvent(id, "agent.version_changed", {
-    from: from?.version ?? runtime.agent.version,
-    to: runtime.agent.version,
-    kindFrom: workspace.kind,
-    kindTo: runtime.kind,
-    repointed: { from: pinOf(from), to: pinOf(runtime.agent), kept: true },
+  await t.workspaceEvent(id, "workspace.repointed", {
+    from: pinOf(from),
+    to: pinOf(runtime.agent)!,
+    kept: true,
   });
 }

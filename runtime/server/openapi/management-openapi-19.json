@@ -367,7 +367,7 @@
         },
         "additionalProperties": false
       },
-      "TenantStatus": {
+      "TenantStatusV19": {
         "type": "object",
         "properties": {
           "tenant": {
@@ -584,21 +584,6 @@
               }
             ]
           },
-          "agents": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "agentId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "agentId"
-              ],
-              "additionalProperties": false
-            }
-          },
           "counts": {
             "type": "object",
             "properties": {
@@ -811,6 +796,21 @@
               "relay"
             ],
             "additionalProperties": false
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "workspaceId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "workspaceId"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -818,9 +818,9 @@
           "path",
           "checks",
           "model",
-          "agents",
           "counts",
-          "sandbox"
+          "sandbox",
+          "workspaces"
         ],
         "additionalProperties": false
       },
@@ -839,7 +839,7 @@
         ],
         "additionalProperties": false
       },
-      "ResetTenantRequest": {
+      "ResetTenantRequestV19": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -850,7 +850,7 @@
             "type": "string",
             "enum": [
               "sessions",
-              "agents",
+              "workspaces",
               "all"
             ]
           },
@@ -3762,10 +3762,27 @@
         ],
         "additionalProperties": false
       },
-      "CredentialCoverage": {
+      "CredentialCoverageV19": {
         "type": "object",
         "properties": {
-          "agentId": {
+          "agent": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "workspace": {
             "type": "string"
           },
           "complete": {
@@ -3811,19 +3828,19 @@
                 "credential": {
                   "type": "object",
                   "properties": {
-                    "agentId": {
-                      "type": "string"
-                    },
                     "name": {
                       "type": "string"
                     },
                     "via": {
                       "type": "string"
+                    },
+                    "workspace": {
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "agentId",
-                    "name"
+                    "name",
+                    "workspace"
                   ],
                   "additionalProperties": false
                 },
@@ -3845,26 +3862,32 @@
           }
         },
         "required": [
-          "agentId",
+          "agent",
+          "workspace",
           "complete",
           "entries"
         ],
         "additionalProperties": false
       },
-      "CredentialCoverageRequest": {
+      "CredentialCoverageRequestV19": {
         "type": "object",
         "properties": {
           "requestId": {
             "type": "string",
             "minLength": 1
           },
-          "agentId": {
+          "agent": {
             "type": "string",
-            "description": "An Agent id, such as `triage` or `users/alice/triage`"
+            "description": "`name` (its latest version) or `name@n` (version n)"
+          },
+          "workspace": {
+            "type": "string",
+            "description": "A workspace id, such as `ws_01jd8x3k5v4m2q7r9t0w6y8z1a` or `users/alice/build`"
           }
         },
         "required": [
-          "agentId"
+          "agent",
+          "workspace"
         ],
         "additionalProperties": false
       },
@@ -3967,7 +3990,7 @@
         ],
         "additionalProperties": false
       },
-      "McpPreviewRequest": {
+      "McpPreviewRequestV19": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -3989,9 +4012,9 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
           },
-          "agentId": {
+          "workspace": {
             "type": "string",
-            "description": "An Agent id, such as `triage` or `users/alice/triage`"
+            "description": "A workspace id, such as `ws_01jd8x3k5v4m2q7r9t0w6y8z1a` or `users/alice/build`"
           }
         },
         "required": [
@@ -4246,7 +4269,7 @@
         ],
         "additionalProperties": false
       },
-      "MeResponse": {
+      "MeResponseV19": {
         "type": "object",
         "properties": {
           "subject": {
@@ -4259,14 +4282,32 @@
               "type": "string",
               "enum": [
                 "agents:read",
-                "agents:write",
+                "agents:publish",
+                "workspaces:read",
+                "workspaces:write",
                 "sessions:own",
-                "agent-manifests:write",
                 "studio"
               ]
             }
           },
           "agents": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "*"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ]
+          },
+          "workspaces": {
             "anyOf": [
               {
                 "type": "string",
@@ -4291,6 +4332,7 @@
         "required": [
           "scopes",
           "agents",
+          "workspaces",
           "via"
         ],
         "additionalProperties": false
@@ -4490,7 +4532,7 @@
         ],
         "additionalProperties": false
       },
-      "AgentEventExportPage": {
+      "WorkspaceEventsExport": {
         "type": "object",
         "properties": {
           "events": {
@@ -4501,7 +4543,7 @@
                 "schema": {
                   "type": "string",
                   "enum": [
-                    "nylorun.agent-event/1"
+                    "nylorun.workspace-event/1"
                   ]
                 },
                 "eventId": {
@@ -4510,7 +4552,7 @@
                 "tenantId": {
                   "type": "string"
                 },
-                "agentId": {
+                "workspaceId": {
                   "type": "string"
                 },
                 "seq": {
@@ -4523,30 +4565,19 @@
                 "type": {
                   "type": "string",
                   "enum": [
-                    "agent.created",
-                    "agent.attached",
-                    "agent.detached",
-                    "agent.deleted",
-                    "agent.running",
-                    "agent.resumed",
-                    "agent.suspended",
-                    "agent.relaunched",
-                    "agent.lost",
-                    "agent.reset",
-                    "agent.failed",
-                    "agent.forked",
-                    "agent.outdated",
-                    "agent.version_changed",
-                    "agent.start_failed",
-                    "agent.egress",
-                    "agent.run",
-                    "agent.trigger_paused",
-                    "agent.trigger_resumed",
-                    "agent.trigger_secret_rotated",
-                    "agent.trigger_created",
-                    "agent.trigger_updated",
-                    "agent.trigger_deleted",
-                    "agent.memory_updated"
+                    "workspace.created",
+                    "workspace.attached",
+                    "workspace.detached",
+                    "workspace.deleted",
+                    "workspace.running",
+                    "workspace.resumed",
+                    "workspace.suspended",
+                    "workspace.relaunched",
+                    "workspace.lost",
+                    "workspace.reset",
+                    "workspace.failed",
+                    "workspace.repointed",
+                    "workspace.egress"
                   ]
                 },
                 "payload": {
@@ -4558,7 +4589,7 @@
                 "schema",
                 "eventId",
                 "tenantId",
-                "agentId",
+                "workspaceId",
                 "seq",
                 "time",
                 "type",
@@ -4625,7 +4656,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TenantStatus"
+                  "$ref": "#/components/schemas/TenantStatusV19"
                 }
               }
             }
@@ -4811,7 +4842,7 @@
           "Tenant"
         ],
         "summary": "Reset the Tenant",
-        "description": "Deletes its sessions, its Agents (with their vaults), or both, after draining or cancelling the turns in progress. The Tenant stays open.",
+        "description": "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
         "security": [
           {
             "managementKey": []
@@ -4838,7 +4869,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResetTenantRequest"
+                "$ref": "#/components/schemas/ResetTenantRequestV19"
               }
             }
           }
@@ -4923,7 +4954,7 @@
           "Tenant"
         ],
         "summary": "Get who the caller is",
-        "description": "The subject, scopes and Agent grants of the credential that sends it: an application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no agents), or a trusted issuer's token (`via: issuer:<name>`).",
+        "description": "The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a token caller also reaches every workspace whose owner guard is its subject). An application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no grants), or a trusted issuer's token (`via: issuer:<name>`).",
         "security": [
           {
             "applicationKey": []
@@ -4980,7 +5011,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeResponse"
+                  "$ref": "#/components/schemas/MeResponseV19"
                 }
               }
             }
@@ -6905,13 +6936,13 @@
         }
       }
     },
-    "/v1/tenant/agent-events": {
+    "/v1/tenant/workspace-events": {
       "get": {
         "tags": [
           "Models"
         ],
-        "summary": "Export every Agent's events in safe transaction order",
-        "description": "Every Agent's lifecycle events (the events of `GET /v1/agents/{agentId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A computer's awake time starts at `agent.resumed` and ends at the same Agent's next `agent.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
+        "summary": "Export every workspace's events in safe transaction order",
+        "description": "Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
         "security": [
           {
             "managementKey": []
@@ -6944,10 +6975,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only these event types, comma-separated (`agent.resumed,agent.suspended`)"
+              "description": "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)"
             },
             "required": false,
-            "description": "Only these event types, comma-separated (`agent.resumed,agent.suspended`)",
+            "description": "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)",
             "name": "types",
             "in": "query"
           },
@@ -6968,7 +6999,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentEventExportPage"
+                  "$ref": "#/components/schemas/WorkspaceEventsExport"
                 }
               }
             }
@@ -7459,8 +7490,8 @@
         "tags": [
           "Credential coverage"
         ],
-        "summary": "Check an Agent's credentials",
-        "description": "For each remote MCP server that Agent `agentId`'s manifest version declares (its own, its agents used as tools' and a flow's agents'), the credential its sessions would send: the Agent's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
+        "summary": "Check an agent's credentials in a workspace",
+        "description": "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential a session on it in workspace `workspace` would send: the workspace's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
         "security": [
           {
             "managementKey": []
@@ -7487,7 +7518,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CredentialCoverageRequest"
+                "$ref": "#/components/schemas/CredentialCoverageRequestV19"
               }
             }
           }
@@ -7498,7 +7529,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CredentialCoverage"
+                  "$ref": "#/components/schemas/CredentialCoverageV19"
                 }
               }
             }
@@ -7534,7 +7565,7 @@
             }
           },
           "404": {
-            "description": "No such Agent",
+            "description": "No such agent, version or workspace (`agent_not_found`, `agent_version_not_found`, `workspace_not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7572,7 +7603,7 @@
           "MCP servers"
         ],
         "summary": "Preview an MCP server's tools",
-        "description": "Connects to the remote MCP server at `url` with the credential for that URL in the vault of the Agent `agentId`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
+        "description": "Connects to the remote MCP server at `url` with the credential for that URL in the vault of workspace `workspace`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
         "security": [
           {
             "managementKey": []
@@ -7599,7 +7630,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpPreviewRequest"
+                "$ref": "#/components/schemas/McpPreviewRequestV19"
               }
             }
           }
@@ -7656,7 +7687,7 @@
             }
           },
           "409": {
-            "description": "The Agent's credential for the URL cannot be used",
+            "description": "The workspace's credential for the URL cannot be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -9149,7 +9180,7 @@
     },
     {
       "name": "Credential coverage",
-      "description": "Which secret of an Agent's vault each of its manifest's MCP servers would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`."
+      "description": "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`."
     },
     {
       "name": "MCP servers",

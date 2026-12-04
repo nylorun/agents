@@ -13,7 +13,7 @@
  *   sessions, and a workspace whose owner guard names another owner is the 404 of a missing one.
  */
 import {
-  agentGranted,
+  agentNameGranted,
   isWorkspaceId,
   parseAgentRef,
   type DeleteSessionsResponse,
@@ -34,9 +34,9 @@ import { sandboxSpecOf } from "../sandbox/resolve.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { checkPlacement, requirePods } from "../sandbox/placement.js";
 import { resolvedRuntime } from "./agent-versions.js";
-import { agentGrantsOf, liveEnvironment, recordAttachment, vaultActorOf } from "./agents.js";
+import { agentNameGrantsOf, liveEnvironment, reachesWorkspace, recordAttachment, vaultActorOf } from "./agents.js";
 import { accessOf } from "./auth.js";
-import { reachesAgent, type AuthScope, type Session, type SessionAccess, type TenantContext } from "./context.js";
+import { reachesSession, type AuthScope, type Session, type SessionAccess, type TenantContext } from "./context.js";
 import { refuseDeletedSession } from "./deletions.js";
 import { definitionFileIssues } from "./definition-files.js";
 import { fail, HttpError } from "./http.js";
@@ -63,17 +63,20 @@ const sessionIdentity = (value: unknown): string => {
 
 /**
  * `PUT /v1/sessions/{id}` (protocol 19): opens the session, or answers the one already opened
- * with the same body. A caller acting for a person (`scope`) must be its owner.
+ * with the same body. A caller acting for a person (`scope`) must be its owner. `createOnly`
+ * (an A2A context's or an AG-UI thread's session, whose id the caller's own ids derive): one
+ * already open for the same owner is answered as it is, whatever it was opened with.
  */
 export async function putSessionV19(
   ctx: TenantContext,
   id: string,
   body: PutSessionRequestV19,
   scope: AuthScope,
+  options: { createOnly?: boolean } = {},
 ): Promise<Session> {
   const access = accessOf(scope);
   const ownerUserId = ownerOf(body, access);
-  return ctx.store.tx((t) => openSessionV19In(ctx, t, id, body, ownerUserId, scope));
+  return ctx.store.tx((t) => openSessionV19In(ctx, t, id, body, ownerUserId, scope, options));
 }
 
 /** The agent version `ref` names: `404 agent_not_found` or `agent_version_not_found`. */
@@ -101,23 +104,22 @@ async function namedWorkspace(
   named: string,
   sessionId: string,
   access: SessionAccess | undefined,
-  grants: readonly string[] | undefined,
+  scope: AuthScope,
 ): Promise<Environment> {
   const missing = (): never =>
     fail(404, `No workspace has the id ${named}, and no session of yours does.`, {
       code: "workspace_not_found",
       fix: "Name a workspace (GET /v1/workspaces) or a session, or leave workspace out for a workspace of the session's own.",
     });
-  const reached = (id: string) => grants === undefined || agentGranted(grants, id);
   let found = isWorkspaceId(named) ? await liveEnvironment(t, named, { lock: true }) : undefined;
   if (!found && named !== sessionId) {
     const other = await t.lockSession<Session>(named);
-    if (other && (access === undefined || (other.ownerUserId === access.owner && reachesAgent(access, other.agentId)))) {
+    if (other && (access === undefined || (other.ownerUserId === access.owner && reachesSession(access, other)))) {
       const id = other.workspaceId ?? other.environmentId;
       if (id !== undefined) found = await liveEnvironment(t, id, { lock: true });
     }
   }
-  if (!found || !reached(found.id)) return missing();
+  if (!found || !reachesWorkspace(scope, found)) return missing();
   return found;
 }
 
@@ -139,12 +141,17 @@ async function openSessionV19In(
   body: PutSessionRequestV19,
   ownerUserId: string,
   scope: AuthScope,
+  options: { createOnly?: boolean } = {},
 ): Promise<Session> {
   const access = accessOf(scope);
   const opaque = access !== undefined;
   const prior = await t.lockSession<Session>(id);
-  if (opaque && prior && (prior.ownerUserId !== access.owner || !reachesAgent(access, prior.agentId)))
+  if (opaque && prior && (prior.ownerUserId !== access.owner || !reachesSession(access, prior)))
     fail(404, "Session not found");
+  if (prior && options.createOnly) {
+    if (prior.ownerUserId !== ownerUserId) fail(404, "Session not found");
+    return prior;
+  }
   if (prior) {
     if (sessionIdentity(prior.creation) !== sessionIdentity(body))
       fail(409, "Session already exists with different creation parameters");
@@ -156,6 +163,11 @@ async function openSessionV19In(
   if (metadataIssues.length > 0) fail(400, metadataIssues.join(" "));
   // The version, both sections: its loop manifest and its runtime, resolved now.
   const version = await versionOf(t, body.agent);
+  // A token caller opens sessions only on the agents its grants name: another is the 404 of a
+  // missing one.
+  const names = agentNameGrantsOf(scope);
+  if (names !== undefined && !agentNameGranted(names, version.name))
+    fail(404, `No agent is named ${version.name}.`, { code: "agent_not_found" });
   const manifest = loopManifestOf(version.body);
   // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`).
   if (isWorkflowManifest(manifest))
@@ -191,7 +203,6 @@ async function openSessionV19In(
     agent: { name: version.name, version: version.version, hash: version.hash },
   };
   // Where it runs: the workspace it names, or one of its own.
-  const grants = agentGrantsOf(scope);
   let workspace: Environment;
   if (body.workspace === undefined) {
     const made = await createWorkspaceIn(ctx, t, newWorkspaceId(), {
@@ -203,7 +214,7 @@ async function openSessionV19In(
     if (made === "exists") return fail(409, "A new workspace id was taken; open the session again.");
     workspace = made;
   } else {
-    workspace = await namedWorkspace(t, body.workspace, id, access, grants);
+    workspace = await namedWorkspace(t, body.workspace, id, access, scope);
     checkWorkspaceOwner(workspace, ownerUserId, opaque);
   }
   // Its sandbox follows the version, unless another session's turn holds other settings.
@@ -230,6 +241,7 @@ async function openSessionV19In(
     environmentVersion: workspace.version,
     runtime,
     metadata: body.metadata ?? {},
+    ...(workspace.ownerUserId === undefined ? {} : { workspaceOwner: workspace.ownerUserId }),
     ...(runtime.kind === "none"
       ? {}
       : { sandbox: sandboxSpecOf(recipe, effectiveSandboxConfig(config).limits.idle) }),
@@ -309,7 +321,7 @@ export async function listSessionsV19(
   );
   return {
     sessions: sessions
-      .filter((s) => reachesAgent(access, s.agentId) && matches(s, filters))
+      .filter((s) => reachesSession(access, s) && matches(s, filters))
       .map((s) => ({
         id: s.id,
         ownerUserId: s.ownerUserId,

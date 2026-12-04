@@ -101,14 +101,14 @@ function build(protocol: RuntimeProtocol): OpenAPIHono<TenantEnv> {
     agentManifestRoutes(api);
   }
   artifactRoutes(api, protocol);
-  tenantRoutes(api);
+  tenantRoutes(api, protocol);
   keyRoutes(api);
   hostedTenantRoutes(api);
   auditRoutes(api);
-  coverageRoutes(api);
-  mcpRoutes(api);
+  coverageRoutes(api, protocol);
+  mcpRoutes(api, protocol);
   accessRoutes(api);
-  meRoutes(api);
+  meRoutes(api, protocol);
   agUiRoutes(api);
   a2aRoutes(api);
   api.notFound(routeNotFound);
@@ -131,7 +131,7 @@ function build(protocol: RuntimeProtocol): OpenAPIHono<TenantEnv> {
     }
     return jsonResponse(rejection.status, rejection.body, rejection.headers);
   });
-  readRoutes(api);
+  readRoutes(api, protocol);
   turnRoutes(api);
   return api;
 }

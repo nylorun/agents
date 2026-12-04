@@ -344,6 +344,12 @@ export interface SendParams {
    * keeps the role it was opened with.
    */
   role?: string;
+  /**
+   * `metadata.workspace` (protocol 19): the workspace the context's session runs in when this
+   * message opens it (a workspace id, or a session id meaning its workspace), as
+   * `PUT /v1/sessions/{id}`'s `workspace`. Absent: a workspace of its own.
+   */
+  workspace?: string;
   /** The answer the message carries under `interactions/v1`. */
   answer?: InteractionAnswer;
 }
@@ -474,6 +480,15 @@ function parseRole(metadata: Record<string, unknown>): string | undefined {
   return value;
 }
 
+/** `metadata.workspace`: a workspace id, or a session id (protocol 19). */
+function parseWorkspace(metadata: Record<string, unknown>): string | undefined {
+  const value = metadata.workspace;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.length < 1 || value.length > 200)
+    return a2aFail("invalidParams", "message.metadata.workspace must be a workspace id or a session id", {}, "message.metadata.workspace");
+  return value;
+}
+
 /** `metadata.delivery`: `queue` (the default), `reject` or `steer`. */
 function parseDelivery(metadata: Record<string, unknown>): Delivery {
   const delivery = metadata.delivery;
@@ -534,6 +549,9 @@ export function parseSendParams(params: Record<string, unknown>): SendParams {
   );
   const role = parseRole(metadata.role === undefined && isObject(params.metadata) ? params.metadata : metadata);
   const skill = parseSkill(metadata.skill === undefined && isObject(params.metadata) ? params.metadata : metadata);
+  const workspace = parseWorkspace(
+    metadata.workspace === undefined && isObject(params.metadata) ? params.metadata : metadata
+  );
   const configuration = params.configuration;
   if (configuration !== undefined && configuration !== null && !isObject(configuration))
     a2aFail("invalidParams", "configuration must be an object", {}, "configuration");
@@ -588,6 +606,7 @@ export function parseSendParams(params: Record<string, unknown>): SendParams {
     delivery,
     ...(removeTools ? { removeTools } : {}),
     ...(skill !== undefined ? { skill } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
     ...(role !== undefined ? { role } : {}),
     ...(answer ? { answer } : {}),
   };

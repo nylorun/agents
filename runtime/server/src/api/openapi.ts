@@ -473,6 +473,32 @@ function protocol19Tags(tags: readonly Tag[]): Tag[] {
   });
 }
 
+/**
+ * Protocol 19's Management API tags: workspaces' events in place of Agents', and coverage of an
+ * agent version in a workspace.
+ */
+function protocol19ManagementTags(tags: readonly Tag[]): Tag[] {
+  return tags.map((tag): Tag => {
+    switch (tag.name) {
+      case "Models":
+        return {
+          ...tag,
+          operations: tag.operations.map((name) =>
+            name === "GET /v1/tenant/agent-events" ? "GET /v1/tenant/workspace-events" : name,
+          ),
+        };
+      case "Credential coverage":
+        return {
+          ...tag,
+          description:
+            "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
+        };
+      default:
+        return tag;
+    }
+  });
+}
+
 const METHODS = ["get", "head", "put", "post", "delete", "patch"] as const;
 const SERVERS = [
   {
@@ -556,6 +582,7 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
   const host = hostRoutes();
   tenantSchemes(host);
   const runtimeTags = protocol === 19 ? protocol19Tags(RUNTIME_TAGS) : RUNTIME_TAGS;
+  const managementTags = protocol === 19 ? protocol19ManagementTags(MANAGEMENT_TAGS) : MANAGEMENT_TAGS;
   const all = new OpenApiGeneratorV32([
     ...host.definitions,
     ...tenantApi(protocol).openAPIRegistry.definitions,
@@ -564,7 +591,7 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
     info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": protocolInfo(protocol) },
     servers: SERVERS,
   });
-  const listed = new Set([...runtimeTags, ...MANAGEMENT_TAGS].flatMap((tag) => tag.operations));
+  const listed = new Set([...runtimeTags, ...managementTags].flatMap((tag) => tag.operations));
   for (const [path, item] of Object.entries(all.paths ?? {}))
     for (const method of METHODS)
       if ((item as Record<string, unknown>)[method] && !listed.has(`${method.toUpperCase()} ${path}`))
@@ -575,7 +602,7 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
       description:
         "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
     }),
-    management: document(all, MANAGEMENT_TAGS, {
+    management: document(all, managementTags, {
       title: "Nylorun Management API",
       description:
         "For operators: the Tenant's models, vaults, signing keys, settings and application keys, at `/v1/tenant/*` on the Tenant's URL, through `@nylorun/admin`. Every operation takes a management key, acting as itself: never for a subject and never from a browser. Management keys are issued only on the Tenant's machine (`nylorun tenant keys put <id> --management`) or from `NYLORUN_MANAGEMENT_KEY_FILE`.",

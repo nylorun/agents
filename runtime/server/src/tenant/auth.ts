@@ -14,7 +14,8 @@ import {
   SCOPES_HEADER,
   SUBJECT_HEADER,
 } from "@nylorun/core/compatibility";
-import { agentGranted, parseSubjectHeaders, TOKEN_SCOPES, type SubjectScope } from "@nylorun/core/contracts";
+import { protocolOf } from "./protocol.js";
+import { agentGranted, agentNameGranted, parseAgentRef, parseSubjectHeaders, TOKEN_SCOPES, TOKEN_SCOPES_19, type SubjectScope } from "@nylorun/core/contracts";
 import { hashToken } from "../core/bearer.js";
 import type { AuthScope, SessionAccess, TenantContext } from "./context.js";
 import { fail } from "./http.js";
@@ -131,7 +132,7 @@ export async function authenticate(
       fail(400, `${SCOPES_HEADER} requires ${SUBJECT_HEADER}`, SUBJECT_INVALID);
     return { kind: "application", principalId: principal.id };
   }
-  const parsed = parseSubjectHeaders(subject, scopes);
+  const parsed = parseSubjectHeaders(subject, scopes, protocolOf(ctx));
   if (!parsed.ok) return fail(400, parsed.message, SUBJECT_INVALID);
   return {
     kind: "subject",
@@ -171,8 +172,8 @@ export function requireScopes(
   if (!(access as readonly SubjectScope[]).some((name) => held.has(name))) {
     // Any one of the route's scopes reaches it, but OAuth's list is of scopes held together:
     // the challenge names the first a token can carry, or none when no token reaches the route.
-    const askable = (access as readonly string[]).find((name) =>
-      (TOKEN_SCOPES as readonly string[]).includes(name),
+    const askable = (access as readonly string[]).find(
+      (name) => (TOKEN_SCOPES as readonly string[]).includes(name) || (TOKEN_SCOPES_19 as readonly string[]).includes(name),
     );
     fail(
       403,
@@ -201,6 +202,13 @@ export function accessOf(scope: AuthScope): SessionAccess | undefined {
     case "subject":
       return { owner: scope.subject };
     case "token":
+      // Protocol 19: `workspaces` are its workspace grants, and `agents` the agents' names.
+      if (scope.workspaces !== undefined)
+        return {
+          owner: scope.subject,
+          ...(scope.workspaces === "*" ? {} : { agents: scope.workspaces }),
+          v19: scope.agents === "*" ? {} : { names: scope.agents },
+        };
       return {
         owner: scope.subject,
         ...(scope.agents === "*" ? {} : { agents: scope.agents }),
@@ -227,9 +235,15 @@ export function requirePrincipal(scope: AuthScope): string {
   return fail(403, "Application credential required");
 }
 
-/** True when a token caller may reach Agent `agentId` (its grants). Other callers always may. */
+/**
+ * True when a token caller may reach Agent `agentId` (its grants); in protocol 19, open sessions
+ * on agent `agentId` (a name). Other callers always may.
+ */
 export function mayUseAgent(scope: AuthScope, agentId: string): boolean {
-  return scope.kind !== "token" || scope.agents === "*" || agentGranted(scope.agents, agentId);
+  if (scope.kind !== "token" || scope.agents === "*") return true;
+  return scope.workspaces !== undefined
+    ? agentNameGranted(scope.agents, parseAgentRef(agentId)?.name ?? agentId)
+    : agentGranted(scope.agents, agentId);
 }
 
 export function requireApplication(scope: AuthScope): string {

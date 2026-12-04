@@ -339,14 +339,17 @@ export async function verifyIssuerToken(
   const subject = renderTemplate(config.subject, (claim) => scalarClaim(payload, claim));
   if (subject === undefined || !isSubject(subject) || RESERVED.has(subject))
     return rejected("issuer_token_subject");
-  const agents = (config.agents ?? []).flatMap((grant) => {
-    const rendered = renderTemplate(grant, (claim) => {
-      const value = scalarClaim(payload, claim);
-      return value !== undefined && GRANT_SEGMENT.test(value) ? value : undefined;
+  const render = (templates: readonly string[]): string[] | "*" => {
+    const rendered = templates.flatMap((grant) => {
+      const value = renderTemplate(grant, (claim) => {
+        const value = scalarClaim(payload, claim);
+        return value !== undefined && GRANT_SEGMENT.test(value) ? value : undefined;
+      });
+      // A grant whose claim is missing or not one id segment reaches nothing.
+      return value === undefined ? [] : [value];
     });
-    // A grant whose claim is missing or not one id segment reaches nothing.
-    return rendered === undefined ? [] : [rendered];
-  });
+    return rendered.includes("*") ? "*" : [...new Set(rendered)];
+  };
   // A `jti` longer than an id the Runtime keeps (`TOKEN_ID_MAX`) is replaced by the token's hash.
   const jti = typeof payload.jti === "string" && payload.jti.length > 0 && payload.jti.length <= TOKEN_ID_MAX
     ? payload.jti
@@ -356,8 +359,10 @@ export async function verifyIssuerToken(
     issuer: config.name,
     subject,
     scopes: scopesOf(config, payload),
-    // `*` reaches every Agent; no grant reaches none.
-    agents: agents.includes("*") ? "*" : [...new Set(agents)],
+    // `*` reaches every Agent; no grant reaches none. Protocol 19: the agents' names, and the
+    // workspaces it reaches besides its own.
+    agents: render(config.agents ?? []),
+    ...(config.workspaces === undefined ? {} : { workspaces: render(config.workspaces) }),
     expiresAt: payload.exp! * 1000,
     tokenId: jti,
     ...(verdict.kid !== undefined ? { keyId: verdict.kid } : {}),

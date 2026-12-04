@@ -10,6 +10,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import {
   AGENT_EVENT_TYPES,
+  WORKSPACE_EVENT_TYPES,
   ForkAgentRequestSchema,
   AGENT_STATES,
   isAgentId,
@@ -37,6 +38,7 @@ import {
   AgentSecretView,
   AgentView,
   ListAgentEventsResponse,
+  ListWorkspaceEventsResponse,
   ListAgentSecretsResponse,
   ListAgentsResponse,
   PutAgentDryRunResponse,
@@ -48,7 +50,7 @@ import { fail } from "../../../tenant/http.js";
 import { canonical } from "../../../store/canonical.js";
 import {
   vaultActorOf,
-  assertReaches,
+  assertReachesIn,
   deleteAgent,
   agentEventsOf,
   forkAgent,
@@ -70,14 +72,23 @@ import { pageQuery, pageSize } from "./reads.js";
 import { jsonResponse } from "../respond.js";
 
 /** Reading an Agent: any caller that may read Agents, use sessions, or change Agents. */
-const READ: RouteAccess = {
+const AGENT_READ: RouteAccess = {
   credentials: ["application", "subject", "token"],
   scopes: ["sessions:own", "agents:read", "agents:write"],
 };
 /** Creating, changing or deleting one, and writing its secrets. */
-const WRITE: RouteAccess = {
+const AGENT_WRITE: RouteAccess = {
   credentials: ["application", "subject", "token"],
   scopes: ["agents:write"],
+};
+/** Protocol 19: reading a workspace, and changing it (its sandbox, disk and secrets). */
+export const WORKSPACE_READ: RouteAccess = {
+  credentials: ["application", "subject", "token"],
+  scopes: ["sessions:own", "workspaces:read", "workspaces:write"],
+};
+export const WORKSPACE_WRITE: RouteAccess = {
+  credentials: ["application", "subject", "token"],
+  scopes: ["workspaces:write"],
 };
 
 const json = (schema: z.ZodType, description: string) => ({
@@ -141,6 +152,8 @@ function labelsOf(values: readonly string[] | undefined): Record<string, string>
 }
 
 export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGENTS): void {
+  const READ = at.workspaces ? WORKSPACE_READ : AGENT_READ;
+  const WRITE = at.workspaces ? WORKSPACE_WRITE : AGENT_WRITE;
   const idPath = z.object({
     [at.param]: z
       .string()
@@ -277,26 +290,33 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGE
       method: "get",
       path: `${at.base}/{${at.param}}/events`,
       tags: [at.tag],
-      summary: "Read an Agent's events",
-      description:
-        "`agent.created`, `.attached`, `.detached`, `.deleted`, a pod's `.running`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.forked`, a move's `.outdated`, `.version_changed` and `.start_failed`, and `agent.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.",
+      summary: at.workspaces ? "Read a workspace's events" : "Read an Agent's events",
+      description: at.workspaces
+        ? "`workspace.created`, `.attached`, `.detached`, `.deleted`, its sandbox's `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.repointed` when a session pointed its sandbox at another agent version, and `workspace.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on."
+        : "`agent.created`, `.attached`, `.detached`, `.deleted`, a pod's `.running`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.forked`, a move's `.outdated`, `.version_changed` and `.start_failed`, and `agent.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.",
       request: {
         params: idPath,
         query: z.object({
           from: z.string().optional().meta({ description: "The first `seq` to return" }),
-          types: z.string().optional().meta({ description: "Only these event types, comma-separated (`agent.egress`)" }),
+          types: z
+            .string()
+            .optional()
+            .meta({
+              description: `Only these event types, comma-separated (\`${at.workspaces ? "workspace" : "agent"}.egress\`)`,
+            }),
           since: z.string().optional().meta({ description: "Only events recorded at or after this ISO time" }),
           until: z.string().optional().meta({ description: "Only events recorded before this ISO time" }),
         }),
       },
-      responses: { 200: json(ListAgentEventsResponse, "The events") },
+      responses: { 200: json(at.workspaces ? ListWorkspaceEventsResponse : ListAgentEventsResponse, "The events") },
     },
     async (c) => {
       const from = c.req.query("from");
       if (from !== undefined && !/^\d+$/.test(from)) fail(400, "from must be a seq");
       const types = c.req.query("types")?.split(",").map((type) => type.trim()).filter(Boolean);
-      const unknown = types?.find((type) => !(AGENT_EVENT_TYPES as readonly string[]).includes(type));
-      if (unknown !== undefined) fail(400, `types: ${unknown} is not an Agent event type`);
+      const known: readonly string[] = at.workspaces ? WORKSPACE_EVENT_TYPES : AGENT_EVENT_TYPES;
+      const unknown = types?.find((type) => !known.includes(type));
+      if (unknown !== undefined) fail(400, `types: ${unknown} is not ${at.workspaces ? "a workspace" : "an Agent"} event type`);
       const time = (name: "since" | "until") => {
         const value = c.req.query(name);
         if (value === undefined) return undefined;
@@ -555,7 +575,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGE
     },
     async (c) => {
       const id = idOf(c.req.param(at.param));
-      assertReaches(c.get("scope"), id);
+      await assertReachesIn(c.env.tenant, c.get("scope"), id);
       return jsonResponse(200, { secrets: await c.env.tenant.vault.listEnvironmentSecrets(id) });
     },
   );
@@ -574,7 +594,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGE
     },
     async (c) => {
       const id = idOf(c.req.param(at.param));
-      assertReaches(c.get("scope"), id);
+      await assertReachesIn(c.env.tenant, c.get("scope"), id);
       return jsonResponse(200, await c.env.tenant.vault.getEnvironmentSecret(id, c.req.param("name") ?? ""));
     },
   );
@@ -604,7 +624,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGE
     async (c) => {
       const id = idOf(c.req.param(at.param));
       const scope = c.get("scope");
-      assertReaches(scope, id);
+      await assertReachesIn(c.env.tenant, scope, id);
       const name = c.req.param("name") ?? "";
       const write = await secretRequestFor(c.env.tenant, id, name, await readJson(c));
       const secret = await c.env.tenant.keys.putEnvironmentSecret(
@@ -635,7 +655,7 @@ export function agentRoutes(api: OpenAPIHono<TenantEnv>, at: AgentRoutesAt = AGE
     async (c) => {
       const id = idOf(c.req.param(at.param));
       const scope = c.get("scope");
-      assertReaches(scope, id);
+      await assertReachesIn(c.env.tenant, scope, id);
       return jsonResponse(
         200,
         await c.env.tenant.vault.deleteEnvironmentSecret(id, c.req.param("name") ?? "", vaultActorOf(scope)),

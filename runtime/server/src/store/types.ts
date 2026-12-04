@@ -71,6 +71,9 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
+  WorkspaceEvent,
+  WorkspaceEventPayload,
+  WorkspaceEventType,
   AgentManifestV8,
   AgentManifestV9,
   TenantEvent,
@@ -944,6 +947,16 @@ export interface Tx {
     type: T,
     payload: AgentEventPayload<T>,
   ): Promise<AgentEvent>;
+  /**
+   * Appends an event only a workspace has (protocol 19: `workspace.created`,
+   * `workspace.repointed`) to its stream, the Agent stream of its id (`record/workspace.ts`).
+   * The caller holds the workspace row's lock (or created the row in this transaction).
+   */
+  workspaceEvent<T extends WorkspaceEventType>(
+    workspaceId: string,
+    type: T,
+    payload: WorkspaceEventPayload<T>,
+  ): Promise<WorkspaceEvent>;
   /**
    * The Agent's stream, from `fromSeq` on, at most `limit` events: only `types` when given, and
    * only events recorded at or after `since` and before `until` (ISO times) when given.

@@ -24260,7 +24260,7 @@
         ],
         "additionalProperties": false
       },
-      "ListAgentEventsResponse": {
+      "ListWorkspaceEventsResponse": {
         "type": "object",
         "properties": {
           "events": {
@@ -24271,7 +24271,7 @@
                 "schema": {
                   "type": "string",
                   "enum": [
-                    "nylorun.agent-event/1"
+                    "nylorun.workspace-event/1"
                   ]
                 },
                 "eventId": {
@@ -24280,7 +24280,7 @@
                 "tenantId": {
                   "type": "string"
                 },
-                "agentId": {
+                "workspaceId": {
                   "type": "string"
                 },
                 "seq": {
@@ -24293,30 +24293,19 @@
                 "type": {
                   "type": "string",
                   "enum": [
-                    "agent.created",
-                    "agent.attached",
-                    "agent.detached",
-                    "agent.deleted",
-                    "agent.running",
-                    "agent.resumed",
-                    "agent.suspended",
-                    "agent.relaunched",
-                    "agent.lost",
-                    "agent.reset",
-                    "agent.failed",
-                    "agent.forked",
-                    "agent.outdated",
-                    "agent.version_changed",
-                    "agent.start_failed",
-                    "agent.egress",
-                    "agent.run",
-                    "agent.trigger_paused",
-                    "agent.trigger_resumed",
-                    "agent.trigger_secret_rotated",
-                    "agent.trigger_created",
-                    "agent.trigger_updated",
-                    "agent.trigger_deleted",
-                    "agent.memory_updated"
+                    "workspace.created",
+                    "workspace.attached",
+                    "workspace.detached",
+                    "workspace.deleted",
+                    "workspace.running",
+                    "workspace.resumed",
+                    "workspace.suspended",
+                    "workspace.relaunched",
+                    "workspace.lost",
+                    "workspace.reset",
+                    "workspace.failed",
+                    "workspace.repointed",
+                    "workspace.egress"
                   ]
                 },
                 "payload": {
@@ -24328,7 +24317,7 @@
                 "schema",
                 "eventId",
                 "tenantId",
-                "agentId",
+                "workspaceId",
                 "seq",
                 "time",
                 "type",
@@ -25629,7 +25618,7 @@
         ],
         "additionalProperties": false
       },
-      "MeResponse": {
+      "MeResponseV19": {
         "type": "object",
         "properties": {
           "subject": {
@@ -25642,14 +25631,32 @@
               "type": "string",
               "enum": [
                 "agents:read",
-                "agents:write",
+                "agents:publish",
+                "workspaces:read",
+                "workspaces:write",
                 "sessions:own",
-                "agent-manifests:write",
                 "studio"
               ]
             }
           },
           "agents": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "*"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ]
+          },
+          "workspaces": {
             "anyOf": [
               {
                 "type": "string",
@@ -25674,6 +25681,7 @@
         "required": [
           "scopes",
           "agents",
+          "workspaces",
           "via"
         ],
         "additionalProperties": false
@@ -26599,7 +26607,7 @@
           "subject"
         ],
         "x-nylorun-scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -26771,8 +26779,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -26894,7 +26901,7 @@
           "Agents"
         ],
         "summary": "Delete an agent",
-        "description": "Deletes every version. Refused while a session runs one of them (`409 manifest_in_use`, with `fix`): delete those sessions first.",
+        "description": "Deletes every version. Refused while a session runs one of them (`409 agent_in_use`, with `fix`): delete those sessions first.",
         "security": [
           {
             "applicationKey": []
@@ -26905,7 +26912,7 @@
           "subject"
         ],
         "x-nylorun-scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27001,7 +27008,7 @@
             }
           },
           "409": {
-            "description": "An Agent was made from one of its versions (`manifest_in_use`)"
+            "description": "A session runs one of its versions (`agent_in_use`)"
           },
           "426": {
             "description": "`Nylorun-Protocol` missing or unsupported",
@@ -27044,8 +27051,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27171,8 +27177,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27307,8 +27312,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27454,8 +27458,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27601,8 +27604,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -27759,8 +27761,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write",
-          "agent-manifests:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -28130,7 +28131,7 @@
           "Workspaces"
         ],
         "summary": "Create a workspace",
-        "description": "Creates a workspace with a new id (`ws_…`), its vault, and, once a session needs one, its sandbox: `keep` defaults to `true`. With `idempotencyKey`, a retry answers the workspace the first request made (`200`) instead of making another.",
+        "description": "Creates a workspace with a new id (`ws_…`), its vault, and, once a session needs one, its sandbox: `keep` defaults to `true`. With `idempotencyKey`, a retry answers the workspace the first request made (`200`) instead of making another. A token caller whose workspace grants do not reach the new id makes it its own: its owner guard is the caller's subject.",
         "security": [
           {
             "applicationKey": []
@@ -28145,7 +28146,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -28280,7 +28281,7 @@
           "Workspaces"
         ],
         "summary": "List workspaces",
-        "description": "Every workspace with all the `metadata.<key>=<value>` asked for, `keep` and in `state` when given, by id. A token caller sees only the workspaces its grants reach, and a caller acting for a person only that person's sessions in each. `limit` opts into pages.",
+        "description": "Every workspace with all the `metadata.<key>=<value>` asked for, `keep` and in `state` when given, by id. A token caller sees only the workspaces its grants reach and those whose owner guard is its subject, and a caller acting for a person only that person's sessions in each. `limit` opts into pages.",
         "security": [
           {
             "applicationKey": []
@@ -28296,8 +28297,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -28476,7 +28477,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -28627,8 +28628,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -28758,7 +28759,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -28898,7 +28899,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29024,8 +29025,8 @@
         "tags": [
           "Workspaces"
         ],
-        "summary": "Read an Agent's events",
-        "description": "`agent.created`, `.attached`, `.detached`, `.deleted`, a pod's `.running`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.forked`, a move's `.outdated`, `.version_changed` and `.start_failed`, and `agent.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.",
+        "summary": "Read a workspace's events",
+        "description": "`workspace.created`, `.attached`, `.detached`, `.deleted`, its sandbox's `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.repointed` when a session pointed its sandbox at another agent version, and `workspace.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.",
         "security": [
           {
             "applicationKey": []
@@ -29041,8 +29042,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29068,10 +29069,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only these event types, comma-separated (`agent.egress`)"
+              "description": "Only these event types, comma-separated (`workspace.egress`)"
             },
             "required": false,
-            "description": "Only these event types, comma-separated (`agent.egress`)",
+            "description": "Only these event types, comma-separated (`workspace.egress`)",
             "name": "types",
             "in": "query"
           },
@@ -29132,7 +29133,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListAgentEventsResponse"
+                  "$ref": "#/components/schemas/ListWorkspaceEventsResponse"
                 }
               }
             }
@@ -29221,7 +29222,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29356,7 +29357,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29492,8 +29493,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29633,8 +29634,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -29781,7 +29782,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -30171,7 +30172,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -30320,7 +30321,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -30458,7 +30459,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -30604,8 +30605,8 @@
         ],
         "x-nylorun-scopes": [
           "sessions:own",
-          "agents:read",
-          "agents:write"
+          "workspaces:read",
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -30744,7 +30745,7 @@
           "token"
         ],
         "x-nylorun-scopes": [
-          "agents:write"
+          "workspaces:write"
         ],
         "parameters": [
           {
@@ -32263,7 +32264,7 @@
         ],
         "x-nylorun-scopes": [
           "agents:read",
-          "agents:write"
+          "agents:publish"
         ],
         "parameters": [
           {
@@ -36876,7 +36877,7 @@
           "Service"
         ],
         "summary": "Get who the caller is",
-        "description": "The subject, scopes and Agent grants of the credential that sends it: an application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no agents), or a trusted issuer's token (`via: issuer:<name>`).",
+        "description": "The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a token caller also reaches every workspace whose owner guard is its subject). An application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no grants), or a trusted issuer's token (`via: issuer:<name>`).",
         "security": [
           {
             "applicationKey": []
@@ -36933,7 +36934,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeResponse"
+                  "$ref": "#/components/schemas/MeResponseV19"
                 }
               }
             }

@@ -35,6 +35,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { hostPaths } from "../tenant/paths.js";
 import { createTenantModule } from "../tenant/module.js";
+import type { RuntimeProtocol } from "../tenant/protocol.js";
 import { parseIdentityFile } from "../tenant/identity-file.js";
 import { createTrustedIssuers, type TrustedIssuers } from "../tenant/issuers.js";
 import { hostPrincipals } from "../tenant/principals.js";
@@ -109,7 +110,7 @@ function loadJson<T>(path: string): T {
  * a key the file does not define is logged and ignored. An issuer's JWKS is fetched only when a
  * token needs it, so one that is down does not stop the boot.
  */
-function loadIssuers(path: string, logger: Logger): TrustedIssuers {
+function loadIssuers(path: string, logger: Logger, protocol: RuntimeProtocol | undefined): TrustedIssuers {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -121,6 +122,7 @@ function loadIssuers(path: string, logger: Logger): TrustedIssuers {
   return createTrustedIssuers(
     parseIdentityFile(text, path, {
       warn: (message) => logger.warn("identity_file_key_ignored", { message }),
+      ...(protocol === undefined ? {} : { protocol }),
     }),
   );
 }
@@ -331,7 +333,7 @@ export async function main(): Promise<void> {
   const credentials = loadJson<HostCredentialsFile>(paths.credentials);
   const identityFile = stack.tenant?.identityFile;
   const logger = createHostLogger();
-  const issuers = identityFile ? loadIssuers(identityFile, logger) : undefined;
+  const issuers = identityFile ? loadIssuers(identityFile, logger, stack.tenant?.protocol) : undefined;
   if (issuers)
     logger.info("trusted_issuers", {
       file: identityFile,

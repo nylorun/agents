@@ -7,7 +7,7 @@
  */
 import { createPublicKey } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
-import { ISSUER_SCOPES, type IssuerScope } from "@nylorun/core/contracts";
+import { ISSUER_SCOPES, ISSUER_SCOPES_19, type IssuerScope } from "@nylorun/core/contracts";
 import { parseIdentityFile, type TrustedIssuerConfig } from "../../src/tenant/identity-file.js";
 
 export const TEST_ISSUER = "https://issuer.test";
@@ -38,6 +38,12 @@ export async function testIssuer(
     agents?: readonly string[];
     /** `maxLifetime`, e.g. `15m`. */
     maxLifetime?: string;
+    /**
+     * Protocol 19: `agents` are agent names (default `["*"]`), and `workspaces` the workspace
+     * grant templates (default `[]`: only the workspaces its subject owns).
+     */
+    protocol?: 19;
+    workspaces?: readonly string[];
   } = {},
 ): Promise<TestIssuer> {
   const name = options.name ?? "test";
@@ -61,11 +67,15 @@ ${pem
   .join("\n")}
     subject: "{sub}"
     scopes: { claim: scp }
-    allowedScopes: [${ISSUER_SCOPES.join(", ")}]
-    agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]
+    allowedScopes: [${(options.protocol === 19 ? ISSUER_SCOPES_19 : ISSUER_SCOPES).join(", ")}]
+    agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]${
+      options.protocol === 19
+        ? `\n    workspaces: [${(options.workspaces ?? []).map((grant) => JSON.stringify(grant)).join(", ")}]`
+        : ""
+    }
     maxLifetime: ${options.maxLifetime ?? "15m"}
 `;
-  const configs = parseIdentityFile(file, "test identity file");
+  const configs = parseIdentityFile(file, "test identity file", options.protocol === 19 ? { protocol: 19 } : {});
   const privateKey: CryptoKey = pair.privateKey;
   return {
     configs,

@@ -46,14 +46,17 @@ import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
 
-const READ: RouteAccess = {
+const MANIFEST_READ: RouteAccess = {
   credentials: ["application", "subject"],
   scopes: ["agents:read", "agents:write", "agent-manifests:write"],
 };
-const WRITE: RouteAccess = {
+const MANIFEST_WRITE: RouteAccess = {
   credentials: ["application", "subject"],
   scopes: ["agent-manifests:write"],
 };
+/** Protocol 19: `agents:read` reads agents, `agents:publish` publishes and deletes them. */
+const DEFINITION_READ: RouteAccess = { credentials: ["application", "subject"], scopes: ["agents:read", "agents:publish"] };
+const DEFINITION_WRITE: RouteAccess = { credentials: ["application", "subject"], scopes: ["agents:publish"] };
 
 const json = (schema: z.ZodType, description: string) => ({
   description,
@@ -95,6 +98,8 @@ export interface ManifestRoutesAt {
 const MANIFESTS: ManifestRoutesAt = { base: "/v1/agent-manifests", tag: "Agent manifests" };
 
 export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>, at: ManifestRoutesAt = MANIFESTS): void {
+  const READ = at.definitions ? DEFINITION_READ : MANIFEST_READ;
+  const WRITE = at.definitions ? DEFINITION_WRITE : MANIFEST_WRITE;
   tenantRoute(
     api,
     READ,
@@ -328,12 +333,16 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>, at: ManifestRou
       tags: [at.tag],
       summary: at.definitions ? "Delete an agent" : "Delete an agent manifest",
       description: at.definitions
-        ? "Deletes every version. Refused while a session runs one of them (`409 manifest_in_use`, with `fix`): delete those sessions first."
+        ? "Deletes every version. Refused while a session runs one of them (`409 agent_in_use`, with `fix`): delete those sessions first."
         : "Deletes every version. Refused while any Agent was made from one (`409 manifest_in_use`).",
       request: { params: namePath },
       responses: {
         200: json(DeleteAgentManifestResponse, "Deleted, or there was none"),
-        409: { description: "An Agent was made from one of its versions (`manifest_in_use`)" },
+        409: {
+          description: at.definitions
+            ? "A session runs one of its versions (`agent_in_use`)"
+            : "An Agent was made from one of its versions (`manifest_in_use`)",
+        },
       },
     },
     async (c) => jsonResponse(200, await deleteAgentManifest(c.env.tenant, nameOf(c.req.param("name")))),

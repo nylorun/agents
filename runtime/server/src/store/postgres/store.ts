@@ -78,6 +78,9 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
+  WorkspaceEvent,
+  WorkspaceEventPayload,
+  WorkspaceEventType,
   AgentManifestV9,
   SessionEventOf,
   TenantEvent,
@@ -87,7 +90,7 @@ import type {
 import { TENANT_EVENT_SCHEMA } from "@nylorun/core/contracts";
 import type { RecordReader } from "../../streams/relay/types.js";
 import type { SandboxSignal, SandboxTimer, Wake, WakeReason } from "../../execution/types.js";
-import { appendAgentEvent, appendEvent, appendTenantEvent } from "../../record/index.js";
+import { appendAgentEvent, appendEvent, appendTenantEvent, appendWorkspaceEvent } from "../../record/index.js";
 import { readRuntimeLimits } from "../../tenant/runtime-limits.js";
 import { OwnershipLostError, PrincipalRoleConflict } from "../ownership.js";
 import type {
@@ -1410,6 +1413,22 @@ class PostgresTx implements Tx {
     return appendAgentEvent(postgresAgentRecordWriter(this.db), {
       tenantId: this.tenantId,
       agentId,
+      time: this.now(),
+      type,
+      payload,
+      maxEntryBytes: await this.maxEntryBytes(),
+    });
+  }
+
+  async workspaceEvent<T extends WorkspaceEventType>(
+    workspaceId: string,
+    type: T,
+    payload: WorkspaceEventPayload<T>,
+  ): Promise<WorkspaceEvent> {
+    this.check();
+    return appendWorkspaceEvent(postgresAgentRecordWriter(this.db), {
+      tenantId: this.tenantId,
+      workspaceId,
       time: this.now(),
       type,
       payload,

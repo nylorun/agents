@@ -6,8 +6,9 @@
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
-import { McpPreviewRequestSchema } from "@nylorun/core/contracts";
-import { McpPreview, McpPreviewRequest, Rejected } from "../../components.js";
+import { McpPreviewRequestSchema, McpPreviewRequestV19Schema } from "@nylorun/core/contracts";
+import { McpPreview, McpPreviewRequest, McpPreviewRequestV19, Rejected } from "../../components.js";
+import type { RuntimeProtocol } from "../../../tenant/protocol.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
@@ -20,7 +21,8 @@ const json = (schema: z.ZodType, description: string) => ({
   content: { "application/json": { schema } },
 });
 
-export function mcpRoutes(api: OpenAPIHono<TenantEnv>): void {
+export function mcpRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+  const v19 = protocol === 19;
   tenantRoute(
     api,
     MANAGEMENT,
@@ -30,15 +32,18 @@ export function mcpRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["MCP servers"],
       summary: "Preview an MCP server's tools",
       description:
-        "Connects to the remote MCP server at `url` with the credential for that URL in the vault of the Agent `agentId`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
+        (v19
+          ? "Connects to the remote MCP server at `url` with the credential for that URL in the vault of workspace `workspace`, if given"
+          : "Connects to the remote MCP server at `url` with the credential for that URL in the vault of the Agent `agentId`, if given") +
+        " (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
       request: {
-        body: { required: true, content: { "application/json": { schema: McpPreviewRequest } } },
+        body: { required: true, content: { "application/json": { schema: v19 ? McpPreviewRequestV19 : McpPreviewRequest } } },
       },
       responses: {
         200: json(McpPreview, "The server's tools, or that it needs a credential (`authRequired`)"),
         409: json(
           Rejected,
-          "The Agent's credential for the URL cannot be used",
+          v19 ? "The workspace's credential for the URL cannot be used" : "The Agent's credential for the URL cannot be used",
         ),
         502: json(
           Rejected,
@@ -47,8 +52,16 @@ export function mcpRoutes(api: OpenAPIHono<TenantEnv>): void {
       },
     },
     async (c) => {
-      const request = McpPreviewRequestSchema.parse(await readJson(c));
-      return jsonResponse(200, await c.env.tenant.keys.previewMcp(request));
+      const raw = await readJson(c);
+      if (v19) {
+        // The vault the preview reads is the workspace's, by its id.
+        const { workspace, ...request } = McpPreviewRequestV19Schema.parse(raw);
+        return jsonResponse(
+          200,
+          await c.env.tenant.keys.previewMcp({ ...request, ...(workspace === undefined ? {} : { agentId: workspace }) }),
+        );
+      }
+      return jsonResponse(200, await c.env.tenant.keys.previewMcp(McpPreviewRequestSchema.parse(raw)));
     },
   );
 }
