@@ -58,24 +58,16 @@ type Row = {
 };
 
 /**
- * What the workspace's sessions made and what its sandbox copies in: each session's artifacts
- * (read one session at a time, never the Tenant's whole list) and the input files the agent
- * version its sandbox was last pointed at names. A row opens the artifact's inspector on the right.
+ * The workspace's files: what its sessions made and were sent, and what was uploaded into it
+ * (`GET /v1/artifacts?workspace=<id>`), and the input files the agent version its sandbox was last
+ * pointed at copies in. A row opens the artifact's inspector on the right.
  */
-export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
+export function WorkspaceFiles({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const navigate = useNavigate();
   const selection = useArtifactSelection("agent");
-  const sessionIds = agent.sessions.map((s) => s.id).join("\n");
-  const load = useCallback(
-    async (signal: AbortSignal) => {
-      const ids = sessionIds ? sessionIds.split("\n") : [];
-      const lists = await Promise.all(ids.map((sessionId) => sdk.artifacts.list({ sessionId, signal })));
-      // A session's list may hold an artifact another's does: each shows once.
-      return [...new Map(lists.flat().map((a) => [a.artifactId, a])).values()];
-    },
-    [sdk, sessionIds],
-  );
+  const id = agent.id;
+  const load = useCallback((signal: AbortSignal) => sdk.artifacts.list({ workspace: id, signal }), [sdk, id]);
   const read = useRead(load);
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<"any" | Row["source"]>("any");
@@ -121,13 +113,13 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
   return (
     <div>
       <TableToolbar>
-        <SearchBox label="Search artifacts" value={search} onChange={setSearch} />
+        <SearchBox label="Search files" value={search} onChange={setSearch} />
         <FilterMenu
           label="Source"
           value={source}
           options={[
             { value: "any", label: "Any" },
-            { value: "session", label: "Sessions" },
+            { value: "session", label: "Sessions and uploads" },
             { value: "input", label: "Input files" },
           ]}
           onChange={setSource}
@@ -139,7 +131,7 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
           onChange={setSession}
         />
         <ToolbarCount>
-          {countText(shown.length, rows.length, "artifact", "artifacts")}
+          {countText(shown.length, rows.length, "file", "files")}
         </ToolbarCount>
       </TableToolbar>
       <TableFrame minWidth={720}>
@@ -158,7 +150,7 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
         <tbody>
           {!read.pending && shown.length === 0 ? (
             <EmptyRow columns={6}>
-              {rows.length === 0 ? "Its sessions have made no artifacts yet." : "No artifacts match these filters."}
+              {rows.length === 0 ? "No files yet: its sessions made none, and none was uploaded." : "No files match these filters."}
             </EmptyRow>
           ) : null}
           {shown.map((row) => (
@@ -171,7 +163,9 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
               <td className={`${cellClass} font-mono text-[13px]`} title={row.name}>
                 {row.name}
               </td>
-              <td className={`${cellClass} text-muted-foreground`}>{row.source === "input" ? "Input file" : row.kind === "folder" ? "Folder" : "File"}</td>
+              <td className={`${cellClass} text-muted-foreground`}>
+                {row.source === "input" ? "Input file" : row.kind === "folder" ? "Folder" : row.sessionId ? "File" : "Upload"}
+              </td>
               <td className={`${cellClass} font-mono text-xs text-muted-foreground`} title={row.sessionId}>
                 {row.sessionId ?? "—"}
               </td>

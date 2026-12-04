@@ -63,6 +63,20 @@ it("pages artifact metadata with default size, filters and cancellation, preserv
   expect(calls[2]!.signal).toBe(abort.signal);
 });
 
+it("lists and pages one workspace's artifacts, and uploads into a workspace", async () => {
+  const { client, calls } = fake();
+  await client.artifacts.list({ workspace: "ws 1" });
+  await client.artifacts.list({ sessionId: "s1", workspace: "ws_1" });
+  await client.artifacts.page({ workspace: "ws_1", limit: 10 });
+  await client.artifacts.upload("hello", { name: "a.txt", workspace: "ws_1" });
+  expect(calls.map((call) => call.url)).toEqual([
+    `${URL_}/v1/artifacts?workspace=ws+1`,
+    `${URL_}/v1/artifacts?sessionId=s1&workspace=ws_1`,
+    `${URL_}/v1/artifacts?limit=10&workspace=ws_1`,
+    `${URL_}/v1/artifacts?name=a.txt&workspace=ws_1`,
+  ]);
+});
+
 it("refuses artifact paging on older Hosts before making a list request", async () => {
   const { client, calls } = fake(
     HOST_PROTOCOL.features.filter((feature) => feature !== "artifact-reads"),

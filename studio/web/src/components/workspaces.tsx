@@ -8,24 +8,25 @@ import { ChevronDown, FileJson, LoaderCircle, Plus, X } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
-import { EMPTY_AGENT_FORM, agentRequest, manifestRef, type AgentForm } from "@/agent-form";
+import { EMPTY_AGENT_FORM, agentRequest, manifestRef, type AgentForm } from "@/workspace-form";
 import { workspacePath, agentPath } from "@/agent-path";
 import {
-  AGENT_STATE_ORDER,
+  WORKSPACE_STATE_ORDER,
   NO_OWNER,
-  agentActivity,
+  workspaceActivity,
   agentGroups,
   workspacesPath,
-  filterAgents,
+  filterWorkspaces,
   labelsOf,
   manifestNameOf,
   ownerOf,
-  sortAgents,
+  sortWorkspaces,
   stateLabel,
+  keepText,
   waitingSessions,
-  type AgentFilter,
+  type WorkspaceFilter,
   type SessionActivity,
-} from "@/agent-list";
+} from "@/workspace-list";
 import { STUDIO_OWNER } from "@/session-open";
 import { fullTime, shortTime } from "@/time-format";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ import {
   menuCellClass,
   rowClass,
 } from "@/components/data-table";
-import { useStartSession } from "@/components/new-session";
+import { useNewSession, useStartSession } from "@/components/new-session";
 import { agentUnavailable } from "@/credential-coverage";
 import { COUNT_BADGE, STATUS_DOT } from "@/lib/status";
 
@@ -88,7 +89,7 @@ export const attentionOf = (agent: Pick<AgentView, "attention" | "state">) =>
     .join("\n");
 
 /** A workspace's state with a dot, or a spinner while it works. */
-export function AgentState({ state, title }: Readonly<{ state: string; title?: string }>) {
+export function WorkspaceState({ state, title }: Readonly<{ state: string; title?: string }>) {
   const label = stateLabel(state);
   if (state === "working")
     return (
@@ -207,10 +208,9 @@ function counted(agents: readonly AgentView[], of: (agent: AgentView) => string,
  * Workspaces (protocol 19): where sessions run, each with its sandbox, its vault of secrets,
  * its disk versions and its sessions. One table of every workspace, those that need input or fail
  * first, filtered by state, agent, owner and metadata, with how many of its sessions wait on a
- * person. Studio opens here; each workspace opens its own
- * page (`agent-page`), on its sessions.
+ * person. Each workspace opens its own page, on its sessions.
  */
-export function Agents({
+export function Workspaces({
   tenantId,
   catalog,
   sessions,
@@ -219,15 +219,16 @@ export function Agents({
   tenantId: string;
   catalog: AgentCatalog;
   sessions: readonly SessionActivity[];
-  filter: AgentFilter;
+  filter: WorkspaceFilter;
 }>) {
   const navigate = useNavigate();
-  const activity = useMemo(() => agentActivity(catalog.agents, sessions), [catalog.agents, sessions]);
-  const agents = sortAgents(filterAgents(catalog.agents, filter), activity);
+  const activity = useMemo(() => workspaceActivity(catalog.agents, sessions), [catalog.agents, sessions]);
+  const agents = sortWorkspaces(filterWorkspaces(catalog.agents, filter), activity);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const startSession = useStartSession();
-  const go = (patch: Partial<AgentFilter>) => void navigate(workspacesPath({ ...filter, ...patch }));
+  const newSession = useNewSession();
+  const go = (patch: Partial<WorkspaceFilter>) => void navigate(workspacesPath({ ...filter, ...patch }));
   const withLabels = (labels: readonly string[]) => go({ labels });
   const groups = agentGroups(catalog.manifests, catalog.agents);
   const needle = search.trim().toLowerCase();
@@ -246,7 +247,7 @@ export function Agents({
           label="Filter by state"
           all="All states"
           value={filter.state}
-          options={counted(catalog.agents, (agent) => agent.state, AGENT_STATE_ORDER).map(([value, count]) => ({
+          options={counted(catalog.agents, (agent) => agent.state, WORKSPACE_STATE_ORDER).map(([value, count]) => ({
             value,
             label: stateLabel(value),
             count,
@@ -270,6 +271,17 @@ export function Agents({
             count,
           }))}
           onPick={(owner) => go({ owner })}
+        />
+        <FilterMenu
+          label="Filter by keep"
+          all="Kept or not"
+          value={filter.keep}
+          options={counted(catalog.agents, (agent) => String(agent.keep), ["true", "false"]).map(([value, count]) => ({
+            value,
+            label: value === "true" ? "Kept" : "Sessions' own",
+            count,
+          }))}
+          onPick={(keep) => go({ keep: keep as "true" | "false" | undefined })}
         />
         {filter.labels.map((label) => (
           <Badge key={label} variant="secondary" className="h-8 max-w-48 gap-1 font-mono">
@@ -299,7 +311,7 @@ export function Agents({
         <thead>
           <tr>
             <th className={headClass}>Workspace</th>
-            <th className={`${headClass} w-[22%]`}>Instance of</th>
+            <th className={`${headClass} w-[22%]`}>Sandbox of</th>
             <th className={`${headClass} w-[13%]`}>State</th>
             <th className={`${headClass} w-[8%]`}>Kind</th>
             <th className={`${headClass} w-[13%]`}>Sessions</th>
@@ -374,9 +386,15 @@ export function Agents({
                     <ManifestVersion agent={agent} onFilter={(manifest) => go({ manifest })} />
                   </td>
                   <td className={cellClass}>
-                    <AgentState state={agent.state} title={attentionOf(agent)} />
+                    <WorkspaceState state={agent.state} title={attentionOf(agent)} />
                   </td>
-                  <td className={`${cellClass} text-muted-foreground`}>{agent.kind}</td>
+                  <td
+                    className={`${cellClass} text-muted-foreground`}
+                    title={agent.keep ? "Kept until it is deleted" : keepText(agent)}
+                  >
+                    {agent.kind}
+                    {agent.keep ? "" : " · own"}
+                  </td>
                   <td className={`${cellClass} tabular-nums`}>
                     {agent.sessions.length}
                     {waiting > 0 ? (
@@ -399,15 +417,15 @@ export function Agents({
                       label={`Actions for ${agent.id}`}
                       actions={[
                         { label: "Open", onSelect: () => void navigate(href) },
-                        ...(agent.sandboxAgent
-                          ? [
-                              {
-                                label: "New session",
-                                onSelect: () => startSession({ agent: agent.sandboxAgent!.name, workspace: agent.id }),
-                                disabled: unavailable !== undefined,
-                              },
-                            ]
-                          : []),
+                        {
+                          label: "New session…",
+                          onSelect: () =>
+                            newSession({
+                              workspace: agent.id,
+                              ...(agent.sandboxAgent ? { agent: agent.sandboxAgent.name } : {}),
+                            }),
+                          disabled: unavailable !== undefined,
+                        },
                         { label: "Copy workspace id", onSelect: () => void navigator.clipboard.writeText(agent.id) },
                       ]}
                     />
@@ -419,7 +437,7 @@ export function Agents({
         </tbody>
       </TableFrame>
       {creating ? (
-        <NewAgentSheet
+        <NewWorkspaceSheet
           tenantId={tenantId}
           manifests={catalog.manifests}
           {...(filter.manifest === undefined ? {} : { manifest: filter.manifest })}
@@ -456,7 +474,7 @@ export function Field({
  * Makes a workspace (`PUT /v1/workspaces/{id}`), its id, owner guard and metadata, and opens its
  * first session on the agent picked: its latest version, or the version picked.
  */
-export function NewAgentSheet({
+export function NewWorkspaceSheet({
   tenantId,
   manifests,
   manifest,

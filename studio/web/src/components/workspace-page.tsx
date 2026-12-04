@@ -15,7 +15,7 @@ import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import type { SessionSummary } from "@/studio-types";
 import { workspaceTabOf, agentPath, type WorkspaceTab } from "@/agent-path";
-import { editRequest, labelsText } from "@/agent-form";
+import { editRequest, labelsText } from "@/workspace-form";
 import { agentUnavailable } from "@/credential-coverage";
 import { STUDIO_OWNER } from "@/session-open";
 import { Button } from "@/components/ui/button";
@@ -29,20 +29,16 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ReadState } from "@/components/resource-layout";
-import { AgentState, Field, attentionOf, otherSessionsNote } from "@/components/agents";
+import { WorkspaceState, Field, attentionOf, otherSessionsNote } from "@/components/workspaces";
 import { ActionMenu, type MenuAction } from "@/components/data-table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useStartSession } from "@/components/new-session";
-import { AgentSessionsTab } from "@/components/agent-sessions-tab";
-import { AgentArtifacts } from "@/components/agent-artifacts";
-import { AgentDisk } from "@/components/agent-disk";
-import { AgentActivity } from "@/components/agent-activity";
-import { AgentVault } from "@/components/agent-vault";
+import { useNewSession } from "@/components/new-session";
+import { cascadeText, keepText } from "@/workspace-list";
+import { fullTime } from "@/time-format";
+import { WorkspaceSessions } from "@/components/workspace-sessions";
+import { WorkspaceFiles } from "@/components/workspace-files";
+import { WorkspaceDisk } from "@/components/workspace-disk";
+import { WorkspaceActivity } from "@/components/workspace-activity";
+import { WorkspaceVault } from "@/components/workspace-vault";
 
 /** A titled block of a page. */
 export function Section({
@@ -67,7 +63,7 @@ export function Section({
 
 const TAB_LABELS: Record<WorkspaceTab, string> = {
   sessions: "Sessions",
-  artifacts: "Artifacts",
+  files: "Files",
   disk: "Disk",
   activity: "Activity",
   vault: "Vault",
@@ -82,7 +78,7 @@ const tabTrigger =
  * did (sessions, artifacts, disk, activity), then how it is set up (its vault). Every tab is one
  * table; a row opens a panel on the right. It opens on its sessions (`?tab=` picks another).
  */
-export function AgentPage({
+export function WorkspacePage({
   tenantId,
   id,
   sessions,
@@ -100,7 +96,7 @@ export function AgentPage({
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const navigate = useNavigate();
-  const startSession = useStartSession();
+  const newSession = useNewSession();
   const [query, setQuery] = useSearchParams();
   const load = useCallback((signal: AbortSignal) => sdk.workspaces.get(id, { signal }), [sdk, id]);
   const read = useRead(load);
@@ -116,12 +112,6 @@ export function AgentPage({
     [sdk, name, version],
   );
   const manifest = useRead(loadManifest).data;
-  // The agents a new session may run, when its sandbox was never pointed at one.
-  const loadAgents = useCallback(
-    async (signal: AbortSignal) => (name === undefined ? await sdk.agents.list({ signal }) : undefined),
-    [sdk, name],
-  );
-  const agentsToRun = useRead(loadAgents).data;
   const [editing, setEditing] = useState(false);
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -151,9 +141,16 @@ export function AgentPage({
     onChanged?.();
   }, [reload, onChanged]);
 
-  async function act(what: "stop" | "reset" | "delete"): Promise<void> {
+  async function act(what: "stop" | "reset" | "delete" | "keep" | "release"): Promise<void> {
     if (!s) return;
     const others = otherSessionsNote(s);
+    if (
+      what === "release" &&
+      !window.confirm(
+        `Stop keeping ${id}? Once unused for the Tenant's retention, it is deleted${cascadeText(s.sessions.length)}.`,
+      )
+    )
+      return;
     if (
       what === "reset" &&
       !window.confirm(
@@ -164,7 +161,7 @@ export function AgentPage({
     if (
       what === "delete" &&
       !window.confirm(
-        `Delete ${id}, its vault, its disk and its disk versions, and every session in it with its history?${others} This cannot be undone.`,
+        `Delete ${id}, its vault, its disk and its disk versions${cascadeText(s.sessions.length)}? This cannot be undone.`,
       )
     )
       return;
@@ -176,6 +173,12 @@ export function AgentPage({
         await sdk.workspaces.delete(id);
         onChanged?.();
         navigate("/workspaces");
+        return;
+      }
+      if (what === "keep" || what === "release") {
+        await sdk.workspaces.patch(id, { keep: what === "keep" });
+        setNotice(what === "keep" ? `${id} is kept until it is deleted.` : `${id} is no longer kept.`);
+        changed();
         return;
       }
       await (what === "stop" ? sdk.workspaces.stop(id) : sdk.workspaces.reset(id));
@@ -191,6 +194,9 @@ export function AgentPage({
   const actions: MenuAction[] = s
     ? [
         { label: "Edit metadata and owner…", onSelect: () => setEditing(true), disabled: acting },
+        s.keep
+          ? { label: "Stop keeping it…", onSelect: () => void act("release"), disabled: acting }
+          : { label: "Keep until deleted", onSelect: () => void act("keep"), disabled: acting },
         ...(s.kind === "pod"
           ? [
               { label: "Stop compute", onSelect: () => void act("stop"), disabled: acting },
@@ -211,7 +217,7 @@ export function AgentPage({
             <h1 className="min-w-0 font-mono text-xl leading-tight font-semibold break-all">{id}</h1>
             {s ? (
               <span className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium">
-                <AgentState state={s.state} title={attentionOf(s)} />
+                <WorkspaceState state={s.state} title={attentionOf(s)} />
               </span>
             ) : null}
           </div>
@@ -232,7 +238,7 @@ export function AgentPage({
                   <Dot />
                 </>
               ) : null}
-              <span>{s.keep ? "kept" : "until its last session is deleted"}</span>
+              <span title={s.deleteAt ? fullTime(s.deleteAt) : undefined}>{keepText(s)}</span>
               <Dot />
               <span>{s.kind}</span>
               {s.owner ? (
@@ -251,35 +257,14 @@ export function AgentPage({
         </div>
         {s ? (
           <div className="flex items-center gap-2">
-            {name !== undefined ? (
-              <Button
-                disabled={unavailable !== undefined}
-                title={unavailable}
-                onClick={() => startSession({ agent: name, workspace: id })}
-              >
-                <Plus />
-                New session
-              </Button>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button disabled={unavailable !== undefined || !agentsToRun?.length} title={unavailable}>
-                    <Plus />
-                    New session
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-48">
-                  {(agentsToRun ?? []).map((agent) => (
-                    <DropdownMenuItem
-                      key={agent.name}
-                      onSelect={() => startSession({ agent: agent.name, workspace: id })}
-                    >
-                      {agent.name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            <Button
+              disabled={unavailable !== undefined}
+              title={unavailable}
+              onClick={() => newSession({ workspace: id, ...(name === undefined ? {} : { agent: name }) })}
+            >
+              <Plus />
+              New session
+            </Button>
             <ActionMenu label="More actions" actions={actions} bordered />
           </div>
         ) : null}
@@ -312,26 +297,26 @@ export function AgentPage({
             ))}
           </TabsPrimitive.List>
           <TabsPrimitive.Content key={`sessions:${tabRevision}`} value="sessions">
-            <AgentSessionsTab agent={s} known={sessions} />
+            <WorkspaceSessions agent={s} known={sessions} />
           </TabsPrimitive.Content>
-          <TabsPrimitive.Content key={`artifacts:${tabRevision}`} value="artifacts">
-            <AgentArtifacts tenantId={tenantId} agent={s} />
+          <TabsPrimitive.Content key={`files:${tabRevision}`} value="files">
+            <WorkspaceFiles tenantId={tenantId} agent={s} />
           </TabsPrimitive.Content>
           {s.kind === "none" ? null : (
             <TabsPrimitive.Content key={`disk:${tabRevision}`} value="disk">
-              <AgentDisk {...tabProps} />
+              <WorkspaceDisk {...tabProps} />
             </TabsPrimitive.Content>
           )}
           <TabsPrimitive.Content key={`activity:${tabRevision}`} value="activity">
-            <AgentActivity tenantId={tenantId} agent={s} />
+            <WorkspaceActivity tenantId={tenantId} agent={s} />
           </TabsPrimitive.Content>
           <TabsPrimitive.Content key={`vault:${tabRevision}`} value="vault">
-            <AgentVault {...tabProps} manifest={manifest?.manifest} />
+            <WorkspaceVault {...tabProps} manifest={manifest?.manifest} />
           </TabsPrimitive.Content>
         </TabsPrimitive.Root>
       ) : null}
       {editing && s ? (
-        <EditAgentSheet
+        <EditWorkspaceSheet
           tenantId={tenantId}
           agent={s}
           onClose={() => setEditing(false)}
@@ -354,7 +339,7 @@ function Dot() {
 }
 
 /** Changes a workspace's metadata and owner guard (`PATCH /v1/workspaces/{id}`). */
-function EditAgentSheet({
+function EditWorkspaceSheet({
   tenantId,
   agent,
   onClose,

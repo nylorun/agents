@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   NO_OWNER,
-  agentActivity,
-  agentFilter,
+  cascadeText,
+  keepText,
+  workspaceActivity,
+  workspaceFilter,
   agentGroups,
   workspacesPath,
-  filterAgents,
+  filterWorkspaces,
   isFlowManifest,
   labelsOf,
   manifestNameOf,
   manifestVersionOf,
-  sortAgents,
+  sortWorkspaces,
   stateLabel,
-} from "../web/src/agent-list.ts";
+} from "../web/src/workspace-list.ts";
 
 /** A workspace whose sandbox was last pointed at `name@version` (`name` alone: version 1). */
 const agent = (id, manifest, fields = {}) => {
@@ -48,14 +50,14 @@ test("the list is filtered to a state, a manifest, an owner and labels by its qu
     workspacesPath({ state: "failing", owner: NO_OWNER, labels: ["team=a"] }),
     "/workspaces?state=failing&owner=-&label=team%3Da",
   );
-  assert.deepEqual(agentFilter("?state=working&manifest=a&owner=alice&label=team%3Da&label=bad"), {
+  assert.deepEqual(workspaceFilter("?state=working&manifest=a&owner=alice&label=team%3Da&label=bad"), {
     state: "working",
     manifest: "a",
     owner: "alice",
     labels: ["team=a"],
   });
-  assert.deepEqual(agentFilter(""), { labels: [] });
-  assert.deepEqual(agentFilter("?manifest="), { labels: [] });
+  assert.deepEqual(workspaceFilter(""), { labels: [] });
+  assert.deepEqual(workspaceFilter("?manifest="), { labels: [] });
 });
 
 test("a workspace names the agent version its sandbox was last pointed at, and its metadata", () => {
@@ -73,7 +75,7 @@ test("filters keep the workspaces with the state, agent, owner and every metadat
     agent("b", "triage@2", { state: "working" }),
     agent("c", "ship", { metadata: { team: "a", env: "dev" } }),
   ];
-  const ids = (filter) => filterAgents(agents, { labels: [], ...filter }).map((a) => a.id);
+  const ids = (filter) => filterWorkspaces(agents, { labels: [], ...filter }).map((a) => a.id);
   assert.deepEqual(ids({ manifest: "triage" }), ["a", "b"]);
   assert.deepEqual(ids({ state: "working" }), ["b"]);
   assert.deepEqual(ids({ owner: "alice" }), ["a"]);
@@ -89,14 +91,14 @@ test("workspaces that need input or fail come first, then the latest activity", 
     agent("asks", "t", { state: "input_required", lastUsedAt: "2026-09-01T00:00:00.000Z" }),
   ];
   // A session's event is activity too.
-  const activity = agentActivity(agents, [
+  const activity = workspaceActivity(agents, [
     { workspace: "old", createdAt: null, lastEventAt: "2026-10-05T00:00:00.000Z" },
     { workspace: "busy", createdAt: "2026-10-03T00:00:00.000Z", lastEventAt: null },
   ]);
   assert.equal(activity.get("old"), "2026-10-05T00:00:00.000Z");
   assert.equal(activity.get("busy"), "2026-10-03T00:00:00.000Z");
   assert.deepEqual(
-    sortAgents(agents, activity).map((a) => a.id),
+    sortWorkspaces(agents, activity).map((a) => a.id),
     ["asks", "failing", "old", "busy"],
   );
   // The input stays as it was.
@@ -119,4 +121,30 @@ test("groups list each agent, then any other a workspace's sandbox names, with t
   assert.equal(isFlowManifest(groups[0].manifest), true);
   assert.equal(isFlowManifest(groups[1].manifest), false);
   assert.equal(isFlowManifest(undefined), false);
+});
+
+test("the list is filtered to the kept workspaces, or to those sessions made for themselves", () => {
+  const kept = agent("kept", "triage", { keep: true });
+  const own = agent("own", "triage", { keep: false });
+  assert.equal(workspacesPath({ keep: "false" }), "/workspaces?keep=false");
+  assert.deepEqual(workspaceFilter("?keep=true"), { keep: "true", labels: [] });
+  assert.deepEqual(workspaceFilter("?keep=maybe"), { labels: [] });
+  const ids = (keep) => filterWorkspaces([kept, own], { labels: [], ...(keep ? { keep } : {}) }).map((a) => a.id);
+  assert.deepEqual(ids(), ["kept", "own"]);
+  assert.deepEqual(ids("true"), ["kept"]);
+  assert.deepEqual(ids("false"), ["own"]);
+});
+
+test("a workspace says whether it is kept, when it goes, and what its delete takes with it", () => {
+  const now = new Date("2026-12-01T00:00:00.000Z");
+  assert.equal(keepText({ keep: true, deleteAt: null }, now), "kept");
+  assert.equal(keepText({ keep: false, deleteAt: null }, now), "not kept");
+  assert.equal(
+    keepText({ keep: false, deleteAt: "2027-03-01T00:00:00.000Z" }, now),
+    "not kept: deleted if unused by 2027-03-01",
+  );
+  assert.equal(keepText({ keep: false, deleteAt: "2026-11-01T00:00:00.000Z" }, now), "not kept: deleted once unused");
+  assert.equal(cascadeText(0), "");
+  assert.equal(cascadeText(1), ", and its 1 session with its history");
+  assert.equal(cascadeText(3), ", and its 3 sessions with their history");
 });

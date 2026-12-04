@@ -4,9 +4,9 @@ import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { date, otherSessionsNote } from "@/components/agents";
+import { date, otherSessionsNote } from "@/components/workspaces";
 import { useArtifactSelection } from "@/components/artifacts";
-import { ArtifactSheet } from "@/components/agent-artifacts";
+import { ArtifactSheet } from "@/components/workspace-files";
 import {
   ActionMenu,
   EmptyRow,
@@ -36,7 +36,7 @@ const bytes = (n: number) =>
  * versions are versions of one folder artifact the workspace owns, read through `/v1/artifacts`;
  * a row opens it in the artifact inspector on the right.
  */
-export function AgentDisk({
+export function WorkspaceDisk({
   tenantId,
   agent,
   onChanged,

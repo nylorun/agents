@@ -14,7 +14,7 @@ const GROUPS = {
 
 const TAB_NAMES: Partial<Record<WorkspaceTab, string>> = {
   vault: "Vault",
-  artifacts: "Artifacts",
+  files: "Files",
   disk: "Disk",
   activity: "Activity",
 };

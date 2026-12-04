@@ -15,41 +15,47 @@ export const STATE_FILTER = "state";
 export const MANIFEST_FILTER = "manifest";
 export const OWNER_FILTER = "owner";
 export const LABEL_FILTER = "label";
+/** `?keep=true` for the workspaces kept until deleted, `?keep=false` for those sessions made. */
+export const KEEP_FILTER = "keep";
 /** The owner filter for Agents without an owner guard: never an owner, which is not empty. */
 export const NO_OWNER = "-";
 
 /** The states the list's filter offers, those that need a person first. */
-export const AGENT_STATE_ORDER = ["input_required", "failing", "working", "sleeping", "paused"] as const;
+export const WORKSPACE_STATE_ORDER = ["input_required", "failing", "working", "sleeping", "paused"] as const;
 
-/** What the list is filtered on: a state, a manifest, an owner (or `NO_OWNER`), and labels. */
-export type AgentFilter = {
+/** What the list is filtered on: a state, an agent, an owner (or `NO_OWNER`), keep, and labels. */
+export type WorkspaceFilter = {
   state?: string;
   manifest?: string;
   owner?: string;
+  keep?: "true" | "false";
   labels: readonly string[];
 };
 
 /** `/workspaces`, filtered as given. */
-export function workspacesPath(filter: Partial<AgentFilter> = {}): string {
+export function workspacesPath(filter: Partial<WorkspaceFilter> = {}): string {
   const query = new URLSearchParams();
   if (filter.state !== undefined) query.set(STATE_FILTER, filter.state);
   if (filter.manifest !== undefined) query.set(MANIFEST_FILTER, filter.manifest);
   if (filter.owner !== undefined) query.set(OWNER_FILTER, filter.owner);
+  if (filter.keep !== undefined) query.set(KEEP_FILTER, filter.keep);
   for (const label of filter.labels ?? []) query.append(LABEL_FILTER, label);
   const text = query.toString();
   return text ? `/workspaces?${text}` : "/workspaces";
 }
 
 /** The filter `search` names; a label that is not `key=value` is ignored. */
-export function agentFilter(search: string): AgentFilter {
+export function workspaceFilter(search: string): WorkspaceFilter {
   const query = new URLSearchParams(search);
   const state = query.get(STATE_FILTER) || undefined;
   const manifest = query.get(MANIFEST_FILTER) || undefined;
   const owner = query.get(OWNER_FILTER) || undefined;
+  const keep = query.get(KEEP_FILTER);
   return {
     ...(state === undefined ? {} : { state }),
     ...(manifest === undefined ? {} : { manifest }),
     ...(owner === undefined ? {} : { owner }),
+    ...(keep === "true" || keep === "false" ? { keep } : {}),
     labels: query.getAll(LABEL_FILTER).filter((label) => label.indexOf("=") > 0),
   };
 }
@@ -80,14 +86,15 @@ export function ownerOf(agent: Pick<AgentView, "owner">): string {
 }
 
 /** The Agents the filter keeps, in the order given. */
-export function filterAgents<T extends Pick<AgentView, "sandboxAgent" | "metadata" | "state" | "owner">>(
+export function filterWorkspaces<T extends Pick<AgentView, "sandboxAgent" | "metadata" | "state" | "owner" | "keep">>(
   agents: readonly T[],
-  filter: AgentFilter,
+  filter: WorkspaceFilter,
 ): T[] {
   return agents.filter((agent) => {
     if (filter.state !== undefined && agent.state !== filter.state) return false;
     if (filter.manifest !== undefined && manifestNameOf(agent) !== filter.manifest) return false;
     if (filter.owner !== undefined && ownerOf(agent) !== filter.owner) return false;
+    if (filter.keep !== undefined && String(agent.keep) !== filter.keep) return false;
     return filter.labels.every((label) => {
       const at = label.indexOf("=");
       return agent.metadata[label.slice(0, at)] === label.slice(at + 1);
@@ -107,7 +114,7 @@ export type SessionActivity = {
  * When each Agent was last active: its latest session event (or session opening), or when it
  * was last used (a turn, a secret write, a stop or a reset), whichever is later.
  */
-export function agentActivity(
+export function workspaceActivity(
   agents: readonly Pick<AgentView, "id" | "lastUsedAt">[],
   sessions: readonly SessionActivity[],
 ): Map<string, string> {
@@ -129,7 +136,7 @@ const rank = (state: string) => (state === "input_required" ? 0 : state === "fai
  * Agents as the list shows them: those that need input or fail first, then by last activity,
  * newest first; an Agent with no known activity goes last, and ties keep a stable order by id.
  */
-export function sortAgents<T extends Pick<AgentView, "id" | "state">>(
+export function sortWorkspaces<T extends Pick<AgentView, "id" | "state">>(
   agents: readonly T[],
   activity: ReadonlyMap<string, string> = new Map(),
 ): T[] {
@@ -192,15 +199,38 @@ export function agentGroups(
     .map((manifest) => ({
       name: manifest.name,
       manifest,
-      agents: sortAgents(byName.get(manifest.name) ?? [], activity),
+      agents: sortWorkspaces(byName.get(manifest.name) ?? [], activity),
     }));
   const listed = new Set(groups.map((group) => group.name));
   for (const [name, members] of [...byName].sort(([a], [b]) => a.localeCompare(b)))
-    if (!listed.has(name)) groups.push({ name, agents: sortAgents(members, activity) });
+    if (!listed.has(name)) groups.push({ name, agents: sortWorkspaces(members, activity) });
   return groups;
 }
 
 /** True when an Agent runs a flow: its manifest's harness section is `kind: "workflow"`. */
 export function isFlowManifest(manifest: Pick<AgentManifestView, "manifest"> | undefined): boolean {
   return (manifest?.manifest.harness as { kind?: unknown } | undefined)?.kind === "workflow";
+}
+
+/** What deleting a workspace deletes with it: ", and its 3 sessions with their history"; "" for none. */
+export function cascadeText(sessions: number): string {
+  return sessions === 0
+    ? ""
+    : sessions === 1
+      ? ", and its 1 session with its history"
+      : `, and its ${sessions} sessions with their history`;
+}
+
+/**
+ * Whether a workspace stays: kept until deleted, or, made by a session for itself, deleted with
+ * its sessions once unused for the Tenant's retention (`deleteAt`, when the Tenant sets one).
+ */
+export function keepText(workspace: Pick<AgentView, "keep" | "deleteAt">, now = new Date()): string {
+  if (workspace.keep) return "kept";
+  if (workspace.deleteAt === null) return "not kept";
+  const at = new Date(workspace.deleteAt);
+  if (Number.isNaN(at.getTime())) return "not kept";
+  return at.getTime() <= now.getTime()
+    ? "not kept: deleted once unused"
+    : `not kept: deleted if unused by ${at.toISOString().slice(0, 10)}`;
 }

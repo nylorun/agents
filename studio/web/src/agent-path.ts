@@ -10,11 +10,10 @@
  */
 
 /**
- * The tabs of a workspace's page, in order: what it does (its sessions), what it keeps
- * (artifacts, disk), what happened (activity), and how it is set up (its vault). It opens on its
- * sessions.
+ * The tabs of a workspace's page, in order: what it does (its sessions), what it keeps (files,
+ * disk), what happened (activity), and how it is set up (its vault). It opens on its sessions.
  */
-export const WORKSPACE_TABS = ["sessions", "artifacts", "disk", "activity", "vault"] as const;
+export const WORKSPACE_TABS = ["sessions", "files", "disk", "activity", "vault"] as const;
 export type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 export function isWorkspaceTab(value: unknown): value is WorkspaceTab {
@@ -27,6 +26,7 @@ const RENAMED_TABS: Readonly<Record<string, WorkspaceTab>> = {
   details: "sessions",
   secrets: "vault",
   events: "activity",
+  artifacts: "files",
   // A workspace runs no manifest of its own and has no triggers or memory.
   setup: "sessions",
   manifest: "sessions",
@@ -46,8 +46,11 @@ export function workspacePath(id: string, tab?: WorkspaceTab): string {
   return tab === undefined || tab === "sessions" ? path : `${path}?tab=${tab}`;
 }
 
-/** The views of an agent's version: a readable spec, and the folder it was published from. */
-export type AgentView = "spec" | "source";
+/**
+ * The views of an agent's version: a readable spec, the folder it was published from, and the
+ * sessions that run it.
+ */
+export type AgentView = "spec" | "source" | "sessions";
 
 /**
  * The agents (`/agents`), or one agent's page (`/agents/<name>`), on `version` (its latest when
@@ -57,7 +60,7 @@ export function agentPath(name?: string, version?: number, view?: AgentView): st
   if (name === undefined) return "/agents";
   const query = new URLSearchParams();
   if (version !== undefined) query.set("version", String(version));
-  if (view === "source") query.set("view", view);
+  if (view === "source" || view === "sessions") query.set("view", view);
   const text = query.toString();
   return `/agents/${encodeURIComponent(name)}${text ? `?${text}` : ""}`;
 }

@@ -32,6 +32,8 @@ export interface UploadArtifactOptions {
   readonly name: string;
   /** The session it belongs to; required when acting for a person. */
   readonly sessionId?: string;
+  /** The workspace it belongs to, for an upload that names no session (protocol 19). */
+  readonly workspace?: string;
   /** The media type. Default: a `Blob`'s type, else what the name implies. */
   readonly contentType?: string;
   readonly labels?: Readonly<Record<string, string>>;
@@ -41,6 +43,8 @@ export interface UploadArtifactOptions {
 export interface ArtifactPageOptions {
   /** Only this session's artifacts; excludes Tenant-owned artifacts. */
   readonly sessionId?: string;
+  /** Only the artifacts in this workspace: its sessions' and its uploads (protocol 19). */
+  readonly workspace?: string;
   readonly kind?: ArtifactKind;
   /** Every label must match exactly. */
   readonly labels?: Readonly<Record<string, string>>;
@@ -88,6 +92,7 @@ export class ArtifactsClient {
   upload(body: ArtifactBody, options: UploadArtifactOptions): Promise<UploadArtifactResponse> {
     const query = new URLSearchParams({ name: options.name });
     if (options.sessionId !== undefined) query.set("sessionId", options.sessionId);
+    if (options.workspace !== undefined) query.set("workspace", options.workspace);
     for (const [key, value] of Object.entries(options.labels ?? {}))
       query.append("label", `${key}=${value}`);
     return this.send(
@@ -112,9 +117,17 @@ export class ArtifactsClient {
     );
   }
 
-  /** The artifacts of one session, or of every session this client reaches; oldest first. */
-  async list(options: { sessionId?: string; signal?: AbortSignal } = {}): Promise<ArtifactView[]> {
-    const query = options.sessionId === undefined ? "" : `?sessionId=${segment(options.sessionId)}`;
+  /**
+   * The artifacts of one session, of one workspace (its sessions' and its uploads, protocol 19),
+   * or of every session this client reaches; oldest first.
+   */
+  async list(
+    options: { sessionId?: string; workspace?: string; signal?: AbortSignal } = {},
+  ): Promise<ArtifactView[]> {
+    const search = new URLSearchParams();
+    if (options.sessionId !== undefined) search.set("sessionId", options.sessionId);
+    if (options.workspace !== undefined) search.set("workspace", options.workspace);
+    const query = search.size === 0 ? "" : `?${search}`;
     const reply = await this.transport.json<{ artifacts: ArtifactView[] }>(
       `/v1/artifacts${query}`,
       "GET",
@@ -130,6 +143,7 @@ export class ArtifactsClient {
     const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
     if (options.cursor !== undefined) query.set("cursor", options.cursor);
     if (options.sessionId !== undefined) query.set("sessionId", options.sessionId);
+    if (options.workspace !== undefined) query.set("workspace", options.workspace);
     if (options.kind !== undefined) query.set("kind", options.kind);
     for (const [key, value] of Object.entries(options.labels ?? {}))
       query.append("label", `${key}=${value}`);

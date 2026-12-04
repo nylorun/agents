@@ -49,7 +49,7 @@ type HeaderRow = { name: string; value: string };
  * is the manifest's, so setting one takes only the value. A secret no slot declares (an Agent
  * made before its manifest declared slots) can only be deleted.
  */
-export function AgentVault({
+export function WorkspaceVault({
   tenantId,
   agent,
   manifest,

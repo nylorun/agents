@@ -9,9 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Metadata, ReadState } from "@/components/resource-layout";
 import { CoverageList } from "@/components/coverage-list";
-import { Section } from "@/components/agent-page";
-import { AgentState, ManifestVersion, computeOf, date } from "@/components/agents";
-import { EgressRow, egressOf } from "@/components/agent-egress";
+import { Section } from "@/components/workspace-page";
+import { WorkspaceState, ManifestVersion, computeOf, date } from "@/components/workspaces";
+import { EgressRow, egressOf } from "@/components/workspace-egress";
 import type { ManifestVersion as PinnedVersion } from "@/manifest/model";
 
 /**
@@ -65,7 +65,7 @@ export function SessionAgentPanel({
         {s ? (
           <>
             <Badge variant="outline">{s.kind}</Badge>
-            <AgentState state={s.state} />
+            <WorkspaceState state={s.state} />
           </>
         ) : null}
         <div className="ml-auto flex gap-2">

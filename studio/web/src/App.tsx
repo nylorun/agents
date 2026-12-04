@@ -11,12 +11,13 @@ import {
 } from "react-router-dom";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { ArrowDown, PanelRight, RefreshCw } from "lucide-react";
-import { Agents } from "@/components/agents";
-import { AgentManifests } from "@/components/agent-manifests";
+import { Workspaces } from "@/components/workspaces";
+import { Agents } from "@/components/agent-definitions";
 import { Sessions } from "@/components/sessions";
+import { NewSessionProvider } from "@/components/new-session";
 import { useAgentCatalog } from "@/resources/agents";
-import { agentFilter as agentListFilter } from "@/agent-list";
-import { AgentPage } from "@/components/agent-page";
+import { workspaceFilter } from "@/workspace-list";
+import { WorkspacePage } from "@/components/workspace-page";
 import { SessionAgentPanel } from "@/components/session-agent";
 import { Artifacts, SessionArtifacts } from "@/components/artifacts";
 import { artifactReferences } from "@/resources/artifacts";
@@ -576,6 +577,12 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
     if (catalogLocation !== undefined && catalogLocation !== previous) void refresh();
   }, [catalogLocation, refresh]);
   return (
+    <NewSessionProvider
+      tenantId={tenant.id}
+      catalog={catalog}
+      sessions={connection.sessions}
+      onCreated={() => void refresh()}
+    >
     <SidebarProvider className="h-svh overflow-hidden">
       <AppSidebar
         connection={connection}
@@ -639,9 +646,14 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
               <Sessions catalog={catalog} sessions={connection.sessions} status={connection.status} />
             )
           ) : place.page === "agents" ? (
-            <AgentManifests tenantId={tenant.id} catalog={catalog} {...(place.name === undefined ? {} : { selected: place.name })} />
+            <Agents
+              tenantId={tenant.id}
+              catalog={catalog}
+              sessions={connection.sessions}
+              {...(place.name === undefined ? {} : { selected: place.name })}
+            />
           ) : place.page === "workspaces" && place.id !== undefined ? (
-            <AgentPage
+            <WorkspacePage
               key={place.id}
               tenantId={tenant.id}
               id={place.id}
@@ -650,11 +662,11 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
               onChanged={reloadCatalog}
             />
           ) : place.page === "workspaces" ? (
-            <Agents
+            <Workspaces
               tenantId={tenant.id}
               catalog={catalog}
               sessions={connection.sessions}
-              filter={agentListFilter(location.search)}
+              filter={workspaceFilter(location.search)}
             />
           ) : place.page === "tenant" ? (
             <TenantPage
@@ -670,6 +682,7 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
         </HeaderSlotContext.Provider>
       </SidebarInset>
     </SidebarProvider>
+    </NewSessionProvider>
   );
 }
 

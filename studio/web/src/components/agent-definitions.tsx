@@ -7,8 +7,11 @@ import { cn } from "@/lib/utils";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
-import { agentPath, workspacePath } from "@/agent-path";
-import { isFlowManifest, manifestNameOf, stateLabel } from "@/agent-list";
+import { agentPath, sessionPath, workspacePath, type AgentView } from "@/agent-path";
+import type { SessionSummary } from "@/studio-types";
+import { agentRefParts, lastActivity, sortSessions } from "@/session-list";
+import { sessionTone } from "@/components/workspace-sessions";
+import { isFlowManifest, manifestNameOf, stateLabel } from "@/workspace-list";
 import { flowOf, manifestSpec } from "@/agent-spec";
 import { ManifestSpec } from "@/components/manifest-spec";
 import { withPolicyNotes } from "@/tenant-spec";
@@ -16,8 +19,8 @@ import { useToolRules } from "@/resources/tool-policy";
 import { fullTime, shortTime } from "@/time-format";
 import { Button } from "@/components/ui/button";
 import { ReadState } from "@/components/resource-layout";
-import { NewAgentSheet } from "@/components/agents";
-import { useStartSession } from "@/components/new-session";
+import { NewWorkspaceSheet } from "@/components/workspaces";
+import { useNewSession, useStartSession } from "@/components/new-session";
 import { UploadFolder } from "@/components/folder-upload";
 import { ManifestSource } from "@/components/manifest-source";
 import { ViewOption, ViewSwitch } from "@/components/view-switch";
@@ -27,6 +30,7 @@ import {
   EmptyRow,
   FilterMenu,
   SearchBox,
+  StatusDot,
   TableFrame,
   TableToolbar,
   ToolbarCount,
@@ -48,8 +52,8 @@ const EDIT_HINT =
 const fromFolder = (source: NonNullable<AgentManifestView["source"]>) =>
   `Saved from an agent folder: ${source.compiler}, ${source.files === 1 ? "1 file" : `${source.files} files`}`;
 
-/** The pane's views: the version as a readable spec, and the folder it was saved from. */
-type PaneView = "spec" | "source";
+/** The pane's views: the version as a readable spec, the folder it was published from, its sessions. */
+type PaneView = AgentView;
 
 /** An Agent's state as a dot: darkest when it fails or needs input. */
 const stateDot = (state: string) =>
@@ -67,13 +71,16 @@ type Use = "any" | "used" | "unused";
  * agent beside the list (`/agents/<name>?version=<n>`), as a readable spec or, with
  * `&view=source`, the folder it was published from.
  */
-export function AgentManifests({
+export function Agents({
   tenantId,
   catalog,
+  sessions,
   selected,
 }: Readonly<{
   tenantId: string;
   catalog: AgentCatalog;
+  /** The Tenant's sessions as Studio read them: an agent's pane lists those on it. */
+  sessions: readonly SessionSummary[];
   /** The agent open beside the list: the route's name. */
   selected?: string;
 }>) {
@@ -81,13 +88,15 @@ export function AgentManifests({
   const [query] = useSearchParams();
   const asked = Number(query.get("version"));
   const version = Number.isSafeInteger(asked) && asked > 0 ? asked : undefined;
-  const view: PaneView = query.get("view") === "source" ? "source" : "spec";
+  const askedView = query.get("view");
+  const view: PaneView = askedView === "source" || askedView === "sessions" ? askedView : "spec";
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<Kind>("any");
   const [type, setType] = useState<Type>("any");
   const [use, setUse] = useState<Use>("any");
   const [creating, setCreating] = useState<{ name: string; version: number }>();
   const startSession = useStartSession();
+  const newSession = useNewSession();
   const manifests = [...catalog.manifests].sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map<string, number>();
   for (const agent of catalog.agents)
@@ -248,8 +257,8 @@ export function AgentManifests({
                         actions={[
                           { label: "Open", onSelect: () => open(manifest.name) },
                           {
-                            label: `New session on v${manifest.version}`,
-                            onSelect: () => startSession({ agent: `${manifest.name}@${manifest.version}` }),
+                            label: `New session on v${manifest.version}…`,
+                            onSelect: () => newSession({ agent: manifest.name, version: manifest.version }),
                           },
                           {
                             label: `New workspace from v${manifest.version}…`,
@@ -274,15 +283,16 @@ export function AgentManifests({
           {...(version === undefined ? {} : { version })}
           view={view}
           catalog={catalog}
+          sessions={sessions}
           onVersion={(v) => open(selected, v)}
           onView={(v) => open(selected, version, v)}
           onCreate={(v) => setCreating({ name: selected, version: v })}
-          onStart={(v) => startSession({ agent: `${selected}@${v}` })}
+          onStart={(v) => newSession({ agent: selected, version: v })}
           onClose={() => open()}
         />
       ) : null}
       {creating ? (
-        <NewAgentSheet
+        <NewWorkspaceSheet
           tenantId={tenantId}
           manifests={catalog.manifests}
           manifest={creating.name}
@@ -311,6 +321,7 @@ function ManifestPane({
   version,
   view,
   catalog,
+  sessions,
   onVersion,
   onView,
   onCreate,
@@ -322,10 +333,11 @@ function ManifestPane({
   version?: number;
   view: PaneView;
   catalog: AgentCatalog;
+  sessions: readonly SessionSummary[];
   onVersion: (version: number) => void;
   onView: (view: PaneView) => void;
   onCreate: (version: number) => void;
-  /** Opens a session on that version, in a workspace of its own. */
+  /** Opens the new-session picker on that version. */
   onStart: (version: number) => void;
   onClose: () => void;
 }>) {
@@ -380,7 +392,7 @@ function ManifestPane({
           actions={
             shown
               ? [
-                  { label: `New session on v${shown.version}`, onSelect: () => onStart(shown.version) },
+                  { label: `New session on v${shown.version}…`, onSelect: () => onStart(shown.version) },
                   { label: `New workspace from v${shown.version}…`, onSelect: () => onCreate(shown.version) },
                   { label: json ? "Hide JSON" : "View JSON", onSelect: () => setJson((on) => !on) },
                   { label: "Copy name", onSelect: () => void navigator.clipboard.writeText(name) },
@@ -394,13 +406,17 @@ function ManifestPane({
       </div>
       <TabsPrimitive.Root
         value={view}
-        onValueChange={(value) => onView(value === "source" ? "source" : "spec")}
+        onValueChange={(value) => onView(value === "source" || value === "sessions" ? value : "spec")}
         className="flex min-h-0 flex-1 flex-col"
       >
         <ViewSwitch label="Manifest views">
           <ViewOption value="spec">Spec</ViewOption>
           <ViewOption value="source">Source</ViewOption>
+          <ViewOption value="sessions">Sessions</ViewOption>
         </ViewSwitch>
+        <TabsPrimitive.Content value="sessions" className="min-h-0 flex-1 overflow-y-auto pb-8 outline-none">
+          <AgentSessions name={name} {...(shown ? { version: shown.version } : {})} sessions={sessions} />
+        </TabsPrimitive.Content>
         <TabsPrimitive.Content value="source" className="min-h-0 flex-1 overflow-y-auto pb-8 outline-none">
           <ReadState {...read} onRetry={read.reload} />
           {shown ? (
@@ -459,5 +475,80 @@ function ManifestPane({
         </TabsPrimitive.Content>
       </TabsPrimitive.Root>
     </aside>
+  );
+}
+
+/**
+ * The sessions on an agent, newest activity first: those on the version shown, or on any of its
+ * versions. A session keeps the version it opened on, so each row names its own.
+ */
+function AgentSessions({
+  name,
+  version,
+  sessions,
+}: Readonly<{ name: string; version?: number; sessions: readonly SessionSummary[] }>) {
+  const [every, setEvery] = useState(false);
+  const onAgent = sessions.filter((session) => agentRefParts(session.agent)?.name === name);
+  const rows = sortSessions(
+    every || version === undefined
+      ? onAgent
+      : onAgent.filter((session) => agentRefParts(session.agent)?.version === version),
+    "newest",
+  );
+  return (
+    <div>
+      <TableToolbar>
+        {version !== undefined ? (
+          <FilterMenu
+            label="Version"
+            value={every ? "any" : "shown"}
+            options={[
+              { value: "shown", label: `v${version}` },
+              { value: "any", label: "Any" },
+            ]}
+            onChange={(value) => setEvery(value === "any")}
+          />
+        ) : null}
+        <ToolbarCount>{countText(rows.length, onAgent.length, "session", "sessions")}</ToolbarCount>
+      </TableToolbar>
+      <TableFrame>
+        <thead>
+          <tr>
+            <th className={headClass}>Session</th>
+            <th className={`${headClass} w-16`}>Version</th>
+            <th className={`${headClass} w-[28%]`}>Workspace</th>
+            <th className={`${headClass} w-24`}>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <EmptyRow columns={4}>
+              {onAgent.length === 0 ? "No session runs it yet." : `No session runs v${version}.`}
+            </EmptyRow>
+          ) : null}
+          {rows.map((session) => {
+            const at = lastActivity(session);
+            return (
+              <tr key={session.session} className={rowClass}>
+                <td className={`${cellClass} font-mono text-[13px]`} title={at ? `${session.session} · ${fullTime(at)}` : session.session}>
+                  <Link to={sessionPath(session.session)} className="underline-offset-4 hover:underline">
+                    {session.session}
+                  </Link>
+                </td>
+                <td className={`${cellClass} tabular-nums`}>v{agentRefParts(session.agent)?.version}</td>
+                <td className={`${cellClass} font-mono text-xs`} title={session.workspace}>
+                  <Link to={workspacePath(session.workspace)} className="underline-offset-4 hover:underline">
+                    {session.workspace}
+                  </Link>
+                </td>
+                <td className={cellClass}>
+                  <StatusDot tone={sessionTone(session.status)}>{session.status}</StatusDot>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </TableFrame>
+    </div>
   );
 }
