@@ -79,8 +79,8 @@ describe("the Management API client", () => {
     });
     try {
       const admin = createAdmin({ url: server.url, key: MANAGEMENT_KEY });
-      await expect(admin.mcp.preview({ url: preview.url, agentId: "users/ada/triage" })).resolves.toEqual(preview);
-      expect(bodies).toEqual([{ url: preview.url, agentId: "users/ada/triage" }]);
+      await expect(admin.mcp.preview({ url: preview.url, workspace: "users/ada/triage" })).resolves.toEqual(preview);
+      expect(bodies).toEqual([{ url: preview.url, workspace: "users/ada/triage" }]);
       await expect(admin.mcp.preview({ url: "https://down.test/mcp" })).rejects.toMatchObject({
         name: "AdminError",
         code: "mcp_preview_failed",
@@ -92,9 +92,10 @@ describe("the Management API client", () => {
     }
   });
 
-  it("checks an agent's credential coverage with a request id", async () => {
+  it("checks an agent's credential coverage in a workspace, with a request id", async () => {
     const coverage = {
-      agentId: "users/ada/triage",
+      agent: { name: "triage", version: 2 },
+      workspace: "users/ada/triage",
       complete: true,
       entries: [
         {
@@ -104,8 +105,8 @@ describe("the Management API client", () => {
           url: "https://mcp.linear.app/mcp",
           required: false,
           status: "covered",
-          credential: { environmentId: "users/ada/triage", name: "linear" },
-          message: "Sends 'linear' from Agent users/ada/triage.",
+          credential: { workspace: "users/ada/triage", name: "linear" },
+          message: "Sends 'linear' from workspace users/ada/triage.",
         },
       ],
     };
@@ -120,8 +121,8 @@ describe("the Management API client", () => {
     });
     try {
       const admin = createAdmin({ url: server.url, key: MANAGEMENT_KEY });
-      await expect(admin.coverage({ agentId: "users/ada/triage" })).resolves.toEqual(coverage);
-      expect(bodies).toEqual([{ requestId: expect.any(String), agentId: "users/ada/triage" }]);
+      await expect(admin.coverage({ agent: "triage", workspace: "users/ada/triage" })).resolves.toEqual(coverage);
+      expect(bodies).toEqual([{ requestId: expect.any(String), agent: "triage", workspace: "users/ada/triage" }]);
     } finally {
       await server.close();
     }

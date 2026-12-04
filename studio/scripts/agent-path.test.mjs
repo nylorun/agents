@@ -30,11 +30,12 @@ test("the Tenant's page opens on its status; its manifests are a tab with one op
 
 test("the page opens on its sessions, and the tabs it had before open where they live now", () => {
   assert.equal(agentTabOf(null), undefined);
-  assert.equal(agentTabOf("triggers"), "triggers");
+  assert.equal(agentTabOf("disk"), "disk");
   assert.equal(agentTabOf("overview"), "sessions");
   assert.equal(agentTabOf("details"), "sessions");
   assert.equal(agentTabOf("secrets"), "vault");
-  assert.equal(agentTabOf("setup"), "manifest");
+  // A workspace has no manifest, triggers or memory tab: those open its sessions.
+  for (const gone of ["setup", "manifest", "triggers", "memory"]) assert.equal(agentTabOf(gone), "sessions");
   assert.equal(agentTabOf("events"), "activity");
   assert.equal(agentTabOf("nope"), undefined);
 });

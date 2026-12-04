@@ -612,12 +612,12 @@ function documents(protocol: RuntimeProtocol): { runtime: OpenApiDocument; manag
   return made;
 }
 
-/** The Runtime API's document of `protocol` (default 18): `/openapi/runtime.json` and `/openapi.json`. */
-export function runtimeDocument(protocol: RuntimeProtocol = 18): OpenApiDocument {
+/** The Runtime API's document of `protocol` (default 19): `/openapi/runtime.json` and `/openapi.json`. */
+export function runtimeDocument(protocol: RuntimeProtocol = 19): OpenApiDocument {
   return documents(protocol).runtime;
 }
 
-/** The Management API's document of `protocol` (default 18): `/openapi/management.json`. */
-export function managementDocument(protocol: RuntimeProtocol = 18): OpenApiDocument {
+/** The Management API's document of `protocol` (default 19): `/openapi/management.json`. */
+export function managementDocument(protocol: RuntimeProtocol = 19): OpenApiDocument {
   return documents(protocol).management;
 }

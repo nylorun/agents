@@ -43,7 +43,7 @@ it("totals and caps the spend of the Agents made from one agent manifest (scope 
   });
   await client.models.usage({ scope: "manifest", id: "triage", period: "day" });
   await client.models.budgets.put({ budgets: [{ scope: "manifest", id: "triage", period: "month", limitUsd: 5 }] });
-  await client.tenant.reset({ scope: "agents", activeWork: "cancel" });
+  await client.tenant.reset({ scope: "workspaces", activeWork: "cancel" });
   expect(requests).toEqual([
     { method: "GET", path: "/v1/tenant/usage?scope=manifest&id=triage&period=day" },
     {
@@ -51,6 +51,6 @@ it("totals and caps the spend of the Agents made from one agent manifest (scope 
       path: "/v1/tenant/budgets",
       body: { requestId: expect.any(String), budgets: [{ scope: "manifest", id: "triage", period: "month", limitUsd: 5 }] },
     },
-    { method: "POST", path: "/v1/tenant/reset", body: { requestId: expect.any(String), scope: "agents", activeWork: "cancel" } },
+    { method: "POST", path: "/v1/tenant/reset", body: { requestId: expect.any(String), scope: "workspaces", activeWork: "cancel" } },
   ]);
 });

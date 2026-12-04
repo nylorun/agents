@@ -90,8 +90,11 @@ function chat(user: string, threadId: string) {
 }
 
 describe("the AG-UI example", () => {
-  it("saves the support agent's manifest and makes the Agent its endpoint runs", async () => {
-    expect(await client.agents.get("support")).toMatchObject({ id: "support", manifest: "support", kind: "none" });
+  it("publishes the support agent its endpoint runs by name", async () => {
+    const support = await client.agents.get("support");
+    expect(support.name).toBe("support");
+    // No sandbox: each person's thread runs in a workspace of its own, with no pod.
+    expect(support.manifest.runtime?.kind ?? "none").toBe("none");
   });
 
   it("runs a chat with an approval for a signed-in person", async () => {

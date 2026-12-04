@@ -87,7 +87,7 @@ describe("nylorun export --folder", () => {
   it("writes the folder of a manifest saved as JSON, which compiles back to it, and writes over nothing", async () => {
     const dir = await temporaryDir();
     const deps = await remote(dir, (method, path) =>
-      method === "GET" && path === "/v1/agent-manifests/triage" ? json(view(TRIAGE, 4)) : undefined,
+      method === "GET" && path === "/v1/agents/triage" ? json(view(TRIAGE, 4)) : undefined,
     );
     expect(await exportCommand(deps, ["--folder", "triage"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 4 files to triage."]);
@@ -103,7 +103,7 @@ describe("nylorun export --folder", () => {
     await writeFile(join(dir, "triage", "AGENT.md"), "edited\n");
     await expect(exportCommand(deps, ["--folder", "triage"])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("triage/AGENT.md exists with other bytes") });
     expect(await readFile(join(dir, "triage", "AGENT.md"), "utf8")).toBe("edited\n");
-    expect(calls(deps)).toEqual(["GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage"]);
+    expect(calls(deps)).toEqual(["GET /v1/agents/triage", "GET /v1/agents/triage", "GET /v1/agents/triage"]);
   });
 
   it("reads one version into --out, says when it was saved from a folder, and notes what it leaves out", async () => {
@@ -120,7 +120,7 @@ describe("nylorun export --folder", () => {
       },
     };
     const deps = await remote(dir, (method, path) =>
-      path === "/v1/agent-manifests/shop/versions/2" ? json(view(shop, 2, { compiler: "agent-folder/1", files: 3, bytes: 90 })) : undefined,
+      path === "/v1/agents/shop/versions/2" ? json(view(shop, 2, { compiler: "agent-folder/1", files: 3, bytes: 90 })) : undefined,
     );
     expect(await exportCommand(deps, ["--folder", "shop@2", "--out", "out/shop"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 1 file to out/shop."]);
@@ -148,7 +148,7 @@ describe("nylorun export --folder", () => {
         },
       },
     } as AgentManifestV8;
-    const deps = await remote(dir, (_, path) => (path === "/v1/agent-manifests/brief" ? json(view(flow)) : undefined));
+    const deps = await remote(dir, (_, path) => (path === "/v1/agents/brief" ? json(view(flow)) : undefined));
     expect(await exportCommand(deps, ["--folder", "brief"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 4 files to brief."]);
     expect(deps.errors).toEqual([
@@ -252,12 +252,12 @@ describe("nylorun pull", () => {
   };
   const bodies: Record<string, string> = { "AGENT.md": AGENT, "docs/README.md": README };
   const handler: Handler = (method, path) => {
-    if (path === "/v1/agent-manifests/support")
+    if (path === "/v1/agents/support")
       return json(view({ manifestSchemaVersion: 8, name: "support", harness: {} }, 3, { compiler: "agent-folder/1", files: 2, bytes: 1 }));
-    if (path === "/v1/agent-manifests/support/versions/3/source") return json(source);
-    const file = /^\/v1\/agent-manifests\/support\/versions\/3\/source\/files\/(.+)$/.exec(path)?.[1];
+    if (path === "/v1/agents/support/versions/3/source") return json(source);
+    const file = /^\/v1\/agents\/support\/versions\/3\/source\/files\/(.+)$/.exec(path)?.[1];
     if (method === "GET" && file !== undefined) return new Response(bodies[decodeURIComponent(file)]);
-    if (path === "/v1/agent-manifests/support/versions/2/source")
+    if (path === "/v1/agents/support/versions/2/source")
       return json({ code: "not_found", message: "Version 2 of agent manifest support was saved as JSON: it has no source." }, 404);
     return undefined;
   };
@@ -270,10 +270,10 @@ describe("nylorun pull", () => {
     expect(deps.errors).toEqual(["support@3, compiled by agent-folder/1. Check it with nylorun check support, and save an edit with nylorun apply support."]);
     expect(await readFile(join(dir, "support", "docs", "README.md"), "utf8")).toBe(README);
     expect(calls(deps)).toEqual([
-      "GET /v1/agent-manifests/support",
-      "GET /v1/agent-manifests/support/versions/3/source",
-      "GET /v1/agent-manifests/support/versions/3/source/files/AGENT.md",
-      "GET /v1/agent-manifests/support/versions/3/source/files/docs%2FREADME.md",
+      "GET /v1/agents/support",
+      "GET /v1/agents/support/versions/3/source",
+      "GET /v1/agents/support/versions/3/source/files/AGENT.md",
+      "GET /v1/agents/support/versions/3/source/files/docs%2FREADME.md",
     ]);
     // An edit, then a pull: the edited file is a conflict, and nothing is written.
     await writeFile(join(dir, "support", "AGENT.md"), `${AGENT}Be brief.\n`);

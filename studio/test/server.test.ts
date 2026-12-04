@@ -406,7 +406,7 @@ test("Studio on loopback needs no sign-in: the whole Tenant, no subject (AP19)",
       send(port, {
         method: "PUT",
         path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-        body: JSON.stringify({ agentId: "a" }),
+        body: JSON.stringify({ agent: "a" }),
         headers: { "content-type": "application/json", ...headers },
       });
     assert.equal((await write({})).status, 403);
@@ -618,7 +618,7 @@ test("the proxy uses the Tenant's derived Studio key, names no Tenant, and never
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-      body: JSON.stringify({ agentId: "a", ownerUserId: "someone-else" }),
+      body: JSON.stringify({ agent: "a", ownerUserId: "someone-else" }),
       headers: { cookie, origin: `http://localhost:${port}`, "content-type": "application/json" },
     });
     assert.equal(put.status, 200);
@@ -991,7 +991,7 @@ test("state changes from an embedded session are logged with the subject", async
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1?x=secret`,
-      body: JSON.stringify({ agentId: "a" }),
+      body: JSON.stringify({ agent: "a" }),
       headers: {
         authorization: `Bearer ${sessionToken}`,
         origin: `http://localhost:${port}`,
@@ -1132,7 +1132,7 @@ test("a forwarded bearer with the studio scope signs in with Studio's cookie, fo
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-      body: JSON.stringify({ agentId: "a" }),
+      body: JSON.stringify({ agent: "a" }),
       headers: { cookie, origin: `http://localhost:${port}`, "content-type": "application/json" },
     });
     assert.equal(put.status, 200, put.body);
@@ -1253,7 +1253,7 @@ test("NYLORUN_STUDIO_ALLOWED_HOSTS adds Host values; others are still refused", 
         method: "PUT",
         path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
         host,
-        body: JSON.stringify({ agentId: "a" }),
+        body: JSON.stringify({ agent: "a" }),
         headers: { cookie, origin, "content-type": "application/json" },
       });
       assert.equal(put.status, 200, `${origin} ${put.body}`);

@@ -36,15 +36,15 @@ export function createSupportApp(options: { client?: AgentsClient; admin?: Manag
     handler,
     listener: toNodeListener({ fetch }),
     /**
-     * Saves the support agent's manifest, whose MCP server the Runtime reaches at `origin` +
-     * `TOOLS_PATH`, makes the Agent `support` the endpoint runs (kind `none`: no sandbox, so one
-     * Agent serves every person), and adds the rule that asks the person before each lookup to the
-     * Tenant's tool policy. The Agent tracks the manifest: a later save moves it to the new version.
+     * Publishes the support agent, whose MCP server the Runtime reaches at `origin` +
+     * `TOOLS_PATH` and which the endpoint runs by its name (kind `none`: no sandbox; each person's
+     * thread is a session in a workspace of its own), and adds the rule that asks the person
+     * before each lookup to the Tenant's tool policy. A thread keeps the version it started on; a
+     * new thread runs the latest.
      */
     save: async (origin: string) => {
       const runtime = client ?? (await createClient());
-      const saved = await runtime.agentManifests.save({ agent: supportAgent(origin) });
-      await runtime.agents.put("support", { manifest: "support" });
+      const saved = await runtime.agents.publish({ agent: supportAgent(origin) });
       const admin = options.admin ?? createAdmin();
       const { rules } = await admin.toolPolicy.get();
       const others = rules.filter((rule) => !(rule.agent === "support" && rule.tool === "lookup_order"));

@@ -26,7 +26,7 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
   const a = host.tenant;
   const b = other.tenant;
 
-  // Seed distinct resources in each Tenant: an agent manifest, its Agent and a session on it.
+  // Seed distinct resources in each Tenant: an agent, a session on it and a workspace.
   for (const [url, tenant, agent, sessionId] of [
     [host.url, a, agentA, "sess-a"] as const,
     [other.url, b, agentB, "sess-b"] as const,
@@ -45,7 +45,7 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
         })
       ).status,
     ).toBe(200);
-    // An Agent with a secret in its vault, named for its Tenant.
+    // A workspace with a secret in its vault, named for its Tenant.
     await putAgent(url, tenant.headers(), `env-${tenant.name}`, { manifest: agent.manifest.id, owner: "user-1" });
     await putSecret(url, tenant.headers(), `env-${tenant.name}`, "api", {
       requestId: randomUUID(),
@@ -107,55 +107,23 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
       expectAScoped: true,
     },
     {
-      label: "A auth + B agent manifest",
+      label: "A auth + B agent",
       init: {
-        path: `/v1/agent-manifests/${agentB.manifest.id}`,
+        path: `/v1/agents/${agentB.manifest.id}`,
         headers: a.headers(),
       },
       expectAScoped: true,
     },
     {
-      label: "A auth + B agent manifest's versions",
+      label: "A auth + B agent's versions",
       init: {
-        path: `/v1/agent-manifests/${agentB.manifest.id}/versions`,
+        path: `/v1/agents/${agentB.manifest.id}/versions`,
         headers: a.headers(),
       },
       expectAScoped: true,
     },
     {
-      label: "A auth + agent manifest list still A-only",
-      init: {
-        path: "/v1/agent-manifests",
-        headers: a.headers(),
-      },
-      expectAScoped: true,
-    },
-    {
-      label: "A auth + B Agent id",
-      init: {
-        path: `/v1/agents/${vaultAgentB}`,
-        headers: a.headers(),
-      },
-      expectAScoped: true,
-    },
-    {
-      label: "A auth + B Agent's secrets",
-      init: {
-        path: `/v1/agents/${vaultAgentB}/secrets`,
-        headers: a.headers(),
-      },
-      expectAScoped: true,
-    },
-    {
-      label: "A auth + B Agent's secret",
-      init: {
-        path: `/v1/agents/${vaultAgentB}/secrets/api`,
-        headers: a.headers(),
-      },
-      expectAScoped: true,
-    },
-    {
-      label: "A auth + Agent list still A-only",
+      label: "A auth + agent list still A-only",
       init: {
         path: "/v1/agents",
         headers: a.headers(),
@@ -163,12 +131,44 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
       expectAScoped: true,
     },
     {
-      label: "A auth + B Agent's credential coverage",
+      label: "A auth + B workspace id",
+      init: {
+        path: `/v1/workspaces/${vaultAgentB}`,
+        headers: a.headers(),
+      },
+      expectAScoped: true,
+    },
+    {
+      label: "A auth + B workspace's secrets",
+      init: {
+        path: `/v1/workspaces/${vaultAgentB}/secrets`,
+        headers: a.headers(),
+      },
+      expectAScoped: true,
+    },
+    {
+      label: "A auth + B workspace's secret",
+      init: {
+        path: `/v1/workspaces/${vaultAgentB}/secrets/api`,
+        headers: a.headers(),
+      },
+      expectAScoped: true,
+    },
+    {
+      label: "A auth + workspace list still A-only",
+      init: {
+        path: "/v1/workspaces",
+        headers: a.headers(),
+      },
+      expectAScoped: true,
+    },
+    {
+      label: "A auth + B workspace's credential coverage",
       init: {
         method: "POST",
         path: "/v1/tenant/credential-coverage",
         headers: a.managementHeaders(),
-        body: JSON.stringify({ agentId: vaultAgentB }),
+        body: JSON.stringify({ agent: agentB.manifest.id, workspace: vaultAgentB }),
       },
       expectAScoped: true,
     },
@@ -232,7 +232,7 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
       expect(text, route.label).not.toContain(vaultAgentB);
       expect(text, route.label).not.toContain(`secret-of-${b.name}`);
       expect(text, route.label).not.toContain(agentB.manifest.id);
-      if (route.init.path === "/v1/agents" || route.init.path === "/v1/agent-manifests") {
+      if (route.init.path === "/v1/agents") {
         expect(text).toContain(agentA.manifest.id);
       }
       if (route.init.path === "/v1/tenant") {
@@ -245,20 +245,20 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
     }
   }
 
-  // Deleting B's Agent id in A deletes nothing: A has none by that id.
-  const deleted = await getJson(`${host.url}/v1/agents/${vaultAgentB}`, {
+  // Deleting B's workspace id in A deletes nothing: A has none by that id.
+  const deleted = await getJson(`${host.url}/v1/workspaces/${vaultAgentB}`, {
     method: "DELETE",
     headers: a.headers(),
   });
   expect(deleted.status).toBe(200);
-  expect(deleted.body).toEqual({ id: vaultAgentB, deleted: false });
+  expect(deleted.body).toEqual({ id: vaultAgentB, deleted: false, sessions: 0 });
 
-  // Positive control: A can still read its own Agent and session.
+  // Positive control: A can still read its own workspace and session.
   const ownSession = await getJson(`${host.url}/v1/sessions/sess-a`, {
     headers: a.headers(),
   });
   expect(ownSession.status).toBe(200);
-  const ownAgent = await getJson(`${host.url}/v1/agents/${vaultAgentA}/secrets/api`, {
+  const ownAgent = await getJson(`${host.url}/v1/workspaces/${vaultAgentA}/secrets/api`, {
     headers: a.headers(),
   });
   expect(ownAgent.status).toBe(200);
@@ -268,7 +268,7 @@ it("cross-Tenant ids and credentials never leak or mutate the other Tenant", asy
     headers: b.headers(),
   });
   expect(bSession.status).toBe(200);
-  const bAgent = await getJson(`${other.url}/v1/agents/${vaultAgentB}/secrets/api`, {
+  const bAgent = await getJson(`${other.url}/v1/workspaces/${vaultAgentB}/secrets/api`, {
     headers: b.headers(),
   });
   expect(bAgent.status).toBe(200);

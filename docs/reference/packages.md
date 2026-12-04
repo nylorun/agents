@@ -6,7 +6,7 @@ What each folder of this repository publishes. Upgrade every Nylorun package tog
 | Package | Folder | Role | Depends on |
 | --- | --- | --- | --- |
 | [`nylorun`](https://www.npmjs.com/package/nylorun) | [`cli/nylorun`](../../cli/nylorun) | The CLI. Runs the local Runtime (`up`, `down`, `status`, `studio`), writes, checks and saves agent folders, and manages a Tenant (`init`, `check`, `apply`, `agents`, `sessions`, `tenant`, `local`) | `@nylorun/agents`, `@nylorun/admin`, `@nylorun/core` |
-| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | [`sdks/agents`](../../sdks/agents) | Agents SDK: define agents, save them, open sessions; AG-UI and A2A handlers | `@nylorun/core` |
+| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | [`sdks/agents`](../../sdks/agents) | Agents SDK: define agents, publish them, open sessions in workspaces; AG-UI and A2A handlers | `@nylorun/core` |
 | [`@nylorun/admin`](https://www.npmjs.com/package/@nylorun/admin) | [`sdks/admin`](../../sdks/admin) | Admin SDK for the Management API: models, credential coverage, MCP previews, signing keys, application keys | `@nylorun/core` |
 | [`@nylorun/runtime`](https://www.npmjs.com/package/@nylorun/runtime) | [`runtime/server`](../../runtime/server) | The Runtime; also the `ghcr.io/nylorun/runtime` image | `@nylorun/core`, `@nylorun/harness` |
 | [`@nylorun/harness`](https://www.npmjs.com/package/@nylorun/harness) | [`harness`](../../harness) | Execution engine and checkpoints | `@nylorun/core` |

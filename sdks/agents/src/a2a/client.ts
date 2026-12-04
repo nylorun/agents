@@ -1,6 +1,6 @@
 /**
  * An A2A 1.0 client for one agent's JSON-RPC endpoint (a Nylorun Runtime's
- * `/v1/a2a/agents/{agentId}`, the SDK gateway, or any A2A agent), with the Nylorun profile v2's
+ * `/v1/a2a/agents/{agent}`, the SDK gateway, or any A2A agent), with the Nylorun profile v2's
  * extensions activated, and the Runtime's change feed (`GET /v1/turns`). Plain `fetch`: it loads
  * no A2A package and needs no Runtime client.
  */
@@ -45,7 +45,7 @@ export class A2aError extends Error {
 }
 
 export interface A2aClientOptions {
-  /** The agent's A2A endpoint, e.g. `${runtimeUrl}/v1/a2a/agents/${agentId}`. */
+  /** The agent's A2A endpoint, e.g. `${runtimeUrl}/v1/a2a/agents/${agentName}`. */
   url: string;
   /** A Nylorun application key, sent as `Authorization: Bearer`. */
   key?: string;
@@ -207,7 +207,8 @@ export function createA2aClient(options: A2aClientOptions): A2aClient {
   if (options.subject !== undefined) {
     const parsed = parseSubjectHeaders(
       options.subject,
-      [...(options.scopes ?? ["sessions:own"])].join(" ")
+      [...(options.scopes ?? ["sessions:own"])].join(" "),
+      19
     );
     if (!parsed.ok) throw new TypeError(parsed.message);
     base[SUBJECT_HEADER] = options.subject;
@@ -416,7 +417,8 @@ export async function listTurnChanges(options: ListTurnChangesOptions): Promise<
   if (options.subject !== undefined) {
     const parsed = parseSubjectHeaders(
       options.subject,
-      [...(options.scopes ?? ["sessions:own"])].join(" ")
+      [...(options.scopes ?? ["sessions:own"])].join(" "),
+      19
     );
     if (!parsed.ok) throw new TypeError(parsed.message);
     headers[SUBJECT_HEADER] = options.subject;

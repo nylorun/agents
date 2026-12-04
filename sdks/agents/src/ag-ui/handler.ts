@@ -6,9 +6,10 @@
  * work. The browser never sees the Tenant key, the Runtime's URL or the Tenant id.
  *
  * The same threads are reachable directly from a browser with a trusted issuer's token (through
- * the operator's proxy): each thread is one session per subject, Agent and thread on both paths.
- * The path's agent is an Agent id (`client.agents`, protocol 16): the thread's session runs on
- * that Agent, with its sandbox and its vault's credentials.
+ * the operator's proxy): each thread is one session per subject, agent and thread on both paths.
+ * The path's agent is an agent's name (`client.agents`, protocol 19), or `name@n` for a version:
+ * the thread's session runs that agent, in a workspace of its own unless the host names one.
+ * Agents are named by their name, or `name@n` URL-encoded.
  */
 import { parseSubjectHeaders, type SubjectScope } from "@nylorun/core/contracts";
 import { createClient, type AgentsClient } from "../client.js";
@@ -20,18 +21,24 @@ const DEFAULT_SCOPES: readonly SubjectScope[] = ["sessions:own"];
 /** Response headers passed back to the browser; nothing else of the Runtime's. */
 const PASSED_HEADERS = ["content-type", "cache-control", "x-accel-buffering"];
 
-/** Per-session parameters the host may add. */
+/** Per-session parameters the host may add, set when the thread's session is created, on its first run; later runs keep them. */
 export interface AgUiSessionOptions {
-  /** Set when the thread's session is created, on its first run; later runs keep them. */
   info?: Record<string, unknown>;
+  /**
+   * Where the session runs: a workspace id, or a session id meaning that session's workspace.
+   * Default: a workspace of its own.
+   */
+  workspace?: string;
+  /** The session's metadata. */
+  metadata?: Record<string, string>;
 }
 
 export interface AgUiHandlerOptions {
   /**
-   * The Agents this endpoint may run, by id (`client.agents`), or as `client.agents.get` answers
+   * The agents this endpoint may run, by name (or `name@n`), or as `client.agents.get` answers
    * them. Nothing else is reachable.
    */
-  agents: readonly (string | { readonly id: string })[];
+  agents: readonly (string | { readonly name: string })[];
   /** The signed-in person the request is for. `undefined` answers 401; there is no anonymous mode. */
   subject(request: Request): string | undefined | Promise<string | undefined>;
   /** Where `fetch` is mounted, e.g. `/api/agui`. Default `/`. */
@@ -40,7 +47,7 @@ export interface AgUiHandlerOptions {
   client?: AgentsClient | Promise<AgentsClient>;
   /** What each subject may do through this endpoint. Default `["sessions:own"]`. */
   scopes?: readonly SubjectScope[];
-  /** Optional per-session parameters: the `info` of the thread's session. */
+  /** Optional per-session parameters: the `info`, `workspace` and `metadata` of the thread's session. */
   session?(
     subject: string,
     agentId: string
@@ -104,11 +111,11 @@ const segment = (value: string) => encodeURIComponent(value);
 
 export function createAgUiHandler(options: AgUiHandlerOptions): AgUiHandler {
   const allowed = new Set(
-    options.agents.map((agent) => (typeof agent === "string" ? agent : agent.id))
+    options.agents.map((agent) => (typeof agent === "string" ? agent : agent.name))
   );
   const base = normalizeBase(options.basePath);
   const scopes = options.scopes ?? DEFAULT_SCOPES;
-  const checked = parseSubjectHeaders("probe", scopes.join(" "));
+  const checked = parseSubjectHeaders("probe", scopes.join(" "), 19);
   if (!checked.ok) throw new TypeError(`createAgUiHandler: ${checked.message}`);
   let ready: Promise<AgentsClient> | undefined;
 
@@ -184,9 +191,14 @@ export function createAgUiHandler(options: AgUiHandlerOptions): AgUiHandler {
           ? { ...(body.forwardedProps as Record<string, unknown>) }
           : {};
       delete forwarded.nylorun;
-      // The session's Agent is the path's; only its `info` is the host's to add.
-      const { info } = (await options.session?.(subject, agentId)) ?? {};
-      if (info !== undefined) forwarded.nylorun = { session: { info } };
+      // The session's agent is the path's; its `info`, workspace and metadata are the host's to add.
+      const { info, workspace, metadata } = (await options.session?.(subject, agentId)) ?? {};
+      const session = {
+        ...(info === undefined ? {} : { info }),
+        ...(workspace === undefined ? {} : { workspace }),
+        ...(metadata === undefined ? {} : { metadata }),
+      };
+      if (Object.keys(session).length > 0) forwarded.nylorun = { session };
       return await forward(request, subject, `/${segment(agentId)}`, {
         method: "POST",
         headers: { accept: "text/event-stream" },

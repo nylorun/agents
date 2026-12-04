@@ -6,7 +6,7 @@
  * - `nylorun migrate folder <dir>` does the same, offline, for a three-file folder
  *   (`agent.manifest.json`), composed as `nylorun apply` composes it, with its skills' bytes.
  * - `nylorun pull <name>[@<version>]` writes back the folder a version was saved from, byte for
- *   byte, from the version's source (`agentManifests.source` and `sourceFile`).
+ *   byte, from the version's source (`agents.source` and `sourceFile`).
  *
  * None writes over a file whose bytes differ: a file that is already there with the same bytes
  * is left as it is, and a conflict writes nothing.
@@ -147,7 +147,7 @@ export async function exportCommand(deps: StackDeps, args: readonly string[]): P
   const { name, version } = nameAndVersion(flags.rest[0]!, exportUsage);
   const cwd = deps.cwd ?? process.cwd();
   const { client } = await runtimeClient(deps, flags);
-  const view = await runtimeCall(() => client.agentManifests.get(name, version));
+  const view = await runtimeCall(() => client.agents.get(name, version));
   if (view.source)
     deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it as it was saved.`);
   const out = resolve(cwd, flags.values.get("--out") ?? name);
@@ -183,7 +183,7 @@ export async function migrateFolderCommand(deps: StackDeps, args: readonly strin
 /** The source of `name@version`, or a `CliError` that says a JSON save has none. */
 async function sourceOf(client: AgentsClient, name: string, version: number) {
   try {
-    return await client.agentManifests.source(name, version);
+    return await client.agents.source(name, version);
   } catch (error) {
     if (error instanceof RuntimeError && error.status === 404 && (error.body as { code?: unknown } | undefined)?.code !== "manifest_not_found")
       throw new CliError(
@@ -201,11 +201,11 @@ export async function pullCommand(deps: StackDeps, args: readonly string[]): Pro
   const ref = nameAndVersion(flags.rest[0]!, pullUsage);
   const cwd = deps.cwd ?? process.cwd();
   const { client } = await runtimeClient(deps, flags);
-  const version = ref.version ?? (await runtimeCall(() => client.agentManifests.get(ref.name))).version;
+  const version = ref.version ?? (await runtimeCall(() => client.agents.get(ref.name))).version;
   const source = await sourceOf(client, ref.name, version);
   const files = new Map<string, Uint8Array>();
   for (const entry of source.entries) {
-    const bytes = await runtimeCall(() => client.agentManifests.sourceFile(ref.name, version, entry.path));
+    const bytes = await runtimeCall(() => client.agents.sourceFile(ref.name, version, entry.path));
     if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256)
       throw new CliError(`${entry.path} came back with other bytes than the source lists: nothing was written. Pull again.`, 1);
     files.set(entry.path, bytes);

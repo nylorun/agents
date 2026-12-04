@@ -84,9 +84,9 @@ function pass(id, message) {
 }
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-/** The session id of a person's thread on an Agent (runtime/server/src/api/ag-ui/session-id.ts). */
-const sessionOf = (subject, agentId, threadId) =>
-  createHash("sha256").update(`${subject}\u0000${agentId}\u0000${threadId}`).digest("hex").slice(0, 32);
+/** The session id of a person's thread on an agent (runtime/server/src/api/ag-ui/session-id.ts). */
+const sessionOf = (subject, agentName, threadId) =>
+  createHash("sha256").update(`${subject}\u0000${agentName}\u0000${threadId}`).digest("hex").slice(0, 32);
 
 /** The first interrupt of a run's RUN_FINISHED (AG-UI puts it on the event or its outcome). */
 function interruptOf(events) {
@@ -170,8 +170,8 @@ async function r1() {
  * tool of `service` (this machine), the remote MCP server `orders`, reached through the
  * tunnel; the Tenant's tool policy holds each call for approval.
  */
-function checkAgent(service) {
-  return Agent({ id: "remote-check", name: "Remote check" })
+function checkAgent(service, id) {
+  return Agent({ id, name: "Remote check" })
     .mcp({ orders: service.server(`${toolsUrl}/mcp`) })
     .build();
 }
@@ -197,10 +197,10 @@ async function main() {
     { port: toolsPort },
   );
   const toolCalls = () => service.calls.length;
-  const agent = checkAgent(service);
-  // The Agent the AG-UI endpoint runs, made from the manifest `remote-check` (kind none). Each run
-  // makes its own, with this run's tools URL, so runs at once never move each other's Agent.
+  // The agent the AG-UI endpoint runs (kind none). Each run publishes its own, with this run's
+  // tools URL, so runs at once never change each other's agent.
   const agentId = `remote-check-${randomUUID().slice(0, 8)}`;
+  const agent = checkAgent(service, agentId);
   const handler = createAgUiHandler({
     agents: [agentId],
     client,
@@ -211,13 +211,12 @@ async function main() {
   const base = `http://127.0.0.1:${app.address().port}`;
   const idleStream = new AbortController();
   try {
-    await client.agentManifests.save({ agent });
-    await client.agents.put(agentId, { manifest: agent.id });
+    await client.agents.publish({ agent });
     // Each lookup waits for a person: the Tenant's tool policy, with the management key.
     const policy = await fetch(`${url}/v1/tenant/tool-policy`, {
       method: "PUT",
       headers: runtimeHeaders({ "content-type": "application/json" }, managementKey),
-      body: JSON.stringify({ rules: [{ effect: "ask", tool: "lookup_order", agent: "remote-check" }] }),
+      body: JSON.stringify({ rules: [{ effect: "ask", tool: "lookup_order", agent: agentId }] }),
       signal: AbortSignal.timeout(15_000),
     });
     assert.ok(policy.ok, `setting the tool policy: ${policy.status} ${await policy.text()}`);
@@ -386,7 +385,10 @@ ${results.map((r) => `  PASS ${r.id}  ${r.message}`).join("\n")}`);
     app.closeAllConnections();
     await new Promise((resolve) => app.close(resolve));
     await service.close();
-    // The run's Agent goes; its sessions are detached, their history kept.
+    // The run's sessions go, with the workspaces they made for themselves, then its agent.
+    const { sessions } = await client.listSessions({ agent: agentId }).catch(() => ({ sessions: [] }));
+    for (const { id } of sessions)
+      await client.session(id).delete().catch((error) => console.error(`deleting session ${id}: ${error.message}`));
     await client.agents.delete(agentId).catch((error) => console.error(`deleting ${agentId}: ${error.message}`));
   }
 }

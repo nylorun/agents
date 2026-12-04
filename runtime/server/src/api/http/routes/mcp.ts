@@ -21,7 +21,7 @@ const json = (schema: z.ZodType, description: string) => ({
   content: { "application/json": { schema } },
 });
 
-export function mcpRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function mcpRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   tenantRoute(
     api,

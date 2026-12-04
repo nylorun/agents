@@ -33,7 +33,7 @@ export interface CreateHostOptions {
   coreVersion: string;
   /** Process id reported by `/health`. Defaults to `process.pid`. */
   pid?: number;
-  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`). Default 18. */
+  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`). Default 19. */
   protocol?: RuntimeProtocol;
   /**
    * Container mode: bind this address and port instead of host.json's, and

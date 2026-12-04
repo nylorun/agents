@@ -557,18 +557,19 @@ jobs:
           docker build --file examples/harness-minimal/Dockerfile --tag "$NYLORUN_EXAMPLE_HARNESS_IMAGE" .
           kind load docker-image --name nylorun "$NYLORUN_EXAMPLE_HARNESS_IMAGE"
           npm run test:sandboxes:harness -- --context kind-nylorun --host-address 172.17.0.1
-      # The manifest end-to-end test as one scenario: nylorun apply on three files, the Agent triage and its
-      # session triage-inbox on a pod, an undeclared secret refused at save, and Studio's list.
-      - name: Agents from one manifest, end to end
+      # The publish end-to-end test as one scenario: nylorun apply on three files publishes the agent
+      # triage, its session triage-inbox runs in a pod workspace of its own, an undeclared secret is
+      # refused at publish, and Studio lists the session.
+      - name: Sessions in workspaces of their own, end to end
         if: matrix.leg == 'pods'
         timeout-minutes: 25
         env:
           NYLORUN_STUDIO_IMAGE: nylorun-studio:ci
         run: npm run test:t2-exit -- --context kind-nylorun --host-address 172.17.0.1
-      # The move end-to-end test as one scenario: a busy pod Agent moves three times (an instruction change
-      # at the next turn, a runtime change at the pod's next start on the same volume, a failed
-      # setup that goes back), keeping its id, vault, session and disk.
-      - name: Agents that move between versions, end to end
+      # The repoint end-to-end test as one scenario: sessions keep the version they opened on, and a
+      # session on a version with other sandbox settings repoints the workspace while no turn runs,
+      # keeping its id, vault and /workspace.
+      - name: Sessions keep their version and repoint a workspace, end to end
         if: matrix.leg == 'pods'
         timeout-minutes: 25
         run: npm run test:t3-exit -- --context kind-nylorun --host-address 172.17.0.1

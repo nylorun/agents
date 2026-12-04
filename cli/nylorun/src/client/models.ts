@@ -30,7 +30,7 @@ export const modelsUsage = `  models catalog [--tenant <name>] [--json]
 
 export const usageUsage = `  usage [--scope tenant|manifest|turn] [--id <id>] [--period day|month|total] [--tenant <name>]
                                       what the model calls used and cost (JSON); --scope
-                                      manifest: the Agents made from agent manifest <id>
+                                      manifest: the sessions of agent <id>
   calls [--after <cursor>] [--limit <n>] [--tenant <name>]
                                       every recorded model call, one JSON line each, until
                                       caught up; prints the cursor to resume from on stderr`;
@@ -201,8 +201,8 @@ const USAGE_USAGE =
   "nylorun tenant usage [--scope tenant|manifest|turn] [--id <id>] [--period day|month|total] [--tenant <name>]";
 
 /**
- * `nylorun tenant usage`: one scope's totals for one period, as JSON: the Tenant's, the Agents
- * made from one agent manifest (`--scope manifest --id <name>`), or one turn's.
+ * `nylorun tenant usage`: one scope's totals for one period, as JSON: the Tenant's, the sessions
+ * of one agent (`--scope manifest --id <name>`), or one turn's.
  */
 export async function usageCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
   const flags = parseStackFlags(args, { values: ["--tenant", "--scope", "--id", "--period"] }, USAGE_USAGE);

@@ -176,7 +176,7 @@ async function clusterOf(ctx: TenantContext) {
   }
 }
 
-export function tenantRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function tenantRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   tenantRoute(
     api,

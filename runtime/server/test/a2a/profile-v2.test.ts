@@ -108,6 +108,7 @@ beforeAll(async () => {
   // The sweep tries a refused queued start again at every pass (Host feature `queue-recovery`).
   useHostTuning(hostTuningOf({ sweep: { queueRetryMs: 100 } }));
   runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),
@@ -128,10 +129,7 @@ beforeAll(async () => {
     .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
     .build();
   const slow = Agent({ id: "slow", name: "Slow" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
-  for (const agent of [support, guarded, slow]) {
-    await client.agentManifests.save({ agent });
-    await client.agents.put(agent.id, { manifest: agent.id });
-  }
+  for (const agent of [support, guarded, slow]) await client.agents.publish({ agent });
   const writer = Agent({ id: "writer", name: "Writer" }).instructions("Write.").build();
   await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, writer, {
     name: "writer",
@@ -577,8 +575,8 @@ describe("a queued task while the session stream lags behind the record", () => 
   });
 });
 
-describe("a queued task whose turn the Agent refuses to start", () => {
-  /** Holds Agent `agent`'s disk as a snapshot does (`agent_busy`), or lets it go. */
+describe("a queued task whose turn the workspace refuses to start", () => {
+  /** Holds workspace `agent`'s disk as a snapshot does (`agent_busy`), or lets it go. */
   const copying = (agent: string, on: boolean) =>
     withTestSessionStore(runtime, (store) =>
       store.tx(async (t) => {
@@ -607,14 +605,19 @@ describe("a queued task whose turn the Agent refuses to start", () => {
 
   /**
    * A task that runs in a new context, a second message queued behind it with a push config, and
-   * the Agent's disk held when the first ends: the second's start is refused, and it waits.
+   * the workspace's disk held when the first ends: the second's start is refused, and it waits.
    */
   async function refused(path: string) {
     let release!: () => void;
     held = new Promise((resolve) => (release = resolve));
     const contextId = next("ctx");
     const first = (
-      await rpc("SendMessage", { message: message("Go", { contextId }), configuration: { returnImmediately: true } }, { agent: "disked" })
+      await rpc(
+        "SendMessage",
+        // The context's session runs in the workspace `disked`, whose disk the test holds.
+        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        { agent: "disked" }
+      )
     ).body.result.task;
     const queued = (
       await rpc(
@@ -718,7 +721,12 @@ describe("a queued task whose turn the Agent refuses to start", () => {
     held = new Promise((resolve) => (release = resolve));
     const contextId = next("ctx");
     const first = (
-      await rpc("SendMessage", { message: message("Go", { contextId }), configuration: { returnImmediately: true } }, { agent: "disked" })
+      await rpc(
+        "SendMessage",
+        // The context's session runs in the workspace `disked`, whose disk the test holds.
+        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        { agent: "disked" }
+      )
     ).body.result.task;
     const queued = (
       await rpc("SendMessage", { message: message("Then this", { contextId }), configuration: { returnImmediately: true } }, { agent: "disked" })

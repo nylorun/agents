@@ -33,7 +33,7 @@ Define agents as files. Run them on durable infrastructure you host.
 ## Why Nylorun
 
 - **Agents are files.** An agent is a folder of Markdown and JSON (instructions, tools,
-  MCP servers, skills, triggers) or a TypeScript definition. Review it in a PR, then `apply` it.
+  MCP servers, skills) or a TypeScript definition. Review it in a PR, then `apply` it.
 - **Durable sessions.** Turns run on durable execution (Restate) and durable streams (S2),
   with sessions stored in Postgres.
 - **Your infrastructure, your keys.** One Docker Compose stack on a laptop or a VM, or a Helm
@@ -53,10 +53,10 @@ npx nylorun up
 # 2. Pick a model provider; the key is stored in the Tenant's vault
 npx nylorun tenant models set
 
-# 3. Write an agent, check it offline, save it
+# 3. Write an agent, check it offline, publish it
 npx nylorun init agents/hello
 npx nylorun check agents/hello
-npx nylorun apply agents/hello --agent
+npx nylorun apply agents/hello
 
 # 4. Talk to it
 npx nylorun chat hello
@@ -78,7 +78,7 @@ description: "Answers questions about orders."
 You are hello. Answer briefly, and ask for the order id when you need it.
 ```
 
-MCP servers, skills and triggers go next to it. `npx nylorun init agents/hello --example`
+MCP servers and skills go next to it. `npx nylorun init agents/hello --example`
 writes one of each. The same agent in TypeScript, with the tools of a remote MCP server, using
 the [Agents SDK](https://docs.nylorun.com/docs/build):
 
@@ -105,7 +105,7 @@ Everything in this repository runs without a Nylorun account.
 | Run on one machine or VM with Docker Compose | [Deploy on a VM](https://docs.nylorun.com/docs/deploy/vm) · [Compose reference](./docs/self-hosting/docker-compose.md) |
 | Sign people in with your own identity provider | [Identity and access](./docs/self-hosting/identity.md) · [Keycloak example](./examples/self-host) |
 | Run on Kubernetes with pod sandboxes | [Kubernetes guide](https://docs.nylorun.com/docs/deploy/kubernetes) · [Helm chart](./charts/nylorun-runtime) |
-| Choose or build the image an Agent's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
+| Choose or build the image a workspace's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
 | Collect metrics, traces and audit events | [Observability](./docs/self-hosting/observability.md) |
 | Upgrade between beta releases | [Compatibility](https://docs.nylorun.com/docs/compatibility) · [Migration notes](./docs/upgrading/migration.md) |
 

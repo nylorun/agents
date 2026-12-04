@@ -14,8 +14,6 @@ const GROUPS = {
 
 const TAB_NAMES: Partial<Record<AgentTab, string>> = {
   vault: "Vault",
-  triggers: "Triggers",
-  memory: "Memory",
   artifacts: "Artifacts",
   disk: "Disk",
   activity: "Activity",

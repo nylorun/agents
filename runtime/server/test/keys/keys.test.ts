@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 import { newTenantId } from "@nylorun/core/compatibility";
-import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import { httpKeys } from "../../src/keys/client.js";
 import { KEYS_PATH } from "../../src/keys/contract.js";
 import { HttpError } from "../../src/tenant/http.js";
@@ -25,7 +25,7 @@ const APP = "keys-app-token-aaaaaaaaaaaaaaaaa";
 const headers = {
   authorization: `Bearer ${APP}`,
   "content-type": "application/json",
-  [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+  [PROTOCOL_HEADER]: "18",
 };
 const quiet = { info() {}, warn() {}, error() {} } as never;
 const token = "cd".repeat(32);

@@ -75,7 +75,7 @@ ${pem
     }
     maxLifetime: ${options.maxLifetime ?? "15m"}
 `;
-  const configs = parseIdentityFile(file, "test identity file", options.protocol === 19 ? { protocol: 19 } : {});
+  const configs = parseIdentityFile(file, "test identity file", { protocol: options.protocol ?? 18 });
   const privateKey: CryptoKey = pair.privateKey;
   return {
     configs,

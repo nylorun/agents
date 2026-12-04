@@ -1,6 +1,17 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 19: agents, sessions and workspaces, a fresh start. An agent is a named, versioned
+ * definition at `/v1/agents/{name}` (the agent manifest of protocol 16–18; publishing is the
+ * `PUT`). A workspace (`/v1/workspaces/{id}`) is where sessions run: an id, `metadata`, a vault,
+ * a sandbox with its `/workspace` disk, and `keep`; it names no agent, and the Agents of protocol
+ * 16–18 are workspaces. A session names an agent and a version (`name` or `name@n`) and a
+ * workspace, or gets a workspace of its own (`keep: false`); it pins the version when it opens
+ * and never moves to another. Sessions running at once in one workspace need the same sandbox
+ * settings (`409 workspace_sandbox_mismatch`); with none running, the workspace's sandbox
+ * follows the session. Sessions and workspaces can be deleted. Scopes, identity-file grants,
+ * events and error codes say workspace where they meant an Agent. The memory and triggers
+ * built-ins, fork and restart are not served. The Host serves protocol 19 only.
  * Protocol 18: session usage by token kind. A model call read (`/v1/sessions/{id}/calls/model`,
  * `/v1/tenant/calls/model`) carries the gate's timing (`startedAt`, `endedAt`) and its cost by
  * token kind (`usage.costSplit`), and a session's usage (`/v1/sessions/{id}/usage`) adds
@@ -108,9 +119,9 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 18;
-/** What a client of this protocol requires of a Host. */
-export const PROTOCOL_FEATURES = [
+export const PROTOCOL_VERSION = 19;
+/** What a client of protocol 16–18 required of a Host. */
+export const PROTOCOL_18_FEATURES = [
   "studio-principal",
   "artifacts",
   /**
@@ -162,7 +173,6 @@ export const PROTOCOL_FEATURES = [
    */
   "usage-by-kind",
 ] as const;
-export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
  * Host features no client requires: a client that uses one checks the Host's `/health`
  * for it first. `tenant-fixture-model`: `PUT /v1/tenant/config/seed` accepts
@@ -404,33 +414,24 @@ export interface ProtocolRange {
   features: readonly string[];
 }
 /**
- * What this Host serves: protocol 16, 17 and 18. Protocol 16 replaced agent definitions and
- * Environments with agent manifests and Agents, so an older client is answered `426` naming the
- * protocol it needs rather than routes it cannot use. Protocol 17 is additive: a protocol 16
- * client's messages default to `delivery: "reject"`. Protocol 18 is additive: a protocol 16 or 17
- * client's usage reads leave out the fields it added.
+ * What a Host speaking protocol 18 (`NYLORUN_RUNTIME_PROTOCOL=18`) serves: protocol 16, 17 and
+ * 18. Protocol 16 replaced agent definitions and Environments with agent manifests and Agents,
+ * so an older client is answered `426` naming the protocol it needs rather than routes it cannot
+ * use. Protocol 17 is additive: a protocol 16 client's messages default to `delivery: "reject"`.
+ * Protocol 18 is additive: a protocol 16 or 17 client's usage reads leave out the fields it added.
  */
-export const HOST_PROTOCOL: ProtocolRange = {
+export const HOST_PROTOCOL_18: ProtocolRange = {
   min: 16,
   max: 18,
-  features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
+  features: [...PROTOCOL_18_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 
 /**
- * What a client of protocol 19 requires of a Host: protocol 18's features without `agents`
- * (Agents made from a manifest), with `workspaces` and `session-pinned`.
- *
- * Protocol 19: agents, sessions and workspaces. An agent is a named, versioned definition
- * (`/v1/agents/{name}`, the agent manifest of protocol 16–18). A workspace
- * (`/v1/workspaces/{id}`) is where sessions run: an id, `metadata`, a vault, a sandbox with its
- * `/workspace` disk, and `keep`; it names no agent. A session names an agent and a version
- * (`name` or `name@n`) and a workspace, or gets a workspace of its own (`keep: false`); it pins
- * the version when it opens and never moves to another. Sessions running at once in one
- * workspace need the same sandbox settings (`409 workspace_sandbox_mismatch`). Sessions and
- * workspaces can be deleted. The memory and triggers built-ins are not served.
+ * What a client of this protocol (19) requires of a Host: protocol 18's features without
+ * `agents` (Agents made from a manifest), with `workspaces` and `session-pinned`.
  */
-export const PROTOCOL_19_FEATURES = [
-  ...PROTOCOL_FEATURES.filter((feature) => feature !== "agents"),
+export const PROTOCOL_FEATURES = [
+  ...PROTOCOL_18_FEATURES.filter((feature) => feature !== "agents"),
   /**
    * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
    * agents are definitions at `/v1/agents/{name}`.
@@ -442,24 +443,29 @@ export const PROTOCOL_19_FEATURES = [
    */
   "session-pinned",
 ] as const;
-export type Protocol19Feature = (typeof PROTOCOL_19_FEATURES)[number];
+export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number] | (typeof PROTOCOL_18_FEATURES)[number];
+/** Protocol 19's features: `PROTOCOL_FEATURES`. */
+export const PROTOCOL_19_FEATURES = PROTOCOL_FEATURES;
+export type Protocol19Feature = (typeof PROTOCOL_FEATURES)[number];
 /**
  * The optional Host features of a protocol 19 Host: those of protocol 18 without the ones that
  * need an Agent made from a manifest or the triggers built-in.
  */
 const PROTOCOL_19_DROPPED_FEATURES: readonly OptionalHostFeature[] = ["agent-triggers", "api-triggers", "computer-move"];
 /**
- * What a Host serves when it speaks protocol 19. Protocol 19 is not additive: a protocol 16–18
- * client is answered `426`.
+ * What this Host serves: protocol 19. Protocol 19 is not additive: a protocol 16–18 client is
+ * answered `426`.
  */
-export const HOST_PROTOCOL_19: ProtocolRange = {
+export const HOST_PROTOCOL: ProtocolRange = {
   min: 19,
   max: 19,
   features: [
-    ...PROTOCOL_19_FEATURES,
+    ...PROTOCOL_FEATURES,
     ...OPTIONAL_HOST_FEATURES.filter((feature) => !PROTOCOL_19_DROPPED_FEATURES.includes(feature)),
   ],
 };
+/** What a Host speaking protocol 19 serves: `HOST_PROTOCOL`. */
+export const HOST_PROTOCOL_19 = HOST_PROTOCOL;
 export const DEFINITION_SCHEMA_VERSION = 2;
 
 /**

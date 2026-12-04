@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
+import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import { sessionPath } from "@/session-list";
@@ -58,9 +58,9 @@ type Row = {
 };
 
 /**
- * What the Agent's sessions made and what its runtime copies in: each session's artifacts (read
- * one session at a time, never the Tenant's whole list) and the input files its manifest version
- * names. A row opens the artifact's inspector on the right.
+ * What the workspace's sessions made and what its sandbox copies in: each session's artifacts
+ * (read one session at a time, never the Tenant's whole list) and the input files the agent
+ * version its sandbox was last pointed at names. A row opens the artifact's inspector on the right.
  */
 export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
@@ -93,7 +93,7 @@ export function AgentArtifacts({ tenantId, agent }: { tenantId: string; agent: A
         updatedAt: a.updatedAt,
       }))
       .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")),
-    ...(agent.runtime.files ?? []).flatMap((file, index) =>
+    ...(agent.sandbox?.files ?? []).flatMap((file, index) =>
       "artifactId" in file
         ? [
             {

@@ -114,6 +114,7 @@ let base: string;
 
 beforeAll(async () => {
   runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),
@@ -134,19 +135,16 @@ beforeAll(async () => {
   });
   runtimeClient = client;
   const built = agents(service);
-  // Each agent's manifest, and an Agent of the same id made from it (protocol 16).
-  for (const agent of built) {
-    await client.agentManifests.save({ agent });
-    await client.agents.put(agent.id, { manifest: agent.id });
-  }
-  // The roled agent's next version declares a role; its Agent tracks it.
+  // Each agent, published: a partner's context opens a session of it in a workspace of its own.
+  for (const agent of built) await client.agents.publish({ agent });
+  // The roled agent's next version declares a role; new sessions take it.
   const roled = built.find((agent) => agent.id === "roled")!;
   await saveManifest(runtime.url, runtime.headers(), manifestOf(roled, { name: "roled", roles: { builder: "anthropic/claude-sonnet-4-5" } }));
   // The guarded agent's save waits for a person.
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
   const handler = createA2aHandler({
     basePath: "/a2a",
-    agents: built,
+    agents: built.map((agent) => agent.id),
     client,
     subject: (request) => PARTNERS[request.headers.get("x-partner-key") ?? ""],
     card: {

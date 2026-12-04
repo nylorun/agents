@@ -338,7 +338,7 @@ const workspaceQuery = {
   workspace: z.string().optional().meta({ description: "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts" }),
 };
 
-export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   const pageQueryOf = v19 ? artifactPageQuery.extend(workspaceQuery).strict() : artifactPageQuery;
   tenantRoute(

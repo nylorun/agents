@@ -93,8 +93,8 @@ async function harnessChecks(stack, images, status) {
   for (const name of ["NYLORUN_GATES_TOKEN", "NYLORUN_OBJECT_STORE_SECRET_KEY", "NYLORUN_DATABASE_URL", "NYLORUN_KEYS_URL"])
     assert.equal(await printenv("harness", name), "", `the harness does not hold ${name}`);
 
-  // A session on an Agent (protocol 16): the harness runs its turn. Its sandbox, when it has one,
-  // is a pod on the Tenant's cluster; the pod suites (scripts/sandbox/) run those.
+  // A session on an agent, in a workspace of its own: the harness runs its turn. Its sandbox,
+  // when it has one, is a pod on the Tenant's cluster; the pod suites (scripts/sandbox/) run those.
   const tenant = await stack.tenant();
   const stub = await startStubModel(stack, images.runtime);
   try {
@@ -110,14 +110,13 @@ async function harnessChecks(stack, images, status) {
       assert.ok(response.ok, `${method} ${path}: ${response.status} ${await response.text()}`);
     };
     await call("/v1/tenant/model", "PUT", { requestId: randomUUID(), idempotencyKey: randomUUID(), ...stub.model });
-    await call("/v1/agent-manifests/plugged", "PUT", {
+    await call("/v1/agents/plugged", "PUT", {
       requestId: randomUUID(),
       manifestSchemaVersion: 8,
       name: "plugged",
       harness: {},
       runtime: { kind: "none" },
     });
-    await call("/v1/agents/plugged", "PUT", { requestId: randomUUID(), manifest: "plugged" });
     await call("/v1/sessions/plugged", "PUT", {
       requestId: randomUUID(),
       agent: "plugged",

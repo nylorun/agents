@@ -1,7 +1,7 @@
 # Observability
 
 The Runtime has two systems for two readers. The **event log** is the durable history
-of every session and Agent: what the agent did, and what the Runtime did to it. It is exact,
+of every session and workspace: what the agent did, and what the Runtime did to it. It is exact,
 never sampled, and the Runtime resumes and audits from it. It is for **developers** building and
 running agents. **Telemetry** is OpenTelemetry: metrics, spans and log lines about how the Runtime
 and its parts ran. It is best effort, the Runtime stores none of it, and it goes to whatever tools
@@ -58,7 +58,7 @@ const agentOnly = page.items.filter((item) => eventLayer(item.type) === "agent")
 ```
 
 `eventLayer` returns `undefined` for a type your package version does not know. Every event on
-an Agent's own stream is the Runtime's.
+a workspace's own stream is the Runtime's.
 
 ### Who wrote an event
 
@@ -78,14 +78,16 @@ const tools = await session.toolCalls({ limit: 50 });  // each tool call
 These are records: the gate measured them, they are never sampled, and they are what a bill
 counts.
 
-### The Agent's stream
+### The workspace's stream
 
-What happens to an Agent across its sessions is on its own stream: lifecycle, triggers and their
-runs, memory changes, and every network connection its computer opens (`agent.egress`: the host,
-`allowed` or `refused` with the reason, bytes each way, and the turns that were running):
+What happens to a workspace across its sessions is on its own stream: lifecycle
+(`workspace.created`, `.repointed`, `.resumed`, `.suspended`, …) and every network connection its
+computer opens (`workspace.egress`: the host, `allowed` or `refused` with the reason, bytes each
+way, and the turns that were running). `GET /v1/tenant/workspace-events` (a management key,
+`admin.tenant.exportWorkspaceEvents()`) reads every workspace's, in commit order:
 
 ```ts
-const egress = await client.agents.events(agentId, { types: ["agent.egress"], since: "2026-11-20T00:00:00Z" });
+const egress = await client.workspaces.events(workspaceId, { types: ["workspace.egress"], since: "2026-11-20T00:00:00Z" });
 for (const event of egress) console.log(event.type, event.payload);
 ```
 
@@ -100,7 +102,7 @@ from the log on each read, so it lasts as long as the session:
 - Markers for each pause and answer.
 
 Each span carries `nylorun.event.cursor`, the log event it came from. Network egress is not in a
-turn's trace: read it from the Agent's stream.
+turn's trace: read it from the workspace's stream.
 
 Send a W3C `traceparent` with a command, an AG-UI run or an A2A message and the turn joins your
 trace: its root span becomes a child of yours. The turn passes its context on to MCP servers
@@ -114,7 +116,7 @@ trace: its root span becomes a child of yours. The turn passes its context on to
   model and tokens, each tool call. Pick a turn; select a span to see its attributes, and
   **Open event** to find the log event it came from. An event's details offer **Open trace**.
 - **Usage** shows the session's cost and context from its model calls.
-- An Agent's **Activity** shows its stream, egress decisions included.
+- A workspace's **Activity** shows its stream, egress decisions included.
 
 ## For operators: telemetry and health
 
@@ -149,7 +151,7 @@ are pushed there every minute too.
 | `gen_ai.client.inference.time_to_first_chunk` | histogram, s | as above | the same, when the provider streamed |
 | `gen_ai.client.inference.usage.input_tokens`, `.output_tokens` | counter, `{token}` | as above | the same, for an answered call |
 | `mcp.client.operation.duration` | histogram, s | `mcp.method.name` (`initialize`, `tools/list`, `tools/call`), `gen_ai.tool.name` (a call), `error.type` | the gateway, for every request to a remote MCP server |
-| `gen_ai.invoke_agent.duration` | histogram, s | `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` (the manifest's name), `error.type` (`cancelled`, or the failure's code) | the runtime, as each turn ends; waits for a person included |
+| `gen_ai.invoke_agent.duration` | histogram, s | `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` (the agent's name), `error.type` (`cancelled`, or the failure's code) | the runtime, as each turn ends; waits for a person included |
 | `nylorun.queue.wait` | histogram, s | `nylorun.queue.outcome` (`taken`, `failed`, `cancelled`) | the runtime, as each queued message leaves the queue |
 | `nylorun.egress.connections` | counter, `{connection}` | `nylorun.egress.outcome` (`allowed`, `refused`), `nylorun.egress.reason` (a refusal's) | egress-gate, once per sandbox connection |
 | `nylorun.egress.bytes` | counter, By | `network.io.direction` (`transmit` from the sandbox, `receive` to it) | egress-gate, for an allowed tunnel as it closes |
@@ -192,8 +194,8 @@ Set an OTLP endpoint and the Runtime exports spans; without one it makes none, a
 - **Turn traces** from the log: `invoke_agent`, `chat` and `execute_tool`, one per turn, the same
   as `session.trace(turnId)` reads. The variables, what leaves and how a collector that is down
   is handled are in [DEPLOYMENT.md, Traces](docker-compose.md#traces).
-- **Egress has no span**: a connection belongs to the Environment, not a turn. Count it, or read
-  its record from the Agent's stream.
+- **Egress has no span**: a connection belongs to the workspace, not a turn. Count it, or read
+  its record from the workspace's stream.
 - **Sampling.** `OTEL_TRACES_SAMPLER` decides which live spans are kept: `parentbased_always_on`
   (the default: kept unless the caller's `traceparent` says not sampled), `always_on`,
   `always_off`, `traceidratio` or `parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG` (a ratio
@@ -233,7 +235,7 @@ the Runtime's record (layer `runtime`).
 | `signing_key.rotated`, `signing_key.revoked` | The signing keys rotate, or a previous or standby one is revoked | The key ids in each state, `force` |
 | `policy.changed` | The tool policy is replaced | `rules` (the count) and `updatedAt`, never the rules |
 | `settings.changed` | A setting is replaced: `limits.config`, `environments.config`, `artifacts.config`, `skills.config`, `model.budgets`, `model.inputs`, `model` (with `provider` and `model`), or one a seed set | `key`, never the value |
-| `credential.created`, `.rotated`, `.deleted` | An Agent's secret is written, replaced or deleted (also a fork's copies, and an Agent's secrets when it is deleted); setting or choosing the model rotates its credential | `vaultId`, `credentialId`, `target`, `outcome` |
+| `credential.created`, `.rotated`, `.deleted` | A workspace's secret is written, replaced or deleted (also a workspace's secrets when it is deleted); setting or choosing the model rotates its credential | `vaultId`, `credentialId`, `target`, `outcome` |
 | `credential.used` | A gate asks the vault for a credential for a session's MCP server, approved or refused: once per request sent, so three when an MCP connection opens (`initialize`, `notifications/initialized`, `tools/list`), then one per tool call | `vaultId`, `credentialId`, `sessionId`, `target` (the URL), `outcome` |
 | `studio.signed_in` | A person signs in to Studio: with a login link (`token`), through a sign-in proxy (`forwarded`), or on the loopback address (`loopback`, at most hourly) | `method`, `subject` when there is one |
 
@@ -241,7 +243,7 @@ Every event names who acted (`principal`) from the credential of the request tha
 change, never from its body: a key's name (`bootstrap`, `studio`, an application key's),
 `<key>:<subject>` for a key acting for a person, `<issuer>:<subject>` for a trusted issuer's
 token, `operate` for `nylorun-operate`, and `host` when the Runtime acted itself (a credential
-used, an Agent deleted by its sweep). `source` says what wrote it: `api`, `operate`, `runtime` or
+used, a workspace deleted by its retention). `source` says what wrote it: `api`, `operate`, `runtime` or
 `studio`. No payload holds a secret value: each payload's fields are fixed, and the Runtime
 refuses an event with any other. The `vault_audit` table is still written as before.
 

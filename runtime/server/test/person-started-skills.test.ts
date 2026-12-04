@@ -56,7 +56,7 @@ function scripted(plays: { root: Call[]; child?: Call[] }) {
 }
 
 async function boot(modelProvider: ModelProvider): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, modelProvider });
+  const runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider });
   closers.push(() => runtime.close());
   return runtime;
 }
@@ -79,9 +79,9 @@ async function toolOutcomes(runtime: Runtime, sessionId: string) {
 
 async function session(runtime: Runtime, agent: ReturnType<ReturnType<typeof Agent>["build"]>) {
   const client = new AgentsClient({ url: runtime.url, key: APP });
-  await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
-  await client.agents.put("reviewer", { manifest: agent.manifest.id });
-  return client.createSession({ agent: "reviewer", ownerUserId: "ada" });
+  await client.agents.publish({ agent, runtime: { kind: "pod" } });
+  await client.workspaces.put("reviewer");
+  return client.createSession({ agent: agent.manifest.id, workspace: "reviewer", ownerUserId: "ada" });
 }
 
 describe("a skill only a person starts", () => {

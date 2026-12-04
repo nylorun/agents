@@ -40,7 +40,7 @@ beforeAll(async () => {
       })
     )
     .build();
-  runtime = await startTestTenant({
+  runtime = await startTestTenant({ protocol: 19,
     applicationKey: APP,
     modelProvider: async (effect: {
       input?: { prompt?: { kind?: string }[] };
@@ -119,6 +119,7 @@ it("pauses an approval-gated tool with an output schema, then completes it on ap
   const session = await client.createSession({
     id: "approve",
     agent: "orders",
+    workspace: "orders",
     ownerUserId: "user",
   });
   await session.input("look up A-1", { idempotencyKey: "msg-approve" });
@@ -151,6 +152,7 @@ it("reports a denied approval to the model as tool.denied, not as an invalid out
   const session = await client.createSession({
     id: "deny",
     agent: "orders",
+    workspace: "orders",
     ownerUserId: "user",
   });
   await session.input("look up A-1", { idempotencyKey: "msg-deny" });

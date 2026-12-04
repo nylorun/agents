@@ -7,7 +7,6 @@ import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
   PROTOCOL_HEADER,
-  PROTOCOL_VERSION,
 } from "@nylorun/core/compatibility";
 import {
   SeedTenantConfigResponseSchema,
@@ -187,7 +186,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
 
 it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const hostRoot = await tempRoot("ephemeral-host-");
-  const runtime = await startEphemeralRuntime({
+  const runtime = await startEphemeralRuntime({ protocol: 18,
     database: testPool(),
     hostRoot,
   });
@@ -205,7 +204,7 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const status = await fetch(`${runtime.url}/v1/tenant`, {
     headers: {
       authorization: `Bearer ${runtime.managementKey}`,
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      [PROTOCOL_HEADER]: "18",
       "content-type": "application/json",
     },
   });

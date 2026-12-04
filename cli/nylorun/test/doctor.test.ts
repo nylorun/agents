@@ -74,7 +74,7 @@ describe("doctor (the Tenant)", () => {
 
     const none: string[] = [];
     expect(await doctorStack({ json: false, deps, kubectl: healthyCluster({ contexts: ["prod"] }), log: (line) => none.push(line) })).toBe(0);
-    expect(none.join("\n")).toMatch(/kubernetes\s+! Nylorun runs every Agent's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`/);
+    expect(none.join("\n")).toMatch(/kubernetes\s+! Nylorun runs every workspace's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`/);
 
     const missing: string[] = [];
     expect(await doctorStack({ json: true, deps, kubectl: noKubectl, log: (line) => missing.push(line) })).toBe(0);

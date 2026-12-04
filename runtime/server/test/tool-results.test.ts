@@ -170,7 +170,7 @@ let sessions = 0;
 async function run(agent = "reader") {
   sessions += 1;
   const id = `results-${sessions}`;
-  const session = await client.createSession({ id, agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id, agent, workspace: agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
@@ -231,7 +231,7 @@ function once(name: string): Seen[] {
 
 beforeAll(async () => {
   const files = await mcpServer();
-  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   reader = Agent({ id: "reader" })
     .mcp({ files: { type: "streamable-http", url: files.url } })
@@ -484,14 +484,14 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   it("reads a Tenant-wide artifact the session's messages named, at a version", async () => {
     const notes = await upload("/v1/artifacts?name=notes.txt", "first", "text/plain");
     await upload(`/v1/artifacts/${notes}/versions`, "second", "text/plain");
-    await client.createSession({ id: "named-1", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-1", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-1", [notes], { artifactId: notes, version: 1 })).payload).toMatchObject({
       artifactId: notes,
       version: 1,
       content: "first",
     });
     // A session whose messages did not name it does not reach it.
-    await client.createSession({ id: "named-2", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-2", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-2", [], { artifactId: notes })).payload).toMatchObject({
       kind: "failed",
       code: "artifact.not_found",
@@ -499,7 +499,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   });
 
   it("refuses a file of a type the turn's model does not read (protocol 15)", async () => {
-    await client.createSession({ id: "named-3", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-3", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     const pdf = await upload("/v1/artifacts?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
     // Our engine decides by the model descriptor: none here, so text and images only.
     expect((await turn("named-3", [], { artifactId: pdf })).payload).toEqual({
@@ -511,7 +511,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
 
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
     const notes = await upload("/v1/artifacts?name=brief.md", "# Brief", "text/markdown");
-    await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-4", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     // The model reads it once more with read_artifact; the turn's calls carry it inlined.
     expect((await turn("named-4", [notes], { artifactId: notes })).payload).toMatchObject({ content: "# Brief" });
     expect(JSON.stringify(filesMessage(lastPrompt!))).toContain(
@@ -585,10 +585,10 @@ describe("one step's results share a budget", () => {
 });
 
 describe("the session view", () => {
-  it("names the manifest version a session was opened from beside its pinned loop manifest's hash", async () => {
-    const session = await client.createSession({ id: "results-view", agent: "reader", ownerUserId: "u:ada" });
+  it("names the agent version a session pinned beside its pinned loop manifest's hash", async () => {
+    const session = await client.createSession({ id: "results-view", agent: "reader", workspace: "reader", ownerUserId: "u:ada" });
     const view = await session.inspect();
-    expect(view).toMatchObject({ agentId: "reader", manifest: { name: "reader", version: 1 } });
+    expect(view).toMatchObject({ workspace: "reader", agent: { name: "reader", version: 1 } });
     expect(view).not.toHaveProperty("definitionHash");
     // The loop manifest the version's harness section makes (protocol 16).
     expect(view.manifestHash).toBe(hashManifest(loopManifestOf(manifestOf(reader)) as never));

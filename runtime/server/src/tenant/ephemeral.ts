@@ -83,8 +83,8 @@ export interface StartEphemeralRuntimeOptions {
   /** When true, close() leaves hostRoot on disk. */
   retainRoot?: boolean;
   /**
-   * The protocol it speaks, as `NYLORUN_RUNTIME_PROTOCOL` picks it for a Host: 18 (default) or
-   * 19 (agents as definitions, workspaces where sessions run).
+   * The protocol it speaks, as `NYLORUN_RUNTIME_PROTOCOL` picks it for a Host: 19 (default:
+   * agents as definitions, workspaces where sessions run) or 18 (Agents made from agent manifests).
    */
   protocol?: RuntimeProtocol;
   /**
@@ -178,7 +178,7 @@ export async function startEphemeralRuntime(
       model,
       ...(issuers && !hosted ? { issuers } : {}),
       ...(tenants && !hosted && options.tenantCreation ? { tenants } : {}),
-      ...(options.protocol === 19 ? { protocol: 19 as const } : {}),
+      ...(options.protocol === 18 ? { protocol: 18 as const } : {}),
       logger: createTenantLogger({
         tenantId,
         logPath: tenant.log,

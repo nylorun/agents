@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { AgentEvent, EgressRunningTurn } from "@nylorun/agents";
+import type { WorkspaceEvent as AgentEvent, EgressRunningTurn } from "@nylorun/agents";
 import { sessionHref } from "@/session-open";
 import { Badge } from "@/components/ui/badge";
 import { date } from "@/components/agents";
@@ -20,7 +20,7 @@ export interface EgressPayload {
 }
 
 export function egressOf(event: AgentEvent): EgressPayload | undefined {
-  return event.type === "agent.egress" ? (event.payload as unknown as EgressPayload) : undefined;
+  return event.type === "workspace.egress" ? (event.payload as unknown as EgressPayload) : undefined;
 }
 
 function bytes(n: number): string {

@@ -84,7 +84,7 @@ Back up the Secret `<release>-secrets`: without its vault key, the Tenant's secr
 7. **Moving computers to the computer agent.** Installing with `computer.agent: go` on a Tenant whose
    computers ran the engine (or changing `computer.agent` later) changes each computer's template
    volume, which Substrate refuses to repoint: each computer gets a new volume from its latest disk
-   version. Take a disk version of every computer first (`POST /v1/agents/{id}/snapshot`), as
+   version. Take a disk version of every computer first (`POST /v1/workspaces/{id}/snapshot`), as
    [migration notes](../../docs/upgrading/migration.md) says. A new `computer.image` reaches new computers
    only: an existing one keeps the agent it was created with.
 

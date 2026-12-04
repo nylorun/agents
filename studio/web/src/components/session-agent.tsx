@@ -15,12 +15,12 @@ import { EgressRow, egressOf } from "@/components/agent-egress";
 import type { ManifestVersion as PinnedVersion } from "@/manifest/model";
 
 /**
- * A session's Manifest tab, Deployed view: where the session runs. It shows the Agent (its state and compute),
- * the manifest version the session pinned when it opened, what its MCP servers
- * get from the Agent's secrets, its disk, the connections its sandbox opened while this
- * session's turns ran, and the other sessions on it. It only reads: what changes an Agent (a
- * reset, a restore, a secret) changes it for every session on it, so those are on the Agent's
- * own page.
+ * A session's Manifest tab, Deployed view: where the session runs. It shows its workspace (its
+ * state and sandbox), the agent version the session pinned when it opened, what its MCP servers
+ * get from the workspace's secrets, its disk, the connections its sandbox opened while this
+ * session's turns ran, and the other sessions in it. It only reads: what changes a workspace (a
+ * reset, a restore, a secret) changes it for every session in it, so those are on the
+ * workspace's own page.
  */
 export function SessionAgentPanel({
   tenantId,
@@ -31,21 +31,23 @@ export function SessionAgentPanel({
   tenantId: string;
   sessionId: string;
   agentId: string;
-  /** The manifest version the session pinned, when known. */
+  /** The agent version the session pinned, when known. */
   version?: PinnedVersion;
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const management = useMemo(() => createTenantManagementClient(tenantId), [tenantId]);
-  const loadAgent = useCallback((signal: AbortSignal) => sdk.agents.get(agentId, { signal }), [sdk, agentId]);
+  const loadAgent = useCallback((signal: AbortSignal) => sdk.workspaces.get(agentId, { signal }), [sdk, agentId]);
   const read = useRead(loadAgent);
   // A Runtime without credential coverage shows none.
   const loadCoverage = useCallback(
     async (): Promise<Coverage | undefined> =>
-      management.coverage({ agentId }).then(
-        (coverage) => (Array.isArray(coverage.entries) ? coverage : undefined),
-        () => undefined,
-      ),
-    [management, agentId],
+      version === undefined
+        ? undefined
+        : management.coverage({ agent: `${version.name}@${version.version}`, workspace: agentId }).then(
+            (coverage) => (Array.isArray(coverage.entries) ? coverage : undefined),
+            () => undefined,
+          ),
+    [management, agentId, version],
   );
   const coverage = useRead(loadCoverage).data;
   const counts = coverage ? coverageCounts(coverage) : undefined;
@@ -71,13 +73,13 @@ export function SessionAgentPanel({
             Refresh
           </Button>
           <Button size="sm" asChild>
-            <Link to={agentPath(agentId)}>Open Agent</Link>
+            <Link to={agentPath(agentId)}>Open workspace</Link>
           </Button>
         </div>
       </div>
       <ReadState {...read} onRetry={read.reload} />
       {read.error ? (
-        <p className="text-sm text-muted-foreground">If the Agent was deleted, this session can take no new turn.</p>
+        <p className="text-sm text-muted-foreground">If the workspace was deleted, so was this session.</p>
       ) : null}
       {s ? (
         <>
@@ -86,27 +88,29 @@ export function SessionAgentPanel({
               entries={[
                 ["Opened on", version ? `${version.name} v${version.version}` : "—"],
                 [
-                  "The Agent runs",
+                  "Its sandbox runs",
                   <span>
                     <ManifestVersion agent={s} />
-                    {version && version.version !== s.resolvedVersion ? " — not the version the session pinned" : ""}
+                    {version &&
+                    s.sandboxAgent &&
+                    (version.name !== s.sandboxAgent.name || version.version !== s.sandboxAgent.version)
+                      ? " — not the version the session pinned"
+                      : ""}
                   </span>,
                 ],
-                ["Harness", s.harness],
+                ["Harness", s.sandbox?.harness ?? "—"],
                 [
                   "Sandbox",
                   s.kind === "none"
                     ? "None: credentials only"
-                    : s.kind === "pod"
-                      ? `Pod · ${computeOf(s)}${s.runtime.resources ? ` · ${s.runtime.resources.cpus} CPU · ${s.runtime.resources.memory}` : ""}`
-                      : `Virtual workspace · ${computeOf(s)}`,
+                    : `Pod · ${computeOf(s)}${s.sandbox?.resources ? ` · ${s.sandbox.resources.cpus} CPU · ${s.sandbox.resources.memory}` : ""}`,
                 ],
                 [
                   "Allowed hosts",
                   s.kind === "none"
                     ? "—"
-                    : s.runtime.network?.allowedHosts?.length
-                      ? s.runtime.network.allowedHosts.join(", ")
+                    : s.sandbox?.network?.allowedHosts?.length
+                      ? s.sandbox.network.allowedHosts.join(", ")
                       : "None",
                 ],
               ]}
@@ -126,10 +130,10 @@ export function SessionAgentPanel({
           ) : (
             <Section title="Secrets">
               <p className="text-sm text-muted-foreground">
-                Its manifest declares no MCP server that takes a credential.
+                Its agent declares no MCP server that takes a credential.
               </p>
               <Link className="text-sm underline underline-offset-4" to={agentPath(agentId, "vault")}>
-                The Agent's vault
+                The workspace's vault
               </Link>
             </Section>
           )}
@@ -154,7 +158,7 @@ export function SessionAgentPanel({
             </Section>
           ) : null}
           {s.kind === "pod" ? <SessionConnections tenantId={tenantId} sessionId={sessionId} agentId={agentId} /> : null}
-          <Section title="Other sessions on it">
+          <Section title="Other sessions in it">
             {others.length ? (
               <ul className="grid gap-1 text-sm">
                 {others.map((session) => (
@@ -167,10 +171,10 @@ export function SessionAgentPanel({
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">No other session runs on it.</p>
+              <p className="text-sm text-muted-foreground">No other session runs in it.</p>
             )}
             <p className="text-xs text-muted-foreground">
-              A reset, a restore or a secret change on the Agent applies to every session on it.
+              A reset, a restore or a secret change on the workspace applies to every session in it.
             </p>
           </Section>
         </>
@@ -180,9 +184,10 @@ export function SessionAgentPanel({
 }
 
 /**
- * The connections the Agent's sandbox opened while this session had a turn running. They
- * are the Agent's: another session's turn may have been running too, and each row says so.
- * Reads the Agent's `agent.egress` events and keeps those naming this session; the newest 50.
+ * The connections the workspace's sandbox opened while this session had a turn running. They
+ * are the workspace's: another session's turn may have been running too, and each row says so.
+ * Reads the workspace's `workspace.egress` events and keeps those naming this session; the
+ * newest 50.
  */
 function SessionConnections({
   tenantId,
@@ -196,8 +201,8 @@ function SessionConnections({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const types = ["agent.egress"] as const;
-      const events = await sdk.agents.events(agentId, { types, signal });
+      const types = ["workspace.egress"] as const;
+      const events = await sdk.workspaces.events(agentId, { types, signal });
       const mine = events
         .map((event) => egressOf(event))
         .filter((egress) => egress?.runningTurns?.some((turn) => turn.sessionId === sessionId));
@@ -206,7 +211,7 @@ function SessionConnections({
       const last = events.at(-1);
       const truncated =
         last !== undefined &&
-        (await sdk.agents.events(agentId, { types, from: last.seq + 1, signal })).length > 0;
+        (await sdk.workspaces.events(agentId, { types, from: last.seq + 1, signal })).length > 0;
       return { rows: mine.slice(-50).reverse(), truncated };
     },
     [sdk, agentId, sessionId],
@@ -222,7 +227,7 @@ function SessionConnections({
       }
     >
       <p className="text-xs text-muted-foreground">
-        Every connection is the Agent's. Sessions on it run their turns at once, so a connection
+        Every connection is the workspace's. Sessions in it run their turns at once, so a connection
         opened while this session's turn ran may belong to another session's turn.
       </p>
       <ReadState

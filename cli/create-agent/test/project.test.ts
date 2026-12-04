@@ -49,9 +49,9 @@ describe("starter template", () => {
     ]);
     expect(files[".env/auth.json"]).toBeUndefined();
     expect(files["src/index.ts"]).toBeUndefined();
-    expect(files["src/main.ts"]).toContain("client.agentManifests.save({ agent, runtime })");
-    expect(files["src/main.ts"]).toContain("client.agents.put(agent.id, { manifest: agent.id })");
-    expect(files["src/main.ts"]).not.toMatch(/saveAgent|environments/);
+    expect(files["src/main.ts"]).toContain("client.agents.publish({ agent, runtime })");
+    expect(files["src/main.ts"]).toContain('client.createSession({ agent: agents[0]!.id, message: "Say hello." })');
+    expect(files["src/main.ts"]).not.toMatch(/saveAgent|environments|agentManifests|agents\.put/);
     expect(files["src/main.ts"]).not.toMatch(/createActionHandler|createServer|NYLORUN_ACTIONS_URL/);
     // No tools: a code tool would be refused on save, and a remote MCP server needs a service.
     expect(files["agents/assistant/agent.ts"]).not.toMatch(/^[^/\n]*\.(tools|mcp)\(/m);

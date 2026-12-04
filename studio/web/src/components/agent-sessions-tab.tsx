@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
+import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import type { SessionSummary } from "@/studio-types";
 import { lastActivity, sessionPath, sortSessions } from "@/session-list";
 import { fullTime, shortTime } from "@/time-format";

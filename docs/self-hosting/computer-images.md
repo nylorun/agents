@@ -1,8 +1,8 @@
 # Computer images
 
-Every Agent of kind `pod` runs its commands and files on a **computer**: its own actor on Agent
-Substrate (or a pod on agent-sandbox, for a laptop or CI). The computer runs the image the Agent
-names in `runtime.json`, pinned by digest, or `python:3.13-slim` when it names none. Nylorun
+Every workspace whose sandbox is of kind `pod` runs its commands and files on a **computer**: its
+own actor on Agent Substrate (or a pod on agent-sandbox, for a laptop or CI). The computer runs
+the image its agent names in `runtime.json`, pinned by digest, or `python:3.13-slim` when it names none. Nylorun
 publishes no computer image of its own: you choose one, or build one with the recipe below.
 
 ## What the Runtime adds
@@ -12,10 +12,10 @@ An image needs no engine. Around it, the Runtime adds:
 | Added | What |
 | --- | --- |
 | The computer agent at `/nylo` | A static binary in its own image (`ghcr.io/nylorun/computer`), mounted read-only, run as the container's first process. It serves commands and files to the harness and checks every ticket. With `computer.agent: engine`, the Runtime's engine serves them instead, from the Runtime image |
-| `/workspace` | The Agent's durable disk, `HOME` for every command. What a task installs there (with `npm`, `pip`, `uv`, `mise`) is still there after a suspend and in the Agent's disk versions |
+| `/workspace` | The workspace's durable disk, `HOME` for every command. What a task installs there (with `npm`, `pip`, `uv`, `mise`) is still there after a suspend and in the workspace's disk versions |
 | `/skills` | The session's skills, written by the Runtime |
 | Trust | Substrate's egress CA, added to the image's bundle in `/tmp/nylorun-trust.pem`, with `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `AWS_CA_BUNDLE` pointing at it |
-| Network | Only the hosts the Agent's `network.allowedHosts` names (and the Tenant's limits allow) |
+| Network | Only the hosts the agent's `network.allowedHosts` names (and the Tenant's limits allow) |
 
 So a computer image is the tools a task needs, and nothing else.
 
@@ -30,7 +30,7 @@ So a computer image is the tools a task needs, and nothing else.
   installers at the home (`NPM_CONFIG_PREFIX=/workspace/.local`, `MISE_DATA_DIR`, `PATH`
   including `/workspace/.local/bin`), as the recipe does.
 - **Every host it downloads from is allowed.** List your installers' hosts (`registry.npmjs.org`,
-  `pypi.org`, `files.pythonhosted.org`, `github.com`…) in the Agent's `network.allowedHosts`.
+  `pypi.org`, `files.pythonhosted.org`, `github.com`…) in the agent's `network.allowedHosts`.
 - **Pin by digest.** The Runtime refuses a tag in `runtime.image`, so every node runs the same bytes.
 
 ## Getting the image onto the nodes
@@ -41,7 +41,7 @@ So a computer image is the tools a task needs, and nothing else.
   able to pull the image with their own identity. Publish it where the nodes can read it, or mirror
   it there.
 - **Mirrors** (`sandboxes.imageMirrors` in the chart, `imageMirrors` in `cluster.json`). Map the
-  repository the Agent names to one in the cluster's own registry, such as Artifact Registry on
+  repository the agent names to one in the cluster's own registry, such as Artifact Registry on
   GCP read with the node's service account:
 
   ```yaml
@@ -59,7 +59,7 @@ So a computer image is the tools a task needs, and nothing else.
   crane copy ghcr.io/acme/computer@sha256:… europe-west1-docker.pkg.dev/acme-prod/computers/computer
   ```
 
-  The node pulls the mirror, and the Runtime still reads the name the Agent asked for, so the same
+  The node pulls the mirror, and the Runtime still reads the name the agent asked for, so the same
   agent folder runs on a laptop (from the publisher) and in the cluster (from the mirror).
 
 ## A coding computer: a recipe
@@ -188,5 +188,5 @@ docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /workspace:uid=1
   bash -euo pipefail -c 'for t in git python3 uv node npm mise gcc jq rg; do "$t" --version >/dev/null; done; cat /etc/nylorun/image.txt'
 ```
 
-Rebuild it on a schedule (monthly, and for security fixes), and pin each new digest in the Agent's
+Rebuild it on a schedule (monthly, and for security fixes), and pin each new digest in the agent's
 `runtime.json`.

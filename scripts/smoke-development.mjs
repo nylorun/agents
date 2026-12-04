@@ -103,16 +103,16 @@ try {
       assert.equal(format, 3, "link format 3");
       assert.equal(linked, stack.env.NYLORUN_TENANT, "examples/ is linked to the test Tenant");
       assert.equal(tenantId, (await stack.tenant()).id, "the link names the Tenant's id");
-      // The examples' `npm run dev` saves the registry's agents' manifests and makes their Agents.
-      const saves = () => lines.filter((l) => l.includes("Saved agent assistant")).length;
+      // The examples' `npm run dev` publishes the registry's agents.
+      const saves = () => lines.filter((l) => l.includes("Published agent assistant")).length;
       const savedIds = async () =>
-        (await runtimeGet(hostUrl, applicationKey, "/v1/agents")).agents.map((a) => a.id);
+        (await runtimeGet(hostUrl, applicationKey, "/v1/agents")).manifests.map((a) => a.name);
       await until(
         async () => {
           const ids = await savedIds();
           return ["assistant", "analyst"].every((id) => ids.includes(id));
         },
-        { timeout: 300_000, message: "the examples' agents to be saved" },
+        { timeout: 300_000, message: "the examples' agents to be published" },
       );
 
       // The Runtime (in Docker) calls the examples' tools service on this machine: with the
@@ -151,7 +151,7 @@ try {
       await writeFile(edited, `${original}\n// dev smoke ${Date.now()}\n`);
       const savedBefore = saves();
       await until(() => restarts() === 1, { timeout: 180_000, message: "a runner restart" });
-      await until(() => saves() > savedBefore, { timeout: 120_000, message: "the restarted runner to save the agents" });
+      await until(() => saves() > savedBefore, { timeout: 120_000, message: "the restarted runner to publish the agents" });
     } finally {
       await writeFile(edited, original);
       controller.abort();
@@ -159,7 +159,7 @@ try {
     }
   });
   console.log(
-    "Development smoke passed: npm run dev on a local Tenant (local images), examples linked to it, agents saved, an MCP tool call to the examples' tools service, Studio login, package rebuild and runner restart.",
+    "Development smoke passed: npm run dev on a local Tenant (local images), examples linked to it, agents published, an MCP tool call to the examples' tools service, Studio login, package rebuild and runner restart.",
   );
 } catch (error) {
   console.error(error);

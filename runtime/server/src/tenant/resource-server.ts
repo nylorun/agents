@@ -15,7 +15,7 @@
  */
 import type { IncomingMessage } from "node:http";
 import type { TLSSocket } from "node:tls";
-import { TOKEN_SCOPES } from "@nylorun/core/contracts";
+import { TOKEN_SCOPES, TOKEN_SCOPES_19 } from "@nylorun/core/contracts";
 import { HttpError } from "./http.js";
 import type { TrustedIssuers } from "./issuers.js";
 
@@ -57,12 +57,14 @@ export function protectedResourceMetadata(
 ): ProtectedResourceMetadata | undefined {
   const issuers = config.issuers?.issuers ?? [];
   if (issuers.length === 0) return undefined;
-  // `studio` signs a person in to Studio; no Runtime API route asks for it.
-  const granted = new Set(issuers.flatMap((issuer) => issuer.config.allowedScopes));
+  // `studio` signs a person in to Studio; no Runtime API route asks for it. The identity file
+  // was read for the protocol the Host speaks, so its scopes are that protocol's.
+  const granted = new Set<string>(issuers.flatMap((issuer) => issuer.config.allowedScopes));
+  const known: readonly string[] = [...new Set<string>([...TOKEN_SCOPES_19, ...TOKEN_SCOPES])];
   return {
     resource: resourceOf(config, incoming),
     authorization_servers: issuers.map((issuer) => issuer.config.issuer),
-    scopes_supported: TOKEN_SCOPES.filter((scope) => granted.has(scope)),
+    scopes_supported: known.filter((scope) => granted.has(scope)),
     bearer_methods_supported: ["header"],
     resource_name: "Nylorun Runtime API",
   };

@@ -35,7 +35,7 @@ const json = (schema: z.ZodType, description: string) => ({
   content: { "application/json": { schema } },
 });
 
-export function coverageRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function coverageRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   if (protocol === 19) {
     coverageRouteV19(api);
     return;

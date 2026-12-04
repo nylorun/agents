@@ -39,7 +39,9 @@ test("loadSessions reads every page when the Runtime offers session reads", asyn
         cursors.push(cursor);
         const item = (id) => ({
           id,
-          agentId: "orders",
+          agent: { name: "orders", version: 2, hash: "h" },
+          workspace: "ws_1",
+          metadata: {},
           ownerUserId: "u",
           status: "idle",
           activeTurnId: null,
@@ -58,7 +60,8 @@ test("loadSessions reads every page when the Runtime offers session reads", asyn
   assert.deepEqual(cursors, [undefined, "next"]);
   assert.deepEqual(sessions[1], {
     session: "s2",
-    agentId: "orders",
+    workspace: "ws_1",
+    agent: "orders@2",
     ownerUserId: "u",
     status: "idle",
     createdAt: "2026-10-15T10:00:00.000Z",
@@ -71,11 +74,11 @@ test("loadSessions falls back to the plain list, with no times, without session 
     hostFeatures: async () => [],
     sessions: { page: async () => assert.fail("no pages without the feature") },
     listSessions: async () => ({
-      sessions: [{ id: "s1", agentId: "orders", ownerUserId: "u", status: "idle", activeTurnId: null }],
+      sessions: [{ id: "s1", workspace: "ws_1", agent: null, ownerUserId: "u", status: "idle", activeTurnId: null }],
     }),
   };
   assert.deepEqual(await loadSessions(client), [
-    { session: "s1", agentId: "orders", ownerUserId: "u", status: "idle", createdAt: null, lastEventAt: null },
+    { session: "s1", workspace: "ws_1", agent: null, ownerUserId: "u", status: "idle", createdAt: null, lastEventAt: null },
   ]);
 });
 

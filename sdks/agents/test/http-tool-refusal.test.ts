@@ -1,5 +1,5 @@
 /**
- * HTTP tools are no longer supported: `http()` is not exported, and `agentManifests.save` refuses
+ * HTTP tools are no longer supported: `http()` is not exported, and `agents.save` refuses
  * a manifest with an HTTP tool, an HTTP stage or an HTTP verifier before anything is sent, saying
  * to serve the tool from a remote MCP server. A code tool is refused the same way.
  */
@@ -40,7 +40,7 @@ describe("HTTP tools", () => {
   it("are refused before anything is sent, and an agent's remote MCP server is saved", async () => {
     const { client, sent } = fake();
     await expect(
-      client.agentManifests.save({ name: "orders", harness: { instructions: ["Refund."], tools: [refund] } }),
+      client.agents.publish({ name: "orders", harness: { instructions: ["Refund."], tools: [refund] } }),
     ).rejects.toThrow(
       "HTTP tools are no longer supported: serve tool 'refund' from a remote MCP server, instead of the HTTP tool of agent 'orders'. See MIGRATION.md.",
     );
@@ -59,7 +59,7 @@ describe("HTTP tools", () => {
       agents: { writer: { manifestSchemaVersion: 7, id: "writer", instructions: ["Write."] } },
     };
     await expect(
-      client.agentManifests.save({
+      client.agents.publish({
         name: "desk",
         harness: { instructions: ["Pass it on."], tools: [{ name: "pipeline", description: "Writes and publishes.", inputSchema: DELEGATE_INPUT_SCHEMA, agent: flow }] },
       } as never),
@@ -68,14 +68,14 @@ describe("HTTP tools", () => {
     const billing = Agent({ id: "billing" })
       .mcp({ billing: { type: "streamable-http", url: "https://billing.example.com/mcp" } })
       .build();
-    await client.agentManifests.save({ agent: billing });
-    expect(sent).toEqual(["PUT /v1/agent-manifests/billing"]);
+    await client.agents.publish({ agent: billing });
+    expect(sent).toEqual(["PUT /v1/agents/billing"]);
   });
 
   it("leave a code tool refused, saying to serve it from a remote MCP server", async () => {
     const { client, sent } = fake();
     const note = tool({ name: "note", input: z.object({ text: z.string() }), run: async ({ text }) => text });
-    await expect(client.agentManifests.save({ agent: Agent({ id: "notes" }).tools(note).build() })).rejects.toThrow(
+    await expect(client.agents.publish({ agent: Agent({ id: "notes" }).tools(note).build() })).rejects.toThrow(
       "Tool 'note' of agent 'notes' runs your code, but the Runtime runs agents from their manifests alone. Serve it from a remote MCP server (see MIGRATION.md).",
     );
     expect(sent).toEqual([]);

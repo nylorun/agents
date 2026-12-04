@@ -36,7 +36,7 @@ import {
 } from "@nylorun/core/contracts";
 import type { AgentHarnessSection, HarnessMcpServer, HarnessSkill } from "@nylorun/core";
 import { sectionGaps, type PluginLabel, type PluginManifest, type SkillFileSource } from "@nylorun/core/define";
-import { requirementGaps, type ComposedManifest } from "./agent-manifests.js";
+import { requirementGaps, type ComposedManifest } from "./agent-definitions.js";
 import { loadMcpServers, loadPlugin, type PluginDiagnostic } from "./plugins/load.js";
 import { hashFolder, loadSkillsFromDirectory, type LoadedSkill, type SkillDiagnostic } from "./skills/load.js";
 
@@ -242,7 +242,7 @@ export function threeFileDeprecation(dir: string): string {
 /**
  * Composes the agent manifest in `dir` (its `agent.manifest.json`, or `options.file`): the v8
  * document to save, the bytes of every file it names by hash (skills, plugins' skills, runtime
- * files) for `client.agentManifests.save` to upload, its gaps (the harness file's `requires`
+ * files) for `client.agents.publish` to upload, its gaps (the harness file's `requires`
  * the runtime misses, and `sectionGaps`, which the Runtime would refuse it for), and the skills
  * and servers skipped. Throws `ComposeError` for a file that cannot be read or does not validate.
  */

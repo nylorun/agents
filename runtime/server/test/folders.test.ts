@@ -17,8 +17,8 @@ import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession as open } from "./support/agents.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const json = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
-const auth = { authorization: `Bearer ${APP}` };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "19" };
+const json = { ...auth, "content-type": "application/json" };
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -51,6 +51,7 @@ async function boot(
   options: { wrapBlobs?: (blobs: BlobStore) => BlobStore; harness?: "memory" | "json" | "ws" } = {},
 ): Promise<Runtime> {
   const runtime = await startTestTenant({
+    protocol: 19,
     applicationKey: APP,
     modelProvider,
     ...options,
@@ -60,8 +61,8 @@ async function boot(
 }
 
 /**
- * Opens session `id`: on Agent `agent` (a sandbox's, of kind pod unless `runtime` says
- * otherwise, made from manifest `agent`), or on Agent `builder`, of kind none.
+ * Opens session `id`: of agent `agent` (a sandbox's, of kind pod unless `runtime` says
+ * otherwise) in the workspace `agent`, or of agent `builder`, of kind none, in workspace `builder`.
  */
 async function openSession(runtime: Runtime, id: string, agent?: string, section: RuntimeSection = { kind: "pod" }) {
   const builder = Agent({ id: "builder", name: "Builder" }).instructions("Build.").build();

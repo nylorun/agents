@@ -11,7 +11,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import {
   startEphemeralRuntime,
@@ -73,7 +72,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": String(PROTOCOL_VERSION) };
+  const base = { "nylorun-protocol": "18" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -379,7 +378,7 @@ function edgeOperations(): Operation[] {
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-route-matrix-"));
   issuer = await testIssuer();
-  rt = await startEphemeralRuntime({
+  rt = await startEphemeralRuntime({ protocol: 18,
     database: testPool(),
     hostRoot: root,
     tenantId: TENANT,
@@ -433,10 +432,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": String(PROTOCOL_VERSION), authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "18", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": String(PROTOCOL_VERSION) },
+      "protocol-only": { "nylorun-protocol": "18" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

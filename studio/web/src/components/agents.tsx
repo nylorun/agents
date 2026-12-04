@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { AgentManifestView, AgentView } from "@nylorun/agents";
+import type { AgentManifestView, WorkspaceView } from "@nylorun/agents";
+
+/** A workspace, as the list shows it. */
+type AgentView = WorkspaceView;
 import { ChevronDown, FileJson, LoaderCircle, Plus, X } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
-import { EMPTY_AGENT_FORM, agentRequest, type AgentForm } from "@/agent-form";
+import { EMPTY_AGENT_FORM, agentRequest, manifestRef, type AgentForm } from "@/agent-form";
 import { agentPath, manifestPath } from "@/agent-path";
 import {
   AGENT_STATE_ORDER,
@@ -73,18 +76,18 @@ export function otherSessionsNote(
     : ` ${others} ${except ? "other " : ""}${others === 1 ? "session runs" : "sessions run"} on it.`;
 }
 
-/** The compute state an Agent shows: a pod's observed state, else its compute's. */
+/** The compute state a workspace shows: a pod's observed state, else its compute's. */
 export const computeOf = (agent: Pick<AgentView, "compute">) =>
   agent.compute.pod?.observed ?? agent.compute.state;
 
-/** Why an Agent is in its state, for a tooltip: the reasons behind it. */
+/** Why a workspace is in its state, for a tooltip: the reasons behind it. */
 export const attentionOf = (agent: Pick<AgentView, "attention" | "state">) =>
   agent.attention
     .filter((item) => item.state === agent.state)
     .map((item) => (item.sessionId ? `${item.sessionId}: ${item.reason}` : item.reason))
     .join("\n");
 
-/** An Agent's state with a dot, or a spinner while it works. */
+/** A workspace's state with a dot, or a spinner while it works. */
 export function AgentState({ state, title }: Readonly<{ state: string; title?: string }>) {
   const label = stateLabel(state);
   if (state === "working")
@@ -108,42 +111,26 @@ export function AgentState({ state, title }: Readonly<{ state: string; title?: s
   );
 }
 
-/** The manifest version an Agent runs (`triage@3`), and whether it tracks or pins it. */
-/**
- * What a move left pending, after the version it runs: the version it moves to and
- * what it waits for, or the version that failed to start.
- */
-export function pendingLabel(agent: AgentView): string {
-  if (agent.targetVersion)
-    return agent.waitingFor === "secrets"
-      ? ` · v${agent.targetVersion} waits for secrets`
-      : ` · v${agent.targetVersion} at next start`;
-  if (agent.startCheck) return ` · starting, from v${agent.startCheck.from}`;
-  if (agent.failedVersion) return ` · v${agent.failedVersion} failed to start`;
-  return "";
-}
-
+/** The agent version a workspace's sandbox was last pointed at (`triage@3`), or a dash before any. */
 export function ManifestVersion({
   agent,
   onFilter,
-}: Readonly<{ agent: AgentView; onFilter?: (manifest: string) => void }>) {
-  const name = manifestNameOf(agent);
+}: Readonly<{ agent: Pick<AgentView, "sandboxAgent">; onFilter?: (manifest: string) => void }>) {
+  const pin = agent.sandboxAgent;
+  if (!pin) return <span className="text-xs text-muted-foreground">—</span>;
+  const name = pin.name;
   const label = (
     <>
       <FileJson className="size-4 shrink-0 text-muted-foreground" />
       <span className="truncate font-mono text-xs">
-        {name}@{agent.resolvedVersion}
-      </span>
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {agent.tracking === "tracking" ? "tracks" : "pinned"}
-        {pendingLabel(agent)}
+        {name}@{pin.version}
       </span>
     </>
   );
   return onFilter ? (
     <button
       type="button"
-      title={`Only Agents from ${name}`}
+      title={`Only workspaces of ${name}`}
       className="inline-flex max-w-full min-w-0 items-center gap-2 underline-offset-4 hover:underline"
       onClick={(event) => {
         event.stopPropagation();
@@ -154,7 +141,7 @@ export function ManifestVersion({
     </button>
   ) : (
     <Link
-      to={manifestPath(name, agent.resolvedVersion)}
+      to={manifestPath(name, pin.version)}
       className="inline-flex max-w-full min-w-0 items-center gap-2 underline-offset-4 hover:underline"
     >
       {label}
@@ -162,7 +149,7 @@ export function ManifestVersion({
   );
 }
 
-/** One filter menu of the Agents list: every value, or one of `options`. */
+/** One filter menu of the workspaces list: every value, or one of `options`. */
 function FilterMenu({
   label,
   all,
@@ -217,10 +204,10 @@ function counted(agents: readonly AgentView[], of: (agent: AgentView) => string,
 }
 
 /**
- * Agents (protocol 16): each is the live instance of one agent manifest version, with its
- * compute, its vault of secrets, its disk versions and the sessions that run on it. One table of
- * every Agent, those that need input or fail first, filtered by state, manifest, owner and label,
- * with how many of its sessions wait on a person. Studio opens here; each Agent opens its own
+ * Workspaces (protocol 19): where sessions run, each with its sandbox, its vault of secrets,
+ * its disk versions and its sessions. One table of every workspace, those that need input or fail
+ * first, filtered by state, agent, owner and metadata, with how many of its sessions wait on a
+ * person. Studio opens here; each workspace opens its own
  * page (`agent-page`), on its sessions.
  */
 export function Agents({
@@ -247,12 +234,14 @@ export function Agents({
   const shown =
     needle === ""
       ? agents
-      : agents.filter((agent) => agent.id.toLowerCase().includes(needle) || agent.manifest.toLowerCase().includes(needle));
+      : agents.filter(
+          (agent) => agent.id.toLowerCase().includes(needle) || manifestNameOf(agent).toLowerCase().includes(needle),
+        );
   return (
     <section className="flex min-h-0 w-full flex-1 flex-col overflow-auto">
       <TableToolbar>
-        <h1 className="sr-only">Agents</h1>
-        <SearchBox label="Search Agents" value={search} onChange={setSearch} />
+        <h1 className="sr-only">Workspaces</h1>
+        <SearchBox label="Search workspaces" value={search} onChange={setSearch} />
         <FilterMenu
           label="Filter by state"
           all="All states"
@@ -265,8 +254,8 @@ export function Agents({
           onPick={(state) => go({ state })}
         />
         <FilterMenu
-          label="Filter by manifest"
-          all="All manifests"
+          label="Filter by agent"
+          all="All agents"
           value={filter.manifest}
           options={groups.map((group) => ({ value: group.name, label: group.name, count: group.agents.length }))}
           onPick={(manifest) => go({ manifest })}
@@ -295,21 +284,21 @@ export function Agents({
             </button>
           </Badge>
         ))}
-        <ToolbarCount>{countText(shown.length, catalog.agents.length, "Agent", "Agents")}</ToolbarCount>
+        <ToolbarCount>{countText(shown.length, catalog.agents.length, "workspace", "workspaces")}</ToolbarCount>
         <Button size="sm" onClick={() => setCreating(true)} disabled={catalog.manifests.length === 0}>
           <Plus />
-          New Agent
+          New workspace
         </Button>
       </TableToolbar>
       {catalog.manifestsError ? (
         <p role="status" className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground">
-          Agent manifests unavailable: {catalog.manifestsError}
+          Agents unavailable: {catalog.manifestsError}
         </p>
       ) : null}
       <TableFrame minWidth={860}>
         <thead>
           <tr>
-            <th className={headClass}>Agent</th>
+            <th className={headClass}>Workspace</th>
             <th className={`${headClass} w-[22%]`}>Instance of</th>
             <th className={`${headClass} w-[13%]`}>State</th>
             <th className={`${headClass} w-[8%]`}>Kind</th>
@@ -322,7 +311,7 @@ export function Agents({
         </thead>
         <tbody>
           {catalog.status === "Loading" ? (
-            <EmptyRow columns={7}>Loading Agents…</EmptyRow>
+            <EmptyRow columns={7}>Loading workspaces…</EmptyRow>
           ) : catalog.status === "Failed" && catalog.agents.length === 0 ? (
             <EmptyRow columns={7}>
               <span role="alert" className="inline-flex flex-col items-center gap-3">
@@ -335,8 +324,8 @@ export function Agents({
           ) : shown.length === 0 ? (
             <EmptyRow columns={7}>
               {catalog.agents.length === 0
-                ? "No Agents yet. An Agent is the live instance of an agent manifest version: its compute, its secrets, its disk and its sessions. Save a manifest with nylorun apply, then make one from it."
-                : "No Agents match these filters."}
+                ? "No workspaces yet. A workspace is where sessions run: its sandbox, its secrets, its disk and its sessions. Publish an agent with nylorun apply, then start a session or make a workspace."
+                : "No workspaces match these filters."}
             </EmptyRow>
           ) : (
             shown.map((agent) => {
@@ -366,7 +355,7 @@ export function Agents({
                           <button
                             key={label}
                             type="button"
-                            title={`Only Agents labelled ${label}`}
+                            title={`Only workspaces with ${label}`}
                             className="max-w-40 min-w-0 shrink"
                             onClick={(event) => {
                               event.stopPropagation();
@@ -410,8 +399,16 @@ export function Agents({
                       label={`Actions for ${agent.id}`}
                       actions={[
                         { label: "Open", onSelect: () => void navigate(href) },
-                        { label: "New session", onSelect: () => startSession(agent), disabled: unavailable !== undefined },
-                        { label: "Copy Agent id", onSelect: () => void navigator.clipboard.writeText(agent.id) },
+                        ...(agent.sandboxAgent
+                          ? [
+                              {
+                                label: "New session",
+                                onSelect: () => startSession({ agent: agent.sandboxAgent!.name, workspace: agent.id }),
+                                disabled: unavailable !== undefined,
+                              },
+                            ]
+                          : []),
+                        { label: "Copy workspace id", onSelect: () => void navigator.clipboard.writeText(agent.id) },
                       ]}
                     />
                   </td>
@@ -427,10 +424,10 @@ export function Agents({
           manifests={catalog.manifests}
           {...(filter.manifest === undefined ? {} : { manifest: filter.manifest })}
           onClose={() => setCreating(false)}
-          onCreated={(agent) => {
+          onCreated={(agent, ref) => {
             setCreating(false);
             catalog.reload();
-            void navigate(agentPath(agent.id));
+            startSession({ agent: ref, workspace: agent.id });
           }}
         />
       ) : null}
@@ -456,9 +453,8 @@ export function Field({
 }
 
 /**
- * Makes an Agent from a saved agent manifest (`PUT /v1/agents/{id}` with `manifest`): the
- * manifest and the version it pins, or none to track the manifest, its id, owner guard and
- * labels. Creating it opens no session.
+ * Makes a workspace (`PUT /v1/workspaces/{id}`), its id, owner guard and metadata, and opens its
+ * first session on the agent picked: its latest version, or the version picked.
  */
 export function NewAgentSheet({
   tenantId,
@@ -470,28 +466,28 @@ export function NewAgentSheet({
 }: Readonly<{
   tenantId: string;
   manifests: readonly AgentManifestView[];
-  /** The manifest picked first. */
+  /** The agent picked first. */
   manifest?: string;
-  /** The version picked first; none tracks the manifest. */
+  /** The version picked first; none runs its latest. */
   version?: number;
   onClose: () => void;
-  onCreated: (agent: AgentView) => void;
+  /** The workspace made, and the agent its first session runs (`name` or `name@n`). */
+  onCreated: (agent: AgentView, agentRef: string) => void;
 }>) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const sorted = [...manifests].sort((a, b) => a.name.localeCompare(b.name));
-  const [form, setForm] = useState<AgentForm>({
-    ...EMPTY_AGENT_FORM,
+  const [form, setForm] = useState<AgentForm>({ ...EMPTY_AGENT_FORM, owner: STUDIO_OWNER });
+  const [picked, setPicked] = useState({
     manifest: manifest ?? sorted[0]?.name ?? "",
     version: version === undefined ? "" : String(version),
-    owner: STUDIO_OWNER,
   });
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const set = (patch: Partial<AgentForm>) => setForm((current) => ({ ...current, ...patch }));
   const loadVersions = useCallback(
     (signal: AbortSignal) =>
-      form.manifest ? sdk.agentManifests.versions(form.manifest, { signal }) : Promise.resolve(undefined),
-    [sdk, form.manifest],
+      picked.manifest ? sdk.agents.versions(picked.manifest, { signal }) : Promise.resolve(undefined),
+    [sdk, picked.manifest],
   );
   const versions = useRead(loadVersions).data;
   async function submit(event: FormEvent) {
@@ -499,8 +495,9 @@ export function NewAgentSheet({
     setError("");
     setPending(true);
     try {
+      const ref = manifestRef(picked.manifest, picked.version);
       const { id, input } = agentRequest(form);
-      onCreated(await sdk.agents.put(id, input));
+      onCreated(await sdk.workspaces.put(id, input), ref);
     } catch (cause) {
       setError(messageOf(cause));
     } finally {
@@ -512,19 +509,20 @@ export function NewAgentSheet({
       <SheetContent className="w-full sm:max-w-md">
         <form className="flex min-h-full flex-col" onSubmit={(event) => void submit(event)}>
           <SheetHeader>
-            <SheetTitle>New Agent</SheetTitle>
+            <SheetTitle>New workspace</SheetTitle>
             <SheetDescription>
-              Made from a saved agent manifest: tracking it, it runs the latest version when it is
-              made, and each version saved after it; pinned, the version picked until you move it. Set its vault's values on its Vault tab once it exists.
+              Where sessions run: a sandbox with its disk, and a vault. Its first session runs the
+              agent picked; its sandbox follows the agent version of the sessions that run in it. Set
+              its vault's values on its Vault tab.
             </SheetDescription>
           </SheetHeader>
           <div className="grid gap-4 px-4">
-            <Field label="Agent manifest">
+            <Field label="Agent">
               <select
-                aria-label="Agent manifest"
+                aria-label="Agent"
                 className="h-8 rounded-md border bg-transparent px-3"
-                value={form.manifest}
-                onChange={(event) => set({ manifest: event.target.value, version: "" })}
+                value={picked.manifest}
+                onChange={(event) => setPicked({ manifest: event.target.value, version: "" })}
               >
                 {sorted.map((m) => (
                   <option key={m.name} value={m.name}>
@@ -537,17 +535,17 @@ export function NewAgentSheet({
               <select
                 aria-label="Version"
                 className="h-8 rounded-md border bg-transparent px-3"
-                value={form.version}
-                onChange={(event) => set({ version: event.target.value })}
+                value={picked.version}
+                onChange={(event) => setPicked((current) => ({ ...current, version: event.target.value }))}
               >
-                <option value="">Track the latest{versions ? ` (v${versions.latest})` : ""}</option>
+                <option value="">The latest{versions ? ` (v${versions.latest})` : ""}</option>
                 {(versions?.versions ?? []).map((v) => (
                   <option key={v.version} value={String(v.version)}>
-                    Pin v{v.version}
+                    v{v.version}
                   </option>
                 ))}
-                {form.version && !versions?.versions.some((v) => String(v.version) === form.version) ? (
-                  <option value={form.version}>Pin v{form.version}</option>
+                {picked.version && !versions?.versions.some((v) => String(v.version) === picked.version) ? (
+                  <option value={picked.version}>v{picked.version}</option>
                 ) : null}
               </select>
             </Field>
@@ -562,13 +560,13 @@ export function NewAgentSheet({
             </Field>
             <Field
               label="Owner (optional)"
-              hint="The owner guard: only this owner's sessions may run on it. Studio's sessions are local-developer's."
+              hint="The owner guard: only this owner's sessions may run in it. Studio's sessions are local-developer's."
             >
               <Input value={form.owner} onChange={(event) => set({ owner: event.target.value })} />
             </Field>
-            <Field label="Labels" hint="One key=value per line.">
+            <Field label="Metadata" hint="One key=value per line.">
               <textarea
-                aria-label="Labels"
+                aria-label="Metadata"
                 className="min-h-16 rounded-md border bg-background p-2 font-mono text-sm"
                 value={form.labels}
                 onChange={(event) => set({ labels: event.target.value })}
@@ -586,7 +584,7 @@ export function NewAgentSheet({
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Creating" : "Create Agent"}
+              {pending ? "Creating" : "Create workspace"}
             </Button>
           </SheetFooter>
         </form>

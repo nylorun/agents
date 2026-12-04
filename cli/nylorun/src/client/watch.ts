@@ -1,8 +1,8 @@
 /**
  * `nylorun apply --watch [--save]`: checks the folders and plans their
- * manifests at once, then again on each change to them (debounced), until interrupted. It saves
- * only with `--save`: each save is a new immutable version that moves the Agents tracking the
- * name, so `--watch --save` is for a development manifest. A cycle that fails (a Runtime that
+ * agents at once, then again on each change to them (debounced), until interrupted. It publishes
+ * only with `--save`: each publish is a new immutable version that new sessions run, so
+ * `--watch --save` is for a development agent. A cycle that fails (a Runtime that
  * refuses, a folder that does not pack) prints why and the watch goes on. The file a
  * `runtime.json` `extends` is watched too.
  */
@@ -59,7 +59,7 @@ export async function watchApply(
     } catch (error) {
       deps.err(error instanceof Error ? error.message : String(error));
     }
-    deps.out(`Watching ${dirs.join(", ")} for changes${run.save ? ", saving each" : ""} (Ctrl-C stops).`);
+    deps.out(`Watching ${dirs.join(", ")} for changes${run.save ? ", publishing each" : ""} (Ctrl-C stops).`);
   };
 
   // The folders, and the files their runtime.json extends.

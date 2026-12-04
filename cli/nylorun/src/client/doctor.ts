@@ -83,7 +83,7 @@ export async function doctorSandbox(
     ]);
   rows.push([
     "sessions",
-    "run on an Agent, with the sandbox its manifest's runtime.kind gives (createSession({ agent }))",
+    "run an agent in a workspace, with the sandbox its runtime.kind gives (createSession({ agent, workspace }))",
   ]);
   const limits = (report.effective ?? report.config)?.limits;
   if (limits)

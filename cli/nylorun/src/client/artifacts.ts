@@ -1,7 +1,7 @@
 /**
  * `nylorun artifacts`: the Tenant's file artifacts (`/v1/artifacts`, Runtime API): upload a file
  * (to name in a message with `sessions send --file`), list, download, browse a folder artifact
- * (an Agent's disk versions), share a version with a capability link, and delete.
+ * (a workspace's disk versions), share a version with a capability link, and delete.
  */
 import { createWriteStream } from "node:fs";
 import { readFile } from "node:fs/promises";

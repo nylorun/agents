@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { agentManifest } from "../src/agent-manifests.js";
+import { agentManifest } from "../src/agent-definitions.js";
 import { Agent } from "../src/builder.js";
 import { checkFolder } from "../src/folder-check.js";
 import { packFolder } from "../src/folder-pack.js";

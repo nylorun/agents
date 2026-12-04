@@ -129,8 +129,8 @@ test("a folder is sent by hash as the folder media type: the plan with dryRun, t
   assert.deepEqual(
     sent.map(({ path, init }) => `${init.method} ${path} ${init.headers["content-type"]} ${init.headers["if-match"] ?? "-"}`),
     [
-      `PUT /v1/agent-manifests/triage?dryRun=true ${FOLDER_MEDIA_TYPE} -`,
-      `PUT /v1/agent-manifests/triage ${FOLDER_MEDIA_TYPE} 2`,
+      `PUT /v1/agents/triage?dryRun=true ${FOLDER_MEDIA_TYPE} -`,
+      `PUT /v1/agents/triage ${FOLDER_MEDIA_TYPE} 2`,
     ],
   );
   const body = JSON.parse(sent[0].init.body);

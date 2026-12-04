@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
+import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import { Bot, Building2, LoaderCircle, Plus } from "lucide-react";
 import type { Connection } from "@/studio-types";
 import { shortTenantId, type StudioTenantInfo } from "@/config";
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/sidebar";
 import { COUNT_BADGE, STATUS_DOT } from "@/lib/status";
 
-/** The dot of an Agent's state: darkest when it fails or needs input. */
+/** The dot of a workspace's state: darkest when it fails or needs input. */
 function stateDot(state: string): string {
   return state === "failing" || state === "input_required"
     ? STATUS_DOT.attention
@@ -35,8 +35,8 @@ function stateDot(state: string): string {
 }
 
 /**
- * One Agent under Agents: it opens the Agent's page. Hovering it (or reaching it by keyboard)
- * shows a + that starts a session on it: a session always runs on one Agent.
+ * One workspace under Workspaces: it opens the workspace's page. Hovering it (or reaching it by
+ * keyboard) shows a + that starts a session in it on the agent its sandbox was last pointed at.
  */
 function AgentItem({ agent, active }: Readonly<{ agent: AgentView; active: boolean }>) {
   const start = useStartSession();
@@ -67,10 +67,10 @@ function AgentItem({ agent, active }: Readonly<{ agent: AgentView; active: boole
       </SidebarMenuSubButton>
       <button
         type="button"
-        aria-label={`New session on ${agent.id}`}
-        title={unavailable ?? `New session on ${agent.id}`}
-        disabled={unavailable !== undefined}
-        onClick={() => start(agent)}
+        aria-label={`New session in ${agent.id}`}
+        title={unavailable ?? (agent.sandboxAgent ? `New session in ${agent.id}` : undefined)}
+        disabled={unavailable !== undefined || !agent.sandboxAgent}
+        onClick={() => agent.sandboxAgent && start({ agent: agent.sandboxAgent.name, workspace: agent.id })}
         className="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-sidebar-foreground/70 opacity-0 outline-hidden group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-0 [&>svg]:size-3.5"
       >
         <Plus />
@@ -203,12 +203,12 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {/* Agents opens the Agents list; each Agent opens its page, which opens on its sessions. */}
+              {/* Workspaces opens the workspaces list; each opens its page, which opens on its sessions. */}
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={agentsActive} tooltip="Agents">
+                <SidebarMenuButton asChild isActive={agentsActive} tooltip="Workspaces">
                   <Link to={agentsPath()}>
                     <Bot />
-                    <span>Agents</span>
+                    <span>Workspaces</span>
                     {catalog.status === "Ready" ? (
                       <span className="tabular-nums text-sidebar-foreground/70">
                         ({catalog.agents.length})
@@ -222,19 +222,19 @@ export function AppSidebar({
                   ))}
                   {catalog.status === "Ready" && agents.length === 0 ? (
                     <SidebarMenuSubItem>
-                      <span className="block px-2 py-1 text-xs text-muted-foreground">No Agents yet</span>
+                      <span className="block px-2 py-1 text-xs text-muted-foreground">No workspaces yet</span>
                     </SidebarMenuSubItem>
                   ) : null}
                   {catalog.status === "Failed" ? (
                     <SidebarMenuSubItem>
-                      <span className="block px-2 py-1 text-xs text-muted-foreground">Agents unavailable</span>
+                      <span className="block px-2 py-1 text-xs text-muted-foreground">Workspaces unavailable</span>
                     </SidebarMenuSubItem>
                   ) : null}
                   {catalog.status === "Loading" ? (
                     <SidebarMenuSubItem>
                       <span className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
                         <LoaderCircle className="size-3.5 animate-spin" />
-                        Loading Agents
+                        Loading workspaces
                       </span>
                     </SidebarMenuSubItem>
                   ) : null}

@@ -2,7 +2,7 @@
  * Agent folders in Studio: Upload folder and a version's Source view. A folder picked
  * in the browser is hashed with WebCrypto, the files the Runtime does not hold are uploaded by
  * hash (`HEAD`, then `PUT /v1/files/sha256:<hex>`), and the folder is sent by hash to
- * `PUT /v1/agent-manifests/{name}` (`application/vnd.nylorun.folder+json`): first with
+ * `PUT /v1/agents/{name}` (`application/vnd.nylorun.folder+json`): first with
  * `?dryRun=true` for the plan and the compiler's diagnostics, then, on confirm, to save it. The
  * Runtime compiles it, as `nylorun apply` has it do. No React here, so
  * `scripts/agent-folder.test.mjs` runs it without a browser.
@@ -170,7 +170,7 @@ export class FolderRefusedError extends Error {
 }
 
 /**
- * Sends `entries` as agent folder `name` (`PUT /v1/agent-manifests/{name}`): the plan with
+ * Sends `entries` as agent folder `name` (`PUT /v1/agents/{name}`): the plan with
  * `dryRun`, else the save, under `If-Match` when `ifMatch` is given.
  */
 export async function sendFolder(
@@ -192,7 +192,7 @@ export async function sendFolder(
   options: { dryRun?: boolean; ifMatch?: number; signal?: AbortSignal },
 ): Promise<AgentManifestPlan | SaveAgentManifestResponse> {
   const response = await runtime.fetch(
-    `/v1/agent-manifests/${encodeURIComponent(name)}${options.dryRun ? "?dryRun=true" : ""}`,
+    `/v1/agents/${encodeURIComponent(name)}${options.dryRun ? "?dryRun=true" : ""}`,
     {
       method: "PUT",
       headers: {

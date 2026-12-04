@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import { testPool } from "../support/store.js";
 import { manifestOf } from "../support/agents.js";
@@ -24,14 +23,14 @@ it("answers normally in a process whose Request and Response @hono/node-server r
   // `@hono/node-server` reports an answer it failed to write here, then destroys the response.
   const errors = vi.spyOn(console, "error");
   const root = await mkdtemp(join(tmpdir(), "nylorun-foreign-globals-"));
-  const rt = await startEphemeralRuntime({
+  const rt = await startEphemeralRuntime({ protocol: 18,
     database: testPool(),
     hostRoot: root,
     model: { kind: "fixture" },
   });
   try {
     const headers = {
-      "nylorun-protocol": String(PROTOCOL_VERSION),
+      "nylorun-protocol": "18",
       "nylorun-tenant": rt.tenantId,
       authorization: `Bearer ${rt.applicationKey}`,
       "content-type": "application/json",

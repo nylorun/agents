@@ -1,24 +1,25 @@
 /**
- * Agent manifests (protocol 16): `client.agentManifests`. An agent manifest (v8) is one
- * named, versioned document with what runs inside the agent loop (`harness`: the harness's id,
+ * Agents (protocol 19): `client.agents`. An agent is a named, versioned definition, its agent
+ * manifest (v8): one document with what runs inside the agent loop (`harness`: the harness's id,
  * instructions, tools, skills, MCP servers, plugins, output schema, the harness's own `loop`
  * settings, memory; or a flow, `kind: "workflow"`) and what the Runtime provides around it
  * (`runtime`: kind, image, network, setup, files, limits, secret slots). The Runtime checks the
- * two against each other when it is saved (`422 manifest_inconsistent`); an Agent
- * (`client.agents`) is made from one version.
+ * two against each other when it is published (`422 manifest_inconsistent`). A session
+ * (`createSession`) names an agent, `name` (its latest version) or `name@n`, and keeps that
+ * version for its life.
  *
- * `save` also takes an agent manifest v9 document (an agent as an Agent Plugin, `plugin`, with
+ * `publish` also takes an agent manifest v9 document (an agent as an Agent Plugin, `plugin`, with
  * its Runtime Configuration, `runtime`; Host feature `agent-manifest-v9`): the SDK lowers it as the
  * Runtime will (`lowerManifestV9`) to check it, and sends the v9 document, which the version keeps.
  *
- * `save` takes the document, what `composeManifest` read from a folder, or a built agent or flow
+ * `publish` takes the document, what `composeManifest` read from a folder, or a built agent or flow
  * with the runtime section to run it in: the SDK makes the harness section from the agent's
  * manifest (`harnessSectionOf`), with its skills' `secrets`, `loop` and `memory`. It first
  * uploads the files the manifest names by hash that the Runtime does not hold (skills, a flow's
  * agents' skills, runtime files), and refuses before sending a tool that runs your code or an
  * `approval`, as the Runtime runs agents from their manifests alone.
  *
- * `saveFolder` and `planFolder` take an agent folder (`packFolder`): they compile it
+ * `publishFolder` and `planFolder` take an agent folder (`packFolder`): they compile it
  * first with the Runtime's compiler and refuse one that does not compile (`FolderInvalidError`),
  * upload its files by hash, and send the folder, which the Runtime compiles again and keeps as the
  * version's source.
@@ -83,7 +84,7 @@ export type AgentManifestDocument =
     })
   | (AgentManifestV9 & { readonly $schema?: string });
 
-/** An agent manifest made from a built agent or flow (as `saveAgent` took it before protocol 16). */
+/** An agent manifest made from a built agent or flow. */
 export interface AgentManifestFromAgent {
   readonly agent: AgentSource | BuiltWorkflow;
   /** The manifest's name. Default: the agent's id. */
@@ -94,13 +95,13 @@ export interface AgentManifestFromAgent {
   readonly metadata?: JsonObject;
   /** The harness that runs the loop (`harness.id`). Default ours, `nylorun`. */
   readonly harness?: string;
-  /** What the Runtime provides around the loop. Without it, an Agent made from it is kind `none`. */
+  /** What the Runtime provides around the loop. Without it, its sessions' sandbox is kind `none`. */
   readonly runtime?: RuntimeSection;
   /** The harness's own settings (`harness.loop`), passed to it in `turn.start`. */
   readonly loop?: JsonObject;
   /**
-   * Turns on the Agent's memory (`harness.memory`): `access` `read_write` (the default) or
-   * `read_only`, and `instructions` on what to remember. An agent's only, not a flow's.
+   * The agent's memory (`harness.memory`): refused at publish (`builtin_unavailable`) until
+   * memory comes back as a workspace feature.
    */
   readonly memory?: AgentMemorySettings;
 }
@@ -121,11 +122,11 @@ export interface ComposedManifest {
 
 export type AgentManifestInput = AgentManifestDocument | AgentManifestFromAgent | ComposedManifest;
 
-/** File bytes to upload before a save, by `sha256:<hex>` (`runtimeFiles(...).bytes`, or sources). */
+/** File bytes to upload before a publish, by `sha256:<hex>` (`runtimeFiles(...).bytes`, or sources). */
 export type DefinitionFiles = ReadonlyMap<string, SkillFileSource> | Readonly<Record<string, Uint8Array>>;
 
 export interface AgentManifestSaveOptions {
-  /** The version you read (`0` for none yet): a save over a newer one is `412 manifest_changed`. */
+  /** The version you read (`0` for none yet): a publish over a newer one is `412 manifest_changed`. */
   ifMatch?: number;
   requestId?: string;
   /** More files to upload when the Runtime lacks them (a document's runtime files by hash). */
@@ -269,7 +270,7 @@ interface Prepared {
 }
 
 /**
- * Refuses, before anything is sent, a save the Runtime would refuse with `builtin_unavailable`:
+ * Refuses, before anything is sent, a publish the Runtime would refuse with `builtin_unavailable`:
  * a manifest that uses memory or triggers.
  */
 function refuseBuiltins(manifest: AgentManifestV8): void {
@@ -324,13 +325,14 @@ function prepare(input: AgentManifestInput): Prepared {
   return { manifest, lowered: manifest, files: new Map(), gaps: [] };
 }
 
-export class AgentManifestsClient {
+/** The Tenant's agents: `client.agents`. */
+export class AgentDefinitionsClient {
   constructor(private readonly transport: Transport) {}
 
   private path(name: string): string {
     if (!isAgentManifestName(name))
-      throw new TypeError(`${name} is not an agent manifest's name: 1-64 letters, digits, '.', '_' and '-'`);
-    return `/v1/agent-manifests/${segment(name)}`;
+      throw new TypeError(`${name} is not an agent's name: 1-64 letters, digits, '.', '_' and '-'`);
+    return `/v1/agents/${segment(name)}`;
   }
 
   private async send<T>(
@@ -352,12 +354,13 @@ export class AgentManifestsClient {
   }
 
   /**
-   * Saves the manifest's next version (`PUT /v1/agent-manifests/{name}`), or answers the latest
-   * unchanged; every Agent that tracks the manifest moves to it. Refused before anything is sent when it
-   * misses its `requires` or, composed, its sections do not fit (`ManifestGapsError`), and when it
-   * uses memory or triggers, which the Runtime no longer saves (`builtin_unavailable`).
+   * Publishes the agent's next version (`PUT /v1/agents/{name}`), or answers the latest
+   * unchanged. Sessions open on it from now on; a session keeps the version it opened on.
+   * Refused before anything is sent when it misses its `requires` or, composed, its sections do
+   * not fit (`ManifestGapsError`), and when it uses memory or triggers, which the Runtime does not
+   * publish (`builtin_unavailable`).
    */
-  async save(input: AgentManifestInput, options: AgentManifestSaveOptions = {}): Promise<SaveAgentManifestResponse> {
+  async publish(input: AgentManifestInput, options: AgentManifestSaveOptions = {}): Promise<SaveAgentManifestResponse> {
     const prepared = prepare(input);
     if (prepared.gaps.length > 0) throw new ManifestGapsError(prepared.manifest.name, prepared.gaps);
     refuseBuiltins(prepared.lowered);
@@ -365,8 +368,8 @@ export class AgentManifestsClient {
   }
 
   /**
-   * What saving the manifest would do (`?dryRun=true`): the version it would answer, each change
-   * by section and path, warnings, errors, and the Agents on older versions. The gaps the SDK
+   * What publishing the agent would do (`?dryRun=true`): the version it would answer, each change
+   * by section and path, warnings and errors. The gaps the SDK
    * finds itself are among `errors`. Its files are uploaded, since they are stored by content.
    */
   async plan(
@@ -380,15 +383,15 @@ export class AgentManifestsClient {
   }
 
   /**
-   * Saves an agent folder (`packFolder`) as its manifest's next version, keeping the folder as the
+   * Publishes an agent folder (`packFolder`) as its agent's next version, keeping the folder as the
    * version's source; `unchanged` when its manifest is. The folder is compiled first, and one that
    * does not compile is refused before anything is sent (`FolderInvalidError`).
    */
-  async saveFolder(folder: PackedFolder, options: Omit<AgentManifestSaveOptions, "files"> = {}): Promise<SaveAgentManifestResponse> {
+  async publishFolder(folder: PackedFolder, options: Omit<AgentManifestSaveOptions, "files"> = {}): Promise<SaveAgentManifestResponse> {
     return this.sendFolder<SaveAgentManifestResponse>(folder, "", options);
   }
 
-  /** What saving an agent folder would do (`?dryRun=true`), with the compiled `manifest` and its `diagnostics`. */
+  /** What publishing an agent folder would do (`?dryRun=true`), with the compiled `manifest` and its `diagnostics`. */
   async planFolder(folder: PackedFolder, options: Omit<AgentManifestSaveOptions, "files" | "requestId"> = {}): Promise<AgentManifestPlan> {
     return this.sendFolder<AgentManifestPlan>(folder, "?dryRun=true", options);
   }
@@ -422,12 +425,12 @@ export class AgentManifestsClient {
     return (await response.json()) as T;
   }
 
-  /** The folder version `version` of manifest `name` was saved from; a version saved as JSON has none (`404`). */
+  /** The folder version `version` of agent `name` was published from; a version published as JSON has none (`404`). */
   async source(name: string, version: number, options: { signal?: AbortSignal } = {}): Promise<AgentManifestSource> {
     return this.transport.json(`${this.path(name)}/versions/${version}/source`, "GET", undefined, options.signal);
   }
 
-  /** The bytes of file `path` in the folder version `version` of manifest `name` was saved from. */
+  /** The bytes of file `path` in the folder version `version` of agent `name` was published from. */
   async sourceFile(name: string, version: number, path: string, options: { signal?: AbortSignal } = {}): Promise<Uint8Array> {
     const response = await this.transport.request(`${this.path(name)}/versions/${version}/source/files/${segment(path)}`, {
       method: "GET",
@@ -438,14 +441,14 @@ export class AgentManifestsClient {
 
   /**
    * What changed from version `from`'s source to version `to`'s: the files added, removed and
-   * changed by path and hash. A version saved as JSON has no source (`404`).
+   * changed by path and hash. A version published as JSON has no source (`404`).
    */
   async sourceDiff(name: string, from: number, to: number, options: { signal?: AbortSignal } = {}): Promise<AgentManifestSourceDiff> {
     const query = new URLSearchParams({ from: String(from), to: String(to) });
     return this.transport.json(`${this.path(name)}/source/diff?${query}`, "GET", undefined, options.signal);
   }
 
-  /** The latest version of manifest `name`, or version `version`. */
+  /** The latest version of agent `name`, or version `version`. */
   async get(name: string, version?: number, options: { signal?: AbortSignal } = {}): Promise<AgentManifestView> {
     return this.transport.json(
       `${this.path(name)}${version === undefined ? "" : `/versions/${version}`}`,
@@ -455,10 +458,10 @@ export class AgentManifestsClient {
     );
   }
 
-  /** Each manifest's latest version. */
+  /** Each agent's latest version. */
   async list(options: { signal?: AbortSignal } = {}): Promise<AgentManifestView[]> {
     const reply = await this.transport.json<{ manifests: AgentManifestView[] }>(
-      "/v1/agent-manifests",
+      "/v1/agents",
       "GET",
       undefined,
       options.signal,
@@ -466,12 +469,12 @@ export class AgentManifestsClient {
     return reply.manifests;
   }
 
-  /** Every version of manifest `name`, newest first, with how many Agents were made from each. */
+  /** Every version of agent `name`, newest first, with how many sessions pinned each (`agents`). */
   async versions(name: string, options: { signal?: AbortSignal } = {}): Promise<AgentManifestVersions> {
     return this.transport.json(`${this.path(name)}/versions`, "GET", undefined, options.signal);
   }
 
-  /** Deletes every version; refused while an Agent was made from one (`409 manifest_in_use`). */
+  /** Deletes every version; refused while a session pins one (`409 agent_in_use`). */
   async delete(name: string, options: { signal?: AbortSignal } = {}): Promise<DeleteAgentManifestResponse> {
     return this.transport.json(this.path(name), "DELETE", undefined, options.signal);
   }

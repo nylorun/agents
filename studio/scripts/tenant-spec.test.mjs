@@ -65,7 +65,7 @@ const status = {
   path: "/var/lib/nylorun",
   checks: { store: true, scheduler: true, model: false, schema: true },
   model: { configured: false },
-  agents: [{ agentId: "a" }, { agentId: "b" }],
+  workspaces: [{ workspaceId: "a" }, { workspaceId: "b" }],
   counts: { sessions: 8, runningSessions: 1, uncertainEffects: 2 },
   sandbox: { backend: "local", retained: 1 },
   harness: { mode: "in-process", connected: 3, workspace: true },

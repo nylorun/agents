@@ -1,13 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
+import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
-import { agentPath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
 import { date, otherSessionsNote } from "@/components/agents";
-import { ForkSheet } from "@/components/agent-fork";
 import { useArtifactSelection } from "@/components/artifacts";
 import { ArtifactSheet } from "@/components/agent-artifacts";
 import {
@@ -34,33 +31,28 @@ const bytes = (n: number) =>
         : `${(n / 1024 ** 3).toFixed(2)} GiB`;
 
 /**
- * An Agent's disk versions (Host feature `environment-disk-versions`): keep one
- * between turns (the toolbar's ⋯), and from each row's ⋯ browse its files, put it back, fork a
- * new Agent from it or delete it. The versions are versions of one folder artifact the Agent
- * owns, read through `/v1/artifacts`; a row opens it in the artifact inspector on the right.
+ * A workspace's disk versions (Host feature `environment-disk-versions`): keep one between turns
+ * (the toolbar's ⋯), and from each row's ⋯ browse its files, put it back or delete it. The
+ * versions are versions of one folder artifact the workspace owns, read through `/v1/artifacts`;
+ * a row opens it in the artifact inspector on the right.
  */
 export function AgentDisk({
   tenantId,
   agent,
-  latest,
   onChanged,
 }: {
   tenantId: string;
   agent: AgentView;
-  /** The latest version of the Agent's manifest, when known: a fork may move to it. */
-  latest?: number;
   onChanged: () => void;
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
-  const navigate = useNavigate();
   const id = agent.id;
   const selection = useArtifactSelection("disk");
-  const load = useCallback((signal: AbortSignal) => sdk.agents.versions(id, { signal }), [sdk, id]);
+  const load = useCallback((signal: AbortSignal) => sdk.workspaces.versions(id, { signal }), [sdk, id]);
   const read = useRead(load);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [forking, setForking] = useState<number>();
   const operation = agent.disk?.operation ?? undefined;
   const others = otherSessionsNote(agent);
 
@@ -82,7 +74,7 @@ export function AgentDisk({
   }
   const snapshot = () =>
     run(async () => {
-      const kept = await sdk.agents.snapshot(id);
+      const kept = await sdk.workspaces.snapshot(id);
       return kept.unchanged
         ? `The disk had not changed: version ${kept.version} is the latest.`
         : `Kept version ${kept.version}: ${kept.files.toLocaleString()} entries, ${bytes(kept.bytes)} (${bytes(kept.storedBytes)} stored) in ${kept.durationMs} ms.`;
@@ -99,7 +91,7 @@ export function AgentDisk({
         )
       )
         return undefined;
-      const restored = await sdk.agents.restore(id, version);
+      const restored = await sdk.workspaces.restore(id, version);
       return restored.status === "done"
         ? `Restored version ${restored.restored}.`
         : `Restoring version ${restored.restored}: the next turn waits until the new volume is seeded.`;
@@ -107,7 +99,7 @@ export function AgentDisk({
   const remove = (version: number) =>
     run(async () => {
       if (!window.confirm(`Delete version ${version} of ${id}'s disk? This cannot be undone.`)) return undefined;
-      await sdk.agents.deleteVersion(id, version);
+      await sdk.workspaces.deleteVersion(id, version);
       if (selection.id && selection.version === version) selection.update({ selected: null, version: null, file: null });
       return `Deleted version ${version}.`;
     });
@@ -119,7 +111,6 @@ export function AgentDisk({
   const actions = (version: number): MenuAction[] => [
     ...(versions?.artifactId ? [{ label: "Browse", onSelect: () => browse(version) }] : []),
     { label: "Restore…", onSelect: () => void restore(version), disabled: acting || operation !== undefined },
-    { label: "Fork into a new Agent…", onSelect: () => setForking(version), disabled: acting },
     { label: "Delete…", onSelect: () => void remove(version), destructive: true, separated: true, disabled: acting },
   ];
   const count = versions?.versions.length ?? 0;
@@ -201,19 +192,6 @@ export function AgentDisk({
           tenantId={tenantId}
           selection={selection}
           onClose={() => selection.update({ selected: null, version: null, tab: null, file: null })}
-        />
-      ) : null}
-      {forking !== undefined ? (
-        <ForkSheet
-          tenantId={tenantId}
-          source={agent}
-          disk={forking}
-          {...(latest === undefined ? {} : { latest })}
-          onClose={() => setForking(undefined)}
-          onForked={(created) => {
-            setForking(undefined);
-            navigate(agentPath(created.id));
-          }}
         />
       ) : null}
     </div>

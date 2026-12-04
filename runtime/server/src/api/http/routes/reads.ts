@@ -113,7 +113,7 @@ export async function sessionPage(
   if (filters.ownerUserId !== undefined) requireApplication(scope);
   return readStoreOf(ctx).sessions({ ...filters, ...more }, { limit: await pageSize(ctx, limit), cursor }, readAccess(scope));
 }
-export function readRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+export function readRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
   const v19 = protocol === 19;
   const sessionId = z.object({ sessionId: z.string() });
   const turnQuery = z.object({ turnId: z.string().optional() }).strict();
