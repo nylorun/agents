@@ -39,7 +39,6 @@ import {
   resolveNetwork,
 } from "./policy.js";
 import {
-  parseSandboxPreference,
   reportSelection,
   selectSandboxBackend,
   type SandboxSelection,
@@ -134,9 +133,8 @@ export interface SandboxManagerOptions {
   readonly scope: string;
   /** Where the workspaces' compute records are kept. */
   readonly records: SandboxRecords;
+  /** Where its sandboxes run: the first available one is used. */
   readonly backends: readonly SandboxBackend[];
-  /** `auto` or `virtual`. Undefined means an invalid NYLORUN_SANDBOX value. */
-  readonly preference: string | undefined;
   /** Delete sandboxes on close (the Runtime's store does not outlive the process). */
   readonly ephemeral: boolean;
   /** Writes a session event (in core, in its own transaction; in a harness, as a claim). */
@@ -215,16 +213,7 @@ export class SandboxManager {
 
   /** Backends are probed once, on first use, and the choice holds for the life of the Runtime. */
   get ready(): Promise<SandboxSelection> {
-    if (!this.selection) {
-      const preference = parseSandboxPreference(this.options.preference);
-      this.selection = preference
-        ? selectSandboxBackend(this.options.backends, preference)
-        : Promise.resolve({
-            preference: "auto",
-            reason: `NYLORUN_SANDBOX='${this.options.preference}' is not valid; use auto or virtual`,
-            probes: [],
-          });
-    }
+    this.selection ??= selectSandboxBackend(this.options.backends);
     return this.selection;
   }
 

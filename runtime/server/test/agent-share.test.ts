@@ -106,7 +106,7 @@ it("shares the workspace of one Agent between sessions, and runs their turns at 
   const { model, open: release } = gated("none");
   const { tenant, headers, call, open, message, view, until, settled } = await boot(model);
   const bot = Agent({ id: "bot", name: "bot" }).instructions("Work.").build();
-  await deploy(tenant.url, headers, bot, { id: "team/ws", runtime: { kind: "virtual" } });
+  await deploy(tenant.url, headers, bot, { id: "team/ws", runtime: { kind: "pod" } });
   await open("solo-a", "team/ws", "ada");
   await open("solo-b", "team/ws", "bob");
 
@@ -143,7 +143,7 @@ it("runs a flow tree's turns and another session's turn on one Agent together", 
       ),
     )
     .build();
-  await deploy(tenant.url, headers, desk, { id: "desk/ws", runtime: { kind: "virtual" } });
+  await deploy(tenant.url, headers, desk, { id: "desk/ws", runtime: { kind: "pod" } });
   await open("desk-1", "desk/ws", "ada");
   await open("outsider", "desk/ws", "ada");
 
@@ -175,7 +175,7 @@ it("refuses the protocol 10 { session } share as an unknown field", { timeout: 6
   const { tenant, headers, call, open } = await boot(model);
   await deploy(tenant.url, headers, Agent({ id: "bot", name: "bot" }).instructions("Work.").build(), {
     id: "lead/ws",
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
   await open("lead-1", "lead/ws", "ada");
   const refused = await call("PUT", "/v1/sessions/helper-1", {

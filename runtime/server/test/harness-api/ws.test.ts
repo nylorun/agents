@@ -1,11 +1,12 @@
 /**
  * The harness service over WebSocket: the Harness API listener accepts only the harness
- * credential, on its path, with its header and an allowed Host; and a harness process with its
- * own sandbox and no store runs a turn with `bash`, claims its sandbox events, serves the
- * session's sandbox routes, and leaves them `503` once it is gone.
+ * credential, on its path, with its header and an allowed Host; and a harness process with no
+ * store and no sandbox of its own runs a turn with `bash` in the Agent's computer and claims its
+ * sandbox events, while the session's sandbox routes reach the computer from core, with or
+ * without a harness connected.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,7 +101,7 @@ const bashOnce: ModelProvider = async (effect) => {
   };
 };
 
-it("runs a turn with bash in a harness service with its own sandbox and no store", async () => {
+it("runs a turn with bash in the Agent's computer from a harness service with no store and no sandbox of its own", async () => {
   const runtime = await boot({ harness: "remote", modelProvider: bashOnce });
   cleanups.push(() => runtime.close());
   const listener = await listen(runtime);
@@ -132,7 +133,7 @@ it("runs a turn with bash in a harness service with its own sandbox and no store
   expect(status.body.harness).toEqual({ mode: "remote", connected: 1, workspace: true });
 
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("Use the sandbox.").build();
-  await deploy(runtime.url, server, agent, { id: "ws/u", runtime: { kind: "virtual" } });
+  await deploy(runtime.url, server, agent, { id: "ws/u", runtime: { kind: "pod" } });
   expect((await api("PUT", "/v1/sessions/s1", { requestId: "s", agent: "ws/u", ownerUserId: "u" })).status).toBe(200);
   await api("POST", "/v1/sessions/s1/commands", { type: "message", requestId: "m", idempotencyKey: "m", content: "go" });
   let view: any;
@@ -143,39 +144,43 @@ it("runs a turn with bash in a harness service with its own sandbox and no store
   }
   expect(view.status).toBe("completed");
 
-  // The harness's sandbox events are in the session's log, and its workspace's row in core's table.
+  // The harness claims its sandbox events: the Agent's computer, reached through the gateway.
   const items = (await api("GET", "/v1/sessions/s1/items")).body.items as { type: string; payload: any }[];
-  expect(items.filter((item) => item.type === "environment.state").map((item) => item.payload.state)).toEqual([
-    "creating",
-    "running",
+  expect(
+    items.filter((item) => item.type === "environment.state").map((item) => [item.payload.state, item.payload.backend])
+  ).toEqual([
+    ["creating", "computer"],
+    ["running", "computer"],
   ]);
   expect(items.find((item) => item.type === "environment.exec")?.payload).toMatchObject({ tool: "bash", outcome: "completed" });
-  const rows = await withTestSessionStore(runtime, (store) => store.tx((t) => t.listSandboxes<any>()));
-  expect(rows).toEqual([expect.objectContaining({ sessionId: "s1", state: "running", backend: "virtual" })]);
 
-  // The workspace lives in the harness's directory; the Runtime's own holds none.
-  expect(existsSync(join(paths.sandboxes, "records.json"))).toBe(true);
-  expect(readdirSync(paths.sandboxes).filter((name) => name.startsWith("nylorun-"))).toEqual([rows[0].key]);
+  // The workspace lives in the computer: neither the harness nor the Runtime holds one.
+  const pods = join(runtime.root, "pods");
+  const [pod, ...others] = readdirSync(pods);
+  expect(others).toEqual([]);
+  expect(readFileSync(join(pods, pod!, "workspace", "note.txt"), "utf8")).toBe("hi\n");
+  expect(existsSync(paths.sandboxes) ? readdirSync(paths.sandboxes) : []).toEqual([]);
   const runtimeSandboxes = join(runtime.root, "tenant", "sandboxes");
   expect(existsSync(runtimeSandboxes) ? readdirSync(runtimeSandboxes) : []).toEqual([]);
 
-  // The session's sandbox route goes to the harness's workspace.
+  // The session's sandbox route reads the computer's workspace.
   const read = await api("POST", "/v1/sessions/s1/sandbox/read", { path: "note.txt" });
   expect(read.status).toBe(200);
   expect(JSON.stringify(read.body)).toContain("hi");
 
   // The Tenant sweep keeps the workspace of a session that exists.
   await (runtime.handle as { worker?: { sweep(): Promise<void> } }).worker!.sweep();
-  expect(readdirSync(paths.sandboxes).filter((name) => name.startsWith("nylorun-"))).toEqual([rows[0].key]);
+  expect(existsSync(join(pods, pod!, "workspace", "note.txt"))).toBe(true);
 
-  // Without a harness serving workspaces, the route is refused.
+  // Core reaches the computer itself: the route answers with no harness connected.
   await service.stop(1_000);
   stopped = true;
   for (let i = 0; i < 100 && (await api("GET", "/v1/tenant")).body.harness.connected > 0; i += 1)
     await new Promise((resolve) => setTimeout(resolve, 20));
-  const refused = await api("POST", "/v1/sessions/s1/sandbox/read", { path: "note.txt" });
-  expect(refused.status).toBe(503);
-  expect(refused.body).toMatchObject({ code: "request_rejected" });
+  expect((await api("GET", "/v1/tenant")).body.harness.connected).toBe(0);
+  const after = await api("POST", "/v1/sessions/s1/sandbox/read", { path: "note.txt" });
+  expect(after.status).toBe(200);
+  expect(JSON.stringify(after.body)).toContain("hi");
 });
 
 it("attaches a harness to the Tenant it names, and the Host's own Tenant without a name", async () => {

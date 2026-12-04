@@ -3,6 +3,7 @@
  * (`resolveRecipe`, protocol 11), and the sandbox spec a recipe gives a session (`sandboxSpecOf`)
  * and a pod (`podSandboxSpecOf`).
  */
+import { virtualKindRefusal } from "@nylorun/core/contracts";
 import { describe, expect, it } from "vitest";
 import {
   podSandboxSpecOf,
@@ -23,10 +24,10 @@ const config = effectiveSandboxConfig({
 });
 
 describe("resolveRecipe", () => {
-  it("resolves a virtual recipe within the limits, with no egress unless asked", () => {
+  it("resolves a pod recipe within the limits, with no egress unless asked", () => {
     expect(
       resolveRecipe(
-        "virtual",
+        "pod",
         {
           network: { allowedHosts: ["API.github.com", "registry.npmjs.org", "api.github.com"] },
           resources: { cpus: 2 },
@@ -43,7 +44,7 @@ describe("resolveRecipe", () => {
       },
     });
     // Nothing asked: the Tenant's default resources and no hosts.
-    expect(resolveRecipe("virtual", {}, config)).toEqual({
+    expect(resolveRecipe("pod", {}, config)).toEqual({
       kind: "recipe",
       recipe: {
         resources: { cpus: 1, memory: "1024MiB" },
@@ -53,19 +54,27 @@ describe("resolveRecipe", () => {
       },
     });
     // The built-in defaults without Tenant settings.
-    expect(resolveRecipe("virtual", {}, effectiveSandboxConfig({}))).toMatchObject({
+    expect(resolveRecipe("pod", {}, effectiveSandboxConfig({}))).toMatchObject({
       recipe: { resources: { cpus: 2, memory: "1024MiB" } },
     });
+  });
+
+  it("refuses kind virtual, which was removed, whatever the recipe asks", () => {
+    for (const request of [{}, { network: { allowedHosts: ["api.github.com"] } }])
+      expect(resolveRecipe("virtual", request, config)).toEqual({
+        kind: "error",
+        errors: [virtualKindRefusal("virtual")],
+      });
   });
 
   it("reports every problem at once", () => {
     expect(
       resolveRecipe(
-        "virtual",
+        "pod",
         {
           image: "node:24",
           storage: "5GiB",
-          network: { allowedHosts: ["api.openai.com", "*.example.com"] },
+          network: { allowedHosts: ["api.openai.com", "*.example.com", "*.github.com"] },
           resources: { cpus: 8, memory: "16GiB" },
           harness: "codex",
           lifecycle: { idle: "1h" },
@@ -76,10 +85,8 @@ describe("resolveRecipe", () => {
       kind: "error",
       errors: [
         "lifecycle.idle is 1h; this Tenant allows at most 10m.",
-        "image is for kind pod: a virtual Agent runs no images.",
-        "storage is for kind pod: a virtual Agent has no volume.",
         "network.allowedHosts includes api.openai.com, which this Tenant does not allow.",
-        "network.allowedHosts includes *.example.com; a virtual Agent allows exact host names only, such as example.com.",
+        "network.allowedHosts includes *.github.com, which this Tenant does not allow.",
         "resources.cpus asks for 8; this Tenant allows at most 4.",
         "resources.memory asks for 16384MiB; this Tenant allows at most 8192MiB.",
       ],

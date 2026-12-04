@@ -41,10 +41,10 @@ const model: ModelProvider = async (effect) => {
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model });
   const helper = Agent({ id: "helper", description: "Reads files.", instructions: "Read what you are asked to." });
   const bot = Agent({ id: "bot", instructions: "Help the team.", tools: [helper] }).build();
-  await deploy(runtime.url, headers, bot, { name: "bot", runtime: { kind: "virtual" }, memory: { instructions: "Keep notes." } });
+  await deploy(runtime.url, headers, bot, { name: "bot", runtime: { kind: "pod" }, memory: { instructions: "Keep notes." } });
 });
 
 afterAll(async () => {

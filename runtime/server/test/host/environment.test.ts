@@ -73,7 +73,8 @@ it("configFor stub returns defaults in the Tenant directory", () => {
     expect(tenantConfig.tenantId).toBe(id);
     expect(tenantConfig.mode).toBe("shared");
     expect(tenantConfig.model).toEqual({ kind: "vault" });
-    expect(tenantConfig.sandbox.backend).toBe("auto");
+    // Every sandbox is a pod: the Host gives its Tenants no sandbox backend of their own.
+    expect(tenantConfig.sandbox).toBeUndefined();
     expect(tenantConfig.paths.home).toBe(tenantPaths(realRoot).home);
     expect(tenantConfig.publicUrl).toBeUndefined();
     // NYLORUN_PUBLIC_URL reaches every Tenant: its webhook URLs and OAuth resource.

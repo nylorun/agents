@@ -9,9 +9,9 @@
  *   and a wake logs how long it waited; each stretch of awake time starts with `agent.resumed`.
  * - A command that outlives its turn holds the computer awake: the idle suspend waits until no
  *   command has started or ended for the idle period.
- * - A `virtual` Agent becomes a computer with an explicit `PUT`, keeping its sessions,
- *   memory, vault and triggers, seeded from another Agent's disk version; a save alone does not
- *   move it, and every refusal.
+ * - An Agent saved with kind `virtual` (a removed kind) runs nothing, and moves to a pod with an
+ *   explicit `PUT`, keeping its sessions, memory, vault and triggers, seeded from a disk version of
+ *   its own or of another Agent; a save alone does not move it, and every refusal.
  * - Disk versions copy the computer's own disk (`POST /v1/disk`): a snapshot holds its files, and
  *   a restore and a seed write them onto the computer's new volume, never this machine's.
  */
@@ -30,10 +30,11 @@ import { DISK_MEASURE_COMMAND, signTicket } from "../../src/sandbox/computer.js"
 import { podName } from "../../src/sandbox/pods/name.js";
 import type { ExecRequest, SandboxHandle } from "../../src/sandbox/types.js";
 import type { Logger } from "../../src/tenant/types.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { testTenantPool } from "../support/store.js";
-import { manifestOf, saveManifest } from "../support/agents.js";
+import { manifestOf, saveManifest, writeManifest } from "../support/agents.js";
+import { asVirtual, moveDiskVersions } from "../support/virtual-agents.js";
 
 const APP = "computer-agents-app-key-aaaaaaaaaaa";
 const KEK = Buffer.alloc(32, 5).toString("base64");
@@ -180,7 +181,6 @@ beforeAll(async () => {
       await gate;
       return { output: [{ type: "text", text: "no command" }] };
     },
-    sandbox: { backend: "virtual" },
     logger,
     // The Tenant sweep writes pending seeds, through each computer's own disk route.
     sweepIntervalMs: 1_000,
@@ -286,28 +286,53 @@ describe("disk versions of a computer", { timeout: 90_000 }, () => {
   });
 });
 
-describe("a virtual Agent becomes a computer", { timeout: 90_000 }, () => {
-  /** A virtual Agent `id` of manifest `manifest`, with a session, a memory, a secret and a trigger. */
-  async function virtualAgent(id: string, manifest: string): Promise<void> {
-    await save(manifest, { kind: "virtual" }, { memory: true });
+describe("an Agent saved with kind virtual moves to a pod", { timeout: 90_000 }, () => {
+  /**
+   * Agent `id` of manifest `manifest`, kind `virtual` as stored before that kind was removed, with
+   * a session `session` opened before, a memory, a secret and a trigger.
+   */
+  async function virtualAgent(id: string, manifest: string, session?: string): Promise<void> {
+    await save(manifest, { kind: "none" }, { memory: true });
     expect((await call("PUT", path(id), { manifest, owner: "app:ada" })).status).toBe(200);
     expect((await call("PUT", `${path(id)}/memories/notes.md`, { content: "remember this" })).status).toBe(200);
     expect((await call("PUT", `${path(id)}/secrets/REGION`, { type: "environment_variable", value: "eu-west-1" })).status).toBe(200);
     const trigger = await call("PUT", `${path(id)}/triggers/weekly`, { schedule: "0 9 * * 1", session: "new", prompt: "Report." });
     expect(trigger.status, JSON.stringify(trigger.body)).toBe(200);
+    if (session) await open(session, id);
+    await asVirtual(runtime.tenantId, id, manifest, { root: runtime.root, ...(session ? { sessions: [session] } : {}) });
+  }
+  /** A pod Agent `id` with a file in its disk's version 1. */
+  async function withDiskVersion(id: string, manifest: string, owner: string, file: string): Promise<void> {
+    await save(manifest, { kind: "pod" });
+    expect((await call("PUT", path(id), { manifest, owner })).status).toBe(200);
+    const session = `${manifest}-s`;
+    expect((await call("PUT", `/v1/sessions/${session}`, { requestId: `open-${session}`, agent: id, ownerUserId: owner })).status).toBe(200);
+    const wrote = await call("POST", `/v1/sessions/${session}/sandbox/bash`, { command: `echo from ${id} > ${file}` });
+    expect(wrote.status, JSON.stringify(wrote.body)).toBe(200);
+    const snapshot = await call("POST", `${path(id)}/snapshot`);
+    expect(snapshot.status, JSON.stringify(snapshot.body)).toBe(201);
   }
 
-  it("keeps its sessions, memory, vault and triggers, seeded from another Agent's disk version", async () => {
-    // The source: a virtual Agent with a file in its disk's version 1.
-    await save("move-source", { kind: "virtual" });
-    expect((await call("PUT", path("move/source"), { manifest: "move-source", owner: "app:ada" })).status).toBe(200);
-    await open("move-src-s", "move/source");
-    expect((await call("POST", "/v1/sessions/move-src-s/sandbox/write", { path: "seeded.txt", content: "from the source\n" })).status).toBe(200);
-    expect((await call("POST", `${path("move/source")}/snapshot`)).status).toBe(201);
+  it("runs nothing until it moves, then keeps its sessions, memory, vault and triggers, seeded from a disk version", async () => {
+    await withDiskVersion("move/source", "move-source", "app:ada", "seeded.txt");
+    await virtualAgent("move/bot", "move-bot", "move-s1");
+    expect(await view("move/bot")).toMatchObject({ kind: "virtual", compute: { state: "stopped" } });
 
-    await virtualAgent("move/bot", "move-bot");
-    await open("move-s1", "move/bot");
-    await message("move-s1");
+    // It runs no turn, opens no session and copies no disk until it moves.
+    const turn = await call("POST", "/v1/sessions/move-s1/commands", { type: "message", requestId: "v1", idempotencyKey: "v1", content: "hi" });
+    expect(turn.status).toBe(409);
+    expect(turn.body).toMatchObject({ code: "virtual_sandbox_removed", details: { agentId: "move/bot" } });
+    expect(turn.body.message).toContain('save move-bot with runtime.kind "pod", then PUT /v1/agents/move%2Fbot');
+    const second = await call("PUT", "/v1/sessions/move-s2", { requestId: "open-move-s2", agent: "move/bot", ownerUserId: "app:ada" });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("virtual_sandbox_removed");
+    expect((await call("POST", `${path("move/bot")}/snapshot`)).body.code).toBe("virtual_sandbox_removed");
+    // Its version makes no new Agent, and a save of kind virtual is refused.
+    const made = await call("PUT", path("move/new"), { manifest: "move-bot@1" });
+    expect(made.status).toBe(409);
+    expect(made.body.code).toBe("virtual_sandbox_removed");
+    const refused = await writeManifest(runtime.url, headers, manifestOf(bot, { name: "move-bot", runtime: { kind: "virtual" } }));
+    expect(refused).toMatchObject({ status: 400, body: { code: "virtual_sandbox_removed" } });
 
     // A save of a pod version moves nothing: the Agent stays virtual on version 1.
     await save("move-bot", { kind: "pod" }, { memory: true });
@@ -327,67 +352,58 @@ describe("a virtual Agent becomes a computer", { timeout: 90_000 }, () => {
     expect((await call("GET", `${path("move/bot")}/secrets`)).body.secrets.map((secret: { name: string }) => secret.name)).toEqual(["REGION"]);
     expect((await call("GET", `${path("move/bot")}/triggers`)).body.triggers.map((trigger: { id: string }) => trigger.id)).toContain("weekly");
 
-    // The seed is written onto the computer's own disk (the sweep, or its first open in a harness).
+    // The seed is written onto the pod's own disk (the sweep, or its first open in a harness).
     const name = nameOf("move/bot");
     expect(fake.sandboxes.has(name)).toBe(true);
     await until("seeded", () => view("move/bot"), (body) => body.disk.operation === null);
-    expect(readFileSync(join(workspaces.get(name)!, "seeded.txt"), "utf8")).toBe("from the source\n");
+    expect(readFileSync(join(workspaces.get(name)!, "seeded.txt"), "utf8")).toBe("from move/source\n");
 
-    // Its session's next command runs on the computer.
-    const answer = await bash("move-s1", "echo on the computer");
+    // Its session's next command and turn run on the pod.
+    const answer = await bash("move-s1", "echo on the pod");
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-    expect(JSON.stringify(answer.body)).toContain("on the computer");
-    expect(ran.get(name)).toContain("echo on the computer");
+    expect(JSON.stringify(answer.body)).toContain("on the pod");
+    expect(ran.get(name)).toContain("echo on the pod");
     await message("move-s1");
     expect((await call("GET", "/v1/sessions/move-s1")).body.status).toBe("completed");
   });
 
-  it("refuses while a turn runs, another kind change, and a from of another owner", async () => {
-    await virtualAgent("move/busy", "move-busy");
-    await save("move-busy", { kind: "pod" }, { memory: true });
-    await open("move-busy-s", "move/busy");
-    let release!: () => void;
-    gate = new Promise((resolve) => (release = resolve));
-    try {
-      await send("move-busy-s");
-      await until("the turn runs", async () => (await call("GET", "/v1/sessions/move-busy-s")).body, (body) => body.activeTurnId !== null);
-      const busy = await call("PUT", path("move/busy"), { manifest: "move-busy" });
-      expect(busy.status).toBe(409);
-      expect(busy.body.code).toBe("agent_busy");
-      expect((await view("move/busy")).kind).toBe("virtual");
-    } finally {
-      release();
-      gate = undefined;
-    }
-    await until("the turn ends", async () => (await call("GET", "/v1/sessions/move-busy-s")).body, (body) => body.activeTurnId === null);
-    expect((await call("PUT", path("move/busy"), { manifest: "move-busy" })).body.kind).toBe("pod");
+  it("starts its new volume from a disk version of its own", async () => {
+    // Its disk versions, made before the upgrade, stay: here, taken over from a pod Agent.
+    await withDiskVersion("own/disk", "own-disk", "app:ada", "kept.txt");
+    await virtualAgent("own/bot", "own-bot");
+    await moveDiskVersions(runtime.tenantId, "own/disk", "own/bot");
+    await save("own-bot", { kind: "pod" }, { memory: true });
+    const moved = await call("PUT", path("own/bot"), { manifest: "own-bot", from: { agent: "own/bot", version: "latest" } });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.disk.operation).toMatchObject({ kind: "seed", version: 1 });
+    await until("seeded", () => view("own/bot"), (body) => body.disk.operation === null);
+    expect(readFileSync(join(workspaces.get(nameOf("own/bot"))!, "kept.txt"), "utf8")).toBe("from own/disk\n");
+  });
 
-    // From a pod back to virtual: fixed.
+  it("refuses another kind change, and a from of another owner", async () => {
+    // From a pod to virtual: the kind is refused at save, before any move.
     await sleepingComputer("move/pod", "move-pod");
-    await save("move-pod", { kind: "virtual" });
-    const back = await call("PUT", path("move/pod"), { manifest: "move-pod@2" });
-    expect(back.status).toBe(409);
-    expect(back.body).toMatchObject({ code: "agent_fixed_field", details: { fields: [{ field: "kind", from: "pod", to: "virtual" }] } });
+    const back = await writeManifest(runtime.url, headers, manifestOf(bot, { name: "move-pod", runtime: { kind: "virtual" } }));
+    expect(back).toMatchObject({ status: 400, body: { code: "virtual_sandbox_removed" } });
+
+    // From virtual to none: a fixed field.
+    await virtualAgent("move/none", "move-none");
+    await save("move-none", { kind: "none" });
+    const none = await call("PUT", path("move/none"), { manifest: "move-none@2" });
+    expect(none.status).toBe(409);
+    expect(none.body).toMatchObject({ code: "agent_fixed_field", details: { fields: [{ field: "kind", from: "virtual", to: "none" }] } });
 
     // A disk version of an Agent with another owner.
-    await save("move-other", { kind: "virtual" });
-    expect((await call("PUT", path("move/other"), { manifest: "move-other", owner: "app:bob" })).status).toBe(200);
+    await withDiskVersion("move/other", "move-other", "app:bob", "x.txt");
     await virtualAgent("move/guarded", "move-guarded");
     await save("move-guarded", { kind: "pod" }, { memory: true });
-    const other = await call("PUT", path("move/guarded"), { manifest: "move-guarded", from: { agent: "move/source", version: 1 } });
-    expect(other.status).toBe(200);
-    await virtualAgent("move/guarded2", "move-guarded2");
-    await save("move-guarded2", { kind: "pod" }, { memory: true });
-    await call("PUT", "/v1/sessions/move-other-s", { requestId: "open-move-other-s", agent: "move/other", ownerUserId: "app:bob" });
-    await call("POST", "/v1/sessions/move-other-s/sandbox/write", { path: "x.txt", content: "x" });
-    expect((await call("POST", `${path("move/other")}/snapshot`)).status).toBe(201);
-    const refused = await call("PUT", path("move/guarded2"), { manifest: "move-guarded2", from: { agent: "move/other", version: 1 } });
+    const refused = await call("PUT", path("move/guarded"), { manifest: "move-guarded", from: { agent: "move/other", version: 1 } });
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("agent_owner_mismatch");
-    expect((await view("move/guarded2")).kind).toBe("virtual");
+    expect((await view("move/guarded")).kind).toBe("virtual");
 
     // from on an existing Agent whose kind does not change.
-    const plain = await call("PUT", path("move/source"), { manifest: "move-source", from: { agent: "move/bot", version: 1 } });
+    const plain = await call("PUT", path("move/other"), { manifest: "move-other", from: { agent: "move/other", version: 1 } });
     expect(plain.status).toBe(409);
   });
 });

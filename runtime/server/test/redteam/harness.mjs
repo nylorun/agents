@@ -358,7 +358,7 @@ const foreignRecord = await refusal(
     record: {
       key: `tn_00000000000000000000000000/${SESSION_A}`,
       sessionId: SESSION_A,
-      backend: "virtual",
+      backend: "local",
       image: "x",
       state: "running",
       createdAt: now,

@@ -19,7 +19,7 @@ import { manifestOf, saveManifest, writeManifest } from "./support/agents.js";
 
 let runtime: Started;
 beforeAll(async () => {
-  runtime = await boot({ sandbox: { backend: "virtual" } });
+  runtime = await boot({});
   // Agent manifest `bot`, which the Agents here are made from.
   await saveManifest(runtime.url, server, manifestOf(plain));
 });

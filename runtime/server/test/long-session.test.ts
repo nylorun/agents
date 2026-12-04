@@ -78,7 +78,6 @@ it.each([
     const runtime = await startTestTenant({
       applicationKey: APP,
       vaultKek: null,
-      sandbox: { backend: "virtual" },
       modelProvider: model(stats),
     });
     try {
@@ -89,7 +88,7 @@ it.each([
       });
       await client.agentManifests.save({
         agent: Agent({ id: "writer", name: "Writer" }).instructions("Write files.").build(),
-        runtime: { kind: "virtual" },
+        runtime: { kind: "pod" },
       });
       await client.agents.put("env-long", { manifest: "writer" });
       const session = await client.createSession({ id: "long", agent: "env-long", ownerUserId: "ada" });

@@ -124,7 +124,6 @@ beforeAll(async () => {
   runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: scriptedModel(),
   });
   const client = createClient({
@@ -144,7 +143,7 @@ beforeAll(async () => {
   // Each agent's manifest, with a sandbox that holds the files it writes, and an Agent of the
   // same id made from it: the handler's paths name the Agents (protocol 16).
   for (const agent of built) {
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
     await client.agents.put(agent.id, { manifest: agent.id });
   }
   // The guarded agent's save waits for a person.

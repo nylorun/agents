@@ -51,7 +51,7 @@ it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30
       ),
     )
     .build();
-  await deploy(tenant.url, headers, desk, { id: "desks/user-1", runtime: { kind: "virtual" } });
+  await deploy(tenant.url, headers, desk, { id: "desks/user-1", runtime: { kind: "pod" } });
 
   const opened = await openSession(tenant.url, headers, "desk-session", { agent: "desks/user-1", ownerUserId: "user-1" });
   expect(opened.status, await opened.clone().text()).toBe(200);

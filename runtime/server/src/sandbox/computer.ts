@@ -405,12 +405,14 @@ async function runSetup(
 }
 
 /**
- * A SandboxManager per computer, for core's own uses: its backend opens the computer with
- * `computerAccess` (no setup run: the harness's `computer.open` does that before a turn's tools).
+ * A SandboxManager per computer. For core's own uses its backend opens the computer with
+ * `computerAccess` (no setup run: the harness's `computer.open` does that before a turn's tools);
+ * for the Tenant's in-process harness, `open` is `openComputer`, what `computer.open` answers.
  */
 export function computerManagers(
   ctx: () => TenantContext,
   emit: ConstructorParameters<typeof SandboxManager>[0]["emit"],
+  open: (ctx: TenantContext, id: string, signal?: AbortSignal) => Promise<ComputerAccess> = computerAccess,
 ): (environmentId: string) => SandboxManager {
   const managers = new Map<string, SandboxManager>();
   return (environmentId) => {
@@ -421,14 +423,13 @@ export function computerManagers(
         records: memorySandboxRecords(),
         backends: [
           computerBackend({
-            open: (signal) => computerAccess(ctx(), environmentId, signal),
+            open: (signal) => open(ctx(), environmentId, signal),
             // After a restore or a recovery the Agent is on a new computer: a disk copy onto its
             // new volume (or a command) must not reach the last one.
             isCurrent: async (access) =>
               access.url === (await currentComputerUrl(ctx(), environmentId).catch(() => undefined)),
           }),
         ],
-        preference: "auto",
         ephemeral: false,
         emit,
       });

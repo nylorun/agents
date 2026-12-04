@@ -3,8 +3,6 @@ import type { Logger, TenantConfig } from "../tenant/types.js";
 
 /**
  * Builds the TenantConfig of the Host's Tenant for `openTenantRuntime`.
- * The sandbox backend here is the Host default; a Tenant's seeded `sandbox.backend`
- * setting overrides it when the Tenant opens.
  */
 export function configForFactory(options: {
   hostRoot: string;
@@ -33,12 +31,10 @@ export function configForFactory(options: {
 }): (id: string) => TenantConfig {
   return (id: string): TenantConfig => {
     const tenant = options.hosted ? hostedTenantPaths(options.hostRoot, id) : tenantPaths(options.hostRoot);
-    const sandboxBackend: TenantConfig["sandbox"]["backend"] = "auto";
     return {
       tenantId: id,
       mode: options.mode ?? "shared",
       paths: tenant,
-      sandbox: { backend: sandboxBackend },
       model: options.model ?? { kind: "vault" },
       ...(options.delivery ? { delivery: options.delivery } : {}),
       ...(options.issuers && !options.hosted ? { issuers: options.issuers } : {}),

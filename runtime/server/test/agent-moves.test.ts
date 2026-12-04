@@ -19,7 +19,7 @@ const bot = (instructions: string) => Agent({ id: "bot", name: "bot" }).instruct
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
-  runtime = await startTestTenant({ mode: "test", applicationKey: APP, vaultKek: null, sandbox: { backend: "virtual" } });
+  runtime = await startTestTenant({ mode: "test", applicationKey: APP, vaultKek: null });
 });
 afterAll(async () => {
   await runtime.close();
@@ -98,14 +98,14 @@ describe("moving an Agent", () => {
   it("refuses a version of another kind: kind, harness and storage are fixed for an Agent's life", async () => {
     expect(await save("kinded", "One.")).toBe(1);
     expect((await call("PUT", agents("kinded/a"), { manifest: "kinded" })).status).toBe(200);
-    expect(await save("kinded", "One.", { kind: "virtual" })).toBe(2);
+    expect(await save("kinded", "One.", { kind: "pod" })).toBe(2);
     // The tracking Agent stays: the save cannot move it.
     expect((await call("GET", agents("kinded/a"))).body).toMatchObject({ resolvedVersion: 1, kind: "none", targetVersion: null });
     const refused = await call("PUT", agents("kinded/a"), { manifest: "kinded@2" });
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({
       code: "agent_fixed_field",
-      details: { fields: [{ field: "kind", from: "none", to: "virtual" }], from: 1, to: 2 },
+      details: { fields: [{ field: "kind", from: "none", to: "pod" }], from: 1, to: 2 },
     });
     const plan = await call("PUT", `${agents("kinded/a")}?dryRun=true`, { manifest: "kinded@2" });
     expect(plan.body.plan).toMatchObject({ applies: "refused", refusals: [{ field: "kind" }] });
@@ -116,7 +116,7 @@ describe("moving an Agent", () => {
       ORDERS_TOKEN: { type: "environment_variable" as const, required: true },
       SPARE: { type: "environment_variable" as const },
     };
-    expect(await save("unset", "One.", { kind: "virtual", secrets: slots })).toBe(1);
+    expect(await save("unset", "One.", { kind: "pod", secrets: slots })).toBe(1);
     expect((await call("PUT", agents("unset/a"), { manifest: "unset" })).body).toMatchObject({
       state: "input_required",
       attention: [{ state: "input_required", reason: "secret_unset: required secret ORDERS_TOKEN unset" }],
@@ -131,10 +131,10 @@ describe("moving an Agent", () => {
   });
 
   it("waits for a required secret the version adds, and moves once it is set", async () => {
-    expect(await save("keyed", "One.", { kind: "virtual" })).toBe(1);
+    expect(await save("keyed", "One.", { kind: "pod" })).toBe(1);
     expect((await call("PUT", agents("keyed/a"), { manifest: "keyed@1" })).status).toBe(200);
     const slots = { TOKEN: { type: "environment_variable" as const, required: true } };
-    expect(await save("keyed", "Two.", { kind: "virtual", secrets: slots })).toBe(2);
+    expect(await save("keyed", "Two.", { kind: "pod", secrets: slots })).toBe(2);
 
     const plan = await call("PUT", `${agents("keyed/a")}?dryRun=true`, { manifest: "keyed@2" });
     expect(plan.body.plan).toMatchObject({ applies: "secrets", missingSecrets: ["TOKEN"] });
@@ -169,13 +169,13 @@ describe("moving an Agent", () => {
   });
 
   it("keeps a secret the version drops in the vault, unused, until a version declares it again", async () => {
-    const v1 = { kind: "virtual" as const, secrets: { MODE: { type: "environment_variable" as const } } };
+    const v1 = { kind: "pod" as const, secrets: { MODE: { type: "environment_variable" as const } } };
     expect(await save("dropped", "One.", v1)).toBe(1);
     expect((await call("PUT", agents("dropped/a"), { manifest: "dropped@1" })).status).toBe(200);
     expect((await call("PUT", agents("dropped/a", "/secrets/MODE"), { value: "fast" })).status).toBe(200);
     expect(await variables("dropped/a")).toEqual({ MODE: "fast" });
 
-    expect(await save("dropped", "Two.", { kind: "virtual", secrets: { LEVEL: { type: "environment_variable" } } })).toBe(2);
+    expect(await save("dropped", "Two.", { kind: "pod", secrets: { LEVEL: { type: "environment_variable" } } })).toBe(2);
     const plan = await call("PUT", `${agents("dropped/a")}?dryRun=true`, { manifest: "dropped@2" });
     expect(plan.body.plan).toMatchObject({ applies: "now", dormantSecrets: ["MODE"] });
     expect((await call("PUT", agents("dropped/a"), { manifest: "dropped@2" })).body).toMatchObject({ resolvedVersion: 2, slots: [{ name: "LEVEL", set: false }] });
@@ -188,10 +188,10 @@ describe("moving an Agent", () => {
   });
 
   it("counts the Agents a save would move in its plan", async () => {
-    expect(await save("counted", "One.", { kind: "virtual" })).toBe(1);
+    expect(await save("counted", "One.", { kind: "pod" })).toBe(1);
     expect((await call("PUT", agents("counted/a"), { manifest: "counted" })).status).toBe(200);
     expect((await call("PUT", agents("counted/b"), { manifest: "counted@1" })).status).toBe(200);
-    const plan = await writeManifest(runtime.url, headers, manifestOf(bot("Two."), { name: "counted", runtime: { kind: "virtual" } }), { dryRun: true });
+    const plan = await writeManifest(runtime.url, headers, manifestOf(bot("Two."), { name: "counted", runtime: { kind: "pod" } }), { dryRun: true });
     expect(plan.body).toMatchObject({ to: 2, behind: 1, moves: { now: 1, nextStart: 0, secrets: 0 } });
     expect((plan.body.warnings as { code: string }[]).map((warning) => warning.code)).toEqual(["agents_move", "agents_behind"]);
   });

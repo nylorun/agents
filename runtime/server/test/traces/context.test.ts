@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent } from "@nylorun/agents";
 import { IDEMPOTENCY_META_KEY } from "../../src/mcp/connect.js";
 import type { ModelProvider } from "../../src/core/provider.js";
-import type { SandboxBackend } from "../../src/sandbox/types.js";
 import { effectSpanOf, traceIdOf, traceparentOf, turnSpanOf } from "../../src/traces/ids.js";
 import { traceKey } from "../../src/traces/key.js";
 import { deploy, type Loop } from "../support/agents.js";
@@ -66,13 +65,13 @@ function oneCall(name: string, args: Record<string, unknown>): ModelProvider {
   };
 }
 
-async function boot(options: { model: ModelProvider; manifest: Loop; sandbox?: SandboxBackend }) {
+/** With `sandbox`, the session is on a pod Agent: its commands run in its computer. */
+async function boot(options: { model: ModelProvider; manifest: Loop; sandbox?: boolean }) {
   const frames: { frame: any }[] = [];
   const runtime = await startTestTenant({
     applicationKey: APP,
     modelProvider: options.model,
     harnessTap: (frame) => frames.push({ frame }),
-    ...(options.sandbox ? { sandbox: { backend: "virtual" as const, backends: [options.sandbox] } } : {}),
   });
   open.push(() => runtime.close());
   const put = async (path: string, body: unknown) => {
@@ -82,7 +81,7 @@ async function boot(options: { model: ModelProvider; manifest: Loop; sandbox?: S
   const agent = options.sandbox ? "ws/s1" : "bot";
   await deploy(runtime.url, headers, options.manifest, {
     id: agent,
-    ...(options.sandbox ? { runtime: { kind: "virtual" as const } } : {}),
+    ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
   });
   await put("/v1/sessions/s1", { requestId: "s1", agent, ownerUserId: "u" });
   const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
@@ -164,31 +163,17 @@ describe("trace context", { timeout: 60_000 }, () => {
   });
 
   it("hands a sandbox command its call's span as TRACEPARENT", async () => {
-    const envs: Record<string, string>[] = [];
-    const backend: SandboxBackend = {
-      name: "virtual",
-      isolation: "process",
-      probe: async () => ({ name: "virtual", isolation: "process", available: true, reason: "test" }),
-      unmet: () => undefined,
-      open: async () => ({
-        async exec(request: { env?: Record<string, string> }) {
-          envs.push(request.env ?? {});
-          return { exitCode: 0, stdout: "ok", stderr: "", killed: false, timedOut: false };
-        },
-        readFile: async () => undefined,
-        writeFile: async () => {},
-        stop: async () => {},
-      }),
-      remove: async () => {},
-      list: async () => [],
-    } as unknown as SandboxBackend;
     const manifest = Agent({ id: "bot", name: "Bot" }).build().manifest;
-    const { runtime, key } = await boot({ model: oneCall("bash", { command: "echo hi" }), manifest, sandbox: backend });
+    const { runtime, key } = await boot({
+      model: oneCall("bash", { command: 'printf %s "$TRACEPARENT"' }),
+      manifest,
+      sandbox: true,
+    });
     const turnId = await say(runtime.url);
     expect(await settled(runtime.url)).toBe("completed");
     const tool = (await items(runtime.url)).find((item) => item.type === "tool.completed")!.payload;
     expect(tool.kind).toBe("sandbox");
-    expect(envs.at(-1)?.TRACEPARENT).toBe(
+    expect(tool.output.stdout).toBe(
       traceparentOf(traceIdOf(key, runtime.tenantId, "s1", turnId), effectSpanOf(key, tool.effectId)),
     );
   });

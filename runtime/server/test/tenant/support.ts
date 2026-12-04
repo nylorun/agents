@@ -78,7 +78,6 @@ export function configForRoot(
     tenantId,
     mode: "test",
     paths: tenantPaths(hostRoot),
-    sandbox: { backend: "virtual" },
     model: { kind: "fixture" },
     logger: silentLogger(),
   });

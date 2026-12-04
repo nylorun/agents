@@ -62,7 +62,6 @@ async function open(provider: ModelProvider, rollover?: { steps: number }) {
   const runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: provider,
     ...(rollover ? { rollover } : {}),
   });
@@ -70,7 +69,7 @@ async function open(provider: ModelProvider, rollover?: { steps: number }) {
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   await client.agentManifests.save({
     agent: Agent({ id: "bot", name: "Bot" }).instructions("Help.").build(),
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
   });
   await client.agents.put("env-s1", { manifest: "bot" });
   const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });

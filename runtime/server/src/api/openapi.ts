@@ -183,7 +183,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
     name: "Agents",
     group: "Agents",
     description:
-      "The live instances of agent manifests: an Agent has a stable id, its manifest version, one sandbox (a virtual workspace, a pod with its own volume, or none), one vault of secrets for its shell and MCP servers, its disk versions, and its sessions. Its `state` says whether it is working, sleeping, needs a person (`input_required`), is failing or paused. Create or find one from a saved manifest, watch its lifecycle, stop, reset, fork or delete it, and write its secrets. In `@nylorun/agents`.",
+      "The live instances of agent manifests: an Agent has a stable id, its manifest version, one sandbox (a pod with its own volume, or none), one vault of secrets for its shell and MCP servers, its disk versions, and its sessions. Its `state` says whether it is working, sleeping, needs a person (`input_required`), is failing or paused. Create or find one from a saved manifest, watch its lifecycle, stop, reset, fork or delete it, and write its secrets. In `@nylorun/agents`.",
     operations: [
       "PUT /v1/agents/{agentId}",
       "GET /v1/agents",

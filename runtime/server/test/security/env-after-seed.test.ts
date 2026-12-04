@@ -20,7 +20,6 @@ it("ambient/env changes after seed do not overwrite Tenant config", async () => 
   const scratch = await mkdtemp(join(tmpdir(), "sec-g3-"));
   const evil = await writeEvilJs(scratch);
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
 
@@ -31,7 +30,6 @@ it("ambient/env changes after seed do not overwrite Tenant config", async () => 
       headers: a.managementHeaders(),
       body: JSON.stringify({
         requestId: randomUUID(),
-        sandbox: { backend: "virtual" },
         model: {
           provider: "openai",
           model: "gpt-4o-mini",
@@ -41,7 +39,7 @@ it("ambient/env changes after seed do not overwrite Tenant config", async () => 
     });
     expect(seed.status).toBe(200);
     expect(seed.body).toMatchObject({
-      applied: expect.arrayContaining(["model", "sandbox.backend"]),
+      applied: ["model"],
     });
 
     const beforeModel = await getJson(`${host.url}/v1/tenant/model`, {
@@ -76,7 +74,7 @@ it("ambient/env changes after seed do not overwrite Tenant config", async () => 
       expect(again.status).toBe(200);
       expect(again.body).toMatchObject({
         applied: [],
-        kept: expect.arrayContaining(["model", "sandbox.backend"]),
+        kept: ["model"],
       });
 
       const afterModel = await getJson(`${host.url}/v1/tenant/model`, {

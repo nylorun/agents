@@ -336,18 +336,18 @@ tracks the manifest (its latest version now, and each version saved later), `"an
 version 3. It runs **one version at a time and moves in place**: a `PUT` naming
 another version moves it, a save moves every Agent that tracks the manifest, and each session's
 next turn runs the version the Agent runs then. Its kind, harness and storage are fixed: a fork
-changes those, but for one kind change ([becoming a computer](#becoming-a-computer)). Every session names its Agent when it opens (`agent: "<id>"`). No session is special: making an Agent opens none, and the
+changes those, but for one kind change ([moving a `virtual` Agent to a pod](#moving-to-a-pod)). Every session names its Agent when it opens (`agent: "<id>"`). No session is special: making an Agent opens none, and the
 app picks session ids (to keep one conversation going, reuse one). Upgrading from protocol 15,
 which had agent definitions, environment manifests and Environments:
 [migration notes](../upgrading/migration.md#agents-from-one-manifest-protocol-16-harness-api-5).
 
-- **Kind**, the manifest's `runtime.kind`: `virtual`, an emulated bash with a virtual filesystem
-  in the harness container (in the `runtime` container with `NYLORUN_HARNESS=in-process`), whose
-  `/workspace` is kept under the Tenant's directory and which is not a VM or container boundary;
-  `pod`, a container with its own volume on the Tenant's cluster, once sandbox pods are enabled
-  (`nylorun local sandbox enable`), where its sessions' turns run; or `none` (also a manifest
-  with no `runtime` section), a vault and no compute, for agents that use only remote MCP
-  servers.
+- **Kind**, the manifest's `runtime.kind`: `pod`, the Agent's sandbox, a container with its own
+  volume on the Tenant's cluster, once sandbox pods are enabled (`nylorun local sandbox enable`),
+  where its sessions' turns run; or `none` (also a manifest with no `runtime` section), a vault
+  and no compute, for agents that use only remote MCP servers. Every sandbox is a pod: kind
+  `virtual`, an emulated shell in the harness container, was removed. A save that names it is
+  `400 virtual_sandbox_removed`; an Agent saved with it before still reads, runs nothing
+  (`409 virtual_sandbox_removed`) and moves to a pod in place ([below](#moving-to-a-pod)).
 - **What it runs** (`runtime` in its view): the manifest's runtime section, `image`,
   `resources` and `storage` (pods only), `network.allowedHosts`, `lifecycle`, `setup`, `files`,
   `limits` and `secrets` (slots), resolved against the Tenant's limits when it is made, with
@@ -413,9 +413,9 @@ which had agent definitions, environment manifests and Environments:
   of a folder artifact the Agent owns: files with their modes and times,
   links and empty directories, each file's bytes stored once across versions.
   An unchanged disk makes no version (`unchanged: true`). `POST .../restore`
-  with `{ version }` (or `"latest"`) puts one back: a virtual Agent at
-  once, a pod on a new volume seeded from the version before its next turn
-  (`disk.operation` in the view until then). `PUT` with
+  with `{ version }` (or `"latest"`) puts one back: the pod gets a new volume
+  seeded from the version before its next turn (`disk.operation` in the view
+  until then). `PUT` with
   `from: { agent, version }` creates an Agent whose disk starts as
   another's version (its vault starts empty). `GET .../versions` lists them,
   `DELETE .../versions/{n}` deletes one, and their trees, files, diffs and zips
@@ -430,18 +430,19 @@ which had agent definitions, environment manifests and Environments:
   of that Agent, after a stop, a relaunch or a reset, runs that digest: a tag that moves never
   changes what an Agent runs. A fork pulls the tag afresh. An image loaded onto the node without
   a registry pins nothing.
-- <a id="becoming-a-computer"></a>**Becoming a computer** (Host feature `computer-move`).
-  On a Runtime whose pod Agents are computers (Agent Substrate with the sandbox gateway), a
-  `PUT /v1/agents/{id}` that names a `pod` version of a `virtual` Agent's manifest makes it a
-  computer in place: its id, sessions, memory, vault, triggers, events and labels stay, and its
-  next turns' commands run on the new computer. `from` (`{ "agent": "<id>", "version": 3 }`, or
-  `"latest"`) seeds the new volume from a disk version of another Agent with the same owner, as a
-  fork's disk starts. Its virtual workspace is deleted: what a person keeps is saved elsewhere.
-  The move is `agent.version_changed` with `kindFrom` and `kindTo`. It is refused while a turn
-  runs or its disk is copied (`409 agent_busy`), on a version that would wait for a secret
-  (`409 request_rejected`), and for any other kind change or on a Runtime without computers
-  (`409 agent_fixed_field`). A manifest save never changes an Agent's kind: a tracking Agent
-  stays on its version until a `PUT` moves it.
+- <a id="moving-to-a-pod"></a><a id="becoming-a-computer"></a>**Moving a `virtual` Agent to a
+  pod** (Host feature `computer-move`). On a Runtime with sandbox pods, a
+  `PUT /v1/agents/{id}` that names a `pod` version of the manifest of an Agent saved with kind
+  `virtual` gives it a pod in place: its id, sessions, memory, vault, triggers, events and labels
+  stay, and its next turns' commands run in the pod. `from` (`{ "agent": "<id>", "version": 3 }`,
+  or `"latest"`) seeds the new volume from a disk version of its own, or of another Agent with the
+  same owner, as a fork's disk starts; without it, the volume starts empty. The move is
+  `agent.version_changed` with `kindFrom` and `kindTo`. It is refused while a turn runs or its
+  disk is copied (`409 agent_busy`), on a version that would wait for a secret
+  (`409 request_rejected`), without sandbox pods (`409 agent_unavailable`), and for any other kind
+  change (`409 agent_fixed_field`). A manifest save never changes an Agent's kind: a tracking
+  Agent stays on its version until a `PUT` moves it. `nylorun agents put <id> --manifest <name>`
+  makes the `PUT`.
 - **A computer wakes on its first command.** A turn on a computer that sleeps reaches
   its model without waking it; the run's first command wakes it (`environment.state` `creating`,
   then `running`), and only a failed computer is asked to run by a turn. Before an idle suspend
@@ -566,7 +567,7 @@ too, and `v8.json` without `harness.model` too)
   `runtime.kind` `pod` with an `image`; an MCP server's `credential` must name a `bearer` or
   `headers` slot of `runtime.secrets` bound to its exact URL; a skill's `secrets`
   must name `environment_secret` or `environment_variable` slots; skills need a sandbox
-  (`virtual` or `pod`). It also refuses what the Tenant's limits do not allow, files it does not
+  (`pod`). It also refuses what the Tenant's limits do not allow, files it does not
   hold, a tool that runs your code, a tool's `approval` (the Tenant's
   [tool policy](#tool-policy) decides), and an HTTP tool: a tool with `http`, a flow's HTTP
   stage or a Loop's HTTP verifier, an embedded agent's included, is
@@ -1927,8 +1928,7 @@ variables cannot use this path; HTTP/2-only and WebSocket endpoints are not serv
 
 A second `environment_secret` bound to a host another one already has is refused at the write
 with `409 credential_conflict`. Every session on the Agent gets its secrets, so set the
-owner guard (`owner`) on an Agent that holds a person's own token. Pod Agents
-only: a virtual one gets the variables but no header. A refused release is a `502` to the CLI and
+owner guard (`owner`) on an Agent that holds a person's own token. A refused release is a `502` to the CLI and
 an `egress_credential_refused` line in the gateway's log, never a session event. Write, replace
 and delete them in Studio (type **Secret** or **Variable**), with
 `client.agents.secrets` in `@nylorun/agents`, or on the Runtime API.

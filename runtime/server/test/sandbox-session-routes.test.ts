@@ -21,7 +21,6 @@ async function boot(modelProvider?: ModelProvider) {
     modelProvider:
       modelProvider ??
       (async () => ({ output: [{ type: "text", text: "ok" }] })),
-    sandbox: { backend: "virtual" },
   });
 }
 
@@ -32,7 +31,7 @@ const open = (runtime: { url: string }, id: string, agent: string, ownerUserId =
 it("runs session sandbox tools in the workspace of the Agent the sessions run on", async () => {
   const runtime = await boot();
   try {
-    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "work/shared", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "work/shared", runtime: { kind: "pod" } });
 
     const ownerSession = await open(runtime, "wf-1", "work/shared");
     expect(ownerSession.ok, await ownerSession.clone().text()).toBe(true);
@@ -82,7 +81,7 @@ it("refuses session sandbox tools while an agent turn is active", async () => {
     return { output: [{ type: "text", text: "done" }] };
   });
   try {
-    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "busy/ws", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "busy/ws", runtime: { kind: "pod" } });
     const opened = await open(runtime, "s1", "busy/ws");
     expect(opened.ok, await opened.clone().text()).toBe(true);
     const message = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
@@ -121,7 +120,7 @@ it("refuses session sandbox tools while an agent turn is active", async () => {
 it("refuses a session on a missing Agent or one guarded for another owner, and tools without a sandbox", async () => {
   const runtime = await boot();
   try {
-    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "ada/ws", runtime: { kind: "virtual" }, owner: "ada" });
+    await deploy(runtime.url, serverHeaders, sandboxed("owner"), { id: "ada/ws", runtime: { kind: "pod" }, owner: "ada" });
     // Kind none: without a runtime section, or one that says so.
     await deploy(runtime.url, serverHeaders, sandboxed("other"), { id: "bare/ws" });
     await deploy(runtime.url, serverHeaders, sandboxed("other"), { name: "plain", id: "plain/ws", runtime: { kind: "none" } });

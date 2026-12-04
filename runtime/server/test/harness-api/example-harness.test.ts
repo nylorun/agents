@@ -25,7 +25,7 @@ import { connect, serve } from "../../../../examples/harness-minimal/src/harness
 import { podHost } from "../../../../examples/harness-minimal/src/pod.js";
 import { boot, server, until, type Started } from "../host/execution-support.js";
 import { deploy } from "../support/agents.js";
-import { fakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {

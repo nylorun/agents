@@ -5,10 +5,10 @@
 import type { SandboxNetworkPreset } from "@nylorun/core/define";
 
 /**
- * `virtual` (just-bash, in process); `local` (the pod sandbox the engine runs in);
- * `computer` (an Agent Substrate computer, reached through the sandbox gateway).
+ * `local` (the pod sandbox the engine runs in); `computer` (an Agent Substrate computer, reached
+ * through the sandbox gateway). Every sandbox is a pod.
  */
-export type SandboxBackendName = "virtual" | "local" | "computer";
+export type SandboxBackendName = "local" | "computer";
 /** What separates a sandbox from its host: the Runtime process, or a container boundary. */
 export type SandboxIsolation = "process" | "container";
 

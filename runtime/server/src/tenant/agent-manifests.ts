@@ -59,6 +59,8 @@ import {
   type RuntimeLimits,
   type RuntimeSection,
   type SaveAgentManifestResponse,
+  VIRTUAL_KIND_REMOVED,
+  virtualKindRefusal,
 } from "@nylorun/core/contracts";
 import { hashManifest } from "@nylorun/core/compatibility";
 import {
@@ -76,6 +78,7 @@ import { canonical } from "../store/canonical.js";
 import type { AgentManifestRow, AgentManifestSourceRecord, Environment, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
 import { declaredSandboxes } from "../sandbox/share.js";
+import { ENABLE_PODS } from "../sandbox/placement.js";
 import { limitIssues, limitsInForce, manifestShapeIssues, readTenantLimits } from "./limits.js";
 import { triggerIssues } from "./triggers.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
@@ -265,7 +268,7 @@ function warningsOf(ctx: TenantContext, manifest: AgentManifestV8, to: number, m
   if (runtime.kind === "pod" && !ctx.pods)
     warnings.push({
       code: "pods_unavailable",
-      message: "runtime.kind pod needs sandbox pods, which this Tenant does not have: an Agent made from it is refused until `nylorun local sandbox enable`.",
+      message: `runtime.kind pod needs sandbox pods, which this Tenant does not have: an Agent made from it is refused until then (${ENABLE_PODS}).`,
     });
   if (moves === undefined) return warnings;
   const moved = moves.now + moves.nextStart + moves.secrets;
@@ -305,7 +308,14 @@ export function flowRefusal(manifest: Pick<AgentManifestV8, "name" | "harness">)
 async function errorsOf(
   t: Tx,
   manifest: AgentManifestV8,
-): Promise<{ errors: string[]; http?: string; missing: string[]; oversized: { name: string; bytes: number }[]; limitBytes: number }> {
+): Promise<{
+  errors: string[];
+  http?: string;
+  virtual?: string;
+  missing: string[];
+  oversized: { name: string; bytes: number }[];
+  limitBytes: number;
+}> {
   const loop = loopManifestOf(manifest);
   const errors: string[] = [];
   // HTTP tools are no longer supported: an API is reached through a remote MCP server.
@@ -322,6 +332,8 @@ async function errorsOf(
     errors.push(`${declared.join(", ")} declares a sandbox: what an agent runs on is the manifest's runtime section.`);
   const runtimeLimits = await readRuntimeLimits(t);
   const runtime = runtimeOf(manifest);
+  // Kind virtual was removed: every sandbox is a pod (`resolveRecipe` says so in its errors).
+  const virtual = virtualKindRefusal(runtime.kind);
   const config = effectiveSandboxConfig(await readSandboxConfig(t));
   const resolved = resolveRecipe(runtime.kind, manifestRecipeRequest(manifest), config);
   const tenantLimits = await readTenantLimits(t);
@@ -343,7 +355,14 @@ async function errorsOf(
     errors.push(
       `A skill's files may hold at most ${limitBytes} bytes together: ${oversized.map((skill) => `'${skill.name}' holds ${skill.bytes}`).join(", ")}`,
     );
-  return { errors, ...(http === undefined ? {} : { http }), missing, oversized, limitBytes };
+  return {
+    errors,
+    ...(http === undefined ? {} : { http }),
+    ...(virtual === undefined ? {} : { virtual }),
+    missing,
+    oversized,
+    limitBytes,
+  };
 }
 
 /**
@@ -465,6 +484,7 @@ async function saveManifest(
     }
     if (flow !== undefined) fail(400, flow, { code: "manifest_is_flow" });
     if (checked.http !== undefined) fail(400, checked.http, { code: "http_tools_removed" });
+    if (checked.virtual !== undefined) fail(400, checked.virtual, { code: VIRTUAL_KIND_REMOVED });
     if (gaps.length > 0)
       fail(422, `Agent manifest ${name}'s harness and runtime sections do not fit: ${gaps.join("; ")}.`, {
         code: "manifest_inconsistent",

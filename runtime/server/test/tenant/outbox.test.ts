@@ -9,7 +9,7 @@ import { afterEach, expect, it } from "vitest";
 import { MemoryExecution } from "../../src/execution/memory.js";
 import type { DurableExecution, SandboxSignal } from "../../src/execution/types.js";
 import { TenantWorkers } from "../../src/tenant/worker.js";
-import { fakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { openTestSessionStore } from "../support/store.js";
 import { startTestTenant } from "../support/tenant.js";
 import { deploy } from "../support/agents.js";

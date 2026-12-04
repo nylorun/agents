@@ -1,22 +1,32 @@
 /**
- * The sandbox tools of a session on a virtual Agent, run in the Runtime: their events on the
- * session's log, files kept across a restart, an unavailable or failing backend as a tool result,
- * and an ephemeral Runtime's sandboxes deleted on close.
+ * The sandbox tools of a session on a pod Agent, run in its computer: their events on the
+ * session's log, files kept across a restart, a computer that cannot start or fails mid-command as
+ * a tool result, and an ephemeral Runtime's SandboxManager deleting its sandboxes on close.
  */
-import { mkdtemp, rm } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import { startTestTenant } from "./support/tenant.js";
 import { manifestOf, openSession as open, putAgent, saveManifest } from "./support/agents.js";
+import type { ModelProvider } from "../src/core/provider.js";
+import { localBackend } from "../src/adapters/sandbox/local.js";
+import { SandboxManager } from "../src/sandbox/manager.js";
+import { memorySandboxRecords } from "../src/sandbox/records.js";
+import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.js";
+import type { SandboxBackend } from "../src/sandbox/types.js";
+import { localComputers, type LocalComputers, type LocalComputersOptions } from "../src/testing/local-computers.js";
 
 const APP = "server-token-value-aaaaaaaa";
-import type { TenantConfig } from "../src/tenant/types.js";
-import type { ModelProvider } from "../src/core/provider.js";
-import type { SandboxBackend } from "../src/sandbox/types.js";
-import { virtualBackend } from "../src/adapters/sandbox/virtual.js";
+
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup().catch(() => undefined);
+});
 
 const serverHeaders = {
   authorization: `Bearer ${APP}`,
@@ -28,7 +38,8 @@ const agent = () => Agent({ id: "bot", name: "Bot" }).instructions("Use the sand
 async function boot(
   options: {
     modelProvider: ModelProvider;
-    sandbox?: TenantConfig["sandbox"];
+    /** The Tenant's computers; default the test Tenant's own. */
+    computers?: LocalComputers;
     hostRoot?: string;
     tenantId?: string;
     retainRoot?: boolean;
@@ -39,16 +50,16 @@ async function boot(
     applicationKey: APP,
     vaultKek: null,
     modelProvider: options.modelProvider,
-    sandbox: options.sandbox ?? { backend: "virtual" },
+    ...(options.computers ? { pods: options.computers.pods } : {}),
     ...(options.hostRoot ? { hostRoot: options.hostRoot } : {}),
     ...(options.tenantId ? { tenantId: options.tenantId } : {}),
     ...(options.retainRoot ? { retainRoot: true } : {}),
   });
 }
 
-/** Saves bot as agent manifest `bot`, of kind virtual. */
+/** Saves bot as agent manifest `bot`, of kind pod. */
 async function register(runtime: { url: string }) {
-  await saveManifest(runtime.url, serverHeaders, manifestOf(agent(), { runtime: { kind: "virtual" } }));
+  await saveManifest(runtime.url, serverHeaders, manifestOf(agent(), { runtime: { kind: "pod" } }));
 }
 
 /** Opens session `id` on an Agent of its own (`ws/<id>`, from manifest `bot`). */
@@ -86,6 +97,57 @@ async function items(runtime: { url: string }, id: string) {
   return body.items as { type: string; payload: any }[];
 }
 
+/** Computers of the test's own, in a directory of their own, closed and removed after it. */
+async function computers(options: Partial<LocalComputersOptions> = {}): Promise<LocalComputers> {
+  const root = await mkdtemp(join(tmpdir(), "sandbox-runtime-pods-"));
+  const made = await localComputers({ root, env: { PATH: process.env.PATH }, ...options });
+  cleanups.push(async () => {
+    await made.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  return made;
+}
+
+/**
+ * A sandbox gateway in front of `target` that passes everything through, but answers each start of
+ * `command` with a failure once the computer has started it: the command runs, and its caller
+ * learns nothing of how it ended. `runs` counts the starts.
+ */
+async function failingGateway(target: string, command: string): Promise<{ url: string; runs: number }> {
+  const gateway = {
+    url: "",
+    runs: 0,
+  };
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body = Buffer.concat(chunks);
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(request.headers))
+      if (typeof value === "string" && name !== "host" && name !== "content-length") headers[name] = value;
+    const answer = await fetch(`${target}${request.url}`, {
+      method: request.method!,
+      headers,
+      ...(body.length > 0 ? { body } : {}),
+    });
+    const bytes = Buffer.from(await answer.arrayBuffer());
+    const started =
+      request.method === "POST" && /\/v1\/exec$/.test(request.url ?? "") && JSON.parse(body.toString()).command === command;
+    if (started) {
+      gateway.runs += 1;
+      response.writeHead(409, { "content-type": "application/json" });
+      response.end(JSON.stringify({ code: "connection_lost", message: "backend connection lost" }));
+      return;
+    }
+    response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/octet-stream" });
+    response.end(bytes);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  gateway.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return gateway;
+}
+
 /** A model that plays a fixed list of tool calls, one per step, then answers. */
 function script(calls: readonly { name: string; args: Record<string, unknown> }[], results: unknown[] = []): ModelProvider {
   const baseline = new Map<string, number>();
@@ -101,7 +163,7 @@ function script(calls: readonly { name: string; args: Record<string, unknown> }[
   };
 }
 
-it("runs built-in sandbox tools in the Runtime", async () => {
+it("runs built-in sandbox tools in the Agent's computer", async () => {
   const results: unknown[] = [];
   const runtime = await boot({
     retainRoot: true,
@@ -115,7 +177,8 @@ it("runs built-in sandbox tools in the Runtime", async () => {
   });
   try {
     const host = await (await fetch(`${runtime.url}/v1/tenant/sandbox`, { headers: runtime.managementHeaders() })).json();
-    expect(host).toMatchObject({ backend: "virtual", isolation: "process", defaultImage: "python:3.13-slim" });
+    // Every sandbox is a pod, behind a container boundary.
+    expect(host).toMatchObject({ isolation: "container", defaultImage: "python:3.13-slim" });
     await register(runtime);
     await openSession(runtime, "s1");
     await say(runtime, "s1", "sum the sales");
@@ -124,9 +187,11 @@ it("runs built-in sandbox tools in the Runtime", async () => {
     expect(JSON.stringify(results.at(-1))).toContain('\\"stdout\\":\\"7\\\\n\\"');
     const history = await items(runtime, "s1");
     expect(history.some((item) => item.type.startsWith("action."))).toBe(false);
-    expect(history.filter((item) => item.type === "environment.state").map((item) => item.payload.state)).toEqual([
-      "creating",
-      "running",
+    expect(
+      history.filter((item) => item.type === "environment.state").map((item) => [item.payload.state, item.payload.backend])
+    ).toEqual([
+      ["creating", "computer"],
+      ["running", "computer"],
     ]);
     const execs = history.filter((item) => item.type === "environment.exec");
     expect(execs.map((item) => item.payload.tool)).toEqual(["write", "bash"]);
@@ -134,7 +199,7 @@ it("runs built-in sandbox tools in the Runtime", async () => {
   } finally {
     await runtime.close();
   }
-  // Files persist across a Runtime restart; the sandbox reattaches.
+  // Files persist across a Runtime restart, on the computer's disk; the new process opens it again.
   const again = await boot({
     hostRoot: runtime.root,
     tenantId: runtime.tenantId,
@@ -146,44 +211,48 @@ it("runs built-in sandbox tools in the Runtime", async () => {
     expect(session.status).toBe("completed");
     expect(JSON.stringify(results.at(-1))).toContain("north,3");
     const history = await items(again, "s1");
-    expect(history.filter((item) => item.type === "environment.state").at(-2)?.payload).toMatchObject({
-      state: "creating",
-      reattach: true,
-    });
+    expect(history.filter((item) => item.type === "environment.state").map((item) => item.payload.state)).toEqual([
+      "creating",
+      "running",
+      "creating",
+      "running",
+    ]);
   } finally {
     await again.close();
     await rm(runtime.root, { recursive: true, force: true });
   }
 });
 
-it("returns an unavailable backend as a failed tool result the model can read", async () => {
+it("returns a computer that cannot start as a failed tool result the model can read", async () => {
   const results: unknown[] = [];
-  const runtime = await boot({
-    modelProvider: script([{ name: "bash", args: { command: "ls" } }], results),
-    sandbox: {
-      backend: "virtual",
-      backends: [fakeBackend({ available: false })],
-    },
-  });
+  // Its pod is never ready, and a start fails after a second.
+  useHostTuning(hostTuningOf({ pods: { readyDeadlineMs: 1_000, pollMs: 100 } }));
+  cleanups.push(async () => useHostTuning(DEFAULT_HOST_TUNING));
+  const pods = await computers();
+  pods.sandboxes.readyAfterMs = 10 * 60_000;
+  const runtime = await boot({ modelProvider: script([{ name: "bash", args: { command: "ls" } }], results), computers: pods });
   try {
     await register(runtime);
     await openSession(runtime, "s1");
     await say(runtime, "s1", "list");
     const session = await until(runtime, "s1", ["completed", "failed", "uncertain"]);
     expect(session.status).toBe("completed");
-    expect(JSON.stringify(results.at(-1))).toContain("sandbox.unavailable");
-    expect(JSON.stringify(results.at(-1))).toContain("doctor sandbox");
+    expect(results.at(-1)).toMatchObject({ toolName: "bash", status: "failed" });
+    expect(JSON.stringify(results.at(-1))).toContain("sandbox.start_failed");
+    expect(JSON.stringify(results.at(-1))).toContain("The pod was not ready within 1 s");
   } finally {
     await runtime.close();
   }
 });
 
-it("fails a backend failure during a write tool to the model as tool.interrupted, and never re-runs it", async () => {
-  const backend = fakeBackend({ available: true, execThrows: true });
+it("fails a computer failure during a write tool to the model as tool.interrupted, and never re-runs it", async () => {
+  // The command runs, but the way back from the computer fails for good.
+  const pods = await computers();
+  const gateway = await failingGateway(pods.pods.computer!.gatewayUrl, "rm -rf build");
   const results: unknown[] = [];
   const runtime = await boot({
     modelProvider: script([{ name: "bash", args: { command: "rm -rf build" } }], results),
-    sandbox: { backend: "virtual", backends: [backend] },
+    computers: { ...pods, pods: { ...pods.pods, computer: { ...pods.pods.computer!, gatewayUrl: gateway.url } } },
   });
   try {
     await register(runtime);
@@ -192,7 +261,7 @@ it("fails a backend failure during a write tool to the model as tool.interrupted
     const session = await until(runtime, "s1", ["completed", "failed", "uncertain"]);
     expect(session.status).toBe("completed");
     expect(JSON.stringify(results.at(-1))).toContain("tool.interrupted");
-    expect(backend.execs).toBe(1);
+    expect(gateway.runs).toBe(1);
     const completed = (await items(runtime, "s1")).filter((item) => item.type === "tool.completed");
     expect(completed.map((item) => item.payload)).toEqual([
       expect.objectContaining({
@@ -208,62 +277,47 @@ it("fails a backend failure during a write tool to the model as tool.interrupted
   }
 });
 
-it("deletes sandboxes of an ephemeral Runtime on close", async () => {
+it("deletes the sandboxes of an ephemeral Runtime's SandboxManager on close", async () => {
   const root = await mkdtemp(join(tmpdir(), "sandbox-ephemeral-"));
-  const runtime = await startTestTenant({
-    mode: "ephemeral",
-    applicationKey: APP,
-    vaultKek: null,
-    modelProvider: script([{ name: "write", args: { path: "a.txt", content: "a" } }]),
-    sandbox: { backend: "virtual", backends: [virtualBackend({ root })] },
-  });
-  await register(runtime);
-  await openSession(runtime, "s1");
-  await say(runtime, "s1", "write");
-  expect((await until(runtime, "s1", ["completed", "failed", "uncertain"])).status).toBe("completed");
-  const history = await items(runtime, "s1");
-  expect(history.some((item) => item.type === "environment.exec")).toBe(true);
-  await runtime.close();
-  const { readdirSync } = await import("node:fs");
-  expect(readdirSync(root)).toEqual([]);
-  await rm(root, { recursive: true, force: true });
-  expect(existsSync(root)).toBe(false);
-});
-
-function fakeBackend(options: { available: boolean; execThrows?: boolean }): SandboxBackend & { execs: number } {
-  const backend = {
-    name: "virtual" as const,
-    isolation: "process" as const,
-    execs: 0,
-    async probe() {
-      return {
-        name: "virtual" as const,
-        isolation: "process" as const,
-        available: options.available,
-        reason: options.available ? "fake" : "fake backend is off",
-      };
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  // Sandboxes as directories under `root`, one per key, each run by the `local` backend.
+  const backend: SandboxBackend = {
+    name: "local",
+    isolation: "process",
+    probe: async () => ({ name: "local", isolation: "process", available: true }),
+    unmet: () => undefined,
+    async open(spec) {
+      const workspace = join(root, spec.key);
+      await mkdir(workspace, { recursive: true });
+      return localBackend({ env: { PATH: process.env.PATH }, workspace, shell: "/bin/sh" }).open(spec);
     },
-    unmet() {
-      return undefined;
+    async remove(key) {
+      await rm(join(root, key), { recursive: true, force: true });
     },
-    async open() {
-      return {
-        async exec() {
-          backend.execs += 1;
-          if (options.execThrows) throw new Error("backend connection lost");
-          return { exitCode: 0, stdout: "", stderr: "", killed: false, timedOut: false };
-        },
-        async readFile() {
-          return undefined;
-        },
-        async writeFile() {},
-        async stop() {},
-      };
-    },
-    async remove() {},
-    async list() {
-      return [];
+    async list(prefix) {
+      return (await readdir(root)).filter((name) => name.startsWith(prefix));
     },
   };
-  return backend;
-}
+  const events: string[] = [];
+  const manager = new SandboxManager({
+    scope: "tn_ephemeral",
+    records: memorySandboxRecords(),
+    backends: [backend],
+    ephemeral: true,
+    emit: (_sessionId, _turnId, type) => void events.push(type),
+  });
+  const outcome = await manager.run(
+    { id: "s1", activeTurnId: "t1" },
+    { idle: "1m" },
+    "write",
+    { path: "a.txt", content: "a" },
+    new AbortController().signal,
+  );
+  expect(outcome.kind).toBe("completed");
+  expect(events).toContain("environment.exec");
+  const key = manager.keyOf("s1");
+  expect(readFileSync(join(root, key, "a.txt"), "utf8")).toBe("a");
+  await manager.close();
+  expect(await readdir(root)).toEqual([]);
+  expect(existsSync(join(root, key))).toBe(false);
+});

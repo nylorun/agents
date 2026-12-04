@@ -9,7 +9,7 @@ import { memoryChannels, type HarnessChannel } from "@nylorun/core/harness-api";
 import type { AgentView, RuntimeSection } from "@nylorun/core/contracts";
 import type { HarnessPeer } from "../../src/harness-api/server.js";
 import { deploy, type AgentSource } from "./agents.js";
-import { fakeSandboxes, type FakeSandboxes } from "./fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 
 /** The image a custom harness runs from. */
 export const HARNESS_IMAGE = "ghcr.io/acme/mini:1";

@@ -18,7 +18,6 @@ const allowed = {
 // Substrate SDKs (sandbox, durable execution, streams) stay behind adapter contracts.
 const substrates = {
   runtime: [
-    "just-bash",
     "@restatedev/restate-sdk",
     "@restatedev/restate-sdk-clients",
     "@s2-dev/streamstore",

@@ -840,7 +840,7 @@ export interface Tx {
   updateEnvironment(
     id: string,
     patch: {
-      /** Only `virtual` → `pod`, when an Agent becomes a computer. */
+      /** Only `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod. */
       kind?: Environment["kind"];
       labels?: Record<string, string>;
       recipe?: EnvironmentRecipe;

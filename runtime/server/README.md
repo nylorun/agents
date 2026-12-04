@@ -284,7 +284,7 @@ read from Durable Streams (S2). An advance owns its session through a lease with
 an epoch; a Worker that takes over after a crash marks in-flight model effects
 `uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
-A session that names an Environment of kind `virtual` or `pod` gets a sandbox, its spec pinned
+A session that names an Environment of kind `pod` gets a sandbox, its spec pinned
 on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
 (protocol 15), and runs the calls in it. The agent declares nothing, and no tool name is
 reserved: each call names what runs it. The Tenant owns each Environment; backend names are

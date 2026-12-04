@@ -19,7 +19,6 @@ const agentB = Agent({ id: "agent-b", name: "B" }).build();
 
 it("cross-Tenant ids and credentials never leak or mutate the other Tenant", async () => {
   const options = {
-    sandboxBackend: "virtual" as const,
     model: { kind: "scripted" as const, output: "ok" },
   };
   const host = await startSecurityHost({ ...options, tenantName: "alpha" });

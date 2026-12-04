@@ -62,6 +62,7 @@ import { readToolPolicy, TOOL_POLICY_SETTING, ToolPolicyUnreadable } from "../..
 import { addableInputs, capabilitiesOf, inputsError } from "../../../model/capabilities.js";
 import { catalogModel, hostModelCatalog } from "../../../model/catalog.js";
 import { sandboxConfigErrors } from "../../../sandbox/resolve.js";
+import { podSandboxReport } from "../../../sandbox/placement.js";
 import {
   effectiveSandboxConfig,
   ENVIRONMENTS_CONFIG_SETTING,
@@ -132,7 +133,7 @@ const budgetView = (row: ModelBudgetRow): ModelBudget => ({
 async function sandboxView(ctx: TenantContext): Promise<unknown> {
   const config = await ctx.store.tx((t) => readSandboxConfig(t));
   return {
-    ...(await ctx.sandbox.report()),
+    ...(await podSandboxReport(ctx.pods)),
     config,
     effective: effectiveSandboxConfig(config),
     cluster: await clusterOf(ctx),
@@ -190,7 +191,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           config: ctx.config,
           store: ctx.store,
           vault,
-          sandbox: ctx.sandbox,
+          pods: ctx.pods,
           closing: ctx.closing || ctx.closed,
           modelConfigured:
             ctx.scriptedModel ||

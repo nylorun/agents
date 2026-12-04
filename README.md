@@ -26,7 +26,7 @@ Define agents as files. Run them on durable infrastructure you host.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.png">
-    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (virtual, or pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
+    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
   </picture>
 </p>
 

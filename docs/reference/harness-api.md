@@ -174,7 +174,7 @@ Which token:
     sandbox it is), which key its workspace, `spec`, the sandbox spec the session pinned when it
     opened (absent without a sandbox), and `environment`, the variables every command gets.
 - `agent` (`TurnAgentSchema`, optional): the Agent the session runs on, `{id, kind, sandbox?:
-  {workspace}}`. `sandbox` is there when the session has a sandbox (kind `virtual` or `pod`), and
+  {workspace}}`. `sandbox` is there when the session has a sandbox (kind `pod`), and
   `workspace` is the directory its commands start in (`/workspace`). Offer sandbox tools, and
   write a note on the sandbox, only then. The Agent's runtime section never reaches you.
 - `options.fixtureModel`: informational. With the Tenant's fixture model on, the Model Gate

@@ -3,9 +3,10 @@
  * manifest's runtime section). The join hands the engine its disk's plan; input files come only
  * through the host routes, indexed into the applied recipe; a failed setup fails the pod (and
  * stays failed while the pod is ready) until a turn start asks it to run again; a session's
- * artifact or a missing version is refused when the manifest is saved, and so is setup on a
- * virtual Agent. A new version's setup runs at the pod's next start on the same volume, and a
- * start that fails goes back to the version the Agent ran.
+ * artifact or a missing version is refused when the manifest is saved, and so is setup on an
+ * Agent with no sandbox (kind none) and kind virtual, which was removed. A new version's setup
+ * runs at the pod's next start on the same volume, and a start that fails goes back to the
+ * version the Agent ran.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -14,7 +15,7 @@ import type { ModelProvider } from "../../src/core/provider.js";
 import { startHarnessListener, type HarnessListener } from "../../src/harness-api/ws-server.js";
 import type { HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, writeManifest } from "../support/agents.js";
 import { withTestSessionStore } from "../support/store.js";
@@ -79,7 +80,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -107,10 +107,18 @@ afterAll(async () => {
 });
 
 describe("a pod Agent's setup and input files", { timeout: 90_000 }, () => {
-  it("refuses setup and files on a virtual Agent, and a missing artifact version, at save", async () => {
+  it("refuses setup and files without a pod, kind virtual, and a missing artifact version, at save", async () => {
+    const none = await save("setup/none", {
+      kind: "none",
+      setup: [{ command: "true" }],
+      files: [{ artifactId, version: 1, path: "/workspace/seed.txt" }],
+    });
+    expect(none.status).toBe(400);
+    expect(String(none.body.message)).toMatch(/setup is for an Agent with a sandbox: kind none has none/);
+    expect(String(none.body.message)).toMatch(/files is for an Agent with a sandbox: kind none has none/);
     const virtual = await save("setup/virtual", { kind: "virtual", setup: [{ command: "true" }] });
     expect(virtual.status).toBe(400);
-    expect(String(virtual.body.message)).toMatch(/setup is for kind pod/);
+    expect(virtual.body.code).toBe("virtual_sandbox_removed");
     const missing = await save("setup/missing", {
       kind: "pod",
       files: [{ artifactId, version: 9, path: "/workspace/seed.txt" }],
@@ -122,7 +130,7 @@ describe("a pod Agent's setup and input files", { timeout: 90_000 }, () => {
       files: [{ artifactId, version: 1, path: "/etc/passwd" }],
     });
     expect(outside.status).toBe(400);
-    for (const name of ["setup-virtual", "setup-missing", "setup-outside"])
+    for (const name of ["setup-none", "setup-virtual", "setup-missing", "setup-outside"])
       expect((await call("GET", `/v1/agent-manifests/${name}`)).status).toBe(404);
   });
 

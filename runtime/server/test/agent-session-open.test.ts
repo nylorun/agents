@@ -24,7 +24,6 @@ async function boot(modelProvider?: ModelProvider) {
     applicationKey: APP,
     vaultKek: null,
     modelProvider: modelProvider ?? (async () => ({ output: [{ type: "text", text: "ok" }] })),
-    sandbox: { backend: "virtual" },
   });
 }
 
@@ -108,7 +107,7 @@ it("pins the Agent's sandbox and adds the sandbox tools to the session only", as
   try {
     await deploy(runtime.url, serverHeaders, plain("bot"), {
       id: "work/ada",
-      runtime: { kind: "virtual", network: { allowedHosts: ["api.github.com"] }, resources: { cpus: 1 } },
+      runtime: { kind: "pod", network: { allowedHosts: ["api.github.com"] }, resources: { cpus: 1 } },
     });
     const opened = await open(runtime, "s1", "work/ada");
     expect(opened.ok, await opened.clone().text()).toBe(true);
@@ -148,12 +147,18 @@ it("reports every problem with a manifest's runtime section in one plan, and sav
   const runtime = await boot();
   try {
     const manifest = manifestOf(plain("bad"), {
-      runtime: { kind: "virtual", image: "node:24", network: { allowedHosts: ["api.openai.com"] }, resources: { cpus: 16 } },
+      runtime: {
+        kind: "pod",
+        image: "node:24",
+        network: { allowedHosts: ["api.openai.com"] },
+        resources: { cpus: 16 },
+        lifecycle: { idle: "1h" },
+      },
     });
     const plan = await writeManifest(runtime.url, serverHeaders, manifest, { dryRun: true });
     expect(plan.status).toBe(200);
     const errors = (plan.body as { errors: string[] }).errors.join(" ");
-    expect(errors).toContain("image is for kind pod");
+    expect(errors).toContain("lifecycle.idle is 1h; this Tenant allows at most 15m");
     expect(errors).toContain("api.openai.com, which this Tenant does not allow");
     expect(errors).toContain("resources.cpus asks for 16");
     const refused = await writeManifest(runtime.url, serverHeaders, manifest);
@@ -173,8 +178,14 @@ it("pins the Tenant's idle when the runtime section names none, and the section'
       body: JSON.stringify({ limits: { idle: "5m" } }),
     });
     expect(saved.ok, await saved.clone().text()).toBe(true);
-    const report = (await saved.json()) as { backend: string; config: Record<string, any>; effective: Record<string, any> };
-    expect(report.backend).toBe("virtual");
+    const report = (await saved.json()) as {
+      backend: string;
+      isolation: string;
+      config: Record<string, any>;
+      effective: Record<string, any>;
+    };
+    // Every sandbox is a pod: this Tenant's are ready.
+    expect(report).toMatchObject({ backend: "local", isolation: "container" });
     expect(report.config).toEqual({ limits: { idle: "5m" } });
     expect(report.effective).toMatchObject({ limits: { idle: "5m" } });
     // The Tenant default sandbox is gone (protocol 11).
@@ -185,13 +196,13 @@ it("pins the Tenant's idle when the runtime section names none, and the section'
     });
     expect(old.status).toBe(400);
 
-    await deploy(runtime.url, serverHeaders, plain("bot"), { name: "tenant-idle", id: "idle/tenant", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, serverHeaders, plain("bot"), { name: "tenant-idle", id: "idle/tenant", runtime: { kind: "pod" } });
     await open(runtime, "d1", "idle/tenant");
     expect(await pinnedSandbox(runtime, "d1")).toMatchObject({ idle: "5m", network: { preset: "none" } });
     await deploy(runtime.url, serverHeaders, plain("bot"), {
       name: "own-idle",
       id: "idle/own",
-      runtime: { kind: "virtual", lifecycle: { idle: "2m" } },
+      runtime: { kind: "pod", lifecycle: { idle: "2m" } },
     });
     await open(runtime, "d2", "idle/own");
     expect(await pinnedSandbox(runtime, "d2")).toMatchObject({ idle: "2m" });
@@ -199,7 +210,7 @@ it("pins the Tenant's idle when the runtime section names none, and the section'
     const above = await writeManifest(
       runtime.url,
       serverHeaders,
-      manifestOf(plain("bot"), { name: "above-idle", runtime: { kind: "virtual", lifecycle: { idle: "1h" } } }),
+      manifestOf(plain("bot"), { name: "above-idle", runtime: { kind: "pod", lifecycle: { idle: "1h" } } }),
     );
     expect(above.status).toBe(400);
     expect(JSON.stringify(above.body)).toContain("lifecycle.idle is 1h; this Tenant allows at most 5m");
@@ -305,7 +316,7 @@ it("gives the agents a session uses as tools the same sandbox", async () => {
   try {
     const helper = Agent({ id: "helper", description: "Helps." }).instructions("Help.");
     const lead = Agent({ id: "lead", name: "lead" }).instructions("Lead.").subagents(helper).build();
-    await deploy(runtime.url, serverHeaders, lead, { id: "lead/ws", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, serverHeaders, lead, { id: "lead/ws", runtime: { kind: "pod" } });
     const opened = await open(runtime, "s1", "lead/ws");
     expect(opened.ok, await opened.clone().text()).toBe(true);
     // One sandbox for the tree, on the session; the child's manifest is as it was saved.

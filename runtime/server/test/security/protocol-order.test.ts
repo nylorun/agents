@@ -14,7 +14,6 @@ import {
 
 it("unsupported protocol returns 426 with no Tenant log or row mutation", async () => {
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
   const a = host.tenant;

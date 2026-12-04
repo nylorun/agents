@@ -6,13 +6,12 @@
  * are: unchanged files are stored once.
  *
  * - **Snapshot** (`snapshotEnvironment`): between turns, under the disk lease (`disk_op`), core
- *   lists the disk through the workspace that holds it (a pod's engine, or the virtual workspace),
+ *   lists the disk through the workspace that holds it (a pod's engine, or a computer's disk route),
  *   reads each file in ranges, hashes every byte itself, stores what the Object store lacks and
  *   commits the version. An unchanged disk makes no version.
  * - **Seed** (`seedEnvironment`): empties the disk (the engine's own files stay) and writes a
  *   version back: directories, files (large ones in appended ranges), then links.
- * - **Restore** puts a version back: on a virtual Environment at once; on a pod as a reset whose
- *   new volume is seeded before any turn (`disk_seed`, run once the new pod's engine connects).
+ * - **Restore** puts a version back as a reset whose new volume is seeded before any turn (`disk_seed`, run once the new pod's engine connects).
  *   **Fork** (`from` on a create, and `POST .../fork`) and the **recovery of a lost volume** (from
  *   the latest version) are seeds too. A fork onto other setup keeps its seed, `written`,
  *   until the engine has run that setup on the written disk; turns wait for both.
@@ -44,6 +43,7 @@ import {
   diskHeld,
   liveEnvironment,
   newVolume,
+  refuseVirtualAgent,
   wakePod,
 } from "../tenant/agents.js";
 import { fail, failRetryLater } from "../tenant/http.js";
@@ -130,6 +130,8 @@ async function lease(
   return ctx.store.tx(async (t) => {
     const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
     if (environment.kind === "none") fail(400, `Agent ${id} is of kind none: it has no disk.`);
+    // Kind virtual was removed: its disk versions stay, to start a pod's volume from.
+    refuseVirtualAgent(environment, ctx.pods !== undefined);
     const busy = (await t.sessionsOnEnvironment(id)).some((session) => (session as { activeTurnId?: string | null }).activeTurnId);
     if (busy || diskHeld(environment))
       failRetryLater(`Agent ${id} has a turn running or its disk is being copied. Try again shortly.`, "agent_busy");
@@ -481,9 +483,8 @@ async function versionOf(t: Tx, id: string, version: number | "latest"): Promise
 }
 
 /**
- * `POST /v1/agents/{id}/restore`: puts disk version `version` back. A virtual
- * Environment's workspace is rewritten at once; a pod gets a new volume, seeded from the version
- * before any turn (`status: pending` until then).
+ * `POST /v1/agents/{id}/restore`: puts disk version `version` back: the pod gets a new volume,
+ * seeded from the version before any turn (`status: pending` until then).
  */
 export async function restoreEnvironment(
   ctx: TenantContext,
@@ -521,13 +522,12 @@ const running = new Map<string, Promise<void>>();
 
 /**
  * Writes Environment `id`'s pending seed (`disk_seed`) into its disk, once its pod's engine is
- * connected (or at once for a virtual one), then clears the seed and the lease. Started after a
- * pod joins, after a virtual Environment is forked, and by the Tenant sweep for a seed whose
- * lease lapsed. Best effort: a failure leaves the seed for the next try.
+ * connected (a computer's once it answers), then clears the seed and the lease. Started after a
+ * pod joins, and by the Tenant sweep for a seed whose lease lapsed. Best effort: a failure leaves the seed for the next try.
  */
 export function runPendingSeed(ctx: TenantContext, id: string): Promise<void> {
   const key = `${ctx.config.tenantId}\0${id}`;
-  // A caller that awaits the seed (a virtual fork's PUT) waits for the copy already running.
+  // A second caller waits for the copy already running.
   let pending = running.get(key);
   if (!pending) {
     pending = seedOnce(ctx, id).finally(() => running.delete(key));

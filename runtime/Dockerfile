@@ -62,9 +62,8 @@ RUN npm run build --workspace core \
  && npm run build --workspace runtime/server \
  && node runtime/server/scripts/bundle-harness.mjs /engine
 
-# Install scripts run here: optional native addons (zstd, lzma for the virtual
-# shell) fetch prebuilt binaries. When one cannot, npm drops that optional
-# dependency and the shell reports the format as unsupported.
+# Install scripts run here: optional native addons fetch prebuilt binaries. When
+# one cannot, npm drops that optional dependency.
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY --from=manifests /app ./

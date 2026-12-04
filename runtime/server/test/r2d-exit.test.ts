@@ -130,11 +130,11 @@ beforeAll(async () => {
   client = createClient({ url: runtime.url, key: runtime.applicationKey });
   const coder = Agent({ id: "coder" }).instructions("Write and review code in the workspace.").build();
   const network = { allowedHosts: ["github.com", "registry.npmjs.org"] };
-  await client.agentManifests.save({ agent: coder, name: "web", runtime: { kind: "virtual", network } });
+  await client.agentManifests.save({ agent: coder, name: "web", runtime: { kind: "pod", network } });
   await client.agentManifests.save({
     agent: coder,
     name: "scratch",
-    runtime: { kind: "virtual", lifecycle: { deleteAfter: "1s" } },
+    runtime: { kind: "pod", lifecycle: { deleteAfter: "1s" } },
   });
   // No runtime section: an Agent made from it is of kind none.
   await client.agentManifests.save({
@@ -158,7 +158,7 @@ describe("Agents' vaults and compute, end to end", { timeout: 60_000 }, () => {
       id: "users/alice/web",
       manifest: "web",
       resolvedVersion: 1,
-      kind: "virtual",
+      kind: "pod",
       owner: "alice",
       runtime: { network: { allowedHosts: ["github.com", "registry.npmjs.org"] }, harness: "nylorun" },
     });

@@ -3,6 +3,69 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# The virtual sandbox removed: every sandbox is a pod
+
+Kind `virtual`, an emulated shell and filesystem in the harness process, was removed. Every
+sandbox is a pod on Kubernetes, locally too: an Agent's kind is `pod` (a sandbox with its own
+`/workspace` volume, kept across stops until a reset) or `none` (no sandbox). There is no
+protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version are as they
+were, and `virtual` still parses in what was saved before.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "virtual_sandbox_removed"` for a runtime section of kind `virtual`, and
+  `agentManifests.save` refuses it before sending. An agent folder whose `runtime.json` says
+  `"kind": "virtual"` does not compile (the error `virtual_sandbox_removed`).
+- **An Agent saved with it runs nothing until it moves.** It still reads (`kind: "virtual"`,
+  `compute.state: "stopped"`), and a session opened on it, a turn, a snapshot or a restore is
+  `409 virtual_sandbox_removed`, as is making or forking an Agent from such a version.
+- **Skills need a pod.** A manifest with skills needs `runtime.kind: "pod"` (the gap is
+  `422 manifest_inconsistent`, as with kind `none`).
+- **A local Tenant needs a cluster for any sandbox.** Without one, an Agent of kind `pod` is
+  `409 agent_unavailable`, and the message says what to run. `nylorun doctor` reports the
+  cluster it would use; `nylorun start` says when the Tenant has none.
+- **`NYLORUN_SANDBOX` and the seed's `sandbox.backend` choose nothing.** Both are accepted and
+  ignored. `GET /v1/tenant/sandbox` reports `backend: "local"` (`isolation: "container"`) once
+  the Tenant's sandboxes service is ready, else `backend: null` with the reason.
+- **`@nylorun/runtime`.** `probeSandboxBackends` (`@nylorun/runtime/node`) is gone, the
+  `sandboxBackend` option of `startEphemeralRuntime` is replaced by `pods`, and the runtime
+  image no longer ships `just-bash`. Tests that need a sandbox without a cluster use
+  `localComputers()` from `@nylorun/runtime/testing`, which runs each pod's commands as plain
+  processes in a temporary directory: it isolates nothing.
+
+**Before you upgrade,** take a disk version of each virtual Agent whose files you want to keep
+(`POST /v1/agents/{id}/snapshot`, or `nylorun agents snapshot <id>`): the new Runtime cannot read
+a virtual workspace.
+
+**Set up a cluster.** Locally, [kind](https://kind.sigs.k8s.io) on your Docker engine, once
+per machine, then once per Tenant:
+
+```sh
+kind create cluster --name nylorun
+npx nylorun@beta local sandbox enable
+```
+
+Docker Desktop's or OrbStack's Kubernetes works too (`enable` uses `kind-nylorun`, else
+`orbstack`, else `docker-desktop`; `--context` names another). On Linux, create the kind cluster
+with `networking.apiServerAddress: "172.17.0.1"` in a config file (`kind create cluster --name
+nylorun --config <file>`), so the Tenant's containers reach its API server, and pass
+`--host-address 172.17.0.1` to `enable`. A Runtime on the Helm chart has its cluster already.
+
+**Rewrite the kind.** `npx nylorun@beta migrate pod` rewrites `"kind": "virtual"` to
+`"kind": "pod"` in the JSON files of a project (`runtime.json`, `runtime.manifest.json`, an agent
+manifest) and names the source files that set it in code. Then save the agents again.
+
+**Move each virtual Agent.** A `PUT` that names a `pod` version of its manifest gives it a pod
+in place, with its id, sessions, memory, vault and triggers, and its volume seeded from the disk
+version you took:
+
+```sh
+npx nylorun@beta agents put users/ada/support --manifest support
+```
+
+or `PUT /v1/agents/{id}` with `{ "manifest": "support", "from": { "agent": "<its id>", "version":
+"latest" } }` to seed its volume from its own last disk version. Without `from`, the volume
+starts empty.
+
 # HTTP tools removed
 
 An agent reaches an API through a remote MCP server that serves it as tools, or through a skill

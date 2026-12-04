@@ -19,7 +19,7 @@ import { podHost } from "../../src/harness/pod.js";
 import { startHarnessService, type HarnessService } from "../../src/harness/service.js";
 import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { attachHost } from "../support/custom-harness.js";
 import { startTestTenant } from "../support/tenant.js";
 import { deploy, manifestOf, saveManifest, writeManifest } from "../support/agents.js";
@@ -128,7 +128,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: coreModel,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -325,8 +324,8 @@ describe("pod Agents", { timeout: 90_000 }, () => {
     const { name } = await createPod("recipe/one", { storage: "5GiB" });
     await joinAs("recipe/one", name);
     // Another manifest is refused, naming the fork.
-    await saveManifest(runtime.url, headers, manifestOf(bot, { name: "recipe-virtual", runtime: { kind: "virtual" } }));
-    const other = await call("PUT", path("recipe/one"), { manifest: "recipe-virtual" });
+    await saveManifest(runtime.url, headers, manifestOf(bot, { name: "recipe-other", runtime: { kind: "pod" } }));
+    const other = await call("PUT", path("recipe/one"), { manifest: "recipe-other" });
     expect(other.status).toBe(409);
     expect(other.body).toMatchObject({ code: "agent_fixed_field", details: { fields: [{ field: "manifest" }] } });
     expect(other.body.message).toContain("/fork");
@@ -371,16 +370,14 @@ describe("pod Agents", { timeout: 90_000 }, () => {
     await settled("recipe-s1");
   });
 
-  it("stops and resets only a pod: kinds virtual and none are a 400", async () => {
-    for (const kind of ["virtual", "none"] as const) {
-      const id = `kinds/${kind}`;
-      expect((await save(manifestName(id), { kind })).status).toBe(200);
-      expect((await call("PUT", path(id), { manifest: manifestName(id) })).status).toBe(200);
-      for (const action of ["stop", "reset"]) {
-        const refused = await call("POST", `${path(id)}/${action}`);
-        expect(refused.status, `${kind} ${action}`).toBe(400);
-        expect(refused.body.message).toContain("only a pod Agent stops and resets");
-      }
+  it("stops and resets only a pod: kind none is a 400", async () => {
+    const id = "kinds/none";
+    expect((await save(manifestName(id), { kind: "none" })).status).toBe(200);
+    expect((await call("PUT", path(id), { manifest: manifestName(id) })).status).toBe(200);
+    for (const action of ["stop", "reset"]) {
+      const refused = await call("POST", `${path(id)}/${action}`);
+      expect(refused.status, action).toBe(400);
+      expect(refused.body.message).toContain("only a pod Agent stops and resets");
     }
   });
 

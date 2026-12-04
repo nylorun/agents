@@ -68,7 +68,6 @@ it("the Tenant cannot be named by query or body", async () => {
       requestId: "seed-header-override",
       tenant: other,
       [TENANT_HEADER]: other,
-      sandbox: { backend: "virtual" },
     }),
   });
   expect([200, 400]).toContain(post.status);

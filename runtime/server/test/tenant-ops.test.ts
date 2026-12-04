@@ -141,6 +141,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
     headers: runtime.managementHeaders(),
     body: JSON.stringify({
       requestId: randomUUID(),
+      // Accepted from an older client, and ignored: every sandbox is a pod.
       sandbox: { backend: "virtual" },
       model: {
         provider: "openai",
@@ -151,7 +152,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
   });
   expect(first.status).toBe(200);
   const applied = SeedTenantConfigResponseSchema.parse(await first.json());
-  expect(applied.applied.sort()).toEqual(["model", "sandbox.backend"]);
+  expect(applied.applied).toEqual(["model"]);
   expect(applied.kept).toEqual([]);
 
   const second = await fetch(`${runtime.url}/v1/tenant/config/seed`, {
@@ -170,7 +171,7 @@ it("PUT /v1/tenant/config/seed is insert-if-absent", async () => {
   expect(second.status).toBe(200);
   const kept = SeedTenantConfigResponseSchema.parse(await second.json());
   expect(kept.applied).toEqual([]);
-  expect(kept.kept.sort()).toEqual(["model", "sandbox.backend"]);
+  expect(kept.kept).toEqual(["model"]);
 
   const model = await fetch(`${runtime.url}/v1/tenant/model`, {
     headers: runtime.managementHeaders(),
@@ -217,7 +218,7 @@ it("reset agents deletes the Agents, then renames and clears the sandboxes direc
   closers.push(runtime);
   const sandboxes = join(runtime.root, "tenant", "sandboxes");
   writeFileSync(join(sandboxes, "marker.txt"), "keep-me-not");
-  await deploy(runtime.url, runtime.headers(), agentReset, { id: "e1", runtime: { kind: "virtual" } });
+  await deploy(runtime.url, runtime.headers(), agentReset, { id: "e1", runtime: { kind: "pod" } });
 
   // The protocol 10 and 11 scopes are refused, not read as another.
   for (const scope of ["sandboxes", "environments"]) {

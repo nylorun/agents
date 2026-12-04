@@ -89,8 +89,6 @@ export interface RemoteWorkspaceOptions {
   readonly server: HarnessApiServer;
   readonly store: SessionStore;
   readonly logger: Logger;
-  /** The sandbox backend preference, reported while no harness serves workspaces. */
-  readonly preference: string;
   /** The pod sandbox whose host serves these workspaces. */
   readonly pod?: string;
   /** With `pod`: the oldest host epoch that may serve them (`SandboxSessionRef.hostEpoch`). */
@@ -196,7 +194,7 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
       const answer = await ask("workspace.report", {}).catch(() => undefined);
       if (answer) return answer as unknown as WorkspaceReport;
       return {
-        preference: options.preference === "virtual" ? "virtual" : "auto",
+        preference: "auto",
         backend: null,
         isolation: null,
         reason: "No harness serving workspaces is connected",

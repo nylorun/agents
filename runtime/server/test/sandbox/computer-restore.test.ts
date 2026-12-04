@@ -18,7 +18,7 @@ import type { ModelProvider } from "../../src/core/provider.js";
 import { computerHandler } from "../../src/harness/computer.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import type { ExecRequest, SandboxHandle } from "../../src/sandbox/types.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, saveManifest } from "../support/agents.js";
 
@@ -151,7 +151,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
-    sandbox: { backend: "virtual" },
     // The harness as a service: its own SandboxManager per computer, no store.
     harness: "ws",
     sweepIntervalMs: 1_000,

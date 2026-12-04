@@ -14,7 +14,7 @@
  * one, the Tenant runs its own in-process `MemoryExecution`. No lock file: several processes may open a Tenant, and ownership of each
  * session keeps its advances apart.
  */
-import { computerManagers } from "../sandbox/computer.js";
+import { computerManagers, openComputer } from "../sandbox/computer.js";
 import type { ServerResponse, IncomingMessage } from "node:http";
 import { mkdirSync } from "node:fs";
 import type { HarnessStatus, TenantEnvelope } from "@nylorun/core/contracts";
@@ -33,7 +33,6 @@ import { VaultService, type AuthorizeResult } from "../vault/service.js";
 import { McpPool } from "../mcp/pool.js";
 import { SandboxManager } from "../sandbox/manager.js";
 import { storeSandboxRecords } from "../sandbox/records.js";
-import { defaultSandboxBackends } from "../sandbox/select.js";
 import { MemoryExecution } from "../execution/memory.js";
 import { openError } from "./cause.js";
 import { MemoryStreams } from "../streams/memory.js";
@@ -276,10 +275,6 @@ export class TenantRuntime implements TenantHandle {
         return kek;
       };
       const opened = store;
-      // A seeded Tenant setting wins over the Host default.
-      const seededBackend = await opened.tx((t) =>
-        t.getSetting("sandbox.backend")
-      );
 
       const vault = new VaultService({ store: opened, kek: ensureKek });
       // `ctx` is assigned below; these callbacks only run once the Tenant is open.
@@ -304,7 +299,6 @@ export class TenantRuntime implements TenantHandle {
         });
       const harnessMode = hooks.harness ?? "memory";
       const inProcess = harnessMode === "memory" || harnessMode === "json";
-      const preference = seededBackend ?? config.sandbox.backend;
       // With a harness in this process, the Tenant's MCP pool and SandboxManager are its
       // executors; otherwise the harness holds both.
       // The pool opens every server through the Tool Gate: core never authorizes an MCP
@@ -315,10 +309,8 @@ export class TenantRuntime implements TenantHandle {
         ? new SandboxManager({
             scope: config.tenantId,
             records: storeSandboxRecords(opened),
-            backends:
-              config.sandbox.backends ??
-              defaultSandboxBackends({ root: paths.sandboxes }),
-            preference,
+            // Every sandbox is a pod: this process runs none unless a test gives it a backend.
+            backends: config.sandbox?.backends ?? [],
             ephemeral,
             emit: async (sessionId, turnId, type, payload) => {
               if (ctx.closed) return;
@@ -339,7 +331,6 @@ export class TenantRuntime implements TenantHandle {
             },
             store: opened,
             logger: config.logger,
-            preference,
           });
       // A pod sandbox's workspace is in its pod, served by its engine.
       const sandbox: WorkspacePort = hooks.pods
@@ -349,7 +340,6 @@ export class TenantRuntime implements TenantHandle {
             },
             store: opened,
             logger: config.logger,
-            preference,
             isPod: async (sandboxId) =>
               (await opened.tx((t) => t.environment(sandboxId)))?.kind === "pod",
             ...(hooks.pods.computer
@@ -490,11 +480,31 @@ export class TenantRuntime implements TenantHandle {
           return false;
         }
       });
-      harnessServer = createHarnessApiServer(ctx, { sandboxPreference: preference });
+      harnessServer = createHarnessApiServer(ctx);
       if (mcp && manager)
         harness = await startInProcessHarness(
           ctx,
-          { mcp, sandbox: manager },
+          {
+            mcp,
+            sandbox: manager,
+            // A computer's run reaches it through the gateway, as `computer.open` opens it.
+            ...(hooks.pods?.computer
+              ? {
+                  computer: computerManagers(
+                    () => ctx,
+                    async (sessionId, turnId, type, payload) => {
+                      if (ctx.closed) return;
+                      try {
+                        await opened.tx((t) => t.event(sessionId, turnId, type, payload));
+                      } catch {
+                        /* the session is gone (reset) or the store closed */
+                      }
+                    },
+                    openComputer,
+                  ),
+                }
+              : {}),
+          },
           {
             json: harnessMode === "json",
             ...(hooks.harnessTap ? { tap: hooks.harnessTap } : {}),
@@ -502,7 +512,7 @@ export class TenantRuntime implements TenantHandle {
         );
       else if (harnessMode === "ws")
         harness = await startLoopbackHarness(ctx, {
-          ...(config.sandbox.backends ? { sandboxBackends: config.sandbox.backends } : {}),
+          ...(config.sandbox?.backends ? { sandboxBackends: config.sandbox.backends } : {}),
         });
       wired = await wireStreams(ctx, {
         store: opened,

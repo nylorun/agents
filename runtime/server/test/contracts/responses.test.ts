@@ -55,6 +55,7 @@ import {
   startEphemeralRuntime,
   type EphemeralRuntime,
 } from "../../src/tenant/ephemeral.js";
+import { localComputers, type LocalComputers } from "../../src/testing/local-computers.js";
 import { testIssuer, type TestIssuer } from "../support/issuer.js";
 import { testPool } from "../support/store.js";
 import { manifestOf } from "../support/agents.js";
@@ -71,6 +72,8 @@ import {
 let issuer: TestIssuer;
 let root: string;
 let rt: EphemeralRuntime;
+/** Sandbox pods, as computers in this process: a pod Agent's session runs its sandbox tools. */
+let computers: LocalComputers;
 
 function app(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -114,7 +117,9 @@ async function answer(
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nylorun-responses-"));
+  computers = await localComputers({ root: join(root, "pods"), env: { PATH: process.env.PATH } });
   rt = await startEphemeralRuntime({
+    pods: computers.pods,
     database: testPool(),
     hostRoot: root,
     issuers: (issuer = await testIssuer()).configs,
@@ -124,6 +129,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await rt?.close();
+  await computers?.close();
   if (root) await rm(root, { recursive: true, force: true });
 });
 
@@ -137,9 +143,9 @@ it("agent manifests, Agents and sessions", async () => {
   const bot = Agent({ id: "bot", name: "Bot", description: "Helps" }).build();
   await answer(AgentManifestPlanSchema, "PUT", "/v1/agent-manifests/bot?dryRun=true", { body: manifestOf(bot) });
   await answer(SaveAgentManifestResponseSchema, "PUT", "/v1/agent-manifests/bot", { body: manifestOf(bot) });
-  // A second version, of kind virtual, so session `sb` runs with a sandbox.
+  // A second manifest, of kind pod, so session `sb` runs with a sandbox.
   await answer(SaveAgentManifestResponseSchema, "PUT", "/v1/agent-manifests/box", {
-    body: manifestOf(bot, { name: "box", runtime: { kind: "virtual", network: { allowedHosts: ["registry.npmjs.org"] } } }),
+    body: manifestOf(bot, { name: "box", runtime: { kind: "pod", network: { allowedHosts: ["registry.npmjs.org"] } } }),
   });
   await answer(SaveAgentManifestResponseSchema, "PUT", "/v1/agent-manifests/spare", {
     body: manifestOf(Agent({ id: "spare", name: "Spare" }).build()),
@@ -182,7 +188,7 @@ it("agent manifests, Agents and sessions", async () => {
     manifest: "box@1",
     resolvedVersion: 1,
     tracking: "pinned",
-    kind: "virtual",
+    kind: "pod",
   });
   await answer(ListAgentsResponseSchema, "GET", "/v1/agents?label=team=a");
   await answer(ListAgentEventsResponseSchema, "GET", "/v1/agents/env/events");

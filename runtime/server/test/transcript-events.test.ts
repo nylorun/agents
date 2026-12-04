@@ -69,7 +69,6 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   const runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: script(
       [
         {
@@ -88,7 +87,7 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   });
   try {
     const agent = Agent({ id: "bot", name: "Bot" }).instructions("Write, then read.").build();
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agentManifests.save({ agent, runtime: { kind: "pod" } });
     await client.agents.put("env-s1", { manifest: "bot" });
     const session = await client.createSession({ id: "s1", agent: "env-s1", ownerUserId: "ada" });
     await session.input("write then read", { idempotencyKey: "m1" });
