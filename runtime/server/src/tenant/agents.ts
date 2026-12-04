@@ -512,7 +512,9 @@ export interface SecretWrite {
  * (or `{ headers }` for a `headers` slot) with the binding from the slot; a full typed body is
  * accepted only when its binding is the slot's. Without slots (a workspace no session has run in
  * yet, or a version that declares none), a typed body, or `{ value }`, which is an
- * `environment_variable` (a plain variable in the sandbox). Either way a
+ * `environment_variable` (a plain variable in the sandbox) until a session binds the workspace to
+ * a version that declares the name with another type: then it moves into that slot
+ * (`VaultService.fillEnvironmentSecretSlots`, from `putSession`). Either way a
  * `bearer` or `headers` slot's write may add this installation's routing (Host feature
  * `secret-routing`): `via`, which wins over the slot's, and the gateway's `toolPrefix`, which
  * gives way to the slot's (a different one is accepted, with a warning in the log).
