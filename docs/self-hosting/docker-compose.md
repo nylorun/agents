@@ -102,7 +102,7 @@ when it opens a session (`agent`, `workspace`) ([Workspaces](#workspaces),
 Every agent is served over A2A 1.0 (JSON-RPC) at `POST /v1/a2a/agents/{name}` (or `name@n`,
 percent-encoded, for a version), for a subject (an application key with `Nylorun-Subject` and
 `Nylorun-Scopes: sessions:own`), under the
-[Nylorun A2A profile v2](https://docs.nylorun.com/a2a/profile/v2) (Host feature
+[Nylorun A2A profile v2](../a2a/profile/v2.md) (Host feature
 `a2a-profile-v2`). Its card, at `GET .../card`, lists this Runtime's own JSON-RPC interface at
 `NYLORUN_PUBLIC_URL` (else the origin the request reached); a gateway lists its own. Each
 context opens a session on the agent in a workspace of its own, guarded for its subject, unless
@@ -589,7 +589,7 @@ too, and `v8.json` without `harness.model` too)
   `agents/<id>/` (a flow the agent calls is one, with its `flow.json`) and vendored Agent Plugins
   in `plugins/<name>/`, read as Agent Plugins 1.0.0 says (a `plugin.json` without its `$schema` is
   refused; a server or skill Nylorun cannot load is a warning and skipped); a
-  `.nyloignore` leaves files out. The [CLI's README](../../cli/nylorun/README.md#agent-manifests-apply)
+  `.nyloignore` leaves files out. The [CLI's README](../../cli/nylorun/README.md#agents-apply)
   shows each. Each kind of file has a JSON Schema at
   `https://docs.nylorun.com/schemas/agent-folder/v1/<kind>.json` (`runtime.2`, `tool`, `mcp` and
   `flow`, and `agent-md.5` and `trigger-md` for the frontmatter), exported as
