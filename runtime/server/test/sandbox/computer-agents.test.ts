@@ -33,7 +33,7 @@ import type { Logger } from "../../src/tenant/types.js";
 import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { testTenantPool } from "../support/store.js";
-import { manifestOf, saveManifest, writeManifest } from "../support/agents.js";
+import { manifestOf, saveManifest, storeVersion, writeManifest } from "../support/agents.js";
 import { asVirtual, moveDiskVersions } from "../support/virtual-agents.js";
 
 const APP = "computer-agents-app-key-aaaaaaaaaaa";
@@ -59,16 +59,15 @@ const logger: Logger = {
 
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
-const save = (name: string, section: RuntimeSection, options: { memory?: boolean } = {}) =>
-  saveManifest(
-    runtime.url,
-    headers,
-    manifestOf(bot, {
-      name,
-      runtime: section,
-      ...(options.memory ? { memory: { access: "read_write" as const, instructions: "Keep notes." } } : {}),
-    }),
-  );
+/** Saves a version; one with memory, which a save refuses, is inserted as one saved before was. */
+const save = (name: string, section: RuntimeSection, options: { memory?: boolean } = {}) => {
+  const manifest = manifestOf(bot, {
+    name,
+    runtime: section,
+    ...(options.memory ? { memory: { access: "read_write" as const, instructions: "Keep notes." } } : {}),
+  });
+  return options.memory ? storeVersion(runtime, manifest) : saveManifest(runtime.url, headers, manifest);
+};
 
 async function call(method: string, path: string, body?: unknown, management = false): Promise<{ status: number; body: any }> {
   const response = await fetch(`${runtime.url}${path}`, {

@@ -39,8 +39,8 @@ beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model });
   const bot = Agent({ id: "keeper", name: "Keeper" }).instructions("Help the team.").build();
   const none = { kind: "none" } as RuntimeSection;
-  await deploy(runtime.url, headers, bot, { name: "keeper", runtime: none, memory: { instructions: "Keep release conventions." } });
-  await deploy(runtime.url, headers, bot, { name: "reader", runtime: none, memory: { access: "read_only" } });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "keeper", runtime: none, memory: { instructions: "Keep release conventions." } });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "reader", runtime: none, memory: { access: "read_only" } });
 });
 
 afterAll(async () => {

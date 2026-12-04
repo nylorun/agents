@@ -628,8 +628,6 @@ deferred behind `tool_search` past a share of the context window. A folder with
 name: declared
 description: Answers from the docs it is given.
 format: agent-folder/2
-memory:
-  index: false
 engine:
   artifacts: { read: true }
   toolSearch: false
@@ -669,6 +667,11 @@ the declared plugins' words and skills, and each call's effect is the one it was
 follow the Runtime installed, so they take no version. `nylorun-interactions` adds `ask`, a
 question to whoever gave the agent its task. `nylorun migrate folder <dir> --to 3` writes the
 plugins that keep an `agent-folder/2` folder's tools and features.
+
+The Runtime no longer saves a new version that uses memory or triggers: a folder that declares
+`memory`, `engine.triggers`, `nylorun-memory` or `nylorun-triggers`, or whose `runtime.json` has
+`triggers` or `selfWake: true`, still compiles, and `nylorun apply` refuses it, as the Runtime
+does (`400 builtin_unavailable`), naming what to remove. Versions saved before keep them.
 
 The loop from an empty folder to an answer:
 

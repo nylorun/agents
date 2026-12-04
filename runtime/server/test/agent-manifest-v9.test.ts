@@ -50,14 +50,14 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms 
   }
 }
 
-/** An agent as an Agent Plugin: planning and memory, on a runtime without a computer. */
+/** An agent as an Agent Plugin: planning, on a runtime without a computer. */
 const PLANNER: AgentManifestV9 = {
   manifestSchemaVersion: 9,
   name: "planner",
   description: "Plans the week.",
   plugin: {
     instructions: ["Plan the person's week."],
-    plugins: [{ name: "nylorun-plan" }, { name: "nylorun-memory", settings: { instructions: "Remember their standing meetings." } }],
+    plugins: [{ name: "nylorun-plan" }],
   },
   runtime: { kind: "none", harness: { loop: { compaction: { threshold: 60000 } } } },
 };
@@ -80,10 +80,10 @@ describe("saving agent manifest v9", () => {
     const lowered = latest.body.manifest as AgentManifestV8;
     expect(lowered).toEqual(lowerManifestV9(PLANNER));
     expect(lowered.harness).toMatchObject({
-      memory: { access: "read_write", instructions: "Remember their standing meetings." },
       loop: { compaction: { threshold: 60000 }, plan: true },
-      engine: { plugins: [{ name: "nylorun-plan" }, { name: "nylorun-memory" }] },
+      engine: { plugins: [{ name: "nylorun-plan" }] },
     });
+    expect(lowered.harness).not.toHaveProperty("memory");
 
     // The same document again changes nothing.
     const again = await writeManifest(runtime.url, headers, PLANNER);
@@ -150,7 +150,7 @@ describe("an Agent on agent manifest v9", () => {
     await until(() => call("GET", "/v1/sessions/plan-1"), (value) => value.body.activeTurnId === null && value.body.queuedMessages === 0);
     expect(calls.length).toBeGreaterThan(before);
     const tools = calls.at(-1)!;
-    expect(tools).toEqual(expect.arrayContaining(["nylorun__update_plan", "nylorun__memory"]));
+    expect(tools).toEqual(expect.arrayContaining(["nylorun__update_plan"]));
     // Only what it declares: no sandbox or artifact tool.
     expect(tools.some((name) => ["bash", "read", "nylorun__read", "read_artifact", "nylorun__read_artifact"].includes(name))).toBe(false);
   });

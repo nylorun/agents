@@ -120,7 +120,7 @@ async function start(): Promise<Started & { examples: Examples; tokens: () => Pr
       name: id,
       harness: "minimal",
       runtime: { kind: "pod", image: "harness-minimal:dev" },
-      ...(id === "mem" ? { memory: { access: "read_write" as const }, engine: { plugins: [MEMORY_PLUGIN] } } : {}),
+      ...(id === "mem" ? { store: runtime, memory: { access: "read_write" as const }, engine: { plugins: [MEMORY_PLUGIN] } } : {}),
     });
     // The fake runs the pod at once; the example is its entrypoint, with the pod's join token.
     const name = podName(runtime.tenantId, id, made.compute.pod!.volumeGeneration);

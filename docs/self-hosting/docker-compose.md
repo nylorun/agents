@@ -610,7 +610,7 @@ too, and `v8.json` without `harness.model` too)
   [Runtime limits](#runtime-limits) `folderFiles`, `folderBytes` and `folderTextFileBytes`.
   `nylorun pull` writes back the folder a version was saved from, and `nylorun export --folder`
   writes one for a version saved as JSON. The analyst above as a folder, with a skill that reads
-  `GH_TOKEN` ([Credentials for skills](#credentials-for-skills)) and a weekly trigger:
+  `GH_TOKEN` ([Credentials for skills](#credentials-for-skills)):
 
   <!-- doc-test: folder analyst AGENT.md -->
   ```markdown
@@ -646,16 +646,6 @@ too, and `v8.json` without `harness.model` too)
     }
   }
   ```
-
-  <!-- doc-test: folder analyst triggers/weekly.md -->
-  ```markdown
-  ---
-  schedule: "0 9 * * 1"
-  timezone: Europe/London
-  session: new
-  ---
-  Summarize last week's numbers in /workspace/sales.csv in five lines.
-  ```
 - **Three files (deprecated).** A manifest may still be authored as `agent.manifest.json`, naming a
   `harness.manifest.json` (whose `credentials` maps a server to its slot, and whose
   `requires` the composer checks) and a `runtime.manifest.json` that many agents may share, by
@@ -686,6 +676,12 @@ too, and `v8.json` without `harness.model` too)
   scope `manifest` (`PUT /v1/tenant/budgets`) cap a manifest's calls by its name.
 
 ### Triggers, webhooks and wakes
+
+**New versions cannot use them.** A save of a manifest with `runtime.triggers`,
+`runtime.selfWake: true` or `harness.engine.triggers` (an agent plugin's or a folder's
+`nylorun-triggers`) is `400 builtin_unavailable`, with the fields in `details.fields` and what to
+remove in `fix`; a dry run lists it among its errors. Versions saved before keep them, and
+Agents on those versions keep running them as this section describes.
 
 An Agent starts turns with no client connected from what its manifest's
 `runtime.triggers` declares, by id. Each trigger has exactly one of `schedule` (five-field cron,
@@ -753,6 +749,10 @@ in `timezone`, an IANA name, UTC by default), `at` (one time, RFC 3339 with an o
 
 ### Agent memory
 
+**New versions cannot use it.** A save of a manifest with `harness.memory` (an agent plugin's or
+a folder's `nylorun-memory`) is `400 builtin_unavailable`, as for triggers. Versions saved before
+keep it, and Agents on those versions keep their memory as this section describes.
+
 An Agent keeps memory across sessions, wakes and upgrades when its manifest turns it on:
 
 ```json
@@ -777,9 +777,6 @@ An Agent keeps memory across sessions, wakes and upgrades when its manifest turn
   it writes: read an Agent's memory before you share or fork it.
 - **Limits.** `memoryBytes`, `memoriesPerAgent`, `memoryIndexLines` and `memoryIndexBytes`
   ([Runtime limits](#runtime-limits)).
-
-`npm run test:t5-exit` checks it on a Compose Tenant: a scheduled Agent writes a memory in one
-fire and reads it back in the next, with an upgrade in between.
 
 ## Postgres for session events
 

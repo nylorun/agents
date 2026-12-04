@@ -120,6 +120,26 @@ describe("client.agentManifests", () => {
     expect(() => agentManifest({ agent: flow, memory })).toThrow(/flow, whose harness section has none/);
   });
 
+  it("refuses memory, triggers and selfWake, which the Runtime no longer saves, before sending anything", async () => {
+    const { client, sent } = fake();
+    const agent = Agent({ id: "builder" }).instructions("Build.");
+    await expect(client.agentManifests.save({ agent, memory: { access: "read_write" } })).rejects.toThrow(
+      /harness\.memory \(the nylorun-memory plugin\)\. Versions saved before keep them\. Remove harness\.memory/,
+    );
+    await expect(
+      client.agentManifests.save({ ...agentManifest({ agent, runtime: { kind: "none" } }), runtime: { kind: "none", selfWake: true } }),
+    ).rejects.toThrow(/runtime\.selfWake/);
+    await expect(
+      client.agentManifests.save({
+        manifestSchemaVersion: 9,
+        name: "builder",
+        plugin: { instructions: ["Build."], plugins: [{ name: "nylorun-triggers" }] },
+        runtime: { kind: "none" },
+      }),
+    ).rejects.toThrow(/harness\.engine\.triggers/);
+    expect(sent).toEqual([]);
+  });
+
   it("refuses kind virtual, which was removed, before sending anything", async () => {
     const { client, sent } = fake();
     const agent = Agent({ id: "builder" }).instructions("Build.");

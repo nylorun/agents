@@ -52,6 +52,7 @@ import {
   isBuiltWorkflow,
   loopManifestOf,
   lowerManifestV9,
+  removedBuiltinRefusal,
   type AgentManifest,
   type BuiltAgent,
   type BuiltWorkflow,
@@ -258,14 +259,25 @@ export function agentManifest(input: AgentManifestInput): AgentManifestV8 {
   return prepare(input).lowered;
 }
 
-function prepare(input: AgentManifestInput): {
+interface Prepared {
   /** What is sent: agent manifest v8, or the v9 document as authored. */
   manifest: AgentManifestV8 | AgentManifestV9;
   /** What the Runtime runs. */
   lowered: AgentManifestV8;
   files: Map<string, SkillFileSource>;
   gaps: string[];
-} {
+}
+
+/**
+ * Refuses, before anything is sent, a save the Runtime would refuse with `builtin_unavailable`:
+ * a manifest that uses memory or triggers.
+ */
+function refuseBuiltins(manifest: AgentManifestV8): void {
+  const builtin = removedBuiltinRefusal(manifest);
+  if (builtin) throw new Error(`${builtin.message} ${builtin.fix}`);
+}
+
+function prepare(input: AgentManifestInput): Prepared {
   if ("agent" in input) {
     const { agent } = input;
     const loop = agent.manifest as AgentManifest | WorkflowManifest;
@@ -342,11 +354,13 @@ export class AgentManifestsClient {
   /**
    * Saves the manifest's next version (`PUT /v1/agent-manifests/{name}`), or answers the latest
    * unchanged; every Agent that tracks the manifest moves to it. Refused before anything is sent when it
-   * misses its `requires` or, composed, its sections do not fit (`ManifestGapsError`).
+   * misses its `requires` or, composed, its sections do not fit (`ManifestGapsError`), and when it
+   * uses memory or triggers, which the Runtime no longer saves (`builtin_unavailable`).
    */
   async save(input: AgentManifestInput, options: AgentManifestSaveOptions = {}): Promise<SaveAgentManifestResponse> {
     const prepared = prepare(input);
     if (prepared.gaps.length > 0) throw new ManifestGapsError(prepared.manifest.name, prepared.gaps);
+    refuseBuiltins(prepared.lowered);
     return this.send(prepared, "", options);
   }
 
@@ -389,6 +403,8 @@ export class AgentManifestsClient {
     const { checkFolder } = await import("./folder-check.js");
     const compiled = await checkFolder(folder);
     if (!compiled.manifest) throw new FolderInvalidError(folder.dir, compiled.diagnostics);
+    // A dry run sends it: the Runtime lists the refusal among the plan's errors.
+    if (query === "") refuseBuiltins(compiled.manifest);
     const path = this.path(compiled.manifest.name);
     const files = new Map(folder.entries.map((entry) => [`sha256:${entry.sha256}`, folder.files.get(entry.path)!]));
     await new FilesClient(this.transport).ensure(files, signal ? { signal } : {});

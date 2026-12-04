@@ -47,7 +47,7 @@ let n = 0;
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model });
   const bot = Agent({ id: "waker", name: "Waker" }).instructions("Keep watch.").build();
-  await deploy(runtime.url, headers, bot, { name: "waker", runtime: { kind: "none", selfWake: true } as RuntimeSection });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "waker", runtime: { kind: "none", selfWake: true } as RuntimeSection });
   await deploy(runtime.url, headers, bot, { name: "plain", id: "plain", runtime: { kind: "none" } as RuntimeSection });
 });
 

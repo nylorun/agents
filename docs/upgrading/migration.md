@@ -3,6 +3,26 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](https://docs.nylorun.com/docs/compatibility).
 
+# Memory and triggers refused in new versions
+
+The Runtime no longer saves a new version that uses the memory or triggers built-ins. There is
+no protocol change: `PROTOCOL_VERSION`, the Host features and the Harness API version are as they
+were.
+
+- **Saving one is refused.** `PUT /v1/agent-manifests/{name}` answers `400` with
+  `code: "builtin_unavailable"` for a manifest with `harness.memory`, `harness.engine.triggers`,
+  `runtime.triggers` or `runtime.selfWake: true`, which is what an agent plugin or a folder that
+  lists `nylorun-memory` or `nylorun-triggers` lowers to. `details.fields` names them and `fix`
+  says what to remove. A dry run lists the refusal among its errors, and `agentManifests.save`
+  and `saveFolder` in `@nylorun/agents` refuse before sending.
+- **What was saved before keeps working.** Stored versions read as they did, and Agents on them
+  keep their memory, triggers and wakes, with their routes and `nylorun agents memories` and
+  `triggers`.
+
+**To keep saving an agent,** remove `memory` from its harness section (or `nylorun-memory` from
+its plugins), and `triggers` and `selfWake` from its runtime section (or `nylorun-triggers`), then
+save it again.
+
 # The virtual sandbox removed: every sandbox is a pod
 
 Kind `virtual`, an emulated shell and filesystem in the harness process, was removed. Every

@@ -56,6 +56,7 @@ async function turnOn(engine: Record<string, unknown> | undefined, sid = "s1") {
   const harness = attach(runtime);
   await harness.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   await deploy(runtime.url, server, plain, {
+    store: runtime,
     id: "desk",
     memory: { access: "read_write" },
     ...(engine === undefined ? {} : { engine }),

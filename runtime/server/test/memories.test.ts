@@ -25,7 +25,7 @@ let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null });
-  await deploy(runtime.url, headers, bot, { name: "keeper", memory: { access: "read_write", instructions: "Keep conventions." } });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "keeper", memory: { access: "read_write", instructions: "Keep conventions." } });
 });
 
 afterAll(async () => {
@@ -278,9 +278,11 @@ describe("memory and the Agent's lifecycle", () => {
 });
 
 describe("harness.memory", () => {
-  it("is part of the agent manifest; a bad access or long instructions is refused", async () => {
+  it("is part of the agent manifest; a bad access or long instructions is refused, and so is a new version with memory", async () => {
     const good = manifestOf(bot, { name: "mem-ok", memory: { access: "read_only" } });
-    expect((await writeManifest(runtime.url, headers, good)).status).toBe(200);
+    const saved = await writeManifest(runtime.url, headers, good);
+    expect(saved.status).toBe(400);
+    expect(saved.body).toMatchObject({ code: "builtin_unavailable", details: { fields: ["harness.memory"] } });
     const bad = manifestOf(bot, { name: "mem-bad", memory: { access: "write" as never } });
     expect((await writeManifest(runtime.url, headers, bad)).status).toBe(400);
     const long = manifestOf(bot, { name: "mem-long", memory: { instructions: "x".repeat(4097) } });

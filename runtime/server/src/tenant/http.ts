@@ -19,6 +19,8 @@ export const OPAQUE_NOT_FOUND = {
 export interface Rejection {
   readonly code?: string;
   readonly details?: unknown;
+  /** What to do about it, for a person. */
+  readonly fix?: string;
 }
 
 export class HttpError extends Error {

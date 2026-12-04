@@ -5,7 +5,7 @@
  * (`PUT /v1/sessions/{id}` with `agent`).
  */
 import { expect } from "vitest";
-import { harnessSectionOf } from "@nylorun/core/define";
+import { harnessSectionOf, lowerManifestV9 } from "@nylorun/core/define";
 import type {
   AgentManifest,
   AgentManifestV8,
@@ -18,6 +18,8 @@ import type {
   RuntimeSection,
   WorkflowManifest,
 } from "@nylorun/core/contracts";
+import { agentManifestHash } from "../../src/tenant/agent-manifests.js";
+import { withTestSessionStore } from "./store.js";
 
 export type Loop = AgentManifest | WorkflowManifest;
 /** A secret write's body: typed, or a slot's value with this installation's routing (`secret-routing`). */
@@ -96,6 +98,41 @@ export async function saveManifest(
   return (saved.body as { manifest: { version: number } }).manifest.version;
 }
 
+/** A test Tenant's database (`startTestTenant`'s `root` and `tenantId`). */
+export interface StoredTenant {
+  readonly root: string;
+  readonly tenantId: string;
+}
+
+/**
+ * Inserts `manifest` as its manifest's next version straight into the Tenant's store, as a save
+ * before the Runtime refused memory and triggers did (`builtin_unavailable`): versions saved then
+ * still read and run. None of a save's checks run, and no Agent moves. A manifest the latest
+ * version already holds is not inserted again. The version.
+ */
+export async function storeVersion(tenant: StoredTenant, manifest: AgentManifestV8 | AgentManifestV9): Promise<number> {
+  const hash = agentManifestHash(manifest);
+  const body = manifest.manifestSchemaVersion === 9 ? lowerManifestV9(manifest) : manifest;
+  return withTestSessionStore(tenant, (store) =>
+    store.tx(async (t) => {
+      await t.lockAgentManifest(manifest.name);
+      const latest = await t.agentManifest(manifest.name);
+      if (latest?.hash === hash) return latest.version;
+      const version = (latest?.version ?? 0) + 1;
+      await t.insertAgentManifest({
+        name: manifest.name,
+        version,
+        body,
+        hash,
+        savedBy: { actor: "test" },
+        createdAt: new Date().toISOString(),
+        ...(manifest.manifestSchemaVersion === 9 ? { document: manifest } : {}),
+      });
+      return version;
+    }),
+  );
+}
+
 /** `PUT /v1/agents/{id}`: the status and the answer. */
 export async function writeAgent(
   url: string,
@@ -130,6 +167,11 @@ export interface DeployOptions extends ManifestOptions {
   labels?: Record<string, string>;
   /** Secrets to write into the Agent's vault once it exists, by name. */
   secrets?: Record<string, SecretBody>;
+  /**
+   * Insert the version into this Tenant's store (`storeVersion`) rather than save it: for a
+   * manifest that uses memory or triggers, which a save refuses.
+   */
+  store?: StoredTenant;
 }
 
 /**
@@ -144,7 +186,8 @@ export async function deploy(
   options: DeployOptions = {},
 ): Promise<AgentView> {
   const manifest = manifestOf(source, options);
-  await saveManifest(url, headers, manifest);
+  if (options.store) await storeVersion(options.store, manifest);
+  else await saveManifest(url, headers, manifest);
   const agent = await putAgent(url, headers, options.id ?? manifest.name, {
     manifest: manifest.name,
     ...(options.owner === undefined ? {} : { owner: options.owner }),

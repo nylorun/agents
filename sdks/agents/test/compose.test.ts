@@ -180,7 +180,11 @@ describe("composeManifest", () => {
         return Response.json({ manifest: { name: "triage", version: 1 }, unchanged: false, warnings: [] });
       },
     });
-    await client.agentManifests.save(composed, { ifMatch: 0 });
+    // Memory is refused before anything is sent: the Runtime no longer saves it.
+    await expect(client.agentManifests.save(composed, { ifMatch: 0 })).rejects.toThrow(/harness\.memory/);
+    expect(sent).toEqual([]);
+    const { memory: _, ...harness } = composed.manifest.harness as typeof composed.manifest.harness & { memory?: unknown };
+    await client.agentManifests.save({ ...composed, manifest: { ...composed.manifest, harness } }, { ifMatch: 0 });
     expect(sent.filter((call) => call.startsWith("PUT /v1/files/"))).toHaveLength(4);
     expect(sent.at(-1)).toBe("PUT /v1/agent-manifests/triage");
   });
