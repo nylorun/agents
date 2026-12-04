@@ -117,7 +117,8 @@ await withStack({ name: "nylorun-t3-exit", images }, async (stack) => {
   check((await publish(manifest("Answer as version one."))) === 1, "published evolve version 1");
   const made = await ok("PUT", "/v1/workspaces/evolve", { requestId: randomUUID() });
   check(made.keep === true, "a workspace made with PUT stays until it is deleted");
-  await ok("PUT", "/v1/workspaces/evolve/secrets/MODE", { requestId: randomUUID(), value: "steady" });
+  // The workspace has no sandbox yet, so it knows no slots: write the typed secret.
+  await ok("PUT", "/v1/workspaces/evolve/secrets/MODE", { requestId: randomUUID(), type: "environment_variable", value: "steady" });
   await open("evolve-1");
   const first = await turn("evolve-1", 'echo "kept:$MODE" > /workspace/marker.txt; cat /workspace/marker.txt');
   check(first.end?.type === "turn.completed" && first.stdout === "kept:steady", `turn 1 wrote the file: ${JSON.stringify(first.stdout)}`);
