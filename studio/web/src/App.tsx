@@ -12,6 +12,8 @@ import {
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { ArrowDown, PanelRight, RefreshCw } from "lucide-react";
 import { Agents } from "@/components/agents";
+import { AgentManifests } from "@/components/agent-manifests";
+import { Sessions } from "@/components/sessions";
 import { useAgentCatalog } from "@/resources/agents";
 import { agentFilter as agentListFilter } from "@/agent-list";
 import { AgentPage } from "@/components/agent-page";
@@ -76,23 +78,20 @@ import {
 import {
   StudioSignedOutError,
   createTenantClient,
-  decodeSegment,
   fetchHello,
   tenantHref,
   tenantScope,
 } from "@/proxy-client";
 import { loadSessions } from "@/session-list";
+import { STUDIO_OWNER, loadSessionDefinition, newSessionTarget } from "@/session-open";
 import {
-  STUDIO_OWNER,
-  isNewSessionState,
-  loadSessionDefinition,
-  newSessionAgent,
-} from "@/session-open";
-import {
-  agentPath,
   agentRoute,
   legacyRedirect as legacyRedirectOf,
+  sessionRoute,
+  workspacePath,
+  workspaceRoute,
 } from "@/agent-path";
+import { rejectionOf } from "@/resources/reads";
 import type { PinnedManifestState } from "@/manifest/model";
 import { ApprovalCard } from "@/components/approval-card";
 import { Markdown } from "@/components/markdown";
@@ -225,7 +224,7 @@ const inspectorPanel = "flex min-h-0 flex-1 flex-col overflow-hidden outline-non
 /**
  * Studio serves its installation's one Tenant. `/tenants/<id>/…` is its
  * dashboard, with the router based at `/tenants/<id>` so its routes
- * (`/agents/…`, `/tenant`) stay Tenant-relative. The server
+ * (`/sessions/…`, `/tenant`) stay Tenant-relative. The server
  * redirects `/` there.
  */
 export default function App() {
@@ -425,11 +424,11 @@ function StudioRoot({ tenantId }: { tenantId?: string }) {
       </StatusScreen>
     );
   }
-  // A failed Workspace takes its sidebar with it: the next route (back, or an
+  // A failed RouteSwitch takes its sidebar with it: the next route (back, or an
   // embedder's `navigate`) renders it again.
   return (
     <ViewErrorBoundary resetKey={location.pathname}>
-      <Workspace tenant={tenant} />
+      <RouteSwitch tenant={tenant} />
     </ViewErrorBoundary>
   );
 }
@@ -454,23 +453,71 @@ function OpenTenant({ tenant }: { tenant: StudioTenantInfo }) {
   );
 }
 
-function Workspace({ tenant }: { tenant: StudioTenantInfo }) {
+/** Where the route is: which page, and the id or name it names. */
+type Place =
+  | { page: "agents"; name?: string }
+  | { page: "workspaces"; id?: string }
+  | { page: "sessions"; id?: string }
+  | { page: "tenant" }
+  | { page: "artifacts" }
+  | { page: "not-found"; what: RouteNotFoundProps["what"]; segment: string };
+
+function placeOf(pathname: string): Place {
+  const agent = agentRoute(pathname);
+  if (agent?.kind === "invalid") return { page: "not-found", what: "agent", segment: agent.segment };
+  if (agent) return agent.kind === "agent" ? { page: "agents", name: agent.id } : { page: "agents" };
+  const workspace = workspaceRoute(pathname);
+  if (workspace?.kind === "invalid") return { page: "not-found", what: "workspace", segment: workspace.segment };
+  if (workspace) return workspace.kind === "workspace" ? { page: "workspaces", id: workspace.id } : { page: "workspaces" };
+  const session = sessionRoute(pathname);
+  if (session?.kind === "invalid") return { page: "not-found", what: "session", segment: session.segment };
+  if (session) return session.kind === "session" ? { page: "sessions", id: session.id } : { page: "sessions" };
+  if (/^\/tenant\/?$/u.test(pathname)) return { page: "tenant" };
+  if (/^\/artifacts\/?$/u.test(pathname)) return { page: "artifacts" };
+  return { page: "not-found", what: "page", segment: pathname };
+}
+
+const PAGE_TITLES = {
+  agents: "Agents",
+  workspaces: "Workspaces",
+  sessions: "Sessions",
+  tenant: "Tenant",
+  artifacts: "Artifacts",
+} as const;
+
+/** The header's place: the page, then the agent or workspace open on it. */
+function Breadcrumb({ place }: Readonly<{ place: Place }>) {
+  if (place.page === "not-found") return <strong className="max-w-64 shrink-0 truncate">Nylorun Studio</strong>;
+  const title = PAGE_TITLES[place.page];
+  const item = place.page === "agents" ? place.name : place.page === "workspaces" ? place.id : undefined;
+  // A session's id is in the header beside it, with its status.
+  const nested = item !== undefined || (place.page === "sessions" && place.id !== undefined);
+  if (!nested) return <strong className="max-w-64 shrink-0 truncate">{title}</strong>;
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 shrink items-center gap-1.5 text-sm">
+      <Link to={`/${place.page}`} className="shrink-0 text-muted-foreground hover:text-foreground">
+        {title}
+      </Link>
+      <span aria-hidden className="text-muted-foreground/60">
+        /
+      </span>
+      {item !== undefined ? (
+        <strong className="truncate font-mono text-[13px]" aria-current="page">
+          {item}
+        </strong>
+      ) : null}
+    </nav>
+  );
+}
+
+/**
+ * The dashboard's frame and the page its route names: the agents (`/agents`, `/agents/<name>`),
+ * the sessions (`/sessions`, `/sessions/<id>`), the workspaces (`/workspaces`,
+ * `/workspaces/<id>`), the Tenant and its artifacts. The routes Studio used before redirect.
+ */
+function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
   const location = useLocation();
   const embedStatus = useEmbedStatus();
-  const match = location.pathname.match(/^\/agents\/([^/]+)\/sessions\/([^/]+)\/?$/);
-  const sessionOnly = location.pathname.match(/^\/sessions\/([^/]+)\/?$/);
-  const agentId = match?.[1] ? decodeSegment(match[1]) : undefined;
-  const sessionId = match?.[2] ? decodeSegment(match[2]) : undefined;
-  const redirectSessionId = sessionOnly?.[1] ? decodeSegment(sessionOnly[1]) : undefined;
-  // A segment that is no valid percent-encoding (`%E0`) names no Agent or
-  // session: the view says "not found" instead of throwing a URIError.
-  const sessionSegment = match?.[2] ?? sessionOnly?.[1];
-  const notFound: RouteNotFoundProps | undefined =
-    sessionSegment && (sessionId ?? redirectSessionId) === undefined
-      ? { what: "session", segment: sessionSegment }
-      : match?.[1] && agentId === undefined
-        ? { what: "agent", segment: match[1] }
-        : undefined;
   const [connection, setConnection] = useState<Connection>({
     status: "Connecting",
     sessions: [],
@@ -494,12 +541,12 @@ function Workspace({ tenant }: { tenant: StudioTenantInfo }) {
       setConnection((c) => ({ ...c, status: "Offline" }));
     }
   }, [tenant.id]);
-  // The sessions and the Agents, whose states a turn changes.
+  // The sessions, the agents and the workspaces, whose states a turn changes.
   const refresh = useCallback(async () => {
     reloadCatalog();
     await loadList();
   }, [reloadCatalog, loadList]);
-  // The header's Refresh: an open Agent's page reads itself and its open tab again.
+  // The header's Refresh: an open page reads itself and its open tab again.
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     void loadList();
@@ -507,77 +554,51 @@ function Workspace({ tenant }: { tenant: StudioTenantInfo }) {
   const waiting =
     connection.status === "Running" &&
     catalog.status === "Ready" &&
+    catalog.manifests.length === 0 &&
+    catalog.manifestsError === "" &&
     catalog.agents.length === 0 &&
     connection.sessions.length === 0;
-  // Until the first Agent is made, look for it every few seconds.
+  // Until the first agent is published, look for it every few seconds.
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(timer);
   }, [waiting, refresh]);
-  // Old Environment, Credentials, vault and sandbox links open the Agent's page.
   const legacyRedirect = legacyRedirectOf(location.pathname, location.search);
-  const agent = agentRoute(location.pathname);
-  const tenantActive = /^\/tenant\/?$/u.test(location.pathname);
-  const resourceActive =
-    agent !== undefined
-      ? "agents"
-      : tenantActive
-        ? "tenant"
-        : location.pathname === "/artifacts"
-          ? "artifacts"
-          : undefined;
-  // Each move to the Agents, an Agent's page or the Tenant's reads them again, so the lists
-  // and the sidebar follow what was made, forked or deleted.
-  const catalogLocation =
-    agent === undefined && !tenantActive ? undefined : location.pathname;
+  const place = placeOf(location.pathname);
+  // Each move to another list or page reads the lists again, so they and the sidebar follow what
+  // was published, made or deleted.
+  const catalogLocation = place.page === "not-found" ? undefined : location.pathname;
   const lastCatalogLocation = useRef(catalogLocation);
   useEffect(() => {
     const previous = lastCatalogLocation.current;
     lastCatalogLocation.current = catalogLocation;
-    if (catalogLocation !== undefined && catalogLocation !== previous) reloadCatalog();
-  }, [catalogLocation, reloadCatalog]);
-  const filter = agentListFilter(location.search);
-  // The sidebar's Agent: the one whose page or session is open.
-  const sidebarAgentId = agent?.kind === "agent" ? agent.id : agentId;
+    if (catalogLocation !== undefined && catalogLocation !== previous) void refresh();
+  }, [catalogLocation, refresh]);
   return (
     <SidebarProvider className="h-svh overflow-hidden">
       <AppSidebar
         connection={connection}
         tenant={tenant}
         catalog={catalog}
-        agentsActive={agent?.kind === "list"}
-        tenantActive={tenantActive}
-        {...(sidebarAgentId === undefined ? {} : { activeAgentId: sidebarAgentId })}
+        place={
+          place.page === "not-found"
+            ? {}
+            : {
+                page: place.page,
+                ...(place.page === "agents" && place.name !== undefined ? { id: place.name } : {}),
+                ...((place.page === "workspaces" || place.page === "sessions") && place.id !== undefined
+                  ? { id: place.id }
+                  : {}),
+              }
+        }
       />
       <SidebarInset className="flex h-svh min-h-0 min-w-0 flex-col overflow-hidden">
         <HeaderSlotContext.Provider value={headerSlots}>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-5" />
-          {agent?.kind === "agent" ? (
-            <nav aria-label="Breadcrumb" className="flex min-w-0 shrink items-center gap-1.5 text-sm">
-              <Link to="/agents" className="shrink-0 text-muted-foreground hover:text-foreground">
-                Agents
-              </Link>
-              <span aria-hidden className="text-muted-foreground/60">
-                /
-              </span>
-              <strong className="truncate font-mono text-[13px]" aria-current="page">
-                {agent.id}
-              </strong>
-            </nav>
-          ) : (
-          <strong className="max-w-64 shrink-0 truncate">
-            {resourceActive === "agents"
-              ? "Agents"
-              : resourceActive === "tenant"
-                ? "Tenant"
-                : resourceActive === "artifacts"
-                  ? "Artifacts"
-                  : (agentId ?? "Nylorun Studio")}
-          </strong>
-          )}
+          <Breadcrumb place={place} />
           <div ref={setHeaderStart} className="flex min-w-0 items-center gap-2 overflow-hidden" />
           {embedStatus === "reconnecting" || embedStatus === "failed" ? (
             <Badge variant="outline" role="status">
@@ -605,48 +626,45 @@ function Workspace({ tenant }: { tenant: StudioTenantInfo }) {
         )}
         {/* One broken view shows an error panel; the sidebar and header stay. */}
         <ViewErrorBoundary resetKey={location.pathname}>
-          {notFound ? (
-            <RouteNotFound {...notFound} />
-          ) : redirectSessionId !== undefined ? (
-            <SessionRedirect tenantId={tenant.id} sessionId={redirectSessionId} />
-          ) : legacyRedirect !== undefined ? (
+          {legacyRedirect !== undefined ? (
             <Navigate to={`${legacyRedirect}${location.hash}`} replace />
-          ) : agent?.kind === "invalid" ? (
-            <RouteNotFound what="agent" segment={agent.segment} />
-          ) : agent?.kind === "agent" ? (
+          ) : place.page === "not-found" ? (
+            <RouteNotFound what={place.what} segment={place.segment} />
+          ) : place.page === "sessions" && place.id !== undefined ? (
+            <SessionWorkspace key={place.id} sessionId={place.id} tenantId={tenant.id} refresh={refresh} />
+          ) : place.page === "sessions" ? (
+            waiting ? (
+              <TenantOverview tenant={tenant} waitingForAgents />
+            ) : (
+              <Sessions catalog={catalog} sessions={connection.sessions} status={connection.status} />
+            )
+          ) : place.page === "agents" ? (
+            <AgentManifests tenantId={tenant.id} catalog={catalog} {...(place.name === undefined ? {} : { selected: place.name })} />
+          ) : place.page === "workspaces" && place.id !== undefined ? (
             <AgentPage
-              key={agent.id}
+              key={place.id}
               tenantId={tenant.id}
-              id={agent.id}
+              id={place.id}
               sessions={connection.sessions}
               revision={revision}
               onChanged={reloadCatalog}
             />
-          ) : agent?.kind === "list" ? (
-            waiting ? (
-              <TenantOverview tenant={tenant} waitingForAgents />
-            ) : (
-              <Agents tenantId={tenant.id} catalog={catalog} sessions={connection.sessions} filter={filter} />
-            )
-          ) : tenantActive ? (
+          ) : place.page === "workspaces" ? (
+            <Agents
+              tenantId={tenant.id}
+              catalog={catalog}
+              sessions={connection.sessions}
+              filter={agentListFilter(location.search)}
+            />
+          ) : place.page === "tenant" ? (
             <TenantPage
               tenant={tenant}
               catalog={catalog}
               revision={revision}
               onChanged={() => void refresh()}
             />
-          ) : resourceActive === "artifacts" ? (
-            <Artifacts tenantId={tenant.id} />
-          ) : agentId && sessionId ? (
-            <SessionWorkspace
-              key={sessionId}
-              routeAgentId={agentId}
-              sessionId={sessionId}
-              tenantId={tenant.id}
-              refresh={refresh}
-            />
           ) : (
-            <RouteNotFound what="page" segment={location.pathname} />
+            <Artifacts tenantId={tenant.id} />
           )}
         </ViewErrorBoundary>
         </HeaderSlotContext.Provider>
@@ -656,86 +674,24 @@ function Workspace({ tenant }: { tenant: StudioTenantInfo }) {
 }
 
 type RouteNotFoundProps = {
-  what: "agent" | "session" | "page";
+  what: "agent" | "workspace" | "session" | "page";
   segment: string;
+};
+
+const NOT_FOUND_TITLES: Record<RouteNotFoundProps["what"], string> = {
+  agent: "Agent not found",
+  workspace: "Workspace not found",
+  session: "Session not found",
+  page: "Page not found",
 };
 
 /** A route segment that names nothing (it does not decode). */
 function RouteNotFound({ what, segment }: RouteNotFoundProps) {
   return (
     <section className="mx-auto w-full max-w-3xl flex-1 p-8">
-      <h1 className="text-2xl font-semibold">
-        {what === "agent"
-          ? "Agent not found"
-          : what === "session"
-            ? "Session not found"
-            : "Page not found"}
-      </h1>
+      <h1 className="text-2xl font-semibold">{NOT_FOUND_TITLES[what]}</h1>
       <p className="mt-2 text-muted-foreground">
-        This Tenant has no {what === "agent" ? "Agent" : what}{" "}
-        <code className={code}>{segment}</code>.
-      </p>
-    </section>
-  );
-}
-
-/**
- * `/tenants/:tenant/sessions/:session`: finds the session's Agent
- * and replaces itself with the session's page under it. Embedders often know only
- * the session id.
- */
-function SessionRedirect({
-  tenantId,
-  sessionId,
-}: {
-  tenantId: string;
-  sessionId: string;
-}) {
-  const navigate = useNavigate();
-  const { search, hash, state } = useLocation();
-  // Studio's own "New session" on an agent with no workspace: the session gets one of its own.
-  const agent = newSessionAgent(state);
-  const [problem, setProblem] = useState<string | undefined>();
-  useEffect(() => {
-    const abort = new AbortController();
-    const sdk = studioClient(tenantId);
-    const inspect = () => sdk.session(sessionId).inspect(abort.signal);
-    inspect()
-      .catch(async (cause: unknown) => {
-        if (agent === undefined || (cause as { status?: unknown }).status !== 404) throw cause;
-        await sdk.createSession({ id: sessionId, agent, ownerUserId: STUDIO_OWNER });
-        return inspect();
-      })
-      .then((view) => {
-        if (abort.signal.aborted) return;
-        if (!view.workspace) return setProblem("not-found");
-        void navigate(
-          `/agents/${encodeURIComponent(view.workspace)}/sessions/${encodeURIComponent(sessionId)}${search}${hash}`,
-          { replace: true },
-        );
-      })
-      .catch((cause: unknown) => {
-        if (abort.signal.aborted) return;
-        if ((cause as { status?: unknown }).status === 404) return setProblem("not-found");
-        setProblem(cause instanceof Error ? cause.message : String(cause));
-      });
-    return () => abort.abort();
-  }, [tenantId, sessionId, navigate, search, hash, agent]);
-  if (problem === undefined)
-    return <p className="p-8 text-muted-foreground">Opening the session…</p>;
-  return (
-    <section className="mx-auto w-full max-w-3xl flex-1 p-8">
-      <h1 className="text-2xl font-semibold">
-        {problem === "not-found" ? "Session not found" : "Session unavailable"}
-      </h1>
-      <p className="mt-2 text-muted-foreground">
-        {problem === "not-found" ? (
-          <>
-            This Tenant has no session <code className={code}>{sessionId}</code>.
-          </>
-        ) : (
-          problem
-        )}
+        This Tenant has no {what} <code className={code}>{segment}</code>.
       </p>
     </section>
   );
@@ -745,76 +701,79 @@ type SessionLoad =
   | { kind: "loading" }
   | {
       kind: "ready";
-      agentId: string;
+      workspace: string;
       definition: AgentManifest;
       pinned: PinnedManifestState;
       hasSandbox: boolean;
     }
   | { kind: "not-found" }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string; fix?: string };
 
 /**
- * Opens a session by reading it. Only Studio's own "New session" creates one, on the agent its
- * state names, in the workspace its route names: a PUT with Studio's parameters would answer 409
- * for a session an application created with another owner, agent or info. What it runs is the
- * loop manifest it pinned.
+ * A session's page (`/sessions/<id>`): opens the session by reading it. Only Studio's own "New
+ * session" creates one, on the agent and in the workspace its navigation state names: a PUT with
+ * Studio's parameters would answer 409 for a session an application created with another owner,
+ * agent or info. What it runs is the loop manifest it pinned.
  */
 function SessionWorkspace({
-  routeAgentId,
   sessionId,
   tenantId,
   refresh,
 }: {
-  routeAgentId: string;
   sessionId: string;
   tenantId: string;
   refresh: () => Promise<void>;
 }) {
   const location = useLocation();
-  const create = isNewSessionState(location.state);
-  const newAgent = newSessionAgent(location.state);
+  const target = newSessionTarget(location.state);
+  const targetAgent = target?.agent;
+  const targetWorkspace = target?.workspace;
   const [load, setLoad] = useState<SessionLoad>({ kind: "loading" });
   useEffect(() => {
     const abort = new AbortController();
     const sdk = studioClient(tenantId);
     void (async () => {
       // The workspace the session runs in.
-      let agentId: string;
+      let workspace: string;
       try {
-        agentId = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
+        workspace = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
       } catch (cause) {
         if ((cause as { status?: unknown }).status !== 404) throw cause;
-        if (!create || newAgent === undefined) {
+        if (targetAgent === undefined) {
           if (!abort.signal.aborted) setLoad({ kind: "not-found" });
           return;
         }
         await sdk.createSession({
           id: sessionId,
-          agent: newAgent,
-          workspace: routeAgentId,
+          agent: targetAgent,
+          ...(targetWorkspace === undefined ? {} : { workspace: targetWorkspace }),
           ownerUserId: STUDIO_OWNER,
         });
-        agentId = routeAgentId;
+        workspace = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
+        // The sidebar and the lists show the new session and its workspace.
+        void refresh();
       }
       const [{ definition, pinned }, hasSandbox] = await Promise.all([
-        loadSessionDefinition(sdk, sessionId, agentId, abort.signal),
+        loadSessionDefinition(sdk, sessionId, workspace, abort.signal),
         // A workspace that cannot be read, such as a deleted one, counts as a sandbox.
-        sdk.workspaces.get(agentId, { signal: abort.signal }).then(
+        sdk.workspaces.get(workspace, { signal: abort.signal }).then(
           (found) => found.kind !== "none",
           () => true,
         ),
       ]);
       if (!abort.signal.aborted)
-        setLoad({ kind: "ready", agentId, definition, pinned, hasSandbox });
+        setLoad({ kind: "ready", workspace, definition, pinned, hasSandbox });
     })().catch((cause: unknown) => {
-      if (!abort.signal.aborted)
-        setLoad({
-          kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
-        });
+      if (abort.signal.aborted) return;
+      const rejection = rejectionOf(cause);
+      setLoad({
+        kind: "failed",
+        message: rejection.message,
+        ...(rejection.fix === undefined ? {} : { fix: rejection.fix }),
+      });
     });
     return () => abort.abort();
-  }, [tenantId, sessionId, routeAgentId, create, newAgent]);
+  }, [tenantId, sessionId, targetAgent, targetWorkspace, refresh]);
 
   if (load.kind === "loading")
     return <p className="p-8 text-muted-foreground">Opening the session…</p>;
@@ -833,12 +792,18 @@ function SessionWorkspace({
             load.message
           )}
         </p>
+        {load.kind === "failed" && load.fix ? (
+          <p className="mt-2 text-sm">
+            <span className="font-medium">Fix: </span>
+            {load.fix}
+          </p>
+        ) : null}
       </section>
     );
   return (
     <SessionView
       agent={load.definition}
-      agentId={load.agentId}
+      workspace={load.workspace}
       pinned={load.pinned}
       hasSandbox={load.hasSandbox}
       sessionId={sessionId}
@@ -850,7 +815,7 @@ function SessionWorkspace({
 
 function SessionView({
   agent,
-  agentId,
+  workspace,
   pinned,
   hasSandbox,
   sessionId,
@@ -859,8 +824,8 @@ function SessionView({
 }: {
   /** What the session runs: the loop manifest it pinned. */
   agent: AgentManifest;
-  /** The Agent it runs on. */
-  agentId: string;
+  /** The workspace it runs in. */
+  workspace: string;
   pinned: PinnedManifestState;
   hasSandbox: boolean;
   sessionId: string;
@@ -933,7 +898,7 @@ function SessionView({
       setEvents(loaded);
       if (isWorkflow) {
         rememberWorkflowLinks(
-          linksFromEvents(loaded, sessionId, { workflowAgentId: agentId }),
+          linksFromEvents(loaded, sessionId),
         );
       }
       const inspect = await current.inspect(abort.signal);
@@ -949,7 +914,7 @@ function SessionView({
           ]);
           if (isWorkflow) {
             rememberWorkflowLinks(
-              linksFromEvents(next, sessionId, { workflowAgentId: agentId }),
+              linksFromEvents(next, sessionId),
             );
           }
           return next;
@@ -963,7 +928,7 @@ function SessionView({
       if (!abort.signal.aborted) setError(String(e));
     });
     return () => abort.abort();
-  }, [sessionId, agentId, refresh, tenantId, isWorkflow]);
+  }, [sessionId, refresh, tenantId, isWorkflow]);
 
   useEffect(() => {
     setSelectedEvent(undefined);
@@ -1173,10 +1138,10 @@ function SessionView({
           <HeaderSlot side="end">
             <Link
               className="hidden max-w-56 truncate whitespace-nowrap text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline lg:inline"
-              to={agentPath(agentId)}
-              title={agentId}
+              to={workspacePath(workspace)}
+              title={workspace}
             >
-              Workspace: {agentId}
+              Workspace: {workspace}
             </Link>
             <Button
               variant="ghost"
@@ -1445,7 +1410,7 @@ function SessionView({
                 <SessionAgentPanel
                   tenantId={tenantId}
                   sessionId={sessionId}
-                  agentId={agentId}
+                  agentId={workspace}
                   {...((pinned.kind === "pinned" || pinned.kind === "agent") && pinned.version
                     ? { version: pinned.version }
                     : {})}

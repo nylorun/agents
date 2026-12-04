@@ -2,8 +2,8 @@ import { useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { createTenantClient, createTenantManagementClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
-import { agentPath } from "@/agent-path";
-import { sessionPath } from "@/session-list";
+import { workspacePath } from "@/agent-path";
+import { sessionPath } from "@/agent-path";
 import { coverageCounts, type Coverage } from "@/credential-coverage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,7 @@ export function SessionAgentPanel({
       <div className="flex flex-wrap items-center gap-2">
         <Link
           className="min-w-0 break-all font-mono text-sm font-medium underline underline-offset-4"
-          to={agentPath(agentId)}
+          to={workspacePath(agentId)}
         >
           {agentId}
         </Link>
@@ -73,7 +73,7 @@ export function SessionAgentPanel({
             Refresh
           </Button>
           <Button size="sm" asChild>
-            <Link to={agentPath(agentId)}>Open workspace</Link>
+            <Link to={workspacePath(agentId)}>Open workspace</Link>
           </Button>
         </div>
       </div>
@@ -120,7 +120,7 @@ export function SessionAgentPanel({
             <Section
               title={`What its tools get${counts ? ` · ${counts.covered} of ${coverage.entries.length} covered` : ""}`}
               actions={
-                <Link className="text-sm underline underline-offset-4" to={agentPath(agentId, "vault")}>
+                <Link className="text-sm underline underline-offset-4" to={workspacePath(agentId, "vault")}>
                   Open the vault
                 </Link>
               }
@@ -132,7 +132,7 @@ export function SessionAgentPanel({
               <p className="text-sm text-muted-foreground">
                 Its agent declares no MCP server that takes a credential.
               </p>
-              <Link className="text-sm underline underline-offset-4" to={agentPath(agentId, "vault")}>
+              <Link className="text-sm underline underline-offset-4" to={workspacePath(agentId, "vault")}>
                 The workspace's vault
               </Link>
             </Section>
@@ -152,7 +152,7 @@ export function SessionAgentPanel({
                     : []),
                 ]}
               />
-              <Link className="text-sm underline underline-offset-4" to={agentPath(agentId, "disk")}>
+              <Link className="text-sm underline underline-offset-4" to={workspacePath(agentId, "disk")}>
                 Disk versions
               </Link>
             </Section>
@@ -163,7 +163,7 @@ export function SessionAgentPanel({
               <ul className="grid gap-1 text-sm">
                 {others.map((session) => (
                   <li key={session.id} className="break-all">
-                    <Link className="underline" to={sessionPath(agentId, session.id)}>
+                    <Link className="underline" to={sessionPath(session.id)}>
                       {session.id}
                     </Link>
                     {session.activeTurnId ? <span className="text-muted-foreground"> · running a turn</span> : null}
@@ -239,7 +239,7 @@ function SessionConnections({
         egress ? <EgressRow key={`${egress.startedAt}:${index}`} egress={egress} sessionId={sessionId} /> : null,
       )}
       {read.data?.truncated ? (
-        <Link className="text-xs underline" to={agentPath(agentId, "activity")}>
+        <Link className="text-xs underline" to={workspacePath(agentId, "activity")}>
           Older connections: the Agent's activity
         </Link>
       ) : null}

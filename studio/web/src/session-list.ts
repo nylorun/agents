@@ -1,10 +1,5 @@
 import type { SessionSummary } from "@/studio-types";
 
-/** A session's page, under the workspace it runs in. */
-export function sessionPath(workspace: string, sessionId: string): string {
-  return `/agents/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(sessionId)}`;
-}
-
 /** The agent version a session pinned, as Studio shows it: `triage@3`; null before it pinned one. */
 export function agentRefOf(agent: { name: string; version: number } | null): string | null {
   return agent ? `${agent.name}@${agent.version}` : null;
@@ -107,4 +102,57 @@ export function sortSessions<T extends Pick<SessionSummary, "session" | "created
     }
     return a.session < b.session ? -1 : a.session > b.session ? 1 : 0;
   });
+}
+
+/** An agent version as Studio shows it (`triage@3`), split into its name and version. */
+export function agentRefParts(ref: string | null): { name: string; version: number } | undefined {
+  if (ref === null) return undefined;
+  const at = ref.lastIndexOf("@");
+  const version = Number(ref.slice(at + 1));
+  return at > 0 && Number.isSafeInteger(version) && version > 0 ? { name: ref.slice(0, at), version } : undefined;
+}
+
+/** True when a session waits on a person: an approval, a question, or an uncertain effect. */
+export function needsPerson(status: string): boolean {
+  return status === "waiting" || status === "paused" || status === "uncertain";
+}
+
+/** What the sessions list is filtered on (`/sessions?agent=&workspace=&status=`). */
+export type SessionFilter = { agent?: string; workspace?: string; status?: string };
+
+const SESSION_FILTERS = ["agent", "workspace", "status"] as const;
+
+/** The filter `search` names. */
+export function sessionFilter(search: string): SessionFilter {
+  const query = new URLSearchParams(search);
+  const filter: SessionFilter = {};
+  for (const key of SESSION_FILTERS) {
+    const value = query.get(key);
+    if (value) filter[key] = value;
+  }
+  return filter;
+}
+
+/** `/sessions`, filtered as given. */
+export function sessionsPath(filter: SessionFilter = {}): string {
+  const query = new URLSearchParams();
+  for (const key of SESSION_FILTERS) {
+    const value = filter[key];
+    if (value !== undefined) query.set(key, value);
+  }
+  const text = query.toString();
+  return text ? `/sessions?${text}` : "/sessions";
+}
+
+/** The sessions the filter keeps, in the order given: of the agent (by name), in the workspace, with the status. */
+export function filterSessions<T extends Pick<SessionSummary, "agent" | "workspace" | "status">>(
+  sessions: readonly T[],
+  filter: SessionFilter,
+): T[] {
+  return sessions.filter(
+    (session) =>
+      (filter.agent === undefined || agentRefParts(session.agent)?.name === filter.agent) &&
+      (filter.workspace === undefined || session.workspace === filter.workspace) &&
+      (filter.status === undefined || session.status === filter.status),
+  );
 }

@@ -1,6 +1,6 @@
 /**
  * How Studio opens a session (protocol 19): by reading it. Only Studio's own "New session"
- * creates one, in the workspace its route names. What a session runs is the loop manifest it
+ * creates one, on the agent and in the workspace its navigation state names. What a session runs is the loop manifest it
  * pinned when it opened (`GET /v1/sessions/{id}/manifest`): its agent version's harness section,
  * also for a flow's child session.
  */
@@ -24,25 +24,28 @@ export function isNewSessionState(state: unknown): boolean {
   );
 }
 
-/** Studio's "New session" state for a session on `agent` (`name` or `name@n`). */
-export function newSessionState(agent: string): { newSession: true; agent: string } {
-  return { newSession: true, agent };
+/** What Studio's "New session" opens: an agent (`name` or `name@n`), in a workspace or its own. */
+export type NewSessionTarget = { agent: string; workspace?: string };
+
+/** Studio's "New session" state for a session on `target.agent`, in `target.workspace` when given. */
+export function newSessionState(target: NewSessionTarget): { newSession: true } & NewSessionTarget {
+  return {
+    newSession: true,
+    agent: target.agent,
+    ...(target.workspace === undefined ? {} : { workspace: target.workspace }),
+  };
 }
 
-/** The agent a "New session" state names, when it is one. */
-export function newSessionAgent(state: unknown): string | undefined {
+/** What a "New session" state opens, when it is one that names an agent. */
+export function newSessionTarget(state: unknown): NewSessionTarget | undefined {
   if (!isNewSessionState(state)) return undefined;
-  const agent = (state as { agent?: unknown }).agent;
-  return typeof agent === "string" && agent !== "" ? agent : undefined;
+  const { agent, workspace } = state as { agent?: unknown; workspace?: unknown };
+  if (typeof agent !== "string" || agent === "") return undefined;
+  return typeof workspace === "string" && workspace !== "" ? { agent, workspace } : { agent };
 }
 
 /** Who owns the sessions Studio starts (its proxy sets the same owner). */
 export const STUDIO_OWNER = "local-developer";
-
-/** A session's page that resolves its Agent: what links to a child session use. */
-export function sessionHref(sessionId: string): string {
-  return `/sessions/${encodeURIComponent(sessionId)}`;
-}
 
 /** A definition from a loop manifest: a session's, or a flow's embedded agent's. */
 export function asStudioDefinition(raw: {

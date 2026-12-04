@@ -8,7 +8,7 @@ import {
 } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
-import { sessionHref } from "@/session-open";
+import { sessionPath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
 import { EgressRow, egressOf } from "@/components/agent-egress";
@@ -115,7 +115,7 @@ function ActivityTable({
   const actions = (e: AgentEvent): MenuAction[] => {
     const session = sessionOf(e);
     return [
-      ...(session ? [{ label: "Open session", onSelect: () => navigate(sessionHref(session)) }] : []),
+      ...(session ? [{ label: "Open session", onSelect: () => navigate(sessionPath(session)) }] : []),
       { label: "Copy event JSON", onSelect: () => void navigator.clipboard.writeText(JSON.stringify(e, null, 2)) },
     ];
   };

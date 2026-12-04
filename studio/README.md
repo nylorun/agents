@@ -76,16 +76,25 @@ The dashboard calls the Runtime through
 `Nylorun-Tenant` header. No installation Runtime, admin or Tenant key ever reaches
 the browser.
 
-Studio lists the Tenant's workspaces and their sessions, sends text, displays completed
+Studio lists the Tenant's agents, sessions and workspaces, sends text, displays completed
 assistant responses and tool inputs/results, restores history, observes
 canonical SSE events, and cancels a turn. Every session runs an agent version, which it
-pins when it opens, in a workspace (protocol 19), and none is special, so a workspace's
-sessions are on its page: the **Sessions** tab lists them (owner, last activity, status),
-newest activity first. Last activity is the session's last committed event, else when it
-opened; a Runtime without `session-reads` shows no times. Studio opens on the workspaces
-list (`/agents`); `/sessions` opens it too, and `/sessions?agent=<workspaceId>` opens that
-workspace's page. A session's page is `/agents/<workspaceId>/sessions/<sessionId>` (each
-id one percent-encoded segment); `/sessions/<sessionId>` finds its workspace and opens it.
+pins when it opens and keeps, in a workspace (protocol 19). Studio has a page for each:
+
+| Route | Page |
+| --- | --- |
+| `/agents`, `/agents/<name>?version=<n>` | The agents, and one agent's versions beside them |
+| `/sessions`, `/sessions/<id>` | The sessions, and one session |
+| `/workspaces`, `/workspaces/<id>?tab=` | The workspaces, and one workspace |
+| `/tenant?tab=` | The Tenant's configuration |
+| `/artifacts` | Every artifact the Tenant holds |
+
+Each id or name is one percent-encoded segment. Studio opens on the sessions (`/`
+redirects to `/sessions`). The sessions list shows every session, newest activity first:
+the agent version it pinned, its workspace, who started it, its last activity and its
+status, filtered by `?agent=<name>`, `?workspace=<id>` and `?status=`. Last activity is the
+session's last committed event, else when it opened; a Runtime without `session-reads`
+shows no times. A workspace's page lists the sessions in it too.
 Each session shows chat beside an inspector of four tabs, one per kind of data and the
 same for agent and workflow sessions: **Manifest** (what the agent is), **Record** (what
 the session holds), **Events** (what happened) and **Usage** (what it cost).
@@ -104,11 +113,15 @@ and opens on Progress.
 and writes, reasoning tokens, cost and model calls) and each model call, read again
 when a turn ends. The header's inspector button hides the inspector and gives the
 chat the whole width; the browser remembers the choice. A chat message shows its
-time while it is hovered or focused. Each sidebar item opens the page it names:
-**Workspaces** opens the workspaces list, and each workspace under it (with its state, and
-how many of its sessions wait on a person) opens its page. The sidebar's header shows the
-Tenant and the Runtime's status, and selecting the Tenant opens its page (`/tenant`),
-which holds its agents (the Manifests tab), models and the rest of its configuration.
+time while it is hovered or focused.
+
+The sidebar has three groups, and each group's name opens its page: **Agents** lists each
+agent with its latest version; **Sessions** the most recent sessions, each with a dot for
+its status, and a count of those that wait on a person; **Workspaces** those that are kept
+(each with its state, and how many of its sessions wait on a person), and how many more
+sessions made for themselves. The sidebar's header shows the Tenant and the Runtime's
+status, and selecting the Tenant opens its page (`/tenant`), which holds its models and the
+rest of its configuration.
 Hovering a workspace in the sidebar shows a **+** that opens a new session in it on the
 agent its sandbox was last pointed at (`PUT /v1/sessions/{id} { agent, workspace }`, owner
 `local-developer`), as do the workspace page's **New session** (which asks for the agent
@@ -164,7 +177,7 @@ sessions in it. It names no agent: its sandbox follows the agent version of the 
 that run in it. One Studio makes is kept until it is deleted; one a session made for
 itself (`keep: false`) goes with its last session or the Tenant's retention.
 
-The workspaces table (`/agents`, `GET /v1/workspaces`), where Studio opens, lists every
+The workspaces table (`/workspaces`, `GET /v1/workspaces`) lists every
 workspace in single-line rows: its id (with its metadata), the agent version its sandbox
 was last pointed at (`triage@3`), its state (`working`, `sleeping`, `input_required`,
 `failing`, `paused`; the reasons behind it in a tooltip), its kind, its sessions (and how
@@ -177,7 +190,7 @@ and so does a metadata entry. **New workspace** makes one (`PUT /v1/workspaces/{
 { owner?, metadata? }`): its id, owner guard (`local-developer` by default) and metadata,
 and the agent and version its first session runs, which opens next.
 
-Each workspace's page is `/agents/<id>` (the id percent-encoded as one segment). Its
+Each workspace's page is `/workspaces/<id>` (the id percent-encoded as one segment). Its
 header names the agent version its sandbox was last pointed at (linked to it), whether it
 is kept, its kind, owner guard and metadata, with **New session** and a ⋯ menu: **Edit
 metadata and owner** (`PATCH /v1/workspaces/{id}`), **Stop compute** and **Reset disk**
@@ -227,7 +240,6 @@ the order a session's turn meets them (`?tab=`; it opens on **Status**):
 - **Status**: the Tenant's checks (store, scheduler, model, schema), what runs it
   (harness, sandbox, event streams) and what it holds (workspaces, sessions, uncertain
   effects), each row linked to the tab that configures it.
-- **Manifests**: the agents, below.
 - **Models**: the providers it has credentials for, the one it runs, and each model's
   inputs, below.
 - **Compute**: the sandbox the Runtime chose and the backends it probed, the most an
@@ -260,13 +272,13 @@ tab.
 
 ### Agents
 
-The **Manifests** tab lists the Tenant's agents (`GET /v1/agents`) in single-line rows:
+The agents page (`/agents`) lists the Tenant's agents (`GET /v1/agents`) in single-line rows:
 each name with its description, latest version, the kind of sandbox its sessions get
 (`flow · …` for a flow), how many workspaces' sandboxes were last pointed at it and when
 it was published (and by whom, on hover), searched by name or description and filtered by
 kind, type (model loop or flow) and whether a workspace runs it; a version published from
 an agent folder is marked beside its number. A row opens the agent beside the list
-(`/tenant?tab=manifests&selected=<name>&version=<n>`; the list keeps its name, version,
+(`/agents/<name>?version=<n>`; the list keeps its name, version,
 kind and workspaces, and shows beside it only where both fit): a version picker, its
 description, the workspaces whose sandbox runs it (each linked to its page, with the
 version), and two views of the version. **Spec** is the version as a readable spec, its
@@ -280,8 +292,8 @@ opens beside it, its text (up to 256 KiB) or, for one that is not text, its size
 version published as JSON has no source, and says so. Its ⋯ opens a session on the
 version shown in a workspace of its own (**New session on v<n>**), makes a workspace
 whose first session runs it (**New workspace from v<n>…**), shows the whole manifest as
-JSON, or copies its name. `/agent-manifests` and `/agent-manifests/<name>` open it so
-too.
+JSON, or copies its name. `/agent-manifests`, `/agent-manifests/<name>` and the Tenant's
+Manifests tab before (`/tenant?tab=manifests&selected=<name>`) open it so too.
 
 Agents are not edited in Studio: edit an agent's folder in its repository, and publish
 its next version with `nylorun apply` or **Upload folder…**. Upload folder picks a
@@ -294,11 +306,14 @@ and the compiler's diagnostics by file, line and column. **Save v<n>** saves it 
 `If-Match`, so a save in between is refused, and opens its Source view. The manifest takes
 the name `AGENT.md`'s frontmatter gives it, or else the directory's.
 
-Old links redirect, including in embeds: `/environments/<id>` and
-`/environments?selected=<id>&tab=…` to the workspace's page, `/environments` to
-`/agents` (its filters kept), `/settings/credentials?environment=<id>` and
-`/vault?environment=<id>` to its Vault tab (without one, to `/agents`), and
-`/sandboxes` to `/agents`. Pages keep their selection and tabs in the URL.
+Old links redirect, including in embeds: a session's page under its workspace
+(`/agents/<workspaceId>/sessions/<id>`) to `/sessions/<id>`; a workspace's page and list
+from when they lived at `/agents` (`/agents/<id>?tab=…`, `/agents?state=…`) to
+`/workspaces`; `/environments/<id>` and `/environments?selected=<id>&tab=…` to the
+workspace's page, `/environments` to `/workspaces` (its filters kept),
+`/settings/credentials?environment=<id>` and `/vault?environment=<id>` to its Vault tab
+(without one, to `/workspaces`), and `/sandboxes` to `/workspaces`. Pages keep their
+selection and tabs in the URL.
 
 ## Artifacts
 

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { AgentManifestView } from "@nylorun/agents";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { FolderTree, X } from "lucide-react";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
-import { agentPath } from "@/agent-path";
+import { agentPath, workspacePath } from "@/agent-path";
 import { isFlowManifest, manifestNameOf, stateLabel } from "@/agent-list";
 import { flowOf, manifestSpec } from "@/agent-spec";
 import { ManifestSpec } from "@/components/manifest-spec";
@@ -60,16 +60,25 @@ type Type = "any" | "agent" | "flow";
 type Use = "any" | "used" | "unused";
 
 /**
- * The Tenant's agents (protocol 19): one line each with its latest version, the kind of sandbox
- * its sessions get, how many workspaces' sandboxes were last pointed at it and when it was
- * published, searched and filtered on top. An agent is not edited here: its folder is published
- * from its repository (`nylorun apply`) or uploaded (Upload folder). A row opens the manifest beside the
- * list (`?selected=<name>&version=<n>`), as a readable spec or, with `&view=source`, the folder
- * it was saved from.
+ * The Tenant's agents (protocol 19, `/agents`): one line each with its latest version, the kind
+ * of sandbox its sessions get, how many workspaces' sandboxes were last pointed at it and when it
+ * was published, searched and filtered on top. An agent is not edited here: its folder is
+ * published from its repository (`nylorun apply`) or uploaded (Upload folder). A row opens the
+ * agent beside the list (`/agents/<name>?version=<n>`), as a readable spec or, with
+ * `&view=source`, the folder it was published from.
  */
-export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: string; catalog: AgentCatalog }>) {
-  const [query, setQuery] = useSearchParams();
-  const selected = query.get("selected") ?? undefined;
+export function AgentManifests({
+  tenantId,
+  catalog,
+  selected,
+}: Readonly<{
+  tenantId: string;
+  catalog: AgentCatalog;
+  /** The agent open beside the list: the route's name. */
+  selected?: string;
+}>) {
+  const navigate = useNavigate();
+  const [query] = useSearchParams();
   const asked = Number(query.get("version"));
   const version = Number.isSafeInteger(asked) && asked > 0 ? asked : undefined;
   const view: PaneView = query.get("view") === "source" ? "source" : "spec";
@@ -94,15 +103,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
         (m.manifest.description ?? "").toLowerCase().includes(needle)),
   );
   function open(name?: string, v?: number, nextView: PaneView = view) {
-    const next = new URLSearchParams(query);
-    if (name === undefined) next.delete("selected");
-    else next.set("selected", name);
-    // Always in this order: `&version=<n>&view=source`.
-    next.delete("version");
-    next.delete("view");
-    if (v !== undefined) next.set("version", String(v));
-    if (name !== undefined && nextView === "source") next.set("view", nextView);
-    setQuery(next);
+    void navigate(agentPath(name, v, name === undefined ? undefined : nextView));
   }
   const wide = selected === undefined;
   const columns = wide ? 7 : 5;
@@ -110,11 +111,11 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
     <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <section
         className={cn("min-h-0 min-w-0 flex-1 flex-col overflow-auto", wide ? "flex" : "hidden xl:flex")}
-        aria-label="Agent manifests"
+        aria-label="Agents"
       >
         <TableToolbar>
-          <h2 className="sr-only">Agent manifests</h2>
-          <SearchBox label="Search manifests" value={search} onChange={setSearch} />
+          <h1 className="sr-only">Agents</h1>
+          <SearchBox label="Search agents" value={search} onChange={setSearch} />
           <FilterMenu
             label="Kind"
             value={kind}
@@ -145,7 +146,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
             ]}
             onChange={setUse}
           />
-          <ToolbarCount>{countText(shown.length, manifests.length, "manifest", "manifests")}</ToolbarCount>
+          <ToolbarCount>{countText(shown.length, manifests.length, "agent", "agents")}</ToolbarCount>
           <UploadFolder
             tenantId={tenantId}
             hint={EDIT_HINT}
@@ -159,7 +160,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
         <TableFrame {...(wide ? { minWidth: 900 } : {})}>
           <thead>
             <tr>
-              <th className={`${headClass} ${wide ? "w-[22%]" : ""}`}>Manifest</th>
+              <th className={`${headClass} ${wide ? "w-[22%]" : ""}`}>Agent</th>
               {wide ? <th className={headClass}>Description</th> : null}
               <th className={`${headClass} w-20`}>Latest</th>
               <th className={`${headClass} w-28`}>Kind</th>
@@ -172,7 +173,7 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
           </thead>
           <tbody>
             {catalog.status === "Loading" ? (
-              <EmptyRow columns={columns}>Loading agent manifests…</EmptyRow>
+              <EmptyRow columns={columns}>Loading agents…</EmptyRow>
             ) : catalog.manifestsError && manifests.length === 0 ? (
               <EmptyRow columns={columns}>
                 <span role="alert" className="inline-flex flex-col items-center gap-3">
@@ -185,8 +186,8 @@ export function AgentManifests({ tenantId, catalog }: Readonly<{ tenantId: strin
             ) : shown.length === 0 ? (
               <EmptyRow columns={columns}>
                 {manifests.length === 0
-                  ? "No agent manifests yet. An agent manifest holds what runs inside the loop (its harness section) and what the Runtime provides around it (its runtime section). Save one from its folder with Upload folder or nylorun apply."
-                  : "No manifests match these filters."}
+                  ? "No agents yet. An agent holds what runs inside the loop (its harness section) and what the Runtime provides around it (its runtime section). Publish one from its folder with Upload folder or nylorun apply."
+                  : "No agents match these filters."}
               </EmptyRow>
             ) : (
               shown.map((manifest) => {
@@ -387,7 +388,7 @@ function ManifestPane({
               : []
           }
         />
-        <Button variant="ghost" size="icon-sm" aria-label="Close manifest" title="Close" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label="Close agent" title="Close" onClick={onClose}>
           <X />
         </Button>
       </div>
@@ -424,7 +425,7 @@ function ManifestPane({
                     agents.map((agent) => (
                       <Link
                         key={agent.id}
-                        to={agentPath(agent.id)}
+                        to={workspacePath(agent.id)}
                         title={`${agent.id} · ${stateLabel(agent.state)} · its sandbox runs v${agent.sandboxAgent?.version ?? "—"}`}
                         className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs hover:bg-muted"
                       >

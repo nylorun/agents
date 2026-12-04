@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import type { WorkspaceEvent as AgentEvent, EgressRunningTurn } from "@nylorun/agents";
-import { sessionHref } from "@/session-open";
+import { sessionPath } from "@/agent-path";
 import { Badge } from "@/components/ui/badge";
 import { date } from "@/components/agents";
 
@@ -71,7 +71,7 @@ export function EgressRow({
                 {turn.sessionId === sessionId ? (
                   "this session"
                 ) : (
-                  <Link className="underline" to={sessionHref(turn.sessionId)}>
+                  <Link className="underline" to={sessionPath(turn.sessionId)}>
                     {turn.sessionId}
                   </Link>
                 )}

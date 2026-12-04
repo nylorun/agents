@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { WorkspaceView as AgentView } from "@nylorun/agents";
 import type { SessionSummary } from "@/studio-types";
-import { lastActivity, sessionPath, sortSessions } from "@/session-list";
+import { sessionPath } from "@/agent-path";
+import { lastActivity, sortSessions } from "@/session-list";
 import { fullTime, shortTime } from "@/time-format";
 import {
   ActionMenu,
@@ -109,12 +110,12 @@ export function AgentSessionsTab({
           ) : null}
           {rows.map((s) => {
             const at = lastActivity(s);
-            const open = () => navigate(sessionPath(agent.id, s.id));
+            const open = () => navigate(sessionPath(s.id));
             return (
               <tr key={s.id} className={`${rowClass} cursor-pointer`} onClick={open}>
                 <td className={`${cellClass} font-mono text-[13px]`} title={s.id}>
                   <Link
-                    to={sessionPath(agent.id, s.id)}
+                    to={sessionPath(s.id)}
                     className="underline-offset-4 hover:underline"
                     onClick={(event) => event.stopPropagation()}
                   >
@@ -143,7 +144,7 @@ export function AgentSessionsTab({
                       { label: "Open", onSelect: open },
                       {
                         label: "View its artifacts",
-                        onSelect: () => navigate(`${sessionPath(agent.id, s.id)}?inspector=record`),
+                        onSelect: () => navigate(`${sessionPath(s.id)}?inspector=record`),
                       },
                       { label: "Copy session id", onSelect: () => void navigator.clipboard.writeText(s.id) },
                     ]}

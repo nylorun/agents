@@ -3,6 +3,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * What the Runtime said when it refused a request: its message, and its `code`, `fix` and `docs`
+ * when it gave them; any other error's message.
+ */
+export function rejectionOf(error: unknown): { message: string; code?: string; fix?: string; docs?: string } {
+  const body = (error as { body?: unknown } | null)?.body;
+  if (typeof body !== "object" || body === null) return { message: messageOf(error) };
+  const { message, code, fix, docs } = body as Record<string, unknown>;
+  return {
+    message: typeof message === "string" ? message : messageOf(error),
+    ...(typeof code === "string" ? { code } : {}),
+    ...(typeof fix === "string" ? { fix } : {}),
+    ...(typeof docs === "string" ? { docs } : {}),
+  };
+}
+
 /** Selection-scoped public API reads: cancel stale work and retry without losing metadata. */
 export function useRead<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [data, setData] = useState<T>();

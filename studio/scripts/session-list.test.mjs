@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadSessions, sortSessions } from "../web/src/session-list.ts";
+import {
+  agentRefParts,
+  filterSessions,
+  loadSessions,
+  needsPerson,
+  sessionFilter,
+  sessionsPath,
+  sortSessions,
+} from "../web/src/session-list.ts";
 import { fullTime, shortTime } from "../web/src/time-format.ts";
 
 const row = (session, lastEventAt, createdAt = null) => ({ session, lastEventAt, createdAt });
@@ -89,4 +97,30 @@ test("shortTime shows the time today, the day this year, and the date before", (
   assert.equal(shortTime(new Date(2025, 0, 2, 8, 0).toISOString(), now), "Jan 2, 2025");
   assert.equal(shortTime("not a time", now), "");
   assert.equal(fullTime(new Date(2026, 9, 16, 9, 5, 7).toISOString()), "2026-10-16 09:05:07");
+});
+
+test("the sessions list filters by agent name, workspace and status, read from the query", () => {
+  const sessions = [
+    { session: "a", agent: "triage@2", workspace: "ws_1", status: "idle" },
+    { session: "b", agent: "triage@3", workspace: "ws_2", status: "waiting" },
+    { session: "c", agent: "review@1", workspace: "ws_1", status: "idle" },
+    { session: "d", agent: null, workspace: "ws_3", status: "failed" },
+  ];
+  const ids = (filter) => filterSessions(sessions, filter).map((s) => s.session);
+  assert.deepEqual(ids({}), ["a", "b", "c", "d"]);
+  assert.deepEqual(ids({ agent: "triage" }), ["a", "b"]);
+  assert.deepEqual(ids({ workspace: "ws_1" }), ["a", "c"]);
+  assert.deepEqual(ids({ agent: "triage", status: "waiting" }), ["b"]);
+  assert.deepEqual(sessionFilter("?agent=triage&workspace=&status=idle&x=1"), { agent: "triage", status: "idle" });
+  assert.equal(sessionsPath(), "/sessions");
+  assert.equal(sessionsPath({ agent: "team/triage", status: "idle" }), "/sessions?agent=team%2Ftriage&status=idle");
+});
+
+test("an agent version splits into its name and version; a person is needed while a session waits", () => {
+  assert.deepEqual(agentRefParts("team@corp/triage@12"), { name: "team@corp/triage", version: 12 });
+  assert.equal(agentRefParts(null), undefined);
+  assert.equal(agentRefParts("triage"), undefined);
+  assert.equal(agentRefParts("triage@x"), undefined);
+  for (const status of ["waiting", "paused", "uncertain"]) assert.equal(needsPerson(status), true);
+  for (const status of ["running", "idle", "failed", "completed"]) assert.equal(needsPerson(status), false);
 });

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { newSessionState, sessionHref } from "@/session-open";
-import { sessionPath } from "@/session-list";
+import { newSessionState } from "@/session-open";
+import { sessionPath } from "@/agent-path";
 
 /**
  * Starts a new session on `agent` (`name` or `name@n`, protocol 19): a new session id, opened
@@ -14,10 +14,7 @@ export function useStartSession(): (target: { agent: string; workspace?: string 
   const navigate = useNavigate();
   return useCallback(
     (target: { agent: string; workspace?: string }) => {
-      const id = crypto.randomUUID();
-      void navigate(target.workspace === undefined ? sessionHref(id) : sessionPath(target.workspace, id), {
-        state: newSessionState(target.agent),
-      });
+      void navigate(sessionPath(crypto.randomUUID()), { state: newSessionState(target) });
     },
     [navigate],
   );
