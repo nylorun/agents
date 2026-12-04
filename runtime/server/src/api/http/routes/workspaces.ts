@@ -4,7 +4,7 @@
  * and owner guard (`PATCH`), and delete it with every session in it. Its sandbox routes are an
  * Agent's of protocol 16–18 (`agents.ts`): stop, reset, events, disk versions and secrets. Ids may
  * hold `/`, sent percent-encoded as one path segment. A token caller reaches only the ids its
- * grants match.
+ * workspace grants match, and the workspaces whose owner guard is its subject.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
@@ -36,19 +36,13 @@ import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
-import { agentRoutes } from "./agents.js";
+import { agentRoutes, WORKSPACE_READ, WORKSPACE_WRITE } from "./agents.js";
 import { pageQuery, pageSize } from "./reads.js";
 
 /** Reading a workspace: any caller that may read them, use sessions, or change them. */
-const READ: RouteAccess = {
-  credentials: ["application", "subject", "token"],
-  scopes: ["sessions:own", "agents:read", "agents:write"],
-};
+const READ: RouteAccess = WORKSPACE_READ;
 /** Creating, changing or deleting one. */
-const WRITE: RouteAccess = {
-  credentials: ["application", "subject", "token"],
-  scopes: ["agents:write"],
-};
+const WRITE: RouteAccess = WORKSPACE_WRITE;
 
 const json = (schema: z.ZodType, description: string) => ({
   description,
@@ -101,7 +95,7 @@ export function workspaceRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Workspaces"],
       summary: "List workspaces",
       description:
-        "Every workspace with all the `metadata.<key>=<value>` asked for, `keep` and in `state` when given, by id. A token caller sees only the workspaces its grants reach, and a caller acting for a person only that person's sessions in each. `limit` opts into pages.",
+        "Every workspace with all the `metadata.<key>=<value>` asked for, `keep` and in `state` when given, by id. A token caller sees only the workspaces its grants reach and those whose owner guard is its subject, and a caller acting for a person only that person's sessions in each. `limit` opts into pages.",
       request: {
         query: pageQuery.extend({
           keep: z.enum(["true", "false"]).optional().meta({ description: "`false`: only the workspaces sessions made for themselves" }),
@@ -150,7 +144,7 @@ export function workspaceRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Workspaces"],
       summary: "Create a workspace",
       description:
-        "Creates a workspace with a new id (`ws_…`), its vault, and, once a session needs one, its sandbox: `keep` defaults to `true`. With `idempotencyKey`, a retry answers the workspace the first request made (`200`) instead of making another.",
+        "Creates a workspace with a new id (`ws_…`), its vault, and, once a session needs one, its sandbox: `keep` defaults to `true`. With `idempotencyKey`, a retry answers the workspace the first request made (`200`) instead of making another. A token caller whose workspace grants do not reach the new id makes it its own: its owner guard is the caller's subject.",
       request: { body: { required: true, content: { "application/json": { schema: PutWorkspaceRequest } } } },
       responses: {
         200: json(WorkspaceView, "The workspace an earlier request with this idempotencyKey made"),

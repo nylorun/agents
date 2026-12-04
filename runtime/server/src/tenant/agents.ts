@@ -53,6 +53,7 @@ import {
   PutAgentSecretRequestSchema,
   PutAgentSecretValueRequestSchema,
   type AgentAttention,
+  type AgentEvent,
   type AgentForkPlan,
   type AgentMovePlan,
   type AgentState,
@@ -64,11 +65,14 @@ import {
   type ForkAgentResponse,
   type PutAgentRequest,
   type PutAgentSecretRequest,
+  type WorkspaceEvent,
+  type WorkspaceEventType,
   VIRTUAL_KIND_REMOVED,
   virtualKindRefusal,
 } from "@nylorun/core/contracts";
 import { isWorkflowManifest, parseSandboxDuration, runtimeOf } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
+import { asWorkspaceEvent, isAgentEvent, storedTypesOf } from "../record/index.js";
 import type { AgentManifestRow, DeletionItem, Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
@@ -102,9 +106,44 @@ import { drainDeletions, queueBlobDeletions } from "./deletions.js";
 import { protocolOf } from "./protocol.js";
 import { pointWorkspace, type SessionRuntime } from "./workspace-sandbox.js";
 
-/** The Agent grants that limit `scope`, or undefined when it reaches every Agent. */
+/**
+ * The Agent grants that limit `scope`, or undefined when it reaches every Agent. In protocol 19,
+ * a token caller's workspace grants (`workspaces`): its `agents` then name agents
+ * (`agentNameGrantsOf`).
+ */
 export function agentGrantsOf(scope: AuthScope): readonly string[] | undefined {
-  return scope.kind === "token" && scope.agents !== "*" ? [...scope.agents] : undefined;
+  if (scope.kind !== "token") return undefined;
+  const grants = scope.workspaces ?? scope.agents;
+  return grants === "*" ? undefined : [...grants];
+}
+
+/** Protocol 19: the agents (names) a token caller may open sessions on; undefined for every one. */
+export function agentNameGrantsOf(scope: AuthScope): readonly string[] | undefined {
+  return scope.kind === "token" && scope.workspaces !== undefined && scope.agents !== "*" ? [...scope.agents] : undefined;
+}
+
+/**
+ * Whether `scope` reaches workspace `workspace`: its grants, or, for a token caller in protocol
+ * 19, the workspace's owner guard names its subject (a workspace a session made for it).
+ */
+export function reachesWorkspace(scope: AuthScope, workspace: Pick<Environment, "id" | "ownerUserId">): boolean {
+  const grants = agentGrantsOf(scope);
+  if (grants === undefined || agentGranted(grants, workspace.id)) return true;
+  return scope.kind === "token" && scope.workspaces !== undefined && workspace.ownerUserId === scope.subject;
+}
+
+/**
+ * Refuses (the 404 of a missing one) Agent or workspace `id` when the caller's grants miss it and,
+ * for a token caller in protocol 19, its owner guard does not name the caller's subject.
+ */
+export async function assertReachesIn(ctx: TenantContext, scope: AuthScope, id: string): Promise<void> {
+  const grants = agentGrantsOf(scope);
+  if (grants === undefined || agentGranted(grants, id)) return;
+  if (scope.kind === "token" && scope.workspaces !== undefined) {
+    const row = await ctx.store.tx((t) => liveEnvironment(t, id));
+    if (row && reachesWorkspace(scope, row)) return;
+  }
+  notFound();
 }
 
 /** The subject a request acts for, when it acts for one. */
@@ -468,7 +507,7 @@ export async function putAgent(
   options: { fork?: Fork } = {},
 ): Promise<AgentView> {
   const fork = options.fork;
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   const ref =
     parseAgentManifestRef(body.manifest) ??
     fail(400, "manifest is an agent manifest's name, or name@version such as triage@3.");
@@ -752,7 +791,7 @@ export async function planAgentPut(
   body: PutAgentRequest,
   scope: AuthScope,
 ): Promise<{ dryRun: true; plan: AgentMovePlan }> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   const ref =
     parseAgentManifestRef(body.manifest) ??
     fail(400, "manifest is an agent manifest's name, or name@version such as triage@3.");
@@ -1081,7 +1120,7 @@ export async function getAgent(
   id: string,
   scope: AuthScope,
 ): Promise<AgentView> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     const environment = (await liveEnvironment(t, id)) ?? notFound();
     return viewOf(ctx, t, environment, subjectOf(scope));
@@ -1223,7 +1262,7 @@ export async function deleteAgent(
   id: string,
   scope: AuthScope,
 ): Promise<{ id: string; deleted: boolean }> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   const deleted = await ctx.store.tx(async (t) => {
     const environment = await liveEnvironment(t, id, { lock: true });
     if (!environment) return undefined;
@@ -1321,7 +1360,7 @@ export async function stopAgent(
   id: string,
   scope: AuthScope,
 ): Promise<AgentView> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     const environment = await podEnvironment(t, id);
     await refuseBusy(t, id);
@@ -1351,7 +1390,7 @@ export async function restartAgent(
   options: { retry?: boolean },
   scope: AuthScope,
 ): Promise<AgentView> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     let agent = (await liveEnvironment(t, id, { lock: true })) ?? notFound();
     await refuseBusy(t, id);
@@ -1397,7 +1436,7 @@ export async function resetAgent(
   id: string,
   scope: AuthScope,
 ): Promise<AgentView> {
-  reachable(agentGrantsOf(scope), id);
+  await assertReachesIn(ctx, scope, id);
   // A missing Environment is a 404, and one of another kind a 400, with or without sandbox pods.
   await ctx.store.tx((t) => podEnvironment(t, id));
   await requirePods(ctx.pods, "Resetting a pod Agent");
@@ -1484,18 +1523,31 @@ export async function newVolume(
   return volumeGen;
 }
 
-/** `GET /v1/agents/{id}/events`: the Environment's lifecycle stream. */
+/**
+ * `GET /v1/agents/{id}/events`: the Environment's lifecycle stream. Protocol 19's
+ * `GET /v1/workspaces/{id}/events` reads it as the workspace's (`asWorkspaceEvent`): `types` are
+ * then workspace event types.
+ */
 export async function agentEventsOf(
   ctx: TenantContext,
   id: string,
   scope: AuthScope,
   query: AgentEventsQuery = {},
-) {
-  reachable(agentGrantsOf(scope), id);
+): Promise<{ events: AgentEvent[] } | { events: WorkspaceEvent[] }> {
+  await assertReachesIn(ctx, scope, id);
+  const workspaces = protocolOf(ctx) === 19;
+  const types = workspaces && query.types ? storedTypesOf(query.types as WorkspaceEventType[]) : query.types;
   // One read returns at most the Tenant's Runtime limit `environmentEventItems`; `from` reads on.
-  return ctx.store.tx(async (t) => ({
-    events: await t.agentEvents(id, { ...query, limit: (await readRuntimeLimits(t)).environmentEventItems }),
-  }));
+  const stored = await ctx.store.tx(async (t) =>
+    t.agentEvents(id, {
+      ...query,
+      ...(types === undefined ? {} : { types }),
+      limit: (await readRuntimeLimits(t)).environmentEventItems,
+    }),
+  );
+  return workspaces
+    ? { events: stored.flatMap((event) => asWorkspaceEvent(event) ?? []) }
+    : { events: stored.filter(isAgentEvent) };
 }
 
 /**
@@ -1637,15 +1689,14 @@ async function checkWorkspaceTurn(
   ctx: TenantContext,
 ): Promise<void> {
   const id = session.workspaceId ?? session.environmentId ?? session.agentId;
-  const grants = agentGrantsOf(scope);
-  if (grants !== undefined && !agentGranted(grants, id))
-    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
   let workspace = await liveEnvironment(t, id, { lock: true });
   if (!workspace)
     return fail(409, `Workspace ${id} was deleted: this session has nowhere to run.`, {
       code: "workspace_unavailable",
       fix: "Open a new session.",
     });
+  if (!reachesWorkspace(scope, workspace))
+    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
   if (workspace.ownerUserId !== undefined && workspace.ownerUserId !== session.ownerUserId)
     fail(403, `Workspace ${id} is for another owner's sessions (its owner guard).`, {
       code: "workspace_owner_mismatch",

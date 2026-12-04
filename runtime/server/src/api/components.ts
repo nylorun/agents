@@ -17,6 +17,14 @@ import {
   ListWorkspacesResponseSchema,
   WorkspacePageSchema,
   DeleteWorkspaceResponseSchema,
+  MeResponseV19Schema,
+  ResetTenantRequestV19Schema,
+  CredentialCoverageRequestV19Schema,
+  CredentialCoverageV19Schema,
+  ListWorkspaceEventsResponseSchema,
+  WorkspaceEventsExportSchema,
+  TenantStatusV19Schema,
+  McpPreviewRequestV19Schema,
   PutSessionModelRequestSchema,
   SessionModelViewSchema,
   QueuedResponseSchema,
@@ -395,3 +403,11 @@ export const WorkspaceView = named("WorkspaceView", WorkspaceViewSchema);
 export const ListWorkspacesResponse = named("ListWorkspacesResponse", ListWorkspacesResponseSchema);
 export const WorkspacePage = named("WorkspacePage", WorkspacePageSchema);
 export const DeleteWorkspaceResponse = named("DeleteWorkspaceResponse", DeleteWorkspaceResponseSchema);
+export const MeResponseV19 = named("MeResponseV19", MeResponseV19Schema);
+export const ResetTenantRequestV19 = named("ResetTenantRequestV19", ResetTenantRequestV19Schema);
+export const CredentialCoverageRequestV19 = named("CredentialCoverageRequestV19", CredentialCoverageRequestV19Schema);
+export const CredentialCoverageV19 = named("CredentialCoverageV19", CredentialCoverageV19Schema);
+export const ListWorkspaceEventsResponse = named("ListWorkspaceEventsResponse", ListWorkspaceEventsResponseSchema);
+export const WorkspaceEventsExport = named("WorkspaceEventsExport", WorkspaceEventsExportSchema);
+export const TenantStatusV19 = named("TenantStatusV19", TenantStatusV19Schema);
+export const McpPreviewRequestV19 = named("McpPreviewRequestV19", McpPreviewRequestV19Schema);

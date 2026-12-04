@@ -32,6 +32,7 @@ import {
   diskHeld,
   liveEnvironment,
   podState,
+  reachesWorkspace,
   ranOnThisAgent,
   stateOf,
   storageView,
@@ -46,6 +47,11 @@ import { deleteWorkspace as deleteWorkspaceIn } from "./session-delete.js";
 import type { DeleteWorkspaceResponse } from "@nylorun/core/contracts";
 import type { VaultActor } from "../vault/service.js";
 
+/** The owner guard a protocol 19 token caller's own workspace gets: its subject. */
+function ownGuardOf(scope: AuthScope): string | undefined {
+  return scope.kind === "token" && scope.workspaces !== undefined ? scope.subject : undefined;
+}
+
 /** What a workspace with no sandbox yet runs: nothing, on our harness. */
 export function emptyRecipe(): EnvironmentRecipe {
   return { harness: DEFAULT_HARNESS, lifecycle: {} };
@@ -54,10 +60,15 @@ export function emptyRecipe(): EnvironmentRecipe {
 const notFound = (id: string): never =>
   fail(404, `No workspace has the id ${id}.`, { code: "workspace_not_found" });
 
-/** Refuses (the 404 of a missing one) workspace `id` when the caller's grants miss it. */
-function reachable(scope: AuthScope, id: string): void {
+/**
+ * Refuses (the 404 of a missing one) workspace `id` when the caller's grants miss it and, for a
+ * token caller, its owner guard does not name the caller's subject.
+ */
+async function reachable(ctx: TenantContext, scope: AuthScope, id: string): Promise<void> {
   const grants = agentGrantsOf(scope);
-  if (grants !== undefined && !agentGranted(grants, id)) notFound(id);
+  if (grants === undefined || agentGranted(grants, id)) return;
+  const row = await ctx.store.tx((t) => liveEnvironment(t, id));
+  if (!row || !reachesWorkspace(scope, row)) notFound(id);
 }
 
 /** When workspace `environment` is deleted if it stays unused: `null` unless `keep: false` under a retention. */
@@ -166,6 +177,7 @@ export async function createWorkspaceIn(
     });
   if (created === "exists") return "exists";
   await ctx.vault.createEnvironmentVault(t, id, options.actor);
+  await t.workspaceEvent(id, "workspace.created", { keep: options.keep, metadata: options.metadata });
   return row;
 }
 
@@ -195,7 +207,11 @@ export async function putWorkspace(
   body: PutWorkspaceRequest,
   scope: AuthScope,
 ): Promise<{ created: boolean; workspace: WorkspaceView }> {
-  reachable(scope, id);
+  const grants = agentGrantsOf(scope);
+  // A token caller its grants do not let reach the id makes the workspace its own: its owner
+  // guard is the caller's subject, which is how it reaches the workspace from then on.
+  const own = grants !== undefined && !agentGranted(grants, id) ? ownGuardOf(scope) : undefined;
+  if (grants !== undefined && !agentGranted(grants, id) && own === undefined) notFound(id);
   if (body.from !== undefined)
     fail(400, "from is not served yet: a workspace starts with an empty disk.", {
       code: "request_rejected",
@@ -205,13 +221,15 @@ export async function putWorkspace(
     const issues = labelIssues(body.metadata, await readRuntimeLimits(t));
     if (issues.length > 0) fail(400, issues.join(" "));
     const changed = async (existing: Environment) => {
+      if (!reachesWorkspace(scope, existing)) notFound(id);
       checkGuard(scope, body.owner, existing.ownerUserId);
       return { created: false, workspace: await patchIn(t, existing, body, scope) };
     };
     const existing = await t.environment(id, { lock: true });
     if (existing) return changed(await usable(t, existing));
     checkGuard(scope, body.owner);
-    const owner = body.owner ?? undefined;
+    if (own !== undefined && body.owner === null) notFound(id);
+    const owner = body.owner ?? own;
     const made = await createWorkspaceIn(ctx, t, id, {
       keep: body.keep ?? true,
       metadata: body.metadata ?? {},
@@ -254,7 +272,7 @@ export async function patchWorkspace(
   body: PatchWorkspaceRequest,
   scope: AuthScope,
 ): Promise<WorkspaceView> {
-  reachable(scope, id);
+  await reachable(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     const issues = labelIssues(body.metadata, await readRuntimeLimits(t));
     if (issues.length > 0) fail(400, issues.join(" "));
@@ -266,7 +284,7 @@ export async function patchWorkspace(
 
 /** `GET /v1/workspaces/{id}`. */
 export async function getWorkspace(ctx: TenantContext, id: string, scope: AuthScope): Promise<WorkspaceView> {
-  reachable(scope, id);
+  await reachable(ctx, scope, id);
   return ctx.store.tx(async (t) => workspaceViewOf(t, (await liveEnvironment(t, id)) ?? notFound(id), subjectOf(scope)));
 }
 
@@ -298,7 +316,7 @@ export async function listWorkspaces(
     let next: string | null = null;
     for (const environment of found) {
       if (environment.pod?.desired === "deleted") continue;
-      if (grants !== undefined && !agentGranted(grants, environment.id)) continue;
+      if (grants !== undefined && !reachesWorkspace(scope, environment)) continue;
       if (page?.after !== undefined && environment.id <= page.after) continue;
       const view = await workspaceViewOf(t, environment, subjectOf(scope));
       if (filters.state !== undefined && view.state !== filters.state) continue;
@@ -318,6 +336,15 @@ export async function listWorkspaces(
  * running (`409 workspace_busy`). A missing workspace answers `deleted: false`.
  */
 export async function deleteWorkspace(ctx: TenantContext, id: string, scope: AuthScope): Promise<DeleteWorkspaceResponse> {
-  reachable(scope, id);
+  await reachable(ctx, scope, id);
   return deleteWorkspaceIn(ctx, id, scope);
+}
+
+/**
+ * Deletes every workspace a session made for itself (`keep: false`), as the sweep's retention
+ * does: after a reset of the Tenant's sessions (protocol 19), none has a session left.
+ */
+export async function deleteSessionWorkspaces(ctx: TenantContext): Promise<void> {
+  const made = await ctx.store.tx((t) => t.listEnvironments({ metadata: {}, keep: false }));
+  for (const workspace of made) await deleteWorkspaceIn(ctx, workspace.id, "sweep");
 }

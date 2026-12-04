@@ -370,6 +370,34 @@ reports the range it serves. Released clients speak protocol 18. Under protocol 
   workspace has a volume.
 - **Files**: `POST /v1/artifacts?workspace=` uploads into a workspace, and `GET
   /v1/artifacts?workspace=` lists a workspace's files, uploads and session outputs alike.
+- **Deleting an agent** is refused while a session pins one of its versions (`409 agent_in_use`).
+- **A2A and AG-UI** name an agent: `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` (or
+  `name@n`, percent-encoded). Each A2A context and AG-UI thread opens a session on it in a
+  workspace of its own, guarded for its subject, unless its first message names one: A2A's
+  `message.metadata.workspace`, AG-UI's `forwardedProps.nylorun.session.workspace` (which also
+  takes `metadata`). A card shows the latest version, or the one `name@n` names.
+- **Scopes**: `agents:read` reads agents and `agents:publish` publishes and deletes them;
+  `workspaces:read` reads workspaces and `workspaces:write` creates, changes and deletes them and
+  writes their secrets; `sessions:own` is unchanged. `agents:write` and `agent-manifests:write`
+  are refused with their new names.
+- **Token grants**: in the identity file, `agents` names the agents a token opens sessions on
+  (`*` or names), and `workspaces` holds the workspace grants (`p/*` prefixes and ids, as
+  `agents` did). A file whose `agents` holds an id or a prefix, or that has `agents` without
+  `workspaces`, stops the boot rather than being misread. A token caller also reaches every
+  workspace whose owner guard is its subject: the workspaces its sessions made for themselves,
+  and those it creates outside its grants, which are guarded for it. `GET /v1/me` reports
+  `agents` and `workspaces`.
+- **Events**: a workspace's stream (`GET /v1/workspaces/{id}/events`) and the Management API's
+  `GET /v1/tenant/workspace-events` (in place of `/v1/tenant/agent-events`) carry
+  `workspace.*` events: `workspace.created`, `.attached`, `.detached`, `.deleted`, the sandbox's
+  `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`,
+  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`). Protocol 18 reads
+  keep `agent.*`.
+- **Management API**: `POST /v1/tenant/reset` takes `sessions` (with the workspaces sessions
+  made for themselves), `workspaces` (with every session in them) or `all`; `agents` is refused
+  with a `fix`. `POST /v1/tenant/credential-coverage` takes `{agent: name | name@n, workspace}`
+  and answers per workspace vault; `POST /v1/tenant/mcp/preview` takes `workspace` in place of
+  `agentId`; `GET /v1/tenant` lists `workspaces` in place of `agents`.
 
 ## Turns
 

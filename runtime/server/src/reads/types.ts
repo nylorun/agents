@@ -14,7 +14,16 @@ import type {
 } from "@nylorun/core/contracts";
 import type { TurnRow } from "../store/types.js";
 
-export type ReadAccess = { owner?: string; agents?: readonly string[] };
+export type ReadAccess = {
+  owner?: string;
+  /** The Agents (protocol 19: workspaces) whose sessions it reaches; undefined: every one. */
+  agents?: readonly string[];
+  /**
+   * Protocol 19, a token caller: the agents whose sessions it reaches, by name (undefined: every
+   * one); and it reaches sessions in workspaces whose owner guard was `owner` when they opened.
+   */
+  v19?: { names?: readonly string[] };
+};
 export type SessionFilters = {
   agentId?: string;
   status?: SessionListItem["status"];

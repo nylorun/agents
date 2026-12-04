@@ -132,7 +132,7 @@ describe("a session keeps the version it pinned", () => {
     // Deleting the agent is refused while sessions run its versions.
     const deleted = await call("DELETE", "/v1/agents/bot");
     expect(deleted.status).toBe(409);
-    expect(deleted.body).toMatchObject({ code: "manifest_in_use", fix: expect.any(String) });
+    expect(deleted.body).toMatchObject({ code: "agent_in_use", fix: expect.any(String) });
   });
 });
 

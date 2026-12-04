@@ -5411,7 +5411,8 @@ export const SUBJECT_SCOPES = [
   "sessions:own",
   "agent-manifests:write",
 ] as const;
-export type SubjectScope = (typeof SUBJECT_SCOPES)[number];
+/** A subject scope of protocol 16–18 (`SUBJECT_SCOPES`) or of protocol 19 (`SUBJECT_SCOPES_19`). */
+export type SubjectScope = (typeof SUBJECT_SCOPES)[number] | (typeof SUBJECT_SCOPES_19)[number];
 /**
  * Retired scopes: `Nylorun-Scopes` may still name them (older clients do), and they grant
  * nothing. `vaults:own` left in protocol 7; `tenant:settings` in protocol 8, when the Tenant's
@@ -5449,7 +5450,9 @@ export function isSubject(value: unknown): value is string {
  */
 export function parseSubjectHeaders(
   subject: string,
-  scopes: string | undefined
+  scopes: string | undefined,
+  /** The protocol the Host speaks: protocol 19 names its scopes otherwise (`SUBJECT_SCOPES_19`). */
+  protocol: 18 | 19 = 18
 ):
   | { ok: true; subject: string; scopes: ReadonlySet<SubjectScope> }
   | { ok: false; message: string } {
@@ -5472,9 +5475,16 @@ export function parseSubjectHeaders(
       ok: false,
       message: "environments:write was renamed agents:write in protocol 16 (sandboxes:write before protocol 11)",
     };
-  const unknown = names.filter(
-    (name) => !(SUBJECT_SCOPES as readonly string[]).includes(name)
-  );
+  if (protocol === 19) {
+    const renamed = names.filter((name) => RENAMED_SCOPES_19[name] !== undefined);
+    if (renamed.length > 0)
+      return {
+        ok: false,
+        message: renamed.map((name) => `${name} is ${RENAMED_SCOPES_19[name]} in protocol 19`).join("; "),
+      };
+  }
+  const known: readonly string[] = protocol === 19 ? SUBJECT_SCOPES_19 : SUBJECT_SCOPES;
+  const unknown = names.filter((name) => !known.includes(name));
   if (unknown.length > 0)
     return { ok: false, message: `Unknown scope ${unknown.join(", ")}` };
   return {
@@ -5495,7 +5505,7 @@ export const TOKEN_SCOPES = [
   "sessions:own",
   "agents:write",
 ] as const;
-export type TokenScope = (typeof TOKEN_SCOPES)[number];
+export type TokenScope = (typeof TOKEN_SCOPES)[number] | (typeof TOKEN_SCOPES_19)[number];
 /**
  * The `iss` of every token a Tenant's Runtime signs itself: capability links, run, host and
  * egress tokens.
@@ -5562,10 +5572,10 @@ export const RevokeSigningKeyRequestSchema = z
  * admits a person who holds it, Tenant-wide).
  */
 export const ISSUER_SCOPES = [...TOKEN_SCOPES, "studio"] as const;
-export type IssuerScope = (typeof ISSUER_SCOPES)[number];
+export type IssuerScope = (typeof ISSUER_SCOPES)[number] | (typeof ISSUER_SCOPES_19)[number];
 /** Every scope a caller can hold: the subject scopes, and an issuer token's `studio`. */
 export const CALLER_SCOPES = [...SUBJECT_SCOPES, "studio"] as const;
-export type CallerScope = (typeof CALLER_SCOPES)[number];
+export type CallerScope = (typeof CALLER_SCOPES)[number] | (typeof CALLER_SCOPES_19)[number];
 
 /**
  * `GET /v1/me`: who the Runtime takes the caller to be, for any credential.
@@ -7137,3 +7147,149 @@ export type WorkspaceEvent = z.infer<typeof WorkspaceEventSchema>;
 export const ListWorkspaceEventsResponseSchema = z
   .object({ events: z.array(WorkspaceEventSchema) })
   .strict();
+
+/**
+ * Whether `value` is an agent grant (protocol 19, an identity file's `agents`): `*`, or an agent's
+ * name. A token caller opens sessions only on the agents its grants name.
+ */
+export function isAgentNameGrant(value: unknown): value is string {
+  return value === "*" || isAgentManifestName(value);
+}
+/** Whether `grants` (a token caller's agent grants, protocol 19) reach agent `name`. */
+export function agentNameGranted(grants: readonly string[] | undefined, name: string): boolean {
+  return (grants ?? []).some((grant) => grant === "*" || grant === name);
+}
+
+/**
+ * The subject scopes of protocol 19: `agents:read` reads agents (definitions) and
+ * `agents:publish` publishes and deletes them; `workspaces:read` reads workspaces and
+ * `workspaces:write` creates, changes and deletes them and writes their secrets (a token caller's
+ * reach only the workspaces its grants name, or that it owns); `sessions:own` reaches the
+ * subject's own sessions.
+ */
+export const SUBJECT_SCOPES_19 = [
+  "agents:read",
+  "agents:publish",
+  "workspaces:read",
+  "workspaces:write",
+  "sessions:own",
+] as const;
+/** The scopes a token caller may carry in protocol 19: never `agents:publish`. */
+export const TOKEN_SCOPES_19 = ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"] as const;
+/** The scopes a trusted issuer's tokens may carry in protocol 19: the token scopes, and `studio`. */
+export const ISSUER_SCOPES_19 = [...TOKEN_SCOPES_19, "studio"] as const;
+/** Every scope a caller can hold in protocol 19. */
+export const CALLER_SCOPES_19 = [...SUBJECT_SCOPES_19, "studio"] as const;
+/**
+ * The scopes of protocol 16–18 that protocol 19 names otherwise: `agents:*` names agents
+ * (definitions) in protocol 19, so a caller or identity file naming one of these is refused with
+ * the new name rather than read as another grant.
+ */
+export const RENAMED_SCOPES_19: Readonly<Record<string, string>> = {
+  "agents:write": "workspaces:write",
+  "agent-manifests:write": "agents:publish",
+};
+
+/**
+ * `GET /v1/me` (protocol 19): who the Runtime takes the caller to be. `agents` names the agents
+ * it may open sessions on (`*`, or names), and `workspaces` the workspaces it reaches beyond its
+ * own (`*`, or ids and `p/*` prefixes): a token caller always reaches a workspace whose owner
+ * guard is its subject.
+ */
+export const MeResponseV19Schema = z
+  .object({
+    subject: z
+      .string()
+      .optional()
+      .meta({ description: "The person the request acts for; absent for an application key alone" }),
+    scopes: z.array(z.enum(CALLER_SCOPES_19)),
+    agents: AgentAllowlistSchema,
+    workspaces: AgentAllowlistSchema,
+    via: z.string().meta({
+      description:
+        "How the caller authenticated: `application:<principalId>`, `management:<principalId>`, `subject` or `issuer:<name>`",
+    }),
+  })
+  .strict();
+export type MeResponseV19 = z.infer<typeof MeResponseV19Schema>;
+
+/**
+ * `POST /v1/tenant/reset` (protocol 19): deletes the Tenant's `sessions` (and the workspaces
+ * sessions made for themselves, `keep: false`), its `workspaces` (with every session in them), or
+ * `all` of it, its agents (definitions) included.
+ */
+export const ResetTenantRequestV19Schema = z
+  .object({
+    requestId: RequestIdSchema,
+    scope: z.enum(["sessions", "workspaces", "all"]),
+    activeWork: z.enum(["drain", "cancel"]),
+  })
+  .strict();
+export type ResetTenantRequestV19 = z.infer<typeof ResetTenantRequestV19Schema>;
+
+/**
+ * `POST /v1/tenant/credential-coverage` (protocol 19): which credential each remote MCP server of
+ * agent version `agent` (`name`, its latest, or `name@n`) would get in a session in `workspace`,
+ * from that workspace's vault. It reads no secret and calls no server.
+ */
+export const CredentialCoverageRequestV19Schema = z
+  .object({
+    requestId: RequestIdSchema.optional(),
+    agent: AgentVersionRefSchema,
+    workspace: WorkspaceIdSchema,
+  })
+  .strict();
+export type CredentialCoverageRequestV19 = z.infer<typeof CredentialCoverageRequestV19Schema>;
+/** A credential coverage names (protocol 19): the workspace whose vault holds it, and its name. */
+export const CoverageCredentialV19Schema = CoverageCredentialSchema.omit({ agentId: true })
+  .extend({ workspace: z.string() })
+  .strict();
+export const CredentialCoverageEntryV19Schema = CredentialCoverageEntrySchema.extend({
+  credential: CoverageCredentialV19Schema.optional(),
+}).strict();
+export const CredentialCoverageV19Schema = z
+  .object({
+    agent: AgentVersionPinSchema,
+    workspace: z.string(),
+    /** True when every entry is `covered`. */
+    complete: z.boolean(),
+    /** One per declared MCP server: the agent's, then its agents'. */
+    entries: z.array(CredentialCoverageEntryV19Schema),
+  })
+  .strict();
+export type CredentialCoverageV19 = z.infer<typeof CredentialCoverageV19Schema>;
+
+/**
+ * `GET /v1/tenant/workspace-events` (protocol 19, the Management API): every workspace's
+ * lifecycle events, in commit order, a page at a time.
+ */
+export const WorkspaceEventsExportSchema = z
+  .object({
+    events: z.array(WorkspaceEventSchema),
+    next: z.string().nullable(),
+    caughtUp: z.boolean(),
+    asOf: z.string(),
+  })
+  .strict();
+export type WorkspaceEventsExport = z.infer<typeof WorkspaceEventsExportSchema>;
+
+/**
+ * `GET /v1/tenant` (protocol 19): the Tenant's status, with its workspaces by id in place of its
+ * Agents.
+ */
+export const TenantStatusV19Schema = TenantStatusSchema.omit({ agents: true })
+  .extend({ workspaces: z.array(z.object({ workspaceId: z.string() }).strict()) })
+  .strict();
+export type TenantStatusV19 = z.infer<typeof TenantStatusV19Schema>;
+
+/**
+ * `POST /v1/tenant/mcp/preview` (protocol 19): as protocol 18's, with the credential for `url`
+ * read from workspace `workspace`'s vault in place of an Agent's.
+ */
+export const McpPreviewRequestV19Schema = McpPreviewRequestSchema.omit({ agentId: true })
+  .extend({
+    /** The workspace whose vault's credential for `url` to send. Default: none is sent. */
+    workspace: WorkspaceIdSchema.optional(),
+  })
+  .strict();
+export type McpPreviewRequestV19 = z.infer<typeof McpPreviewRequestV19Schema>;

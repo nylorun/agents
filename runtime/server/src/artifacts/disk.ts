@@ -40,6 +40,7 @@ import type { TenantContext } from "../tenant/context.js";
 import { retryQueuedStarts } from "../tenant/commands.js";
 import {
   assertReaches,
+  assertReachesIn,
   diskHeld,
   liveEnvironment,
   newVolume,
@@ -238,7 +239,7 @@ async function readFile(
  * A pod that is stopped is started first. An unchanged disk makes no version.
  */
 export async function snapshotEnvironment(ctx: TenantContext, id: string, scope: Parameters<typeof assertReaches>[0]): Promise<AgentSnapshot> {
-  assertReaches(scope, id);
+  await assertReachesIn(ctx, scope, id);
   const started = Date.now();
   const limits = await copyLimits(ctx, await ctx.store.tx((t) => liveEnvironment(t, id)));
   const environment = await lease(ctx, id, "snapshot", limits.leaseMs);
@@ -494,7 +495,7 @@ export async function restoreEnvironment(
   scope: Parameters<typeof assertReaches>[0],
   version: number | "latest",
 ): Promise<AgentRestore> {
-  assertReaches(scope, id);
+  await assertReachesIn(ctx, scope, id);
   const seed = await ctx.store.tx((t) => versionOf(t, id, version));
   const found = await ctx.store.tx((t) => liveEnvironment(t, id));
   if (!found) return fail(404, "Agent not found");
@@ -663,7 +664,7 @@ export async function environmentVersions(
   id: string,
   scope: Parameters<typeof assertReaches>[0],
 ): Promise<AgentDiskVersions> {
-  assertReaches(scope, id);
+  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     (await liveEnvironment(t, id)) ?? fail(404, "Agent not found");
     const artifact = await t.diskArtifact(id);
@@ -689,7 +690,7 @@ export async function deleteEnvironmentVersion(
   scope: Parameters<typeof assertReaches>[0],
   version: number,
 ): Promise<{ agentId: string; version: number; deleted: boolean }> {
-  assertReaches(scope, id);
+  await assertReachesIn(ctx, scope, id);
   const blobKey = await ctx.store.tx(async (t) => {
     const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
     const artifact = await t.diskArtifact(id, { lock: true });

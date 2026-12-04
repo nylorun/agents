@@ -743,24 +743,26 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
 
 /**
  * `DELETE /v1/agent-manifests/{name}`: deletes every version, refused while any Agent was made
- * from one (`409 manifest_in_use`): the Agent names the version it runs.
+ * from one (`409 manifest_in_use`): the Agent names the version it runs. Protocol 19's
+ * `DELETE /v1/agents/{name}` is refused while a session pins one (`409 agent_in_use`): a
+ * workspace names no agent.
  */
 export async function deleteAgentManifest(ctx: TenantContext, name: string): Promise<{ name: string; deleted: boolean }> {
   return ctx.store.tx(async (t) => {
     await t.lockAgentManifest(name);
-    let made = 0;
-    for (const n of (await t.agentsOfManifest(name)).values()) made += n;
-    // Protocol 19: refused while a session pins one of its versions.
     if (protocolOf(ctx) === 19) {
       let pinned = 0;
       for (const n of (await t.sessionsOfAgent(name)).values()) pinned += n;
       if (pinned > 0)
         fail(409, `${pinned} session(s) run a version of agent ${name}: delete them first, or keep the agent.`, {
-          code: "manifest_in_use",
+          code: "agent_in_use",
           details: { sessions: pinned },
           fix: `Delete the sessions on ${name} (GET /v1/sessions?agent=${name}, then DELETE /v1/sessions/{id}), or keep the agent.`,
         });
+      return { name, deleted: (await t.deleteAgentManifest(name)) > 0 };
     }
+    let made = 0;
+    for (const n of (await t.agentsOfManifest(name)).values()) made += n;
     if (made > 0)
       fail(409, `${made} Agent(s) were made from agent manifest ${name}: delete them first, or keep the manifest.`, {
         code: "manifest_in_use",

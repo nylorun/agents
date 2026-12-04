@@ -16,7 +16,7 @@
  */
 import type { TenantComputers } from "../sandbox/computer.js";
 import type { SessionHistory } from "./history.js";
-import { DEFAULT_HARNESS, agentGranted } from "@nylorun/core/contracts";
+import { DEFAULT_HARNESS, agentGranted, agentNameGranted } from "@nylorun/core/contracts";
 import type {
   IssuerScope,
   SessionModelChoice,
@@ -138,6 +138,11 @@ export interface Session {
   runtime?: import("./workspace-sandbox.js").SessionRuntime;
   /** Protocol 19: the developer's key-value pairs, which the Runtime filters on and never reads. */
   metadata?: Record<string, string>;
+  /**
+   * Protocol 19: the owner guard of its workspace when it opened, when it had one. A token caller
+   * whose subject it names reaches the session without a grant on the workspace.
+   */
+  workspaceOwner?: string;
   /** The Agent's recipe version when the session last pinned (shown, never enforced). */
   environmentVersion?: number;
   /**
@@ -220,8 +225,16 @@ export type AuthScope =
       subject: string;
       /** The issuer's scopes the token holds, which may add `studio`. */
       scopes: ReadonlySet<IssuerScope>;
-      /** The Agents it reaches: `*`, else exact ids or `p/*` prefixes; empty reaches none. */
+      /**
+       * The Agents it reaches: `*`, else exact ids or `p/*` prefixes; empty reaches none. In
+       * protocol 19 (`workspaces` set), the agents it may open sessions on: `*`, else names.
+       */
       agents: readonly string[] | "*";
+      /**
+       * Protocol 19: the workspaces it reaches (`*`, else ids and `p/*` prefixes), besides those
+       * whose owner guard is its subject. Absent in protocol 16–18.
+       */
+      workspaces?: readonly string[] | "*";
       expiresAt: number;
       /** The token's `jti`, or a hash of it. */
       tokenId: string;
@@ -369,12 +382,32 @@ export interface TenantContext {
  */
 export interface SessionAccess {
   readonly owner: string;
+  /** The Agents (protocol 19: workspaces) whose sessions it reaches; undefined: every one. */
   readonly agents?: readonly string[];
+  /**
+   * Protocol 19, a token caller: the agents whose sessions it reaches, by name (undefined: every
+   * one); and it reaches a session in a workspace whose owner guard was its subject.
+   */
+  readonly v19?: { readonly names?: readonly string[] };
 }
 
 /** Whether `access` reaches sessions on Agent `agentId`. */
 export function reachesAgent(access: SessionAccess | undefined, agentId: string): boolean {
   return access?.agents === undefined || agentGranted(access.agents, agentId);
+}
+
+/**
+ * Whether `access` reaches session `session` (its owner checked apart): its Agent's grants, or in
+ * protocol 19 its agent's name and its workspace's grants or owner guard.
+ */
+export function reachesSession(
+  access: SessionAccess | undefined,
+  session: Pick<Session, "agentId" | "definition" | "workspaceOwner">,
+): boolean {
+  if (access?.v19 === undefined) return reachesAgent(access, session.agentId);
+  const names = access.v19.names;
+  if (names !== undefined && !agentNameGranted(names, session.definition?.name ?? "")) return false;
+  return reachesAgent(access, session.agentId) || session.workspaceOwner === access.owner;
 }
 
 /**
@@ -390,7 +423,7 @@ function owned<T extends Session>(
     !session ||
     (access !== undefined &&
       (session.ownerUserId !== access.owner ||
-        !reachesAgent(access, session.agentId)))
+        !reachesSession(access, session)))
   )
     return fail(404, "Session not found");
   return session;

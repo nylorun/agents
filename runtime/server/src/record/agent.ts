@@ -19,6 +19,7 @@ import {
   type AgentEvent,
   type AgentEventPayload,
   type AgentEventType,
+  type WorkspaceEvent,
 } from "@nylorun/core/contracts";
 import { InvalidEventError } from "./envelope.js";
 import { checkEntry } from "./append.js";
@@ -27,7 +28,8 @@ import { checkEntry } from "./append.js";
 export interface AgentRecordWriter {
   /** The seq the Agent's next event takes: one past its last, or 0. */
   nextSeq(agentId: string): Promise<number>;
-  insert(row: { agentId: string; seq: number; type: string; body: AgentEvent }): Promise<void>;
+  /** One event: an Agent's, or (protocol 19) a workspace's own (`workspace.ts`). */
+  insert(row: { agentId: string; seq: number; type: string; body: AgentEvent | WorkspaceEvent }): Promise<void>;
 }
 
 export interface AgentAppendInput<T extends AgentEventType> {

@@ -1,7 +1,14 @@
 /** Read-only sub-resources and opt-in pages. The execution routes retain their contracts. */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
-import { AGENT_EVENT_TYPES, SESSION_STATUSES, type AgentEventType, type ModelCall, type SessionUsageTotals as UsageTotals } from "@nylorun/core/contracts";
+import {
+  AGENT_EVENT_TYPES,
+  SESSION_STATUSES,
+  WORKSPACE_EVENT_TYPES,
+  type AgentEvent,
+  type AgentEventType,
+  type WorkspaceEvent,
+  type WorkspaceEventType, type ModelCall, type SessionUsageTotals as UsageTotals } from "@nylorun/core/contracts";
 import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import {
   SessionManifestView,
@@ -9,6 +16,7 @@ import {
   ModelCallsPage,
   ModelCallExportPage,
   AgentEventExportPage,
+  WorkspaceEventsExport,
   ToolCallsPage,
   TurnTrace,
 } from "../../components.js";
@@ -20,6 +28,8 @@ import { readRuntimeLimits } from "../../../tenant/runtime-limits.js";
 import type { SessionFilters } from "../../../reads/types.js";
 import type { TenantEnv } from "../app.js";
 import { tenantRoute } from "../define.js";
+import { asWorkspaceEvent, isAgentEvent, storedTypesOf } from "../../../record/index.js";
+import type { RuntimeProtocol } from "../../../tenant/protocol.js";
 import { jsonResponse } from "../respond.js";
 
 /**
@@ -103,12 +113,16 @@ export async function sessionPage(
   if (filters.ownerUserId !== undefined) requireApplication(scope);
   return readStoreOf(ctx).sessions({ ...filters, ...more }, { limit: await pageSize(ctx, limit), cursor }, readAccess(scope));
 }
-export function readRoutes(api: OpenAPIHono<TenantEnv>): void {
+export function readRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 18): void {
+  const v19 = protocol === 19;
   const sessionId = z.object({ sessionId: z.string() });
   const turnQuery = z.object({ turnId: z.string().optional() }).strict();
   tenantRoute(
     api,
-    { credentials: ["application", "subject"], scopes: ["agents:read", "agents:write"] },
+    {
+      credentials: ["application", "subject"],
+      scopes: v19 ? ["agents:read", "agents:publish"] : ["agents:read", "agents:write"],
+    },
     {
       method: "get",
       path: "/v1/sessions/{sessionId}/manifest",
@@ -294,41 +308,69 @@ export function readRoutes(api: OpenAPIHono<TenantEnv>): void {
   );
   const agentEventsQuery = exportQuery
     .extend({
-      types: z.string().optional().meta({ description: "Only these event types, comma-separated (`agent.resumed,agent.suspended`)" }),
+      types: z
+        .string()
+        .optional()
+        .meta({
+          description: v19
+            ? "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)"
+            : "Only these event types, comma-separated (`agent.resumed,agent.suspended`)",
+        }),
     })
     .strict();
-  // Every Agent's lifecycle events, for an operator's meter or audit: a management key, as itself.
+  // Every Agent's (protocol 19: workspace's) lifecycle events, for an operator's meter or audit:
+  // a management key, as itself.
   tenantRoute(
     api,
     { credentials: ["management"], scopes: "never" },
-    {
-      method: "get",
-      path: "/v1/tenant/agent-events",
-      tags: ["Tenant"],
-      summary: "Export every Agent's events in safe transaction order",
-      description:
-        "Every Agent's lifecycle events (the events of `GET /v1/agents/{agentId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A computer's awake time starts at `agent.resumed` and ends at the same Agent's next `agent.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
-      request: { query: agentEventsQuery },
-      responses: {
-        200: {
-          description: "A resumable page of events",
-          content: { "application/json": { schema: AgentEventExportPage } },
+    v19
+      ? {
+          method: "get",
+          path: "/v1/tenant/workspace-events",
+          tags: ["Tenant"],
+          summary: "Export every workspace's events in safe transaction order",
+          description:
+            "Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
+          request: { query: agentEventsQuery },
+          responses: {
+            200: {
+              description: "A resumable page of events",
+              content: { "application/json": { schema: WorkspaceEventsExport } },
+            },
+            400: { description: "An unknown event type, or a cursor read with other types (`invalid_request`, `cursor_invalid`)" },
+          },
+        }
+      : {
+          method: "get",
+          path: "/v1/tenant/agent-events",
+          tags: ["Tenant"],
+          summary: "Export every Agent's events in safe transaction order",
+          description:
+            "Every Agent's lifecycle events (the events of `GET /v1/agents/{agentId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A computer's awake time starts at `agent.resumed` and ends at the same Agent's next `agent.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
+          request: { query: agentEventsQuery },
+          responses: {
+            200: {
+              description: "A resumable page of events",
+              content: { "application/json": { schema: AgentEventExportPage } },
+            },
+            400: { description: "An unknown event type, or a cursor read with other types (`invalid_request`, `cursor_invalid`)" },
+          },
         },
-        400: { description: "An unknown event type, or a cursor read with other types (`invalid_request`, `cursor_invalid`)" },
-      },
-    },
     async (c) => {
       const q = parseQuery(agentEventsQuery, c.req.query());
       const types = q.types?.split(",").map((type) => type.trim()).filter(Boolean);
-      const unknown = types?.find((type) => !(AGENT_EVENT_TYPES as readonly string[]).includes(type));
-      if (unknown !== undefined) fail(400, `types: ${unknown} is not an Agent event type`);
+      const known: readonly string[] = v19 ? WORKSPACE_EVENT_TYPES : AGENT_EVENT_TYPES;
+      const unknown = types?.find((type) => !known.includes(type));
+      if (unknown !== undefined) fail(400, `types: ${unknown} is not ${v19 ? "a workspace" : "an Agent"} event type`);
       const limit = await pageSize(c.env.tenant, q.limit, { fallback: EXPORT_PAGE_DEFAULT, name: "exportPageItems" });
-      const page = await readStoreOf(c.env.tenant).exportAgentEvents(
-        q.after,
-        types?.length ? (types as AgentEventType[]) : undefined,
-        limit,
-      );
-      return jsonResponse(200, page);
+      // The stream holds both kinds (`record/workspace.ts`): each protocol reads its own.
+      const stored = types?.length ? (v19 ? storedTypesOf(types as WorkspaceEventType[]) : types) : undefined;
+      const page = await readStoreOf(c.env.tenant).exportAgentEvents(q.after, stored as AgentEventType[] | undefined, limit);
+      const events = page.events as (AgentEvent | WorkspaceEvent)[];
+      return jsonResponse(200, {
+        ...page,
+        events: v19 ? events.flatMap((event) => asWorkspaceEvent(event) ?? []) : events.filter(isAgentEvent),
+      });
     },
   );
 }
