@@ -32,7 +32,8 @@
  *    workspace feature (`harness-api/workspace.ts`: here, or in the harness that serves
  *    workspaces). Idle MCP connections of the in-process harness are closed. As often as the
  *    orphan scan, pod Environments whose change stalled get a reconcile (`reconcileStalePods`).
- *    Environments unused for their `lifecycle.deleteAfter` are deleted
+ *    Environments unused for their `lifecycle.deleteAfter` are deleted, and Agents with
+ *    `keep: false` unused for the Tenant's `lifecycle.deleteAfter` with their sessions
  *    (`sweepUnusedAgents`).
  *    Triggers (`triggers.ts`): on this process's first pass every active trigger's
  *    timer is armed, later overdue ones only, and runs past `triggerRunRetentionMs` are deleted.

@@ -1078,6 +1078,13 @@ export const PutAgentRequestSchema = z
     owner: z.string().min(1).nullable().optional(),
     labels: EnvironmentLabelsSchema.optional(),
     /**
+     * Whether it stays until it is deleted. Default `true` when the `PUT` creates it; on an
+     * existing Agent, changes it. With `false`, the Tenant's retention (`PUT /v1/tenant/sandbox`
+     * `lifecycle.deleteAfter`) deletes it, with its sessions and their history, once it has gone
+     * unused that long.
+     */
+    keep: z.boolean().optional(),
+    /**
      * Only when the `PUT` creates the Agent (Host feature `environment-disk-versions`): its disk
      * starts from this version of another Agent's disk. Its vault starts empty. Or when it moves a
      * `virtual` Agent to a pod (Host feature `computer-move`): its new volume starts from this
@@ -1835,11 +1842,18 @@ export const TenantEnvironmentsConfigSchema = z
       })
       .strict()
       .optional(),
-    /** Pods: how long a pod has to stop. Read at every timer. */
+    /** Pods: how long a pod has to stop. Read at every timer. Retention of unkept workspaces. */
     lifecycle: z
       .object({
         /** The pod's grace period to stop (its `terminationGracePeriodSeconds`). Default 10s. */
         stopGrace: durationSchema("lifecycle.stopGrace").optional(),
+        /**
+         * Retention: a workspace (an Agent) with `keep: false` that has gone this long unused (no
+         * turn, change, secret write, stop or reset) is deleted with every session in it and
+         * their history, its vault and its disk, by the Tenant sweep. Unset: never. A workspace
+         * with `keep: true` is never deleted by it.
+         */
+        deleteAfter: durationSchema("lifecycle.deleteAfter").optional(),
       })
       .strict()
       .optional(),
@@ -5804,7 +5818,8 @@ export const EffectiveSandboxConfigSchema = z
       })
       .strict(),
     /** Pods (Host feature `sandbox-pods`): the pod's stop grace. */
-    lifecycle: z.object({ stopGrace: z.string() }).strict().optional(),
+    /** `deleteAfter`: the retention of workspaces with `keep: false`; absent when the Tenant sets none. */
+    lifecycle: z.object({ stopGrace: z.string(), deleteAfter: z.string().optional() }).strict().optional(),
     /** Where each harness may run. */
     placement: z
       .record(z.string(), z.object({ hosts: z.array(z.enum(PLACEMENT_HOSTS)) }).strict())

@@ -46,7 +46,10 @@ export interface EffectiveSandboxConfig {
     readonly environments: number;
   };
   /** Pods. */
-  readonly lifecycle: { readonly stopGrace: string };
+  /**
+   * `deleteAfter`: the Tenant's retention of workspaces with `keep: false`; absent, never.
+   */
+  readonly lifecycle: { readonly stopGrace: string; readonly deleteAfter?: string };
   /** Where each harness may run. */
   readonly placement: Readonly<Record<string, { readonly hosts: readonly PlacementHost[] }>>;
 }
@@ -89,7 +92,10 @@ export function effectiveSandboxConfig(config: TenantSandboxConfig): EffectiveSa
       idle: limits.idle ?? DEFAULT_SANDBOX_IDLE,
       environments: limits.environments ?? DEFAULT_MAX_ENVIRONMENTS,
     },
-    lifecycle: { stopGrace: config.lifecycle?.stopGrace ?? "10s" },
+    lifecycle: {
+      stopGrace: config.lifecycle?.stopGrace ?? "10s",
+      ...(config.lifecycle?.deleteAfter === undefined ? {} : { deleteAfter: config.lifecycle.deleteAfter }),
+    },
     placement: config.placement ?? { "*": { hosts: ["harness-container", "sandbox"] } },
   };
 }

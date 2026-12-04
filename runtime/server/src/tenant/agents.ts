@@ -93,7 +93,8 @@ import {
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { armAgentTriggers, createAgentTriggers, mergeAgentTriggers } from "./triggers.js";
 import { harnessOf, sessionOf, type AuthScope, type Session, type TenantContext } from "./context.js";
-import { fail, failRetryLater } from "./http.js";
+import { fail, failRetryLater, HttpError } from "./http.js";
+import { deleteWorkspace } from "./session-delete.js";
 import type { SealedSecretCopies, VaultActor } from "../vault/service.js";
 import { principalOf } from "./audit.js";
 import { hostTuning } from "../tuning.js";
@@ -497,6 +498,7 @@ export async function putAgent(
       const patch: Parameters<Tx["updateEnvironment"]>[1] = { lastUsedAt: now };
       if (body.labels !== undefined && canonical(body.labels) !== canonical(existing.metadata)) patch.metadata = body.labels;
       if (body.owner !== undefined && (body.owner ?? undefined) !== existing.ownerUserId) patch.ownerUserId = body.owner;
+      if (body.keep !== undefined && body.keep !== existing.keep) patch.keep = body.keep;
       await t.updateEnvironment(id, patch, now);
       return viewOf(ctx, t, (await t.environment(id)) ?? existing, subjectOf(scope));
     };
@@ -535,7 +537,7 @@ export async function putAgent(
       id,
       kind,
       metadata: body.labels ?? {},
-      keep: true,
+      keep: body.keep ?? true,
       recipe,
       applied: recipe,
       version: 1,
@@ -1232,23 +1234,43 @@ export async function deleteAgent(
 }
 
 /**
- * Deletes every Environment unused for its `lifecycle.deleteAfter`: no turn, recipe
- * change, secret write, stop or reset since. One with a turn running waits for the next sweep.
- * Run by the Tenant sweep.
+ * Deletes what has gone unused too long: no turn, recipe change, secret write, stop or reset
+ * since. Run by the Tenant sweep; one with a turn running, or its disk being copied, waits for
+ * the next sweep.
+ *
+ * - **Retention** (the Tenant's `lifecycle.deleteAfter`, `PUT /v1/tenant/sandbox`): an Agent with
+ *   `keep: false` is deleted with every session on it and their history (`deleteWorkspace`).
+ * - **Its own `lifecycle.deleteAfter`** (its manifest version's runtime section): the Agent is
+ *   deleted with its vault and disk; its sessions keep its id.
  */
 export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): Promise<void> {
-  const due = (await ctx.store.tx((t) => t.listEnvironments())).filter((environment) => {
+  const { rows, retention } = await ctx.store.tx(async (t) => ({
+    rows: await t.listEnvironments(),
+    retention: effectiveSandboxConfig(await readSandboxConfig(t)).lifecycle.deleteAfter,
+  }));
+  const retentionMs = retention === undefined ? undefined : parseSandboxDuration(retention);
+  const retained = (environment: Environment) =>
+    retentionMs !== undefined && !environment.keep && Date.parse(environment.lastUsedAt) + retentionMs <= now;
+  const expired = (environment: Environment) => {
     const after = environment.recipe.lifecycle.deleteAfter;
     const ms = after === undefined ? undefined : parseSandboxDuration(after);
-    return live(environment) && ms !== undefined && Date.parse(environment.lastUsedAt) + ms <= now;
-  });
-  for (const candidate of due) {
+    return ms !== undefined && Date.parse(environment.lastUsedAt) + ms <= now;
+  };
+  for (const candidate of rows.filter((environment) => live(environment) !== undefined)) {
     try {
+      if (retained(candidate)) {
+        const deleted = await deleteWorkspace(ctx, candidate.id, "sweep", { reason: "deleteAfter", due: retained });
+        if (deleted.deleted)
+          ctx.config.logger.info("workspace deleted after the Tenant's lifecycle.deleteAfter", {
+            workspaceId: candidate.id,
+            sessions: deleted.sessions,
+          });
+        continue;
+      }
+      if (!expired(candidate)) continue;
       const deleted = await ctx.store.tx(async (t) => {
         const environment = await liveEnvironment(t, candidate.id, { lock: true });
-        const after = environment?.recipe.lifecycle.deleteAfter;
-        const ms = after === undefined ? undefined : parseSandboxDuration(after);
-        if (!environment || ms === undefined || Date.parse(environment.lastUsedAt) + ms > now) return undefined;
+        if (!environment || !expired(environment)) return undefined;
         const busy = (await t.sessionsOnEnvironment<Session>(environment.id)).some(
           (session) => session.activeTurnId !== null,
         );
@@ -1263,6 +1285,8 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
         });
       }
     } catch (error) {
+      // Busy (a turn runs, or its disk is being copied): the next sweep tries again.
+      if (error instanceof HttpError && error.status === 409) continue;
       ctx.config.logger.warn("environment deleteAfter failed", {
         environmentId: candidate.id,
         message: error instanceof Error ? error.message : String(error),
