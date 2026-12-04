@@ -390,6 +390,12 @@ export const OPTIONAL_HOST_FEATURES = [
    * versions stay readable, and a turn already running on such an Agent runs to its end.
    */
   "flows-as-tools",
+  /**
+   * `DELETE /v1/sessions/{id}`: deletes the session and its history (its events, items, turns,
+   * queued messages and artifacts); the usage ledger keeps its calls. Refused while a turn runs
+   * (`409 session_busy`). A session of a flow is deleted with the session that opened it.
+   */
+  "session-delete",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

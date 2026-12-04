@@ -29,6 +29,7 @@ import type { ArtifactRow, ArtifactVersionRow, Tx } from "../store/types.js";
 import { newArtifactId } from "@nylorun/core/compatibility";
 import { lockedSession, type TenantContext } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
+import { discardBlobs } from "../tenant/deletions.js";
 import { totalSubject, type ArtifactQuota } from "./quota.js";
 
 const CONTENT_EPOCH_SETTING = "artifacts.content_epoch";
@@ -282,7 +283,7 @@ export async function commitFolderVersion(
     });
   } catch (error) {
     // Nothing references the manifest: it was garbage from the start.
-    await ctx.blobs.delete(key).catch(() => undefined);
+    await discardBlobs(ctx, [key]);
     throw error;
   }
 }

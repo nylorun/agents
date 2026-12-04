@@ -326,6 +326,18 @@ the session from the effect journal, with its input, status and sends. Existing 
 requests without `limit` retain their response shapes. These are public APIs for Studio,
 CLI and custom clients; clients never need database access.
 
+## Deleting sessions
+
+Hosts advertising `session-delete` serve `DELETE /v1/sessions/{id}` (`session.delete()` in
+`@nylorun/agents`): the session goes with its history (events and items, turns, queued messages,
+commands and artifacts) and the sessions of flows it opened; the usage ledger keeps its model
+calls, so the Tenant's usage and budgets do not change. A turn running refuses it
+(`409 session_busy`: cancel the turn first), and a session that is gone answers
+`deleted: false`. The Agent stays. Object store bytes and the session's stream are deleted after
+the commit through a deletion outbox the Tenant sweep retries, so a failed delete is tried again
+rather than lost; until its stream is gone, a session with the same id is not opened again
+(`409 session_busy`, with `Retry-After`).
+
 ## Turns
 
 Hosts advertising `turns` keep a turn index, written with the events that change each turn, and

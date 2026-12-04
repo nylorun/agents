@@ -109,6 +109,7 @@ import {
   AgentDiskVersionsSchema,
   ListAgentsResponseSchema,
   DeleteAgentResponseSchema,
+  DeleteSessionResponseSchema,
   ListAgentEventsResponseSchema,
   ArtifactViewSchema,
   ArtifactListItemSchema,
@@ -184,6 +185,7 @@ export const RestartAgentRequest = named("RestartAgentRequest", RestartAgentRequ
 export const AgentDiskVersions = named("AgentDiskVersions", AgentDiskVersionsSchema);
 export const ListAgentsResponse = named("ListAgentsResponse", ListAgentsResponseSchema);
 export const DeleteAgentResponse = named("DeleteAgentResponse", DeleteAgentResponseSchema);
+export const DeleteSessionResponse = named("DeleteSessionResponse", DeleteSessionResponseSchema);
 export const ListAgentEventsResponse = named("ListAgentEventsResponse", ListAgentEventsResponseSchema);
 export const AgentEventExportPage = named("AgentEventExportPage", AgentEventExportPageSchema);
 export const ArtifactVersionView = named("ArtifactVersionView", ArtifactVersionViewSchema);

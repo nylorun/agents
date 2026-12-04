@@ -36,6 +36,8 @@
  *    (`sweepUnusedAgents`).
  *    Triggers (`triggers.ts`): on this process's first pass every active trigger's
  *    timer is armed, later overdue ones only, and runs past `triggerRunRetentionMs` are deleted.
+ *    Object store keys and session streams that deletes queued (`deletions.ts`) and whose delete
+ *    after the commit failed, or has not run, are deleted.
  * 5. **Control signals.** Signals on the control bus older than `sweep.signalRetentionMs` are
  *    deleted: followers read back only the last two minutes (`store/postgres/control.ts`).
  * 6. **A2A pushes** (`api/a2a/push.ts`): every session with a push config still following its
@@ -55,6 +57,7 @@
  * reports it.
  */
 import { sweepUnusedAgents } from "./agents.js";
+import { drainDeletions } from "./deletions.js";
 import { retryQueuedStarts } from "./commands.js";
 import { reconcileTriggers } from "./triggers.js";
 import { streamMissedRuns } from "./runs-stream.js";
@@ -149,6 +152,8 @@ export async function sweep(ctx: TenantContext): Promise<void> {
       : []),
     // Environments unused for their `lifecycle.deleteAfter`: one query when none is due.
     ["agents", () => sweepUnusedAgents(ctx, now.getTime())],
+    // What deletes left in the Object store and in streams (`deletions.ts`).
+    ["deletions", () => drainDeletions(ctx)],
     // Pods slower than `tenant.upgradeStartMs` to start on a new version go back.
     ["starts", () => sweepStartChecks(ctx, now.getTime())],
     // Triggers: every active one armed on this process's first pass, overdue ones after;

@@ -24,6 +24,7 @@ import { BlobTooLargeError, type BlobPutResult, type BlobStore } from "../blob/i
 import type { Tx } from "../store/types.js";
 import type { TenantContext } from "./context.js";
 import { fail } from "./http.js";
+import { discardBlobs } from "./deletions.js";
 import { readSkillLimits } from "./limits.js";
 
 /** Where an upload's bytes wait while their hash is checked; never read as a definition file. */
@@ -108,7 +109,7 @@ export async function putDefinitionFile(
     await ctx.blobs.put(definitionFileKey(sha256), got.body, options);
     size = staged.size;
   } finally {
-    await ctx.blobs.delete(staging).catch(() => undefined);
+    await discardBlobs(ctx, [staging]);
   }
   const inserted = await ctx.store.tx((t) =>
     t.insertDefinitionFile({

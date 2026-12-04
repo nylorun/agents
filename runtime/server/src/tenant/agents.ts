@@ -69,7 +69,7 @@ import {
 } from "@nylorun/core/contracts";
 import { isWorkflowManifest, parseSandboxDuration, runtimeOf } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
-import type { AgentManifestRow, Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
+import type { AgentManifestRow, DeletionItem, Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { podName } from "../sandbox/pods/name.js";
@@ -97,6 +97,7 @@ import { fail, failRetryLater } from "./http.js";
 import type { SealedSecretCopies, VaultActor } from "../vault/service.js";
 import { principalOf } from "./audit.js";
 import { hostTuning } from "../tuning.js";
+import { drainDeletions, queueBlobDeletions } from "./deletions.js";
 
 /** The Agent grants that limit `scope`, or undefined when it reaches every Agent. */
 export function agentGrantsOf(scope: AuthScope): readonly string[] | undefined {
@@ -1171,14 +1172,16 @@ async function refuseBusy(t: Tx, id: string): Promise<void> {
 /**
  * Deletes `environment` (locked, live) in `t`: its vault and credentials at once, its workspace
  * after the commit (the caller's), and the row, or for a pod, the row once its Sandbox is gone.
+ * Its disk versions' bytes are queued for deletion after the commit: the caller drains them
+ * (`drainDeletions` with the items returned).
  */
-async function deleteIn(
+export async function deleteIn(
   ctx: TenantContext,
   t: Tx,
   environment: Environment,
   actor: VaultActor,
   reason: "delete" | "deleteAfter",
-): Promise<string[]> {
+): Promise<DeletionItem[]> {
   const id = environment.id;
   await t.agentEvent(id, "agent.deleted", { reason });
   // Its triggers and their runs go with it; a timer still armed finds no row.
@@ -1186,8 +1189,8 @@ async function deleteIn(
   // So do its memories and their versions.
   await t.deleteAgentMemories(id);
   await ctx.vault.deleteEnvironmentVault(t, id, actor);
-  // Its disk versions go with it; their manifests' bytes are the caller's, after the commit.
-  const keys = await deleteDiskArtifact(ctx, t, id);
+  // Its disk versions go with it; their manifests' bytes after the commit.
+  const keys = await queueBlobDeletions(t, await deleteDiskArtifact(ctx, t, id));
   if (environment.pod) {
     const epoch = environment.pod.hostEpoch + 1;
     await t.updateEnvironmentPod(
@@ -1199,11 +1202,6 @@ async function deleteIn(
     await revokeHost(t, id, epoch);
   } else await t.deleteEnvironment(id);
   return keys;
-}
-
-/** Deletes the Object store keys a deletion returned, after its commit. */
-async function deleteKeys(ctx: TenantContext, keys: readonly string[]): Promise<void> {
-  for (const key of keys) await ctx.blobs.delete(key).catch(() => undefined);
 }
 
 /**
@@ -1227,7 +1225,7 @@ export async function deleteAgent(
   });
   // After the commit: a turn that starts now finds no Environment and is refused.
   if (deleted) {
-    await deleteKeys(ctx, deleted);
+    await drainDeletions(ctx, { keys: deleted });
     await ctx.sandbox.removeSandbox(id);
   }
   return { id, deleted: deleted !== undefined };
@@ -1258,7 +1256,7 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
         return deleteIn(ctx, t, environment, "sweep", "deleteAfter");
       });
       if (deleted) {
-        await deleteKeys(ctx, deleted);
+        await drainDeletions(ctx, { keys: deleted });
         await ctx.sandbox.removeSandbox(candidate.id);
         ctx.config.logger.info("environment deleted after lifecycle.deleteAfter", {
           environmentId: candidate.id,

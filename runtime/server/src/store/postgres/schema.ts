@@ -8,7 +8,7 @@
  *   principals, vaults and credentials, signing keys, settings, the model usage
  *   ledger, the model budgets, the Tool Gate's crossings, file artifacts with their versions,
  *   the workspaces and agent manifests, the definition files those manifests name, the control
- *   bus's signals, the wake outbox, and A2A push configs with their outbox.
+ *   bus's signals, the wake and deletion outboxes, and A2A push configs with their outbox.
  * - `nylorun_streams` holds the record: `session_events`,
  *   `session_log_heads`, the workspaces' `workspace_events`, the Tenant's `tenant_events` and the relay's
  *   `relay_slots`. The relay's publication is custom SQL
@@ -1120,6 +1120,34 @@ export const wakes = nylorun.table(
 );
 
 /**
+ * The deletion outbox: what a committed transaction deleted outside Postgres, to delete after
+ * it commits (`Tx.queueDeletions`). Kind `blob` is an Object store key; kind `stream` is a
+ * session's stream in a basin generation (`<generation>/<sessionId>`), deleted once the stream
+ * relay has confirmed past `after_lsn`, the WAL position when it was queued, so no record row
+ * committed before reaches the stream after it. A row goes once its delete succeeds; a failed one
+ * is tried again at `due_at`, with `attempts` and `last_error`.
+ */
+export const deletions = nylorun.table(
+  "deletions",
+  {
+    kind: text({ enum: ["blob", "stream"] }).notNull(),
+    key: textC().notNull(),
+    /** A `pg_lsn` as text; null for a blob. */
+    afterLsn: text(),
+    dueAt: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [
+    index("deletions_due").on(t.dueAt),
+    check("deletions_kind_check", sql`${t.kind} IN ('blob', 'stream')`),
+    primaryKey({ name: "deletions_pkey", columns: [t.kind, t.key, t.tenantId] }),
+  ],
+);
+
+/**
  * The sandbox signal outbox: one row per pod sandbox reconcile or timer a committed
  * transaction asked for (`Tx.signalSandbox`), kept and delivered as the wake outbox's rows are
  * (`attempts`, `retry_at`, `parked_at`). A reconcile is sent with the idempotency key
@@ -1336,6 +1364,7 @@ export type EnvironmentRowColumns = TenantRow<typeof workspaces.$inferSelect>;
 export type ArtifactRow = TenantRow<typeof artifacts.$inferSelect>;
 export type ArtifactVersionRow = TenantRow<typeof artifactVersions.$inferSelect>;
 export type DefinitionFileRow = TenantRow<typeof definitionFiles.$inferSelect>;
+export type DeletionRow = TenantRow<typeof deletions.$inferSelect>;
 
 export type ModelUsageWrite = Omit<
   ModelUsageRow,
@@ -1371,6 +1400,7 @@ export type ModelUsageWrite = Omit<
  * keys name: deleting a Tenant empties them in this order.
  */
 export const TENANT_TABLES = [
+  deletions,
   sessionEvents,
   sessionLogHeads,
   tenantEvents,
