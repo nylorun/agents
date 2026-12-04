@@ -148,7 +148,11 @@ export async function deleteWorkspace(
   ctx: TenantContext,
   id: string,
   scope: AuthScope | "sweep",
-  options: { reason?: "delete" | "deleteAfter"; now?: number } = {},
+  options: {
+    reason?: "delete" | "deleteAfter";
+    /** Checked under the workspace's lock: false leaves it (`deleted: false`). */
+    due?: (workspace: Environment) => boolean;
+  } = {},
 ): Promise<DeleteWorkspaceResponse> {
   if (scope !== "sweep") {
     const grants = agentGrantsOf(scope);
@@ -170,7 +174,7 @@ export async function deleteWorkspace(
     };
     await lockSessions();
     const workspace = await liveEnvironment(t, id, { lock: true });
-    if (!workspace) return undefined;
+    if (!workspace || (options.due && !options.due(workspace))) return undefined;
     // One opened in it since.
     await lockSessions();
     const all = [...new Map(trees.map((session) => [session.id, session])).values()];

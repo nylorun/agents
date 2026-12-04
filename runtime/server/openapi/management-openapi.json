@@ -963,6 +963,9 @@
                     "properties": {
                       "stopGrace": {
                         "type": "string"
+                      },
+                      "deleteAfter": {
+                        "type": "string"
                       }
                     },
                     "additionalProperties": false
@@ -2211,6 +2214,9 @@
                 "properties": {
                   "stopGrace": {
                     "type": "string"
+                  },
+                  "deleteAfter": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2304,6 +2310,9 @@
                 "type": "object",
                 "properties": {
                   "stopGrace": {
+                    "type": "string"
+                  },
+                  "deleteAfter": {
                     "type": "string"
                   }
                 },
@@ -2454,6 +2463,9 @@
             "type": "object",
             "properties": {
               "stopGrace": {
+                "type": "string"
+              },
+              "deleteAfter": {
                 "type": "string"
               }
             },

@@ -737,6 +737,73 @@ describe("the Tenant limit", { timeout: 60_000 }, () => {
   });
 });
 
+describe("the Tenant's lifecycle.deleteAfter", { timeout: 60_000 }, () => {
+  it("deletes an Agent with keep: false unused that long, with its sessions; never one kept", async () => {
+    const created = await make("ret/old", { manifest: "bot" });
+    expect(created.status).toBe(200);
+    expect((await call("PUT", path("ret/own"), { manifest: "bot", keep: false })).status).toBe(200);
+    for (const id of ["ret/kept", "ret/recent"])
+      expect((await call("PUT", path(id), { manifest: "bot", keep: id === "ret/kept" })).status).toBe(200);
+    // `keep` changes on an existing Agent.
+    expect((await call("PUT", path("ret/old"), { manifest: "bot", keep: false })).status).toBe(200);
+    expect((await open("ret-s1", "ret/old")).status).toBe(200);
+    expect((await message("ret-s1")).status).toBeLessThan(300);
+    await settled("ret-s1").catch(() => undefined);
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      if ((await call("GET", "/v1/sessions/ret-s1")).body.activeTurnId === null) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
+    const removed: string[] = [];
+    try {
+      // 90 minutes ago: not due at the real time (the Tenant's own sweep runs too), due an hour on.
+      const old = new Date(Date.now() - 90 * 60_000).toISOString();
+      for (const id of ["ret/old", "ret/own", "ret/kept"])
+        await store.tx(async (t) => {
+          await t.environment(id, { lock: true });
+          await t.updateEnvironment(id, { lastUsedAt: old }, old);
+        });
+      expect((await store.tx((t) => t.environment("ret/own")))!.keep).toBe(false);
+      expect((await store.tx((t) => t.environment("ret/kept")))!.keep).toBe(true);
+      const ctx = {
+        store,
+        vault: new VaultService({ store, kek: () => Buffer.from(KEK, "base64") }),
+        sandbox: { removeSandbox: async (id: string) => void removed.push(id) },
+        blobs: { delete: async () => {} },
+        config: { tenantId: runtime.tenantId, logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } },
+      } as unknown as TenantContext;
+      const later = Date.now() + 60 * 60_000;
+      // Off by default: nothing goes.
+      await sweepUnusedAgents(ctx, later);
+      expect(removed).toEqual([]);
+      const set = await call("PUT", "/v1/tenant/sandbox", { lifecycle: { deleteAfter: "2h" } }, runtime.managementKey);
+      expect(set.status, JSON.stringify(set.body)).toBe(200);
+      expect(set.body.effective.lifecycle).toEqual({ stopGrace: "10s", deleteAfter: "2h" });
+      // Nothing is due yet at the real time.
+      await sweepUnusedAgents(ctx);
+      expect(removed).toEqual([]);
+      await sweepUnusedAgents(ctx, later);
+    } finally {
+      await store.close();
+      await call("PUT", "/v1/tenant/sandbox", {}, runtime.managementKey);
+    }
+    expect(removed.sort()).toEqual(["ret/old", "ret/own"]);
+    for (const id of ["ret/old", "ret/own"]) expect((await call("GET", path(id))).status).toBe(404);
+    // Its session and history went with it.
+    expect((await call("GET", "/v1/sessions/ret-s1")).status).toBe(404);
+    const events = await call("GET", `${path("ret/old")}/events`);
+    expect(events.body.events.at(-1)).toMatchObject({ type: "agent.deleted", payload: { reason: "deleteAfter" } });
+    // Kept, or used since: stays.
+    for (const id of ["ret/kept", "ret/recent"]) expect((await call("GET", path(id))).status).toBe(200);
+  });
+
+  it("takes a duration, and refuses anything else", async () => {
+    const refused = await call("PUT", "/v1/tenant/sandbox", { lifecycle: { deleteAfter: "soon" } }, runtime.managementKey);
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain("lifecycle.deleteAfter");
+  });
+});
+
 describe("lifecycle.deleteAfter", { timeout: 60_000 }, () => {
   it("deletes an Agent unused that long, with its vault, and keeps one used since", async () => {
     await save("unused", { kind: "pod", lifecycle: { deleteAfter: "2h" } });

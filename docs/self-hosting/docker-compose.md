@@ -394,6 +394,13 @@ which had agent definitions, environment manifests and Environments:
   needs `agents:write`. A trusted issuer's token reaches only the ids its issuer grants (the
   identity file's `agents` templates). The Tenant holds at most `limits.environments` Agents
   (default 100), set with `PUT /v1/tenant/sandbox` (Tenant setting `environments.config`).
+- **Retention** (operator setting, off by default): `PUT /v1/tenant/sandbox` with
+  `{"lifecycle": {"deleteAfter": "90d"}}` deletes every Agent made with `"keep": false` once it
+  has gone that long unused (no turn, change, secret write, stop or reset), and with it every
+  session on it and their history, its vault and its disk. An Agent with `keep: true`, the
+  default, is never deleted by it; `PUT /v1/agents/{id}` with `keep` changes it. Leave
+  `deleteAfter` out to turn retention off. Idle compute stops after the Tenant's `limits.idle`,
+  set the same way.
 
 - **Setup and input files** (pods): `files` copies versions of Tenant-wide
   artifacts in (a file artifact at its `path`, a folder artifact under it), then

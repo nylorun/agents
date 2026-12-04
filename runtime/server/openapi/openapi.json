@@ -21682,6 +21682,9 @@
               "pattern": "^[\\x20-\\x7e]*$"
             }
           },
+          "keep": {
+            "type": "boolean"
+          },
           "from": {
             "type": "object",
             "properties": {
