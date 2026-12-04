@@ -32,6 +32,7 @@ import { openTenantRuntime, type TenantOpenHooks } from "./runtime.js";
 import type { TrustedIssuerConfig } from "./identity-file.js";
 import { createTrustedIssuers, type TrustedIssuers } from "./issuers.js";
 import type { Logger, OpenTenantRuntime, TenantConfig, TenantModelConfig } from "./types.js";
+import type { RuntimeProtocol } from "./protocol.js";
 import { hostTuning } from "../tuning.js";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -81,6 +82,11 @@ export interface StartEphemeralRuntimeOptions {
   pods?: TenantOpenHooks["pods"];
   /** When true, close() leaves hostRoot on disk. */
   retainRoot?: boolean;
+  /**
+   * The protocol it speaks, as `NYLORUN_RUNTIME_PROTOCOL` picks it for a Host: 18 (default) or
+   * 19 (agents as definitions, workspaces where sessions run).
+   */
+  protocol?: RuntimeProtocol;
   /**
    * Trusted issuers whose JWTs the Runtime API accepts (Host feature `trusted-issuers`): the
    * issuers of an identity file (`parseIdentityFile`), or ones already built with
@@ -172,6 +178,7 @@ export async function startEphemeralRuntime(
       model,
       ...(issuers && !hosted ? { issuers } : {}),
       ...(tenants && !hosted && options.tenantCreation ? { tenants } : {}),
+      ...(options.protocol === 19 ? { protocol: 19 as const } : {}),
       logger: createTenantLogger({
         tenantId,
         logPath: tenant.log,
@@ -244,6 +251,7 @@ export async function startEphemeralRuntime(
       config: hostConfig,
       logger,
       coreVersion: coreVersion(),
+      ...(options.protocol === undefined ? {} : { protocol: options.protocol }),
       ...(issuers ? { resourceServer: { issuers } } : {}),
     });
     // Opens the Tenant: creates it in the database first when it holds none.

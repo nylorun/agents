@@ -91,6 +91,7 @@ import { actorOf, fileErrors } from "./agents.js";
 import { moveAgent, planMove } from "./agent-versions.js";
 import { definitionFileIssues, openDefinitionFile, readDefinitionFile } from "./definition-files.js";
 import { fail } from "./http.js";
+import { protocolOf } from "./protocol.js";
 
 /** What a manifest's runtime section asks of an Agent's recipe, with the harness its loop names. */
 export function manifestRecipeRequest(manifest: Pick<AgentManifestV8, "harness" | "runtime">): RecipeRequest {
@@ -259,10 +260,24 @@ async function moveTracking(t: Tx, version: AgentManifestRow, apply: boolean): P
   return moves;
 }
 
+/**
+ * How many use each version of agent `name`: the Agents made from it (protocol 16–18), or the
+ * sessions that pinned it (protocol 19, where an agent is a definition sessions run).
+ */
+function usesOf(ctx: TenantContext, t: Tx, name: string): Promise<Map<number, number>> {
+  return protocolOf(ctx) === 19 ? t.sessionsOfAgent(name) : t.agentsOfManifest(name);
+}
+
 /** What a save of `manifest` should tell its saver, though it would be saved. */
 function warningsOf(ctx: TenantContext, manifest: AgentManifestV8, to: number, moves: Moves | undefined): AgentManifestWarning[] {
   const warnings: AgentManifestWarning[] = [];
   const runtime = runtimeOf(manifest);
+  // Protocol 19: the Tenant's retention deletes unused workspaces, never a version's own setting.
+  if (protocolOf(ctx) === 19 && runtime.lifecycle?.deleteAfter !== undefined)
+    warnings.push({
+      code: "lifecycle_delete_after_ignored",
+      message: `runtime.lifecycle.deleteAfter (${runtime.lifecycle.deleteAfter}) is ignored: the Tenant's retention (PUT /v1/tenant/sandbox lifecycle.deleteAfter) deletes workspaces a session made for itself once they go unused.`,
+    });
   if (runtime.image !== undefined && !runtime.image.includes("@sha256:"))
     warnings.push({
       code: "image_tag",
@@ -457,7 +472,9 @@ async function saveManifest(
               },
             ]
           : folder.diagnostics;
-    const counts = await t.agentsOfManifest(name);
+    const counts = await usesOf(ctx, t, name);
+    // Protocol 19: a session keeps the version it pinned, so a save moves nothing.
+    const moving = protocolOf(ctx) !== 19;
     const checked = await errorsOf(t, manifest);
     // The version as it would be saved, for the plan of the Agents it moves.
     const row: AgentManifestRow = unchanged
@@ -475,7 +492,7 @@ async function saveManifest(
     if (options.dryRun) {
       const errors = [...(flow === undefined ? [] : [flow]), ...gaps, ...checked.errors];
       // A save with errors moves nothing; one that changes nothing moves no Agent either.
-      const moves = errors.length > 0 || unchanged ? undefined : await moveTracking(t, row, false);
+      const moves = errors.length > 0 || unchanged || !moving ? undefined : await moveTracking(t, row, false);
       return {
         name,
         from: latest?.version ?? null,
@@ -484,7 +501,7 @@ async function saveManifest(
         changes: unchanged ? [] : sectionChanges(latest?.body, manifest),
         warnings: warningsOf(ctx, manifest, to, moves),
         errors,
-        behind: moves?.behind ?? (await agentsBehind(t, name, to)).length,
+        behind: moves?.behind ?? (moving ? (await agentsBehind(t, name, to)).length : 0),
         moves: { now: moves?.now ?? 0, nextStart: moves?.nextStart ?? 0, secrets: moves?.secrets ?? 0 },
         ...(folder === undefined ? {} : { manifest, diagnostics: [...notes!], compiler: folder.compiler }),
         ...(document === undefined ? {} : { manifest, document }),
@@ -526,9 +543,9 @@ async function saveManifest(
     for (const entry of folder?.source.entries ?? []) shas.add(`sha256:${entry.sha256}`);
     if (shas.size > 0) await t.insertDefinitionFileUses(manifestFileOwner(name), hash, [...shas]);
     // Every Agent that tracks the manifest moves to the new version.
-    const moves = await moveTracking(t, row, true);
+    const moves = moving ? await moveTracking(t, row, true) : undefined;
     return {
-      manifest: viewOf(row, await t.agentsOfManifest(name)),
+      manifest: viewOf(row, await usesOf(ctx, t, name)),
       unchanged: false,
       warnings: warningsOf(ctx, manifest, to, moves),
       ...folderNotes,
@@ -691,7 +708,7 @@ export async function diffAgentManifestSources(
 export async function getAgentManifest(ctx: TenantContext, name: string, version?: number): Promise<AgentManifestView> {
   return ctx.store.tx(async (t) => {
     const row = (await t.agentManifest(name, version)) ?? notFound(name, version);
-    return viewOf(row, await t.agentsOfManifest(name));
+    return viewOf(row, await usesOf(ctx, t, name));
   });
 }
 
@@ -699,7 +716,7 @@ export async function getAgentManifest(ctx: TenantContext, name: string, version
 export async function listAgentManifests(ctx: TenantContext): Promise<{ manifests: AgentManifestView[] }> {
   return ctx.store.tx(async (t) => {
     const manifests: AgentManifestView[] = [];
-    for (const row of await t.listAgentManifests()) manifests.push(viewOf(row, await t.agentsOfManifest(row.name)));
+    for (const row of await t.listAgentManifests()) manifests.push(viewOf(row, await usesOf(ctx, t, row.name)));
     return { manifests };
   });
 }
@@ -709,7 +726,7 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
   return ctx.store.tx(async (t) => {
     const rows = await t.agentManifestVersions(name);
     if (rows.length === 0) notFound(name);
-    const counts = await t.agentsOfManifest(name);
+    const counts = await usesOf(ctx, t, name);
     return {
       name,
       latest: rows[0]!.version,
@@ -733,6 +750,17 @@ export async function deleteAgentManifest(ctx: TenantContext, name: string): Pro
     await t.lockAgentManifest(name);
     let made = 0;
     for (const n of (await t.agentsOfManifest(name)).values()) made += n;
+    // Protocol 19: refused while a session pins one of its versions.
+    if (protocolOf(ctx) === 19) {
+      let pinned = 0;
+      for (const n of (await t.sessionsOfAgent(name)).values()) pinned += n;
+      if (pinned > 0)
+        fail(409, `${pinned} session(s) run a version of agent ${name}: delete them first, or keep the agent.`, {
+          code: "manifest_in_use",
+          details: { sessions: pinned },
+          fix: `Delete the sessions on ${name} (GET /v1/sessions?agent=${name}, then DELETE /v1/sessions/{id}), or keep the agent.`,
+        });
+    }
     if (made > 0)
       fail(409, `${made} Agent(s) were made from agent manifest ${name}: delete them first, or keep the manifest.`, {
         code: "manifest_in_use",

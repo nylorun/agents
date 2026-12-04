@@ -443,11 +443,11 @@ function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): E
     updatedAt: row.updatedAt,
     ...(row.diskOp ? { diskOp: row.diskOp as Environment["diskOp"] } : {}),
     ...(row.diskSeed ? { diskSeed: row.diskSeed as Environment["diskSeed"] } : {}),
-    // Every row this Runtime writes names its manifest (`Environment`).
-    manifestName: row.manifestName!,
-    manifestVersion: row.manifestVersion!,
-    manifestRef: row.manifestRef!,
-    manifestHash: row.manifestHash!,
+    // A protocol 19 workspace names no manifest (`Environment`).
+    ...(row.manifestName !== null ? { manifestName: row.manifestName } : {}),
+    ...(row.manifestVersion !== null ? { manifestVersion: row.manifestVersion } : {}),
+    ...(row.manifestRef !== null ? { manifestRef: row.manifestRef } : {}),
+    ...(row.manifestHash !== null ? { manifestHash: row.manifestHash } : {}),
     desiredState: row.desiredState,
     ...(row.forkedFrom ? { forkedFrom: row.forkedFrom as Environment["forkedFrom"] } : {}),
     ...(row.targetVersion !== null ? { targetVersion: row.targetVersion } : {}),
@@ -1205,9 +1205,16 @@ class PostgresTx implements Tx {
     if (found) return "exists";
     const [counted] = await this.db.select({ n: count() }).from(workspaces);
     if ((counted?.n ?? 0) >= limit) return "limit";
-    const { pod, ownerUserId, diskOp, diskSeed, forkedFrom, targetVersion, failedVersion, startCheck, sandboxAgent, ...environment } = row;
+    const {
+      pod, ownerUserId, diskOp, diskSeed, forkedFrom, targetVersion, failedVersion, startCheck, sandboxAgent,
+      manifestName, manifestVersion, manifestRef, manifestHash, ...environment
+    } = row;
     await this.db.insert(workspaces).values({
       ...environment,
+      manifestName: manifestName ?? null,
+      manifestVersion: manifestVersion ?? null,
+      manifestRef: manifestRef ?? null,
+      manifestHash: manifestHash ?? null,
       sandboxAgent: sandboxAgent ?? null,
       ownerUserId: ownerUserId ?? null,
       diskOp: diskOp ?? null,
@@ -1234,6 +1241,7 @@ class PostgresTx implements Tx {
       manifestVersion?: number;
       manifestHash?: string;
       manifestRef?: Environment["manifestRef"];
+      sandboxAgent?: Environment["sandboxAgent"];
       targetVersion?: number | null;
       failedVersion?: number | null;
       startCheck?: Environment["startCheck"] | null;
@@ -1250,7 +1258,7 @@ class PostgresTx implements Tx {
     );
     // The version its sandbox runs follows the manifest version it runs.
     const sandboxAgent =
-      patch.manifestVersion === undefined && patch.manifestHash === undefined
+      patch.sandboxAgent !== undefined || (patch.manifestVersion === undefined && patch.manifestHash === undefined)
         ? {}
         : {
             sandboxAgent: sql`json_build_object('name', ${workspaces.manifestName}, 'version', ${
@@ -1360,6 +1368,17 @@ class PostgresTx implements Tx {
       .where(and(eq(workspaces.manifestName, name), isNotNull(workspaces.manifestVersion)))
       .groupBy(workspaces.manifestVersion);
     return new Map(rows.map((row) => [row.version!, row.n]));
+  }
+
+  async sessionsOfAgent(name: string): Promise<Map<number, number>> {
+    this.check();
+    const version = sql<string>`nylorun.doc(${sessions.body})->'definition'->>'version'`;
+    const rows = await this.db
+      .select({ version, n: count() })
+      .from(sessions)
+      .where(eq(sessions.manifestName, name))
+      .groupBy(version);
+    return new Map(rows.filter((row) => row.version !== null).map((row) => [Number(row.version), row.n]));
   }
 
   async sessionsOnEnvironment<T extends SessionDoc = SessionDoc>(
@@ -2342,7 +2361,7 @@ class PostgresTx implements Tx {
     return row;
   }
 
-  async listArtifacts(filter: { sessionId?: string } = {}): Promise<ArtifactRow[]> {
+  async listArtifacts(filter: { sessionId?: string; workspaceId?: string } = {}): Promise<ArtifactRow[]> {
     this.check();
     return this.db
       .select(rowOf(artifacts))
@@ -2352,6 +2371,7 @@ class PostgresTx implements Tx {
         and(
           isNull(artifacts.audience),
           filter.sessionId === undefined ? undefined : eq(artifacts.sessionId, filter.sessionId),
+          filter.workspaceId === undefined ? undefined : eq(artifacts.workspaceId, filter.workspaceId),
         ),
       )
       .orderBy(artifacts.createdAt, artifacts.id);

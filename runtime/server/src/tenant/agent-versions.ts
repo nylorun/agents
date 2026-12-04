@@ -74,7 +74,7 @@ export interface SessionPin {
  */
 export async function pinOf(t: Tx, agent: Environment): Promise<{ pin: SessionPin; version: AgentManifestRow }> {
   const version =
-    (await t.agentManifest(agent.manifestName, agent.manifestVersion)) ??
+    (await t.agentManifest(agent.manifestName!, agent.manifestVersion!)) ??
     fail(409, `Agent ${agent.id}'s manifest ${agent.manifestName}@${agent.manifestVersion} is gone.`, {
       code: "agent_unavailable",
     });
@@ -132,7 +132,8 @@ export async function repinTurn(t: Tx, session: Session): Promise<boolean> {
   // A variant whose request is not recorded cannot be validated against another version.
   if (checkpoint.manifestHash !== session.manifestHash && request === undefined) return false;
   const agent = await t.environment(id);
-  if (!agent) return false;
+  // A workspace (protocol 19) names no manifest: its sessions keep the version they pinned.
+  if (!agent || agent.manifestName === undefined || agent.manifestVersion === undefined) return false;
   if (session.definition.name === agent.manifestName && session.definition.version === agent.manifestVersion)
     return false;
   if ((await t.effectsForTurn(session.id, session.activeTurnId)).length > 0) return false;
@@ -193,7 +194,7 @@ export async function planMove(
   t: Tx,
   agent: Environment,
   target: AgentManifestRow,
-  tracking: Environment["manifestRef"],
+  tracking: NonNullable<Environment["manifestRef"]>,
   options: { toPod?: boolean } = {},
 ): Promise<Move> {
   const runtime = runtimeOf(target.body);
@@ -208,8 +209,8 @@ export async function planMove(
   fixed("harness", agent.applied.harness, recipe.harness);
   if (!becomes) fixed("storage", agent.applied.storage, recipe.storage);
   const { missing, dormant } = await secretsOf(t, agent.id, recipe.secrets);
-  const current = await t.agentManifest(agent.manifestName, agent.manifestVersion);
-  const from = agent.manifestVersion;
+  const current = await t.agentManifest(agent.manifestName!, agent.manifestVersion!);
+  const from = agent.manifestVersion!;
   const applies: AgentMovePlan["applies"] =
     refusals.length > 0
       ? "refused"
@@ -243,7 +244,7 @@ export async function planMove(
  * Version `target`'s runtime resolved against the Tenant's limits now, as a create resolves it:
  * `400` when it no longer fits them. (What an Agent runs already stays, whatever its limits.)
  */
-async function resolvedRuntime(t: Tx, target: AgentManifestRow): Promise<EnvironmentRecipe> {
+export async function resolvedRuntime(t: Tx, target: AgentManifestRow): Promise<EnvironmentRecipe> {
   const runtime = runtimeOf(target.body);
   const resolved = resolveRecipe(runtime.kind, manifestRecipeRequest(target.body), effectiveSandboxConfig(await readSandboxConfig(t)));
   const errors = [
@@ -346,7 +347,7 @@ export async function moveAgent(t: Tx, agent: Environment, move: Move, now: stri
         now,
       );
       await t.agentEvent(agent.id, "agent.version_changed", { from: plan.from, to: plan.to });
-      await mergeAgentTriggers(t, { ...agent, manifestVersion: target.version }, agent.manifestVersion);
+      await mergeAgentTriggers(t, { ...agent, manifestVersion: target.version }, agent.manifestVersion!);
       break;
   }
   return plan.applies;
@@ -358,9 +359,9 @@ export async function moveAgent(t: Tx, agent: Environment, move: Move, now: stri
  */
 export async function resumeMove(t: Tx, agent: Environment, now: string): Promise<void> {
   if (agent.targetVersion === undefined || agent.appliedVersion !== agent.version) return;
-  const target = await t.agentManifest(agent.manifestName, agent.targetVersion);
+  const target = await t.agentManifest(agent.manifestName!, agent.targetVersion);
   if (!target) return void (await t.updateEnvironment(agent.id, { targetVersion: null }, now));
-  const move = await planMove(t, agent, target, agent.manifestRef);
+  const move = await planMove(t, agent, target, agent.manifestRef!);
   if (move.plan.applies === "refused") return;
   await moveAgent(t, agent, move, now);
 }
@@ -373,12 +374,12 @@ export async function resumeMove(t: Tx, agent: Environment, now: string): Promis
  */
 export async function switchTo(t: Tx, agent: Environment, now: string): Promise<boolean> {
   if (agent.targetVersion === undefined || agent.appliedVersion === agent.version) return false;
-  const target = await t.agentManifest(agent.manifestName, agent.targetVersion);
+  const target = await t.agentManifest(agent.manifestName!, agent.targetVersion);
   if (!target) return false;
   // A start that replaces one still being checked goes back as far as that one would.
   const from = agent.startCheck?.from ?? {
-    manifestVersion: agent.manifestVersion,
-    manifestHash: agent.manifestHash,
+    manifestVersion: agent.manifestVersion!,
+    manifestHash: agent.manifestHash!,
     applied: agent.applied,
     ...(agent.pod?.imageDigest === undefined ? {} : { imageDigest: agent.pod.imageDigest }),
   };
@@ -396,8 +397,8 @@ export async function switchTo(t: Tx, agent: Environment, now: string): Promise<
   );
   if (agent.pod?.imageDigest !== undefined && canonical(agent.recipe.image) !== canonical(agent.applied.image))
     await t.updateEnvironmentPod(agent.id, { imageDigest: null }, now);
-  await t.agentEvent(agent.id, "agent.version_changed", { from: agent.manifestVersion, to: target.version });
-  await mergeAgentTriggers(t, { ...agent, manifestVersion: target.version }, agent.manifestVersion);
+  await t.agentEvent(agent.id, "agent.version_changed", { from: agent.manifestVersion!, to: target.version });
+  await mergeAgentTriggers(t, { ...agent, manifestVersion: target.version }, agent.manifestVersion!);
   return true;
 }
 
@@ -473,12 +474,12 @@ export async function revertStart(t: Tx, agent: Environment, reason: string, now
   );
   await t.agentEvent(agent.id, "agent.start_failed", {
     from: check.from.manifestVersion,
-    to: agent.manifestVersion,
+    to: agent.manifestVersion!,
     reason,
     reverted: true,
   });
-  await t.agentEvent(agent.id, "agent.version_changed", { from: agent.manifestVersion, to: check.from.manifestVersion });
-  await mergeAgentTriggers(t, { ...agent, manifestVersion: check.from.manifestVersion }, agent.manifestVersion);
+  await t.agentEvent(agent.id, "agent.version_changed", { from: agent.manifestVersion!, to: check.from.manifestVersion! });
+  await mergeAgentTriggers(t, { ...agent, manifestVersion: check.from.manifestVersion! }, agent.manifestVersion!);
   await t.signalSandbox(agent.id, { kind: "reconcile" });
   return true;
 }

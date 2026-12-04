@@ -370,6 +370,7 @@ export async function main(): Promise<void> {
     ...(issuers ? { issuers } : {}),
     ...(stack.publicUrl ? { publicUrl: stack.publicUrl } : {}),
     ...(stack.a2a ? { a2a: stack.a2a } : {}),
+    ...(stack.tenant?.protocol ? { protocol: stack.tenant.protocol } : {}),
   };
 
   // The process's Durable Session Execution: Restate when its endpoints are set, else the
@@ -549,6 +550,7 @@ export async function main(): Promise<void> {
     config,
     logger,
     coreVersion: coreVersion(),
+    ...(stack.tenant?.protocol ? { protocol: stack.tenant.protocol } : {}),
     ...(stack.listen ? { listen: stack.listen } : {}),
     ...(infra.readiness ? { readiness: infra.readiness } : {}),
     resourceServer: {

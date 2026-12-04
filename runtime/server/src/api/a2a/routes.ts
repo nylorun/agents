@@ -287,7 +287,7 @@ async function definitionFor(
   if (!reachesAgent(access, agentId)) return fail(404, "Agent not found");
   return ctx.store.tx(async (t) => {
     const agent = (await liveEnvironment(t, agentId)) ?? fail(404, "Agent not found");
-    const version = await t.agentManifest(agent.manifestName, agent.manifestVersion);
+    const version = await t.agentManifest(agent.manifestName!, agent.manifestVersion!);
     return {
       manifest: { id: agentId, ...(version?.body.description === undefined ? {} : { description: version.body.description }) },
       version: `${agent.manifestName}@${agent.manifestVersion}`,

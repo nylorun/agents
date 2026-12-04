@@ -37,12 +37,14 @@ import {
   type TenantContext,
 } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
+import { protocolOf } from "../tenant/protocol.js";
 import { discardBlobs, drainDeletions, queueBlobDeletions } from "../tenant/deletions.js";
 import {
   artifactQuota,
   artifactUsage,
   environmentOfSession,
   tightest,
+  workspaceOfSession,
   totalSubject,
   type ArtifactQuota,
   type ArtifactUsage,
@@ -62,6 +64,11 @@ export interface UploadInput {
   readonly contentType?: string;
   /** The session a new artifact belongs to. Required when acting for a person. */
   readonly sessionId?: string;
+  /**
+   * Protocol 19: the workspace a new artifact with no session is in. One with a session is in
+   * that session's workspace.
+   */
+  readonly workspaceId?: string;
   readonly labels?: Readonly<Record<string, string>>;
   /** The body's declared length (`Content-Length`): one past the limits is refused unread. */
   readonly declaredBytes?: number;
@@ -232,8 +239,9 @@ export async function uploadArtifact(
 ): Promise<Uploaded> {
   const name = input.artifactId === undefined ? checkArtifactName(input.name) : undefined;
   // Where it goes and how much room is left, before a byte is stored.
-  const { quota, usage, sessionId, fileName } = await ctx.store.tx(async (t) => {
+  const { quota, usage, sessionId, workspaceId, fileName } = await ctx.store.tx(async (t) => {
     let sessionId: string | null;
+    let workspaceId: string | null = null;
     let fileName = name;
     if (input.artifactId !== undefined) {
       const prior = await readableArtifact(t, input.artifactId, access);
@@ -246,9 +254,19 @@ export async function uploadArtifact(
         fail(400, "Acting for a person, an artifact belongs to one of their sessions: name sessionId");
       if (input.sessionId !== undefined) await sessionOf(t, input.sessionId, access);
       sessionId = input.sessionId ?? null;
+      workspaceId = await workspaceOfSession(t, sessionId, protocolOf(ctx));
+      if (input.workspaceId !== undefined) {
+        if (protocolOf(ctx) !== 19) fail(400, "workspace is a protocol 19 parameter");
+        if (sessionId !== null && workspaceId !== input.workspaceId)
+          fail(400, `Session ${sessionId} runs in workspace ${workspaceId}, not ${input.workspaceId}: name one of them.`);
+        const workspace = await t.environment(input.workspaceId);
+        if (!workspace || workspace.pod?.desired === "deleted")
+          fail(404, `No workspace has the id ${input.workspaceId}.`, { code: "workspace_not_found" });
+        workspaceId = input.workspaceId;
+      }
     }
-    const quota = await artifactQuota(t, await environmentOfSession(t, sessionId));
-    return { quota, usage: await artifactUsage(t, quota), sessionId, fileName };
+    const quota = await artifactQuota(t, workspaceId ?? (await environmentOfSession(t, sessionId)));
+    return { quota, usage: await artifactUsage(t, quota), sessionId, workspaceId, fileName };
   });
   const contentType = input.contentType ?? contentTypeFor(fileName!);
   const room = artifactRoom(quota, usage);
@@ -326,7 +344,7 @@ export async function uploadArtifact(
           createdAt,
           updatedAt: createdAt,
           environmentId: null,
-          workspaceId: null,
+          workspaceId,
           audience: input.audience ?? null,
         };
         version = {
@@ -372,13 +390,22 @@ export async function uploadArtifact(
   return uploaded;
 }
 
-/** The caller's artifacts: of one session, or of every session it reaches. */
+/** The caller's artifacts: of one session, of one workspace (protocol 19), or of every session it reaches. */
 export async function listArtifacts(
   ctx: TenantContext,
-  filter: { sessionId?: string },
+  filter: { sessionId?: string; workspaceId?: string },
   access: ArtifactAccess,
 ): Promise<{ artifacts: ArtifactView[] }> {
   return ctx.store.tx(async (t) => {
+    if (filter.workspaceId !== undefined) {
+      // A person reaches a workspace's artifacts of their own sessions only.
+      const rows = await t.listArtifacts({ workspaceId: filter.workspaceId });
+      const reachable: ArtifactRow[] = [];
+      for (const row of rows)
+        if (access === undefined || (row.sessionId !== null && (await sessionOf(t, row.sessionId, access).then(() => true, () => false))))
+          reachable.push(row);
+      return { artifacts: reachable.map((row) => artifactView(row)) };
+    }
     if (filter.sessionId !== undefined) {
       await sessionOf(t, filter.sessionId, access);
       return { artifacts: (await t.listArtifacts({ sessionId: filter.sessionId })).map((row) => artifactView(row)) };

@@ -6,6 +6,17 @@
  */
 import { z } from "zod";
 import {
+  PutSessionRequestV19Schema,
+  SessionViewV19Schema,
+  ListSessionsResponseV19Schema,
+  SessionPageV19Schema,
+  DeleteSessionsResponseSchema,
+  PutWorkspaceRequestSchema,
+  PatchWorkspaceRequestSchema,
+  WorkspaceViewSchema,
+  ListWorkspacesResponseSchema,
+  WorkspacePageSchema,
+  DeleteWorkspaceResponseSchema,
   PutSessionModelRequestSchema,
   SessionModelViewSchema,
   QueuedResponseSchema,
@@ -371,3 +382,16 @@ export const DeleteTenantResponse = named(
   "DeleteTenantResponse",
   z.object({ id: z.string(), deleted: z.literal(true) }).strict(),
 );
+
+// --- Protocol 19: agents as definitions, workspaces, sessions pinned to a version ----------
+export const PutSessionRequestV19 = named("PutSessionRequestV19", PutSessionRequestV19Schema);
+export const SessionViewV19 = named("SessionViewV19", SessionViewV19Schema);
+export const ListSessionsResponseV19 = named("ListSessionsResponseV19", ListSessionsResponseV19Schema);
+export const SessionPageV19 = named("SessionPageV19", SessionPageV19Schema);
+export const DeleteSessionsResponse = named("DeleteSessionsResponse", DeleteSessionsResponseSchema);
+export const PutWorkspaceRequest = named("PutWorkspaceRequest", PutWorkspaceRequestSchema);
+export const PatchWorkspaceRequest = named("PatchWorkspaceRequest", PatchWorkspaceRequestSchema);
+export const WorkspaceView = named("WorkspaceView", WorkspaceViewSchema);
+export const ListWorkspacesResponse = named("ListWorkspacesResponse", ListWorkspacesResponseSchema);
+export const WorkspacePage = named("WorkspacePage", WorkspacePageSchema);
+export const DeleteWorkspaceResponse = named("DeleteWorkspaceResponse", DeleteWorkspaceResponseSchema);

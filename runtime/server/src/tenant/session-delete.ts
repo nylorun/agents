@@ -9,8 +9,8 @@
  *   and budgets do not change. Refused while one of them has a turn running.
  * - **Its workspace** stays unless it was the session's own (`keep: false`) and no other
  *   session is left in it: then it is deleted too (`workspaceDeleted`).
- * - **A workspace** (`deleteWorkspace`) is deleted with every session in it, refused while any
- *   of them has a turn running.
+ * - **A workspace** (`deleteWorkspace`) is deleted with every session in it and the files
+ *   uploaded into it, refused while any of them has a turn running.
  *
  * Everything in Postgres goes in one transaction; Object store keys and streams are deleted
  * after the commit, through the deletion outbox.
@@ -185,6 +185,9 @@ export async function deleteWorkspace(
     );
     refuseDiskCopy(workspace);
     const items = await deleteSessionsIn(t, ctx, all);
+    // Files uploaded into it with no session (protocol 19) go with it too.
+    for (const artifact of await t.listArtifacts({ workspaceId: id }))
+      items.push(...(await queueBlobDeletions(t, await t.deleteArtifact(artifact.id))));
     items.push(
       ...(await deleteIn(ctx, t, workspace, scope === "sweep" ? "sweep" : vaultActorOf(scope), options.reason ?? "delete")),
     );

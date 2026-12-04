@@ -99,6 +99,8 @@ import type { SealedSecretCopies, VaultActor } from "../vault/service.js";
 import { principalOf } from "./audit.js";
 import { hostTuning } from "../tuning.js";
 import { drainDeletions, queueBlobDeletions } from "./deletions.js";
+import { protocolOf } from "./protocol.js";
+import { pointWorkspace, type SessionRuntime } from "./workspace-sandbox.js";
 
 /** The Agent grants that limit `scope`, or undefined when it reaches every Agent. */
 export function agentGrantsOf(scope: AuthScope): readonly string[] | undefined {
@@ -106,7 +108,7 @@ export function agentGrantsOf(scope: AuthScope): readonly string[] | undefined {
 }
 
 /** The subject a request acts for, when it acts for one. */
-function subjectOf(scope: AuthScope): string | undefined {
+export function subjectOf(scope: AuthScope): string | undefined {
   return scope.kind === "token" || scope.kind === "subject" ? scope.subject : undefined;
 }
 
@@ -147,7 +149,7 @@ export async function liveEnvironment(
 }
 
 /** The compute state a pod's view reports. */
-function podState(pod: SandboxPodState): string {
+export function podState(pod: SandboxPodState): string {
   if (pod.observed === "running") return "running";
   if (pod.observed === "creating") return "creating";
   return "stopped";
@@ -228,7 +230,7 @@ export async function ranOnThisAgent<T extends Pick<Session, "id" | "activeTurnI
 
 /** How an Agent names its manifest: `name` when it tracks it, `name@n` when pinned. */
 export function manifestRefOf(agent: Pick<Environment, "manifestName" | "manifestVersion" | "manifestRef">): string {
-  return agent.manifestRef === "tracking" ? agent.manifestName : `${agent.manifestName}@${agent.manifestVersion}`;
+  return agent.manifestRef === "tracking" ? agent.manifestName! : `${agent.manifestName!}@${agent.manifestVersion!}`;
 }
 
 async function viewOf(
@@ -248,9 +250,9 @@ async function viewOf(
   return {
     id: environment.id,
     manifest: manifestRefOf(environment),
-    resolvedVersion: environment.manifestVersion,
-    manifestHash: environment.manifestHash,
-    tracking: environment.manifestRef,
+    resolvedVersion: environment.manifestVersion!,
+    manifestHash: environment.manifestHash!,
+    tracking: environment.manifestRef!,
     targetVersion: environment.targetVersion ?? null,
     waitingFor: waitingFor(environment),
     failedVersion: environment.failedVersion ?? null,
@@ -319,7 +321,7 @@ async function slotsAhead(t: Tx, environment: Environment): Promise<EnvironmentR
   if (environment.targetVersion === undefined) return environment.applied.secrets;
   // Waiting for its pod's start, `recipe` is the target's runtime.
   if (environment.appliedVersion !== environment.version) return environment.recipe.secrets;
-  const target = await t.agentManifest(environment.manifestName, environment.targetVersion);
+  const target = await t.agentManifest(environment.manifestName!, environment.targetVersion);
   return target ? runtimeOf(target.body).secrets : environment.applied.secrets;
 }
 
@@ -387,7 +389,7 @@ async function checkFiles(t: Tx, files: EnvironmentRecipe["files"]): Promise<voi
 }
 
 /** Refuses an owner guard a caller acting for a person may not set. */
-function checkGuard(scope: AuthScope, asked: string | null | undefined, current?: string): void {
+export function checkGuard(scope: AuthScope, asked: string | null | undefined, current?: string): void {
   const subject = subjectOf(scope);
   if (subject === undefined || asked === undefined) return;
   if (asked === null ? (current !== undefined && current !== subject) : asked !== subject)
@@ -395,12 +397,12 @@ function checkGuard(scope: AuthScope, asked: string | null | undefined, current?
 }
 
 /** Asks for a pod's reconcile once the transaction commits (the sandbox signal outbox). */
-function reconcileAfter(t: Tx, id: string): Promise<void> {
+export function reconcileAfter(t: Tx, id: string): Promise<void> {
   return t.signalSandbox(id, { kind: "reconcile" });
 }
 
 /** Tells every process that pod Environment `id`'s host epoch moved to `epoch`, at commit. */
-function revokeHost(t: Tx, id: string, epoch: number): Promise<void> {
+export function revokeHost(t: Tx, id: string, epoch: number): Promise<void> {
   return t.signal({ type: "host.revoked", sandboxId: id, epoch });
 }
 
@@ -733,7 +735,7 @@ async function moveToPod(
     now,
   );
   await t.agentEvent(id, "agent.version_changed", { from: plan.from, to: plan.to, kindFrom: agent.kind, kindTo: "pod" });
-  await mergeAgentTriggers(t, { ...agent, kind: "pod", manifestVersion: target.version }, agent.manifestVersion);
+  await mergeAgentTriggers(t, { ...agent, kind: "pod", manifestVersion: target.version }, agent.manifestVersion!);
   // Created at once, as a new pod Agent is; idle from now if no command comes.
   await reconcileAfter(t, id);
   const idleAt = Date.parse(now) + podLifecycleConfig(await readSandboxConfig(t), recipe).idleMs;
@@ -821,7 +823,11 @@ async function parseSecretRequest(
     return { environment, slots: environment && (await slotsAhead(t, environment)) };
   });
   if (!environment || slots === undefined) return { request: PutAgentSecretRequestSchema.parse(raw), viaFromSlot: false };
-  const named = `${environment.manifestName}@${environment.targetVersion ?? environment.manifestVersion}`;
+  // A workspace (protocol 19) has the slots of the version its sandbox runs.
+  const named =
+    environment.manifestName === undefined
+      ? `${environment.sandboxAgent?.name}@${environment.sandboxAgent?.version}`
+      : `${environment.manifestName}@${environment.targetVersion ?? environment.manifestVersion}`;
   const slot =
     slots[name] ??
     fail(
@@ -955,7 +961,7 @@ export async function forkAgent(
     if (subject !== undefined && source.ownerUserId !== undefined && source.ownerUserId !== subject) notFound();
     const ref =
       body.manifest === undefined
-        ? { name: source.manifestName }
+        ? { name: source.manifestName!, version: undefined }
         : (parseAgentManifestRef(body.manifest) ??
           fail(400, "manifest is an agent manifest's name, or name@version such as triage@3."));
     const manifest =
@@ -1241,7 +1247,8 @@ export async function deleteAgent(
  * - **Retention** (the Tenant's `lifecycle.deleteAfter`, `PUT /v1/tenant/sandbox`): an Agent with
  *   `keep: false` is deleted with every session on it and their history (`deleteWorkspace`).
  * - **Its own `lifecycle.deleteAfter`** (its manifest version's runtime section): the Agent is
- *   deleted with its vault and disk; its sessions keep its id.
+ *   deleted with its vault and disk; its sessions keep its id. Not in protocol 19, where a
+ *   version's `deleteAfter` is ignored.
  */
 export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): Promise<void> {
   const { rows, retention } = await ctx.store.tx(async (t) => ({
@@ -1252,6 +1259,8 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
   const retained = (environment: Environment) =>
     retentionMs !== undefined && !environment.keep && Date.parse(environment.lastUsedAt) + retentionMs <= now;
   const expired = (environment: Environment) => {
+    // Protocol 19: only the Tenant's retention deletes a workspace.
+    if (protocolOf(ctx) === 19) return false;
     const after = environment.recipe.lifecycle.deleteAfter;
     const ms = after === undefined ? undefined : parseSandboxDuration(after);
     return ms !== undefined && Date.parse(environment.lastUsedAt) + ms <= now;
@@ -1350,9 +1359,9 @@ export async function restartAgent(
     const now = new Date().toISOString();
     if (options.retry && agent.failedVersion !== undefined) {
       const failed =
-        (await t.agentManifest(agent.manifestName, agent.failedVersion)) ??
+        (await t.agentManifest(agent.manifestName!, agent.failedVersion)) ??
         fail(404, `Agent manifest ${agent.manifestName} has no version ${agent.failedVersion}.`, { code: "manifest_not_found" });
-      await moveAgent(t, agent, await planMove(t, agent, failed, agent.manifestRef), now);
+      await moveAgent(t, agent, await planMove(t, agent, failed, agent.manifestRef!), now);
       agent = (await t.environment(id, { lock: true }))!;
     }
     const pod = agent.pod;
@@ -1579,6 +1588,9 @@ export async function checkAgentTurn(
       `Session ${session.id} runs a flow as its Agent's own manifest, and a flow runs only as a tool an agent calls: it starts no new turn. Call the flow from an agent (a subagent whose body is the flow) and send the message to that agent's session.`,
       { code: "agent_is_flow", details: { sessionId: session.id } },
     );
+  // Protocol 19: the session runs in a workspace, whose sandbox follows its version.
+  if (session.runtime !== undefined && ctx !== undefined && protocolOf(ctx) === 19)
+    return checkWorkspaceTurn(t, session, session.runtime, scope, ctx);
   const id = session.environmentId;
   if (id === undefined) return;
   const grants = agentGrantsOf(scope);
@@ -1607,6 +1619,49 @@ export async function checkAgentTurn(
     });
   if (environment.kind === "none") return;
   refuseVirtualAgent(environment, ctx?.pods !== undefined);
+  await wakeForTurn(t, environment, ctx);
+}
+
+/**
+ * A turn start's checks on a protocol 19 session, in the command's transaction after the session
+ * row lock: its workspace still exists, a token caller's grants reach it, its owner guard admits
+ * the session's owner, and its sandbox runs the session's version's settings, or is repointed to
+ * them when no other session in it has a turn (`pointWorkspace`). A session on a version with no
+ * sandbox wakes nothing.
+ */
+async function checkWorkspaceTurn(
+  t: Tx,
+  session: Session,
+  runtime: SessionRuntime,
+  scope: AuthScope,
+  ctx: TenantContext,
+): Promise<void> {
+  const id = session.workspaceId ?? session.environmentId ?? session.agentId;
+  const grants = agentGrantsOf(scope);
+  if (grants !== undefined && !agentGranted(grants, id))
+    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
+  let workspace = await liveEnvironment(t, id, { lock: true });
+  if (!workspace)
+    return fail(409, `Workspace ${id} was deleted: this session has nowhere to run.`, {
+      code: "workspace_unavailable",
+      fix: "Open a new session.",
+    });
+  if (workspace.ownerUserId !== undefined && workspace.ownerUserId !== session.ownerUserId)
+    fail(403, `Workspace ${id} is for another owner's sessions (its owner guard).`, {
+      code: "workspace_owner_mismatch",
+    });
+  workspace = await pointWorkspace(ctx, t, workspace, session, runtime);
+  if (runtime.kind === "none") return;
+  await wakeForTurn(t, workspace, ctx);
+}
+
+/**
+ * The part of a turn start's checks on a pod Environment (locked, live): no disk copy holds it,
+ * the Runtime has sandbox pods, its pod is not lost; a stopped or failed pod is asked to run
+ * again, with its recipe applied, after the commit, and a running one counts the turn as use.
+ */
+export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantContext): Promise<void> {
+  const id = environment.id;
   // A snapshot or restore copies the disk between turns; a seed's turn waits.
   refuseDiskCopy(environment);
   const pod = environment.pod;
@@ -1735,6 +1790,6 @@ async function awaitComputerSeed(ctx: TenantContext, id: string, signal: AbortSi
 }
 
 /** The limits an Agent's view shows: its storage's, without its triggers'. */
-function storageView({ triggers: _, ...storage }: StorageLimits): Omit<StorageLimits, "triggers"> {
+export function storageView({ triggers: _, ...storage }: StorageLimits): Omit<StorageLimits, "triggers"> {
   return storage;
 }

@@ -45,7 +45,7 @@ export function rejectionOf(error: unknown): Rejection {
           (error as Error | undefined)?.message === "Invalid cursor"
         ? 400
         : 500;
-  const rejection: { readonly code?: string; readonly details?: unknown; readonly fix?: string } =
+  const rejection: { readonly code?: string; readonly details?: unknown; readonly fix?: string; readonly docs?: string } =
     error instanceof HttpError || error instanceof VaultError || error instanceof RecordEntryTooLargeError
       ? error.rejection
       : {};
@@ -57,6 +57,7 @@ export function rejectionOf(error: unknown): Rejection {
       message: status === 500 ? "Runtime request failed" : (error as Error).message,
       ...(rejection.details === undefined ? {} : { details: rejection.details }),
       ...(rejection.fix === undefined ? {} : { fix: rejection.fix }),
+      ...(rejection.docs === undefined ? {} : { docs: rejection.docs }),
     },
     headers: error instanceof HttpError ? error.headers : {},
   };

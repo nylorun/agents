@@ -83,16 +83,29 @@ function ifMatchOf(value: string | undefined): number | undefined {
   return version;
 }
 
-export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
+/** Where the routes are mounted, and what they say of the Agents made from a version. */
+export interface ManifestRoutesAt {
+  /** `/v1/agent-manifests` (protocol 16–18) or `/v1/agents` (protocol 19). */
+  readonly base: string;
+  readonly tag: string;
+  /** Protocol 19: an agent is a definition sessions pin; a save moves no session. */
+  readonly definitions?: boolean;
+}
+
+const MANIFESTS: ManifestRoutesAt = { base: "/v1/agent-manifests", tag: "Agent manifests" };
+
+export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>, at: ManifestRoutesAt = MANIFESTS): void {
   tenantRoute(
     api,
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests",
-      tags: ["Agent manifests"],
+      path: at.base,
+      tags: [at.tag],
       summary: "List agent manifests",
-      description: "Each manifest's latest version, by name, with how many Agents were made from it.",
+      description: at.definitions
+        ? "Each agent's latest version, by name, with how many sessions run it (`agents`)."
+        : "Each manifest's latest version, by name, with how many Agents were made from it.",
       responses: { 200: json(ListAgentManifestsResponse, "The manifests") },
     },
     async (c) => {
@@ -106,10 +119,12 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     WRITE,
     {
       method: "put",
-      path: "/v1/agent-manifests/{name}",
-      tags: ["Agent manifests"],
-      summary: "Save an agent manifest",
-      description:
+      path: `${at.base}/{name}`,
+      tags: [at.tag],
+      summary: at.definitions ? "Publish an agent" : "Save an agent manifest",
+      description: (at.definitions
+        ? "Protocol 19: publishes the definition as the agent's next version. A session pins the version it opened on and keeps it, so a publish moves no session; a new session takes the latest unless it names `name@n`. `runtime.lifecycle.deleteAfter` is ignored (`lifecycle_delete_after_ignored`): the Tenant's retention deletes the workspaces sessions make for themselves. As for protocol 16–18: "
+        : "") +
         "Saves the manifest as its next version, or answers the latest unchanged when nothing differs. Every Agent that tracks the manifest moves to the new version: at once, at its pod's next start for a runtime change a pod applies only when it starts, or once a required secret the version adds is set; a pinned one stays, and so does one whose kind, harness or storage the version changes (`agents_behind`). The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), warnings, the Agents it would move (`moves`) and how many stay on older versions (`behind`); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
       request: {
         params: namePath,
@@ -162,8 +177,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}`,
+      tags: [at.tag],
       summary: "Get an agent manifest",
       description: "Its latest version.",
       request: { params: namePath },
@@ -180,8 +195,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}/versions",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}/versions`,
+      tags: [at.tag],
       summary: "List an agent manifest's versions",
       description: "Every version, newest first, with who saved it and how many Agents were made from it.",
       request: { params: namePath },
@@ -198,8 +213,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}/versions/{version}",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}/versions/{version}`,
+      tags: [at.tag],
       summary: "Get one version of an agent manifest",
       request: { params: namePath.extend({ version: z.string().meta({ description: "The version number" }) }) },
       responses: { 200: json(AgentManifestView, "The version") },
@@ -215,8 +230,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}/versions/{version}/source",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}/versions/{version}/source`,
+      tags: [at.tag],
       summary: "Get the folder a version was compiled from",
       description:
         "The agent folder the version was saved from (feature `agent-folders`): its compiler, size and every file, sorted by path. A version saved as JSON has none (`404`).",
@@ -237,8 +252,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}/versions/{version}/source/files/{path}",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}/versions/{version}/source/files/{path}`,
+      tags: [at.tag],
       summary: "Download one file of a version's folder",
       description: "Streams the file at `path` (its path in the folder, with `/` percent-encoded as `%2F`) as it was saved.",
       request: {
@@ -275,8 +290,8 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     READ,
     {
       method: "get",
-      path: "/v1/agent-manifests/{name}/source/diff",
-      tags: ["Agent manifests"],
+      path: `${at.base}/{name}/source/diff`,
+      tags: [at.tag],
       summary: "Compare two versions' folders",
       description:
         "The files added, removed and changed from version `from`'s source to version `to`'s, by path, a file changed when its SHA-256 differs (feature `agent-folders`). Each list is sorted by path. A version saved as JSON has no source (`404`).",
@@ -309,10 +324,12 @@ export function agentManifestRoutes(api: OpenAPIHono<TenantEnv>): void {
     WRITE,
     {
       method: "delete",
-      path: "/v1/agent-manifests/{name}",
-      tags: ["Agent manifests"],
-      summary: "Delete an agent manifest",
-      description: "Deletes every version. Refused while any Agent was made from one (`409 manifest_in_use`).",
+      path: `${at.base}/{name}`,
+      tags: [at.tag],
+      summary: at.definitions ? "Delete an agent" : "Delete an agent manifest",
+      description: at.definitions
+        ? "Deletes every version. Refused while a session runs one of them (`409 manifest_in_use`, with `fix`): delete those sessions first."
+        : "Deletes every version. Refused while any Agent was made from one (`409 manifest_in_use`).",
       request: { params: namePath },
       responses: {
         200: json(DeleteAgentManifestResponse, "Deleted, or there was none"),

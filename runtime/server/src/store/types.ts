@@ -247,15 +247,15 @@ export interface Environment {
   diskSeed?: DiskSeed;
   /**
    * The agent manifest it was made from and the version it resolved then, which it runs. Every
-   * row protocol 16–18 writes has them; the columns are null only for a workspace made with no
-   * manifest, which this Runtime does not make yet.
+   * row protocol 16–18 writes has them; a workspace protocol 19 makes has none: its sandbox
+   * follows its sessions' versions (`sandboxAgent`).
    */
-  manifestName: string;
-  manifestVersion: number;
+  manifestName?: string;
+  manifestVersion?: number;
   /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-  manifestRef: "tracking" | "pinned";
+  manifestRef?: "tracking" | "pinned";
   /** The hash of that manifest version. */
-  manifestHash: string;
+  manifestHash?: string;
   /** `on`, or `off` once paused. */
   desiredState: "on" | "off";
   /** The Agent it was forked from and the disk version it started from. */
@@ -892,7 +892,10 @@ export interface Tx {
   updateEnvironment(
     id: string,
     patch: {
-      /** Only `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod. */
+      /**
+       * `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod; `none` →
+       * `pod`, when a protocol 19 workspace's sandbox is pointed at a version with a pod.
+       */
       kind?: Environment["kind"];
       metadata?: Record<string, string>;
       keep?: boolean;
@@ -903,6 +906,8 @@ export interface Tx {
       manifestVersion?: number;
       manifestHash?: string;
       manifestRef?: "tracking" | "pinned";
+      /** The agent version its sandbox now runs (protocol 19, whose workspaces name no manifest). */
+      sandboxAgent?: SandboxAgent;
       targetVersion?: number | null;
       failedVersion?: number | null;
       startCheck?: AgentStartCheck | null;
@@ -978,6 +983,8 @@ export interface Tx {
   deleteAgentManifest(name: string): Promise<number>;
   /** How many Agents were made from each version of manifest `name` (deleting ones too). */
   agentsOfManifest(name: string): Promise<Map<number, number>>;
+  /** How many sessions pinned each version of agent `name` (`SessionDoc.definition`, protocol 19). */
+  sessionsOfAgent(name: string): Promise<Map<number, number>>;
 
   /** `invoking` effects of one session; takeover turns them `uncertain`. */
   invokingEffects<T extends EffectDoc = EffectDoc>(
@@ -1251,7 +1258,7 @@ export interface Tx {
   /** The folder artifact that holds Environment `environmentId`'s disk versions. */
   diskArtifact(environmentId: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
   /** Artifacts by creation time, then id: those of one session when `sessionId` is given. */
-  listArtifacts(filter?: { sessionId?: string }): Promise<ArtifactRow[]>;
+  listArtifacts(filter?: { sessionId?: string; workspaceId?: string }): Promise<ArtifactRow[]>;
   /** Writes a new artifact with its first version. Rejects on a duplicate id. */
   insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void>;
   /**
