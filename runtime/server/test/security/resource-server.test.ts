@@ -11,12 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exportSPKI, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { startEphemeralRuntime, type EphemeralRuntime } from "../../src/tenant/ephemeral.js";
-import { parseIdentityFile as parseIdentityFileOf } from "../../src/tenant/identity-file.js";
+import { parseIdentityFile } from "../../src/tenant/identity-file.js";
 import { testPool } from "../support/store.js";
-
-/** This suite's identity files are protocol 18's. */
-const parseIdentityFile = (text: string, where?: string, options: Parameters<typeof parseIdentityFileOf>[2] = {}) =>
-  parseIdentityFileOf(text, where, { protocol: 18, ...options });
 
 const ISS = "https://idp.test/realms/eng";
 const AUD = "https://agents.test";
@@ -113,7 +109,7 @@ describe("protected resource metadata", () => {
     expect(reply.body).toEqual({
       resource: runtime.url,
       authorization_servers: [ISS],
-      scopes_supported: ["agents:read", "sessions:own", "agents:write"],
+      scopes_supported: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
       bearer_methods_supported: ["header"],
       resource_name: "Nylorun Runtime API",
     });
@@ -229,7 +225,8 @@ issuers:
       jwks: "https://idp.test/certs",
       subject: "{sub}",
       scopes: { claim: "scope" },
-      allowedScopes: ["agents:read", "sessions:own", "agents:write"],
+      allowedScopes: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
+      workspaces: [],
     });
     expect(warnings).toEqual([
       "identity.yaml: the file: ignored `version`, which the identity file does not define",

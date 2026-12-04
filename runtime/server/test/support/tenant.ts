@@ -9,7 +9,6 @@ import { randomBytes } from "node:crypto";
 import {
   PROTOCOL_HEADER,
   HOST_PROTOCOL,
-  HOST_PROTOCOL_18,
   newTenantId,
 } from "@nylorun/core/compatibility";
 import { hashToken, mintBearerToken } from "../../src/core/bearer.js";
@@ -249,8 +248,6 @@ export async function startTestTenant(
     ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
     ...(options.publicUrl === undefined ? {} : { publicUrl: options.publicUrl }),
     ...(options.a2a === undefined ? {} : { a2a: options.a2a }),
-    // Test Tenants speak protocol 18 unless a suite asks for 19 (`startP19Tenant`).
-    protocol: options.protocol ?? 18,
     logger,
   };
 
@@ -361,10 +358,7 @@ export async function startTestTenant(
           status: "ok",
           service: "nylorun-runtime",
           version: "test",
-          protocol:
-            options.protocol === 19
-              ? { min: 19, max: 19, features: [...HOST_PROTOCOL.features] }
-              : { min: 18, max: 18, features: [...HOST_PROTOCOL_18.features] },
+          protocol: { min: HOST_PROTOCOL.min, max: HOST_PROTOCOL.max, features: [...HOST_PROTOCOL.features] },
           coreVersion: "test",
           hostId: "host_test",
           pid: process.pid,
@@ -385,7 +379,7 @@ export async function startTestTenant(
 
   const headers = (key?: string): Record<string, string> => ({
     authorization: `Bearer ${key ?? applicationKey}`,
-    [PROTOCOL_HEADER]: String(options.protocol ?? 18),
+    [PROTOCOL_HEADER]: String(HOST_PROTOCOL.max),
     "content-type": "application/json",
   });
 

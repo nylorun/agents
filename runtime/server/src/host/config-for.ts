@@ -18,8 +18,6 @@ export function configForFactory(options: {
   publicUrl?: string;
   /** The A2A server's settings (`StackConfig.a2a`). */
   a2a?: TenantConfig["a2a"];
-  /** The protocol the Host speaks (`NYLORUN_RUNTIME_PROTOCOL`). Absent: 19. */
-  protocol?: TenantConfig["protocol"];
   /** The hosted Tenants the Host's own Tenant administers (`NYLORUN_TENANT_CREATION=on`). */
   tenants?: TenantConfig["tenants"];
   /** The hosted Tenants open now, which our harness connects to as well. */
@@ -44,7 +42,6 @@ export function configForFactory(options: {
       ...(options.hostedTenantIds && !options.hosted ? { hostedTenantIds: options.hostedTenantIds } : {}),
       ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
       ...(options.a2a ? { a2a: options.a2a } : {}),
-      ...(options.protocol === 18 ? { protocol: 18 as const } : {}),
       logger: {
         info: (message, fields) =>
           options.logger.info(message, { tenantId: id, ...fields }),

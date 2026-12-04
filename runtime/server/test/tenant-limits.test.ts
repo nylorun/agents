@@ -1,7 +1,7 @@
 /**
  * The Runtime limits made Tenant settings (`GET`/`PUT /v1/tenant/limits`): their defaults
- * and ceilings, and a lowered limit taking effect in each area: a request body, an Agent's labels,
- * an agent manifest's runtime section, and the MCP facts a session pins.
+ * and ceilings, and a lowered limit taking effect in each area: a request body, a workspace's
+ * metadata, an agent's runtime section, and the MCP facts a session pins.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -20,7 +20,7 @@ import { manifestOf, saveManifest, writeManifest } from "./support/agents.js";
 let runtime: Started;
 beforeAll(async () => {
   runtime = await boot({});
-  // Agent manifest `bot`, which the Agents here are made from.
+  // Agent `bot`.
   await saveManifest(runtime.url, server, manifestOf(plain));
 });
 afterAll(async () => {
@@ -56,23 +56,23 @@ describe("the Tenant's limits", () => {
     expect((await setLimits({ requestBodyBytes: 512 })).status).toBe(200);
     try {
       const labels = { a: "x".repeat(250), b: "y".repeat(250), c: "z".repeat(250) };
-      const big = await call("PUT", "/v1/agents/big", { requestId: "big", manifest: "bot", labels });
+      const big = await call("PUT", "/v1/workspaces/big", { requestId: "big", metadata: labels });
       expect(big.status).toBe(413);
-      expect((await call("PUT", "/v1/agents/small", { requestId: "small", manifest: "bot" })).status).toBe(200);
+      expect((await call("PUT", "/v1/workspaces/small", { requestId: "small" })).status).toBe(200);
     } finally {
       expect((await setLimits({})).status).toBe(200);
     }
   });
 
-  it("hold an Agent's labels to environmentLabels whenever they are set", async () => {
-    expect((await call("PUT", "/v1/agents/labelled", { requestId: "l1", manifest: "bot", labels: { a: "1", b: "2" } })).status).toBe(200);
+  it("hold a workspace's metadata to environmentLabels whenever it is set", async () => {
+    expect((await call("PUT", "/v1/workspaces/labelled", { requestId: "l1", metadata: { a: "1", b: "2" } })).status).toBe(200);
     expect((await setLimits({ environmentLabels: 1 })).status).toBe(200);
     try {
-      const more = await call("PUT", "/v1/agents/labelled", { requestId: "l2", manifest: "bot", labels: { a: "1", b: "2", c: "3" } });
+      const more = await call("PATCH", "/v1/workspaces/labelled", { requestId: "l2", metadata: { a: "1", b: "2", c: "3" } });
       expect(more.status).toBe(400);
       expect(more.body.message).toContain("environmentLabels allows at most 1");
       // The ones it has stay; one that fits is set.
-      expect((await call("PUT", "/v1/agents/labelled", { requestId: "l3", manifest: "bot", labels: { a: "1" } })).status).toBe(200);
+      expect((await call("PATCH", "/v1/workspaces/labelled", { requestId: "l3", metadata: { a: "1" } })).status).toBe(200);
     } finally {
       await setLimits({});
     }

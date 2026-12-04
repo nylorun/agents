@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 async function tenant() {
-  const runtime = await startTestTenant({ protocol: 19,
+  const runtime = await startTestTenant({ 
     applicationKey: APP,
     useHostModel: true,
     modelCall: { retryBaseDelayMs: 1 },

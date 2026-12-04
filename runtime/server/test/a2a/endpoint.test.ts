@@ -114,7 +114,6 @@ let base: string;
 
 beforeAll(async () => {
   runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),

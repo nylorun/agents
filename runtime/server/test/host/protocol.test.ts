@@ -93,19 +93,13 @@ it("lets only an artifact upload carry a body that is not JSON", async () => {
   expect((await send(`/v1/artifacts/af_${"0".repeat(26)}/versions`)).status).not.toBe(415);
 });
 
-it("a Host that speaks protocol 18 (NYLORUN_RUNTIME_PROTOCOL=18) serves 16, 17 and 18 clients, and refuses 19", async () => {
-  const { url } = await startTestHost({ module: createFakeModule(), protocol: 18 });
-  for (const version of ["15", "19"]) {
+it("serves protocol 19 clients only: 16, 17 and 18 clients are answered 426", async () => {
+  const { url } = await startTestHost({ module: createFakeModule() });
+  for (const version of ["15", "16", "17", "18", "20"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 16, max: 18 });
-  }
-  for (const version of ["16", "17", "18"]) {
-    const { status } = await getJson(`${url}/v1/agents`, {
-      headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
-    });
-    expect(status, `protocol ${version}`).toBe(200);
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 19 });
   }
 });

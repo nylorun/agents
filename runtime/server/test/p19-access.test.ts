@@ -28,7 +28,7 @@ const as = async (subject: string, scopes: string) => ({
 });
 
 beforeAll(async () => {
-  issuer = await testIssuer({ protocol: 19, agents: ["bot"], workspaces: ["shared/*"] });
+  issuer = await testIssuer({ agents: ["bot"], workspaces: ["shared/*"] });
   runtime = await startP19Tenant({
     applicationKey: APP,
     issuers: createTrustedIssuers(issuer.configs),
@@ -175,7 +175,7 @@ issuers:
     audience: nylorun
     jwks: https://idp.test/jwks
 ${entry}`;
-  const parse = (entry: string) => parseIdentityFile(file(entry), "identity.yaml", { protocol: 19 });
+  const parse = (entry: string) => parseIdentityFile(file(entry), "identity.yaml");
 
   it("reads agents as names and workspaces as workspace grants", () => {
     const [config] = parse(`    agents: [bot, "*"]\n    workspaces: ["{org}/*"]`);
@@ -188,8 +188,5 @@ ${entry}`;
     expect(() => parse(`    agents: ["{org}/*"]`)).toThrow(/move the grants of protocol 16–18/);
     expect(() => parse(`    agents: ["{org}/*"]\n    workspaces: []`)).toThrow(/an agent's name has no \//);
     expect(() => parse(`    workspaces: []\n    allowedScopes: [agents:write]`)).toThrow(/renamed workspaces:write/);
-    expect(() =>
-      parseIdentityFile(file(`    workspaces: ["{org}/*"]`), "identity.yaml", { protocol: 18 }),
-    ).toThrow(/workspace grants are protocol 19's/);
   });
 });

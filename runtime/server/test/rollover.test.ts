@@ -51,7 +51,6 @@ async function open(model: ModelProvider, rollover: { steps?: number; ms?: numbe
     vaultKek: null,
     modelProvider: model,
     rollover,
-    protocol: 19,
   });
   closers.push(() => runtime.close());
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });

@@ -122,7 +122,7 @@ const completed = (effect: Recorded): JournalRow => ({
 
 /** Opens the turn `journal` left with its first `journaled` effects settled, and runs it to its end. */
 async function resume(journal: Journal, journaled: number) {
-  const runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: leaves });
+  const runtime = await startTestTenant({ applicationKey: APP, modelProvider: leaves });
   cleanups.push(() => runtime.close());
   // The workspace the workflow session ran in.
   await deploy(runtime.url, runtime.headers(), Agent({ id: "host" }).instructions("Host the flow.").build());

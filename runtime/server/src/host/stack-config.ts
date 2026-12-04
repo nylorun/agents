@@ -432,12 +432,6 @@ export interface TenantSettings {
    * file changed (protocol 8). For installations where no one can run `nylorun-operate`.
    */
   managementKeyFile?: string;
-  /**
-   * `NYLORUN_RUNTIME_PROTOCOL`: the protocol the Host speaks, `19` (default: agents as
-   * definitions, workspaces where sessions run) or `18` (Agents made from agent manifests, for
-   * protocol 16–18 clients). A Host speaks one; a client of the other gets `426`.
-   */
-  protocol?: 18;
 }
 
 export class StackConfigError extends Error {
@@ -1071,16 +1065,12 @@ function parseTenant(env: EnvSnapshot): TenantSettings {
   const creation = read(env, "NYLORUN_TENANT_CREATION") ?? "off";
   if (creation !== "on" && creation !== "off")
     throw new StackConfigError(`NYLORUN_TENANT_CREATION must be on or off, not ${creation}`);
-  const protocol = read(env, "NYLORUN_RUNTIME_PROTOCOL")?.trim() ?? "19";
-  if (protocol !== "18" && protocol !== "19")
-    throw new StackConfigError(`NYLORUN_RUNTIME_PROTOCOL must be 18 or 19, not ${protocol}`);
   return {
     ...(id ? { id } : {}),
     name: read(env, "NYLORUN_TENANT_NAME") ?? "default",
     ...(creation === "on" ? { creation: true } : {}),
     ...(identityFile ? { identityFile } : {}),
     ...(managementKeyFile ? { managementKeyFile } : {}),
-    ...(protocol === "18" ? { protocol: 18 as const } : {}),
   };
 }
 

@@ -120,8 +120,8 @@ export { hashManifest } from "./utils/hash.js";
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
 export const PROTOCOL_VERSION = 19;
-/** What a client of protocol 16–18 required of a Host. */
-export const PROTOCOL_18_FEATURES = [
+/** What a client of this protocol (19) requires of a Host. */
+export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
   /**
@@ -154,15 +154,6 @@ export const PROTOCOL_18_FEATURES = [
    */
   "harness-boundary",
   /**
-   * Protocol 16: agent manifests (`/v1/agent-manifests/{name}`, v8, with a harness and a runtime
-   * section checked against each other at save) and Agents (`/v1/agents/{id}`, kinds `virtual`,
-   * `pod` and `none`, each with one vault), made from one manifest version, with a derived
-   * `state`; every session runs on an Agent; token callers carry Agent grants checked at every
-   * turn start, and `agents:write` lets a subject create, change and delete the Agents it is
-   * granted.
-   */
-  "agents",
-  /**
    * Protocol 17: a queue per session. A message to a busy session is queued unless it asks
    * `delivery: "reject"`, and the busy refusal is `409 session_busy`.
    */
@@ -172,6 +163,16 @@ export const PROTOCOL_18_FEATURES = [
    * session's usage the cost by kind and the model time.
    */
   "usage-by-kind",
+  /**
+   * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
+   * agents are definitions at `/v1/agents/{name}`.
+   */
+  "workspaces",
+  /**
+   * Protocol 19: a session names its agent and version and pins that version when it opens; no
+   * turn moves it to another.
+   */
+  "session-pinned",
 ] as const;
 /**
  * Host features no client requires: a client that uses one checks the Host's `/health`
@@ -274,7 +275,7 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * Secret routing bound by the installation, naming by the folder: a manifest's `bearer` or
    * `headers` secret slot may name the gateway's `toolPrefix` (with or without a `via`), and a
-   * slot's value write (`PUT /v1/agents/{id}/secrets/{name}` with `{ value }` or `{ headers }`)
+   * slot's value write (`PUT /v1/workspaces/{id}/secrets/{name}` with `{ value }` or `{ headers }`)
    * may name `via`, where the credential's requests go. At each request the secret's `via` wins
    * over the slot's, the slot's `toolPrefix` over the secret's, and the credential is still
    * chosen by the slot's `url`. Secret reads show the `via` and `toolPrefix` in force.
@@ -283,9 +284,7 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * A message's `removeTools`: the tools its turn may not use, by name (declared tools, agents
    * used as tools and their tools, `<server>__<tool>` and `<server>` for MCP), applied to the
-   * version the turn runs. Protocol 16–18: that is the version after its first segment re-pins it
-   * to the Agent's, so a session that always sends it still moves to new versions. Protocol 19:
-   * the version the session pinned when it opened.
+   * version the session pinned when it opened.
    */
   "remove-tools",
   /**
@@ -302,21 +301,6 @@ export const OPTIONAL_HOST_FEATURES = [
    * vault credentials written and used, and Studio sign-ins, each with who did it and no secret.
    */
   "tenant-audit",
-  /**
-   * The triggers capability: an agent whose version declares `harness.engine.triggers` sets
-   * up its own triggers with the `triggers` tool, kept by the Agent (`origin: agent` in
-   * `GET /v1/agents/{id}/triggers`); `DELETE /v1/agents/{id}/triggers/{triggerId}` deletes one;
-   * a tool rule of `kind: "runtime"` decides the operations the Runtime serves; the manifest's
-   * `runtime.limits.triggers`; and `GET /v1/runs/stream`, the Tenant's runs as server-sent events.
-   */
-  "agent-triggers",
-  /**
-   * Triggers a client puts on one Agent: `PUT /v1/agents/{id}/triggers/{triggerId}` with a
-   * `Trigger` and an optional `title` creates or replaces the Agent's `api` trigger; `DELETE`
-   * removes it; the list shows `origin: api` and its `principal`; the trigger events carry `origin`,
-   * `principal` and `changed`.
-   */
-  "api-triggers",
   /**
    * A message's `delivery: "steer"`: to a busy agent session it waits in the session queue
    * marked `steer`, and our engine takes it into the running turn before its next step (the
@@ -342,15 +326,6 @@ export const OPTIONAL_HOST_FEATURES = [
    * carries `metadata.delivery`: `steered` or `queued`.
    */
   "a2a-steer",
-  /**
-   * A `virtual` Agent moves to a pod: on a Runtime with sandbox pods, a `PUT /v1/agents/{id}`
-   * that moves an Agent of kind `virtual` (saved before that kind was removed) to a `pod` version
-   * changes its kind in place, keeping its id, sessions, memory, vault and triggers; `from` seeds
-   * the new volume from a disk version of its own, or of another Agent with the same owner.
-   * `agent.version_changed` records `kindFrom` and `kindTo`. A manifest save never changes an
-   * Agent's kind.
-   */
-  "computer-move",
   /**
    * Model roles: an agent manifest's `harness.roles` (`roles:` in `AGENT.md`) maps a
    * role's name to a model, and a session opened with `role` (`PUT /v1/sessions/{id}`, or an A2A
@@ -413,45 +388,7 @@ export interface ProtocolRange {
   max: number;
   features: readonly string[];
 }
-/**
- * What a Host speaking protocol 18 (`NYLORUN_RUNTIME_PROTOCOL=18`) serves: protocol 16, 17 and
- * 18. Protocol 16 replaced agent definitions and Environments with agent manifests and Agents,
- * so an older client is answered `426` naming the protocol it needs rather than routes it cannot
- * use. Protocol 17 is additive: a protocol 16 client's messages default to `delivery: "reject"`.
- * Protocol 18 is additive: a protocol 16 or 17 client's usage reads leave out the fields it added.
- */
-export const HOST_PROTOCOL_18: ProtocolRange = {
-  min: 16,
-  max: 18,
-  features: [...PROTOCOL_18_FEATURES, ...OPTIONAL_HOST_FEATURES],
-};
-
-/**
- * What a client of this protocol (19) requires of a Host: protocol 18's features without
- * `agents` (Agents made from a manifest), with `workspaces` and `session-pinned`.
- */
-export const PROTOCOL_FEATURES = [
-  ...PROTOCOL_18_FEATURES.filter((feature) => feature !== "agents"),
-  /**
-   * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
-   * agents are definitions at `/v1/agents/{name}`.
-   */
-  "workspaces",
-  /**
-   * Protocol 19: a session names its agent and version and pins that version when it opens; no
-   * turn moves it to another.
-   */
-  "session-pinned",
-] as const;
-export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number] | (typeof PROTOCOL_18_FEATURES)[number];
-/** Protocol 19's features: `PROTOCOL_FEATURES`. */
-export const PROTOCOL_19_FEATURES = PROTOCOL_FEATURES;
-export type Protocol19Feature = (typeof PROTOCOL_FEATURES)[number];
-/**
- * The optional Host features of a protocol 19 Host: those of protocol 18 without the ones that
- * need an Agent made from a manifest or the triggers built-in.
- */
-const PROTOCOL_19_DROPPED_FEATURES: readonly OptionalHostFeature[] = ["agent-triggers", "api-triggers", "computer-move"];
+export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
  * What this Host serves: protocol 19. Protocol 19 is not additive: a protocol 16–18 client is
  * answered `426`.
@@ -459,13 +396,8 @@ const PROTOCOL_19_DROPPED_FEATURES: readonly OptionalHostFeature[] = ["agent-tri
 export const HOST_PROTOCOL: ProtocolRange = {
   min: 19,
   max: 19,
-  features: [
-    ...PROTOCOL_FEATURES,
-    ...OPTIONAL_HOST_FEATURES.filter((feature) => !PROTOCOL_19_DROPPED_FEATURES.includes(feature)),
-  ],
+  features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
-/** What a Host speaking protocol 19 serves: `HOST_PROTOCOL`. */
-export const HOST_PROTOCOL_19 = HOST_PROTOCOL;
 export const DEFINITION_SCHEMA_VERSION = 2;
 
 /**

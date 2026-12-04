@@ -31,11 +31,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
-import {
-  PutSessionRequestSchema,
-  PutSessionRequestV19Schema,
-  type LiveEvent,
-} from "@nylorun/core/contracts";
+import { PutSessionRequestV19Schema, type LiveEvent } from "@nylorun/core/contracts";
 import { messagesFromEvents, NYLORUN_FILE_PROVIDER } from "./history.js";
 import {
   discardFiles,
@@ -66,11 +62,9 @@ import {
   streamHolderOf,
   type StreamHolder,
 } from "../../tenant/session-streams.js";
-import { putSession, sessionView } from "../../tenant/sessions.js";
+import { sessionView } from "../../tenant/sessions.js";
 import { putSessionV19 } from "../../tenant/sessions-v19.js";
-import { protocolOf } from "../../tenant/protocol.js";
 import { mayUseAgent } from "../../tenant/auth.js";
-import { agentGrantsOf } from "../../tenant/agents.js";
 import type { TraceContext } from "../../traces/ids.js";
 import { hostTuning } from "../../tuning.js";
 
@@ -162,22 +156,17 @@ function lastUserMessage(
 }
 
 /**
- * `forwardedProps.nylorun.session`: the options a thread's session is created with. Protocol 19
- * adds `workspace` (a workspace id, or a session id meaning its workspace) and `metadata`.
+ * `forwardedProps.nylorun.session`: the options a thread's session is created with: `info`,
+ * `workspace` (a workspace id, or a session id meaning its workspace) and `metadata`.
  */
 function sessionOptions(
   input: RunAgentInput,
-  scope: AuthScope,
-  v19 = false
+  scope: AuthScope
 ): { info?: Record<string, unknown>; workspace?: string; metadata?: Record<string, string> } {
   const raw = (input.forwardedProps as { nylorun?: { session?: unknown } } | undefined)
     ?.nylorun?.session;
   if (raw === undefined) return {};
-  const parsed = (
-    v19
-      ? PutSessionRequestV19Schema.pick({ info: true, workspace: true, metadata: true })
-      : PutSessionRequestSchema.pick({ info: true })
-  )
+  const parsed = PutSessionRequestV19Schema.pick({ info: true, workspace: true, metadata: true })
     .strict()
     .safeParse(raw);
   if (!parsed.success)
@@ -422,20 +411,7 @@ export async function startRun(
   if (input.tools?.length)
     return fail(400, "Frontend tools are not supported", { code: "invalid_request" });
   const id = sessionIdFor(caller.subject, agentId, input.threadId);
-  if (protocolOf(ctx) === 19)
-    await putSessionV19(
-      ctx,
-      id,
-      {
-        requestId: randomUUID(),
-        agent: agentId,
-        ownerUserId: caller.subject,
-        ...sessionOptions(input, scope, true),
-      },
-      scope,
-      { createOnly: true }
-    );
-  else await putSession(
+  await putSessionV19(
     ctx,
     id,
     {
@@ -444,11 +420,8 @@ export async function startRun(
       ownerUserId: caller.subject,
       ...sessionOptions(input, scope),
     },
-    caller.access,
-    {
-      createOnly: true,
-      ...(agentGrantsOf(scope) === undefined ? {} : { agentGrants: agentGrantsOf(scope)! }),
-    }
+    scope,
+    { createOnly: true }
   );
   const translator = new RunTranslator(input.threadId, input.runId);
   let cursor: string | null;

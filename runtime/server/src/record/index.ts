@@ -26,7 +26,6 @@ export {
   appendWorkspaceEvent,
   asWorkspaceEvent,
   buildWorkspaceEvent,
-  isAgentEvent,
   isWorkspaceEventType,
   storedTypesOf,
   type WorkspaceAppendInput,

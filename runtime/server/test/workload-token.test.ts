@@ -146,7 +146,7 @@ describe("a workload credential (MCP through a gateway)", () => {
 
   beforeAll(async () => {
     gate = await gateway();
-    runtime = await startTestTenant({ protocol: 19, applicationKey: "workload-app-key-aaaaaaaaaaaaaaaaa", modelProvider: model });
+    runtime = await startTestTenant({ applicationKey: "workload-app-key-aaaaaaaaaaaaaaaaa", modelProvider: model });
     client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
     await deploy(runtime.url, runtime.headers(), Agent({ id: "workload" }).mcp({ github: { type: "streamable-http", url: VENDOR_URL } }).build(), {
       secrets: {
@@ -252,7 +252,7 @@ describe("a custom model on the workload token", () => {
         });
       }),
     );
-    const runtime = await startTestTenant({ protocol: 19, useHostModel: true, modelCall: { retryBaseDelayMs: 1 } });
+    const runtime = await startTestTenant({ useHostModel: true, modelCall: { retryBaseDelayMs: 1 } });
     try {
       const put = (body: Record<string, unknown>) =>
         realFetch(`${runtime.url}/v1/tenant/model`, {

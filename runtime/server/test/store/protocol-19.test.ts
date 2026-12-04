@@ -4,6 +4,8 @@
  * vaults' foreign key and row-level security follow; turns labels into metadata; keeps every
  * existing row (`keep`) with the manifest version it runs as the version its sandbox runs; and
  * names each session's workspace (`workspaceId`, its Agent's id), keeping the body's text.
+ * Migration `0058_protocol_19_cleanup` then drops what a workspace kept of the Agent it was (its
+ * manifest, move, start check and fork source), and keeps the memory and trigger tables.
  */
 import { expect, it } from "vitest";
 import { newTenantId } from "@nylorun/core/compatibility";
@@ -64,6 +66,22 @@ it("renames Agents to workspaces, keeps them, and names each session's workspace
       select schemaname || '.' || tablename as table from pg_publication_tables where pubname = 'nylorun_stream_relay'`;
     expect(published.map((row) => row.table)).toEqual(["nylorun_streams.session_events"]);
 
+    const columns = await sql<{ name: string }[]>`
+      select column_name as name from information_schema.columns
+      where table_schema = 'nylorun' and table_name = 'workspaces'`;
+    for (const dropped of [
+      "manifest_name",
+      "manifest_version",
+      "manifest_ref",
+      "manifest_hash",
+      "target_version",
+      "failed_version",
+      "start_check",
+      "forked_from",
+    ])
+      expect(columns.map((column) => column.name), dropped).not.toContain(dropped);
+    for (const kept of ["nylorun.memories", "nylorun.memory_versions", "nylorun.agent_triggers", "nylorun.trigger_runs", "nylorun.wakes"])
+      expect(await table(kept), kept).not.toBeNull();
     const [row] = await sql`select keep, metadata, sandbox_agent from nylorun.workspaces where id = 'a1'`;
     expect(row).toEqual({ keep: true, metadata: { team: "a" }, sandbox_agent: { name: "bot", version: 3, hash: "sha256:bot-3" } });
     // The session on an Agent names it as its workspace; its body's text is otherwise as written.
@@ -80,8 +98,6 @@ it("renames Agents to workspaces, keeps them, and names each session's workspace
         keep: true,
         metadata: { team: "a" },
         sandboxAgent: { name: "bot", version: 3, hash: "sha256:bot-3" },
-        manifestName: "bot",
-        manifestVersion: 3,
       });
       expect((await t.agentEvents("a1")).map((event) => event.type)).toEqual(["agent.created"]);
       expect((await t.sessionsInWorkspace("a1")).map((session) => session.id)).toEqual(["s1"]);

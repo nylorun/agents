@@ -1,5 +1,5 @@
 /**
- * The sandbox tools of a session on a pod Agent, run in its computer: their events on the
+ * The sandbox tools of a session in a pod workspace, run in its computer: their events on the
  * session's log, files kept across a restart, a computer that cannot start or fails mid-command as
  * a tool result, and an ephemeral Runtime's SandboxManager deleting its sandboxes on close.
  */
@@ -62,10 +62,10 @@ async function register(runtime: { url: string }) {
   await saveManifest(runtime.url, serverHeaders, manifestOf(agent(), { runtime: { kind: "pod" } }));
 }
 
-/** Opens session `id` on an Agent of its own (`ws/<id>`, from manifest `bot`). */
+/** Opens session `id` on agent `bot` in a workspace of its own (`ws/<id>`). */
 async function openSession(runtime: { url: string }, id: string) {
-  await putAgent(runtime.url, serverHeaders, `ws/${id}`, { manifest: "bot" });
-  const response = await open(runtime.url, serverHeaders, id, { agent: `ws/${id}`, ownerUserId: "ada" });
+  await putAgent(runtime.url, serverHeaders, `ws/${id}`, {} as never);
+  const response = await open(runtime.url, serverHeaders, id, { agent: "bot", workspace: `ws/${id}`, ownerUserId: "ada" });
   expect(response.ok, await response.clone().text()).toBe(true);
 }
 

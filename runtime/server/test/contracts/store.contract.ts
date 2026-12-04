@@ -112,10 +112,6 @@ function environmentRow(id: string, fields: Record<string, unknown> = {}) {
     lastUsedAt: at,
     createdAt: at,
     updatedAt: at,
-    manifestName: "bot",
-    manifestVersion: 1,
-    manifestRef: "tracking" as const,
-    manifestHash: "sha256:bot-1",
     desiredState: "on" as const,
     ...fields,
   };
@@ -1013,12 +1009,12 @@ export function storeContract(name: string, factory: StoreFactory): void {
       });
     });
 
-    describe("Agents", () => {
+    describe("workspaces", () => {
       const at = "2030-01-01T00:00:00.000Z";
       const recipe = { harness: "nylorun", lifecycle: {} };
       const environment = environmentRow;
 
-      it("creates an Agent once and within the limit, changes it, lists it by label", async () => {
+      it("creates a workspace once and within the limit, changes it, lists it by metadata", async () => {
         const store = await fresh();
         expect(await store.tx((t) => t.createEnvironment(environment("b/one", { metadata: { team: "b" } }), 2))).toBe("created");
         expect(await store.tx((t) => t.createEnvironment(environment("b/one"), 2))).toBe("exists");
@@ -1035,13 +1031,8 @@ export function storeContract(name: string, factory: StoreFactory): void {
             ownerUserId: "ada",
             recipe,
             version: 1,
-            manifestName: "bot",
-            manifestVersion: 1,
-            manifestRef: "tracking",
-            manifestHash: "sha256:bot-1",
             desiredState: "on",
           });
-          expect((await t.agentsOfManifest("bot")).get(1)).toBe(2);
           expect((await t.environment("b/one"))!.ownerUserId).toBeUndefined();
           expect(await t.environment("c/one")).toBeUndefined();
         });
@@ -1085,14 +1076,13 @@ export function storeContract(name: string, factory: StoreFactory): void {
           expect((await t.sessionsInWorkspace("w/own")).map((row) => row.id)).toEqual(["s1", "s2"]);
           expect((await t.sessionsInWorkspace("w/none")).map((row) => row.id)).toEqual([]);
         });
-        // A move to another manifest version moves the version its sandbox runs; `keep` changes.
+        // A repoint changes the version its sandbox runs; `keep` changes.
         await store.tx(async (t) => {
           await t.environment("w/kept", { lock: true });
-          await t.updateEnvironment("w/kept", { manifestVersion: 2, manifestHash: "sha256:bot-2", keep: false }, at);
+          await t.updateEnvironment("w/kept", { sandboxAgent: { name: "bot", version: 2, hash: "sha256:bot-2" }, keep: false }, at);
         });
         expect(await store.tx((t) => t.environment("w/kept"))).toMatchObject({
           keep: false,
-          manifestVersion: 2,
           sandboxAgent: { name: "bot", version: 2, hash: "sha256:bot-2" },
         });
       });

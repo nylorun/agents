@@ -14,8 +14,14 @@ import {
   SCOPES_HEADER,
   SUBJECT_HEADER,
 } from "@nylorun/core/compatibility";
-import { protocolOf } from "./protocol.js";
-import { agentGranted, agentNameGranted, parseAgentRef, parseSubjectHeaders, TOKEN_SCOPES, TOKEN_SCOPES_19, type SubjectScope } from "@nylorun/core/contracts";
+import {
+  agentNameGranted,
+  parseAgentRef,
+  parseSubjectHeaders,
+  TOKEN_SCOPES,
+  TOKEN_SCOPES_19,
+  type SubjectScope,
+} from "@nylorun/core/contracts";
 import { hashToken } from "../core/bearer.js";
 import type { AuthScope, SessionAccess, TenantContext } from "./context.js";
 import { fail } from "./http.js";
@@ -132,7 +138,7 @@ export async function authenticate(
       fail(400, `${SCOPES_HEADER} requires ${SUBJECT_HEADER}`, SUBJECT_INVALID);
     return { kind: "application", principalId: principal.id };
   }
-  const parsed = parseSubjectHeaders(subject, scopes, protocolOf(ctx));
+  const parsed = parseSubjectHeaders(subject, scopes);
   if (!parsed.ok) return fail(400, parsed.message, SUBJECT_INVALID);
   return {
     kind: "subject",
@@ -201,18 +207,15 @@ export function accessOf(scope: AuthScope): SessionAccess | undefined {
       return fail(404, "Not found");
     case "subject":
       return { owner: scope.subject };
-    case "token":
-      // Protocol 19: `workspaces` are its workspace grants, and `agents` the agents' names.
-      if (scope.workspaces !== undefined)
-        return {
-          owner: scope.subject,
-          ...(scope.workspaces === "*" ? {} : { agents: scope.workspaces }),
-          v19: scope.agents === "*" ? {} : { names: scope.agents },
-        };
+    case "token": {
+      // `workspaces` are its workspace grants, and `agents` the agents' names.
+      const workspaces = scope.workspaces ?? [];
       return {
         owner: scope.subject,
-        ...(scope.agents === "*" ? {} : { agents: scope.agents }),
+        ...(workspaces === "*" ? {} : { agents: workspaces }),
+        v19: scope.agents === "*" ? {} : { names: scope.agents },
       };
+    }
     // A request with no credential, on a route that serves public data, owns nothing.
     case "anonymous":
       return fail(404, "Not found");
@@ -236,14 +239,12 @@ export function requirePrincipal(scope: AuthScope): string {
 }
 
 /**
- * True when a token caller may reach Agent `agentId` (its grants); in protocol 19, open sessions
- * on agent `agentId` (a name). Other callers always may.
+ * True when a token caller may open sessions on agent `agentId` (a name, or `name@n`). Other
+ * callers always may.
  */
 export function mayUseAgent(scope: AuthScope, agentId: string): boolean {
   if (scope.kind !== "token" || scope.agents === "*") return true;
-  return scope.workspaces !== undefined
-    ? agentNameGranted(scope.agents, parseAgentRef(agentId)?.name ?? agentId)
-    : agentGranted(scope.agents, agentId);
+  return agentNameGranted(scope.agents, parseAgentRef(agentId)?.name ?? agentId);
 }
 
 export function requireApplication(scope: AuthScope): string {

@@ -51,7 +51,6 @@ async function boot(
   options: { wrapBlobs?: (blobs: BlobStore) => BlobStore; harness?: "memory" | "json" | "ws" } = {},
 ): Promise<Runtime> {
   const runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     modelProvider,
     ...options,

@@ -35,7 +35,7 @@ async function tenant(settings: Record<string, unknown>) {
       });
     }),
   );
-  const runtime = await startTestTenant({ protocol: 19, useHostModel: true, modelCall: { retryBaseDelayMs: 1 } });
+  const runtime = await startTestTenant({ useHostModel: true, modelCall: { retryBaseDelayMs: 1 } });
   closers.push(() => runtime.close());
   const put = (body: Record<string, unknown>) =>
     realFetch(`${runtime.url}/v1/tenant/model`, {

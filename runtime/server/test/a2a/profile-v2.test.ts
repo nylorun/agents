@@ -108,7 +108,6 @@ beforeAll(async () => {
   // The sweep tries a refused queued start again at every pass (Host feature `queue-recovery`).
   useHostTuning(hostTuningOf({ sweep: { queueRetryMs: 100 } }));
   runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),

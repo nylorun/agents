@@ -53,7 +53,7 @@ it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30
     .build();
   await deploy(tenant.url, headers, desk, { id: "desks/user-1", runtime: { kind: "pod" } });
 
-  const opened = await openSession(tenant.url, headers, "desk-session", { agent: "desks/user-1", ownerUserId: "user-1" });
+  const opened = await openSession(tenant.url, headers, "desk-session", { agent: "desk", workspace: "desks/user-1", ownerUserId: "user-1" });
   expect(opened.status, await opened.clone().text()).toBe(200);
   const sent = await fetch(`${tenant.url}/v1/sessions/desk-session/commands`, {
     method: "POST",
@@ -72,10 +72,10 @@ it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30
   const called = (await get("/v1/sessions/desk-session/items")) as { items: { type: string; payload: any }[] };
   const flow = called.items.find((item) => item.type === "node.agent")!.payload.sessionId as string;
   const leaf = deriveSessionId(flow, "drafter");
-  const listed = (await get(`/v1/sessions?agentId=${encodeURIComponent("desks/user-1")}`)).sessions as { id: string }[];
+  const listed = (await get(`/v1/sessions?workspace=${encodeURIComponent("desks/user-1")}`)).sessions as { id: string }[];
   expect(listed.map((session) => session.id).sort()).toEqual(["desk-session", flow, leaf].sort());
-  expect(await get(`/v1/sessions/${flow}`)).toMatchObject({ agentId: "desks/user-1", status: "completed" });
-  expect(await get(`/v1/sessions/${leaf}`)).toMatchObject({ agentId: "desks/user-1", status: "completed" });
+  expect(await get(`/v1/sessions/${flow}`)).toMatchObject({ workspace: "desks/user-1", status: "completed" });
+  expect(await get(`/v1/sessions/${leaf}`)).toMatchObject({ workspace: "desks/user-1", status: "completed" });
   // The sandbox's events go to the log of the session that ran the tool: the leaf's.
   const leafItems = (await get(`/v1/sessions/${leaf}/items`)) as { items: { type: string; payload: any }[] };
   expect(

@@ -33,7 +33,7 @@ const lead = Agent({ id: "lead" }).instructions("Call desk.").subagents(desk).bu
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 let headers: Record<string, string>;
 beforeAll(async () => {
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   headers = runtime.headers();
 });
 afterAll(async () => {

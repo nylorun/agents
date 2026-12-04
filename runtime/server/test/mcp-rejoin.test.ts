@@ -57,7 +57,7 @@ const servers: Server[] = [];
 beforeAll(async () => {
   flaky = await flakyServer();
   servers.push(flaky.server);
-  runtime = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model });
+  runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   await deploy(
     runtime.url,

@@ -66,6 +66,7 @@ async function turnOn(loop: Record<string, unknown> = ALL, sid = "s1") {
   await harness.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   await deploy(runtime.url, server, plain, {
     id: "desk",
+    name: "desk",
     engine: { plugins: declared("nylorun-plan", "nylorun-interactions") },
     loop,
     runtime: { kind: "none" } as RuntimeSection,

@@ -63,7 +63,6 @@ import { readAccess, readStoreOf } from "../../../reads/access.js";
 import type { TenantContext } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
 import type { TenantEnv } from "../app.js";
-import type { RuntimeProtocol } from "../../../tenant/protocol.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
@@ -333,14 +332,13 @@ function zipResponse(
   });
 }
 
-/** Protocol 19's `workspace` query parameter: the workspace an upload or a list is in. */
+/** The `workspace` query parameter: the workspace an upload or a list is in. */
 const workspaceQuery = {
-  workspace: z.string().optional().meta({ description: "The workspace (protocol 19): an upload with no session is in it; a list is of its artifacts" }),
+  workspace: z.string().optional().meta({ description: "The workspace: an upload with no session is in it; a list is of its artifacts" }),
 };
 
-export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimeProtocol = 19): void {
-  const v19 = protocol === 19;
-  const pageQueryOf = v19 ? artifactPageQuery.extend(workspaceQuery).strict() : artifactPageQuery;
+export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
+  const pageQueryOf = artifactPageQuery.extend(workspaceQuery).strict();
   tenantRoute(
     api,
     UPLOAD,
@@ -356,7 +354,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimePro
           name: z.string().meta({ description: "The file's name, e.g. `brief.pdf`" }),
           sessionId: z.string().optional().meta({ description: "The session it belongs to" }),
           label: labelQuery,
-          ...(v19 ? workspaceQuery : {}),
+          ...workspaceQuery,
         }),
         body: fileBody,
       },
@@ -370,7 +368,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimePro
       const request = c.req.raw;
       const name = c.req.query("name");
       const sessionId = c.req.query("sessionId");
-      const workspace = v19 ? c.req.query("workspace") : undefined;
+      const workspace = c.req.query("workspace");
       const labels = await settableLabels(c.env.tenant, labelsOf(c.req.queries("label")));
       const contentType = declaredType(request);
       const uploaded = await uploadArtifact(
@@ -449,7 +447,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>, protocol: RuntimePro
     },
     async (c) => {
       const sessionId = c.req.query("sessionId");
-      const workspace = v19 ? c.req.query("workspace") : undefined;
+      const workspace = c.req.query("workspace");
       if (c.req.query("limit") !== undefined) {
         const { limit: asked, cursor, kind } = parseQuery(pageQueryOf, c.req.query());
         if (asked === undefined) return fail(400, "Pagination requires limit");

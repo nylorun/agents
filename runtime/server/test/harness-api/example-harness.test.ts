@@ -1,11 +1,11 @@
 /**
  * The example harness (`examples/harness-minimal`), written only against
  * `@nylorun/core/harness-api`, runs turns on a real Runtime beside ours: a custom harness runs
- * from its pod's image (protocol 16), so each pod Agent whose manifest names `minimal`
- * (`harness.id`) gets the example in its pod mode, which joins with the pod's join token and
- * connects over the Harness API's WebSocket with its host token, and says `hello` as `minimal`;
- * our harness (a harness service over a loopback WebSocket) stays connected. Sessions on those
- * Agents run on the example, the others on ours. Its model
+ * from its pod's image, so each pod workspace whose agent names `minimal` (`harness.id`) gets the
+ * example in its pod mode, which joins with the pod's join token and connects over the Harness
+ * API's WebSocket with its host token, and says `hello` as `minimal`; our harness (a harness
+ * service over a loopback WebSocket) stays connected. Sessions in those workspaces run on the
+ * example, the others on ours. Its model
  * calls go through the Model Gate on the fixture model, metered there, and its bash calls are
  * journaled like ours. A harness built from the Harness API is held to what ours is: one run per
  * turn, effect ids keyed by turn and segment, cancels within 2 s, a restart that replays its
@@ -18,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { pluginOf } from "@nylorun/core/engine";
 import { startHarnessListener } from "../../src/harness-api/ws-server.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import { connect, serve } from "../../../../examples/harness-minimal/src/harness.js";
@@ -70,22 +69,14 @@ function runExample(url: string, gatesUrl: string, pod: ReturnType<typeof podHos
 
 const agent = Agent({ id: "bot", name: "Bot" }).instructions("Answer briefly.").build();
 
-/**
- * The pod Agents the example runs, each from its own manifest naming `minimal`; `mem` has a memory
- * and declares the Runtime's memory plugin, so its turns list the `nylorun` server.
- */
-const PODS = ["text", "box", "mem"] as const;
-const MEMORY_PLUGIN = {
-  name: "nylorun-memory",
-  tools: pluginOf("nylorun-memory").tools.map((tool) => tool.name),
-  sha256: pluginOf("nylorun-memory").sha256,
-};
+/** The pod workspaces the example runs, each with an agent of its own name naming `minimal`. */
+const PODS = ["text", "box"] as const;
 type Examples = Record<(typeof PODS)[number], ReturnType<typeof runExample>>;
 
 /**
  * A Runtime with a gates service on 127.0.0.1, its fixture model on, sandbox pods on an
- * in-memory sandboxes service, our harness connected over a loopback WebSocket, Agent `bot` (on
- * ours), and pod Agents `text` and `box` (on `minimal`), each with the example as its pod's host.
+ * in-memory sandboxes service, our harness connected over a loopback WebSocket, agent `bot` (on
+ * ours), and pod workspaces `text` and `box` (on `minimal`), each with the example as its pod's host.
  */
 async function start(): Promise<Started & { examples: Examples; tokens: () => Promise<string[]> }> {
   // The gates service, and the run tokens the gate requires.
@@ -115,14 +106,16 @@ async function start(): Promise<Started & { examples: Examples; tokens: () => Pr
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const examples = {} as Examples;
   for (const id of PODS) {
-    const made = await deploy(runtime.url, server, agent, {
+    await deploy(runtime.url, server, agent, {
       id,
       name: id,
       harness: "minimal",
       runtime: { kind: "pod", image: "harness-minimal:dev" },
-      ...(id === "mem" ? { store: runtime, memory: { access: "read_write" as const }, engine: { plugins: [MEMORY_PLUGIN] } } : {}),
     });
-    // The fake runs the pod at once; the example is its entrypoint, with the pod's join token.
+    // A session on the pod agent gives the workspace its pod, which the fake runs at once; the
+    // example is its entrypoint, with the pod's join token.
+    await open(runtime, `pod-${id}`, id);
+    const made = (await api(runtime, "GET", `/v1/workspaces/${id}`)).body;
     const name = podName(runtime.tenantId, id, made.compute.pod!.volumeGeneration);
     const podUid = await until(async () => fake.podUid(name), (uid) => uid !== undefined, `the pod of ${id}`);
     const joinFile = join(root, `${id}.join`);
@@ -180,11 +173,11 @@ async function say(runtime: Started, session: string, content: string, n: number
   );
 }
 
-/** Opens session `id` on Agent `on`: `bot` runs on ours, `text` and `box` on the example. */
-const open = async (runtime: Started, id: string, on: "bot" | (typeof PODS)[number] = "bot") =>
-  expect((await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, ownerUserId: "u" })).status).toBe(
-    200
-  );
+/** Opens session `id` on agent `on` in workspace `on`: `bot` runs on ours, `text` and `box` on the example. */
+async function open(runtime: Started, id: string, on: "bot" | (typeof PODS)[number] = "bot") {
+  const opened = await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, workspace: on, ownerUserId: "u" });
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+}
 
 it("completes fixture turns on the example beside ours, each harness serving its own sessions", async () => {
   const runtime = await start();
@@ -239,25 +232,6 @@ it("runs bash for a session on a pod Agent, journaled and reported like ours", a
   expect(done?.payload.output).toMatch(/^fixture tool completed: .*hi/);
   const calls = (await api(runtime, "GET", "/v1/sessions/s2/calls/model")).body.calls;
   expect(calls.map((call: { provider: string }) => call.provider)).toEqual(["fixture", "fixture"]);
-}, 90_000);
-
-it("writes and reads the Agent's memory through the Runtime's nylorun server, with no code of its own", async () => {
-  const runtime = await start();
-  await open(runtime, "s9", "mem");
-  const file = "---\ndescription: Release branches\n---\nCut from release/x.y.";
-  const written = await say(runtime, "s9", `fixture:tool nylorun__memory ${JSON.stringify({ command: "create", path: "/memories/release.md", file_text: file })}`, 1);
-  expect(written.find((item) => item.type === "tool.completed")).toMatchObject({
-    payload: { toolName: "nylorun__memory", output: "File created successfully at: /memories/release.md" },
-  });
-  const read = await say(runtime, "s9", `fixture:tool nylorun__memory ${JSON.stringify({ command: "view", path: "/memories/release.md" })}`, 2);
-  const viewed = read.filter((item) => item.type === "tool.completed").at(-1);
-  expect(viewed?.payload.output).toContain("Cut from release/x.y.");
-  // Core served both calls as it journaled them: the record keeps them as the Runtime's.
-  const toolCalls = (await api(runtime, "GET", "/v1/sessions/s9/calls/tool")).body.calls as { kind: string; server: string | null; tool: string }[];
-  expect(toolCalls.map((call) => [call.kind, call.server, call.tool])).toEqual([
-    ["runtime", null, "memory"],
-    ["runtime", null, "memory"],
-  ]);
 }, 90_000);
 
 const TERMINAL = /^turn\.(completed|failed|cancelled)$/;

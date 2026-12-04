@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}) {
-  const rt = await startTestTenant({ protocol: 19, ...options });
+  const rt = await startTestTenant({ ...options });
   closers.push(() => rt.close());
   const client = createClient({ url: rt.url, key: rt.applicationKey });
   // Agents `bot` and `other`, each with a workspace of the same id that its sessions run in.
@@ -144,9 +144,8 @@ it("filters session, kind and every normalized label, excluding Tenant-owned art
 });
 
 it("reapplies subject ownership, agent grants and scopes before limiting every page", async () => {
-  const issuer = await testIssuer({ protocol: 19, agents: ["bot"], workspaces: ["bot"] });
+  const issuer = await testIssuer({ agents: ["bot"], workspaces: ["bot"] });
   const blocked = await testIssuer({
-    protocol: 19,
     name: "blocked",
     iss: "https://blocked-issuer.test",
     agents: [],
@@ -204,7 +203,6 @@ it("resumes across concurrent insertion, deletion and Runtime restart without re
   expect(next.artifacts.map((a) => a.artifactId)).toEqual([ids[2], ids[1]]);
   await closers.pop()!();
   const restarted = await startTestTenant({
-    protocol: 19,
     tenantId: rt.tenantId,
     applicationKey: rt.applicationKey,
     hostRoot: rt.root,
@@ -364,7 +362,7 @@ it("rejects invalid queries and typed, cross-route and cross-Tenant cursors thro
     400,
   );
   const artifacts = await client.artifacts.page({ limit: 1 });
-  const another = await startTestTenant({ protocol: 19 });
+  const another = await startTestTenant();
   closers.push(() => another.close());
   const mismatch = await get(another, `limit=1&cursor=${artifacts.nextCursor}`);
   expect(mismatch.status).toBe(400);

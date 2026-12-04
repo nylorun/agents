@@ -34,7 +34,7 @@ const person = (name: string, scopes = "sessions:own agents:read workspaces:writ
   "nylorun-scopes": scopes,
 });
 beforeAll(async () => {
-  rt = await startTestTenant({ protocol: 19 });
+  rt = await startTestTenant();
   client = new AgentsClient({ url: rt.url, key: rt.applicationKey });
   const a = Agent({ id: "bot", name: "A" }).instructions("Manifest A").build();
   expect((await request("/v1/agents/bot", manifestOf(a))).status).toBe(200);

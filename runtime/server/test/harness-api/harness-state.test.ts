@@ -25,18 +25,18 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 /**
- * A Runtime with only a custom harness, `acme-mini`, connected as the host of pod Agent env-acme
- * (a custom harness runs from its pod's image), and session s1 on that Agent.
+ * A Runtime with only a custom harness, `acme-mini`, connected as the host of pod workspace
+ * env-acme (a custom harness runs from its pod's image), and session s1 on agent `acme` in it,
+ * which points the workspace's sandbox at that harness.
  */
 async function start() {
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
-  await deployCustom(runtime.url, server, plain, { id: "env-acme", harness: "acme-mini" });
+  await deployCustom(runtime.url, server, plain, { id: "env-acme", name: "acme", harness: "acme-mini" });
+  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "acme", workspace: "env-acme", ownerUserId: "u" });
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const acme = attachHost(runtime, "env-acme", cleanups);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "acme-mini", version: "0", features: {} });
-  expect((await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "env-acme", ownerUserId: "u" })).status).toBe(
-    200
-  );
   return { runtime, acme };
 }
 

@@ -336,7 +336,6 @@ describe.each([["agent"], ["workflow"]] as const)(
         const gates = createGates();
         gates._armHold();
         const first = await startTestTenant({
-          protocol: 19,
           applicationKey: APP,
           retainRoot: true,
           modelProvider: modelFor(kind, gates),
@@ -493,7 +492,6 @@ describe.each([["agent"], ["workflow"]] as const)(
         await first.close();
 
         const second = await startTestTenant({
-          protocol: 19,
           hostRoot: root,
           retainRoot: true,
           tenantId,

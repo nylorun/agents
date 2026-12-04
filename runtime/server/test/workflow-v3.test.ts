@@ -80,7 +80,6 @@ type Event = FlowEvent;
 /** Publishes the caller of `workflow`, sends `message`, and returns how the flow's turn ended. */
 async function run(workflow: BuiltWorkflow, message: string, provider: ModelProvider = model()) {
   const tenant = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     modelProvider: withFlowCaller(provider, workflow.manifest.id),
   });
@@ -140,7 +139,7 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
 
   it("refuses a flow with a tool stage: it would run the developer's code", async () => {
     const caller = flowCaller(Agent({ id: "desk", description: "Runs the desk." }).pipe(writer, split).build());
-    const tenant = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: model() });
+    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: model() });
     cleanups.push(() => tenant.close());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
     await expect(client.agents.publish({ agent: caller })).rejects.toThrow(/tool stage 'split'.*runs your code/);

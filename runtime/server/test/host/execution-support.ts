@@ -27,13 +27,13 @@ export async function boot(options: StartTestTenantOptions): Promise<Started> {
   });
 }
 
-/** Saves the agent and makes its Agent `bot` (once), and opens session `id` on it. */
+/** Publishes agent `bot` and makes workspace `bot` (once), and opens session `id` on it there. */
 export async function openSession(runtime: Started, id = "s1", register = true) {
   if (register) await deploy(runtime.url, server, plain);
   const session = await fetch(`${runtime.url}/v1/sessions/${id}`, {
     method: "PUT",
     headers: server,
-    body: JSON.stringify({ requestId: `session-${id}`, agent: "bot", ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: `session-${id}`, agent: "bot", workspace: "bot", ownerUserId: "u" }),
   });
   expect(session.ok).toBe(true);
 }

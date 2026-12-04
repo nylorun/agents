@@ -28,7 +28,6 @@ let tenant: SubjectTenant;
 let service: ToolServer;
 beforeAll(async () => {
   const runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     vaultKek: Buffer.alloc(32, 7).toString("base64"),
     modelProvider: model,

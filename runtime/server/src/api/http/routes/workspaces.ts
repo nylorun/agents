@@ -1,8 +1,8 @@
 /**
- * Workspaces (protocol 19, `/v1/workspaces/**`): where sessions run. Create one (`POST`, or `PUT`
+ * Workspaces (`/v1/workspaces/**`): where sessions run. Create one (`POST`, or `PUT`
  * with an id you choose), read, list by metadata, `keep` and state, change its metadata, `keep`
- * and owner guard (`PATCH`), and delete it with every session in it. Its sandbox routes are an
- * Agent's of protocol 16–18 (`agents.ts`): stop, reset, events, disk versions and secrets. Ids may
+ * and owner guard (`PATCH`), and delete it with every session in it. Its sandbox routes are
+ * `agents.ts`: stop, reset, events, disk versions and secrets. Ids may
  * hold `/`, sent percent-encoded as one path segment. A token caller reaches only the ids its
  * workspace grants match, and the workspaces whose owner guard is its subject.
  */
@@ -243,13 +243,12 @@ export function workspaceRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => jsonResponse(200, await deleteWorkspace(c.env.tenant, idOf(c.req.param("workspaceId")), c.get("scope"))),
   );
 
-  // Its sandbox: stop, reset, events, disk versions and secrets, as an Agent's.
+  // Its sandbox: stop, reset, events, disk versions and secrets.
   agentRoutes(api, {
     base: "/v1/workspaces",
     param: "workspaceId",
     tag: "Workspaces",
     noun: "workspace",
-    workspaces: true,
     view: { read: getWorkspace, schema: WorkspaceView },
   });
 }

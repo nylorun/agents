@@ -248,30 +248,8 @@ export interface Environment {
    * setup): the setup runs once the version is written (`written`), and the seed stays until it is done.
    */
   diskSeed?: DiskSeed;
-  /**
-   * The agent manifest it was made from and the version it resolved then, which it runs. Every
-   * row protocol 16–18 writes has them; a workspace protocol 19 makes has none: its sandbox
-   * follows its sessions' versions (`sandboxAgent`).
-   */
-  manifestName?: string;
-  manifestVersion?: number;
-  /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-  manifestRef?: "tracking" | "pinned";
-  /** The hash of that manifest version. */
-  manifestHash?: string;
   /** `on`, or `off` once paused. */
   desiredState: "on" | "off";
-  /** The Agent it was forked from and the disk version it started from. */
-  forkedFrom?: { agent: string; disk: number | null };
-  /**
-   * The manifest version it moves to while it is outdated: it waits for its
-   * required secrets or its pod's next start. Absent when it runs the version it should.
-   */
-  targetVersion?: number;
-  /** A version that failed to start: a tracking Agent does not move to it again on its own. */
-  failedVersion?: number;
-  /** While a pod starts on a new version: what it ran before, which a failed start reverts to. */
-  startCheck?: AgentStartCheck;
 }
 
 /** An agent version a workspace's sandbox runs: its name, version and hash. */
@@ -279,17 +257,6 @@ export interface SandboxAgent {
   name: string;
   version: number;
   hash: string;
-}
-
-/** What a pod Agent ran before it started on a new version, and since when it starts. */
-export interface AgentStartCheck {
-  from: {
-    manifestVersion: number;
-    manifestHash: string;
-    applied: EnvironmentRecipe;
-    imageDigest?: string;
-  };
-  startedAt: string;
 }
 
 /** A pending seed of an Environment's disk (`disk_seed`). */
@@ -906,14 +873,8 @@ export interface Tx {
       version?: number;
       applied?: EnvironmentRecipe;
       appliedVersion?: number;
-      manifestVersion?: number;
-      manifestHash?: string;
-      manifestRef?: "tracking" | "pinned";
-      /** The agent version its sandbox now runs (protocol 19, whose workspaces name no manifest). */
+      /** The agent version its sandbox now runs. */
       sandboxAgent?: SandboxAgent;
-      targetVersion?: number | null;
-      failedVersion?: number | null;
-      startCheck?: AgentStartCheck | null;
       ownerUserId?: string | null;
       lastUsedAt?: string;
       diskOp?: DiskOperation | null;
@@ -994,8 +955,6 @@ export interface Tx {
   agentManifestVersions(name: string): Promise<AgentManifestRow[]>;
   /** Deletes every version of manifest `name`; how many there were. */
   deleteAgentManifest(name: string): Promise<number>;
-  /** How many Agents were made from each version of manifest `name` (deleting ones too). */
-  agentsOfManifest(name: string): Promise<Map<number, number>>;
   /** How many sessions pinned each version of agent `name` (`SessionDoc.definition`, protocol 19). */
   sessionsOfAgent(name: string): Promise<Map<number, number>>;
 

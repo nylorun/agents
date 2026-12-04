@@ -78,20 +78,17 @@ import {
   type RemovedBuiltinRefusal,
 } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
-import type { AgentManifestRow, AgentManifestSourceRecord, Environment, Tx } from "../store/types.js";
+import type { AgentManifestRow, AgentManifestSourceRecord, Tx } from "../store/types.js";
 import { resolveRecipe, type RecipeRequest } from "../sandbox/resolve.js";
 import { declaredSandboxes } from "../sandbox/share.js";
 import { ENABLE_PODS } from "../sandbox/placement.js";
 import { limitIssues, limitsInForce, manifestShapeIssues, readTenantLimits } from "./limits.js";
-import { triggerIssues } from "./triggers.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import type { AuthScope, TenantContext } from "./context.js";
 import { actorOf, fileErrors } from "./agents.js";
-import { moveAgent, planMove } from "./agent-versions.js";
 import { definitionFileIssues, openDefinitionFile, readDefinitionFile } from "./definition-files.js";
 import { fail } from "./http.js";
-import { protocolOf } from "./protocol.js";
 
 /** What a manifest's runtime section asks of an Agent's recipe, with the harness its loop names. */
 export function manifestRecipeRequest(manifest: Pick<AgentManifestV8, "harness" | "runtime">): RecipeRequest {
@@ -213,67 +210,17 @@ export function sectionChanges(before: Partial<AgentManifestV8> | undefined, aft
   return changes;
 }
 
-/** The Agents a save of version `to` moves, by when it applies, and those that stay behind. */
-interface Moves {
-  now: number;
-  nextStart: number;
-  secrets: number;
-  behind: number;
-}
-
-/**
- * Each live Agent of manifest `name` on another version than `to`, and whether a save of `to`
- * moves it: it tracks the manifest, is not moving to `to` already, and `to` did not fail to start on it.
- */
-async function agentsBehind(t: Tx, name: string, to: number): Promise<{ agent: Environment; moves: boolean }[]> {
-  return (await t.listEnvironments())
-    .filter((agent) => agent.manifestName === name && agent.pod?.desired !== "deleted" && agent.manifestVersion !== to)
-    .map((agent) => ({
-      agent,
-      moves: agent.manifestRef === "tracking" && agent.targetVersion !== to && agent.failedVersion !== to,
-    }));
-}
-
-/**
- * Plans (or with `apply`, makes) the move of each Agent that tracks manifest `version.name` to
- * `version`: each under its row lock, in the save's transaction.
- */
-async function moveTracking(t: Tx, version: AgentManifestRow, apply: boolean): Promise<Moves> {
-  const moves: Moves = { now: 0, nextStart: 0, secrets: 0, behind: 0 };
-  const now = new Date().toISOString();
-  for (const { agent: listed, moves: tracks } of await agentsBehind(t, version.name, version.version)) {
-    const agent = tracks && apply ? await t.environment(listed.id, { lock: true }) : listed;
-    if (!agent || !tracks) {
-      if (agent && agent.targetVersion !== version.version) moves.behind++;
-      continue;
-    }
-    const move = await planMove(t, agent, version, "tracking");
-    if (move.plan.applies === "refused") {
-      moves.behind++;
-      continue;
-    }
-    const applies = apply ? await moveAgent(t, agent, move, now) : move.plan.applies;
-    if (applies === "now") moves.now++;
-    else if (applies === "next_start") moves.nextStart++;
-    else if (applies === "secrets") moves.secrets++;
-  }
-  return moves;
-}
-
-/**
- * How many use each version of agent `name`: the Agents made from it (protocol 16–18), or the
- * sessions that pinned it (protocol 19, where an agent is a definition sessions run).
- */
-function usesOf(ctx: TenantContext, t: Tx, name: string): Promise<Map<number, number>> {
-  return protocolOf(ctx) === 19 ? t.sessionsOfAgent(name) : t.agentsOfManifest(name);
+/** How many sessions pinned each version of agent `name`. */
+function usesOf(t: Tx, name: string): Promise<Map<number, number>> {
+  return t.sessionsOfAgent(name);
 }
 
 /** What a save of `manifest` should tell its saver, though it would be saved. */
-function warningsOf(ctx: TenantContext, manifest: AgentManifestV8, to: number, moves: Moves | undefined): AgentManifestWarning[] {
+function warningsOf(ctx: TenantContext, manifest: AgentManifestV8): AgentManifestWarning[] {
   const warnings: AgentManifestWarning[] = [];
   const runtime = runtimeOf(manifest);
-  // Protocol 19: the Tenant's retention deletes unused workspaces, never a version's own setting.
-  if (protocolOf(ctx) === 19 && runtime.lifecycle?.deleteAfter !== undefined)
+  // The Tenant's retention deletes unused workspaces, never a version's own setting.
+  if (runtime.lifecycle?.deleteAfter !== undefined)
     warnings.push({
       code: "lifecycle_delete_after_ignored",
       message: `runtime.lifecycle.deleteAfter (${runtime.lifecycle.deleteAfter}) is ignored: the Tenant's retention (PUT /v1/tenant/sandbox lifecycle.deleteAfter) deletes workspaces a session made for itself once they go unused.`,
@@ -287,24 +234,6 @@ function warningsOf(ctx: TenantContext, manifest: AgentManifestV8, to: number, m
     warnings.push({
       code: "pods_unavailable",
       message: `runtime.kind pod needs sandbox pods, which this Tenant does not have: an Agent made from it is refused until then (${ENABLE_PODS}).`,
-    });
-  if (moves === undefined) return warnings;
-  const moved = moves.now + moves.nextStart + moves.secrets;
-  if (moved > 0) {
-    const parts = [
-      ...(moves.now > 0 ? [`${moves.now} at once`] : []),
-      ...(moves.nextStart > 0 ? [`${moves.nextStart} at their pod's next start`] : []),
-      ...(moves.secrets > 0 ? [`${moves.secrets} once their required secrets are set`] : []),
-    ];
-    warnings.push({
-      code: "agents_move",
-      message: `${moved} Agent${moved === 1 ? " tracks" : "s track"} ${manifest.name} and move${moved === 1 ? "s" : ""} to version ${to}: ${parts.join(", ")}.`,
-    });
-  }
-  if (moves.behind > 0)
-    warnings.push({
-      code: "agents_behind",
-      message: `${moves.behind} Agent${moves.behind === 1 ? " stays" : "s stay"} on an older version of ${manifest.name}: pinned, or ${moves.behind === 1 ? "it" : "they"} cannot move to version ${to} (move or fork ${moves.behind === 1 ? "it" : "them"}).`,
     });
   return warnings;
 }
@@ -364,7 +293,6 @@ async function errorsOf(
     ...limitIssues(runtime.limits, tenantLimits),
     ...manifestShapeIssues({ ...runtime, ...(manifest.description === undefined ? {} : { description: manifest.description }) }, runtimeLimits),
     ...(await fileErrors(t, runtime.files)),
-    ...triggerIssues(runtime.triggers, runtimeLimits),
   );
   // A skill's files count against the manifest's own skill limit, never above the Tenant's.
   const limitBytes = limitsInForce(tenantLimits, runtime.limits).skills.totalBytes;
@@ -472,11 +400,9 @@ async function saveManifest(
               },
             ]
           : folder.diagnostics;
-    const counts = await usesOf(ctx, t, name);
-    // Protocol 19: a session keeps the version it pinned, so a save moves nothing.
-    const moving = protocolOf(ctx) !== 19;
+    const counts = await usesOf(t, name);
     const checked = await errorsOf(t, manifest);
-    // The version as it would be saved, for the plan of the Agents it moves.
+    // The version as it would be saved.
     const row: AgentManifestRow = unchanged
       ? latest!
       : {
@@ -491,18 +417,17 @@ async function saveManifest(
         };
     if (options.dryRun) {
       const errors = [...(flow === undefined ? [] : [flow]), ...gaps, ...checked.errors];
-      // A save with errors moves nothing; one that changes nothing moves no Agent either.
-      const moves = errors.length > 0 || unchanged || !moving ? undefined : await moveTracking(t, row, false);
       return {
         name,
         from: latest?.version ?? null,
         to,
         unchanged,
         changes: unchanged ? [] : sectionChanges(latest?.body, manifest),
-        warnings: warningsOf(ctx, manifest, to, moves),
+        warnings: warningsOf(ctx, manifest),
         errors,
-        behind: moves?.behind ?? (moving ? (await agentsBehind(t, name, to)).length : 0),
-        moves: { now: moves?.now ?? 0, nextStart: moves?.nextStart ?? 0, secrets: moves?.secrets ?? 0 },
+        // A session keeps the version it pinned: a publish moves nothing.
+        behind: 0,
+        moves: { now: 0, nextStart: 0, secrets: 0 },
         ...(folder === undefined ? {} : { manifest, diagnostics: [...notes!], compiler: folder.compiler }),
         ...(document === undefined ? {} : { manifest, document }),
       };
@@ -534,7 +459,7 @@ async function saveManifest(
     if (checked.errors.length > 0) fail(400, checked.errors.join(" "));
     const folderNotes = notes === undefined ? {} : { diagnostics: [...notes] };
     if (unchanged)
-      return { manifest: viewOf(latest!, counts), unchanged: true, warnings: warningsOf(ctx, manifest, to, undefined), ...folderNotes };
+      return { manifest: viewOf(latest!, counts), unchanged: true, warnings: warningsOf(ctx, manifest), ...folderNotes };
     await t.insertAgentManifest(row);
     // Its files by hash, skills' and runtime files' alike, for the sweep that deletes unused ones.
     const shas = new Set(definitionFilesOf(loopManifestOf(manifest)));
@@ -542,12 +467,10 @@ async function saveManifest(
     // A folder's every file too: the version keeps its source.
     for (const entry of folder?.source.entries ?? []) shas.add(`sha256:${entry.sha256}`);
     if (shas.size > 0) await t.insertDefinitionFileUses(manifestFileOwner(name), hash, [...shas]);
-    // Every Agent that tracks the manifest moves to the new version.
-    const moves = moving ? await moveTracking(t, row, true) : undefined;
     return {
-      manifest: viewOf(row, await usesOf(ctx, t, name)),
+      manifest: viewOf(row, await usesOf(t, name)),
       unchanged: false,
-      warnings: warningsOf(ctx, manifest, to, moves),
+      warnings: warningsOf(ctx, manifest),
       ...folderNotes,
     };
   });
@@ -708,7 +631,7 @@ export async function diffAgentManifestSources(
 export async function getAgentManifest(ctx: TenantContext, name: string, version?: number): Promise<AgentManifestView> {
   return ctx.store.tx(async (t) => {
     const row = (await t.agentManifest(name, version)) ?? notFound(name, version);
-    return viewOf(row, await usesOf(ctx, t, name));
+    return viewOf(row, await usesOf(t, name));
   });
 }
 
@@ -716,7 +639,7 @@ export async function getAgentManifest(ctx: TenantContext, name: string, version
 export async function listAgentManifests(ctx: TenantContext): Promise<{ manifests: AgentManifestView[] }> {
   return ctx.store.tx(async (t) => {
     const manifests: AgentManifestView[] = [];
-    for (const row of await t.listAgentManifests()) manifests.push(viewOf(row, await usesOf(ctx, t, row.name)));
+    for (const row of await t.listAgentManifests()) manifests.push(viewOf(row, await usesOf(t, row.name)));
     return { manifests };
   });
 }
@@ -726,7 +649,7 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
   return ctx.store.tx(async (t) => {
     const rows = await t.agentManifestVersions(name);
     if (rows.length === 0) notFound(name);
-    const counts = await usesOf(ctx, t, name);
+    const counts = await usesOf(t, name);
     return {
       name,
       latest: rows[0]!.version,
@@ -750,23 +673,13 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
 export async function deleteAgentManifest(ctx: TenantContext, name: string): Promise<{ name: string; deleted: boolean }> {
   return ctx.store.tx(async (t) => {
     await t.lockAgentManifest(name);
-    if (protocolOf(ctx) === 19) {
-      let pinned = 0;
-      for (const n of (await t.sessionsOfAgent(name)).values()) pinned += n;
-      if (pinned > 0)
-        fail(409, `${pinned} session(s) run a version of agent ${name}: delete them first, or keep the agent.`, {
-          code: "agent_in_use",
-          details: { sessions: pinned },
-          fix: `Delete the sessions on ${name} (GET /v1/sessions?agent=${name}, then DELETE /v1/sessions/{id}), or keep the agent.`,
-        });
-      return { name, deleted: (await t.deleteAgentManifest(name)) > 0 };
-    }
-    let made = 0;
-    for (const n of (await t.agentsOfManifest(name)).values()) made += n;
-    if (made > 0)
-      fail(409, `${made} Agent(s) were made from agent manifest ${name}: delete them first, or keep the manifest.`, {
-        code: "manifest_in_use",
-        details: { agents: made },
+    let pinned = 0;
+    for (const n of (await t.sessionsOfAgent(name)).values()) pinned += n;
+    if (pinned > 0)
+      fail(409, `${pinned} session(s) run a version of agent ${name}: delete them first, or keep the agent.`, {
+        code: "agent_in_use",
+        details: { sessions: pinned },
+        fix: `Delete the sessions on ${name} (GET /v1/sessions?agent=${name}, then DELETE /v1/sessions/{id}), or keep the agent.`,
       });
     return { name, deleted: (await t.deleteAgentManifest(name)) > 0 };
   });

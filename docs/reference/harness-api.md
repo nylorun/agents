@@ -111,8 +111,8 @@ Which token:
 - `role` (optional): the role the session was opened with. The Runtime sends it only to our
   own harness, which picks `loop.compaction.roles.<role>` with it.
 - `memory` (`TurnMemorySchema`, optional): present when the version the session runs
-  sets `harness.memory`, which a protocol 19 Host never publishes, so it never sends it; a Host
-  started with `NYLORUN_RUNTIME_PROTOCOL=18` may. `access` (`read_write` or `read_only`, the same in every turn),
+  sets `harness.memory`, which the Runtime refuses to publish and to run, so it never sends it.
+  `access` (`read_write` or `read_only`, the same in every turn),
   `instructions` (the agent's own, after yours), and `index`: one line per memory, newest first,
   `- <path>` with ` — <description>` from its frontmatter, within the Runtime limits
   `memoryIndexLines` and `memoryIndexBytes` (`truncated` when some were left out). Pin the index

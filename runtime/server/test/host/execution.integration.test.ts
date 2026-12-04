@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { TenantStatusSchema } from "@nylorun/core/contracts";
+import { TenantStatusV19Schema } from "@nylorun/core/contracts";
 import {
   createRestateExecution,
   type RestateExecutionOptions,
@@ -524,7 +524,7 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
 
     const status = await until(
       async () =>
-        TenantStatusSchema.parse(
+        TenantStatusV19Schema.parse(
           await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()
         ),
       (s) => s.execution?.stuckInvocations.some((i) => i.status === "paused") ?? false,

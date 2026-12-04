@@ -359,10 +359,10 @@ export async function verifyIssuerToken(
     issuer: config.name,
     subject,
     scopes: scopesOf(config, payload),
-    // `*` reaches every Agent; no grant reaches none. Protocol 19: the agents' names, and the
-    // workspaces it reaches besides its own.
+    // The agents' names it opens sessions on, and the workspaces it reaches besides its own: `*`
+    // reaches every one; no grant reaches none.
     agents: render(config.agents ?? []),
-    ...(config.workspaces === undefined ? {} : { workspaces: render(config.workspaces) }),
+    workspaces: render(config.workspaces ?? []),
     expiresAt: payload.exp! * 1000,
     tokenId: jti,
     ...(verdict.kid !== undefined ? { keyId: verdict.kid } : {}),

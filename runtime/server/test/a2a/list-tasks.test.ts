@@ -234,7 +234,8 @@ describe("GetTask and the change feed", () => {
     }
     expect(turns.find((turn) => turn.turnId === turnId)).toMatchObject({
       sessionId: contextSessionId("a2a:acme", "support", "ctx-a"),
-      agentId: "support",
+      // The context's session runs in a workspace of its own.
+      agentId: expect.stringMatching(/^ws_/),
       status: "completed",
       a2a: { contextId: "ctx-a", taskId: first.id },
     });

@@ -30,7 +30,6 @@ import { newArtifactId } from "@nylorun/core/compatibility";
 import { lockedSession, type TenantContext } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
 import { discardBlobs } from "../tenant/deletions.js";
-import { protocolOf } from "../tenant/protocol.js";
 import { workspaceOfSession, totalSubject, type ArtifactQuota } from "./quota.js";
 
 const CONTENT_EPOCH_SETTING = "artifacts.content_epoch";
@@ -198,7 +197,7 @@ export async function commitFolderVersion(
     return await ctx.store.tx(async (t) => {
       // The session first, then the quota, then the artifact (the module's lock order).
       await lockedSession(t, input.sessionId);
-      const workspaceId = await workspaceOfSession(t, input.sessionId, protocolOf(ctx));
+      const workspaceId = await workspaceOfSession(t, input.sessionId);
       await t.lockArtifactQuota();
       const shas = [...files.keys()];
       const referenced = await t.referencedArtifactContent(shas);

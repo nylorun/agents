@@ -1,12 +1,12 @@
 /**
- * Agent manifest v9 (Host feature `agent-manifest-v9`): `PUT /v1/agent-manifests/{name}` takes an
- * agent as an Agent Plugin with its Runtime Configuration, as JSON or as an agent plugin folder.
- * The Runtime lowers it to the agent manifest v8 it runs, keeps the v9 document as saved, and
- * moves tracking Agents between v8 and v9 versions as between two v8 versions.
+ * Agent manifest v9 (Host feature `agent-manifest-v9`): `PUT /v1/agents/{name}` takes an agent
+ * as an Agent Plugin with its Runtime Configuration, as JSON or as an agent plugin folder. The
+ * Runtime lowers it to the agent manifest v8 it runs, keeps the v9 document as saved, and a
+ * session pins a v9 version as it pins a v8 one.
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HOST_PROTOCOL_18 as HOST_PROTOCOL, hashManifest } from "@nylorun/core/compatibility";
+import { HOST_PROTOCOL, hashManifest } from "@nylorun/core/compatibility";
 import { AGENT_FOLDER_MEDIA_TYPE, type AgentManifestV8, type AgentManifestV9 } from "@nylorun/core/contracts";
 import { lowerManifestV9 } from "@nylorun/core/define";
 import { pluginOf } from "@nylorun/core/engine";
@@ -15,7 +15,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { openSession, putAgent, saveManifest, writeManifest } from "./support/agents.js";
 
 const APP = "agent-manifest-v9-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "18" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "19" };
 const encoder = new TextEncoder();
 
 /** The tool names of each model call. */
@@ -72,10 +72,10 @@ describe("saving agent manifest v9", () => {
     expect(plan.status, JSON.stringify(plan.body)).toBe(200);
     expect(plan.body).toMatchObject({ name: "planner", from: null, to: 1, unchanged: false, errors: [], document: PLANNER });
     expect(plan.body.manifest).toEqual(lowerManifestV9(PLANNER));
-    expect((await call("GET", "/v1/agent-manifests/planner")).status).toBe(404);
+    expect((await call("GET", "/v1/agents/planner")).status).toBe(404);
 
     expect(await saveManifest(runtime.url, headers, PLANNER)).toBe(1);
-    const latest = await call("GET", "/v1/agent-manifests/planner");
+    const latest = await call("GET", "/v1/agents/planner");
     expect(latest.body).toMatchObject({ version: 1, hash: hashManifest(PLANNER as never), document: PLANNER });
     const lowered = latest.body.manifest as AgentManifestV8;
     expect(lowered).toEqual(lowerManifestV9(PLANNER));
@@ -124,7 +124,7 @@ describe("saving agent manifest v9", () => {
     }
     const saved = await call(
       "PUT",
-      "/v1/agent-manifests/reader",
+      "/v1/agents/reader",
       { format: "nylorun.folder.v2", entries: entries.map(({ path, size, sha256 }) => ({ path, size, sha256 })) },
       { "content-type": AGENT_FOLDER_MEDIA_TYPE },
     );
@@ -141,7 +141,7 @@ describe("saving agent manifest v9", () => {
 describe("an Agent on agent manifest v9", () => {
   it("runs a turn with the tools its Runtime plugins give", async () => {
     await saveManifest(runtime.url, headers, PLANNER);
-    await putAgent(runtime.url, headers, "planner", { manifest: "planner" });
+    await putAgent(runtime.url, headers, "planner", {} as never);
     const opened = await openSession(runtime.url, headers, "plan-1", { agent: "planner", ownerUserId: "ada" });
     expect(opened.status, await opened.clone().text()).toBe(200);
     const before = calls.length;
@@ -155,7 +155,7 @@ describe("an Agent on agent manifest v9", () => {
     expect(tools.some((name) => ["bash", "read", "nylorun__read", "read_artifact", "nylorun__read_artifact"].includes(name))).toBe(false);
   });
 
-  it("moves between v8 and v9 versions as between two v8 versions", async () => {
+  it("pins a session to its version across v8 and v9 versions", async () => {
     // Version 1: agent manifest v8, what an agent-folder/3 folder with nylorun-plan compiles to.
     const v8: AgentManifestV8 = {
       manifestSchemaVersion: 8,
@@ -171,26 +171,16 @@ describe("an Agent on agent manifest v9", () => {
       },
     };
     expect(await saveManifest(runtime.url, headers, v8)).toBe(1);
-    const agent = await putAgent(runtime.url, headers, "mover", { manifest: "mover" });
-    expect(agent).toMatchObject({ resolvedVersion: 1 });
+    await putAgent(runtime.url, headers, "mover", {} as never);
+    expect((await openSession(runtime.url, headers, "mover-1", { agent: "mover", ownerUserId: "ada" })).status).toBe(200);
 
     const v9: AgentManifestV9 = { manifestSchemaVersion: 9, name: "mover", plugin: { instructions: ["Move.", "Then rest."], plugins: [{ name: "nylorun-plan" }] } };
     const toV9 = await writeManifest(runtime.url, headers, v9);
     expect(toV9.status, JSON.stringify(toV9.body)).toBe(200);
-    expect(toV9.body).toMatchObject({ manifest: { version: 2 } });
-    const warnings = (toV9.body.warnings as { code: string }[]).map((warning) => warning.code);
-    expect(warnings).toContain("agents_move");
-    expect(warnings).not.toContain("agents_behind");
-    expect((await call("GET", "/v1/agents/mover")).body).toMatchObject({ resolvedVersion: 2 });
-
-    const back = await writeManifest(runtime.url, headers, { ...v8, harness: { ...v8.harness, instructions: ["Move again."] } } as AgentManifestV8);
-    expect(back.status, JSON.stringify(back.body)).toBe(200);
-    expect((back.body.warnings as { code: string }[]).map((warning) => warning.code)).not.toContain("agents_behind");
-    expect((await call("GET", "/v1/agents/mover")).body).toMatchObject({ resolvedVersion: 3 });
-
-    // Pinned back to the v9 version, then tracking again.
-    const pinned = await call("PUT", "/v1/agents/mover", { manifest: "mover@2" });
-    expect(pinned.status, JSON.stringify(pinned.body)).toBe(200);
-    expect((await call("GET", "/v1/agents/mover")).body).toMatchObject({ resolvedVersion: 2 });
+    expect(toV9.body).toMatchObject({ manifest: { version: 2 }, warnings: [] });
+    // The open session keeps version 1; a new one takes the v9 version.
+    expect((await call("GET", "/v1/sessions/mover-1")).body).toMatchObject({ agent: { name: "mover", version: 1 } });
+    expect((await openSession(runtime.url, headers, "mover-2", { agent: "mover", ownerUserId: "ada" })).status).toBe(200);
+    expect((await call("GET", "/v1/sessions/mover-2")).body).toMatchObject({ agent: { name: "mover", version: 2 } });
   });
 });

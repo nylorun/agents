@@ -1,5 +1,5 @@
 /**
- * Host tokens: what a pod Agent's join token and host token reach, and what they
+ * Host tokens: what a pod workspace's join token and host token reach, and what they
  * do not. The join is bound to the token's hash and the Sandbox's current pod; a host token is
  * accepted only by the Harness API listener, for a connection that hosts its sandbox alone; an
  * older epoch, an egress token, a run token or a forged token is refused; a host connection
@@ -53,8 +53,16 @@ async function until<T>(read: () => Promise<T> | T, ok: (value: T) => boolean): 
   throw new Error("timed out");
 }
 
+/** Workspace `id` with a pod: a session on agent `bot-pod` opened in it points its sandbox there. */
 async function pod(id: string) {
-  await putAgent(runtime.url, HEADERS, id, { manifest: "bot-pod" });
+  await putAgent(runtime.url, HEADERS, id, {} as never);
+  const opened = await call("PUT", `/v1/sessions/${encodeURIComponent(`pod-${id.replace(/\//g, "-")}`)}`, {
+    requestId: `pod-${id}`,
+    agent: "bot-pod",
+    workspace: id,
+    ownerUserId: "app:ada",
+  });
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const name = podName(tenantId, id, 0);
   await until(() => fake.podUid(name), (uid) => uid !== undefined);
   return name;
@@ -172,15 +180,15 @@ describe("host tokens", { timeout: 60_000 }, () => {
     await expect(
       channel.request("event", { sessionId: "someone-else", turnId: null, type: "environment.exec", payload: {} }),
     ).rejects.toMatchObject({ code: "run_not_held" });
-    // A session on another pod Agent is not served by this host.
-    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
+    // A session in another pod workspace is not served by this host.
+    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", workspace: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
     const refused = await call("POST", "/v1/sessions/ht-b/sandbox/read", { path: "x" });
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("agent_unavailable");
-    // A session on an Agent that is not a pod is never served by a host either: it has no
-    // sandbox to send there.
-    await putAgent(runtime.url, HEADERS, "ht/plain", { manifest: "bot-none" });
-    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
+    // A session on a version with no pod is never served by a host either: it has no sandbox
+    // to send there.
+    await putAgent(runtime.url, HEADERS, "ht/plain", {} as never);
+    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "bot-none", workspace: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
     expect(await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).toMatchObject({
       status: 404,
       body: { message: "Session has no sandbox" },
@@ -199,8 +207,8 @@ describe("host tokens", { timeout: 60_000 }, () => {
     expect(await closed).toContain("epoch");
     expect((await connect(first.hostToken)).status).toBe(401);
     expect((await connect(second.hostToken)).status).toBe(101);
-    // Stopping the Agent moves it again.
-    expect((await call("POST", "/v1/agents/ht%2Fa/stop")).status).toBe(200);
+    // Stopping the workspace's pod moves it again.
+    expect((await call("POST", "/v1/workspaces/ht%2Fa/stop")).status).toBe(200);
     await expect(hosts.renew(second.hostToken)).rejects.toBeInstanceOf(HostAuthError);
   });
 });

@@ -79,7 +79,6 @@ it.each([
       applicationKey: APP,
       vaultKek: null,
       modelProvider: model(stats),
-      protocol: 19,
     });
     try {
       const client = createClient({

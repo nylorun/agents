@@ -56,7 +56,7 @@ afterEach(async () => {
 
 describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
   it("runs the flow in a linked session and returns its output to the parent", async () => {
-    const tenant = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: provider });
+    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: provider });
     cleanups.push(() => tenant.close());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
     await client.agents.publish({ agent: lead });
@@ -113,7 +113,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
   });
 
   it("refuses a flow subagent whose inputSchema can't take the task, and gives a string one the task", async () => {
-    const tenant = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: provider });
+    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: provider });
     cleanups.push(() => tenant.close());
     const typed = Agent({ id: "research", description: "Researches a question and reports back." })
       .input(z.string())
@@ -169,7 +169,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
       }
       return provider(effect, signal);
     }) as ModelProvider;
-    const tenant = await startTestTenant({ protocol: 19, applicationKey: APP, modelProvider: stalled });
+    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: stalled });
     cleanups.push(() => tenant.close());
     cleanups.push(async () => release());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });

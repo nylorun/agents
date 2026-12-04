@@ -67,7 +67,6 @@ it("advertises transcript-events", () => {
 
 it("writes message.assistant per model step and tool.completed for Runtime-run tools", async () => {
   const runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     vaultKek: null,
     modelProvider: script(
@@ -162,7 +161,6 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
 
 it("pauses for approval on an MCP tool with an output schema, with the call id on the pause and the result, and no replayed duplicates", async () => {
   const runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     modelProvider: script(
       [{ text: "Saving it.", call: { name: "tools__save", args: { note: "hi" } } }],
@@ -249,7 +247,6 @@ it("pauses for approval on an MCP tool with an output schema, with the call id o
 
 it("writes one message.assistant for a step that said nothing, which history skips", async () => {
   const runtime = await startTestTenant({
-    protocol: 19,
     applicationKey: APP,
     modelProvider: async () => ({ output: [] }),
   });

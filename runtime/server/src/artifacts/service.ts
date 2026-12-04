@@ -37,7 +37,6 @@ import {
   type TenantContext,
 } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
-import { protocolOf } from "../tenant/protocol.js";
 import { discardBlobs, drainDeletions, queueBlobDeletions } from "../tenant/deletions.js";
 import {
   artifactQuota,
@@ -254,9 +253,8 @@ export async function uploadArtifact(
         fail(400, "Acting for a person, an artifact belongs to one of their sessions: name sessionId");
       if (input.sessionId !== undefined) await sessionOf(t, input.sessionId, access);
       sessionId = input.sessionId ?? null;
-      workspaceId = await workspaceOfSession(t, sessionId, protocolOf(ctx));
+      workspaceId = await workspaceOfSession(t, sessionId);
       if (input.workspaceId !== undefined) {
-        if (protocolOf(ctx) !== 19) fail(400, "workspace is a protocol 19 parameter");
         if (sessionId !== null && workspaceId !== input.workspaceId)
           fail(400, `Session ${sessionId} runs in workspace ${workspaceId}, not ${input.workspaceId}: name one of them.`);
         const workspace = await t.environment(input.workspaceId);
