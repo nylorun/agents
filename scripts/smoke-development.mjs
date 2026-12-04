@@ -63,7 +63,8 @@ try {
   await withStack({ name: "nylorun-dev-smoke", images, start: false }, async (stack) => {
     const controller = new AbortController();
     const app = await develop(
-      { studio: true, open: false, watch: true },
+      // Every sandbox is a pod: the examples' agents with one need the Tenant's cluster.
+      { studio: true, open: false, watch: true, sandboxes: true },
       {
         log,
         signal: controller.signal,

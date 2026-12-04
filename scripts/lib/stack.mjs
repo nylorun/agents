@@ -198,6 +198,19 @@ export async function createStack({
       stack.runtimeUrl = runtimeUrl;
       return { runtimeUrl, studioUrl: /^Studio\s+(\S+)/m.exec(stdout)?.[1] };
     },
+    /**
+     * `nylorun local sandbox enable --no-pull`: this Tenant's sandboxes as pods on the machine's
+     * local cluster (`kind-nylorun`, else OrbStack's or Docker Desktop's; NYLORUN_TEST_KUBE_CONTEXT
+     * names another), every sandbox being one. Pods reach the Docker host at
+     * NYLORUN_TEST_HOST_ADDRESS when set (172.17.0.1 for kind on Linux). The cluster must hold the
+     * images already (`kind load`), as CI loads them.
+     */
+    async enableSandboxes() {
+      const args = ["local", "sandbox", "enable", "--no-pull"];
+      if (env.NYLORUN_TEST_KUBE_CONTEXT) args.push("--context", env.NYLORUN_TEST_KUBE_CONTEXT);
+      if (env.NYLORUN_TEST_HOST_ADDRESS) args.push("--host-address", env.NYLORUN_TEST_HOST_ADDRESS);
+      await stack.nylorun(args, { timeout: 900_000 });
+    },
     /** `docker compose` on this Tenant's Compose project; returns stdout. */
     async compose(args, { check = true, echo = false } = {}) {
       const result = await exec("docker", composeArgs(...args), { env, echo });

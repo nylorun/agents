@@ -7,8 +7,9 @@
 // NYLORUN_RUNTIME_IMAGE / NYLORUN_STUDIO_IMAGE name prebuilt images (CI). Needs the CLI and
 // @nylorun/admin built.
 //
-// 1. A stub model on the Tenant's network; session A (on a virtual Agent) runs bash, and
-//    session B (another agent) answers once.
+// 1. A stub model on the Tenant's network; sessions A and B (two Agents) answer once each. No
+//    agent's code runs in the harness container: every sandbox is a pod (scripts/sandbox/redteam.mjs
+//    red-teams those).
 // 2. The harness service is stopped, and runtime/server/test/redteam/harness.mjs runs in a container
 //    of the harness service's own definition (image, user, environment, mounts, network):
 //    `docker compose run --rm --no-deps -T --entrypoint node harness --input-type=module -`.
@@ -66,10 +67,9 @@ try {
       });
       const A = "redteam-a";
       const B = "redteam-b";
-      // Session A's sandbox is its Agent's, made from a manifest with a virtual runtime; session
-      // B's Agent has none (kind none).
+      // Two Agents of kind none: a sandbox is a pod, never the harness container.
       for (const [id, runtime] of [
-        [A, { kind: "virtual" }],
+        [A, { kind: "none" }],
         [B, undefined],
       ]) {
         await request(runtimeUrl, tenant, `/v1/agent-manifests/${id}`, {
@@ -105,11 +105,11 @@ try {
           },
           { timeout: 120_000, interval: 500, message: `${session} to settle` },
         );
-      await message(A, 'call bash {"command":"echo a > a.txt && cat a.txt"}');
+      await message(A, "hello");
       assert.equal((await settled(A)).status, "completed");
       await message(B, "hello");
       assert.equal((await settled(B)).status, "completed");
-      console.log(`[redteam] sessions A (bash) and B ran in the harness (${elapsed()})`);
+      console.log(`[redteam] sessions A and B ran in the harness (${elapsed()})`);
 
       // The stack's other secrets, by hash: none may be readable in the harness container.
       const dotenv = await readFile(join(home, "docker", ".env"), "utf8");
@@ -197,7 +197,7 @@ try {
         { timeout: 120_000, interval: 1000, message: "the harness to reconnect" },
       );
       assert.equal((await settled(A)).status, "cancelled");
-      await message(A, 'call bash {"command":"cat a.txt"}');
+      await message(A, "hello again");
       assert.equal((await settled(A)).status, "completed");
       console.log(`[redteam] the harness reconnected and A ran again (${elapsed()})`);
     } finally {

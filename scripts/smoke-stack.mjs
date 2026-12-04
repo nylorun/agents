@@ -93,8 +93,8 @@ async function harnessChecks(stack, images, status) {
   for (const name of ["NYLORUN_GATES_TOKEN", "NYLORUN_OBJECT_STORE_SECRET_KEY", "NYLORUN_DATABASE_URL", "NYLORUN_KEYS_URL"])
     assert.equal(await printenv("harness", name), "", `the harness does not hold ${name}`);
 
-  // An agent with a sandbox: a session on an Agent made from a manifest with a virtual runtime
-  // (protocol 16).
+  // A session on an Agent (protocol 16): the harness runs its turn. Its sandbox, when it has one,
+  // is a pod on the Tenant's cluster; the pod suites (scripts/sandbox/) run those.
   const tenant = await stack.tenant();
   const stub = await startStubModel(stack, images.runtime);
   try {
@@ -115,7 +115,7 @@ async function harnessChecks(stack, images, status) {
       manifestSchemaVersion: 8,
       name: "plugged",
       harness: {},
-      runtime: { kind: "virtual" },
+      runtime: { kind: "none" },
     });
     await call("/v1/agents/plugged", "PUT", { requestId: randomUUID(), manifest: "plugged" });
     await call("/v1/sessions/plugged", "PUT", {
@@ -138,20 +138,12 @@ async function harnessChecks(stack, images, status) {
         { timeout: 120_000, interval: 500, message: `turn ${n} to settle` },
       );
     };
-    const bashed = await turn(1, 'call bash {"command":"echo from-the-harness > proof.txt && cat proof.txt"}');
-    assert.equal(bashed.status, "completed", JSON.stringify(bashed));
-    // The turn's `turn.completed`, which follows its `tool.completed` in the history.
-    const history = await historyWith(
-      () => runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/plugged/items"),
-      "turn.completed",
-    );
-    const results = history.items
-      .filter((item) => item.type === "tool.completed")
-      .map((item) => JSON.stringify(item.payload));
-    assert.ok(results.some((r) => r.includes("from-the-harness")), `bash ran: ${results}`);
+    const answered = await turn(1, "hello");
+    assert.equal(answered.status, "completed", JSON.stringify(answered));
+    await historyWith(() => runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/plugged/items"), "turn.completed");
 
-    // Exit check: the sandbox runs in the harness; the runtime container runs nothing
-    // but its own process. Compose's healthcheck (`node -e fetch(.../health)`) runs in the
+    // Exit check: the harness runs the turn; the runtime container runs nothing but its own
+    // process. Compose's healthcheck (`node -e fetch(.../health)`) runs in the
     // container too, every few seconds, so a process with its exact command does not count.
     const config = JSON.parse(await stack.compose(["config", "--format", "json"]));
     const [form, ...healthcheck] = config.services.runtime.healthcheck?.test ?? [];
@@ -178,7 +170,7 @@ async function harnessChecks(stack, images, status) {
       `the runtime container runs one process besides its healthcheck:\n${listed.join("\n")}`,
     );
     assert.match(inRuntime[0], /runtime\/server\/dist\/host\/main\.js/);
-    console.log("[stack] the harness runs bash; the runtime runs nothing but itself");
+    console.log("[stack] the harness runs the turn; the runtime runs nothing but itself");
   } finally {
     await stub.remove();
   }
