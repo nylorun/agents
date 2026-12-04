@@ -27,7 +27,7 @@ jobs:
   validate:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       checks: read
@@ -71,9 +71,9 @@ jobs:
       # check-example-assets (in release:check) needs the examples build.
       - run: npm run build --prefix examples
       # release:check smokes the packed starter on the Docker stack. Build its
-      # Runtime and Studio images once, for this runner only (amd64, loaded,
-      # never pushed), from the layer cache CI's images use (cache.yml writes it
-      # on main); the images job builds the published multi-arch images.
+      # Runtime, Studio and sandboxes images once, for this runner only (amd64,
+      # loaded, never pushed), from the layer cache CI's images use (cache.yml
+      # writes it on main); the images job builds the published multi-arch images.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the Runtime image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -91,11 +91,28 @@ jobs:
           tags: nylorun-studio:release-check
           load: true
           cache-from: type=gha,scope=stack-studio
+      - name: Build the sandboxes image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: sandboxes/Dockerfile
+          tags: nylorun-sandboxes:release-check
+          load: true
+          cache-from: type=gha,scope=stack-sandboxes
+      # The starter's agent has a sandbox, a pod: release:check smokes it on a kind cluster, as
+      # CI's smoke-starter does.
+      - uses: ./.github/actions/kind-sandboxes
+        with:
+          github-token: ${{ github.token }}
+          runtime-image: nylorun-runtime:release-check
       # Also checks nylorun's image pins against the plan.
       - run: npm run release:check -- --built
         env:
           NYLORUN_RUNTIME_IMAGE: nylorun-runtime:release-check
           NYLORUN_STUDIO_IMAGE: nylorun-studio:release-check
+          NYLORUN_SANDBOXES_IMAGE: nylorun-sandboxes:release-check
+          NYLORUN_TEST_KUBE_CONTEXT: kind-nylorun
+          NYLORUN_TEST_HOST_ADDRESS: 172.17.0.1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-packages
