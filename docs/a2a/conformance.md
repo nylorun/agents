@@ -2,10 +2,9 @@
 
 What the Nylorun Runtime serves of A2A 1.0, the choices a client should know, and the A2A TCK results for each release.
 
-The Nylorun Runtime serves A2A 1.0 on the JSON-RPC binding, for every Agent it
-serves over A2A. It passes the A2A TCK, apart from the failures listed with
-each release's results. This statement holds from `@nylorun/runtime`
-0.37.0-beta.
+The Nylorun Runtime serves A2A 1.0 on the JSON-RPC binding, for every agent
+it publishes. It passes the A2A TCK, apart from the failures listed with each
+release's results. This statement is for `@nylorun/runtime` 0.62.0-beta.
 
 ## What is served
 
@@ -19,7 +18,7 @@ each release's results. This statement holds from `@nylorun/runtime`
 | Task states        | All of them. An interrupted task continues on the same `taskId`.                                                                                                                                                                                                                |
 | Parts              | `text`, `raw`, `url`, and `data`, in and out. Artifacts carry the turn's files.                                                                                                                                                                                                 |
 | Extensions         | Declared on the card, activated with `A2A-Extensions`, and echoed when activated. All are optional: a client that activates none gets plain A2A 1.0. See [Profile v2](profile/v2.md).                                                                                    |
-| Agent Card         | One per Agent, from the Runtime and through `createA2aHandler()`'s `/.well-known/agent-card.json`. `pushNotifications` is true when the Runtime has a push secret, and `streaming` is false.                                                                                    |
+| Agent Card         | One per agent (`name`) or version (`name@n`), from the Runtime and through `createA2aHandler()`'s `/.well-known/agent-card.json`. `pushNotifications` is true when the Runtime has a push secret, and `streaming` is false.                                                        |
 | Errors             | A2A error codes, with `google.rpc.ErrorInfo`. A task another caller owns answers as not found.                                                                                                                                                                                  |
 
 ## Documented choices
@@ -28,8 +27,11 @@ each release's results. This statement holds from `@nylorun/runtime`
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Blocking `SendMessage`      | It waits up to the Runtime limit `a2aWaitMs`, 5 minutes by default. Past that, the answer is the task, still `WORKING`. Use `returnImmediately` and push for long tasks.                                                                                                                                      |
 | Approvals                   | An approval pauses the task as `AUTH_REQUIRED`, with the request under [`interactions/v1`](interactions/v1.md). A client without that extension sees a text question, and its text reply does not approve.                                                                                             |
-| A message to a busy context | It is queued and answered with the task that will take it. A client can ask for the stricter answer, `CONTEXT_BUSY`, with `metadata.delivery: "reject"`.                                                                                                                                                      |
-| Tools left out of a turn    | A new message may carry `metadata.removeTools`, an array of at most 256 tool names, each 1 to 256 characters, read as a session message's [`removeTools`](../run/sessions.md#leave-tools-out-of-a-turn) (Runtime 0.40 or later). Anything else is `InvalidParamsError` naming `message.metadata.removeTools`. |
+| A message to a busy context | It is queued and answered with the task that will take it. A client can ask for the stricter answer, `CONTEXT_BUSY`, with `metadata.delivery: "reject"`, or have the running turn take it before its next step with `metadata.delivery: "steer"` (Host feature `a2a-steer`); the task answered then carries `metadata.delivery`, `steered` or `queued`. |
+| The context's workspace     | A message that opens a context may name the workspace its session runs in, `metadata.workspace`: a workspace id, or a session id meaning its workspace. Without one, the session gets a workspace of its own. A workspace the session cannot run in is `InvalidParamsError` naming `message.metadata.workspace`. |
+| The context's model role    | A message that opens a context may name a model role, `metadata.role` (Host feature `model-roles`). A role the agent's version does not declare is `InvalidParamsError`. |
+| Tools left out of a turn    | A new message may carry `metadata.removeTools`, an array of at most 256 tool names, each 1 to 256 characters, read as a session message's [`removeTools`](../run/sessions.md#leave-tools-out-of-a-turn). Anything else is `InvalidParamsError` naming `message.metadata.removeTools`. |
+| A skill a person starts     | A new message may carry `metadata.skill`, one of the agent's skills, read as a session message's `skill` (Host feature `person-started-skills`). |
 
 ## Not served
 
@@ -51,5 +53,5 @@ push signing and retries, queued messages, and `ListTasks` paging.
 
 ## Latest TCK results
 
-The A2A TCK results are published with each Runtime release, starting with
-`@nylorun/runtime` 0.37.0-beta, together with that release's known failures.
+The A2A TCK results are published with each Runtime release, together with
+that release's known failures.

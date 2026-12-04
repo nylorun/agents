@@ -858,7 +858,7 @@ Additive, with two deprecations. Agent folders now hold flows (`flow.json`), sub
 `runtime.json` that `"extends"` a shared one, and are the documented way to write an agent;
 `nylorun init <path> --example`, `apply --agent`, `apply --watch`, `chat`, `check --json`,
 `export --folder`, `migrate folder` and `pull` work with them
-([cli/nylorun/README.md](../../cli/nylorun/README.md#agent-manifests-apply)).
+([cli/nylorun/README.md](../../cli/nylorun/README.md#agents-apply)).
 
 - **The three-file format is deprecated.** `agent.manifest.json` with its harness and runtime
   files is still read, and `nylorun apply` and `composeManifest` warn. `nylorun migrate folder
@@ -1735,7 +1735,7 @@ await createAdmin().toolPolicy.put({
 ```
 
 A rule can also refuse a call (`deny`) or test its input (`when`); see [Tool
-policy](./DEPLOYMENT.md#tool-policy). Approving is unchanged: the turn pauses (`turn.paused`) and
+policy](../run/tool-policy.md). Approving is unchanged: the turn pauses (`turn.paused`) and
 `session.approve(interactionId, approved)` answers it. A refused call now reaches the model as a
 failed result with the code `tool.denied`, and its `tool.completed` says `status: "failed"`. A
 session pinned to a manifest saved with `approval: "always"` keeps that approval until it ends.

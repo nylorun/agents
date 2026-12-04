@@ -12,8 +12,9 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 | Build: compose | [Subagents](./build/subagents.md) · [Flows](./build/flows.md) · [Pipe](./build/pipe.md) · [Switch](./build/switch.md) · [Parallel](./build/parallel.md) · [Map](./build/map.md) · [Loop](./build/loop.md) |
 | Build: harnesses | [Bring your own harness](./build/harness.md) · [Harness API](./build/harness-api.md) · [Examples](./build/examples.md) |
 | [Run](./run/README.md): configure | [Local Tenants](./run/tenants.md) · [Models](./run/models.md) · [Tool policy](./run/tool-policy.md) · [Runtime limits](./run/limits.md) · [CLI](./run/cli.md) |
-| Run: Agents | [Agents](./run/agents.md) · [Saving manifests](./run/agent-manifests.md) · [Secrets and credentials](./run/credentials.md) · [Triggers and wakes](./run/triggers.md) · [Agent memory](./run/memory.md) |
+| Run: agents and workspaces | [Publishing agents](./run/agents.md) · [Workspaces](./run/workspaces.md) · [Secrets and credentials](./run/credentials.md) · [Agent manifests are agents](./run/agent-manifests.md) |
 | Run: sessions | [Sessions](./run/sessions.md) · [Events](./run/events.md) · [Traces](./run/traces.md) · [Pauses and control](./run/control.md) · [Files](./run/files.md) · [Studio](./run/studio.md) |
+| Not in this release | [Agent memory](./run/memory.md) · [Triggers and wakes](./run/triggers.md) |
 | [A2A](./a2a/README.md) | [Profile v2](./a2a/profile/v2.md) · [Push notifications](./a2a/push.md) · [A2A client](./a2a/client.md) · [A2A conformance](./a2a/conformance.md) |
 | A2A extensions | [interactions/v1](./a2a/interactions/v1.md) · [effects/v1](./a2a/effects/v1.md) · [progress/v1](./a2a/progress/v1.md) · [telemetry/v1](./a2a/telemetry/v1.md) · [files/v1](./a2a/files/v1.md) |
 | Deploy | [Docker Compose](./deploy/vm.md) · [Kubernetes](./deploy/kubernetes.md) · [Agent Substrate](./deploy/substrate.md) · [Monitor](./deploy/monitor.md) |

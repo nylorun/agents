@@ -17,23 +17,26 @@ SDK call for each.
 
 ## JSON Schemas
 
-A manifest's files, and saved manifests, name these schemas in `$schema`, so an
-editor or a coding agent can check them:
+An agent's files, and the agent manifests the Runtime stores, name these schemas in `$schema`,
+so an editor or a coding agent can check them. `nylorun init` maps the folder files to them in
+`.vscode/settings.json`.
 
-| URL                                                                                    | Schema                                                                                         |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [`/schemas/agent-folder/v1/agent-md.4.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.4.json) | The frontmatter of an agent manifest's `AGENT.md`                                              |
-| [`/schemas/agent-folder/v1/trigger-md.json`](https://docs.nylorun.com/schemas/agent-folder/v1/trigger-md.json) | The frontmatter of a `triggers/<id>.md` file                                                   |
-| [`/schemas/agent-folder/v1/runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json)   | An agent manifest's `runtime.json`                                                             |
-| [`/schemas/agent-folder/v1/tool.json`](https://docs.nylorun.com/schemas/agent-folder/v1/tool.json)             | A `tools/<name>.json` file                                                                     |
-| [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json)               | An agent manifest's `mcp.json`                                                                 |
-| [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json)             | A `flow.json` file                                                                             |
-| [`/schemas/agent-manifest/v8.4.json`](https://docs.nylorun.com/schemas/agent-manifest/v8.4.json)               | An agent manifest, or the deprecated three-file format's `agent.manifest.json`                 |
-| [`/schemas/harness-manifest/v1.4.json`](https://docs.nylorun.com/schemas/harness-manifest/v1.4.json)           | The three-file format's `harness.manifest.json`                                                |
-| [`/schemas/runtime-manifest/v1.2.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json)           | The three-file format's `runtime.manifest.json`, or a folder's `runtime.json`                  |
-| [`/schemas/harness-api/v5.4.json`](https://docs.nylorun.com/schemas/harness-api/v5.4.json)                     | The messages and bodies of [Harness API](build/harness-api.md) 5, for a harness of your own |
+| URL | Schema |
+| --- | --- |
+| [`/schemas/agent-folder/v1/agent-md.6.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.6.json) | The frontmatter of an agent folder's `AGENT.md`, and of a subagent file `agents/<id>.md` |
+| [`/schemas/agent-folder/v1/runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json) | An agent folder's `runtime.json` |
+| [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json) | An agent folder's `mcp.json` |
+| [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json) | A flow's `flow.json` |
+| [`/schemas/agent-folder/v1/agent-plugin-md.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.json) | The frontmatter of an agent plugin folder's `AGENT.md` |
+| [`/schemas/agent-folder/v1/agent-plugin-runtime.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.json) | An agent plugin folder's `runtime.json`, its Runtime Configuration |
+| [`/schemas/agent-manifest/v8.7.json`](https://docs.nylorun.com/schemas/agent-manifest/v8.7.json) | An agent manifest, schema 8, or the deprecated three-file format's `agent.manifest.json` |
+| [`/schemas/agent-manifest/v9.json`](https://docs.nylorun.com/schemas/agent-manifest/v9.json) | An agent manifest, schema 9: an agent as an Agent Plugin |
+| [`/schemas/harness-manifest/v1.7.json`](https://docs.nylorun.com/schemas/harness-manifest/v1.7.json) | The three-file format's `harness.manifest.json` |
+| [`/schemas/runtime-manifest/v1.2.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json) | The three-file format's `runtime.manifest.json` |
+| [`/schemas/harness-api/v5.10.json`](https://docs.nylorun.com/schemas/harness-api/v5.10.json) | The messages and bodies of [Harness API](build/harness-api.md) 5, for a harness of your own |
 
-See [Agent manifests](build/agent-manifests.md#editor-schemas) and
-[Saving manifests](run/agent-manifests.md#three-files).
+Earlier ids stay served. A vendored plugin's `plugin.json` and `mcp.json` name the
+[Agent Plugins 1.0.0](https://agent-plugins.org) schemas instead. See
+[Agent manifests](build/agent-manifests.md).
 
-To declare outbound MCP servers an agent can use, see [MCP](build/mcp.md).
+To declare the remote MCP servers an agent can use, see [MCP](build/mcp.md).

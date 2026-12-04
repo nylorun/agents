@@ -78,8 +78,8 @@ description: "Answers questions about orders."
 You are hello. Answer briefly, and ask for the order id when you need it.
 ```
 
-MCP servers and skills go next to it. `npx nylorun init agents/hello --example`
-writes one of each. The same agent in TypeScript, with the tools of a remote MCP server, using
+MCP servers (`mcp.json`), skills (`skills/`) and a sandbox (`runtime.json`) go next to it.
+`npx nylorun init agents/hello --example` also writes an `mcp.json`. The same agent in TypeScript, with the tools of a remote MCP server, using
 the [Agents SDK](./docs/build/README.md):
 
 <!-- doc-test: typescript -->
@@ -93,7 +93,7 @@ export const hello = Agent({ id: "hello" })
 
 Next: [Tools](./docs/build/tools.md) ·
 [MCP](./docs/build/mcp.md) ·
-[Flow agents](./docs/build/flows.md) ·
+[Flows](./docs/build/flows.md) ·
 [Serve your users](./docs/build/README.md#serve-your-users)
 
 ## Self-host

@@ -1,9 +1,9 @@
 # Your project
 
-The generated tree, how it saves your agents, and where state lives.
+The generated tree, how it publishes your agents, and where state lives.
 
-`npm create @nylorun/agent@beta` writes a TypeScript app. It starts nothing
-and writes no `.nylorun/` — `nylorun start` does that.
+`npm create @nylorun/agent@beta my-agent` writes a TypeScript project and installs its
+dependencies. It starts nothing and writes no `.nylorun/`: `nylorun start` does that.
 
 ```text
 my-agent/
@@ -28,7 +28,17 @@ After `nylorun start`:
     credentials.json
 ```
 
-```ts title="src/main.ts"
+Start the project's Tenant and let it run sandboxes, then run the project:
+
+```sh
+npx nylorun@beta start
+npx nylorun@beta local sandbox enable   # once per Tenant
+npm run dev
+```
+
+`src/main.ts`, shortened:
+
+```ts
 import { readFile } from "node:fs/promises";
 import { createClient } from "@nylorun/agents";
 import { agents } from "../agents/index.js";
@@ -38,75 +48,80 @@ const { $schema: _, ...runtime } = JSON.parse(
   await readFile(new URL("../runtime/scratch.runtime.json", import.meta.url), "utf8"),
 );
 for (const agent of agents) {
-  const { manifest } = await client.agentManifests.save({ agent, runtime });
-  const made = await client.agents.put(agent.id, { manifest: agent.id });
-  console.log(`Saved agent ${agent.id} v${manifest.version} (Agent ${made.id} runs v${made.resolvedVersion})`);
+  const { manifest } = await client.agents.publish({ agent, runtime });
+  console.log(`Published agent ${agent.id} v${manifest.version}`);
+}
+
+const session = await client.createSession({ agent: agents[0]!.id, message: "Say hello." });
+for await (const event of session.observe()) {
+  // prints the assistant's reply, and stops when the turn ends
 }
 ```
 
-This process saves each agent in `agents/index.ts` to the Runtime as an
-[agent manifest](run/agent-manifests.md#in-the-starter), with the runtime
-section in `runtime/scratch.runtime.json`: a virtual workspace with no network,
-checked by the schema its `$schema` names
-(`https://docs.nylorun.com/schemas/runtime-manifest/v1.json`). It then makes
-the [Agent](run/agents.md) the agent's sessions run on, named after the
-agent, and exits. It runs no server: the Runtime runs the agents from their
-manifests, and no code of the project runs during a session.
+It publishes each agent in `agents/index.ts` as its next version, with the runtime section in
+`runtime/scratch.runtime.json`: kind `pod` (a sandbox on the Tenant's cluster, with its own
+`/workspace`) and no network. It then opens one session on the first agent, sends
+"Say hello.", prints the reply, and exits. No code of the project runs during a session: the
+Runtime runs the agents from what was published.
 
-The Agent tracks its manifest. Each save moves it to the new version in place,
-with its disk, secrets, and sessions, and each session's next turn runs the
-edit; a turn already running ends on its version. To keep the Agent on one
-version, pin it: `npx nylorun agents pin assistant <version>`.
+`createClient()` finds the Runtime through the Project link, or through `NYLORUN_RUNTIME_URL` and
+`NYLORUN_SERVER_KEY`. The session names no workspace, so it gets a workspace of its own, deleted
+with its last session. A session keeps the version it opened on: under `npm run dev`, each edit
+publishes a new version and opens a new session on it.
 
-The starter's assistant has no tools; a comment in `agents/assistant/agent.ts`
-shows how to add an [HTTP tool](build/tools.md). A code tool
-(`tool({ run })`) is refused when it is saved.
+Until `local sandbox enable` has run, publishing works but the session is refused with
+`409 workspace_unavailable`. An agent that needs no sandbox can use `"kind": "none"`.
 
-An agent can also be written as an [agent manifest](build/agent-manifests.md),
-an `AGENT.md` with optional JSON files, or a flow of agents (`flow.json`),
-with no TypeScript. `nylorun` writes, checks, and saves one, and talks to its
-Agent:
+The starter's assistant has no tools. A comment in `agents/assistant/agent.ts` shows how to add
+a remote [MCP server](build/mcp.md). A code tool (`tool({ run })`) is refused when it is
+published.
+
+## Agent folders
+
+An agent can also be a folder of Markdown and JSON, with no TypeScript: `AGENT.md`, and
+`mcp.json`, `skills/`, and `runtime.json` when it needs them. `nylorun` writes, checks, and
+publishes one, and talks to it:
 
 ```sh
-npx nylorun init agents/hello --example
-npx nylorun check agents/hello
-npx nylorun apply agents/hello --agent
-npx nylorun chat hello
+npx nylorun@beta init agents/hello --example
+npx nylorun@beta check agents/hello
+npx nylorun@beta apply agents/hello
+npx nylorun@beta chat hello
 ```
 
-`init <path>` names the agent after the path's last segment, and `--example`
-adds an HTTP tool, an MCP server, and a trigger, each explained in its
-`README.md`. `apply --agent` saves the folder and makes the Agent `hello` from
-it, or moves it to the new version.
+`init <path>` names the agent after the path's last segment, and `--example` adds an `mcp.json`
+and a `README.md` that explains it. `check` compiles the folder offline. `apply` publishes its
+next version. See [Agent manifests](build/agent-manifests.md).
 
 ## Scripts
 
-| Script  | Command                                                | Role                                                                   |
-| ------- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `dev`   | `tsx watch --env-file-if-exists=.env src/main.ts`      | Save the agents and make their Agents, and again on every source edit. |
-| `build` | copy the `agents` assets and `runtime/`, and run `tsc` | Produce `dist/`.                                                       |
-| `start` | `node dist/src/main.js`                                | Save the agents and make their Agents once, as a deploy step.          |
-| `check` | `tsc --noEmit`                                         | Typecheck.                                                             |
+| Script | Command | Role |
+| --- | --- | --- |
+| `dev` | `tsx watch --env-file-if-exists=.env src/main.ts` | Publish the agents and run one session, and again on every source edit. |
+| `build` | copy the `agents` assets and `runtime/`, and run `tsc` | Produce `dist/`. |
+| `start` | `node dist/src/main.js` | Publish the agents and run one session, once, as a deploy step. |
+| `check` | `tsc --noEmit` | Typecheck. |
 
-Production dependencies are `@nylorun/agents` and `zod`. The project does not
-install the CLI, Studio, or Runtime; run them with `npx`.
+Production dependencies are `@nylorun/agents` and `zod`. The project does not install the CLI,
+Studio, or Runtime; run them with `npx`.
 
 ## Where state lives
 
-| Location                     | Contents                                                                        | Commit? |
-| ---------------------------- | ------------------------------------------------------------------------------- | ------- |
-| Project `.nylorun/`          | Tenant link, application key, and management key.                               | No      |
-| `~/.nylorun/tenants/<name>/` | Tenant files, Docker compose, vault key. `NYLORUN_HOME` replaces the directory. | No      |
-| Docker volumes               | Postgres, Restate, s2-lite, object store, workspaces.                           | No      |
-| `.env`                       | One-time model seed.                                                            | No      |
+| Location | Contents | Commit? |
+| --- | --- | --- |
+| Project `.nylorun/` | Project link, application key, and management key. | No |
+| `~/.nylorun/tenants/<name>/` | The Tenant's Host root: its files, Docker Compose files, and vault key. `NYLORUN_HOME` replaces the directory. | No |
+| Docker volumes | Postgres, Restate, S2, the object store (RustFS), and `workspaces`. | No |
+| The cluster's namespace `nylorun-sbx-<tenant>` | The workspaces' sandbox pods and their volumes. | No |
+| `.env` | The model provider the first `start` seeds. | No |
 
 Deleting `.nylorun/` unlinks the project without deleting the Tenant. Run
-`npx nylorun start --tenant <name>` to attach again.
+`npx nylorun start --tenant <name>` to link it again.
 
-Outside this machine, set `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY`
-instead of relying on the link. See [Docker Compose](deploy/vm.md).
+Outside this machine, set `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` instead of relying on
+the link. See [Docker Compose](deploy/vm.md).
 
 ## Next step
 
 - [Build](build/README.md): Change the agent and add tools.
-- [Serve your users](build/README.md#serve-your-users): Put agents behind your own sign-in.
+- [Local Tenants](run/tenants.md): Start, stop, and reset the Tenant.

@@ -1,232 +1,284 @@
 # Studio
 
-Open the local dashboard to run sessions and see a Tenant's Agents, manifests, and settings.
+Open the local dashboard to run sessions and see a Tenant's agents, workspaces, and settings.
 
 `nylorun start` prints Studio's URL, `http://localhost:4161` by default. Open
 it in a browser on the same machine: Studio needs no login on its loopback
-address. To open it from the terminal:
+address. To sign a browser in from the terminal:
 
 ```sh
 npx nylorun studio
 ```
 
-Behind a sign-in proxy, or embedded in another app, Studio keeps that
+`nylorun studio` starts the Tenant if needed and opens Studio signed in for 30
+days. Behind a sign-in proxy, or embedded in another app, Studio keeps that
 sign-in.
 
-Studio is the dashboard for this Tenant only, and each Tenant has its own
-port. It opens on the **Agents** list. A Tenant with no Agents yet shows its
-name, id, and the Runtime's status; the Agents appear when the first is made.
+Studio is the dashboard for one Tenant, and each Tenant has its own port. Its
+pages live under `/tenants/<id>`, and `/` redirects there. It opens on the
+sessions. A Tenant with no agents and no sessions shows its name, id, and the
+Runtime's status until the first agent is published.
+
+Studio is one more client: everything it does, the CLI and the SDK do too.
 
 ## Sidebar
 
-| Item                   | Opens                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| The Tenant, at the top | [The Tenant](#the-tenant) page, beside the Runtime's status.                                                             |
-| **Agents**             | The [Agents list](#agents-list).                                                                                         |
-| Each Agent under it    | Its [Agent page](#agent-page). A dot shows its state, and a count shows only when its sessions wait on a person or fail. |
+| Item                   | Opens                                                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Tenant, at the top | [The Tenant](#the-tenant) page (`/tenant`), with its short id and the Runtime's status.                                                                  |
+| **New session**        | The [new-session picker](#new-session).                                                                                                                  |
+| **Agents**             | The [agents](#agents) (`/agents`). Each agent is listed under it with its latest version.                                                                |
+| **Sessions**           | The [sessions](#sessions) (`/sessions`). The eight newest are listed under it, each with a status dot. A count shows how many wait on a person.          |
+| **Workspaces**         | The [workspaces](#workspaces) (`/workspaces`). Kept workspaces are listed under it; the ones sessions made for themselves are only counted.              |
 
-Hovering an Agent shows **+**, which opens a new session on it as
-`local-developer`. An Agent whose owner guard names another owner offers none.
+Hovering a workspace in the sidebar shows **+**. It opens a session in that
+workspace at once, on the agent its sandbox was last pointed at. A workspace
+whose owner guard names another owner offers none.
 
-Sessions, manifests, models, and artifacts have no sidebar item: each opens
-from the Agent or the Tenant it belongs to. Links to `/sessions`,
-`/agent-manifests`, `/settings`, and `/artifacts` still open their place.
+The header's **Refresh** reads the open page again.
 
-## Agents list
+## Sessions
 
-The **Agents** list (`/agents`) has one row per
-[Agent](agents.md): its id and labels, the manifest version it runs
-(`triage@3`, tracking the manifest or pinned), its state (the reasons in a
-tooltip), its kind, its sessions and how many wait on a person, and its last
-activity. Agents that need input come first, then failing ones, then the rest
-by last activity. Search by id or manifest, and filter by state, manifest,
-owner, or label; selecting a manifest or a label in the table filters on it.
-Each row's ⋯ opens the Agent, opens a **New session** on it, or copies its id.
+The sessions list (`/sessions`) has one row per [session](sessions.md),
+newest activity first: its id, the agent version it pinned (`triage@3`), its
+workspace, who started it, its last activity, and its status. Search it, or
+filter by **Agent**, **Workspace**, and **Status** (`?agent=<name>`,
+`?workspace=<id>`, `?status=`). A row's ⋯ has **Open**, **Open its
+workspace**, **New session in its workspace…**, and **Copy session id**.
 
-**New Agent** makes one from a saved manifest: the manifest, **Track the
-latest** or a version to pin, its id, its owner guard (`local-developer`, the
-owner of Studio's sessions, by default), and labels. Making an Agent opens no
-session.
+### New session
 
-## Agent page
+**New session** opens the picker. It sets:
 
-An Agent's page (`/agents/<id>`) is a dashboard of the manifest version it
-runs. Its header names that version (linked to it), whether it tracks the
-manifest or is pinned, its kind, its owner guard, and its labels, with **New
-session** and a ⋯ menu:
+| Field                   | Sets                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Agent**               | The agent to run.                                                                                                                            |
+| **Version**             | **The latest**, or an earlier version. A session keeps the version it opens on.                                                              |
+| **Runs in**             | **A workspace of its own** (the default, not kept), **An existing workspace** (found by id or metadata), or **An earlier session's workspace**. |
+| **Metadata (optional)** | The session's own keys, one `key=value` per line.                                                                                            |
 
-| Action                    | Does                                                                                                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Edit labels and owner** | Change its labels and owner guard.                                                                                                                                                                                      |
-| **Stop compute**          | For a pod: stop its sandbox.                                                                                                                                                                                            |
-| **Reset disk**            | For a pod: start it again on a new, empty volume.                                                                                                                                                                       |
-| **Fork into a new Agent** | Make a new Agent from a manifest version, with a disk that starts as a snapshot, a disk version, or empty, and the secrets the new version declares. **Check** shows the plan first. See [Fork](agents.md#fork). |
-| **Delete Agent**          | Delete it, its secrets, its disk, its disk versions, and its memories.                                                                                                                                                  |
+**Open session** opens it as `local-developer` and shows its page. This is
+`PUT /v1/sessions/{id}` with `agent`, `workspace`, and `metadata`; see
+[Sessions](sessions.md) and [Workspaces](workspaces.md). A refusal shows the
+Runtime's message and its fix. For example, `409 workspace_sandbox_mismatch`
+means another session in that workspace is running a version with other
+sandbox settings.
 
-Reset and Delete say how many sessions run on the Agent before they act.
+The picker also opens from an agent (**New session on vN…**), a workspace's
+**New session**, and a session row's ⋯, set to that version or workspace.
 
-Each tab is a table with a search, filters, and a count. A row's actions are
-behind its ⋯, and a row opens its details in a panel on the right. The page
-opens on **Sessions**:
+## Session
 
-| Tab           | Shows                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sessions**  | The sessions on it, by last activity, filtered by who started them and their status. A row opens the [session](#session).                                                                                                                                                                                                                                              |
-| **Triggers**  | Its [triggers](triggers.md): each one's schedule in words, the session its runs go to, its next run, and its status, with **Run now**, **Pause**, **Resume**, and **Copy webhook URL**. Below, every run, newest first.                                                                                                                                         |
-| **Artifacts** | What its sessions made, and the input files its runtime copies in. A row opens the artifact.                                                                                                                                                                                                                                                                           |
-| **Memory**    | Its [memory](memory.md): each memory with its description, version, and who changed it last. A row opens its content and history; **Delete** removes it.                                                                                                                                                                                                        |
-| **Disk**      | Its [disk versions](agents.md#disk-versions), newest first: **Snapshot now** keeps one, and a row's **Restore**, **Fork into a new Agent**, **Delete**, and **Browse** (its files and changes). Not shown for kind `none`.                                                                                                                                      |
-| **Activity**  | Its events, newest first: its lifecycle and the connections its sandbox opened, filtered by type and result.                                                                                                                                                                                                                                                           |
-| **Vault**     | Its [secrets](credentials.md): each slot its manifest version declares, with its type, what uses it, and whether it has a value. **Set value** asks only for the value; the slot gives the rest. Values are never shown. A secret no slot declares can only be deleted.                                                                                         |
-| **Manifest**  | The version it runs as a readable spec: the harness section (instructions, tools, skills, MCP servers, memory), then the runtime section (compute, lifecycle, network, setup and input files, secret slots, triggers, limits). Each HTTP tool and MCP server notes the [tool policy](tool-policy.md) rules on it. A row opens its part of the manifest as JSON. |
+A session's page is `/sessions/<id>`. Its header shows the session's id (click
+to copy), its status, the context the agent sent at its last model call, and a
+link to its workspace. A button hides the inspector; the browser remembers the
+choice.
 
-The **Manifest** tab's ⋯ moves the Agent within its manifest (see
-[Versions](agents.md#versions)), shows the whole manifest, or opens all
-its versions:
+The chat opens at the newest message. Assistant replies render as Markdown,
+and a message shows its time and a ⋯ menu (**Copy text**, **View event**) on
+hover. **Enter** sends and **Shift+Enter** adds a line. While a turn runs, the
+button stops the turn, as `session.cancel()` does. To attach files, use the
+paperclip, or paste or drop them onto the message box. Studio uploads each file
+into the session and sends the message as text and file parts. See
+[Files](files.md). The model picker under the box sets this session's own
+model; **Tenant model** clears it. See [Models](models.md).
 
-| Action                           | Does                                                               |
-| -------------------------------- | ------------------------------------------------------------------ |
-| **Pin** / **Track the manifest** | Keep it on the version it runs, or follow every version saved.     |
-| **Move to vN**                   | For a pinned Agent, move it to another version.                    |
-| **Restart**                      | For a pod that waits to start on a new version: apply it now.      |
-| **Retry**                        | For a pod whose start on a version failed: try that version again. |
+Each tool call shows its tool, its server or skill, and its plugin. An MCP tool
+shows as `server / tool`, with the name the model called it by when that
+differs, such as `github / create_issue (as github__create_issue)`. A tool call
+whose result was stored as an artifact links to it.
 
-Links to the tabs an Agent page had before still open their place:
-`?tab=overview` opens Sessions, `secrets` Vault, `setup` Manifest, and
-`events` Activity.
+A turn paused by the [tool policy](tool-policy.md) shows an approval card for
+each held call: its tool, why it is held, and its input. **Approve** sends that
+exact call; **Deny** fails it to the model as `tool.denied`. See
+[Control](control.md).
 
-Studio is one more client: any credential that may write Agents does the same
-with the CLI or the SDK.
+### Inspector
+
+The inspector has four tabs, the same for an agent and a flow:
+
+| Tab        | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Agent**  | **Version**: the agent version the session pinned, named `name@n`, laid out as a spec or as JSON. **Workspace**: where the session runs. It shows the workspace (with **Open workspace**), whether it is kept, its sandbox, harness, and allowed hosts, what its MCP servers get from the workspace's secrets, its disk, the connections its sandbox opened during this session's turns, and the other sessions in it. Read-only. |
+| **Files**  | **Workspace**: the files of the workspace the session runs in, from every session there and its uploads. **This session**: the session's own files. A file opens in the artifact inspector.                                                                                                                                                                                                                                         |
+| **Events** | **Log**: history and live events, in three views: **Agent** (what the agent saw and did), **Runtime** (what the Runtime did to the session), and **All**. Filter by agent and type, and export as JSON or CSV. **Trace**: a turn's [trace](traces.md) as a waterfall; a span's **Open event** opens its log row, and an event's **Open trace** opens its turn. A flow adds **Progress** (its stages, live) and **Iterations**, and opens on Progress. See [Events](events.md). |
+| **Usage**  | What the session cost: tokens by kind (cached, uncached, cache write, output), one bar per model call, compactions, the calls by turn, and subagents. A call's **View event** opens it in the Events tab. See [Models](models.md).                                                                                                                                                                                                     |
+
+`?inspector=` names the tab and `?view=` its view. Older names still open their
+place: `manifest` opens Agent (`view=deployed` its Workspace view),
+`environment` opens Agent's Workspace view, `record` and `artifacts` open
+Files, and `tree` and `iterations` open the Events tab's flow views.
+
+## Agents
+
+The agents list (`/agents`) has one row per [agent](agents.md): its name and
+description, its latest version (marked when published from a folder), the
+kind of sandbox its sessions get (`pod` or `none`), how many workspaces' sandboxes
+were last pointed at it, and when it was saved. Search by name or description,
+and filter by **Kind**, **Driven by** (Model loop or Flow), and **Workspaces**
+(In use or None yet).
+
+A row opens the agent beside the list (`/agents/<name>?version=<n>`), with a
+**Version** picker, its description, the workspaces whose sandbox runs it, and
+three views:
+
+| View         | Shows                                                                                                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Spec**     | The version as a readable spec: its harness section, then its runtime section, one line each. A line opens its part of the manifest as JSON. A flow's stages are drawn first.                                                         |
+| **Source**   | The folder the version was published from, read-only, as a tree. Each file is marked when it was added or changed since the version before; removed files come last. A file opens as text, or as its size. A JSON version has no source. |
+| **Sessions** | The sessions on the version shown, or on any version, each with its version, workspace, and status.                                                                                                                                    |
+
+The agent's ⋯ has **New session on vN…**, **New workspace from vN…** (makes a
+workspace whose first session runs that version), **View JSON**, and **Copy
+name**.
+
+Agents are not edited in Studio. Edit the agent's folder and publish its next
+version with `nylorun apply`, or with **Upload folder…** on the list's toolbar.
+Upload folder picks a directory in the browser, leaves out `.git`, `.hg`,
+`.svn`, and `node_modules` as `nylorun apply` does, uploads the files the
+Runtime does not hold yet, and shows the plan: what would change, its errors
+and warnings, and the compiler's diagnostics by file, line, and column.
+**Save vN** publishes it, refused if another publish came in between, and
+opens its Source view. The folder needs an `AGENT.md` at its top. See
+[Agents](agents.md) and [Agent manifests](../build/agent-manifests.md).
+
+Studio does not delete agents. Use `nylorun agents rm`.
+
+## Workspaces
+
+The workspaces list (`/workspaces`) has one row per
+[workspace](workspaces.md): its id and metadata, the agent version its sandbox
+was last pointed at (**Sandbox of**), its state, its kind (`· own` when a
+session made it for itself), its sessions and how many wait on a person, and
+its last activity. Workspaces that need input, then failing ones, come first.
+Search by id or agent, and filter by state, agent, owner, keep, and metadata.
+
+**New workspace** makes a kept workspace: its **ID**, **Owner (optional)** (the
+owner guard, `local-developer` by default), **Metadata**, and the **Agent** and
+**Version** its first session runs. **Create workspace** makes it and opens
+that session.
+
+A workspace's page (`/workspaces/<id>`) names the agent version its sandbox was
+last pointed at, whether it is kept, its kind, its owner, and its metadata.
+It has **New session** and a ⋯ menu:
+
+| Action                                         | Does                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Edit metadata and owner…**                   | Change its metadata and owner guard.                                                     |
+| **Keep until deleted** / **Stop keeping it…**  | Set `keep`. A workspace that is not kept is deleted once unused for the Tenant's retention. |
+| **Stop compute**                               | For a pod: stop its sandbox.                                                             |
+| **Reset disk…**                                | For a pod: start it again on a new, empty volume.                                        |
+| **Delete workspace…**                          | Delete it, its vault, its disk, its disk versions, and every session in it.              |
+
+Its tabs (`?tab=`) each hold one table. A row opens its details on the right.
+It opens on **Sessions**:
+
+| Tab          | Shows                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sessions** | The sessions in it, by last activity, filtered by who started them and their status.                                                                          |
+| **Files**    | What its sessions made and were sent, what was uploaded into it, and the input files its sandbox copies in.                                                   |
+| **Disk**     | Its disk versions, newest first. **Snapshot now** keeps one; a row's **Browse**, **Restore…**, and **Delete…**. Not shown for kind `none`.                   |
+| **Activity** | Its `workspace.*` events, newest first: its lifecycle and the connections its sandbox opened, filtered by type and result.                                    |
+| **Vault**    | Its [secrets](credentials.md): each slot the agent version declares, with its type, what uses it, and whether it is set. **Set value** asks only for the value. Values are never shown. A secret no slot declares can only be deleted. |
 
 ## The Tenant
 
 Selecting the Tenant at the top of the sidebar opens its page (`/tenant`). Its
 header names the Tenant, its id, the model it runs, its sandbox, and how many
-Agents and sessions it holds. Its ⋯ copies the id and resets the Tenant:
-**Reset sessions…**, **Reset Agents…**, or **Reset everything…**, each after a
-confirm, as `nylorun tenant reset` does (see
-[Reset a Tenant](tenants.md#reset-a-tenant)).
+workspaces and sessions it holds. Its ⋯ has **Copy Tenant ID** and the resets,
+each after a confirm, as `nylorun tenant reset` does (see
+[Local Tenants](tenants.md)):
 
-The tabs follow in the order an Agent's turn meets them. The page opens on
-**Status**:
+| Action                 | Deletes                                                                                                   |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Reset sessions…**    | Every session, and every workspace a session made for itself. Agents, kept workspaces, and settings stay. |
+| **Reset workspaces…**  | Every workspace, with its vault, its disk, and every session in it. Agents and settings stay.             |
+| **Reset everything…**  | Every session, workspace, agent, and artifact, with model usage and budgets. Models, settings, tool policy, limits, and keys stay. |
 
-| Tab             | Shows                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | The Tenant's checks (store, scheduler, model, schema), what runs it (harness, sandbox, event streams), and what it holds, each row linked to the tab that configures it.                                                                                                                                                                                                          |
-| **Manifests**   | Its [agent manifests](#manifests).                                                                                                                                                                                                                                                                                                                                                |
-| **Models**      | The providers it has a credential for, the one it runs, and what each model reads. See [Models](models.md).                                                                                                                                                                                                                                                                |
-| **Compute**     | The sandbox the Runtime chose and the backends it found, the most an Agent's runtime section may ask for, where harnesses may run, and what artifacts and skills may hold. **Edit compute settings…** saves only what it changes.                                                                                                                                                 |
-| **Tool policy** | The [tool policy](tool-policy.md)'s rules, strictest first. A row opens one to edit; **Add rule** adds one. The policy is saved whole.                                                                                                                                                                                                                                     |
-| **Limits**      | The [Runtime limits](limits.md) by area, each beside its default, with a changed one in bold, including an **Agent folders** group. A row opens one to edit in its unit; **Reset to default** drops it.                                                                                                                                                                    |
-| **Usage**       | What model calls used today, this month, and in all, and the [budgets](models.md#usage-and-budgets) with what each period used. A row edits a budget; **Add budget** adds one.                                                                                                                                                                                             |
-| **Traffic**     | How the Runtime is running, read live from the runtime's and the gateway's `/metrics` every 10 seconds: API requests by route and client, model calls and tokens, MCP tool calls, turns, queue waits, egress, and dropped telemetry, with counts since each process started, the current rate, and p50 and p95. Nothing is stored. See [Monitor](../deploy/monitor.md#in-studio). |
-| **Keys**        | The application keys and signing keys, read-only: make, rotate, and revoke them with `nylorun tenant keys` and `nylorun tenant signing-keys`.                                                                                                                                                                                                                                     |
-| **Audit**       | The Tenant's audit, newest first: keys, signing keys, tool policy and settings changes, Agents' secrets written and used, and Studio sign-ins, each with who acted. A type filter and **Load more**. See [Monitor, Audit](../deploy/monitor.md#audit).                                                                                                                            |
+A reset waits for the turns in progress to end.
 
-### Manifests
+The tabs follow in the order a turn meets them. The page opens on **Status**:
 
-The **Manifests** tab lists the Tenant's
-[agent manifests](agent-manifests.md): each name with its description,
-its latest version, the kind of Agent it makes (`flow · …` for a flow), how
-many Agents were made from it, and when it was saved. A version saved from an
-[agent manifest](../build/agent-manifests.md) is marked beside its number. Search
-by name or description, and filter by kind, by what drives it (**Driven by**: Model loop or Flow), and
-whether any Agent was made from it.
-
-A row opens the manifest beside the list, with a version picker, its
-description, the Agents made from it (each with the version it runs), and two
-views of the version:
-
-| View       | Shows                                                                                                                                                                                                                                                                                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Spec**   | The version as a readable spec, its **Harness** section, then its **Runtime** section, one line each. A line opens its part of the manifest as JSON.                                                                                                                                                                                                               |
-| **Source** | The files the version was saved from, read-only: its files as a tree, each marked when it was added or changed since the version before, with the removed ones last. A file opens beside it as text, or as its size when it is not text. A version saved as JSON has no source, and says so. See [Compare versions](../build/agent-manifests.md#compare-versions). |
-
-The manifest's ⋯ makes an Agent pinned to the version shown (**New Agent from
-vN**), shows the whole manifest as JSON, or copies its name.
-
-Manifests are not edited in Studio: edit an agent's folder in its repository,
-and save its next version with
-[`npx nylorun apply`](agent-manifests.md#cli) or **Upload folder…** on
-the tab's toolbar. **Upload folder…** picks a directory in the browser,
-leaving out `.git`, `.hg`, `.svn`, and `node_modules` as `nylorun apply` does,
-uploads the files the Runtime does not hold yet, and shows the plan of the
-save: what it would change, its errors and warnings, and the compiler's
-diagnostics by file, line, and column. **Save vN** saves it, refused
-if another save came in between, and opens its Source view. The manifest takes
-the name `AGENT.md`'s frontmatter gives it, or else the directory's.
-
-## Session
-
-A session's page is `/agents/<agentId>/sessions/<sessionId>`. Its header shows
-its Agent, the session's short id (click to copy), its status, and a button
-that hides the inspector, which the browser remembers. The chat opens at the
-newest message. Assistant replies render as Markdown (tables, lists, and code;
-raw HTML stays text), and a message shows its time on hover.
-
-The message card holds the text and one button, with the model picker under
-it. **Enter** sends and **Shift+Enter** adds a line. While a turn runs, the box
-stays focused but read-only, and the button stops the turn, as
-`session.cancel()` does. To attach files, use the paperclip, or paste or drop
-them onto the card. Any file goes: each shows as a chip until the message is
-sent, and Studio uploads each into the session and sends the message as text
-and file parts. See [Files](files.md).
-
-The inspector has four tabs, the same for an agent and a flow:
-
-| Tab          | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Manifest** | What the agent is. **Declared**: the manifest the session runs, named `name@version`, with its instructions, tools, skills, and MCP servers, each skill and server with its plugin's badge; it says when the manifest has a newer version. **Deployed**: where it runs: its Agent (linked to its page), kind, state, and compute, the version the session opened on beside the one the Agent runs, the harness, sandbox, and allowed hosts, what its MCP servers and HTTP tools get from the Agent's secrets ([coverage](credentials.md#coverage)), its latest disk version, the connections its sandbox opened during this session's turns, and the other sessions on it. Read-only: change the Agent on its own page. |
-| **Record**   | The session's artifacts: its outputs and the files sent into it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| **Events**   | **Log**: history and live events, the same stream `session.observe()` reads, in three views: **Agent** (what the agent saw and did, the default), **Runtime** (what the Runtime did to the session), and **All**; each row shows its writer and evidence. **Trace**: a turn's [trace](traces.md) as a waterfall, the turn, each model call with its model and tokens, and each tool call; select a span for its attributes, and **Open event** for the log event it came from. An event's details offer **Open trace**. A flow adds **Progress** (its stages, live) and **Iterations**, and opens on Progress.                                                                                                          |
-| **Usage**    | What the session cost. A **Session** card with one tokens bar and a ledger of tokens and cost by kind (cached input, uncached input, cache writes, output) adding up to a total; then the model calls by turn, each with cached, uncached, output, and total tokens, time, and cost. A call's **View event** opens its event in the Events tab. See [usage by token kind](models.md#a-sessions-usage-by-token-kind).                                                                                                                                                                                                                                                                                                    |
-
-Links to the tabs a session had before still open their place:
-`?inspector=agent` opens Deployed, `artifacts` opens Record, and `tree` and
-`iterations` open the Events tab's flow views.
-
-Each tool call, in the chat and in the event details, shows its kind, its
-server or skill, and its plugin's badge. An MCP tool shows as `server / tool`,
-with the name the model called it by when that differs, such as
-`github / create_issue (as github__create_issue)`. A tool call whose result was
-stored as an artifact links to it.
-
-A turn paused by the [tool policy](tool-policy.md) shows an approval
-card for each held call, with its tool by the same name, why it is held, and
-its input. **Approve** sends that exact call; **Deny** fails it to the model as
-`tool.denied`.
-
-Turns that [triggers and wakes](triggers.md) start show as ordinary
-sessions of the Agent.
+| Tab             | Shows                                                                                                                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**      | The Tenant's checks (store, scheduler, model, schema), what runs it (harness, sandbox, event streams), and what it holds, each row linked to the tab that configures it.                              |
+| **Models**      | The providers it has a credential for, the model it runs, and what each model reads. **Add Provider** connects one. See [Models](models.md).                                                          |
+| **Compute**     | The sandbox the Runtime chose, the backends it found, the most an agent's runtime section may ask for, where harnesses may run, and what artifacts and skills may hold. **Edit compute settings…** saves only what it changes. |
+| **Tool policy** | The [tool policy](tool-policy.md)'s rules, strictest first. A row opens one to edit; **Add rule** adds one. The policy is saved whole.                                                                 |
+| **Limits**      | The [Runtime limits](limits.md) by group, each beside its default, a changed one in bold. A row opens one to edit; **Reset to default** drops it.                                                     |
+| **Usage**       | What model calls used today, this month, and in all, and the budgets with what each period used. **Add budget** adds one. See [Models](models.md).                                                   |
+| **Traffic**     | How the Runtime is running, read from the runtime's and the gateway's `/metrics` every 10 seconds. Nothing is stored. See [Monitor](../deploy/monitor.md#in-studio).                                 |
+| **Keys**        | The application keys and signing keys, read-only. Make, rotate, and revoke them with `nylorun tenant keys` and `nylorun tenant signing-keys`.                                                           |
+| **Audit**       | The Tenant's audit, newest first, each event with who acted. A type filter and **Load more**. See [Monitor](../deploy/monitor.md#audit).                                                              |
 
 ## Artifacts
 
-An artifact opens from where it belongs: a session's **Record** tab, or an
-Agent's **Artifacts** or **Disk** tab. The inspector shows a numbered version
-with its owner, its history, a preview, and the changes between versions, and
-downloads it. `/artifacts` lists every artifact the Tenant holds, newest
-first, filtered by kind, session, and labels.
+An artifact opens from where it belongs: a session's **Files** tab, or a
+workspace's **Files** or **Disk** tab. The inspector shows a numbered version
+with its owner, its **Preview**, its **Versions**, and the **Changes** between
+versions, and downloads it. `/artifacts` lists every artifact the Tenant
+holds, newest first, filtered by kind, session, and labels. The sidebar has no
+item for it.
+
+## Old links
+
+Links from earlier Studios still open their place. `/agents/<workspace>/sessions/<id>`
+opens `/sessions/<id>`. `/environments`, `/sandboxes`, and an `/agents/<id>`
+link with a workspace tab open the workspaces. `/agent-manifests` opens
+`/agents`. `/settings` opens the Tenant page.
+
+## Embed Studio
+
+An app can show Studio in an iframe. Embedding is opt-in: add the app's exact
+origins once with `nylorun start --studio-embed-origin <origin>` (for example
+`app://localhost`). The list is kept until `--studio-embed-origin-reset`, and
+`nylorun status` shows it under `Embeds`.
+
+1. Frame Studio's URL with `?embed=1`. Studio hides its own branding.
+2. The app's backend mints a single-use login token with
+   `mintStudioLoginToken` from `@nylorun/admin`. It needs the admin key, so it
+   never runs in the page.
+3. The page sends the token to Studio by `postMessage` in an `init` message.
+   `init` can also carry a theme and a route.
+
+The messages are typed by `@nylorun/agents/studio-embed`
+(`StudioEmbedMessageSchema`). Studio sends `ready`, `session` once it has
+redeemed a token, `route.changed` for each page it shows, `token.expiring` when it needs a new token, `open.external`
+for a link that leaves Studio, and `error`. The app sends `init`,
+`token.refresh`, `theme.changed`, and `navigate`. `studioRoute(tenant, place)`
+builds a route for `init` and `navigate`:
+
+<!-- doc-test: typescript -->
+```ts
+import { studioRoute } from "@nylorun/agents/studio-embed";
+
+const route = studioRoute("ten_123", { session: "support-42" });
+console.log(route); // /tenants/ten_123/sessions/support-42
+```
 
 ## Security
 
 Studio is for operators on this machine.
 
 * It listens on loopback only (`127.0.0.1:4161` by default).
-* No application or provider key reaches the browser.
+* No Runtime, admin, or Tenant key reaches the browser.
 * Reach it on another machine through an SSH tunnel. Do not publish the port.
 
 ## Telemetry
 
-Studio sends Google Analytics page views by default. It is off in CI. Turn it
-off with any of:
+Studio sends anonymous Google Analytics page views by default. A page view
+carries the route's shape only, with every id replaced. It is off in CI, inside
+an embedding app, and when the browser sends Do Not Track or Global Privacy
+Control. Turn it off on this machine with:
 
 ```sh
 npx nylorun local telemetry disable
 ```
 
-`NYLORUN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` also disable it.
+`NYLORUN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` also disable it for one start.
 
 ## Next step
 
-- [Your project](../project.md): See the generated files and where state lives.
-- [Build](../build/README.md): Change the agent and add tools.
+- [Sessions](sessions.md): Open sessions from code.
+- [Workspaces](workspaces.md): Share a sandbox, files, and secrets between sessions.
+- [Monitor](../deploy/monitor.md): Send the Runtime's telemetry to your own tools.

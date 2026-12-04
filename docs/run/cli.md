@@ -1,9 +1,9 @@
 # CLI
 
-Every nylorun and create-agent command.
+Every `nylorun` and `npm create @nylorun/agent` command and flag.
 
-Two tools. `nylorun` runs local Tenants and is the client of a Tenant's APIs,
-local or remote. `npm create @nylorun/agent` writes a project.
+Two tools. `nylorun` runs local Tenants and is the client of a Tenant's APIs, local or remote.
+`npm create @nylorun/agent` writes a project.
 
 ## `npx nylorun`
 
@@ -11,39 +11,97 @@ local or remote. `npm create @nylorun/agent` writes a project.
 npx nylorun <command>
 ```
 
-The installation's lifecycle, and writing, checking, and saving agent
-manifests, are top-level commands. Every other command is in a group named
-after what it manages, and each group has its own `--help`. `up` and `down`
-are aliases of `start` and `stop`.
+The installation's lifecycle, and writing, checking, and publishing agents, are top-level
+commands. Everything else is in a group named after what it manages. Every command and group
+takes `--help` (or `-h`), which prints its usage and exits 0. `nylorun --version` prints the
+version.
 
-| Command                        | Flags                                                                                                                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start` / `up`                 | `--tenant <name>`, `--no-link`, `--no-studio`, `--allow-downgrade`, `--restate-ui`, `--studio-embed-origin <origin>` (repeats), `--studio-embed-origin-reset` | Creates the Tenant and the project link on first run and prints the Runtime and Studio URLs; it opens no browser. `--no-link` starts a Tenant without linking the directory. Exit 5 if this `nylorun` pins an older Runtime than the Tenant last ran. Passes `NYLORUN_TUNING` ([Host tuning](../deploy/vm.md#host-tuning)), the `OTEL_*` variables, and `NYLORUN_PUBLIC_URL` (default `http://localhost:<port>`, the base of webhook URLs) from its shell to the containers. It does not pass `NYLORUN_WORKLOAD_TOKEN_FILE` or `NYLORUN_WORKLOAD_TOKEN_ORIGINS`, so a local Tenant cannot use the [workload token](../deploy/vm.md#the-workload-token). |
-| `stop` / `down`                | `--tenant <name>` or `--all`                                                                                                                                  | Keeps volumes. `--all` cannot combine with `--tenant` (exit 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `status`                       | `--tenant <name>`, `--json`                                                                                                                                   | The Tenant, its id, services, endpoints, and Runtime health.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `studio`                       | `--tenant <name>`, `--no-open`                                                                                                                                | Signs a browser in to Studio, starting the Tenant if it is stopped. `--no-open` prints a single-use login URL, valid for two minutes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `doctor`                       | `--json`                                                                                                                                                      | Node, Docker, Compose v2, and Tenant health.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `doctor sandbox`               | `--tenant <name>`, `--json`                                                                                                                                   | The sandbox backend the Tenant's Host offers and, with pods enabled, a `pods` line: agent-sandbox or Agent Substrate, the context, the namespace, and whether it is ready.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `--version`                    |                                                                                                                                                               | Prints the version.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `init <path>`                  | `--description <text>`, `--example`                                                                                                                           | Writes `<path>/AGENT.md`, the smallest [agent manifest](../build/agent-manifests.md), named after the path's last segment. `--example` adds an HTTP tool, `mcp.json`, and a trigger, with a `README.md` that explains each. It reads no Runtime.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `check [<dir>...]`             | `--fix`, `--explain`, `--json`                                                                                                                                | Compiles each agent manifest (default `.`) offline, with the compiler the Runtime runs, and prints every problem by file, line, and column. `--fix` makes the edits that fixable problems name; `--explain` prints each [engine feature](../build/agent-manifests.md#engine-features) of the agent and its subagents, on or off, and the tools and text it adds; `--json` prints the result for CI. It reads no Runtime.                                                                                                                                                                                                                                |
-| `apply [<dir>...]`             | `--dry-run`, `--if-match <n>`, `--agent [<id>]`, `--watch`, `--save`                                                                                          | Saves the [agent manifest](agent-manifests.md) each folder describes (default `.`). See [Save agent manifests](#save-agent-manifests).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `chat <agent>`                 | `--session <id>`, `--message <text>`, `--owner <user>`                                                                                                        | Sends `--message`, or each line of standard input, to Agent `<agent>` and prints the reply as it comes. A new session is opened unless `--session` names one, which is created with that id when it does not exist.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `migrate folder <dir>`         | `--out <dir>`                                                                                                                                                 | Rewrites a three-file folder (`agent.manifest.json`) as `AGENT.md` and its files, with its skills, and says whether it compiles to the same manifest. It reads no Runtime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `migrate folder <dir> --to 2`  |                                                                                                                                                               | Makes an agent manifest's files `agent-folder/2` in place, writing the `engine:` declarations that keep the text and tools it gets today, after checking that no agent's system text or tool list changes. It reads no Runtime.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `migrate folder <dir> --to 3`  |                                                                                                                                                               | Makes an `agent-folder/2` folder `agent-folder/3` in place, writing the Runtime's plugins that keep the tools and features each agent gets today, after checking that none changes. See [The Runtime's plugins](../build/agent-manifests.md#the-runtimes-plugins). It reads no Runtime.                                                                                                                                                                                                                                                                                                                                                                 |
-| `export --folder <name>[@<n>]` | `--out <dir>`                                                                                                                                                 | Writes a saved manifest's latest version, or version `n`, out as files, for one saved as JSON or from TypeScript.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `pull <name>[@<n>]`            | `--out <dir>`                                                                                                                                                 | Writes the folder a version was saved from, byte for byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `migrate v8 <agent.json>`      | `--runtime <environment-manifest.json>`, `--name <name>`, `--out <dir>`                                                                                       | Writes the three manifest files from an agent manifest v7 (or a workflow manifest v3) and the environment manifest v1 its sessions ran in. It reads no Runtime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Group | Acts through | Credential |
+| --- | --- | --- |
+| [`agents`](#agents) | Runtime API | An application key, or `NYLORUN_TOKEN` |
+| [`workspaces`](#workspaces) | Runtime API | An application key, or `NYLORUN_TOKEN` |
+| [`sessions`](#sessions) | Runtime API | An application key, or `NYLORUN_TOKEN` |
+| [`artifacts`](#artifacts) | Runtime API | An application key, or `NYLORUN_TOKEN` |
+| [`tenant`](#tenant) | Management API | A management key |
+| [`local`](#local) | Docker and kubectl on this machine | None |
 
-| Group                                 | Acts through                       | Credential                             |
-| ------------------------------------- | ---------------------------------- | -------------------------------------- |
-| [`agent-manifests`](#agent-manifests) | Runtime API                        | An application key, or `NYLORUN_TOKEN` |
-| [`agents`](#agents)                   | Runtime API                        | An application key, or `NYLORUN_TOKEN` |
-| [`sessions`](#sessions)               | Runtime API                        | An application key, or `NYLORUN_TOKEN` |
-| [`artifacts`](#artifacts)             | Runtime API                        | An application key, or `NYLORUN_TOKEN` |
-| [`tenant`](#tenant)                   | Management API                     | A management key                       |
-| [`local`](#local)                     | Docker and kubectl on this machine | None                                   |
+## The installation
+
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `start` (alias `up`) | `--tenant <name>`, `--no-link`, `--no-studio`, `--allow-downgrade`, `--studio-embed-origin <origin>` (repeats), `--studio-embed-origin-reset`, `--restate-ui` | Starts the project's Tenant, creating it and the Project link (`.nylorun/link.json`, `credentials.json`) on the first run, and prints the Runtime and Studio URLs. It opens no browser. `--tenant` attaches to, or creates, a named Tenant. `--no-link` starts the default Tenant (or `--tenant`'s) without linking the directory. `--restate-ui` (or `NYLORUN_RESTATE_UI=1`) publishes Restate's UI on loopback for this start. The embed origins are in [Studio](studio.md). |
+| `stop` (alias `down`) | `--tenant <name>` or `--all` | Stops the Tenant's containers (`--all`: every Tenant's). Volumes stay. |
+| `status` | `--tenant <name>`, `--json` | The Tenant, its id, services, endpoints, and Runtime health. |
+| `studio` | `--tenant <name>`, `--no-open` | Signs a browser in to Studio on the Tenant, starting the Tenant if it is stopped. `--no-open` prints the login URL instead. |
+| `doctor` | `--json` | Checks Node, Docker and Compose v2, the cluster sandboxes would use, and the Tenant's health. |
+| `doctor sandbox` | `--tenant <name>`, `--json` | The sandbox backend the Tenant's Runtime offers. |
+
+See [Local Tenants](tenants.md).
+
+## Write and publish agents
+
+```sh
+npx nylorun init agents/triage
+npx nylorun check agents/triage
+npx nylorun apply agents/triage --dry-run
+npx nylorun apply agents/triage
+npx nylorun chat triage
+```
+
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `init <path>` | `--description <text>`, `--example` | Writes `<path>/AGENT.md`, an agent folder named after the path's last segment, with its description and instructions. `--example` also writes `mcp.json` and a `README.md` that explains it. |
+| `check [<dir>...]` | `--fix`, `--explain`, `--json` | Compiles each agent folder (default `.`) offline, with the Runtime's compiler, and prints every problem by file, line, and column, then what each Agent Plugin under `plugins/` brings. Exits 1 when a folder does not compile. Reads no Runtime. |
+| `apply [<dir>...]` | `--dry-run`, `--if-match <n>`, `--watch`, `--save` | Plans, then publishes the agent each folder describes (default `.`) as its next version, with its files. |
+| `chat <agent>[@<n>]` | `--workspace <id\|session>`, `--session <id>`, `--message <text>`, `--owner <user>` | Talks to an agent: sends each line of standard input (or `--message` once) and prints each reply as it comes. |
+| `export --folder <name>[@<version>]` | `--out <dir>` | Writes an agent folder from a published version's manifest (its latest, or `<version>`), and says whether it compiles back to the same manifest. |
+| `pull <name>[@<version>]` | `--out <dir>` | Writes the folder a version was published from, byte for byte. A version published as JSON or from TypeScript has none: use `export --folder`. |
+| `migrate v8 <agent.json>` | `--runtime <environment-manifest.json>`, `--name <name>`, `--out <dir>` | Writes the three manifest files from an agent manifest v7 (or a workflow manifest v3) and the environment manifest v1 its sessions ran in. Reads no Runtime. |
+| `migrate folder <dir>` | `--out <dir>` | Writes the agent folder of a three-file folder (`agent.manifest.json`). Reads no Runtime. |
+| `migrate folder <dir> --to 2\|3\|4\|plugin` | | Rewrites an agent folder in place as `agent-folder/2`, `agent-folder/3`, `agent-folder/4`, or an agent plugin (manifest v9), only when nothing the agent gets changes. Reads no Runtime. |
+| `migrate pod [<dir\|file>]` | | Rewrites runtime kind `virtual` (removed) to `pod` in the JSON files under `<dir>` (default `.`), or in `<file>`, and names source files that set the kind in code. Reads no Runtime. |
+
+`check`:
+
+- A folder holds `AGENT.md`. A folder without one checks each subfolder that has one.
+- A problem one edit fixes ends `(fixable with --fix)`: an unknown key with one did-you-mean,
+  CRLF line ends, and secrets in a `SKILL.md`. `--fix` makes those edits, prints each, and checks
+  again; without it, `check` writes nothing. A file that changed since it was checked is left as
+  it is.
+- `--explain` prints each engine feature the agent and its subagents get, with the tools and text
+  blocks each adds.
+- `--json` prints `{ "folders": [{ path, ok, manifest?, diagnostics }] }` for CI.
+
+`apply`:
+
+- It checks each folder offline, as `check` does, and sends nothing when one does not compile.
+  A folder may hold `agent.manifest.json` instead of `AGENT.md` (the deprecated three-file
+  format). A folder with neither applies each subfolder that has one.
+- Each agent is planned first: the version it moves from and to, each change (section, path,
+  op), warnings, and errors. With no errors its next version is published under `If-Match` set
+  to the version planned against (0 for a new agent), its skills', plugins', and runtime files
+  uploaded first. Any error publishes nothing and exits 1.
+- `--dry-run` prints the plans, and each folder's compiled manifest, and publishes nothing.
+- `--if-match <n>` publishes only over version `n`, for one folder.
+- `--watch` checks and plans again on each change to the folders, until interrupted; with
+  `--save`, it also publishes each change. Each publish is a new version.
+- A version that uses memory, triggers, or wakes is refused, as the Runtime refuses it
+  (`builtin_unavailable`), naming what to remove.
+- New sessions run the version published; a session keeps the version it opened on.
+
+`chat`:
+
+- `chat <agent>` opens a new session on the agent's latest version, `chat <agent>@<n>` on
+  version `n`.
+- `--workspace` runs the new session in that workspace, or in that session's workspace (default:
+  a workspace of its own).
+- `--session <id>` uses that session, opening it with that id when it does not exist, so a
+  conversation is kept across runs.
+- `--owner` sets the session's owner (default `--as`, else `$USER`).
+- To send JSON input, use `sessions send <id> --data <json>`.
+
+`export` and `pull` write into `--out` (default `./<name>`) and never write over a file with
+other bytes. See [Agent manifests](../build/agent-manifests.md).
 
 ## Which installation
 
@@ -51,381 +109,268 @@ A command acts on one local Tenant, chosen in this order:
 
 1. `--tenant <name>`
 2. `NYLORUN_TENANT`
-3. The Tenant in the project link (`.nylorun/link.json`, found from the working
-   directory upwards)
+3. The Tenant in the Project link (`.nylorun/link.json`, found from the working directory
+   upwards)
 4. For `start` in a project: the directory's name
-5. Outside a project: `default`
+5. Outside a project, or `start --no-link`: `default`
 
-In a project without a link, every command but `start` exits 2 and lists the
-Tenants on this machine. On a local Tenant, the API commands use the project's
-keys, or keys named `cli` and `cli-management` that they create once. They
-never start a stopped Tenant (exit 3).
+In a project without a link, every command but `start` exits 2 and lists the Tenants on this
+machine. On a local Tenant, the API commands use the project's keys, or the keys `cli` and
+`cli-management` that they create once. They never start a stopped Tenant (exit 3).
+`NYLORUN_HOME` sets the Tenant's Host root (default `~/.nylorun/tenants/<name>`).
 
-Without `--tenant`, these variables point the API commands at a remote
-installation:
+Without `--tenant`, these variables point the API commands at a remote installation:
 
-| Variables                                          | Acts on                                                                                                            |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox`, and `tenant`                                                                           |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY`     | `apply`, `chat`, `export`, `pull`, `agent-manifests`, `agents`, `sessions`, and `artifacts`                        |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN`          | The same, with your identity provider's token in place of the key: the person it names, with the scopes it grants. |
+| Variables | Acts on |
+| --- | --- |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox`, and `tenant` |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `chat`, `export`, `pull`, `agents`, `workspaces`, `sessions`, and `artifacts` |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN` | The same, with your identity provider's token in place of the key: the person it names, with the scopes it grants |
 
 `NYLORUN_RUNTIME_URL` alone is an app's setting and names nothing.
 
-The Runtime API commands act for a person with `--as <subject>`, as
-`client.as(subject)` does: the Runtime limits the command to that person's own
-sessions and to the scopes given. `--scope <scope>` repeats; the default is
-`sessions:own`, and the scopes are `agents:read`, `agents:write`,
-`sessions:own`, and `agent-manifests:write`.
+The Runtime API commands act for a person with `--as <subject>`, as `client.as(subject)` does:
+the Runtime limits the command to that person's own sessions and to the scopes given.
+`--scope <scope>` repeats; the default is `sessions:own`, and the scopes are `agents:read`,
+`agents:publish`, `workspaces:read`, `workspaces:write`, and `sessions:own`.
 
 ## Input and exit codes
 
-A usage error exits 2 before any request is sent. A secret or an API key never
-comes from the command line: it is read from standard input or a file, so it
-stays out of shell history and the process list.
+A usage error exits 2 before any request is sent. A secret or an API key never comes from the
+command line: it is read from standard input or a file, so it stays out of shell history and the
+process list.
 
-| Code      | Meaning                                                                                                                          |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | Success.                                                                                                                         |
-| 1         | Failure, including a missing Docker or Compose v2, an agent manifest that does not compile, or an `apply` whose plan has errors. |
-| 2         | Usage error, including no Tenant selected, or a moved or removed command.                                                        |
-| 3         | The Runtime is not answering, or the local Tenant is not running or does not exist.                                              |
-| 4         | The Runtime port is held by another Host.                                                                                        |
-| 5         | This `nylorun` pins an older Runtime than the Tenant last ran.                                                                   |
-| 7         | The containers, the Tenant, or Studio did not become ready.                                                                      |
-| 130 / 143 | SIGINT / SIGTERM.                                                                                                                |
-
-## Save agent manifests
-
-```sh
-npx nylorun init agents/triage --example
-npx nylorun check agents/triage
-npx nylorun apply agents/triage --dry-run
-npx nylorun apply agents/triage --agent
-npx nylorun chat triage
-```
-
-An [agent manifest](../build/agent-manifests.md) holds an `AGENT.md`, with the
-agent's name, description, and instructions, and optional `runtime.json`,
-`mcp.json`, `tools/`, `triggers/`, `skills/`, `files/`, and, for a flow,
-`flow.json` and `agents/`. `init <path>` writes `<path>/AGENT.md` for the
-agent named after the path's last segment; `--description` sets its
-description, and `--example` also writes `tools/get_order.json`, `mcp.json`,
-`triggers/new-order.md`, and a `README.md`. The first run in a project also
-writes `.gitattributes`, adds `.nylorun/credentials.json` to `.gitignore`, and
-maps the folder's JSON files to their schemas in `.vscode/settings.json`, each
-only when it is missing.
-
-`check` compiles each folder offline and prints every diagnostic as
-`file:line:column severity: message`, then `ok` or the count of errors; it
-exits 1 when a folder does not compile. A folder without an `AGENT.md` checks
-each subfolder that has one. A problem one edit fixes ends
-`(fixable with --fix)`, and `check --fix` makes those edits, prints each, and
-checks again; without `--fix`, `check` writes nothing. `check --json` prints
-`{ "folders": [{ path, ok, manifest?, diagnostics }] }`, with the same exit
-codes, for CI. See [Diagnostics](../build/agent-manifests.md#diagnostics).
-
-`apply` takes the same folders. It checks each one first, and sends nothing
-when one does not compile. It then uploads the folder's files by hash, and the
-Runtime compiles it again and keeps it as the version's source. `--dry-run`
-prints the plan, the compiler's notes, and the compiled manifest; a change to
-the instructions prints as a text diff. `--agent` then makes the Agent from
-the manifest, named after it or `<id>`, or moves it to the version saved, as
-`agents put` does, and prints what it needs a person for, such as an unset
-required secret. An Agent that tracks the manifest moves to each later
-version.
-
-`apply --watch` checks and plans again on each change to the folders, and to
-the files their `runtime.json` extends, until interrupted; `--save` also saves
-each change. Each save is a new version that moves the Agents tracking the
-manifest, so use it on a development manifest.
-
-`chat <agent>` talks to the Agent from the terminal. `--owner` sets the
-session's owner (default the Agent's owner, else `--as`, else `$USER`). A turn
-that waits for a person prints how to answer it with `nylorun sessions`, and a
-turn that fails exits 1. To send JSON input, such as a flow's, use
-`sessions send <id> --data <json>`.
-
-Each manifest is planned first: the version it moves from and to, each change
-(section, path, op), warnings, and errors. With no errors it is saved under
-`If-Match` set to the version planned against (0 for a new manifest), its files
-uploaded first. Any error, a gap between the sections included, saves nothing
-and exits 1.
-
-| Flag             | Effect                                                                                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`      | Prints the plans, and the manifest compiled from each folder, and saves nothing.                                                                                                        |
-| `--if-match <n>` | Saves only over version `n`. One folder only.                                                                                                                                           |
-| `--agent [<id>]` | Then makes Agent `<id>` (default the manifest's name) from the manifest, or moves it to the version saved. `<id>` takes one folder. Write `--agent=<id>` when `<id>` names a directory. |
-| `--watch`        | Checks and plans again on each change, until interrupted.                                                                                                                               |
-| `--save`         | With `--watch`, also saves each change.                                                                                                                                                 |
-
-A folder that holds `agent.manifest.json` instead of `AGENT.md` is the
-deprecated [three-file format](agent-manifests.md#three-files): `apply`
-reads its `harness.manifest.json` and `runtime.manifest.json` by paths
-relative to the file that names them, uploads the skills', plugins', and
-runtime files they name, and saves the composed manifest, with no source kept.
-It warns on each such folder:
-
-```text
-triage: warning: agent.manifest.json (the three-file format) is deprecated: nylorun migrate folder agents/triage writes it as an agent folder (AGENT.md), which saves the same manifest. It is still read until a later release.
-```
-
-A folder with neither applies each subfolder that has either, so
-`npx nylorun apply agents/` saves every agent, of both formats.
-
-`migrate folder <dir>` rewrites the three-file folder as `AGENT.md` and its files into
-`--out` (default `./<name>`), with its skills, and moves each `SKILL.md`'s
-`secrets` to `AGENT.md`. `export --folder <name>[@<n>]` writes the folder of
-a saved manifest, and `pull <name>[@<n>]` the folder a version was saved from.
-None writes over a file with other bytes. See
-[Convert](../build/agent-manifests.md#convert).
-
-`migrate v8 <agent.json>` writes `agent.manifest.json`,
-`harness.manifest.json`, and `runtime.manifest.json` into `--out` (default
-`.`) and overwrites no file. `--runtime` takes the environment manifest v1 the
-agent's sessions ran in: its fields become the runtime section. Without it, the
-kind is `pod` when the agent required one, `virtual` when it has skills or
-required a sandbox, and `none` otherwise. `--name` sets the manifest's name
-(default: the agent's id). Then convert them with `nylorun migrate folder <dir>`, or save them with `nylorun apply <dir>`.
-
-## `agent-manifests`
-
-The Runtime API. Save a manifest with [`apply`](#save-agent-manifests). Every
-command takes `--tenant <name>` and `--as <subject>`.
-
-| Command            | Flags    | Notes                                                                                   |
-| ------------------ | -------- | --------------------------------------------------------------------------------------- |
-| `list`             | `--json` | Each manifest's latest version: its runtime kind, harness, and the Agents made from it. |
-| `get <name>[@<n>]` |          | A manifest's latest version, or version `n`, as JSON.                                   |
-| `versions <name>`  |          | Its versions, with the Agents made from each.                                           |
-| `rm <name>`        |          | Deletes every version. Refused while an Agent was made from one.                        |
+| Code | Meaning |
+| --- | --- |
+| 0 | Success. |
+| 1 | Failure, including a missing Docker or Compose v2, a folder that does not compile, or an `apply` whose plan has errors. |
+| 2 | Usage error, including no Tenant selected, or a moved or removed command. |
+| 3 | The Runtime is not answering, or the local Tenant is not running or does not exist. |
+| 4 | The Runtime port is held by another Host. |
+| 5 | This `nylorun` pins an older Runtime than the Tenant last ran. |
+| 7 | The containers, the Tenant, or Studio did not become ready. |
+| 130 / 143 | SIGINT / SIGTERM. |
 
 ## `agents`
 
-The Runtime API: the Tenant's [Agents](agents.md), each made from a
-saved agent manifest. Every command takes `--tenant <name>` and
+The Tenant's agents: named, versioned definitions. Publish one with [`apply`](#write-and-publish-agents); open
+a session on one with `chat <name>` or `sessions create --agent <name>`. Every command takes
+`--tenant <name>` and `--as <subject>`.
+
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `list` | `--json` | Each agent's latest version: its runtime kind, harness, and the sessions on it. |
+| `get <name>[@<n>]` | | An agent's latest version, or version `n`, as JSON. |
+| `versions <name>` | | Its versions, with the sessions on each. |
+| `diff <name> <from> <to>` | | What changed between two versions' sources: files added, removed, and changed. |
+| `rm <name>` | | Deletes every version. Refused while a session pins one (`409 agent_in_use`). |
+
+See [Publishing agents](agents.md).
+
+## `workspaces`
+
+The Tenant's workspaces: where sessions run, each with an id, metadata, a vault, and a sandbox
+with its `/workspace` disk. A session opened without one gets a workspace of its own
+(`keep: false`), deleted with its last session. Every command takes `--tenant <name>` and
 `--as <subject>`.
 
-| Command                                    | Flags                                                                                                                                            | Notes                                                                                                                                                                                                                                                               |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                                     | `--state <state>`, `--manifest <name>`, `--label <key=value>`, `--outdated`, `--limit <n>`, `--cursor <c>`, `--json`                             | Id, manifest version (tracking or pinned, and the version it moves to), kind, state, sessions, owner, and labels. States: `working`, `sleeping`, `input_required`, `failing`, `paused`. `--outdated` (alias `--behind`) lists the Agents moving to another version. |
-| `get <id>`                                 |                                                                                                                                                  | The Agent, as JSON.                                                                                                                                                                                                                                                 |
-| `put <id> --manifest <name[@n]>`           | `--owner <user>`, `--label <key=value>`, `--dry-run`                                                                                             | Creates the Agent from a saved manifest: `name` tracks its latest version, `name@n` pins version `n`. On an existing Agent, changes its owner and labels and moves it to that version. `--dry-run` prints what the move would do.                                   |
-| `pin <id> <version>`                       |                                                                                                                                                  | Moves it to that version of its manifest and keeps it there.                                                                                                                                                                                                        |
-| `track <id>`                               |                                                                                                                                                  | Moves it to its manifest's latest version, and again with each save.                                                                                                                                                                                                |
-| `restart <id>`                             | `--retry`                                                                                                                                        | Applies the version it waits to start on now: a running pod stops, and the next turn starts it. `--retry` tries the version that failed to start again.                                                                                                             |
-| `fork <id> <new-id>`                       | `--manifest <name[@n]>`, `--disk latest\|<n>\|empty`, `--secrets copy\|none`, `--label <key=value>`, `--dry-run`                                 | A new Agent from a manifest version (default: its manifest's latest), with this one's disk and the secrets it declares. `--dry-run` prints the plan. See [Fork](agents.md#fork).                                                                             |
-| `stop <id>`                                |                                                                                                                                                  | Stops its sandbox.                                                                                                                                                                                                                                                  |
-| `reset <id>`                               |                                                                                                                                                  | Resets its disk.                                                                                                                                                                                                                                                    |
-| `rm <id>`                                  |                                                                                                                                                  | Deletes it with its sandbox, files, secrets, and memories. Refused while a turn runs on it.                                                                                                                                                                         |
-| `snapshot <id>`                            |                                                                                                                                                  | Keeps a version of its disk.                                                                                                                                                                                                                                        |
-| `versions <id>`                            |                                                                                                                                                  | Its disk versions.                                                                                                                                                                                                                                                  |
-| `restore <id> <version\|latest>`           |                                                                                                                                                  | Puts a disk version back.                                                                                                                                                                                                                                           |
-| `delete-version <id> <version>`            |                                                                                                                                                  | Deletes a disk version.                                                                                                                                                                                                                                             |
-| `events <id>`                              | `--from <n>`, `--types <type,…>`, `--since <time>`, `--until <time>`                                                                             | Its events as JSON: lifecycle, and `agent.egress` for every connection, naming the turns running.                                                                                                                                                                   |
-| `secrets list <id>`                        |                                                                                                                                                  | Names, types, and bindings; never a value.                                                                                                                                                                                                                          |
-| `secrets get <id> <name>`                  |                                                                                                                                                  | One secret, without its value.                                                                                                                                                                                                                                      |
-| `secrets put <id> <name>`                  | `--via <url>`, `--tool-prefix <prefix>`                                                                                                          | The value of a slot its manifest declares, from standard input, with where its requests go. See [Route a slot](credentials.md#route-a-slot).                                                                                                                 |
-| `secrets put <id> <name> <secret.json\|->` |                                                                                                                                                  | Creates or replaces a typed secret, such as `{"type": "bearer", …}`, from a file or standard input.                                                                                                                                                                 |
-| `secrets rm <id> <name>`                   |                                                                                                                                                  | Deletes a secret.                                                                                                                                                                                                                                                   |
-| `triggers list <id>`                       |                                                                                                                                                  | Its [triggers](triggers.md): status, next and last run, as JSON.                                                                                                                                                                                             |
-| `triggers put <id> <trigger>`              | `--schedule <cron>`, `--timezone <zone>`, `--at <time>`, `--webhook`, `--session <id\|new>`, `--prompt <text>`, `--title <text>`, or a JSON file | Puts a trigger of the Agent's own (origin `api`), or replaces it; the same trigger again changes nothing. See [A client's triggers](triggers.md#a-clients-triggers-on-one-agent).                                                                            |
-| `triggers rm <id> <trigger>`               |                                                                                                                                                  | Removes a trigger an agent made or a client put. A manifest's trigger can't be removed this way.                                                                                                                                                                    |
-| `triggers pause <id> <trigger>`            |                                                                                                                                                  | Pauses a trigger.                                                                                                                                                                                                                                                   |
-| `triggers resume <id> <trigger>`           |                                                                                                                                                  | Resumes a paused trigger.                                                                                                                                                                                                                                           |
-| `triggers run <id> <trigger>`              | `--idempotency-key <k>`                                                                                                                          | Runs it once now, as if it fired.                                                                                                                                                                                                                                   |
-| `triggers new-secret <id> <trigger>`       |                                                                                                                                                  | A webhook trigger's new signing secret (`whsec_…`), shown once with its URL. The previous secret stops working.                                                                                                                                                     |
-| `runs <id>`                                | `--trigger <id>`, `--limit <n>`, `--cursor <c>`                                                                                                  | What each fire came to (`started`, `queued`, `skipped`, `failed`), newest first, as JSON.                                                                                                                                                                           |
-| `memories ls <id>`                         | `--prefix <folder>`, `--limit <n>`, `--cursor <c>`                                                                                               | Its [memories](memory.md) by path, as JSON.                                                                                                                                                                                                                  |
-| `memories cat <id> <path>`                 |                                                                                                                                                  | One memory's content.                                                                                                                                                                                                                                               |
-| `memories put <id> <path> <file\|->`       |                                                                                                                                                  | Writes a memory whole, from a file or standard input, such as to seed one.                                                                                                                                                                                          |
-| `memories rm <id> <path>`                  |                                                                                                                                                  | Deletes a memory, or every memory in a folder.                                                                                                                                                                                                                      |
-| `memories versions <id>`                   | `--path <path>`, `--limit <n>`, `--cursor <c>`                                                                                                   | Every change to its memories, newest first, as JSON.                                                                                                                                                                                                                |
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `list` | `--metadata <key=value>` (repeats), `--keep` or `--no-keep`, `--state <state>`, `--limit <n>`, `--cursor <c>`, `--json` | Id, whether it is kept, kind, the agent version its sandbox runs, state, sessions, owner, and metadata. |
+| `get <id>` | | The workspace, as JSON. |
+| `create` | `--metadata <key=value>` (repeats), `--owner <user>`, `--no-keep` | A new workspace with an id the Runtime makes (`ws_…`). |
+| `put <id>` | `--metadata <key=value>` (repeats), `--owner <user>`, `--keep` or `--no-keep` | Creates it, or finds it and replaces its metadata, owner, or `keep`. |
+| `stop <id>` | | Stops its sandbox. |
+| `reset <id>` | | Resets its disk. |
+| `rm <id>` | | Deletes it with every session in it, its sandbox, files, and vault. Refused while a turn runs in it. |
+| `snapshot <id>` | | Keeps a version of its disk. |
+| `versions <id>` | | Its disk versions. |
+| `restore <id> <version\|latest>` | | Puts a version of its disk back. |
+| `delete-version <id> <version>` | | Deletes a disk version. |
+| `events <id>` | `--from <n>`, `--types <type,…>`, `--since <time>`, `--until <time>` | Its events as JSON: its lifecycle, and `workspace.egress` for every connection, naming the turns running. |
+| `secrets list <id>` | | Its secrets' names, types, and bindings; never a value. |
+| `secrets get <id> <name>` | | One secret, without its value. |
+| `secrets put <id> <name>` | `--via <url>`, `--tool-prefix <prefix>` | The value of a slot its agents declare, piped in on standard input. |
+| `secrets put <id> <name> <secret.json\|->` | `--via <url>`, `--tool-prefix <prefix>` | Creates or replaces a secret: `{"type": "bearer", …}`, or a slot's `{"headers": {…}}` or `{"value": …}`, read from a file or standard input. |
+| `secrets rm <id> <name>` | | Deletes a secret. |
+
+`--via` and `--tool-prefix` route a `bearer` or `headers` secret: where its requests go (over
+the slot's `via`) and the gateway's tool prefix. See [Workspaces](workspaces.md) and
+[Secrets and credentials](credentials.md).
 
 ## `sessions`
 
-The Runtime API. Every command takes `--tenant <name>` and `--as <subject>`.
+The Tenant's sessions, each on an agent version in a workspace. Every command takes
+`--tenant <name>` and `--as <subject>`.
 
-| Command                              | Flags                                                                                                               | Notes                                                                                                                                                                                                                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                               | `--agent <id>`, `--manifest <name>`, `--status <status>`, `--owner <user>`, `--limit <n>`, `--cursor <c>`, `--json` | `--agent`: the sessions on that Agent. `--manifest`: the sessions on the Agents made from that agent manifest.                                                                                                                                                                                 |
-| `create --agent <id> --owner <user>` | `--id <id>`, `--info <json>`                                                                                        | Opens a session on Agent `<id>` and prints its id.                                                                                                                                                                                                                                             |
-| `get <id>`                           |                                                                                                                     | Status, active turn, and what it waits for.                                                                                                                                                                                                                                                    |
-| `send <id> [<text>]`                 | `--data <json>`, `--file <artifact>[@<version>]`, `--idempotency-key <k>`, `--reject-if-busy`                       | Starts a turn with text, JSON data, or files that are artifacts. `--file` repeats. While a turn runs or waits, the message waits in the session's [queue](sessions.md#messages-while-a-turn-runs) and starts the next turn; `--reject-if-busy` refuses it instead (`409 session_busy`). |
-| `approve <id> <interaction>`         | `--deny`                                                                                                            | Approves, or denies, a held tool call.                                                                                                                                                                                                                                                         |
-| `respond <id> <interaction> <json>`  |                                                                                                                     | Answers a question the agent asked.                                                                                                                                                                                                                                                            |
-| `cancel <id>`                        | `--reason <text>`                                                                                                   | Cancels the running turn. Queued messages stay queued.                                                                                                                                                                                                                                         |
-| `watch <id>`                         | `--follow`, `--cursor <c>`                                                                                          | The session's events as JSON lines until interrupted. `--follow` adds the sessions of agents it uses as tools.                                                                                                                                                                                 |
-| `history <id>`                       | `--agent <a>`, `--limit <n>`, `--cursor <c>`                                                                        |                                                                                                                                                                                                                                                                                                |
-| `usage <id>`                         | `--turn <id>`                                                                                                       | Tokens and cost.                                                                                                                                                                                                                                                                               |
-| `calls <id>`                         | `--tool`, `--turn <id>`, `--limit <n>`, `--cursor <c>`                                                              | Model calls, or tool calls with `--tool`.                                                                                                                                                                                                                                                      |
-| `trace <id> <turn>`                  |                                                                                                                     | The turn's spans as OTLP JSON.                                                                                                                                                                                                                                                                 |
-| `exec <id> -- <command>...`          | `--timeout <s>`                                                                                                     | Runs a bash command in the session's sandbox and exits with its exit code.                                                                                                                                                                                                                     |
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `list` | `--agent <name>`, `--workspace <id>`, `--status <status>`, `--owner <user>`, `--metadata <key=value>` (repeats), `--limit <n>`, `--cursor <c>`, `--json` | `--agent`: the sessions of that agent. `--workspace`: the sessions in that workspace. |
+| `create --agent <name>[@<n>]` | `--workspace <id\|session>`, `--metadata <key=value>` (repeats), `--owner <user>`, `--id <id>`, `--info <json>`, `--message <text>` | Opens a session on an agent (its latest version, or version `n`, kept for the session's life), in a workspace (an id, or a session's id for that session's workspace; default one of its own). `--message` sends its first message. Prints its id. |
+| `get <id>` | | The session: agent version, workspace, status, active turn, and what it waits for. |
+| `rm <id>` | | Deletes the session with its history. Refused while its turn runs. A workspace of its own goes with its last session. |
+| `rm --metadata <key=value>...` | | Deletes every session with that metadata. |
+| `send <id> [<text>]` | `--data <json>`, `--file <artifact>[@<version>]` (repeats), `--idempotency-key <k>`, `--reject-if-busy` | Starts a turn with text, JSON data, or files (artifacts). While a turn runs, the message waits in the session's queue, or is refused with `--reject-if-busy`. |
+| `approve <id> <interaction>` | `--deny` | Approves, or denies, a held tool call. |
+| `respond <id> <interaction> <json>` | | Answers a question the agent asked. |
+| `cancel <id>` | `--reason <text>` | Cancels the running turn. |
+| `watch <id>` | `--follow`, `--cursor <c>` | The session's events as JSON lines until interrupted. `--follow` adds the sessions of agents it uses as tools. |
+| `history <id>` | `--agent <a>`, `--limit <n>`, `--cursor <c>` | Its history. |
+| `usage <id>` | `--turn <id>` | Tokens and cost. |
+| `calls <id>` | `--tool`, `--turn <id>`, `--limit <n>`, `--cursor <c>` | Model calls, or tool calls with `--tool`. |
+| `trace <id> <turn>` | | The turn's spans as OTLP JSON. |
+| `exec <id> -- <command>...` | `--timeout <s>` | Runs a command in the session's sandbox (bash) and exits with its exit code. |
+
+See [Sessions](sessions.md).
 
 ## `artifacts`
 
-The Runtime API. Every command takes `--tenant <name>` and `--as <subject>`.
+The Tenant's file artifacts. Every command takes `--tenant <name>` and `--as <subject>`.
 
-| Command                    | Flags                                                                                          | Notes                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `list`                     | `--session <id>`, `--label <key=value>`, `--limit <n>`, `--cursor <c>`, `--json`               | Newest first: id, kind, name, latest version, owner.                               |
-| `get <id>`                 |                                                                                                | The artifact and its versions, as JSON.                                            |
-| `upload <file\|->`         | `--name <name>`, `--content-type <type>`, `--session <id>`, `--label <key=value>`, `--to <id>` | Uploads a file as a new artifact, or as the next version of `--to`. Prints its id. |
-| `download <id>`            | `--version <n>`, `--output <file>`                                                             | The bytes, to a file or standard output.                                           |
-| `tree <id>`                | `--version <n>`                                                                                | A folder artifact's files.                                                         |
-| `diff <id>`                | `--version <n>`, `--from <n>`                                                                  | What changed between two versions of a folder.                                     |
-| `zip <id> --output <file>` | `--version <n>`                                                                                | A folder artifact as a zip.                                                        |
-| `link <id>`                | `--version <n>`, `--expires-in <s>`, `--file <path>`                                           | A link anyone holding it may download from.                                        |
-| `rm <id>`                  |                                                                                                | Deletes the artifact and its versions.                                             |
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `list` | `--session <id>`, `--label <key=value>` (repeats), `--limit <n>`, `--cursor <c>`, `--json` | Newest first: id, kind, name, latest version, owner. |
+| `get <id>` | | The artifact and its versions, as JSON. |
+| `upload <file\|->` | `--name <name>`, `--content-type <type>`, `--session <id>`, `--label <key=value>` (repeats), `--to <id>` | Uploads a file as a new artifact, or as the next version of `--to`. Prints its id. |
+| `download <id>` | `--version <n>`, `--output <file>` | The bytes, to a file or standard output. |
+| `tree <id>` | `--version <n>` | A folder artifact's files. |
+| `diff <id>` | `--version <n>`, `--from <n>` | What changed between two versions of a folder. |
+| `zip <id> --output <file>` | `--version <n>` | A folder artifact as a zip. |
+| `link <id>` | `--version <n>`, `--expires-in <s>`, `--file <path>` | A capability link anyone holding it may download from. |
+| `rm <id>` | | Deletes the artifact and its versions. |
+
+See [Files](files.md).
 
 ## `tenant`
 
-The Management API, with a management key. Every command takes
-`--tenant <name>`.
+The Management API of the Tenant, with a management key: the local Tenant `--tenant` names
+(else the linked project's, else the default one), or the installation that
+`NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` name. Every command takes `--tenant <name>`.
 
-| Command                                     | Flags                                                                       | Notes                                                                                                                                                                                                                                                       |
-| ------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reset`                                     | `--sessions`, `--agents`, `--all`, `--yes`                                  | Clears the Tenant's sessions (the default), its Agents with their secrets, disks, and sessions, or all its data. The Tenant, its keys, and the project link stay. Pass one scope at most (exit 2). `--all` asks first; pass `--yes` when not in a terminal. |
-| `keys put <id>`                             | `--management`                                                              | Creates or rotates application key `<id>` (a management key with `--management`, on the Runtime's machine only). Prints it once; a rotated key stops working.                                                                                               |
-| `keys list`                                 | `--json`                                                                    | Ids, roles, and issue times; never the keys.                                                                                                                                                                                                                |
-| `keys rm <id>`                              |                                                                             | The key stops working at once.                                                                                                                                                                                                                              |
-| `signing-keys list`                         |                                                                             | The Tenant's token signing keys.                                                                                                                                                                                                                            |
-| `signing-keys rotate`                       | `--force`                                                                   | `--force` ends outstanding links and run tokens.                                                                                                                                                                                                            |
-| `signing-keys revoke <kid>`                 |                                                                             | Revokes a previous or standby key.                                                                                                                                                                                                                          |
-| `models set`                                |                                                                             | Signs in to a model provider and sets the Tenant's model. See [Models](models.md).                                                                                                                                                                   |
-| `models set --provider <id> --model <id>`   | `--base-url <url>`                                                          | The same with an API key piped in on standard input, for CI. A terminal on standard input is refused (exit 2).                                                                                                                                              |
-| `models select <provider>`                  | `--model <id>`                                                              | Uses a provider that already has a credential (default: its model).                                                                                                                                                                                         |
-| `models get`                                | `--json`                                                                    | The Tenant's model.                                                                                                                                                                                                                                         |
-| `models providers`                          | `--json`                                                                    | The providers with a credential, and the one in use.                                                                                                                                                                                                        |
-| `models catalog`                            | `--json`                                                                    | Every provider and model the Runtime knows.                                                                                                                                                                                                                 |
-| `usage`                                     | `--scope tenant\|manifest\|turn`, `--id <id>`, `--period day\|month\|total` | What model calls used and cost, as JSON. `--scope manifest --id <name>`: the Agents made from that agent manifest.                                                                                                                                          |
-| `calls`                                     | `--after <cursor>`, `--limit <n>`                                           | Every recorded model call, one JSON line each, until caught up. Prints the cursor to resume from on stderr. A page holds at most the Runtime limit `exportPageItems`.                                                                                       |
-| `budgets [get \| put <file\|->]`            |                                                                             | The model spend caps: scope `tenant`, `manifest` (with `id` an agent manifest's name), or `turn`. `put` replaces them all. See [Usage and budgets](models.md#usage-and-budgets).                                                                     |
-| `tool-policy [get \| put <file\|->]`        |                                                                             | The [tool policy](tool-policy.md). `put` replaces every rule.                                                                                                                                                                                        |
-| `settings sandbox [get \| put <file\|->]`   |                                                                             | The Agents' compute settings: limits, stop grace, placement. `get` prints `config` (as set) and `effective` (in force); `put` takes what `get` printed and puts back its `config`.                                                                          |
-| `settings artifacts [get \| put <file\|->]` |                                                                             | The artifact store's limits.                                                                                                                                                                                                                                |
-| `settings skills [get \| put <file\|->]`    |                                                                             | The most bytes one skill may hold.                                                                                                                                                                                                                          |
-| `settings limits [get \| put <file\|->]`    |                                                                             | The [Runtime limits](limits.md): sizes, counts, and deadlines.                                                                                                                                                                                       |
-| `coverage --agent <id>`                     | `--json`                                                                    | Which secret of Agent `<id>` each MCP server and HTTP tool of its manifest would get. See [Coverage](credentials.md#coverage).                                                                                                                       |
-| `mcp inspect <url>`                         | `--server <name>`, `--agent <id>`, `--sse`, `--json`                        | Lists a remote MCP server's tools, sending Agent `<id>`'s credential for `<url>` (none without `--agent`). Calls no tool. See [Preview an MCP server](credentials.md#preview-an-mcp-server).                                                         |
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `reset` | `--sessions`, `--workspaces`, `--all`, `--yes` | Clears the Tenant's sessions, with the workspaces they made for themselves (the default); its workspaces, with their vaults, disks, and sessions; or all its data, agents included. The Project link and keys stay. See [Reset a Tenant](tenants.md#reset-a-tenant). |
+| `keys put <id>` | `--management` | Creates application key `<id>` (a management key with `--management`, on the Runtime's machine only), or rotates it: the old key stops working. Prints the key once. |
+| `keys list` | `--json` | The Tenant's keys: id, role, when issued; never the keys. |
+| `keys rm <id>` | | Deletes the key; it stops working at once. |
+| `signing-keys list` | | The Tenant's token signing keys. |
+| `signing-keys rotate` | `--force` | Rotates the signing key. `--force` ends outstanding links and run tokens. |
+| `signing-keys revoke <kid>` | | Revokes a previous or standby key. |
+| `models catalog` | `--json` | Every provider and model the Runtime knows. |
+| `models providers` | `--json` | The providers with a credential, and the one in use. |
+| `models get` | `--json` | The Tenant's model. |
+| `models set` | | Signs in to a model provider and sets the Tenant's model. See [Models](models.md). |
+| `models set --provider <id> --model <id>` | `--base-url <url>` | The same with an API key piped in on standard input, for CI. |
+| `models set --provider google-vertex --model <id> --host-identity --project <id> --location <location>` | | The same with the Host's Google identity and no key, on a Host whose operator sets `NYLORUN_MODEL_HOST_IDENTITY`. |
+| `models select <provider>` | `--model <id>` | Uses a provider that already has a credential (default: its model). |
+| `usage` | `--scope tenant\|manifest\|turn`, `--id <id>`, `--period day\|month\|total` | What model calls used and cost, as JSON. `--scope manifest --id <name>`: the sessions of agent `<name>`. |
+| `calls` | `--after <cursor>`, `--limit <n>` | Every recorded model call, one JSON line each, until caught up. Prints the cursor to resume from on standard error. |
+| `budgets [get \| put <file\|->]` | | The model spend caps: scope `tenant`, `manifest` (with `id` an agent's name), or `turn`. `put` replaces them all. |
+| `tool-policy [get \| put <file\|->]` | | The [tool policy](tool-policy.md)'s rules. `put` replaces them all. |
+| `settings sandbox [get \| put <file\|->]` | | The workspaces' sandbox settings: limits, lifecycle, stop grace, placement. `put` takes `get`'s output back. |
+| `settings artifacts [get \| put <file\|->]` | | The artifact store's limits. |
+| `settings skills [get \| put <file\|->]` | | The most bytes one skill may hold. |
+| `settings limits [get \| put <file\|->]` | | The [Runtime limits](limits.md): sizes, counts, and deadlines. |
+| `coverage --agent <name>[@<n>] --workspace <id>` | `--json` | Which secret of workspace `<id>`'s vault each MCP server of the agent would get in a session there. |
+| `mcp inspect <url>` | `--server <name>`, `--workspace <id>`, `--sse`, `--json` | Lists a remote MCP server's tools, with workspace `<id>`'s credential for `<url>` (none without it): model names, schema sizes, renames, or that it needs a person's sign-in. Calls no tool. |
 
-`budgets`, `tool-policy`, and `settings` are documents. `get` (the default)
-prints one as JSON. `put <file>`, or `put -` for standard input, checks the body
-against its schema before sending it and replaces the whole document. What
-`budgets`, `tool-policy`, `settings artifacts`, `settings skills`, and
-`settings limits` print, `put` takes back, so they can live in a repository and
-be applied from CI:
+`budgets`, `tool-policy`, and `settings` are documents. `get` (the default) prints one as JSON.
+`put <file>`, or `put -` for standard input, checks the body against its schema before sending
+it and replaces the whole document. What `get` prints, `put` takes back, so a document can live
+in a repository and be applied from CI:
 
 ```sh
 npx nylorun tenant tool-policy get > tool-policy.json
 npx nylorun tenant tool-policy put tool-policy.json
 ```
 
-`settings limits get` prints every limit in force, defaults included, so
-putting that file back fixes today's defaults as the Tenant's own values. To
-keep the defaults, keep only the limits you change in the file.
+`settings sandbox get` prints the settings as stored (`config`) and in force (`effective`); its
+`put` takes the settings alone, or what `get` printed, of which it puts back `config`.
+`settings limits get` prints every limit in force, defaults included, so putting that file back
+fixes today's defaults as the Tenant's own values. Keep only the limits you change.
 
-On a remote installation, `tenant keys` manages application keys only and
-refuses `--management`.
+On a remote installation, `tenant keys` manages application keys only and refuses
+`--management`.
 
 ## `local`
 
 The Tenants on this machine, through Docker Compose and kubectl.
 
-| Command                               | Flags                                                                                                              | Notes                                                                                                                                                                                                                                                                                              |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ls`                                  | `--json`                                                                                                           | The Tenants on this machine, with their state, memory in use, and URLs.                                                                                                                                                                                                                            |
-| `delete <tenant> --yes`               |                                                                                                                    | Removes a Tenant: containers, volumes, files, and the vault key. `--yes` is required.                                                                                                                                                                                                              |
-| `logs [service]`                      | `--tenant <name>`, `-f`, `--tail <n>`                                                                              | Container logs. Services: `postgres`, `restate`, `s2-lite`, `rustfs`, `gateway`, `runtime`, `harness`, `studio`, and `sandboxes`.                                                                                                                                                                  |
-| `reset`                               | `--tenant <name>`, `--yes`                                                                                         | Deletes the Tenant's volumes, Tenant directory, and vault key. The next start creates it anew.                                                                                                                                                                                                     |
-| `sandbox enable --context <name>`     | `--tenant <name>`, `--backend agent-sandbox\|substrate`, `--host-address <ip>`, `--bind-address <ip>`, `--no-pull` | Runs the Tenant's sandboxes as pods on that Kubernetes context (preview). See [Kubernetes](../deploy/kubernetes.md). `--backend substrate` runs them as Agent Substrate v1.0 actors instead, on Kubernetes 1.37 with Substrate installed (preview). See [Agent Substrate](../deploy/substrate.md). |
-| `sandbox disable`                     | `--tenant <name>`, `--delete-namespace`                                                                            | Stops the sandboxes service and forgets the cluster.                                                                                                                                                                                                                                               |
-| `sandbox status`                      | `--tenant <name>`, `--json`                                                                                        | The cluster and the sandboxes service's readiness; on Agent Substrate, also the atespace and the edge.                                                                                                                                                                                             |
-| `telemetry [status\|enable\|disable]` |                                                                                                                    | Studio's anonymous page-view analytics. Off with `NYLORUN_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or in CI.                                                                                                                                                                                       |
+| Command | Flags | Notes |
+| --- | --- | --- |
+| `ls` | `--json` | The Tenants on this machine, with their state, memory in use, and URLs. |
+| `delete <tenant> --yes` | | Removes a Tenant: containers, volumes, and its Host root, with the vault key. |
+| `logs [service]` | `--tenant <name>`, `-f`, `--tail <n>` | Container logs. Services: `postgres`, `restate`, `s2-lite`, `rustfs`, `gateway`, `runtime`, `harness`, `studio`, and `sandboxes`. |
+| `reset` | `--tenant <name>`, `--yes` | Deletes the Tenant's data: volumes, `tenant/`, and the vault key. The next start creates it anew. |
+| `sandbox enable` | `--context <name>`, `--tenant <name>`, `--backend agent-sandbox\|substrate`, `--host-address <ip>`, `--bind-address <ip>`, `--probe-ports <allowed>,<denied>`, `--no-pull` | Runs the Tenant's sandboxes as pods on that kubeconfig context (default `kind-nylorun`, else `orbstack` or `docker-desktop`), with agent-sandbox v1.0.10, or as Agent Substrate actors (`--backend substrate`, a preview). |
+| `sandbox disable` | `--tenant <name>`, `--delete-namespace` | Stops the sandboxes service and forgets the cluster. |
+| `sandbox status` | `--tenant <name>`, `--json` | The cluster, the sandboxes service's readiness, and what it reports. |
+| `telemetry [status\|enable\|disable]` | | Studio's anonymous usage analytics: on unless disabled, `NYLORUN_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or `CI`. |
 
-`local reset` and `tenant reset` differ. See [Local Tenants](tenants.md#reset-a-tenant).
+See [Local Tenants](tenants.md) and [Kubernetes](../deploy/kubernetes.md).
 
 ## The CLI's own waits
 
-How long `nylorun` waits for the local stack, how often it polls, the
-healthchecks it writes into the Compose file, and the waits of
-`nylorun local sandbox` are its tuning: one JSON object in
-`NYLORUN_CLI_TUNING`, in the shell that runs `nylorun`. A setting left out keeps
-its default. An unknown key, or a value that is not a positive whole number,
-stops the command (exit 2).
+How long `nylorun` waits for the local stack, how often it polls, the healthchecks it writes
+into the Compose file, and the waits of `nylorun local sandbox` are its tuning: one JSON object in
+`NYLORUN_CLI_TUNING`, in the shell that runs `nylorun`. A setting left out keeps its default. An
+unknown key, or a value of the wrong kind, stops the command (exit 2).
 
 ```sh
 NYLORUN_CLI_TUNING='{"stack":{"healthWaitMs":120000}}' npx nylorun start
 ```
 
-| Group     | Settings (defaults)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stack`   | `probeTimeoutMs` (3 s), `healthWaitMs` and `tenantWaitMs` (60 s), `pollMs` (500 ms), `operateEveryPolls` (10), `composeWaitSeconds` (300) and `studioWaitSeconds` (120) for `docker compose up --wait-timeout`, `loginWaitMs` (15 s), `loginRequestMs` (5 s), `keyCheckMs` (10 s), the key file's `lockWaitMs` (30 s), `lockStaleMs` (60 s), and `lockPollMs` (100 ms), `portAttempts` (20), `seedRequestMs` (15 s)                                                               |
-| `compose` | `walKeepSizeMb` (4096, Postgres's `max_slot_wal_keep_size`), and `healthchecks.<service>` as `{ intervalSeconds, timeoutSeconds, retries }`: `postgres`, `restate`, `rustfs`, and `studio` (2, 5, 30), `gateway` and `runtime` (2, 5, 60), `harness` (2, 5, 90), `sandboxes` (5, 5, 24)                                                                                                                                                                                           |
-| `sandbox` | `kubectlTimeoutMs` (300 s), `kubectlMarginMs` (20 s), `manifestDownloadMs` (60 s), `crdWaitSeconds` (60), `rolloutWaitSeconds` (180), `tokenWaitMs` (60 s), `pollMs` (1 s), `composeWaitSeconds` (120), `infoRequestMs` (5 s), `probeWgetSeconds` (3), `probeExecMs` (20 s), `probeReadySeconds` (180), `policyTimeoutMs` (30 s), `prepullMs` (300 s), `prepullPollMs` (2 s), the probe pods' `probeGraceSeconds` (1; 0 allowed), `probeCpu` (`200m`), and `probeMemory` (`64Mi`) |
-
-On a slow machine, raise `stack.healthWaitMs` and the `harness` healthcheck's
-`retries` first. The Runtime's own timings are its
-[Host tuning](../deploy/vm.md#host-tuning) (`NYLORUN_TUNING`), and the sizes
-and deadlines a Tenant is held to are its [Runtime limits](limits.md).
+Its groups are `stack` (the waits and polls of `start`), `compose` (Postgres's
+`walKeepSizeMb` and each service's healthcheck), and `sandbox` (the waits of
+`local sandbox`). On a slow machine, raise `stack.healthWaitMs` and the `harness` healthcheck's
+`retries` first. The Runtime's own timings are its [Host tuning](../deploy/vm.md#host-tuning)
+(`NYLORUN_TUNING`), and the sizes and deadlines a Tenant is held to are its
+[Runtime limits](limits.md).
 
 ## Moved and removed commands
 
-A command that moved exits 2 naming its replacement:
+A command that moved, or was removed, exits 2 naming what to use:
 
-| Before                                                                                                  | Now                                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nylorun environments …`, every subcommand                                                              | `nylorun agents …`. Save manifests with `nylorun apply`; convert an environment manifest with `nylorun migrate v8`.                                     |
-| `nylorun agents save <manifest.json>`                                                                   | `nylorun apply <dir>`, then `nylorun agents put <id> --manifest <name>`                                                                                 |
-| `--environment <id>` on `sessions create`, `sessions list`, `tenant coverage`, and `tenant mcp inspect` | `--agent <id>`                                                                                                                                          |
-| `nylorun tenant reset --environments`                                                                   | `nylorun tenant reset --agents`                                                                                                                         |
-| `nylorun tenant usage --scope agent`                                                                    | `nylorun tenant usage --scope manifest`, with `--id` an agent manifest's name                                                                           |
-| `--scope environments:write`                                                                            | `--scope agents:write`, which creates, changes, and deletes Agents and writes their secrets. Saving agent manifests is `--scope agent-manifests:write`. |
-| `nylorun key put\|list\|rm`                                                                             | `nylorun tenant keys put\|list\|rm`                                                                                                                     |
-| `nylorun mcp inspect <url>`                                                                             | `nylorun tenant mcp inspect <url>`                                                                                                                      |
-| `nylorun configure`                                                                                     | `nylorun tenant models set`                                                                                                                             |
-| `nylorun sandbox ls\|rm`                                                                                | `nylorun agents list\|rm`                                                                                                                               |
-| `nylorun sandbox enable\|disable\|status`                                                               | `nylorun local sandbox …`                                                                                                                               |
-| `nylorun logs`, `ls`, `delete`, `telemetry`                                                             | `nylorun local …`                                                                                                                                       |
-| `nylorun reset`                                                                                         | `nylorun local reset` (the local Tenant's volumes) or `nylorun tenant reset` (sessions or Agents, through the Management API)                           |
+| Command | Use |
+| --- | --- |
+| `nylorun agent-manifests …` | `nylorun agents …` |
+| `nylorun apply --agent` | `nylorun apply`, then `nylorun chat <agent>` or `nylorun sessions create --agent <name>` |
+| `nylorun agents put`, `stop`, `reset`, `snapshot`, `restore`, `secrets`, `events`, `delete-version` | `nylorun workspaces …` |
+| `nylorun agents pin`, `track` | Removed: a session keeps the version it opened on. Open one on a version with `sessions create --agent <name>@<n>`. |
+| `nylorun agents fork`, `restart` | Removed: a workspace's sandbox follows the version of the session that runs in it. |
+| `nylorun agents triggers`, `runs`, `memories` | Removed: memory and triggers are not in this release. |
+| `nylorun environments …` | `nylorun workspaces …` |
+| `nylorun sandbox ls\|rm` | `nylorun workspaces list\|rm` |
+| `nylorun sandbox enable\|disable\|status` | `nylorun local sandbox …` |
+| `nylorun logs`, `ls`, `delete`, `telemetry` | `nylorun local …` |
+| `nylorun reset` | `nylorun local reset` (the local Tenant's data) or `nylorun tenant reset` (sessions or workspaces, through the Management API) |
+| `nylorun key`, `keys` | `nylorun tenant keys put\|list\|rm` |
+| `nylorun mcp inspect <url>` | `nylorun tenant mcp inspect <url>` |
+| `nylorun configure` | `nylorun tenant models set` |
+| `nylorun access` | `nylorun tenant signing-keys list\|rotate\|revoke` |
+| `--environment` on `sessions create` | `--agent <name>` and `--workspace <id>` |
+| `--manifest` on `sessions` | `--agent <name>` |
+| `--environment` or `--agent` on `tenant mcp inspect` | `--workspace <id>` |
 
-`nylorun dev`, `nylorun serve`, `nylorun runtime`, `nylorun env`, and
-`nylorun tenant mcp connect` were removed; each exits 2 and says what to do
-instead.
+`nylorun dev`, `serve`, `runtime`, and `env` were removed; each says what to do instead.
 
-`nylo`, the second command of the `nylorun` package, is part of `nylorun`.
-It still ships, and a later release removes it. Each `nylo` command exits 2
-naming its replacement:
+`nylo`, the package's second command, still ships, and a later release removes it. Each `nylo`
+command exits 2 naming the `nylorun` command that replaced it.
 
-| `nylo`                       | `nylorun`                                            |
-| ---------------------------- | ---------------------------------------------------- |
-| `nylo status`                | `nylorun status`                                     |
-| `nylo reset […]`             | `nylorun tenant reset [--sessions\|--agents\|--all]` |
-| `nylo access signing-keys …` | `nylorun tenant signing-keys …`                      |
-| `nylo configure`             | `nylorun tenant models set`                          |
-| `nylo doctor sandbox`        | `nylorun doctor sandbox`                             |
-| `nylo env`                   | None                                                 |
-
-`nylo env` has no replacement: the SDKs read the project link themselves, so
-the project's `npm run dev` and `npm start` need no Nylorun tool. For a process
-outside the project, give it a key of its own (`nylorun tenant keys put <id>`)
-and the Runtime URL that `nylorun status` prints.
-
-`@nylorun/cli` is `nylorun` under another name: `npx @nylorun/cli <command>`
-runs `nylorun <command>`, with the same help, output, and exit codes. It has
-no `nylo`. Install one of the two globally, not both: each provides
-`nylorun`.
+`@nylorun/cli` is `nylorun` under another name: `npx @nylorun/cli <command>` runs
+`nylorun <command>`, with the same help, output, and exit codes. Install one of the two
+globally, not both: each provides `nylorun`.
 
 ## `npm create @nylorun/agent`
 
 ```text
-npm create @nylorun/agent@beta <dir> [--yes]
+npm create @nylorun/agent@beta <directory> [--yes]
 ```
 
-Writes the starter project and installs dependencies. It starts nothing.
+Writes the starter project and installs its dependencies. It starts nothing. See
+[Your project](../project.md).
 
 ## Next step
 
 - [Local Tenants](tenants.md): How start, reset, and delete differ.
-- [Agent manifests](../build/agent-manifests.md): Every file of the folders init, check, and apply take.
+- [Agent manifests](../build/agent-manifests.md): Every file of the folders `init`, `check`, and `apply` take.
