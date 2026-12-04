@@ -163,6 +163,7 @@ export async function openSessionIn(
     activeTurnId: null,
     creation: body,
     harness: pin.harness,
+    workspaceId: agent.id,
     environmentId: agent.id,
     environmentVersion: agent.version,
     ...(pin.sandbox === undefined ? {} : { sandbox: pin.sandbox }),

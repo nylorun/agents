@@ -64,7 +64,7 @@ export function callCaller(
       if (!session || !agent) return undefined;
       return {
         agentId: agent.id,
-        labels: agent.labels,
+        labels: agent.metadata,
         ...(isSubject(session.ownerUserId) ? { owner: session.ownerUserId } : {}),
       };
     });

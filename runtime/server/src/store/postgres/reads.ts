@@ -39,7 +39,7 @@ import { createPostgresReadClient, type PostgresClient } from "./connect.js";
 import { hostTuning } from "../../tuning.js";
 import { toolCallDuration, toolCallStatus } from "../../harness-api/tool-status.js";
 import {
-  agentEvents,
+  workspaceEvents,
   effects,
   artifacts,
   modelUsage,
@@ -556,18 +556,18 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         )
           fail(400, "Invalid export cursor", { code: "cursor_invalid" });
         const rows = await tx
-          .select({ body: agentEvents.body, txid: agentEvents.txid, agentId: agentEvents.agentId, seq: agentEvents.seq })
-          .from(agentEvents)
+          .select({ body: workspaceEvents.body, txid: workspaceEvents.txid, agentId: workspaceEvents.workspaceId, seq: workspaceEvents.seq })
+          .from(workspaceEvents)
           .where(
             and(
-              sql`${agentEvents.txid} < pg_snapshot_xmin(pg_current_snapshot())`,
+              sql`${workspaceEvents.txid} < pg_snapshot_xmin(pg_current_snapshot())`,
               key
-                ? sql`(${agentEvents.txid}, ${agentEvents.agentId}, ${agentEvents.seq}) > (${key[0]}::xid8, ${key[1]}, ${Number(key[2])})`
+                ? sql`(${workspaceEvents.txid}, ${workspaceEvents.workspaceId}, ${workspaceEvents.seq}) > (${key[0]}::xid8, ${key[1]}, ${Number(key[2])})`
                 : undefined,
-              types === undefined ? undefined : inArray(agentEvents.type, [...types]),
+              types === undefined ? undefined : inArray(workspaceEvents.type, [...types]),
             ),
           )
-          .orderBy(asc(agentEvents.txid), asc(agentEvents.agentId), asc(agentEvents.seq))
+          .orderBy(asc(workspaceEvents.txid), asc(workspaceEvents.workspaceId), asc(workspaceEvents.seq))
           .limit(limit + 1);
         const items = rows.slice(0, limit);
         const last = items.at(-1);

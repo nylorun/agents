@@ -325,6 +325,7 @@ export async function uploadArtifact(
           createdAt,
           updatedAt: createdAt,
           environmentId: null,
+          workspaceId: null,
           audience: input.audience ?? null,
         };
         version = {

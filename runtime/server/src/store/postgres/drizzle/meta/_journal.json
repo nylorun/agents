@@ -393,6 +393,13 @@
       "when": 1796113077690,
       "tag": "0055_agent_manifest_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796390199023,
+      "tag": "0056_workspaces",
+      "breakpoints": true
     }
   ]
 }

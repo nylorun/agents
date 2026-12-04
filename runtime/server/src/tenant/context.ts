@@ -129,6 +129,8 @@ export interface Session {
    * credentials. It outlives the session.
    */
   environmentId?: string;
+  /** The workspace the session runs in: its Agent's id, as `environmentId`, in protocol 16–18. */
+  workspaceId?: string;
   /** The Agent's recipe version when the session last pinned (shown, never enforced). */
   environmentVersion?: number;
   /**

@@ -251,6 +251,7 @@ export async function resolveNewFlowEffect(
       ...(workflow.environmentId === undefined
         ? {}
         : {
+            workspaceId: workflow.environmentId,
             environmentId: workflow.environmentId,
             ...(workflow.environmentVersion === undefined
               ? {}

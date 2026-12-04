@@ -248,7 +248,7 @@ describe("a computer wakes on its first command", { timeout: 90_000 }, () => {
 
   it("asks a failed computer to run at the next turn", async () => {
     await sleepingComputer("wake/failed", "wake-failed");
-    await testTenantPool(runtime.tenantId)`UPDATE nylorun.agents SET observed = 'failed', reason = 'Crashed: test' WHERE id = 'wake/failed'`;
+    await testTenantPool(runtime.tenantId)`UPDATE nylorun.workspaces SET observed = 'failed', reason = 'Crashed: test' WHERE id = 'wake/failed'`;
     await open("wake-s2", "wake/failed");
     await message("wake-s2");
     await until("asked to run", () => view("wake/failed"), (body) => body.compute.pod.desired === "running");

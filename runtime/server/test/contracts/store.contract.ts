@@ -103,7 +103,8 @@ function environmentRow(id: string, fields: Record<string, unknown> = {}) {
   return {
     id,
     kind: "virtual" as const,
-    labels: {},
+    metadata: {},
+    keep: true,
     recipe,
     applied: recipe,
     version: 1,
@@ -1019,16 +1020,16 @@ export function storeContract(name: string, factory: StoreFactory): void {
 
       it("creates an Agent once and within the limit, changes it, lists it by label", async () => {
         const store = await fresh();
-        expect(await store.tx((t) => t.createEnvironment(environment("b/one", { labels: { team: "b" } }), 2))).toBe("created");
+        expect(await store.tx((t) => t.createEnvironment(environment("b/one", { metadata: { team: "b" } }), 2))).toBe("created");
         expect(await store.tx((t) => t.createEnvironment(environment("b/one"), 2))).toBe("exists");
         expect(
-          await store.tx((t) => t.createEnvironment(environment("a/one", { labels: { team: "a", env: "dev" }, ownerUserId: "ada" }), 2)),
+          await store.tx((t) => t.createEnvironment(environment("a/one", { metadata: { team: "a", env: "dev" }, ownerUserId: "ada" }), 2)),
         ).toBe("created");
         expect(await store.tx((t) => t.createEnvironment(environment("c/one"), 2))).toBe("limit");
         await store.tx(async (t) => {
           expect((await t.listEnvironments()).map((row) => row.id)).toEqual(["a/one", "b/one"]);
-          expect((await t.listEnvironments({ labels: { team: "a" } })).map((row) => row.id)).toEqual(["a/one"]);
-          expect((await t.listEnvironments({ labels: { team: "a", env: "prod" } })).map((row) => row.id)).toEqual([]);
+          expect((await t.listEnvironments({ metadata: { team: "a" } })).map((row) => row.id)).toEqual(["a/one"]);
+          expect((await t.listEnvironments({ metadata: { team: "a", env: "prod" } })).map((row) => row.id)).toEqual([]);
           expect(await t.environment("a/one")).toMatchObject({
             kind: "virtual",
             ownerUserId: "ada",
@@ -1049,7 +1050,7 @@ export function storeContract(name: string, factory: StoreFactory): void {
           await t.environment("a/one", { lock: true });
           await t.updateEnvironment(
             "a/one",
-            { recipe: changed, version: 2, labels: { team: "z" }, ownerUserId: null, lastUsedAt: "2030-01-02T00:00:00.000Z" },
+            { recipe: changed, version: 2, metadata: { team: "z" }, ownerUserId: null, lastUsedAt: "2030-01-02T00:00:00.000Z" },
             "2030-01-02T00:00:00.000Z",
           );
         });
@@ -1058,11 +1059,42 @@ export function storeContract(name: string, factory: StoreFactory): void {
           applied: recipe,
           version: 2,
           appliedVersion: 1,
-          labels: { team: "z" },
+          metadata: { team: "z" },
           updatedAt: "2030-01-02T00:00:00.000Z",
         });
         expect((await store.tx((t) => t.environment("a/one")))!.ownerUserId).toBeUndefined();
         expect(Date.parse((await store.tx((t) => t.environment("a/one")))!.lastUsedAt)).toBe(Date.parse("2030-01-02T00:00:00.000Z"));
+      });
+
+      it("keeps a workspace's keep flag and the agent version its sandbox runs, lists by keep and finds its sessions", async () => {
+        const store = await fresh();
+        const pin = { name: "bot", version: 1, hash: "sha256:bot-1" };
+        await store.tx(async (t) => {
+          await t.createEnvironment(environment("w/kept", { sandboxAgent: pin }), 10);
+          await t.createEnvironment(environment("w/own", { keep: false }), 10);
+          await t.put("sessions", "s2", session("s2", { workspaceId: "w/own" }));
+          await t.put("sessions", "s1", session("s1", { workspaceId: "w/own" }));
+          await t.put("sessions", "s3", session("s3", { workspaceId: "w/kept" }));
+        });
+        await store.tx(async (t) => {
+          expect(await t.environment("w/kept")).toMatchObject({ keep: true, sandboxAgent: pin });
+          expect(await t.environment("w/own")).toMatchObject({ keep: false });
+          expect((await t.environment("w/own"))!.sandboxAgent).toBeUndefined();
+          expect((await t.listEnvironments({ keep: false })).map((row) => row.id)).toEqual(["w/own"]);
+          expect((await t.listEnvironments({ keep: true })).map((row) => row.id)).toEqual(["w/kept"]);
+          expect((await t.sessionsInWorkspace("w/own")).map((row) => row.id)).toEqual(["s1", "s2"]);
+          expect((await t.sessionsInWorkspace("w/none")).map((row) => row.id)).toEqual([]);
+        });
+        // A move to another manifest version moves the version its sandbox runs; `keep` changes.
+        await store.tx(async (t) => {
+          await t.environment("w/kept", { lock: true });
+          await t.updateEnvironment("w/kept", { manifestVersion: 2, manifestHash: "sha256:bot-2", keep: false }, at);
+        });
+        expect(await store.tx((t) => t.environment("w/kept"))).toMatchObject({
+          keep: false,
+          manifestVersion: 2,
+          sandboxAgent: { name: "bot", version: 2, hash: "sha256:bot-2" },
+        });
       });
 
       it("keeps a pod's lifecycle columns, the sessions that name one and its lifecycle stream", async () => {

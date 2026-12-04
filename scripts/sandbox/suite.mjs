@@ -240,7 +240,7 @@ try {
         agent: agentId,
         ownerUserId: "pods-suite",
       });
-    const k8sName = (id) => stack.psql(`SELECT k8s_name FROM nylorun.agents WHERE id = '${id}'`);
+    const k8sName = (id) => stack.psql(`SELECT k8s_name FROM nylorun.workspaces WHERE id = '${id}'`);
 
     try {
       tenant = await stack.tenant();

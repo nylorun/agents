@@ -110,6 +110,7 @@ import type {
   ResetScope,
   SandboxDoc,
   Environment,
+  SandboxAgent,
   AgentEventsQuery,
   TenantEventActor,
   TenantEventsQuery,
@@ -170,8 +171,8 @@ import {
   modelUsage,
   principals,
   sandboxes,
-  agentEvents,
-  agents,
+  workspaceEvents,
+  workspaces,
   agentManifests,
   sessionEvents,
   sessionLogHeads,
@@ -422,11 +423,13 @@ function ownership(row: SessionOwnershipRow): SessionOwnership {
   };
 }
 
-function environmentOf(row: Omit<typeof agents.$inferSelect, "tenantId">): Environment {
+function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): Environment {
   return {
     id: row.id,
     kind: row.kind,
-    labels: row.labels as Record<string, string>,
+    metadata: row.metadata as Record<string, string>,
+    keep: row.keep,
+    ...(row.sandboxAgent ? { sandboxAgent: row.sandboxAgent as SandboxAgent } : {}),
     recipe: row.recipe as Environment["recipe"],
     applied: row.applied as Environment["applied"],
     version: row.version,
@@ -437,10 +440,11 @@ function environmentOf(row: Omit<typeof agents.$inferSelect, "tenantId">): Envir
     updatedAt: row.updatedAt,
     ...(row.diskOp ? { diskOp: row.diskOp as Environment["diskOp"] } : {}),
     ...(row.diskSeed ? { diskSeed: row.diskSeed as Environment["diskSeed"] } : {}),
-    manifestName: row.manifestName,
-    manifestVersion: row.manifestVersion,
-    manifestRef: row.manifestRef,
-    manifestHash: row.manifestHash,
+    // Every row this Runtime writes names its manifest (`Environment`).
+    manifestName: row.manifestName!,
+    manifestVersion: row.manifestVersion!,
+    manifestRef: row.manifestRef!,
+    manifestHash: row.manifestHash!,
     desiredState: row.desiredState,
     ...(row.forkedFrom ? { forkedFrom: row.forkedFrom as Environment["forkedFrom"] } : {}),
     ...(row.targetVersion !== null ? { targetVersion: row.targetVersion } : {}),
@@ -484,10 +488,10 @@ function agentManifestOf(row: Omit<typeof agentManifests.$inferSelect, "tenantId
 }
 
 /** A pod patch as column values: ISO times become dates, `null` clears. */
-function podColumns(patch: SandboxPodPatch): Partial<typeof agents.$inferInsert> {
+function podColumns(patch: SandboxPodPatch): Partial<typeof workspaces.$inferInsert> {
   const date = (value: string | null | undefined) =>
     value === undefined ? undefined : value === null ? null : new Date(value);
-  const columns: Partial<typeof agents.$inferInsert> = {
+  const columns: Partial<typeof workspaces.$inferInsert> = {
     k8sName: patch.k8sName,
     volumeGen: patch.volumeGen,
     desired: patch.desired,
@@ -1103,7 +1107,7 @@ class PostgresTx implements Tx {
     options: { lock?: boolean } = {},
   ): Promise<Environment | undefined> {
     this.check();
-    const query = this.db.select(rowOf(agents)).from(agents).where(eq(agents.id, id));
+    const query = this.db.select(rowOf(workspaces)).from(workspaces).where(eq(workspaces.id, id));
     const [row] = options.lock ? await query.for("update") : await query;
     return row && environmentOf(row);
   }
@@ -1114,17 +1118,18 @@ class PostgresTx implements Tx {
   ): Promise<"created" | "exists" | "limit"> {
     this.check();
     // Every create takes this lock, so two never both see room for one more.
-    await this.db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nylorun.agents'))`);
+    await this.db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nylorun.workspaces'))`);
     const [found] = await this.db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(eq(agents.id, row.id));
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, row.id));
     if (found) return "exists";
-    const [counted] = await this.db.select({ n: count() }).from(agents);
+    const [counted] = await this.db.select({ n: count() }).from(workspaces);
     if ((counted?.n ?? 0) >= limit) return "limit";
-    const { pod, ownerUserId, diskOp, diskSeed, forkedFrom, targetVersion, failedVersion, startCheck, ...environment } = row;
-    await this.db.insert(agents).values({
+    const { pod, ownerUserId, diskOp, diskSeed, forkedFrom, targetVersion, failedVersion, startCheck, sandboxAgent, ...environment } = row;
+    await this.db.insert(workspaces).values({
       ...environment,
+      sandboxAgent: sandboxAgent ?? null,
       ownerUserId: ownerUserId ?? null,
       diskOp: diskOp ?? null,
       diskSeed: diskSeed ?? null,
@@ -1141,7 +1146,8 @@ class PostgresTx implements Tx {
     id: string,
     patch: {
       kind?: Environment["kind"];
-      labels?: Record<string, string>;
+      metadata?: Record<string, string>;
+      keep?: boolean;
       recipe?: Environment["recipe"];
       version?: number;
       applied?: Environment["applied"];
@@ -1163,40 +1169,52 @@ class PostgresTx implements Tx {
     const columns = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined),
     );
+    // The version its sandbox runs follows the manifest version it runs.
+    const sandboxAgent =
+      patch.manifestVersion === undefined && patch.manifestHash === undefined
+        ? {}
+        : {
+            sandboxAgent: sql`json_build_object('name', ${workspaces.manifestName}, 'version', ${
+              patch.manifestVersion ?? workspaces.manifestVersion
+            }::integer, 'hash', ${patch.manifestHash ?? workspaces.manifestHash}::text)`,
+          };
     await this.db
-      .update(agents)
-      .set({ ...columns, updatedAt })
-      .where(eq(agents.id, id));
+      .update(workspaces)
+      .set({ ...columns, ...sandboxAgent, updatedAt })
+      .where(eq(workspaces.id, id));
   }
 
   async updateEnvironmentPod(id: string, patch: SandboxPodPatch, updatedAt: string): Promise<void> {
     this.check();
     await this.db
-      .update(agents)
+      .update(workspaces)
       .set({ ...podColumns(patch), updatedAt })
-      .where(eq(agents.id, id));
+      .where(eq(workspaces.id, id));
   }
 
   async deleteEnvironment(id: string): Promise<void> {
     this.check();
     // Its vault and credentials go with it (ON DELETE CASCADE).
-    await this.db.delete(agents).where(eq(agents.id, id));
+    await this.db.delete(workspaces).where(eq(workspaces.id, id));
   }
 
   async listEnvironments(
-    filter: { labels?: Record<string, string> } = {},
+    filter: { metadata?: Record<string, string>; keep?: boolean } = {},
   ): Promise<Environment[]> {
     this.check();
-    const labels = filter.labels;
+    const metadata = filter.metadata;
     const rows = await this.db
-      .select(rowOf(agents))
-      .from(agents)
+      .select(rowOf(workspaces))
+      .from(workspaces)
       .where(
-        labels === undefined || Object.keys(labels).length === 0
-          ? undefined
-          : sql`nylorun.doc(${agents.labels}) @> ${toJson(labels)}::jsonb`,
+        and(
+          metadata === undefined || Object.keys(metadata).length === 0
+            ? undefined
+            : sql`nylorun.doc(${workspaces.metadata}) @> ${toJson(metadata)}::jsonb`,
+          filter.keep === undefined ? undefined : eq(workspaces.keep, filter.keep),
+        ),
       )
-      .orderBy(agents.id);
+      .orderBy(workspaces.id);
     return rows.map(environmentOf);
   }
 
@@ -1258,11 +1276,11 @@ class PostgresTx implements Tx {
   async agentsOfManifest(name: string): Promise<Map<number, number>> {
     this.check();
     const rows = await this.db
-      .select({ version: agents.manifestVersion, n: count() })
-      .from(agents)
-      .where(eq(agents.manifestName, name))
-      .groupBy(agents.manifestVersion);
-    return new Map(rows.map((row) => [row.version, row.n]));
+      .select({ version: workspaces.manifestVersion, n: count() })
+      .from(workspaces)
+      .where(and(eq(workspaces.manifestName, name), isNotNull(workspaces.manifestVersion)))
+      .groupBy(workspaces.manifestVersion);
+    return new Map(rows.map((row) => [row.version!, row.n]));
   }
 
   async sessionsOnEnvironment<T extends SessionDoc = SessionDoc>(
@@ -1271,6 +1289,16 @@ class PostgresTx implements Tx {
     this.check();
     const rows = await this.sessions()
       .where(eq(sessions.environmentId, environmentId))
+      .orderBy(sessions.id);
+    return rows.map((row) => storedSession<T>(row));
+  }
+
+  async sessionsInWorkspace<T extends SessionDoc = SessionDoc>(
+    workspaceId: string,
+  ): Promise<StoredSession<T>[]> {
+    this.check();
+    const rows = await this.sessions()
+      .where(eq(sessions.workspaceId, workspaceId))
       .orderBy(sessions.id);
     return rows.map((row) => storedSession<T>(row));
   }
@@ -1299,18 +1327,18 @@ class PostgresTx implements Tx {
   async agentEvents(agentId: string, options: AgentEventsQuery = {}): Promise<AgentEvent[]> {
     this.check();
     const query = this.db
-      .select({ body: agentEvents.body })
-      .from(agentEvents)
+      .select({ body: workspaceEvents.body })
+      .from(workspaceEvents)
       .where(
         and(
-          eq(agentEvents.agentId, agentId),
-          options.fromSeq === undefined ? undefined : gte(agentEvents.seq, options.fromSeq),
-          options.types === undefined ? undefined : inArray(agentEvents.type, [...options.types]),
-          options.since === undefined ? undefined : gte(agentEvents.committedAt, options.since),
-          options.until === undefined ? undefined : lt(agentEvents.committedAt, options.until),
+          eq(workspaceEvents.workspaceId, agentId),
+          options.fromSeq === undefined ? undefined : gte(workspaceEvents.seq, options.fromSeq),
+          options.types === undefined ? undefined : inArray(workspaceEvents.type, [...options.types]),
+          options.since === undefined ? undefined : gte(workspaceEvents.committedAt, options.since),
+          options.until === undefined ? undefined : lt(workspaceEvents.committedAt, options.until),
         ),
       )
-      .orderBy(agentEvents.seq)
+      .orderBy(workspaceEvents.seq)
       .$dynamic();
     const rows = await (options.limit === undefined ? query : query.limit(options.limit));
     return rows.map((row) => row.body as AgentEvent);
@@ -2502,8 +2530,8 @@ class PostgresTx implements Tx {
     if (scope === "agents" || scope === "all") {
       await db.delete(sandboxes);
       // Their vaults and credentials go with them (ON DELETE CASCADE).
-      await db.delete(agents);
-      await db.delete(agentEvents);
+      await db.delete(workspaces);
+      await db.delete(workspaceEvents);
       await db.delete(agentTriggers);
       await db.delete(triggerRuns);
       // Memories belong to the Agents.
