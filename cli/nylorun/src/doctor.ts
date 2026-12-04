@@ -27,7 +27,7 @@ export interface StackDoctorReport {
    * The cluster sandboxes run on (every sandbox is a pod): the Tenant's, else a local one
    * `nylorun local sandbox enable` would pick. Not a failure: Agents of kind none need none.
    */
-  kubernetes: { ok: boolean; context?: string; enabled: boolean; problem?: string };
+  kubernetes?: { ok: boolean; context?: string; enabled: boolean; problem?: string };
 }
 
 /** Where this machine's sandboxes can run: the Tenant's cluster, a local one, or the fix. */
@@ -62,7 +62,7 @@ export async function doctorStack(options: {
   env?: Readonly<Record<string, string | undefined>>;
   /** Command dependencies (tests). */
   deps?: StackDeps;
-  /** kubectl (tests); default the one on PATH. */
+  /** kubectl; default the one on PATH, unless `deps` are given (tests): then none is checked. */
   kubectl?: KubectlRunner;
   log?: (line: string) => void;
 }): Promise<number> {
@@ -73,7 +73,6 @@ export async function doctorStack(options: {
   const report: StackDoctorReport = {
     node: { version: process.versions.node, ok: nodeOk },
     ...checks,
-    kubernetes: { ok: false, enabled: false },
   };
   if (checks.docker.ok && checks.compose?.ok) {
     try {
@@ -94,7 +93,8 @@ export async function doctorStack(options: {
       report.noTenant = error.message;
     }
   }
-  report.kubernetes = await checkKubernetes(options.kubectl ?? spawnKubectl(options.env ?? process.env), report.tenant?.home);
+  const kubectl = options.kubectl ?? (options.deps ? undefined : spawnKubectl(options.env ?? process.env));
+  if (kubectl) report.kubernetes = await checkKubernetes(kubectl, report.tenant?.home);
   const broken =
     report.tenant?.state === "running" &&
     (!report.tenant.runtime.healthy ||
@@ -168,14 +168,15 @@ export async function doctorStack(options: {
     }
   }
   const cluster = report.kubernetes;
-  rows.push([
-    "kubernetes",
-    !cluster.ok
-      ? `! ${cluster.problem}`
-      : cluster.enabled
-        ? `✓ sandboxes run as pods on ${cluster.context}`
-        : `- ${cluster.context} found; run nylorun local sandbox enable to run this Tenant's sandboxes on it`,
-  ]);
+  if (cluster)
+    rows.push([
+      "kubernetes",
+      !cluster.ok
+        ? `! ${cluster.problem}`
+        : cluster.enabled
+          ? `✓ sandboxes run as pods on ${cluster.context}`
+          : `- ${cluster.context} found; run nylorun local sandbox enable to run this Tenant's sandboxes on it`,
+    ]);
   const width = Math.max(...rows.map(([key]) => key.length)) + 2;
   for (const [key, value] of rows) log(`  ${key.padEnd(width)}${value}`);
   return failed ? 1 : 0;
