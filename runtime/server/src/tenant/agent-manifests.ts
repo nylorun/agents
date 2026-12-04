@@ -64,6 +64,7 @@ import {
 } from "@nylorun/core/contracts";
 import { hashManifest } from "@nylorun/core/compatibility";
 import {
+  BUILTIN_UNAVAILABLE,
   approvalRefusal,
   codeToolRefusal,
   harnessIdOf,
@@ -71,8 +72,10 @@ import {
   isWorkflowHarness,
   loopManifestOf,
   lowerManifestV9Checked,
+  removedBuiltinRefusal,
   runtimeOf,
   sectionGaps,
+  type RemovedBuiltinRefusal,
 } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import type { AgentManifestRow, AgentManifestSourceRecord, Environment, Tx } from "../store/types.js";
@@ -312,6 +315,7 @@ async function errorsOf(
   errors: string[];
   http?: string;
   virtual?: string;
+  builtin?: RemovedBuiltinRefusal;
   missing: string[];
   oversized: { name: string; bytes: number }[];
   limitBytes: number;
@@ -327,6 +331,9 @@ async function errorsOf(
   // Tool approvals are the Tenant's tool policy, decided at the Tool Gate.
   const approval = approvalRefusal(loop);
   if (approval) errors.push(approval);
+  // Memory and triggers are not served to new versions; versions saved before keep them.
+  const builtin = removedBuiltinRefusal(manifest);
+  if (builtin) errors.push(builtin.message);
   const declared = declaredSandboxes(loop);
   if (declared.length > 0)
     errors.push(`${declared.join(", ")} declares a sandbox: what an agent runs on is the manifest's runtime section.`);
@@ -359,6 +366,7 @@ async function errorsOf(
     errors,
     ...(http === undefined ? {} : { http }),
     ...(virtual === undefined ? {} : { virtual }),
+    ...(builtin === undefined ? {} : { builtin }),
     missing,
     oversized,
     limitBytes,
@@ -485,6 +493,12 @@ async function saveManifest(
     if (flow !== undefined) fail(400, flow, { code: "manifest_is_flow" });
     if (checked.http !== undefined) fail(400, checked.http, { code: "http_tools_removed" });
     if (checked.virtual !== undefined) fail(400, checked.virtual, { code: VIRTUAL_KIND_REMOVED });
+    if (checked.builtin !== undefined)
+      fail(400, checked.builtin.message, {
+        code: BUILTIN_UNAVAILABLE,
+        details: { fields: checked.builtin.fields },
+        fix: checked.builtin.fix,
+      });
     if (gaps.length > 0)
       fail(422, `Agent manifest ${name}'s harness and runtime sections do not fit: ${gaps.join("; ")}.`, {
         code: "manifest_inconsistent",

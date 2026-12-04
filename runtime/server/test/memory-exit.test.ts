@@ -1,7 +1,7 @@
 /**
- * The memory end-to-end test in process (`scripts/t5-exit.mjs` runs it on a Compose Tenant): an hourly
- * Agent writes a memory in one fire and reads it in the next, with an upgrade in between,
- * and the memory's version names its session and trigger run.
+ * The memory end-to-end test in process: an hourly Agent writes a memory in one fire and reads it
+ * in the next, with an upgrade in between, and the memory's version names its session and trigger
+ * run. Its versions are stored as ones saved before the Runtime refused memory and triggers.
  */
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -34,6 +34,7 @@ let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 const bot = Agent({ id: "keeper", name: "Keeper" }).instructions("Do what each message asks.").build();
 const keeper = (prompt: string) =>
   deploy(runtime.url, headers, bot, {
+    store: runtime,
     name: "keeper",
     memory: { instructions: "Keep the team's release facts." },
     runtime: { kind: "none", triggers: { tick: { schedule: "0 * * * *", session: "notes", prompt } } } as RuntimeSection,

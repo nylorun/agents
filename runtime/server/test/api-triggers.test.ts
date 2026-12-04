@@ -13,7 +13,7 @@ import type { ModelProvider } from "../src/core/provider.js";
 import { triggerTimerKey } from "../src/tenant/triggers.js";
 import { changedFields, definitionOfPut } from "../src/tenant/api-triggers.js";
 import { startTestTenant } from "./support/tenant.js";
-import { deploy, manifestOf, writeManifest } from "./support/agents.js";
+import { deploy } from "./support/agents.js";
 import { withTestSessionStore } from "./support/store.js";
 
 const APP = "api-triggers-app-key-aaaaaaaaaaaaaaa";
@@ -39,7 +39,7 @@ let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model, holdTimers: true });
-  await deploy(runtime.url, headers, bot, { name: "reporter", runtime: runtimeWith(declared) });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "reporter", runtime: runtimeWith(declared) });
 });
 
 afterAll(async () => {
@@ -155,6 +155,7 @@ describe("PUT /v1/agents/{agentId}/triggers/{triggerId}", () => {
 
   it("counts api and agent-made triggers against limits.triggers.count", async () => {
     await deploy(runtime.url, headers, bot, {
+      store: runtime,
       name: "tight",
       id: "tight",
       runtime: runtimeWith({}, { limits: { triggers: { count: 1 } } }),
@@ -185,12 +186,11 @@ describe("PUT /v1/agents/{agentId}/triggers/{triggerId}", () => {
   });
 
   it("stays when the Agent moves to a new version", async () => {
-    const saved = await writeManifest(
-      runtime.url,
-      headers,
-      manifestOf(bot, { name: "reporter", runtime: runtimeWith({ "hourly-sync": { schedule: "30 * * * *", session: "new", prompt: "sync" } }) }),
-    );
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    await deploy(runtime.url, headers, bot, {
+      store: runtime,
+      name: "reporter",
+      runtime: runtimeWith({ "hourly-sync": { schedule: "30 * * * *", session: "new", prompt: "sync" } }),
+    });
     const after = await until(
       () => triggers("reporter"),
       (list) => list.find((t) => t.id === "hourly-sync")?.schedule === "30 * * * *",

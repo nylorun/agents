@@ -54,6 +54,7 @@ async function start(memory: { access?: "read_write" | "read_only"; instructions
   const acme = attach(runtime);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   await deploy(runtime.url, server, plain, {
+    store: runtime,
     id: "mem",
     ...(memory ? { memory } : {}),
     runtime: { kind: "none", triggers: { nightly: { schedule: "0 3 * * *", session: "nightly", prompt: "tidy" } } } as RuntimeSection,

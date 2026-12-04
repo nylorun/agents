@@ -265,3 +265,46 @@ export function pluginsOf(loop: AgentManifest | WorkflowManifest): PluginManifes
       byName.set(item.plugin.name, { ...item.plugin });
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The error code of a definition that uses a built-in the Runtime does not serve. */
+export const BUILTIN_UNAVAILABLE = "builtin_unavailable";
+
+/** Why `removedBuiltinRefusal` refuses a manifest: what to say, what to do, and the fields. */
+export interface RemovedBuiltinRefusal {
+  readonly message: string;
+  readonly fix: string;
+  /** The fields that use them, as an agent manifest v8 names them. */
+  readonly fields: readonly string[];
+}
+
+/**
+ * Why a new version of `manifest` is refused: it uses the memory or triggers built-ins, which the
+ * Runtime no longer serves to new versions. That is `harness.memory` or `harness.engine.triggers`
+ * (in an agent plugin or a folder, the `nylorun-memory` and `nylorun-triggers` plugins),
+ * `runtime.triggers` or `runtime.selfWake`. Versions saved before still read and still run.
+ * Undefined when it uses none.
+ */
+export function removedBuiltinRefusal(manifest: Pick<AgentManifestV8, "harness" | "runtime">): RemovedBuiltinRefusal | undefined {
+  const fields: string[] = [];
+  const { harness } = manifest;
+  if (!isWorkflowHarness(harness)) {
+    const plugins = new Set((harness.engine?.plugins ?? []).map((plugin) => plugin.name));
+    if (harness.memory !== undefined || plugins.has("nylorun-memory")) fields.push("harness.memory");
+    if (harness.engine?.triggers === true || plugins.has("nylorun-triggers")) fields.push("harness.engine.triggers");
+  }
+  if (Object.keys(manifest.runtime?.triggers ?? {}).length > 0) fields.push("runtime.triggers");
+  if (manifest.runtime?.selfWake === true) fields.push("runtime.selfWake");
+  if (fields.length === 0) return undefined;
+  const names = fields.map((field) => BUILTIN_FIELD_NAMES[field]!);
+  return {
+    message: `This Runtime does not serve agent memory or triggers to new versions, and this manifest uses them: ${names.join(", ")}. Versions saved before keep them.`,
+    fix: `Remove ${names.join(", ")} and save again.`,
+    fields,
+  };
+}
+const BUILTIN_FIELD_NAMES: Readonly<Record<string, string>> = {
+  "harness.memory": "harness.memory (the nylorun-memory plugin)",
+  "harness.engine.triggers": "harness.engine.triggers (the nylorun-triggers plugin)",
+  "runtime.triggers": "runtime.triggers",
+  "runtime.selfWake": "runtime.selfWake",
+};

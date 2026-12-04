@@ -43,6 +43,7 @@ let secret: string;
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: Buffer.alloc(32, 9).toString("base64"), modelProvider: model });
   await deploy(runtime.url, headers, Agent({ id: "hooks", name: "Hooks" }).instructions("Investigate.").build(), {
+    store: runtime,
     name: "hooks",
     runtime: {
       kind: "none",
@@ -205,6 +206,7 @@ describe("a webhook endpoint", () => {
 
   it("has no secret for a schedule trigger", async () => {
     await deploy(runtime.url, headers, Agent({ id: "timed", name: "Timed" }).instructions("x").build(), {
+      store: runtime,
       name: "timed",
       runtime: { kind: "none", triggers: { t: { schedule: "0 * * * *", session: "s", prompt: "x" } } } as RuntimeSection,
     });
@@ -217,6 +219,7 @@ describe("behind a proxy that rewrites Host", () => {
     const proxied = await startTestTenant({ applicationKey: APP, publicUrl: "https://runtime.example.com" });
     try {
       await deploy(proxied.url, headers, Agent({ id: "hooks", name: "Hooks" }).instructions("x").build(), {
+        store: proxied,
         name: "hooks",
         runtime: { kind: "none", triggers: { alerts: { webhook: "standard-webhooks", session: "a", prompt: "x" } } } as RuntimeSection,
       });

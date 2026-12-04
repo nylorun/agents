@@ -50,6 +50,7 @@ beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model, holdTimers: true });
   deployedAt = Date.now();
   await deploy(runtime.url, headers, bot, {
+    store: runtime,
     name: "cron",
     runtime: runtimeWith({
       tick: { schedule: "* * * * *", session: "inbox", prompt: "tick" },
@@ -221,6 +222,7 @@ describe("an Agent's triggers", () => {
 
   it("fails a run whose named session belongs to another Agent", async () => {
     await deploy(runtime.url, headers, bot, {
+      store: runtime,
       name: "other",
       id: "other",
       runtime: runtimeWith({ steal: { schedule: "0 * * * *", session: "inbox", prompt: "x" } }),
@@ -230,7 +232,7 @@ describe("an Agent's triggers", () => {
   });
 
   it("go with their Agent", async () => {
-    await deploy(runtime.url, headers, bot, { name: "gone", id: "gone", runtime: runtimeWith({ t: { schedule: "0 * * * *", session: "s", prompt: "x" } }) });
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "gone", id: "gone", runtime: runtimeWith({ t: { schedule: "0 * * * *", session: "s", prompt: "x" } }) });
     expect(await triggers("gone")).toHaveLength(1);
     expect((await call("DELETE", "/v1/agents/gone")).status).toBe(200);
     expect((await call("GET", "/v1/agents/gone/triggers")).status).toBe(404);
@@ -239,6 +241,7 @@ describe("an Agent's triggers", () => {
 
   it("merge by id when the Agent moves to a new version: added ones arrive paused, dropped ones go", async () => {
     await deploy(runtime.url, headers, bot, {
+      store: runtime,
       name: "moves",
       id: "moves",
       runtime: runtimeWith({
@@ -247,19 +250,16 @@ describe("an Agent's triggers", () => {
       }),
     });
     const before = (await triggers("moves")).find((t) => t.id === "keep").nextRunAt;
-    // A tracking Agent of kind none moves to a saved version at once.
-    const saved = await writeManifest(
-      runtime.url,
-      headers,
-      manifestOf(bot, {
-        name: "moves",
-        runtime: runtimeWith({
-          keep: { schedule: "30 * * * *", session: "s", prompt: "y" },
-          added: { schedule: "0 * * * *", session: "s", prompt: "x" },
-        }),
+    // An Agent of kind none moves to a new version at once.
+    await deploy(runtime.url, headers, bot, {
+      store: runtime,
+      name: "moves",
+      id: "moves",
+      runtime: runtimeWith({
+        keep: { schedule: "30 * * * *", session: "s", prompt: "y" },
+        added: { schedule: "0 * * * *", session: "s", prompt: "x" },
       }),
-    );
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    });
     const after = await until(() => triggers("moves"), (list) => list.some((t) => t.id === "added"));
     expect(after.map((t) => [t.id, t.status, t.pausedReason])).toEqual([
       ["added", "paused", "new"],
@@ -279,20 +279,16 @@ describe("saving triggers", () => {
   const save = (name: string, triggers: Record<string, unknown>) =>
     writeManifest(runtime.url, headers, manifestOf(bot, { name, runtime: { kind: "none", triggers } as never }));
 
-  it("refuses a bad cron or time zone, a past at, a scheme other than standard-webhooks, and a schedule under triggerMinIntervalMs", async () => {
+  it("refuses a bad cron or time zone, a past at, a scheme other than standard-webhooks, and any trigger at all", async () => {
     expect((await save("bad-cron", { a: { schedule: "61 * * * *", session: "s", prompt: "x" } })).status).toBe(400);
     expect((await save("bad-zone", { a: { schedule: "0 * * * *", timezone: "Nowhere/X", session: "s", prompt: "x" } })).status).toBe(400);
     expect((await save("past", { a: { at: "2020-01-01T00:00:00Z", session: "s", prompt: "x" } })).status).toBe(400);
     expect((await save("two", { a: { at: inAnHour, schedule: "0 * * * *", session: "s", prompt: "x" } })).status).toBe(400);
     expect((await save("hook", { a: { webhook: "github", session: "s", prompt: "x" } })).status).toBe(400);
-    await withTestSessionStore(runtime, (store) => setLimits(store, { triggerMinIntervalMs: 120_000 }));
-    try {
-      const fast = await save("fast", { a: { schedule: "* * * * *", session: "s", prompt: "x" } });
-      expect(fast.status).toBe(400);
-      expect(JSON.stringify(fast.body)).toContain("triggerMinIntervalMs");
-    } finally {
-      await withTestSessionStore(runtime, (store) => setLimits(store, { triggerMinIntervalMs: 60_000 }));
-    }
+    // A trigger that is well formed is refused too: new versions get no triggers.
+    const good = await save("good", { a: { schedule: "0 * * * *", session: "s", prompt: "x" } });
+    expect(good.status).toBe(400);
+    expect(good.body).toMatchObject({ code: "builtin_unavailable", details: { fields: ["runtime.triggers"] } });
   });
 
   it("refuses a limit under its floor", async () => {

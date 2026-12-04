@@ -56,7 +56,7 @@ const ENGINE = { triggers: true };
 
 beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: model });
-  await deploy(runtime.url, headers, bot, { name: "router", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
+  await deploy(runtime.url, headers, bot, { store: runtime, name: "router", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
   await deploy(runtime.url, headers, bot, { name: "plain", id: "plain", runtime: { kind: "none" } as RuntimeSection, engine: {} });
 });
 
@@ -276,7 +276,7 @@ describe("the triggers tool", () => {
 
 describe("agent rows across versions", () => {
   it("keeps agent rows through an upgrade, pauses them while the version lacks engine.triggers, and resumes them", async () => {
-    await deploy(runtime.url, headers, bot, { name: "mover", id: "mover", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "mover", id: "mover", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
     await open("m1", "mover");
     await tool("m1", create({ id: "keep", title: "Keep", in: "2h", session: "this" }));
     // A version without the capability: the Agent moves; the row stays.
@@ -289,7 +289,7 @@ describe("agent rows across versions", () => {
     expect(await row("mover", "keep")).toMatchObject({ status: "paused", pausedReason: "undeclared" });
     expect((await get("/v1/agents/mover/runs")).runs).toEqual([]);
     // A version that declares it again resumes it.
-    await saveManifest(runtime.url, headers, manifestOf(bot, { name: "mover", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE }));
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "mover", id: "mover", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
     await until(() => row("mover", "keep"), (value) => value?.status !== "paused");
     expect(await row("mover", "keep")).toMatchObject({ status: "active", pausedReason: null });
   });
@@ -297,7 +297,7 @@ describe("agent rows across versions", () => {
 
 describe("the tool policy covers runtime tools", () => {
   it("holds a create an ask rule matches, with its input, and serves the approved call once", async () => {
-    await deploy(runtime.url, headers, bot, { name: "asker", id: "asker", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "asker", id: "asker", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
     const policy = await fetch(`${runtime.url}/v1/tenant/tool-policy`, {
       method: "PUT",
       headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
@@ -366,6 +366,7 @@ describe("the tool policy covers runtime tools", () => {
 describe("DELETE /v1/agents/{id}/triggers/{triggerId}", () => {
   it("deletes an agent's trigger, and refuses a manifest's with 409 trigger_from_manifest", async () => {
     await deploy(runtime.url, headers, bot, {
+      store: runtime,
       name: "mixed",
       id: "mixed",
       runtime: { kind: "none", triggers: { nightly: { schedule: "0 2 * * *", session: "night", prompt: "Tidy up." } } } as RuntimeSection,
@@ -405,7 +406,6 @@ describe("limits in layers", () => {
         manifestOf(bot, {
           name: "loose",
           runtime: { kind: "none", limits: { triggers: { count: 1_000, minIntervalMs: 1_000, runsPerHour: 10_000 } } } as RuntimeSection,
-          engine: ENGINE,
         }),
       ),
     });
@@ -418,6 +418,7 @@ describe("limits in layers", () => {
 
   it("holds the agent to the manifest's own count and interval", async () => {
     await deploy(runtime.url, headers, bot, {
+      store: runtime,
       name: "small",
       id: "small",
       runtime: { kind: "none", limits: { triggers: { count: 1, minIntervalMs: 900_000 } } } as RuntimeSection,
@@ -442,7 +443,7 @@ describe("the Tenant runs stream", () => {
     const seen = first.events.map((event) => event.run.runId);
     expect(new Set(seen).size).toBe(seen.length);
     const cursor = first.events.at(-1)?.cursor;
-    await deploy(runtime.url, headers, bot, { name: "streamer", id: "streamer", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "streamer", id: "streamer", runtime: { kind: "none" } as RuntimeSection, engine: ENGINE });
     await open("r1", "streamer");
     await tool("r1", create({ id: "ping", title: "Ping", in: "1h", session: "own" }));
     await fire("streamer", "ping");
@@ -522,7 +523,7 @@ describe("the nylorun-triggers plugin", () => {
   const PLUGIN = { triggers: true, plugins: [{ name: "nylorun-triggers" as const, tools: ["triggers"], sha256: pluginOf("nylorun-triggers").sha256 }] };
 
   it("answers with the time, frames a run, and lets a triggered turn set a one-off follow-up, never a schedule", async () => {
-    await deploy(runtime.url, headers, bot, { name: "planner3", id: "planner3", runtime: { kind: "none" } as RuntimeSection, engine: PLUGIN });
+    await deploy(runtime.url, headers, bot, { store: runtime, name: "planner3", id: "planner3", runtime: { kind: "none" } as RuntimeSection, engine: PLUGIN });
     await open("p1", "planner3");
     const listed = await tool("p1", { command: "list" });
     expect(listed).toMatch(/\\"now\\":\\"\d{4}-\d{2}-\d{2}T/);

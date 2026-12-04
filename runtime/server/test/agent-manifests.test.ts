@@ -214,15 +214,18 @@ describe("the checks between the sections", () => {
     expect(agent.body.disk).toBeUndefined();
   });
 
-  it("takes schedule, at and webhook triggers, and selfWake", async () => {
-    const saved = await call("PUT", manifests("woken"), box("woken", { triggers: { daily: { schedule: "0 9 * * *", session: "s", prompt: "Wake." } } }));
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    const hook = await call("PUT", manifests("hooked"), box("hooked", { triggers: { h: { webhook: "standard-webhooks", session: "s", prompt: "x" } } }));
-    expect(hook.status, JSON.stringify(hook.body)).toBe(200);
+  it("refuses schedule, at and webhook triggers, and selfWake", async () => {
+    for (const [name, section, field] of [
+      ["woken", { triggers: { daily: { schedule: "0 9 * * *", session: "s", prompt: "Wake." } } }, "runtime.triggers"],
+      ["hooked", { triggers: { h: { webhook: "standard-webhooks", session: "s", prompt: "x" } } }, "runtime.triggers"],
+      ["self", { selfWake: true }, "runtime.selfWake"],
+    ] as const) {
+      const saved = await call("PUT", manifests(name), box(name, section));
+      expect(saved.status, JSON.stringify(saved.body)).toBe(400);
+      expect(saved.body).toMatchObject({ code: "builtin_unavailable", details: { fields: [field] } });
+    }
     const other = await call("PUT", manifests("github"), box("github", { triggers: { h: { webhook: "github", session: "s", prompt: "x" } } }));
     expect(other.status).toBe(400);
-    const self = await call("PUT", manifests("self"), box("self", { selfWake: true }));
-    expect(self.status, JSON.stringify(self.body)).toBe(200);
   });
 });
 
