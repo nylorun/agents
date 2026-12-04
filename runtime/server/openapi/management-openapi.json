@@ -149,6 +149,16 @@
               "folder_invalid",
               "unknown_role",
               "unknown_skill",
+              "workspace_sandbox_mismatch",
+              "workspace_busy",
+              "workspace_lost",
+              "workspace_unavailable",
+              "workspace_owner_mismatch",
+              "workspace_not_granted",
+              "workspace_not_found",
+              "agent_not_found",
+              "agent_version_not_found",
+              "builtin_unavailable",
               "internal_error"
             ]
           },
@@ -156,6 +166,12 @@
             "type": "string"
           },
           "details": {},
+          "fix": {
+            "type": "string"
+          },
+          "docs": {
+            "type": "string"
+          },
           "activeTurnId": {
             "type": "string"
           },

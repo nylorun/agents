@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   ERROR_CODES,
   HOST_PROTOCOL,
+  HOST_PROTOCOL_19,
   OPTIONAL_HOST_FEATURES,
+  PROTOCOL_19_FEATURES,
   PROTOCOL_FEATURES,
   PROTOCOL_VERSION,
   TENANT_ID_PATTERN,
@@ -15,6 +17,7 @@ import {
   newArtifactId,
   newPrincipalId,
   newTenantId,
+  newWorkspaceId,
 } from "../src/compatibility.js";
 import {
   DeleteOperatorKeyResponseSchema,
@@ -258,6 +261,66 @@ describe("checkCompatibility", () => {
     });
   });
 
+});
+
+describe("protocol 19 range", () => {
+  it("serves protocol 19 clients only; they require workspaces and pinned sessions, not Agents", () => {
+    // Protocol 19 is still opt-in: clients of this package speak 18.
+    expect(PROTOCOL_VERSION).toBe(18);
+    expect(HOST_PROTOCOL_19).toMatchObject({ min: 19, max: 19 });
+    expect(PROTOCOL_19_FEATURES).not.toContain("agents");
+    for (const feature of ["workspaces", "session-pinned", "session-queue", "usage-by-kind", "harness-boundary"])
+      expect(PROTOCOL_19_FEATURES).toContain(feature);
+    expect(checkCompatibility({ version: 19, required: [...PROTOCOL_19_FEATURES] }, HOST_PROTOCOL_19)).toMatchObject({ ok: true });
+    for (const version of [16, 17, 18, 20])
+      expect(checkCompatibility({ version, required: [] }, HOST_PROTOCOL_19)).toMatchObject({ ok: false, reason: "version" });
+    // A protocol 18 Host neither serves 19 nor advertises its features.
+    expect(checkCompatibility({ version: 19, required: [] }, HOST_PROTOCOL)).toMatchObject({ ok: false, reason: "version" });
+    expect(HOST_PROTOCOL.features).not.toContain("workspaces");
+  });
+
+  it("drops the optional features that need an Agent made from a manifest or triggers", () => {
+    for (const dropped of ["agent-triggers", "api-triggers", "computer-move"]) {
+      expect(OPTIONAL_HOST_FEATURES).toContain(dropped);
+      expect(HOST_PROTOCOL.features).toContain(dropped);
+      expect(HOST_PROTOCOL_19.features).not.toContain(dropped);
+    }
+    for (const kept of ["sandbox-pods", "environment-disk-versions", "steer", "remove-tools", "flows-as-tools"])
+      expect(HOST_PROTOCOL_19.features).toContain(kept);
+  });
+
+  it("adds the workspace and agent error codes, keeping protocol 18's", () => {
+    for (const code of [
+      "workspace_sandbox_mismatch",
+      "workspace_busy",
+      "workspace_lost",
+      "workspace_unavailable",
+      "workspace_owner_mismatch",
+      "workspace_not_granted",
+      "workspace_not_found",
+      "agent_not_found",
+      "agent_version_not_found",
+      "builtin_unavailable",
+    ])
+      expect(ERROR_CODES).toContain(code);
+    // Protocol 16–18 Hosts still send the Agent codes.
+    for (const code of ["agent_busy", "agent_lost", "agent_unavailable", "agent_owner_mismatch", "agent_not_granted", "agent_fixed_field"])
+      expect(ERROR_CODES).toContain(code);
+    expect(RejectedResponseSchema.parse({
+      status: "rejected",
+      code: "workspace_sandbox_mismatch",
+      message: "Another session runs another sandbox in this workspace",
+      fix: "Wait for it to finish, or open the session in another workspace",
+      docs: "https://docs.nylorun.com/workspaces",
+    })).toMatchObject({ fix: expect.any(String), docs: expect.any(String) });
+  });
+
+  it("makes workspace ids with the ws_ prefix", () => {
+    const id = newWorkspaceId(1_700_000_000_000);
+    expect(id).toMatch(/^ws_/);
+    expect(id).toHaveLength(29);
+    expect(id.slice(3)).toMatch(CROCKFORD);
+  });
 });
 
 describe("keys by name (/v1/tenant/keys)", () => {
