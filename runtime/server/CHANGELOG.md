@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.62.1-beta
+
+### Patch Changes
+
+- e1cd109: A `{ "value": "…" }` secret written to a workspace before its first session now fills the secret slot of its name once a session binds the workspace to an agent version: it takes the slot's type and binding (a `bearer` token for the slot's URL, say), sealed. It used to stay a plain `environment_variable`, so the documented order (create the workspace, write the secret, open a session) gave the MCP server no credential.
+
+  The Helm chart's README and `values.yaml` comments say workspace where they said Agent, and A2A agent card URLs where they said webhook URLs; its values and behaviour are unchanged.
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [e1cd109]
+- Updated dependencies
+  - @nylorun/core@0.58.1-beta
+  - @nylorun/harness@0.39.2-beta
+
 ## 0.62.0-beta
 
 ### Minor Changes

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.39.12-beta
+
+### Patch Changes
+
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Updated dependencies [e1cd109]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/agents@0.45.1-beta
+  - @nylorun/admin@0.24.1-beta
+
 ## 0.39.11-beta
 
 ### Patch Changes

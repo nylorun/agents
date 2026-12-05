@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.1-beta
+
+### Patch Changes
+
+- e1cd109: READMEs: `@nylorun/core`'s folder list drops `tools/` and `triggers/`; `@nylorun/admin`'s Runtime limits say the HTTP tool, trigger, wake and memory limits are accepted and unused; the starter's README no longer says the beta supports HTTP tools.
+- Update the tested Harness, SDK, Admin and Runtime compatibility combination.
+
 ## 0.17.0-beta
 
 ### Minor Changes

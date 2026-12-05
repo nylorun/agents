@@ -1,5 +1,22 @@
 # nylorun
 
+## 0.37.1-beta
+
+### Patch Changes
+
+- e1cd109: Help and scaffolding that still named protocol 16–18 features: the root `init --example` line no longer mentions a tool and a trigger, `export --help` no longer lists `tools/` and `triggers/`, `export --help` and `pull --help` print the Runtime flags once, `tenant settings --help` no longer mentions the retired engine images, and `migrate v8 --help` no longer names `agents save`. The `AGENT.md` that `init --example` writes names the tool as the model sees it (`orders__get_order`), and its `README.md` gives the order that now works: create the workspace, write the secret, open sessions there.
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [e1cd109]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.58.1-beta
+  - @nylorun/agents@0.45.1-beta
+  - @nylorun/admin@0.24.1-beta
+
 ## 0.37.0-beta
 
 ### Minor Changes
