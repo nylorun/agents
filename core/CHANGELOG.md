@@ -1,5 +1,11 @@
 # @nylorun/core
 
+## 0.58.1-beta
+
+### Patch Changes
+
+- e1cd109: READMEs: `@nylorun/core`'s folder list drops `tools/` and `triggers/`; `@nylorun/admin`'s Runtime limits say the HTTP tool, trigger, wake and memory limits are accepted and unused; the starter's README no longer says the beta supports HTTP tools.
+
 ## 0.58.0-beta
 
 ### Minor Changes
