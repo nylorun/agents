@@ -279,11 +279,15 @@ for (const [name, browserType] of [
         assert.equal(await frame.evaluate(() => document.documentElement.style.getPropertyValue("--primary")), "#3366ff");
 
         // The app navigates to each kind of page; Studio reports the route back.
-        for (const place of [{ page: "agents" }, { agent: "one" }, { workspace: WORKSPACE }, { page: "sessions" }] as const) {
+        for (const place of [{ page: "agents" }, { agent: "one" }, { page: "sessions" }] as const) {
           const route = studioRoute(TENANT, place);
           await page.evaluate((route) => (window as any).__post("navigate", { route }), route);
           await waitForMessage(page, (m) => m.kind === "route.changed" && m.route === route, route);
         }
+        // A workspace opens the sessions list, filtered on it, with its header.
+        await page.evaluate((route) => (window as any).__post("navigate", { route }), studioRoute(TENANT, { workspace: WORKSPACE }));
+        await studioFrame(page, studioUrl).waitForURL(new RegExp(`/tenants/${TENANT}/sessions\\?workspace=${WORKSPACE}`, "u"));
+        await studioFrame(page, studioUrl).getByRole("heading", { name: WORKSPACE, exact: true }).waitFor();
         await studioFrame(page, studioUrl).getByRole("link", { name: SESSION, exact: true }).first().waitFor();
         // A route outside the installation's one Tenant is refused.
         await page.evaluate(
@@ -395,9 +399,10 @@ test("a Runtime answering {} for provider and workspace lists leaves the dashboa
         await page.getByText("The Runtime did not return connected model providers.").waitFor();
         await page.getByText(WORKSPACE).first().waitFor();
 
-        // The workspaces page reports the missing list instead of crashing.
+        // The kept workspaces' sessions report the missing list instead of crashing.
         await page.goto(`${studioUrl}${studioRoute(TENANT, { page: "workspaces" })}`);
-        await page.getByText("The Runtime did not return the Tenant's workspaces.").waitFor();
+        await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions\\?workspaces=kept$`, "u"));
+        await page.getByText("Workspaces unavailable: The Runtime did not return the Tenant's workspaces.").waitFor();
         assert.equal(await page.getByText("Something went wrong in this view").count(), 0);
         assert.deepEqual(pageErrors, []);
       },

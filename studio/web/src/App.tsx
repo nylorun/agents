@@ -11,13 +11,10 @@ import {
 } from "react-router-dom";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { ArrowDown, PanelRight, RefreshCw } from "lucide-react";
-import { Workspaces } from "@/components/workspaces";
 import { Agents } from "@/components/agent-definitions";
 import { Sessions } from "@/components/sessions";
 import { NewSessionProvider } from "@/components/new-session";
 import { useAgentCatalog } from "@/resources/agents";
-import { workspaceFilter } from "@/workspace-list";
-import { WorkspacePage } from "@/components/workspace-page";
 import { SessionWorkspacePanel } from "@/components/session-workspace";
 import { Artifacts, SessionArtifacts } from "@/components/artifacts";
 import { artifactReferences } from "@/resources/artifacts";
@@ -83,7 +80,7 @@ import {
   tenantHref,
   tenantScope,
 } from "@/proxy-client";
-import { loadSessions } from "@/session-list";
+import { loadSessions, sessionFilter } from "@/session-list";
 import { STUDIO_OWNER, loadSessionDefinition, newSessionTarget } from "@/session-open";
 import {
   agentRoute,
@@ -455,25 +452,29 @@ function OpenTenant({ tenant }: { tenant: StudioTenantInfo }) {
   );
 }
 
-/** Where the route is: which page, and the id or name it names. */
+/** Where the route is: which page, and the id or name it names (or, on the sessions, the workspace). */
 type Place =
   | { page: "agents"; name?: string }
-  | { page: "workspaces"; id?: string }
-  | { page: "sessions"; id?: string }
+  | { page: "sessions"; id?: string; workspace?: string }
   | { page: "tenant" }
   | { page: "artifacts" }
   | { page: "not-found"; what: RouteNotFoundProps["what"]; segment: string };
 
-function placeOf(pathname: string): Place {
+function placeOf(pathname: string, search: string): Place {
   const agent = agentRoute(pathname);
   if (agent?.kind === "invalid") return { page: "not-found", what: "agent", segment: agent.segment };
   if (agent) return agent.kind === "agent" ? { page: "agents", name: agent.id } : { page: "agents" };
   const workspace = workspaceRoute(pathname);
   if (workspace?.kind === "invalid") return { page: "not-found", what: "workspace", segment: workspace.segment };
-  if (workspace) return workspace.kind === "workspace" ? { page: "workspaces", id: workspace.id } : { page: "workspaces" };
+  // `legacyRedirect` sends the workspaces to the sessions list.
+  if (workspace) return { page: "sessions" };
   const session = sessionRoute(pathname);
   if (session?.kind === "invalid") return { page: "not-found", what: "session", segment: session.segment };
-  if (session) return session.kind === "session" ? { page: "sessions", id: session.id } : { page: "sessions" };
+  if (session?.kind === "session") return { page: "sessions", id: session.id };
+  if (session) {
+    const picked = sessionFilter(search).workspace;
+    return picked === undefined ? { page: "sessions" } : { page: "sessions", workspace: picked };
+  }
   if (/^\/tenant\/?$/u.test(pathname)) return { page: "tenant" };
   if (/^\/artifacts\/?$/u.test(pathname)) return { page: "artifacts" };
   return { page: "not-found", what: "page", segment: pathname };
@@ -481,17 +482,16 @@ function placeOf(pathname: string): Place {
 
 const PAGE_TITLES = {
   agents: "Agents",
-  workspaces: "Workspaces",
   sessions: "Sessions",
   tenant: "Tenant",
   artifacts: "Artifacts",
 } as const;
 
-/** The header's place: the page, then the agent or workspace open on it. */
+/** The header's place: the page, then the agent open on it, or the workspace the sessions are filtered on. */
 function Breadcrumb({ place }: Readonly<{ place: Place }>) {
   if (place.page === "not-found") return <strong className="max-w-64 shrink-0 truncate">Nylorun Studio</strong>;
   const title = PAGE_TITLES[place.page];
-  const item = place.page === "agents" ? place.name : place.page === "workspaces" ? place.id : undefined;
+  const item = place.page === "agents" ? place.name : place.page === "sessions" ? place.workspace : undefined;
   // A session's id is in the header beside it, with its status.
   const nested = item !== undefined || (place.page === "sessions" && place.id !== undefined);
   if (!nested) return <strong className="max-w-64 shrink-0 truncate">{title}</strong>;
@@ -513,9 +513,10 @@ function Breadcrumb({ place }: Readonly<{ place: Place }>) {
 }
 
 /**
- * The dashboard's frame and the page its route names: the agents (`/agents`, `/agents/<name>`),
- * the sessions (`/sessions`, `/sessions/<id>`), the workspaces (`/workspaces`,
- * `/workspaces/<id>`), the Tenant and its artifacts. The routes Studio used before redirect.
+ * The dashboard's frame and the page its route names: the sessions (`/sessions`, filtered on a
+ * workspace with `?workspace=<id>` or `?workspaces=kept`, and `/sessions/<id>`), the agents
+ * (`/agents`, `/agents/<name>`), the Tenant and its artifacts. The routes Studio used before,
+ * `/workspaces` and `/workspaces/<id>` among them, redirect.
  */
 function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
   const location = useLocation();
@@ -567,7 +568,7 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
     return () => window.clearInterval(timer);
   }, [waiting, refresh]);
   const legacyRedirect = legacyRedirectOf(location.pathname, location.search);
-  const place = placeOf(location.pathname);
+  const place = placeOf(location.pathname, location.search);
   // Each move to another list or page reads the lists again, so they and the sidebar follow what
   // was published, made or deleted.
   const catalogLocation = place.page === "not-found" ? undefined : location.pathname;
@@ -595,9 +596,7 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
             : {
                 page: place.page,
                 ...(place.page === "agents" && place.name !== undefined ? { id: place.name } : {}),
-                ...((place.page === "workspaces" || place.page === "sessions") && place.id !== undefined
-                  ? { id: place.id }
-                  : {}),
+                ...(place.page === "sessions" && place.id !== undefined ? { id: place.id } : {}),
               }
         }
       />
@@ -644,7 +643,14 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
             waiting ? (
               <TenantOverview tenant={tenant} waitingForAgents />
             ) : (
-              <Sessions catalog={catalog} sessions={connection.sessions} status={connection.status} />
+              <Sessions
+                tenantId={tenant.id}
+                catalog={catalog}
+                sessions={connection.sessions}
+                status={connection.status}
+                revision={revision}
+                onChanged={() => void refresh()}
+              />
             )
           ) : place.page === "agents" ? (
             <Agents
@@ -652,22 +658,6 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
               catalog={catalog}
               sessions={connection.sessions}
               {...(place.name === undefined ? {} : { selected: place.name })}
-            />
-          ) : place.page === "workspaces" && place.id !== undefined ? (
-            <WorkspacePage
-              key={place.id}
-              tenantId={tenant.id}
-              id={place.id}
-              sessions={connection.sessions}
-              revision={revision}
-              onChanged={reloadCatalog}
-            />
-          ) : place.page === "workspaces" ? (
-            <Workspaces
-              tenantId={tenant.id}
-              catalog={catalog}
-              sessions={connection.sessions}
-              filter={workspaceFilter(location.search)}
             />
           ) : place.page === "tenant" ? (
             <TenantPage

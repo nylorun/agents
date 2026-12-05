@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  KEPT_WORKSPACES_PATH,
   agentPath,
   agentRoute,
   legacyRedirect,
@@ -13,10 +14,26 @@ import {
   workspaceTabOf,
 } from "../web/src/agent-path.ts";
 
-test("a workspace's page is one percent-encoded segment, opened on a tab", () => {
-  assert.equal(workspacePath("users/alice/triage"), "/workspaces/users%2Falice%2Ftriage");
-  assert.equal(workspacePath("team/build", "sessions"), "/workspaces/team%2Fbuild");
-  assert.equal(workspacePath("team/build", "disk"), "/workspaces/team%2Fbuild?tab=disk");
+test("a workspace is the sessions list filtered on it, its header opened on a tab", () => {
+  assert.equal(workspacePath("users/alice/triage"), "/sessions?workspace=users%2Falice%2Ftriage");
+  assert.equal(workspacePath("team/build", "sessions"), "/sessions?workspace=team%2Fbuild");
+  assert.equal(workspacePath("team/build", "disk"), "/sessions?workspace=team%2Fbuild&tab=disk");
+  assert.equal(KEPT_WORKSPACES_PATH, "/sessions?workspaces=kept");
+});
+
+test("the workspaces' pages open the sessions list, filtered on them", () => {
+  assert.equal(legacyRedirect("/workspaces", ""), "/sessions?workspaces=kept");
+  assert.equal(legacyRedirect("/workspaces/", "?embed=1"), "/sessions?workspaces=kept&embed=1");
+  // The list's own filters go; showing those not kept was every session's.
+  assert.equal(legacyRedirect("/workspaces", "?keep=true&state=failing&label=a%3Db"), "/sessions?workspaces=kept");
+  assert.equal(legacyRedirect("/workspaces", "?keep=false"), "/sessions");
+  assert.equal(legacyRedirect("/workspaces/team%2Fbuild", ""), "/sessions?workspace=team%2Fbuild");
+  assert.equal(legacyRedirect("/workspaces/team%2Fbuild", "?tab=vault&embed=1"), "/sessions?workspace=team%2Fbuild&tab=vault&embed=1");
+  assert.equal(legacyRedirect("/workspaces/team%2Fbuild", "?tab=secrets"), "/sessions?workspace=team%2Fbuild&tab=vault");
+  assert.equal(legacyRedirect("/workspaces/team%2Fbuild", "?tab=overview"), "/sessions?workspace=team%2Fbuild");
+  assert.equal(legacyRedirect("/workspaces/kept", ""), "/sessions?workspace=kept");
+  // A segment that does not decode is not found.
+  assert.equal(legacyRedirect("/workspaces/%E0", ""), undefined);
 });
 
 test("an agent's page names its version and view; a session has one page", () => {
@@ -78,37 +95,37 @@ test("Studio opens on its sessions; a session's page under its workspace is its 
   );
 });
 
-test("the workspaces' links from when they lived at /agents open them at /workspaces", () => {
-  assert.equal(legacyRedirect("/agents/team%2Fbuild", "?tab=disk"), "/workspaces/team%2Fbuild?tab=disk");
-  assert.equal(legacyRedirect("/agents/team%2Fbuild", "?tab=secrets"), "/workspaces/team%2Fbuild?tab=secrets");
-  assert.equal(legacyRedirect("/agents", "?state=failing&label=a%3Db"), "/workspaces?state=failing&label=a%3Db");
+test("the workspaces' links from when they lived at /agents open them on the sessions list", () => {
+  assert.equal(legacyRedirect("/agents/team%2Fbuild", "?tab=disk"), "/sessions?workspace=team%2Fbuild&tab=disk");
+  assert.equal(legacyRedirect("/agents/team%2Fbuild", "?tab=secrets"), "/sessions?workspace=team%2Fbuild&tab=vault");
+  assert.equal(legacyRedirect("/agents", "?state=failing&label=a%3Db"), "/sessions?workspaces=kept");
   // With no workspace tab or filter, they are the agents.
   assert.equal(legacyRedirect("/agents/triage", "?version=2"), undefined);
   assert.equal(legacyRedirect("/agents", ""), undefined);
 });
 
-test("old Environment, Credentials, vault and sandbox links open the workspace's page", () => {
-  assert.equal(legacyRedirect("/environments/team%2Fbuild", "?tab=disk"), "/workspaces/team%2Fbuild?tab=disk");
+test("old Environment, Credentials, vault and sandbox links open the workspace on the sessions list", () => {
+  assert.equal(legacyRedirect("/environments/team%2Fbuild", "?tab=disk"), "/sessions?workspace=team%2Fbuild&tab=disk");
   assert.equal(
     legacyRedirect("/environments", "?selected=team%2Fbuild&tab=secrets"),
-    "/workspaces/team%2Fbuild?tab=vault",
+    "/sessions?workspace=team%2Fbuild&tab=vault",
   );
   assert.equal(
-    legacyRedirect("/environments", "?selected=team%2Fbuild&tab=details&label=a%3Db"),
-    "/workspaces/team%2Fbuild?label=a%3Db",
+    legacyRedirect("/environments", "?selected=team%2Fbuild&tab=details&embed=1"),
+    "/sessions?workspace=team%2Fbuild&embed=1",
   );
-  assert.equal(legacyRedirect("/environments", "?label=a%3Db"), "/workspaces?label=a%3Db");
-  assert.equal(legacyRedirect("/environments", ""), "/workspaces");
+  assert.equal(legacyRedirect("/environments", "?label=a%3Db"), "/sessions?workspaces=kept");
+  assert.equal(legacyRedirect("/environments", ""), "/sessions?workspaces=kept");
   assert.equal(
     legacyRedirect("/settings/credentials", "?environment=team%2Fbuild"),
-    "/workspaces/team%2Fbuild?tab=vault",
+    "/sessions?workspace=team%2Fbuild&tab=vault",
   );
   assert.equal(
     legacyRedirect("/vault", "?environment=team%2Fbuild&embed=1"),
-    "/workspaces/team%2Fbuild?tab=vault&embed=1",
+    "/sessions?workspace=team%2Fbuild&tab=vault&embed=1",
   );
-  assert.equal(legacyRedirect("/settings/credentials", ""), "/workspaces");
-  assert.equal(legacyRedirect("/sandboxes", "?label=a%3Db"), "/workspaces?label=a%3Db");
+  assert.equal(legacyRedirect("/settings/credentials", ""), "/sessions?workspaces=kept");
+  assert.equal(legacyRedirect("/sandboxes", "?label=a%3Db"), "/sessions?workspaces=kept");
 });
 
 test("the settings pages before open the Tenant's page; its manifests tab opens the agents", () => {

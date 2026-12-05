@@ -326,13 +326,15 @@ npx nylorun workspaces rm users/alice/triage
 
 ## Studio
 
-The sidebar's **Workspaces** page lists the Tenant's workspaces: the agent version each one's
-sandbox runs, its state, kind, sessions and last activity. **New workspace** creates one. A
-workspace opens on its tabs: **Sessions**, **Files**, **Disk** (its disk versions; not for kind
-`none`), **Activity** (its events) and **Vault** (its secret slots; **Set value** asks
-only for the value). Its menu edits its metadata and owner, keeps it or stops keeping it, stops
-or resets its compute, and deletes it. A session's **Agent** tab shows the workspace it runs in.
-See [Studio](studio.md).
+In Studio, a workspace is a filter of the sessions list: its **Workspace** filter picks every
+workspace, the kept ones (**New workspace** creates one there), or one by id. One workspace
+picked shows a header above its sessions: whether it is kept (or when an unused one is
+deleted), when it was last used, its agent version and metadata, with **New session here**.
+Its tabs are **Sessions**, **Files**, **Disk** (its disk versions; not for kind `none`),
+**Activity** (its events) and **Vault** (its secret slots; **Set value** asks only for the
+value). Its menu edits its metadata and owner, keeps it or stops keeping it, stops or resets
+its compute, and deletes it. A session's **Agent** tab shows the workspace it runs in. See
+[Studio](studio.md#a-workspace).
 
 ## Next step
 

@@ -931,4 +931,6 @@ The embedder's backend mints the login token with the admin key
 `studioRoute(tenant, place)` names the page to open, for `init.route` and `navigate`: a session
 (`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), a workspace
 (`{ workspace }`), or a list (`{ page: "sessions" | "agents" | "workspaces" | "tenant" |
-"artifacts" }`). Studio reports each page it shows in `route.changed`.
+"artifacts" }`). Studio opens a workspace, and the `workspaces` list, as its sessions list
+filtered on it (or on the kept workspaces). Studio reports each page it shows in
+`route.changed`.

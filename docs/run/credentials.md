@@ -36,7 +36,8 @@ workspaces its identity file's `workspaces` grants, and those whose owner guard 
 | `client.workspaces.secrets.get(workspace, name)`          | `GET /v1/workspaces/{id}/secrets/{name}`      | One secret's metadata.                                                                                 |
 | `client.workspaces.secrets.delete(workspace, name)`       | `DELETE /v1/workspaces/{id}/secrets/{name}`   | Remove one. The next request that would have used it gets none.                                        |
 
-In Studio, write them on the workspace's **Vault** tab: it lists each slot the version its
+In Studio, write them on the workspace's **Vault** tab (pick the workspace in the sessions
+list's **Workspace** filter): it lists each slot the version its
 sandbox follows declares, and **Set value** asks only for the value. From a terminal,
 `nylorun workspaces secrets put <id> <name>` reads a slot's value from standard input, never
 from the arguments:
