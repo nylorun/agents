@@ -16,8 +16,8 @@ ${stackUsage}
 Agents:
   init <path> [--description <text>] [--example]
                                       write <path>/AGENT.md, a new agent folder named after the
-                                      path's last segment; --example adds a tool, mcp.json and a
-                                      trigger
+                                      path's last segment; --example adds an MCP server in
+                                      mcp.json, and a README.md
   check [<dir>...] [--fix] [--explain] [--json]
                                       compile each agent folder offline and print every problem
                                       by file, line and column (reads no Runtime); --fix makes

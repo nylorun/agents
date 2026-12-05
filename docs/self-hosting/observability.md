@@ -45,10 +45,10 @@ Each event type has a **layer** in the catalog, so the envelope does not carry i
 
 - **`agent`**: what the agent saw and did. Inputs (`command.*`), model calls
   (`message.assistant`, `model.failed`), tool calls (`tool.completed`), the harness's own work
-  (`context.compacted`, `delegation.*`, `plan.updated`, `memory.updated`), turns (`turn.*`) and
+  (`context.compacted`, `delegation.*`, `plan.updated`), turns (`turn.*`) and
   a workflow's steps (`node.*`, `loop.*`).
 - **`runtime`**: what the Runtime did to the session. The queue (`message.queued`, `queue.*`),
-  wakes (`wake.*`), settings (`session.model`), the computer (`environment.*`), tools found
+  settings (`session.model`), the computer (`environment.*`), tools found
   (`mcp.discovered`), artifacts (`artifact.*`), diagnostics (`engine.diagnostic`).
 
 ```ts
@@ -210,7 +210,7 @@ retrieval step inside the harness, are welcome.
 
 Each Runtime service writes JSON lines to stdout: `level`, `message`, `time`, and fields. The
 Runtime logs one `request` line per API request (method, redacted path, status, duration); the
-gateway logs `model_call`, `model_retry`, `mcp_request` and `http_tool_call` per operation, and
+gateway logs `model_call`, `model_retry` and `mcp_request` per operation, and
 the egress proxy `egress_refused`. On the local stack, `nylorun local logs <service>` reads them.
 
 With span export on, a line written while a request runs carries `trace_id` and `span_id`: the

@@ -24,8 +24,8 @@ export const settingsUsage = `  budgets [get | put <file|->] [--tenant <name>]
   tool-policy [get | put <file|->] [--tenant <name>]
                                       the Tool Gate's rules; put replaces them all
   settings sandbox [get | put <file|->] [--tenant <name>]
-                                      the Agents' environments: limits, stop grace, engine
-                                      images, placement; put takes get's output back
+                                      the workspaces' sandboxes: limits, stop grace, retention,
+                                      placement; put takes get's output back
   settings artifacts [get | put <file|->] [--tenant <name>]
                                       the artifact store's limits
   settings skills [get | put <file|->] [--tenant <name>]

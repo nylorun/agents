@@ -564,6 +564,46 @@ describe("workspace secrets, through MCP", () => {
     expect(remote.requests.every((item) => item.authorization === `Bearer ${SHARED_TOKEN}`)).toBe(true);
   });
 
+  it("fills a slot from a value written before the workspace's first session, and sends it", async () => {
+    const remote = await remoteServer();
+    const runtime = await boot();
+    const agent = Agent({ id: "bot", name: "Bot" }).mcp({ remote: { type: "streamable-http", url: remote.url } }).build();
+    await saveManifest(
+      runtime.url,
+      server,
+      manifestOf(agent, { name: "slotted", runtime: { kind: "none", secrets: { token: { type: "bearer", url: remote.url } } } }),
+    );
+    // No session has run in the workspace yet: it has no slots, so the value is a plain variable.
+    await makeAgent(runtime, "early-ws");
+    const written = await put(runtime, "early-ws", "token", { value: SHARED_TOKEN });
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    expect(written.body).toMatchObject({ name: "token", type: "environment_variable" });
+
+    const opened = await call(runtime, "PUT", "/v1/sessions/s-early", {
+      body: { requestId: "open-s-early", agent: "slotted", workspace: "early-ws", ownerUserId: "u:a" },
+    });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    // The session binds the workspace to the version: the value takes its slot's type and URL.
+    const read = await call(runtime, "GET", secretPath("early-ws", "token"));
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({ name: "token", type: "bearer", binding: { url: remote.url } });
+    expect(JSON.stringify(read.body)).not.toContain(SHARED_TOKEN);
+
+    const sent = await call(runtime, "POST", "/v1/sessions/s-early/commands", {
+      body: { type: "message", requestId: "m-s-early", idempotencyKey: "m-s-early", content: "go" },
+    });
+    expect(sent.status).toBe(200);
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const view = await call(runtime, "GET", "/v1/sessions/s-early");
+      if (["completed", "failed", "uncertain"].includes(view.body.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(remote.requests.filter((item) => item.method === "tools/call")).toHaveLength(1);
+    expect(remote.requests.every((item) => item.authorization === `Bearer ${SHARED_TOKEN}`)).toBe(true);
+    const { rows } = await audit(runtime, "early-ws");
+    expect(actions(rows)).toContain("create:rebound:application");
+  });
+
   it("sends a rotated value from the next request, and nothing once the secret is deleted", async () => {
     const remote = await remoteServer();
     const runtime = await boot({ mcpUrl: remote.url });

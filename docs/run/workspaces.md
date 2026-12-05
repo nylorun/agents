@@ -14,14 +14,14 @@ const workspace = await client.workspaces.put("users/alice/triage", {
   metadata: { team: "web" },
 });
 
+// The agent's runtime declares the slot GITHUB_TOKEN: the first session moves the value into it.
+await client.workspaces.secrets.put(workspace.id, "GITHUB_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
+
 const session = await client.createSession({
   agent: "triage",
   workspace: workspace.id,
   ownerUserId: "alice",
 });
-
-// The session pointed the workspace at its agent version, whose runtime declares the slot GITHUB_TOKEN.
-await client.workspaces.secrets.put(workspace.id, "GITHUB_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
 
 await session.input("Sort the new issues", { idempotencyKey: crypto.randomUUID() });
 ```
@@ -206,8 +206,9 @@ reset, runs that digest: a tag that moves never changes what it runs.
 ## Secrets
 
 A workspace's vault holds the secrets its sessions' MCP servers and shell use. A workspace takes
-the secret slots of the version its sandbox follows, so open a session in it before you write
-a slot's value, or write a typed secret. See [Secrets and credentials](credentials.md).
+the secret slots of the version its sandbox follows. Write a slot's value before the first
+session or after: one written before is moved into its slot when that session opens. See
+[Secrets and credentials](credentials.md).
 
 ```sh
 printf %s "$GITHUB_TOKEN" | npx nylorun workspaces secrets put users/alice/triage GITHUB_TOKEN

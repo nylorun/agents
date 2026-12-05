@@ -140,7 +140,10 @@ again.
 **To move an app,** publish each agent (`client.agents.publish`, or `nylorun apply`), create the
 workspaces your sessions share and write their secrets there (`client.workspaces.put(id)`,
 `client.workspaces.secrets.put(id, name, { value })`), then open sessions with
-`createSession({ agent: "triage", workspace: id })`. A session that needs no shared disk or
+`createSession({ agent: "triage", workspace: id })`. The first session in a workspace binds it
+to the agent's version and moves each value into the secret slot of its name. (Runtime
+0.62.0-beta kept such a value a plain variable, so the MCP server got no credential: on it,
+write the secrets again after the first session opens.) A session that needs no shared disk or
 credentials can leave `workspace` out.
 
 # Memory and triggers refused in new versions

@@ -14,8 +14,9 @@ export const TRIAGE_FOLDER = join(EXAMPLES_ROOT, "agents/triage");
  * (`npm run triage`; `npx nylorun apply agents/triage` publishes the same folder), and makes the
  * workspace `triage` its sessions run in, whose vault holds the credential. A folder that does
  * not compile is refused before anything is sent, naming each problem by file, line and column.
- * `token`, when given, is written into the workspace's `GITHUB_TOKEN` slot. Then opens a session
- * on the agent in that workspace.
+ * `token`, when given, is written into the workspace as `GITHUB_TOKEN`. Then opens a session on the
+ * agent in that workspace: the session binds the workspace to the version, and the value takes
+ * the `GITHUB_TOKEN` slot's type and URL.
  */
 export async function applyTriage(client: AgentsClient, options: { token?: string } = {}) {
   const folder = await packFolder(TRIAGE_FOLDER);

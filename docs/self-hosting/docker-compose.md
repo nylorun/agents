@@ -254,7 +254,7 @@ way in. Nothing in the Runtime changes but the URL it names itself by.
 | --- | --- |
 | Listen with TLS; forward to `127.0.0.1:<port>` (the port `nylorun start` prints) | A key travels on every request |
 | Rewrite `Host` to `localhost:<port>` | The Runtime answers `421` to any other `Host` |
-| Start the Runtime with the proxy's URL: `NYLORUN_PUBLIC_URL=https://runtime.example.com nylorun start` | Webhook URLs and the OAuth `resource` name it; without it they name `http://localhost:<port>` |
+| Start the Runtime with the proxy's URL: `NYLORUN_PUBLIC_URL=https://runtime.example.com nylorun start` | A2A agent card URLs and the OAuth `resource` name it; without it they name `http://localhost:<port>` |
 | Forward to the Runtime port only (`NYLORUN_PORT`); never Studio or Restate | Studio is for operators, behind its own sign-in proxy; Restate's UI has no authentication |
 | Forward only `/health`, `/ready`, `/.well-known/oauth-protected-resource` and `/v1/*` | Nothing else is the Runtime API or the Management API; the well-known document tells OAuth clients where to sign in |
 | Optional: answer `/v1/tenant/*` with `403` unless the request comes from your operator networks | Defense in depth for the Management API, on top of the key role |
@@ -464,7 +464,7 @@ Upgrading from protocol 18, where Agents were made from one manifest:
 - **A computer's awake time, for metering.** Each time a pod becomes ready (created, resumed,
   restarted, or moved off a draining worker, cause `drain`) its workspace's stream gets
   `workspace.resumed`; its awake time ends at the same workspace's next `workspace.suspended`,
-  `.failed`, `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`. An event's `time` is
+  `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. An event's `time` is
   when its transaction committed. `GET /v1/tenant/workspace-events?types=…&after=…` (management
   key; `admin.tenant.exportWorkspaceEvents()`) returns every workspace's events in safe
   transaction order: a reader that keeps `next` misses none and repeats none, so a meter can pair
@@ -1001,15 +1001,15 @@ What only the Runtime checks:
 | `triggerRunsPerHour` | Accepted and unused: triggers are not served | 60 | A JavaScript number |
 | `triggerJitterPercent` | Accepted and unused: triggers are not served | 10 | 50 |
 | `triggerJitterMaxMs` | Accepted and unused: triggers are not served | 5 min | A JavaScript timer |
-| `triggerPromptChars` | One trigger's `prompt` | 8,000 characters | One record entry, escaped |
-| `triggerRunRetentionMs` | How long an Agent's runs are kept | 30 days | A JavaScript number; floor 24 h (runs dedupe repeated fires) |
-| `wakeMaxAheadMs` | How far ahead `schedule_wake` may book a session's next turn (and at least `triggerMinIntervalMs` ahead) | 30 days | A JavaScript number; a long wait is armed in steps |
-| `wakeNoteChars` | The longest note a booked wake carries to its turn | 2,000 characters | One record entry, escaped |
-| `webhookBodyBytes` | The largest delivery a webhook endpoint reads, before it verifies it (`413` past it) | 256 KiB | 960 KiB: the payload goes into one record entry |
-| `memoryBytes` | The largest memory an Agent keeps, in UTF-8 bytes | 100 KiB | 32 MiB: a memory reaches a harness in one Harness API frame |
-| `memoriesPerAgent` | The most memories one Agent holds | 10,000 | A JavaScript number |
-| `memoryIndexLines` | The most lines of the memory index a session pins | 200 | A JavaScript number |
-| `memoryIndexBytes` | The most UTF-8 bytes of that index | 25 KiB | 16 MiB: it crosses in `turn.start` |
+| `triggerPromptChars` | Accepted and unused: triggers are not served | 8,000 characters | One record entry, escaped |
+| `triggerRunRetentionMs` | Accepted and unused: triggers are not served | 30 days | A JavaScript number; floor 24 h (runs dedupe repeated fires) |
+| `wakeMaxAheadMs` | Accepted and unused: wakes (`selfWake`) are not served | 30 days | A JavaScript number; a long wait is armed in steps |
+| `wakeNoteChars` | Accepted and unused: wakes (`selfWake`) are not served | 2,000 characters | One record entry, escaped |
+| `webhookBodyBytes` | Accepted and unused: webhook triggers are not served | 256 KiB | 960 KiB: the payload goes into one record entry |
+| `memoryBytes` | Accepted and unused: memory is not served | 100 KiB | 32 MiB: a memory reaches a harness in one Harness API frame |
+| `memoriesPerAgent` | Accepted and unused: memory is not served | 10,000 | A JavaScript number |
+| `memoryIndexLines` | Accepted and unused: memory is not served | 200 | A JavaScript number |
+| `memoryIndexBytes` | Accepted and unused: memory is not served | 25 KiB | 16 MiB: it crosses in `turn.start` |
 
 A limit above its ceiling, or under its floor, is `400`, naming the bound and why, and nothing changes.
 Each limit is read where it is checked, so a new value holds for the next request, write, call
@@ -1142,9 +1142,9 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `a2a.pushMaxAgeMs` | 24 h | How long an A2A push is retried before it is dropped (the change feed covers it) |
 | `a2a.pushTimeoutMs` | 10 s | How long one A2A push's request may take |
 | `a2a.pushConfigRetentionMs` | 7 days | How long a finished task's push configs are kept |
-| `triggers.lateGraceMs` | 2 min | How long after it was due a trigger's fire counts as late, and how overdue an active trigger is before the sweep arms its timer again |
-| `triggers.intervalCheckFires` | 100 | How many upcoming fires the save check reads to find a schedule's smallest gap |
-| `triggers.webhookToleranceMs` | 5 min | The clock skew a webhook delivery's `webhook-timestamp` may have, either way |
+| `triggers.lateGraceMs` | 2 min | Accepted and unused: triggers are not served |
+| `triggers.intervalCheckFires` | 100 | Accepted and unused: triggers are not served |
+| `triggers.webhookToleranceMs` | 5 min | Accepted and unused: triggers are not served |
 | `execution.advanceDeadlineMs` | 50 min | How long one advance may run before its signal aborts; below `restate.inactivityMs` |
 | `execution.advanceGraceMs` | 30 s | How long an aborted advance has to settle before it is abandoned (0 allowed) |
 | `execution.stopGraceMs` | 30 s | How long stopping waits for running handlers; keep it at the advance grace (0 allowed) |
@@ -1827,8 +1827,8 @@ section:
 
 ```bash
 # The slot GH_TOKEN of the agent's runtime section: { "type": "environment_secret", "allowedHosts": ["api.github.com", "github.com"] }
-curl -X PUT "$RUNTIME/v1/agents/users%2Falice%2Fweb/secrets/GH_TOKEN" \
-  -H "Authorization: Bearer $NYLORUN_SERVER_KEY" -H "Nylorun-Protocol: 16" \
+curl -X PUT "$RUNTIME/v1/workspaces/users%2Falice%2Fweb/secrets/GH_TOKEN" \
+  -H "Authorization: Bearer $NYLORUN_SERVER_KEY" -H "Nylorun-Protocol: 19" \
   -H "Content-Type: application/json" \
   -d '{"value":"ghp_…"}'
 ```

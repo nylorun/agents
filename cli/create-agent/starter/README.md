@@ -121,6 +121,6 @@ admin key when the project is linked. Ordinary
 shutdown/restart preserves completed session history; `npx nylorun tenant reset
 --all` empties the Tenant, and `npx nylorun local reset` deletes all its data.
 
-This beta supports local text, HTTP tools, remote MCP servers and agents used
+This beta supports local text, remote MCP servers, skills and agents used
 as tools; the starter itself wires none of them. Advanced waits, media,
 deployment, reconciliation and broad recovery guarantees are deferred.

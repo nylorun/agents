@@ -787,7 +787,7 @@ the skills and servers it brings and how many of its files are mounted.
 `nylorun pull support[@3] [--out <dir>]` writes back the folder a version was
 published from, byte for byte. A version published as JSON or from TypeScript has none:
 `nylorun export --folder support[@3] [--out <dir>]` writes its folder from the
-manifest instead (instructions as Markdown, `mcp.json`, triggers,
+manifest instead (instructions as Markdown, `mcp.json`, skills,
 `runtime.json`, subagents as `agents/<id>/`, and a flow as `flow.json` with its
 agents), says whether it compiles back to the same manifest, and notes what it
 writes differently (a skill's files, which the manifest names by hash only, are
@@ -909,7 +909,7 @@ nylorun tenant tool-policy put tool-policy.json
 `settings sandbox get` prints what the Host offers, the Tenant's settings as
 stored (`config`: only what it set, the body `put` takes) and the settings in
 force (`effective`: every default filled in, sizes in MiB). Its `put` takes the
-settings alone (`limits`, `lifecycle`, `engine`, `placement`), or what `get`
+settings alone (`limits`, `lifecycle`, `placement`), or what `get`
 printed, of which it puts back `config`, so no default becomes a setting:
 
 ```sh

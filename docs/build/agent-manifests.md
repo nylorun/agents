@@ -90,21 +90,20 @@ session keeps the version it opened on: after an `apply`, open a new session to
 run the new version.
 
 An agent whose MCP server needs a credential gets it from the workspace its
-sessions run in. A workspace takes the secret slots of the agent version its
-sandbox runs, which a session sets when it opens there, so open a session
-there first, then write the slot's value, then talk to the agent in that
-workspace:
+sessions run in. Create the workspace, write the slot's value there, then talk
+to the agent in that workspace:
 
 ```sh
 npx nylorun apply agents/triage
 npx nylorun workspaces put triage
-npx nylorun sessions create --agent triage --workspace triage
 printf %s "$GITHUB_TOKEN" | npx nylorun workspaces secrets put triage GITHUB_TOKEN
 npx nylorun chat triage --workspace triage --message "Triage acme/api#42"
 ```
 
-A `{ value }` written to a workspace no session has run in is a plain
-environment variable, not the slot. See [Workspaces](../run/workspaces.md) and
+A workspace takes the secret slots of the agent version its sandbox runs, which
+a session sets when it opens there. Until then a `{ value }` is kept as a plain
+environment variable; the first session moves it into the slot of its name,
+with the slot's type and URL. See [Workspaces](../run/workspaces.md) and
 [Secrets and credentials](../run/credentials.md).
 
 The commands act on the project's local Tenant, or on the Runtime that
@@ -760,7 +759,7 @@ give each URL its own slot.
 A slot's value lives in the vault of the workspace a session runs in, never in
 the manifest: `npx nylorun workspaces secrets put <workspace> <name>` (the value
 on standard input), or `client.workspaces.secrets.put(workspace, name, { value })`,
-once a session on the version has opened in that workspace (see
+before or after the first session opens in that workspace (see
 [The loop](#the-loop)). See [Secrets and credentials](../run/credentials.md).
 
 ## Subagents

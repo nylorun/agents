@@ -76,7 +76,18 @@ export async function putSession(
 ): Promise<Session> {
   const access = accessOf(scope);
   const ownerUserId = ownerOf(body, access);
-  return ctx.store.tx((t) => openSessionIn(ctx, t, id, body, ownerUserId, scope, options));
+  let fill: string | undefined;
+  const session = await ctx.store.tx(async (t) => {
+    const opened = await openSessionIn(ctx, t, id, body, ownerUserId, scope, options);
+    const workspace = opened.workspaceId;
+    fill = workspace !== undefined && (await ctx.vault.hasUnslottedValues(t, workspace)) ? workspace : undefined;
+    return opened;
+  });
+  // A `{ value }` written before the workspace had slots is a plain variable: now that the
+  // session binds the workspace to its version, the value fills the slot of its name, before
+  // the session's first turn can need it. The vault key seals it, so this runs in `Keys`.
+  if (fill !== undefined) await ctx.keys.fillEnvironmentSecretSlots(fill, vaultActorOf(scope));
+  return session;
 }
 
 /** The agent version `ref` names: `404 agent_not_found` or `agent_version_not_found`. */

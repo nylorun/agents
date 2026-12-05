@@ -25,6 +25,12 @@
  * getEnvironmentSecret(environmentId, name): Promise<AgentSecretView>
  * deleteEnvironmentSecret(environmentId, name, actor): Promise<{ id: string }>
  *
+ * // A value written before the Environment had secret slots, moved into the slot of its name
+ * // once a session binds it to a version: the check in the caller's transaction, the move
+ * // (which seals) through `Keys`.
+ * hasUnslottedValues(t: Tx, environmentId): Promise<boolean>
+ * fillEnvironmentSecretSlots(environmentId, actor): Promise<string[]>
+ *
  * // The shell's variables of a session's sandbox, in the caller's transaction.
  * environmentVariables(t: Tx, environmentId: string | undefined): Promise<Record<string, string>>
  *
@@ -543,6 +549,75 @@ export class VaultService {
       const now = new Date().toISOString();
       await t.updateEnvironment(environmentId, { lastUsedAt: now }, now);
       return { id: name };
+    });
+  }
+
+  /**
+   * Whether Environment `environmentId` holds a plain variable that a secret slot of the version
+   * it runs declares with another type (`fillEnvironmentSecretSlots` would move it into the
+   * slot). Reads rows only; no plaintext. Run in the caller's transaction.
+   */
+  async hasUnslottedValues(t: Tx, environmentId: string): Promise<boolean> {
+    const slots = await appliedSlots(t, environmentId);
+    if (slots === undefined) return false;
+    const vault = await t.vaultOfEnvironment(environmentId);
+    if (!vault) return false;
+    return (await t.credentialsForVault(vault.id)).some((row) => fillsAnotherSlot(slots, row));
+  }
+
+  /**
+   * Moves Environment `environmentId`'s plain variables into the secret slots of the version it
+   * runs: a `{ value }` written while it had no slots (before its first session) is an
+   * `environment_variable`, and once a session binds it to a version that declares the name
+   * with another type, the value takes that slot's type and binding, sealed. A value the slot's
+   * type cannot take (a `headers` slot), or one another credential already holds the slot's host
+   * or URL for, stays as it is, dormant. Needs the vault key, so callers reach it through `Keys`.
+   * Returns the names it moved.
+   */
+  async fillEnvironmentSecretSlots(environmentId: string, actor: VaultActor): Promise<string[]> {
+    const kek = this.kek();
+    return this.store.tx(async (t) => {
+      const vault = await this.environmentVault(t, environmentId, { lock: true });
+      const slots = await appliedSlots(t, environmentId);
+      if (slots === undefined) return [];
+      const rows = (await t.credentialsForVault(vault.id)).filter(isUserCredential);
+      const now = new Date().toISOString();
+      const filled: string[] = [];
+      for (const row of rows) {
+        if (!fillsAnotherSlot(slots, row)) continue;
+        const slot = slots[row.name]!;
+        const rebound = rebind(row.name, slot as unknown as Record<string, unknown>, row, {}, credentialBinding(row));
+        if (rebound === undefined) continue;
+        try {
+          conflictOf(rebound.type, rebound.binding, rows.filter((other) => other.name !== row.name));
+        } catch (error) {
+          if (!(error instanceof VaultError)) throw error;
+          continue;
+        }
+        await t.deleteCredential(vault.id, row.id);
+        await this.audit(t, { actor, action: "delete", vaultId: vault.id, credentialId: row.id, outcome: "rebound" });
+        const id = randomUUID();
+        const moved: UserCredentialRow = {
+          id,
+          vaultId: vault.id,
+          name: row.name,
+          type: rebound.type,
+          bindingJson: JSON.stringify(rebound.binding),
+          expiresAt: row.expiresAt,
+          createdAt: now,
+          rotatedAt: null,
+          ...encryptSecret(
+            kek,
+            credentialAad(vault.id, id, rebound.type, rebound.binding),
+            Buffer.from(JSON.stringify(rebound.payload), "utf8"),
+          ),
+        };
+        await t.insertCredential(moved);
+        await this.audit(t, { actor, action: "create", vaultId: vault.id, credentialId: id, outcome: "rebound" });
+        rows[rows.indexOf(row)] = moved;
+        filled.push(row.name);
+      }
+      return filled;
     });
   }
 
@@ -1619,6 +1694,18 @@ async function liveFilter(t: Tx, environmentId: string): Promise<(row: VaultCred
 }
 
 /** `liveFilter` under `slots`, the secret slots of the runtime an Agent applies. */
+/**
+ * Whether `row` is a plain variable whose name `slots` declares with another type: a value
+ * written before the Environment had slots (`fillEnvironmentSecretSlots`).
+ */
+function fillsAnotherSlot(
+  slots: Readonly<Record<string, EnvironmentSecretSlot>>,
+  row: Pick<VaultCredentialRow, "name" | "type">,
+): boolean {
+  const slot = slots[row.name];
+  return row.type === "environment_variable" && slot !== undefined && slot.type !== "environment_variable";
+}
+
 function liveFilterOf(slots: Readonly<Record<string, EnvironmentSecretSlot>> | undefined): (row: VaultCredentialRow) => boolean {
   if (slots === undefined) return () => true;
   return (row) => slotOf(slots, row) !== undefined;

@@ -76,6 +76,12 @@ export interface Keys {
     vaultId: string,
     slots: Readonly<Record<string, Record<string, unknown>>> | null,
   ): Promise<SealedSecretCopies>;
+  /**
+   * Moves Environment `environmentId`'s plain variables into the secret slots of the version it
+   * runs, sealed (`VaultService.fillEnvironmentSecretSlots`): a `{ value }` written before its
+   * first session. Returns the names it moved.
+   */
+  fillEnvironmentSecretSlots(environmentId: string, actor: VaultActor): Promise<string[]>;
   /** Signs with the current key, creating the Tenant's keys if it has none. */
   sign(request: SignRequest): Promise<Signed>;
   /**
@@ -117,6 +123,7 @@ export const KEYS_OPERATIONS = [
   "putHostModel",
   "selectHostModel",
   "sealEnvironmentSecretCopies",
+  "fillEnvironmentSecretSlots",
   "sign",
   "rotateSigningKeys",
   "ensureSigningKeys",
@@ -150,6 +157,7 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
     putHostModel: (body, actor) => vault.putHostModel(body, actor),
     selectHostModel: (body, actor) => vault.selectHostModel(body, actor),
     sealEnvironmentSecretCopies: (from, vaultId, slots) => vault.sealEnvironmentSecretCopies(from, vaultId, slots),
+    fillEnvironmentSecretSlots: (environmentId, actor) => vault.fillEnvironmentSecretSlots(environmentId, actor),
     async sign(request) {
       const key = kek();
       const row = await store.tx((t) => signingKeys.ensure(t, key));

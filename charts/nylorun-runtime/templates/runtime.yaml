@@ -86,7 +86,7 @@ spec:
             - { name: NYLORUN_HARNESS_ALLOWED_HOSTS, value: "{{ $n }}-runtime-internal:4200" }
             - name: NYLORUN_HARNESS_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: harnessToken } }
-            # Pod Agents are computers on this cluster.
+            # Pod sandboxes are computers on this cluster.
             - { name: NYLORUN_SANDBOXES_URL, value: "http://{{ $n }}-sandboxes:4300" }
             - name: NYLORUN_SANDBOXES_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: sandboxesToken } }

@@ -129,6 +129,8 @@ describe("nylorun init and check", () => {
     expect(await initCommand(deps, ["hello", "--example"])).toBe(0);
     expect(deps.lines[0]).toBe("Wrote hello/: AGENT.md, mcp.json, README.md.");
     expect(await readFile(join(dir, "hello", "mcp.json"), "utf8")).toContain('"Authorization": "Bearer ${ORDERS_MCP_TOKEN}"');
+    // The model sees a server's tool as <server>__<tool>.
+    expect(await readFile(join(dir, "hello", "AGENT.md"), "utf8")).toContain("orders__get_order");
     expect(await checkCommand(deps, ["hello", "--json"])).toBe(0);
     const [report] = JSON.parse(deps.lines.at(-1)!).folders;
     expect(report).toMatchObject({ path: "hello", ok: true, manifest: { name: "hello" } });

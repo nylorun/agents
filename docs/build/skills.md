@@ -176,9 +176,9 @@ pr-bot/AGENT.md:6:14 error: harness.skills.open-pr.secrets "GH_TOKEN" is not a s
 pr-bot: 1 error
 ```
 
-Write the value into the workspace once a session on the version has opened
-there: `npx nylorun workspaces secrets put <workspace> GH_TOKEN`, with the
-value on standard input.
+Write the value into the workspace its sessions run in, before or after the
+first session opens there: `npx nylorun workspaces secrets put <workspace> GH_TOKEN`,
+with the value on standard input.
 
 `secrets` in a skill's `SKILL.md` frontmatter is deprecated, since Agent Skills
 does not define it. An agent folder refuses it (`skill_secrets`), and

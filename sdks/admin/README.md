@@ -179,14 +179,16 @@ harness writes, a count). The Runtime's own: request bodies and inline files
 the tool policy and budgets (`toolRules`, `toolRuleFieldChars`, `toolRuleTextChars`,
 `modelBudgets`), flows (`flowConcurrency`, `flowMapItems`, `flowLoopIterations`), agent folders
 (`folderFiles`, `folderBytes`, `folderTextFileBytes`), sessions
-(`sessionQueuedMessages`, `queuedStartMs`), triggers (`triggersPerAgent`, `triggerMinIntervalMs`,
-`triggerRunsPerHour`, `triggerJitterPercent`, `triggerJitterMaxMs`, `triggerPromptChars`,
-`triggerRunRetentionMs`, `webhookBodyBytes`, `wakeMaxAheadMs`, `wakeNoteChars`), memory (`memoryBytes`, `memoriesPerAgent`, `memoryIndexLines`, `memoryIndexBytes`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
+(`sessionQueuedMessages`, `queuedStartMs`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
 `diskLeaseMs`, `diskPodWaitMs`), model calls (`modelRequestMs`, `modelIdleMs`,
 `modelAttempts`, `modelRetryDelayMs`, `modelProviderRetries`,
 `modelRetryDelayMaxMs`) and tools (`toolAttempts`,
-`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`; `httpToolTimeoutMs` is still
-accepted and returned, and no longer used: HTTP tools are no longer supported). A limit left out takes
+`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`). `httpToolTimeoutMs`, the trigger
+limits (`triggersPerAgent`, `triggerMinIntervalMs`, `triggerRunsPerHour`, `triggerJitterPercent`,
+`triggerJitterMaxMs`, `triggerPromptChars`, `triggerRunRetentionMs`, `webhookBodyBytes`), the wake
+limits (`wakeMaxAheadMs`, `wakeNoteChars`) and the memory limits (`memoryBytes`,
+`memoriesPerAgent`, `memoryIndexLines`, `memoryIndexBytes`) are still accepted and returned, and
+nothing reads them: HTTP tools, triggers, wakes and memory are not served. A limit left out takes
 its default; one above its ceiling, which a dependency such as S2's 1 MiB record
 or a JavaScript timer sets, is refused with `400`. See DEPLOYMENT.md's Runtime
 limits for each one's default and ceiling.

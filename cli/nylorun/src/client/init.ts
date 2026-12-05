@@ -151,8 +151,16 @@ but this one is part of the agent; the example ones are placeholders to replace 
 - \`mcp.json\`: MCP servers, in Agent Plugins syntax: the agent's tools, such as the \`orders\`
   server's \`get_order\`, which the model sees as \`orders__get_order\`. \`\${ORDERS_MCP_TOKEN}\` in a
   header names a secret slot, never a value: never write a literal token here. Set it in the
-  workspace its sessions run in, \`nylorun workspaces secrets put <workspace> ORDERS_MCP_TOKEN\`
-  (piped in), and open them there: \`nylorun chat ${name} --workspace <workspace>\`.
+  workspace its sessions run in, then open them there:
+
+  \`\`\`sh
+  nylorun workspaces put orders
+  printf %s "$ORDERS_MCP_TOKEN" | nylorun workspaces secrets put orders ORDERS_MCP_TOKEN
+  nylorun chat ${name} --workspace orders
+  \`\`\`
+
+  The first session in the workspace binds it to the agent's version, and the value takes the
+  slot's type and URL then.
 `;
   return {
     "mcp.json": `${JSON.stringify(mcp, null, 2)}\n`,
@@ -177,7 +185,7 @@ export async function initCommand(deps: StackDeps, args: readonly string[]): Pro
     [AGENT_FOLDER_FILE]: `---\nname: ${name}\ndescription: ${JSON.stringify(
       flags.values.get("--description") ?? `Describe what ${name} does in one sentence.`,
     )}\n---\nYou are ${name}. Write the agent's instructions here, in Markdown.\n${
-      example ? "\nLook an order up with get_order before you answer a question about it.\n" : ""
+      example ? "\nLook an order up with orders__get_order before you answer a question about it.\n" : ""
     }`,
     ...(example ? exampleFiles(name) : {}),
   };
