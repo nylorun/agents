@@ -238,7 +238,7 @@ Substrate's egress asks the keys provider instead; see [Agent Substrate](substra
 ## The Helm chart
 
 The chart [`charts/nylorun-runtime`](../../charts/nylorun-runtime/README.md), version
-`0.62.0-beta` (the Runtime `0.62.0-beta`), installs the Runtime into an Agent Substrate cluster:
+`0.62.1-beta` (the Runtime `0.62.1-beta`), installs the Runtime into an Agent Substrate cluster:
 the runtime, gateway, harness, Studio, the sandboxes service and the sandbox gateway, Restate, S2,
 and optionally Postgres and RustFS. Postgres and the object store are settings: a managed service,
 or the bundled ones.
