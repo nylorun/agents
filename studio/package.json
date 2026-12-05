@@ -1,6 +1,6 @@
 {
   "name": "@nylorun/studio",
-  "version": "0.39.12-beta",
+  "version": "0.39.13-beta",
   "private": true,
   "description": "The Nylorun Studio server: the dashboard and trusted Runtime proxy that ghcr.io/nylorun/studio runs. Private; ships only as that image.",
   "type": "module",
@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@nylorun/admin": "0.24.1-beta",
-    "@nylorun/agents": "0.45.1-beta"
+    "@nylorun/agents": "0.45.2-beta"
   },
   "devDependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",
