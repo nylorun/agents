@@ -142,9 +142,9 @@ workspaces your sessions share and write their secrets there (`client.workspaces
 `client.workspaces.secrets.put(id, name, { value })`), then open sessions with
 `createSession({ agent: "triage", workspace: id })`. The first session in a workspace binds it
 to the agent's version and moves each value into the secret slot of its name. (Runtime
-0.62.0-beta kept such a value a plain variable, so the MCP server got no credential: on it,
-write the secrets again after the first session opens.) A session that needs no shared disk or
-credentials can leave `workspace` out.
+0.62.0-beta kept such a value a plain variable, so the MCP server got no credential: upgrade to
+0.62.1-beta, or on 0.62.0-beta write the secrets again after the first session opens.) A session
+that needs no shared disk or credentials can leave `workspace` out.
 
 # Memory and triggers refused in new versions
 
