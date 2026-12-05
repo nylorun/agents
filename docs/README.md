@@ -26,7 +26,7 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 | --- | --- | --- |
 | [`self-hosting/`](./self-hosting/README.md) | Operators | [Docker Compose reference](./self-hosting/docker-compose.md) · [Identity and access](./self-hosting/identity.md) · [Computer images](./self-hosting/computer-images.md) · [Observability](./self-hosting/observability.md) · [Algorithms and TLS](./self-hosting/cryptography.md) |
 | [`upgrading/`](./upgrading/migration.md) | Operators and SDK users | [Migration notes](./upgrading/migration.md) |
-| [`reference/`](./reference/packages.md) | Integrators and contributors | [Agents SDK](./reference/agents-sdk.md) · [Runtime API endpoints](./reference/runtime-api.md) · [Admin SDK](./reference/admin-sdk.md) · [Management API endpoints](./reference/management-api.md) · [Packages](./reference/packages.md) · [Harness API](./reference/harness-api.md) |
+| [`reference/`](./reference/packages.md) | Integrators and contributors | [Agents SDK](./reference/agents-sdk.md) · [Runtime API endpoints](./reference/runtime-api.md) · [Admin SDK](./reference/admin-sdk.md) · [Management API endpoints](./reference/management-api.md) · [Packages](./reference/packages.md) · [Session events over S2](./reference/session-event-streams.md) · [Harness API](./reference/harness-api.md) |
 
 These guides were on docs.nylorun.com until December 2026; their old URLs redirect here.
 docs.nylorun.com now documents [Nylorun Managed Agents](https://docs.nylorun.com), which runs
