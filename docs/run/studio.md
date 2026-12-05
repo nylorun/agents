@@ -23,17 +23,15 @@ Studio is one more client: everything it does, the CLI and the SDK do too.
 
 ## Sidebar
 
-| Item                   | Opens                                                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The Tenant, at the top | [The Tenant](#the-tenant) page (`/tenant`), with its short id and the Runtime's status.                                                                  |
-| **New session**        | The [new-session picker](#new-session).                                                                                                                  |
-| **Agents**             | The [agents](#agents) (`/agents`). Each agent is listed under it with its latest version.                                                                |
-| **Sessions**           | The [sessions](#sessions) (`/sessions`). The eight newest are listed under it, each with a status dot. A count shows how many wait on a person.          |
-| **Workspaces**         | The [workspaces](#workspaces) (`/workspaces`). Kept workspaces are listed under it; the ones sessions made for themselves are only counted.              |
+| Item                   | Opens                                                                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Tenant, at the top | [The Tenant](#the-tenant) page (`/tenant`), with its short id and the Runtime's status.                                                         |
+| **New session**        | The [new-session picker](#new-session).                                                                                                         |
+| **Sessions**           | The [sessions](#sessions) (`/sessions`). The eight newest are listed under it, each with a status dot. A count shows how many wait on a person. |
+| **Agents**             | The [agents](#agents) (`/agents`). Each agent is listed under it with its latest version.                                                       |
 
-Hovering a workspace in the sidebar shows **+**. It opens a session in that
-workspace at once, on the agent its sandbox was last pointed at. A workspace
-whose owner guard names another owner offers none.
+Workspaces have no item of their own: they are a filter of the sessions. See
+[A workspace](#a-workspace).
 
 The header's **Refresh** reads the open page again.
 
@@ -43,8 +41,22 @@ The sessions list (`/sessions`) has one row per [session](sessions.md),
 newest activity first: its id, the agent version it pinned (`triage@3`), its
 workspace, who started it, its last activity, and its status. Search it, or
 filter by **Agent**, **Workspace**, and **Status** (`?agent=<name>`,
-`?workspace=<id>`, `?status=`). A row's ⋯ has **Open**, **Open its
+`?workspace=<id>`, `?status=`). A row's ⋯ has **Open**, **Show its
 workspace**, **New session in its workspace…**, and **Copy session id**.
+
+The **Workspace** filter has three choices:
+
+| Choice              | Shows                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| **All**             | Every session.                                                                                          |
+| **Kept workspaces** | The sessions in [kept](workspaces.md) workspaces (`?workspaces=kept`). **New workspace** makes one.     |
+| One workspace       | The sessions in it (`?workspace=<id>`), below [its header](#a-workspace). Find it by id or metadata, or type its id and press Enter. |
+
+A session row's workspace opens that filter too. **New workspace** makes a kept
+workspace: its **ID**, **Owner (optional)** (the owner guard,
+`local-developer` by default), **Metadata**, and the **Agent** and
+**Version** its first session runs. **Create workspace** makes it and opens
+that session.
 
 ### New session
 
@@ -65,13 +77,13 @@ means another session in that workspace is running a version with other
 sandbox settings.
 
 The picker also opens from an agent (**New session on vN…**), a workspace's
-**New session**, and a session row's ⋯, set to that version or workspace.
+**New session here**, and a session row's ⋯, set to that version or workspace.
 
 ## Session
 
 A session's page is `/sessions/<id>`. Its header shows the session's id (click
 to copy), its status, the context the agent sent at its last model call, and a
-link to its workspace. A button hides the inspector; the browser remembers the
+link to its workspace (the sessions list, filtered on it). A button hides the inspector; the browser remembers the
 choice.
 
 The chat opens at the newest message. Assistant replies render as Markdown,
@@ -144,23 +156,14 @@ opens its Source view. The folder needs an `AGENT.md` at its top. See
 
 Studio does not delete agents. Use `nylorun agents rm`.
 
-## Workspaces
+## A workspace
 
-The workspaces list (`/workspaces`) has one row per
-[workspace](workspaces.md): its id and metadata, the agent version its sandbox
-was last pointed at (**Sandbox of**), its state, its kind (`· own` when a
-session made it for itself), its sessions and how many wait on a person, and
-its last activity. Workspaces that need input, then failing ones, come first.
-Search by id or agent, and filter by state, agent, owner, keep, and metadata.
-
-**New workspace** makes a kept workspace: its **ID**, **Owner (optional)** (the
-owner guard, `local-developer` by default), **Metadata**, and the **Agent** and
-**Version** its first session runs. **Create workspace** makes it and opens
-that session.
-
-A workspace's page (`/workspaces/<id>`) names the agent version its sandbox was
-last pointed at, whether it is kept, its kind, its owner, and its metadata.
-It has **New session** and a ⋯ menu:
+With one workspace picked in the **Workspace** filter, the sessions list
+(`/sessions?workspace=<id>`) has a header above it. The header shows the
+workspace's id (with a copy button), its state, whether it is kept or its
+sessions' own (and when an unused one is deleted, its `deleteAt`), when it was
+last used, the agent version its sandbox was last pointed at, its kind, its
+owner, and its metadata. It has **New session here** and a ⋯ menu:
 
 | Action                                         | Does                                                                                     |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -168,14 +171,14 @@ It has **New session** and a ⋯ menu:
 | **Keep until deleted** / **Stop keeping it…**  | Set `keep`. A workspace that is not kept is deleted once unused for the Tenant's retention. |
 | **Stop compute**                               | For a pod: stop its sandbox.                                                             |
 | **Reset disk…**                                | For a pod: start it again on a new, empty volume.                                        |
-| **Delete workspace…**                          | Delete it, its vault, its disk, its disk versions, and every session in it.              |
+| **Delete workspace…**                          | Delete it, its vault, its disk, its disk versions, and every session in it. The confirm says how many sessions. While a session in it runs a turn, the Runtime refuses (`409 workspace_busy`): cancel the turn first. |
 
 Its tabs (`?tab=`) each hold one table. A row opens its details on the right.
 It opens on **Sessions**:
 
 | Tab          | Shows                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sessions** | The sessions in it, by last activity, filtered by who started them and their status.                                                                          |
+| **Sessions** | The sessions list, filtered on it.                                                                                                                            |
 | **Files**    | What its sessions made and were sent, what was uploaded into it, and the input files its sandbox copies in.                                                   |
 | **Disk**     | Its disk versions, newest first. **Snapshot now** keeps one; a row's **Browse**, **Restore…**, and **Delete…**. Not shown for kind `none`.                   |
 | **Activity** | Its `workspace.*` events, newest first: its lifecycle and the connections its sandbox opened, filtered by type and result.                                    |
@@ -222,10 +225,12 @@ item for it.
 
 ## Old links
 
-Links from earlier Studios still open their place. `/agents/<workspace>/sessions/<id>`
-opens `/sessions/<id>`. `/environments`, `/sandboxes`, and an `/agents/<id>`
-link with a workspace tab open the workspaces. `/agent-manifests` opens
-`/agents`. `/settings` opens the Tenant page.
+Links from earlier Studios still open their place. `/workspaces/<id>` opens
+`/sessions?workspace=<id>`, and `/workspaces` opens `/sessions?workspaces=kept`.
+`/agents/<workspace>/sessions/<id>` opens `/sessions/<id>`. `/environments`,
+`/sandboxes`, and an `/agents/<id>` link with a workspace tab open the
+workspaces on the sessions list. `/agent-manifests` opens `/agents`.
+`/settings` opens the Tenant page.
 
 ## Embed Studio
 

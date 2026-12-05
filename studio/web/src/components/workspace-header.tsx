@@ -7,12 +7,12 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { WorkspaceView } from "@nylorun/agents";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { FileJson, Plus } from "lucide-react";
+import { Check, Copy, FileJson, Plus } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
-import { messageOf, useRead } from "@/resources/reads";
+import { messageOf, rejectionOf, useRead } from "@/resources/reads";
 import type { SessionSummary } from "@/studio-types";
 import { workspaceTabOf, agentPath, type WorkspaceTab } from "@/agent-path";
 import { editRequest, labelsText } from "@/workspace-form";
@@ -32,9 +32,8 @@ import { ReadState } from "@/components/resource-layout";
 import { WorkspaceState, Field, attentionOf, otherSessionsNote } from "@/components/workspaces";
 import { ActionMenu, type MenuAction } from "@/components/data-table";
 import { useNewSession } from "@/components/new-session";
-import { cascadeText, keepText } from "@/workspace-list";
-import { fullTime } from "@/time-format";
-import { WorkspaceSessions } from "@/components/workspace-sessions";
+import { cascadeText, keepText, workspaceActivity } from "@/workspace-list";
+import { fullTime, shortTime } from "@/time-format";
 import { WorkspaceFiles } from "@/components/workspace-files";
 import { WorkspaceDisk } from "@/components/workspace-disk";
 import { WorkspaceActivity } from "@/components/workspace-activity";
@@ -70,32 +69,63 @@ const TAB_LABELS: Record<WorkspaceTab, string> = {
 };
 
 const tabTrigger =
-  "shrink-0 border-b-2 border-transparent px-0 pb-3 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground";
+  "shrink-0 border-b-2 border-transparent px-0 pb-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground";
+
+/** The workspace's id; a click copies it. */
+function CopyId({ id }: Readonly<{ id: string }>) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Copy workspace id"
+      title="Copy workspace id"
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(id)
+          .then(() => setCopied(true))
+          .catch(() => undefined)
+      }
+    >
+      {copied ? <Check /> : <Copy />}
+    </Button>
+  );
+}
 
 /**
- * One workspace's page (`/workspaces/<id>`): where sessions run, with what it holds. Its header says
- * which agent version its sandbox was last pointed at; one tab for each thing it does, keeps or
- * did (sessions, artifacts, disk, activity), then how it is set up (its vault). Every tab is one
- * table; a row opens a panel on the right. It opens on its sessions (`?tab=` picks another).
+ * One workspace, atop the sessions list filtered on it (`/sessions?workspace=<id>`): its id, whether
+ * it is kept (and its `deleteAt` if not), when it was last used, its metadata and the agent version
+ * its sandbox was last pointed at, with New session here and a ⋯ menu. Its tabs (`?tab=`) are
+ * the sessions in it (`children`, the list), then its files, disk, activity and vault.
  */
-export function WorkspacePage({
+export function WorkspaceHeader({
   tenantId,
   id,
   sessions,
   revision = 0,
   onChanged,
+  onDeleted,
+  children,
 }: {
   tenantId: string;
   id: string;
-  /** The Tenant's sessions as Studio read them, for their last activity. */
+  /** The Tenant's sessions as Studio read them, for when it was last used. */
   sessions: readonly SessionSummary[];
-  /** Bumped by the header's Refresh: the page and its open tab read again. */
+  /** Bumped by the header's Refresh: the workspace and its open tab read again. */
   revision?: number;
-  /** The workspace was made, changed or deleted: the lists read again. */
+  /** The workspace was changed: the lists read again. */
   onChanged?: () => void;
+  /** The workspace was deleted, with its sessions. */
+  onDeleted: () => void;
+  /** The sessions in it: its Sessions tab. */
+  children: ReactNode;
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
-  const navigate = useNavigate();
   const newSession = useNewSession();
   const [query, setQuery] = useSearchParams();
   const load = useCallback((signal: AbortSignal) => sdk.workspaces.get(id, { signal }), [sdk, id]);
@@ -114,9 +144,9 @@ export function WorkspacePage({
   const manifest = useRead(loadManifest).data;
   const [editing, setEditing] = useState(false);
   const [acting, setActing] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<{ message: string; fix?: string }>();
   const [notice, setNotice] = useState("");
-  // The header's Refresh reads the Agent again and remounts the open tab, which reads its own.
+  // The header's Refresh reads the workspace again and remounts the open tab, which reads its own.
   const [tabRevision, setTabRevision] = useState(0);
   const seenRevision = useRef(revision);
   const { reload } = read;
@@ -140,6 +170,7 @@ export function WorkspacePage({
     reload();
     onChanged?.();
   }, [reload, onChanged]);
+  const lastUsed = s ? workspaceActivity([s], sessions).get(s.id) : undefined;
 
   async function act(what: "stop" | "reset" | "delete" | "keep" | "release"): Promise<void> {
     if (!s) return;
@@ -166,13 +197,12 @@ export function WorkspacePage({
     )
       return;
     setActing(true);
-    setActionError("");
+    setActionError(undefined);
     setNotice("");
     try {
       if (what === "delete") {
         await sdk.workspaces.delete(id);
-        onChanged?.();
-        navigate("/workspaces");
+        onDeleted();
         return;
       }
       if (what === "keep" || what === "release") {
@@ -185,7 +215,9 @@ export function WorkspacePage({
       setNotice(what === "stop" ? `Stopped ${id}.` : `Reset ${id}.`);
       changed();
     } catch (cause) {
-      setActionError(messageOf(cause));
+      // Such as `409 workspace_busy` while a session in it runs a turn: cancel it first.
+      const rejection = rejectionOf(cause);
+      setActionError({ message: rejection.message, ...(rejection.fix ? { fix: rejection.fix } : {}) });
     } finally {
       setActing(false);
     }
@@ -210,35 +242,48 @@ export function WorkspacePage({
   const tabProps = s ? { tenantId, agent: s, onChanged: changed } : undefined;
 
   return (
-    <section className="min-h-0 flex-1 overflow-auto">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 pt-5 pb-4">
-        <div className="min-w-0 flex-[1_1_22rem] space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="min-w-0 font-mono text-xl leading-tight font-semibold break-all">{id}</h1>
+    <>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-[1_1_22rem] space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 font-mono text-base leading-tight font-semibold break-all">{id}</h2>
+            <CopyId id={id} />
             {s ? (
-              <span className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium">
+              <span className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium">
                 <WorkspaceState state={s.state} title={attentionOf(s)} />
               </span>
             ) : null}
           </div>
           {s ? (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              {/* Kept until deleted, or its sessions' own: "own: deleted if unused by 2027-01-01". */}
+              <span title={s.deleteAt ? fullTime(s.deleteAt) : undefined}>{keepText(s).replace(/^not kept/u, "own")}</span>
+              <Dot />
+              <span>
+                last used{" "}
+                {lastUsed ? (
+                  <time dateTime={lastUsed} title={fullTime(lastUsed)}>
+                    {shortTime(lastUsed)}
+                  </time>
+                ) : (
+                  "never"
+                )}
+              </span>
               {name !== undefined && version !== undefined ? (
                 <>
-                  <span>Sandbox of</span>
+                  <Dot />
                   <Link
                     to={agentPath(name, version)}
-                    className="inline-flex items-center gap-1.5 text-foreground underline underline-offset-[3px]"
+                    title="The agent version its sandbox was last pointed at"
+                    className="inline-flex items-center gap-1 text-foreground underline-offset-[3px] hover:underline"
                   >
                     <FileJson className="size-3.5" />
-                    <span className="font-mono text-[13px]">
+                    <span className="font-mono">
                       {name} v{version}
                     </span>
                   </Link>
-                  <Dot />
                 </>
               ) : null}
-              <span title={s.deleteAt ? fullTime(s.deleteAt) : undefined}>{keepText(s)}</span>
               <Dot />
               <span>{s.kind}</span>
               {s.owner ? (
@@ -248,7 +293,7 @@ export function WorkspacePage({
                 </>
               ) : null}
               {Object.entries(s.metadata).map(([key, value]) => (
-                <span key={key} className="rounded-full border px-2 font-mono text-xs text-foreground">
+                <span key={key} className="rounded-full border px-2 font-mono text-foreground">
                   {key}={value}
                 </span>
               ))}
@@ -258,47 +303,45 @@ export function WorkspacePage({
         {s ? (
           <div className="flex items-center gap-2">
             <Button
+              size="sm"
               disabled={unavailable !== undefined}
               title={unavailable}
               onClick={() => newSession({ workspace: id, ...(name === undefined ? {} : { agent: name }) })}
             >
               <Plus />
-              New session
+              New session here
             </Button>
-            <ActionMenu label="More actions" actions={actions} bordered />
+            <ActionMenu label="Workspace actions" actions={actions} bordered />
           </div>
         ) : null}
       </div>
       {actionError ? (
-        <p role="alert" className="px-4 pb-3 text-sm break-words text-destructive">
-          {actionError}
-        </p>
+        <div role="alert" className="space-y-1 border-b px-4 py-2 text-sm break-words">
+          <p className="text-destructive">{actionError.message}</p>
+          {actionError.fix ? (
+            <p>
+              <span className="font-medium">Fix: </span>
+              {actionError.fix}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {notice ? (
-        <p role="status" className="px-4 pb-3 text-sm text-muted-foreground">
+        <p role="status" className="border-b px-4 py-2 text-sm text-muted-foreground">
           {notice}
         </p>
       ) : null}
-      <ReadState {...read} onRetry={read.reload} />
+      <ReadState pending={read.pending} error={read.error} onRetry={read.reload} />
       {s && tabProps ? (
         <TabsPrimitive.Root value={tab} onValueChange={openTab}>
-          <TabsPrimitive.List
-            aria-label="Workspace tabs"
-            className="flex gap-6 overflow-x-auto border-y px-4 pt-3"
-          >
+          <TabsPrimitive.List aria-label="Workspace tabs" className="flex gap-6 overflow-x-auto border-b px-4 pt-2.5">
             {tabs.map((key) => (
-              <TabsPrimitive.Trigger
-                key={key}
-                value={key}
-                className={tabTrigger + (key === "vault" ? " ml-auto" : "")}
-              >
+              <TabsPrimitive.Trigger key={key} value={key} className={tabTrigger}>
                 {TAB_LABELS[key]}
               </TabsPrimitive.Trigger>
             ))}
           </TabsPrimitive.List>
-          <TabsPrimitive.Content key={`sessions:${tabRevision}`} value="sessions">
-            <WorkspaceSessions agent={s} known={sessions} />
-          </TabsPrimitive.Content>
+          <TabsPrimitive.Content value="sessions">{children}</TabsPrimitive.Content>
           <TabsPrimitive.Content key={`files:${tabRevision}`} value="files">
             <WorkspaceFiles tenantId={tenantId} agent={s} />
           </TabsPrimitive.Content>
@@ -314,6 +357,9 @@ export function WorkspacePage({
             <WorkspaceVault {...tabProps} manifest={manifest?.manifest} />
           </TabsPrimitive.Content>
         </TabsPrimitive.Root>
+      ) : // Its sessions still show while it is read, and when it cannot be.
+      tab === "sessions" ? (
+        children
       ) : null}
       {editing && s ? (
         <EditWorkspaceSheet
@@ -326,7 +372,7 @@ export function WorkspacePage({
           }}
         />
       ) : null}
-    </section>
+    </>
   );
 }
 

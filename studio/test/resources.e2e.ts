@@ -85,99 +85,91 @@ async function waitFor(check: () => boolean, timeout = 10000) {
   }
 }
 
-test("Workspaces: the sidebar keeps the kept ones, and the list sorts, counts who waits and filters by state, agent, owner, keep and metadata", async () => {
+test("Workspaces are a filter of the sessions: the sidebar has Sessions then Agents, and the filter picks all, the kept ones, or one", async () => {
   await withStudio(async (page, base, requests) => {
     await page.goto(base);
-    // Studio opens on its sessions; the sidebar lists the kept workspaces, and counts the others.
     await page.waitForURL((url) => url.pathname.endsWith("/sessions") && url.search === "");
+    // Sessions first, then Agents; no Workspaces item.
     const sidebar = sidebarOf(page);
-    await sidebar.getByRole("link", { name: `${ASKING} · Input required · 1 session needs attention`, exact: true }).waitFor();
-    await sidebar.getByRole("link", { name: `${AGENT} · Sleeping`, exact: true }).waitFor();
-    assert.equal(await sidebar.getByRole("link", { name: new RegExp(`^${POD} `, "u") }).count(), 0);
-    await sidebar.getByRole("link", { name: "1 made by sessions", exact: true }).waitFor();
-    await sidebar.getByRole("button", { name: `New session in ${AGENT}` }).waitFor({ state: "attached" });
-    await sidebar.getByRole("link", { name: /^Workspaces/u }).click();
-    await page.waitForURL((url) => url.pathname.endsWith("/workspaces") && url.search === "");
-    // The whole list, as the session list: no pages to load.
-    await page.getByRole("link", { name: AGENT, exact: true }).waitFor();
+    await sidebar.getByRole("link", { name: /^Agents/u }).waitFor();
+    assert.deepEqual(
+      (await sidebar.locator("[data-sidebar=content] [data-sidebar=menu-button]").allTextContents()).map((text) => text.replace(/\(\d+\)$/u, "")),
+      ["New session", "Sessions", "Agents"],
+    );
+    assert.equal(await sidebar.getByRole("link", { name: /^Workspaces/u }).count(), 0);
+    const rows = page.getByRole("main").locator("tbody tr");
+    await rows.filter({ hasText: SESSION }).waitFor();
+    // The workspaces are read whole, as the sessions are: no pages to load.
     assert.ok(requests.some((r) => r.path === "/v1/workspaces"));
     assert.equal(requests.filter((r) => r.path.startsWith("/v1/workspaces?")).length, 0);
-    await page.getByText("3 workspaces", { exact: true }).waitFor();
-    // How many of a workspace's sessions wait on a person.
-    await page.locator("tbody tr", { hasText: ASKING }).getByText("1 waiting", { exact: true }).waitFor();
-    await page.getByRole("searchbox", { name: "Search workspaces" }).fill("pod");
-    await page.getByRole("link", { name: AGENT, exact: true }).waitFor({ state: "detached" });
-    await page.getByText("1 of 3 workspaces", { exact: true }).waitFor();
-    await page.getByRole("searchbox", { name: "Search workspaces" }).fill("");
-    // Input required sorts first; each row names the agent version its sandbox runs, and its kind.
-    const first = page.locator("tbody tr").first();
-    await first.getByRole("link", { name: ASKING, exact: true }).waitFor();
-    await first.getByText("Input required", { exact: true }).waitFor();
-    await first.getByText("analyst-box@3", { exact: true }).waitFor();
-    await first.getByText("none", { exact: true }).waitFor();
-    await page.locator("tbody tr", { hasText: AGENT }).getByText("analyst-box@2", { exact: true }).waitFor();
-    // One a session made for itself is not kept.
-    await page.locator("tbody tr", { hasText: POD }).getByText("pod · own", { exact: true }).waitFor();
-    // Filters: a state, an agent, an owner, whether it is kept, a metadata entry.
-    await page.getByRole("button", { name: "Filter by state" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Input required 1" }).click();
-    await page.waitForURL(/\/workspaces\?state=input_required$/u);
-    await page.getByRole("link", { name: AGENT, exact: true }).waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Filter by state" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "All states" }).click();
-    await page.getByRole("button", { name: "Filter by owner" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "No owner guard 2" }).click();
-    await page.waitForURL(/owner=-/u);
-    await page.getByRole("link", { name: ASKING, exact: true }).waitFor({ state: "detached" });
-    await page.goto(base + "/workspaces?keep=false");
-    await page.getByRole("link", { name: POD, exact: true }).waitFor();
-    await page.getByText("1 of 3 workspaces", { exact: true }).waitFor();
-    // An agent in the table filters on it.
-    await page.goto(base + "/workspaces");
-    await page.locator("tbody tr", { hasText: POD }).getByRole("button", { name: "pod-box@1" }).click();
-    await page.waitForURL(/\/workspaces\?manifest=pod-box$/u);
-    await page.getByText("1 of 3 workspaces", { exact: true }).waitFor();
-    await page.goto(base + "/workspaces");
-    await page
-      .locator("tbody tr", { hasText: AGENT })
-      .getByRole("button", { name: "project=build" })
-      .click();
-    await page.waitForURL(/label=project%3Dbuild/u);
-    await page.getByRole("link", { name: ASKING, exact: true }).waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Remove label filter project=build" }).click();
-    await page.getByRole("link", { name: ASKING, exact: true }).waitFor();
-    // A row opens the workspace's page.
-    await page.getByRole("link", { name: AGENT, exact: true }).click();
-    await page.waitForURL(/\/workspaces\/team%2Fbuild$/u);
+    // The kept workspaces' sessions.
+    const filter = page.getByRole("button", { name: "Filter by workspace" });
+    await filter.click();
+    // Kept ones first.
+    assert.deepEqual(
+      (await page.getByRole("menuitemradio").allTextContents()).slice(0, 5),
+      ["All", "Kept workspaces", `${AGENT} · kept`, `${ASKING} · kept`, POD],
+    );
+    await page.getByRole("menuitemradio", { name: "Kept workspaces" }).click();
+    await page.waitForURL(/\/sessions\?workspaces=kept$/u);
+    await rows.filter({ hasText: SESSION }).waitFor();
+    await page.getByRole("button", { name: "New workspace" }).waitFor();
+    // One workspace, found by its id: its header above its sessions.
+    await filter.click();
+    await page.getByRole("textbox", { name: "Find a workspace" }).fill("pod");
+    assert.equal(await page.getByRole("menuitemradio", { name: AGENT }).count(), 0);
+    await page.getByRole("menuitemradio", { name: POD, exact: true }).click();
+    await page.waitForURL(/\/sessions\?workspace=team%2Fpod$/u);
+    await page.getByRole("heading", { name: POD, exact: true }).waitFor();
+    await page.getByRole("navigation", { name: "Breadcrumb" }).getByText(POD, { exact: true }).waitFor();
+    await page.getByText("No sessions in this workspace yet. Start one with New session here.", { exact: true }).waitFor();
+    // An id typed, then Enter.
+    await filter.click();
+    await page.getByRole("textbox", { name: "Find a workspace" }).fill(AGENT);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild$/u);
     await page.getByRole("heading", { name: AGENT, exact: true }).waitFor();
+    await rows.filter({ hasText: SESSION }).waitFor();
+    // All again: no header.
+    await filter.click();
+    await page.getByRole("menuitemradio", { name: "All", exact: true }).click();
+    await page.waitForURL((url) => url.pathname.endsWith("/sessions") && url.search === "");
+    assert.equal(await page.getByRole("tablist", { name: "Workspace tabs" }).count(), 0);
+    // A session row's workspace filters on it.
+    await rows.filter({ hasText: SESSION }).getByRole("link", { name: AGENT, exact: true }).click();
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild$/u);
+    // The workspaces' pages from before open here.
+    await page.goto(base + "/workspaces");
+    await page.waitForURL(/\/sessions\?workspaces=kept$/u);
+    await page.goto(base + `/workspaces/${encoded}?tab=vault`);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=vault$/u);
+    await page.getByRole("tab", { name: "Vault", exact: true, selected: true }).waitFor();
   });
 });
 
-test("a workspace's page: its header and actions, then its sessions, vault, activity and files, one tab each", async () => {
+test("one workspace's header: its id, keep, last use, metadata and actions, then its sessions, vault, activity and files, one tab each", async () => {
   await withStudio(async (page, base, requests) => {
-    await page.goto(base + `/workspaces/${encoded}`);
+    await page.goto(base + `/sessions?workspace=${encoded}`);
     await page.getByRole("heading", { name: AGENT, exact: true }).waitFor();
-    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Workspaces", exact: true }).waitFor();
-    // The agent version its sandbox was last pointed at, whether it is kept, its kind and metadata.
+    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Sessions", exact: true }).waitFor();
+    // The agent version its sandbox was last pointed at, whether it is kept, when it was last used, its kind and metadata.
     const version = page.getByRole("link", { name: "analyst-box v2", exact: true });
     assert.equal(await version.getAttribute("href"), `${new URL(base).pathname}/agents/analyst-box?version=2`);
     await page.getByText("kept", { exact: true }).waitFor();
+    await page.getByText(/^last used /u).locator("time").waitFor();
     await page.getByText("project=build", { exact: true }).waitFor();
-    await page.getByRole("main").getByRole("button", { name: "New session", exact: true }).waitFor();
-    // It opens on its sessions; none is special.
+    await page.getByRole("button", { name: "Copy workspace id", exact: true }).waitFor();
+    await page.getByRole("main").getByRole("button", { name: "New session here", exact: true }).waitFor();
+    // It opens on its sessions: the list, filtered on it.
     await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
     assert.deepEqual(
       await page.getByRole("tablist", { name: "Workspace tabs" }).getByRole("tab").allTextContents(),
       ["Sessions", "Files", "Disk", "Activity", "Vault"],
     );
-    await page.getByRole("link", { name: "s-other", exact: true }).waitFor();
-    await page.locator("tbody tr", { hasText: "s-other" }).getByText("running", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Filter by status" }).click();
-    await page.getByRole("menuitemradio", { name: "idle" }).click();
-    await page.getByRole("link", { name: "s-other", exact: true }).waitFor({ state: "detached" });
-    await page.getByText("1 of 2 sessions", { exact: true }).waitFor();
+    await page.getByRole("link", { name: SESSION, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Filter by workspace" }).getByText(AGENT, { exact: true }).waitFor();
     // A pod can be stopped and reset; a kept workspace can stop being kept.
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "Workspace actions" }).click();
     for (const name of ["Edit metadata and owner…", "Stop keeping it…", "Stop compute", "Reset disk…", "Delete workspace…"])
       await page.getByRole("menuitem", { name, exact: true }).waitFor();
     await page.keyboard.press("Escape");
@@ -211,13 +203,13 @@ test("a workspace's page: its header and actions, then its sessions, vault, acti
     await page.getByRole("link", { name: SESSION, exact: true }).click();
     await page.waitForURL(new RegExp(`/sessions/${SESSION}$`, "u"));
     await page.getByRole("link", { name: `Workspace: ${AGENT}`, exact: true }).click();
-    await page.waitForURL(/\/workspaces\/team%2Fbuild$/u);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild$/u);
     await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
     // A workspace without a sandbox has no disk, nothing to stop or reset.
-    await page.goto(base + `/workspaces/${ASKING}`);
+    await page.goto(base + `/sessions?workspace=${ASKING}`);
     await page.getByRole("tab", { name: "Vault", exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Disk", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: "Workspace actions" }).click();
     await page.getByRole("menuitem", { name: "Edit metadata and owner…" }).waitFor();
     for (const name of ["Stop compute", "Reset disk…"])
       assert.equal(await page.getByRole("menuitem", { name, exact: true }).count(), 0, name);
@@ -254,7 +246,7 @@ test("a session's Agent tab, under Workspace, shows where it runs: the version i
       await page.getByRole("tab", { name: "Workspace", exact: true, selected: true }).waitFor();
     }
     await page.getByRole("tabpanel", { name: "Workspace" }).getByRole("link", { name: "Disk versions", exact: true }).click();
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=disk$/u);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=disk$/u);
     await page.getByRole("tab", { name: "Disk", exact: true, selected: true }).waitFor();
   });
 });
@@ -346,7 +338,7 @@ test("agents are one table; a row opens the agent beside it as a readable spec, 
     await page.goto(base + "/tenant?tab=manifests&selected=analyst-box");
     await page.waitForURL(/\/agents\/analyst-box$/u);
     await page.goto(base + "/agent-manifests/missing");
-    await page.getByText(/Agent manifest not found/u).first().waitFor();
+    await page.getByText(/No agent has this name/u).first().waitFor();
   });
 });
 
@@ -437,7 +429,7 @@ test("Upload folder hashes a picked folder, uploads the files the Runtime lacks,
   }
 });
 
-test("a workspace is made from an agent version or the list, opens its first session, has its metadata and owner edited, stops being kept, and is deleted with its sessions", async () => {
+test("a workspace is made from an agent version or the kept workspaces, opens its first session, has its metadata and owner edited, stops being kept, and is deleted with its sessions", async () => {
   await withStudio(
     async (page, base, requests) => {
       // What a request sent, without the request id the client adds.
@@ -468,8 +460,8 @@ test("a workspace is made from an agent version or the list, opens its first ses
         { agent: "analyst-box@2", workspace: "data/one" },
       );
 
-      // From the list: on the agent's latest version, with metadata and no owner guard.
-      await page.goto(base + "/workspaces");
+      // From the kept workspaces: on the agent's latest version, with metadata and no owner guard.
+      await page.goto(base + "/sessions?workspaces=kept");
       await page.getByRole("button", { name: "New workspace" }).click();
       const sheet = page.getByRole("dialog", { name: "New workspace" });
       await sheet.getByRole("combobox", { name: "Agent" }).selectOption("analyst-box");
@@ -486,8 +478,8 @@ test("a workspace is made from an agent version or the list, opens its first ses
       );
 
       // Its metadata and owner guard: a PATCH, which moves nothing else.
-      await page.goto(base + `/workspaces/${encoded}`);
-      await page.getByRole("button", { name: "More actions" }).click();
+      await page.goto(base + `/sessions?workspace=${encoded}`);
+      await page.getByRole("button", { name: "Workspace actions" }).click();
       await page.getByRole("menuitem", { name: "Edit metadata and owner…" }).click();
       const edit = page.getByRole("dialog", { name: `Edit ${AGENT}` });
       await edit.getByRole("textbox", { name: "Metadata" }).fill("project=build\nteam=a");
@@ -501,7 +493,7 @@ test("a workspace is made from an agent version or the list, opens its first ses
         confirmation = dialog.message();
         void dialog.accept();
       });
-      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("button", { name: "Workspace actions" }).click();
       await page.getByRole("menuitem", { name: "Stop keeping it…" }).click();
       await page.getByText(`${AGENT} is no longer kept.`, { exact: true }).waitFor();
       assert.match(confirmation, /and its 2 sessions with their history/u);
@@ -512,9 +504,9 @@ test("a workspace is made from an agent version or the list, opens its first ses
         confirmation = dialog.message();
         void dialog.accept();
       });
-      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("button", { name: "Workspace actions" }).click();
       await page.getByRole("menuitem", { name: "Delete workspace…" }).click();
-      await page.waitForURL((url) => url.pathname.endsWith("/workspaces"));
+      await page.waitForURL((url) => url.pathname.endsWith("/sessions") && url.search === "");
       assert.match(confirmation, /, and its 2 sessions with their history\? This cannot be undone\./u);
       assert.ok(requests.some((r) => r.method === "DELETE" && r.path === `/v1/workspaces/${encoded}`));
     },
@@ -523,34 +515,29 @@ test("a workspace is made from an agent version or the list, opens its first ses
   );
 });
 
-test("old Agent, Environment, Credentials and vault links open the workspace's page or list", async () => {
+test("old Agent, Environment, Credentials and vault links open the workspace or the kept workspaces on the sessions list", async () => {
   await withStudio(async (page, base) => {
     await page.goto(base + `/environments/${encoded}?tab=events`);
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=events$/u);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=activity$/u);
     // The tabs it had before read as the ones that hold them now.
     await page.getByRole("tab", { name: "Activity", exact: true, selected: true }).waitFor();
     await page.goto(base + `/environments?selected=${encoded}&tab=disk`);
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=disk$/u);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=disk$/u);
     await page.getByRole("tab", { name: "Disk", exact: true, selected: true }).waitFor();
     await page.goto(base + `/vault?environment=${encoded}`);
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=vault$/u);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=vault$/u);
     // A workspace lived at /agents before agents did.
-    await page.goto(base + `/agents/${encoded}?tab=overview`);
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=overview$/u);
-    await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
-    for (const tab of ["triggers", "memory", "manifest"]) {
+    for (const tab of ["overview", "triggers", "memory", "manifest"]) {
       await page.goto(base + `/agents/${encoded}?tab=${tab}`);
-      await page.waitForURL(new RegExp(`/workspaces/team%2Fbuild\\?tab=${tab}$`, "u"));
+      await page.waitForURL(/\/sessions\?workspace=team%2Fbuild$/u);
       await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
     }
     await page.goto(base + `/agents/${encoded}/sessions/${SESSION}`);
     await page.waitForURL(new RegExp(`/sessions/${SESSION}$`, "u"));
-    await page.goto(base + "/agents?state=input_required");
-    await page.waitForURL(/\/workspaces\?state=input_required$/u);
-    await page.goto(base + "/environments?manifest=analyst-box");
-    await page.waitForURL(/\/workspaces\?manifest=analyst-box$/u);
-    await page.goto(base + "/settings/credentials");
-    await page.waitForURL((url) => url.pathname.endsWith("/workspaces"));
+    for (const path of ["/agents?state=input_required", "/environments?manifest=analyst-box", "/settings/credentials", "/sandboxes"]) {
+      await page.goto(base + path);
+      await page.waitForURL(/\/sessions\?workspaces=kept$/u);
+    }
     // The server answers 400 for an undecodable path: only in-app navigation reaches one.
     await page.evaluate((url) => {
       history.pushState(null, "", url);
@@ -564,7 +551,7 @@ test("a workspace's Vault sets a declared slot's value and nothing else, also th
   await withStudio(
     async (page, base, requests) => {
       await page.goto(base + `/settings/credentials?environment=${encoded}`);
-      await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=vault$/u);
+      await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=vault$/u);
       await page.getByRole("tab", { name: "Vault", exact: true, selected: true }).waitFor();
       await page.getByRole("cell", { name: "github", exact: true }).waitFor();
       await page.getByRole("button", { name: "Actions for github" }).click();
@@ -589,7 +576,7 @@ test("a workspace's Vault sets a declared slot's value and nothing else, also th
 test("a workspace's Disk tab keeps, browses, restores and deletes disk versions", async () => {
   await withStudio(
     async (page, base, requests) => {
-      await page.goto(base + `/workspaces/${encoded}?tab=disk`);
+      await page.goto(base + `/sessions?workspace=${encoded}&tab=disk`);
       await page.getByRole("cell", { name: "v2 latest" }).waitFor();
       await page.getByRole("cell", { name: "v1", exact: true }).waitFor();
       await page.getByRole("button", { name: "Disk actions" }).click();
@@ -644,8 +631,8 @@ test("a pod's setup commands and input files are its agent's Runtime section, an
     await page.getByRole("complementary", { name: "analyst-box" }).getByRole("region", { name: "Compute" }).waitFor();
     assert.equal(await page.getByRole("region", { name: "Setup" }).getByText("→", { exact: false }).count(), 0);
     // The pod workspace a session made for itself: not kept, and its sandbox copies the input file in.
-    await page.goto(base + `/workspaces/${encodeURIComponent(POD)}`);
-    await page.getByText("not kept: deleted if unused by 2027-01-10", { exact: true }).waitFor();
+    await page.goto(base + `/sessions?workspace=${encodeURIComponent(POD)}`);
+    await page.getByText("own: deleted if unused by 2027-01-10", { exact: true }).waitFor();
     await page.getByRole("tab", { name: "Files", exact: true }).click();
     const input = page.locator("tbody tr", { hasText: "/workspace/data" });
     await input.getByText("Input file", { exact: true }).waitFor();
@@ -656,7 +643,7 @@ test("a pod's setup commands and input files are its agent's Runtime section, an
 test("the Tenant's artifacts are one paged table, filtered by kind, session and labels, each with its owner", async () => {
   await withStudio(async (page, base, requests) => {
     await page.goto(base);
-    // The sidebar holds agents, sessions and workspaces; the table opens by its address.
+    // The sidebar holds sessions and agents; the table opens by its address.
     await sidebarOf(page).getByRole("link", { name: /^Agents/u }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Artifacts", exact: true }).count(), 0);
     await page.goto(base + "/artifacts");
@@ -694,7 +681,7 @@ test("the Tenant's artifacts are one paged table, filtered by kind, session and 
     await page.getByRole("textbox", { name: "Artifact labels" }).fill("");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await row("disk").getByRole("link", { name: `${AGENT} · disk` }).click();
-    await page.waitForURL(/\/workspaces\/team%2Fbuild\?tab=disk$/);
+    await page.waitForURL(/\/sessions\?workspace=team%2Fbuild&tab=disk$/);
     await page.getByRole("tab", { name: "Disk", exact: true, selected: true }).waitFor();
   });
 });
@@ -964,7 +951,7 @@ test("the Tenant's page: its header, then status, compute, tool policy, limits, 
     assert.ok(requests.some((r) => r.path.startsWith("/v1/tenant/audit?") && r.path.includes("types=studio.signed_in")));
     for (const path of ["/v1/tenant", "/v1/tenant/sandbox", "/v1/tenant/tool-policy", "/v1/tenant/limits", "/v1/tenant/budgets", "/v1/tenant/keys", "/v1/tenant/signing-keys"])
       assert.ok(requests.some((r) => r.path === path), path);
-    // Settings are on the Tenant's page; the sidebar keeps agents, sessions and workspaces.
+    // Settings are on the Tenant's page; the sidebar keeps sessions and agents.
     assert.equal(await sidebarOf(page).getByRole("link", { name: /^(?:Manifests|Models)/u }).count(), 0);
   });
 });

@@ -6,6 +6,7 @@ import {
   loadSessions,
   needsPerson,
   sessionFilter,
+  sessionTone,
   sessionsPath,
   sortSessions,
 } from "../web/src/session-list.ts";
@@ -114,6 +115,36 @@ test("the sessions list filters by agent name, workspace and status, read from t
   assert.deepEqual(sessionFilter("?agent=triage&workspace=&status=idle&x=1"), { agent: "triage", status: "idle" });
   assert.equal(sessionsPath(), "/sessions");
   assert.equal(sessionsPath({ agent: "team/triage", status: "idle" }), "/sessions?agent=team%2Ftriage&status=idle");
+});
+
+test("the Workspace filter is every workspace, the kept ones, or one by id", () => {
+  const sessions = [
+    { session: "a", agent: "triage@2", workspace: "team/build", status: "idle" },
+    { session: "b", agent: "triage@3", workspace: "ws_own", status: "idle" },
+    { session: "c", agent: "review@1", workspace: "kept", status: "idle" },
+  ];
+  const kept = new Set(["team/build"]);
+  const ids = (filter) => filterSessions(sessions, filter, kept).map((s) => s.session);
+  assert.deepEqual(ids({ workspaces: "kept" }), ["a"]);
+  // A workspace may be named "kept": `?workspace=` names one, `?workspaces=kept` the kept ones.
+  assert.deepEqual(ids({ workspace: "kept" }), ["c"]);
+  assert.deepEqual(filterSessions(sessions, { workspaces: "kept" }).map((s) => s.session), []);
+  assert.deepEqual(sessionFilter("?workspaces=kept"), { workspaces: "kept" });
+  assert.deepEqual(sessionFilter("?workspaces=other"), {});
+  // One workspace wins over the kept ones.
+  assert.deepEqual(sessionFilter("?workspace=team%2Fbuild&workspaces=kept"), { workspace: "team/build" });
+  assert.equal(sessionsPath({ workspaces: "kept" }), "/sessions?workspaces=kept");
+  assert.equal(sessionsPath({ workspace: "team/build", workspaces: "kept" }), "/sessions?workspace=team%2Fbuild");
+  assert.equal(sessionsPath({ agent: "triage", workspaces: "kept", status: "idle" }), "/sessions?agent=triage&workspaces=kept&status=idle");
+});
+
+test("a session's status reads as busy, waiting on a person, failed, done or idle", () => {
+  assert.equal(sessionTone("running"), "busy");
+  assert.equal(sessionTone("runnable"), "busy");
+  for (const status of ["waiting", "paused", "uncertain"]) assert.equal(sessionTone(status), "warn");
+  assert.equal(sessionTone("failed"), "error");
+  assert.equal(sessionTone("completed"), "ok");
+  assert.equal(sessionTone("idle"), "idle");
 });
 
 test("an agent version splits into its name and version; a person is needed while a session waits", () => {

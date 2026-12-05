@@ -32,7 +32,9 @@ export type StudioListPage = "sessions" | "agents" | "workspaces" | "tenant" | "
 
 /**
  * A place in Studio an embedder can open (`init.route`, `navigate`): a session's page, an agent's,
- * a workspace's, or one of the lists. Omitted, the Tenant's home (its sessions).
+ * a workspace, or one of the lists. Omitted, the Tenant's home (its sessions). Studio opens a
+ * workspace as its sessions list filtered on it, and the `workspaces` list as the sessions in kept
+ * workspaces.
  */
 export type StudioPlace =
   | { readonly session: string }

@@ -643,7 +643,7 @@ test("an agent, workspace or session segment that does not decode is not found, 
   });
 });
 
-test("Studio opens on its sessions; the sidebar opens agents, sessions and workspaces", async () => {
+test("Studio opens on its sessions; the sidebar opens sessions and agents, and a session's workspace filters the list", async () => {
   await withStudio(async ({ page, studioUrl }) => {
     await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions`);
     // Every session, with the version it pinned and its workspace.
@@ -652,18 +652,19 @@ test("Studio opens on its sessions; the sidebar opens agents, sessions and works
     await row.getByRole("link", { name: "orders@1", exact: true }).waitFor();
     await row.getByRole("link", { name: WORKSPACE, exact: true }).waitFor();
     const sidebar = page.locator("[data-sidebar=sidebar]");
-    // Agents with their latest version; recent sessions; the kept workspaces.
-    await sidebar.locator(`a[href$="/agents/${AGENT}"]`, { hasText: "v2" }).waitFor();
+    // Recent sessions; agents with their latest version; no workspaces.
     await sidebar.locator(`a[href$="/sessions/${ALICE_SESSION}"]`).waitFor();
+    await sidebar.locator(`a[href$="/agents/${AGENT}"]`, { hasText: "v2" }).waitFor();
+    assert.equal(await sidebar.locator(`a[href*="workspace"]`).count(), 0);
     // A flow's child session runs in the flow's workspace.
-    await sidebar.locator(`a[href$="/workspaces/${FLOW_WORKSPACE}"]`).click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/workspaces/${FLOW_WORKSPACE}`);
+    await main.locator("tbody tr", { hasText: FLOW_SESSION }).getByRole("link", { name: FLOW_WORKSPACE, exact: true }).first().click();
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
     await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
     await page.getByRole("link", { name: FLOW_SESSION, exact: true }).waitFor();
     await page.getByRole("link", { name: CHILD_SESSION, exact: true }).waitFor();
-    // A workspace's page lists the sessions in it; none is special.
-    await sidebar.locator(`a[href$="/workspaces/${WORKSPACE}"]`).click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/workspaces/${WORKSPACE}`);
+    // One workspace's header, above the sessions in it; none is special.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/workspaces/${WORKSPACE}`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
     await page.getByRole("heading", { name: WORKSPACE, exact: true }).waitFor();
     await page.getByRole("link", { name: FILES_SESSION, exact: true }).waitFor();
     await page.getByRole("link", { name: ALICE_SESSION, exact: true }).click();
@@ -691,13 +692,18 @@ test("the sessions list filters by agent, workspace and status from its query", 
     await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
     await rows.filter({ hasText: FILES_SESSION }).waitFor();
     assert.deepEqual((await rows.locator("td:first-child").allTextContents()).sort(), [ALICE_SESSION, FILES_SESSION]);
+    // The kept workspaces' sessions: a session's own workspace is not kept.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspaces=kept&agent=${FLOW}`);
+    await rows.filter({ has: page.getByRole("link", { name: FLOW_SESSION, exact: true }) }).waitFor();
+    assert.equal(await rows.count(), 2);
+    assert.equal(await page.getByRole("tablist", { name: "Workspace tabs" }).count(), 0);
   });
 });
 
 test("a workspace's sessions show each one's last activity, newest first", async () => {
   await withStudio(
     async ({ page, studioUrl }) => {
-      await page.goto(`${studioUrl}/tenants/${TENANT}/workspaces/${WORKSPACE}`);
+      await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
       const order = () =>
         page.$$eval("main tbody tr", (rows) => rows.map((row) => row.querySelector("td")?.textContent ?? ""));
       await page.getByRole("link", { name: ALICE_SESSION, exact: true }).waitFor();
@@ -715,7 +721,7 @@ test("a workspace's sessions show each one's last activity, newest first", async
 
 test("a Runtime without session reads shows sessions with no times", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/workspaces/${WORKSPACE}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
     await page.getByRole("link", { name: ALICE_SESSION, exact: true }).waitFor();
     await page.getByRole("columnheader", { name: /Last activity/u }).waitFor();
     assert.equal(await page.locator("main tbody time").count(), 0);
@@ -912,13 +918,19 @@ test("a Runtime without session-model shows no model picker", async () => {
   });
 });
 
-test("a sidebar workspace's + opens a session in it, for the local developer, and none in one guarded for another owner", async () => {
-  await withStudio(async ({ page, puts, coverage }) => {
-    const sidebar = page.locator("[data-sidebar=sidebar]");
-    await sidebar.getByRole("button", { name: `New session in ${GUARDED}` }).waitFor({ state: "attached" });
-    assert.equal(await sidebar.getByRole("button", { name: `New session in ${GUARDED}` }).isDisabled(), true);
-    await sidebar.locator(`a[href$="/workspaces/${WORKSPACE}"]`).hover();
-    await sidebar.getByRole("button", { name: `New session in ${WORKSPACE}`, exact: true }).click();
+test("a workspace's New session here opens a session in it, for the local developer, and none in one guarded for another owner", async () => {
+  await withStudio(async ({ page, studioUrl, puts, coverage }) => {
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${GUARDED}`);
+    const here = page.getByRole("button", { name: "New session here", exact: true });
+    await here.waitFor();
+    assert.equal(await here.isDisabled(), true);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
+    await here.click();
+    // The picker, on the workspace and the agent its sandbox was last pointed at.
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    assert.equal(await sheet.getByRole("combobox", { name: "Workspace" }).inputValue(), WORKSPACE);
+    assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), AGENT);
+    await sheet.getByRole("button", { name: "Open session" }).click();
     await page.getByRole("textbox", { name: "Message" }).waitFor();
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.equal(puts.length, 1);
@@ -988,9 +1000,9 @@ test("New session picks the agent, its version, where it runs and metadata, then
 
 test("a session refused for its workspace's sandbox shows the Runtime's fix, and opens nothing", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    // A workspace's New session opens the picker on it, and on the agent its sandbox runs.
-    await page.goto(`${studioUrl}/tenants/${TENANT}/workspaces/${FLOW_WORKSPACE}`);
-    await page.getByRole("main").getByRole("button", { name: "New session" }).click();
+    // A workspace's New session here opens the picker on it, and on the agent its sandbox runs.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
+    await page.getByRole("main").getByRole("button", { name: "New session here" }).click();
     const sheet = page.getByRole("dialog", { name: "New session" });
     assert.equal(await sheet.getByRole("combobox", { name: "Workspace" }).inputValue(), FLOW_WORKSPACE);
     assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), FLOW);
@@ -1001,7 +1013,7 @@ test("a session refused for its workspace's sandbox shows the Runtime's fix, and
     await alert.getByText(`Workspace ${FLOW_WORKSPACE}'s sandbox runs shipping@1`, { exact: false }).waitFor();
     await alert.getByText("or open this session in another workspace", { exact: false }).waitFor();
     assert.equal(puts.length, 1);
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/workspaces/${FLOW_WORKSPACE}`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
     // A workspace of its own instead.
     await sheet.getByRole("radio", { name: /A workspace of its own/u }).check();
     await sheet.getByRole("button", { name: "Open session" }).click();

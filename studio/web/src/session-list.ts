@@ -117,19 +117,29 @@ export function needsPerson(status: string): boolean {
   return status === "waiting" || status === "paused" || status === "uncertain";
 }
 
-/** What the sessions list is filtered on (`/sessions?agent=&workspace=&status=`). */
-export type SessionFilter = { agent?: string; workspace?: string; status?: string };
+/**
+ * What the sessions list is filtered on (`/sessions?agent=&workspace=&status=`). The Workspace
+ * filter is every workspace, the kept ones (`?workspaces=kept`), or one (`?workspace=<id>`, which
+ * wins over `workspaces`).
+ */
+export type SessionFilter = { agent?: string; workspace?: string; workspaces?: "kept"; status?: string };
 
-const SESSION_FILTERS = ["agent", "workspace", "status"] as const;
+const SESSION_FILTERS = ["agent", "workspace", "workspaces", "status"] as const;
+
+/** `?workspaces=kept`: the sessions in kept workspaces. */
+export const KEPT = "kept";
 
 /** The filter `search` names. */
 export function sessionFilter(search: string): SessionFilter {
   const query = new URLSearchParams(search);
   const filter: SessionFilter = {};
-  for (const key of SESSION_FILTERS) {
-    const value = query.get(key);
-    if (value) filter[key] = value;
-  }
+  const agent = query.get("agent");
+  const workspace = query.get("workspace");
+  const status = query.get("status");
+  if (agent) filter.agent = agent;
+  if (workspace) filter.workspace = workspace;
+  else if (query.get("workspaces") === KEPT) filter.workspaces = KEPT;
+  if (status) filter.status = status;
   return filter;
 }
 
@@ -138,21 +148,41 @@ export function sessionsPath(filter: SessionFilter = {}): string {
   const query = new URLSearchParams();
   for (const key of SESSION_FILTERS) {
     const value = filter[key];
-    if (value !== undefined) query.set(key, value);
+    if (value === undefined || (key === "workspaces" && filter.workspace !== undefined)) continue;
+    query.set(key, value);
   }
   const text = query.toString();
   return text ? `/sessions?${text}` : "/sessions";
 }
 
-/** The sessions the filter keeps, in the order given: of the agent (by name), in the workspace, with the status. */
+/**
+ * The sessions the filter keeps, in the order given: of the agent (by name), in the workspace (or
+ * in one of `kept`, the ids of the kept workspaces), with the status.
+ */
 export function filterSessions<T extends Pick<SessionSummary, "agent" | "workspace" | "status">>(
   sessions: readonly T[],
   filter: SessionFilter,
+  kept: ReadonlySet<string> = new Set(),
 ): T[] {
   return sessions.filter(
     (session) =>
       (filter.agent === undefined || agentRefParts(session.agent)?.name === filter.agent) &&
-      (filter.workspace === undefined || session.workspace === filter.workspace) &&
+      (filter.workspace !== undefined
+        ? session.workspace === filter.workspace
+        : filter.workspaces === undefined || kept.has(session.workspace)) &&
       (filter.status === undefined || session.status === filter.status),
   );
+}
+
+/** How each session status reads: what runs, what waits on someone, what ended badly. */
+export function sessionTone(status: string): "ok" | "warn" | "error" | "busy" | "idle" {
+  return status === "running" || status === "runnable"
+    ? "busy"
+    : needsPerson(status)
+      ? "warn"
+      : status === "failed"
+        ? "error"
+        : status === "completed"
+          ? "ok"
+          : "idle";
 }

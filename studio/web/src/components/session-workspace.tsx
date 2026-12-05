@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Metadata, ReadState } from "@/components/resource-layout";
 import { CoverageList } from "@/components/coverage-list";
-import { Section } from "@/components/workspace-page";
+import { Section } from "@/components/workspace-header";
 import { WorkspaceState, ManifestVersion, computeOf, date } from "@/components/workspaces";
 import { EgressRow, egressOf } from "@/components/workspace-egress";
 import type { ManifestVersion as PinnedVersion } from "@/manifest/model";
