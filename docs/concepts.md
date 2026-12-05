@@ -4,8 +4,8 @@ The words the rest of the docs use for one Nylorun installation.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/how-it-works-dark.png">
-    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers and the web leave through the gateway, which holds the keys." src="../.github/assets/how-it-works-light.png" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/how-it-works-dark.svg">
+    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and sessions run in workspaces (files, secrets, a /workspace disk and one sandbox pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="../.github/assets/how-it-works-light.svg" width="720">
   </picture>
 </p>
 
