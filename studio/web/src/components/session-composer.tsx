@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 const MAX_HEIGHT = 240;
 
 /** One attached file: an image's thumbnail or a file icon, its name and size, and remove. */
-function AttachmentChip({
+export function AttachmentChip({
   attachment,
   disabled,
   onRemove,

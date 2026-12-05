@@ -34,6 +34,7 @@ import { fullTime, shortTime } from "@/time-format";
 import { AttachmentPreview } from "@/components/attachment-preview";
 import { ToolTraceBadges } from "@/components/tool-trace";
 import type { ComposerAttachment } from "@/attachments";
+import { sendMessage } from "@/send-message";
 import { HeaderSlot, HeaderSlotContext } from "@/components/header-slot";
 import { ViewOption, ViewSwitch } from "@/components/view-switch";
 import { SessionIdCopy, SessionStatus } from "@/components/session-meta";
@@ -982,35 +983,7 @@ function SessionView({
     const session = sdk.session(sessionId);
     try {
       // Each file once: a resend after a refusal names the artifacts already uploaded.
-      const files: { artifactId: string; version: number }[] = [];
-      for (const attachment of attachments) {
-        let uploaded = attachment.uploaded;
-        if (!uploaded) {
-          try {
-            const reply = await sdk.artifacts.upload(attachment.file, {
-              name: attachment.file.name,
-              sessionId,
-              contentType: attachment.file.type || "application/octet-stream",
-            });
-            uploaded = { artifactId: reply.artifact.artifactId, version: reply.version.version };
-            markAttachment(attachment.id, { uploaded, error: undefined });
-          } catch (cause) {
-            markAttachment(attachment.id, { error: "Upload failed" });
-            throw cause;
-          }
-        } else if (attachment.error) markAttachment(attachment.id, { error: undefined });
-        files.push(uploaded);
-      }
-      const idempotencyKey = crypto.randomUUID();
-      if (files.length === 0) await session.input(content, { idempotencyKey });
-      else
-        await session.inputParts(
-          [
-            ...(content.trim() ? [{ type: "text" as const, text: content }] : []),
-            ...files.map((file) => ({ type: "file" as const, ...file })),
-          ],
-          { idempotencyKey },
-        );
+      await sendMessage(sdk, sessionId, content, attachments, markAttachment);
       setContent("");
       setAttachments([]);
     } catch (e) {

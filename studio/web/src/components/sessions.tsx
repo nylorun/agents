@@ -247,7 +247,7 @@ export function Sessions({
         {filter.workspace === undefined ? (
           <Button
             size="sm"
-            disabled={catalog.manifests.length === 0}
+            disabled={catalog.status === "Loading"}
             onClick={() => newSession(filter.agent ? { agent: filter.agent } : {})}
           >
             <Plus />

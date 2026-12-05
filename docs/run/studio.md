@@ -60,24 +60,39 @@ that session.
 
 ### New session
 
-**New session** opens the picker. It sets:
+**New session** opens the picker. It asks:
 
-| Field                   | Sets                                                                                                                                         |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Agent**               | The agent to run.                                                                                                                            |
-| **Version**             | **The latest**, or an earlier version. A session keeps the version it opens on.                                                              |
-| **Runs in**             | **A workspace of its own** (the default, not kept), **An existing workspace** (found by id or metadata), or **An earlier session's workspace**. |
-| **Metadata (optional)** | The session's own keys, one `key=value` per line.                                                                                            |
+| Field       | Sets                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------- |
+| **Agent**   | The agent to run.                                                                       |
+| **Message** | The session's first message. **⌘/Ctrl+Enter** starts the session.                       |
+| **Files**   | Files uploaded into the session and sent with its first message. See [Files](files.md). |
 
-**Open session** opens it as `local-developer` and shows its page. This is
-`PUT /v1/sessions/{id}` with `agent`, `workspace`, and `metadata`; see
-[Sessions](sessions.md) and [Workspaces](workspaces.md). A refusal shows the
-Runtime's message and its fix. For example, `409 workspace_sandbox_mismatch`
-means another session in that workspace is running a version with other
-sandbox settings.
+**Advanced options**, folded, hold the rest with their defaults. Their header
+says the defaults (`Its own workspace · Latest version`), or only the choices
+that differ:
+
+| Field                   | Sets                                                                                                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Workspace**           | **Its own** (the default, not kept), **An existing workspace** (found by id or metadata), or **An earlier session's workspace**. |
+| **Version**             | **Latest**, or an earlier version. A session stays on the version it started on.                                                 |
+| **Metadata (optional)** | The session's own keys, one `key=value` per line.                                                                                |
+
+**Start** opens the session as `local-developer`, uploads the files into it,
+sends the message, and shows its page. With no message and no files, the
+session opens waiting for one. This is `PUT /v1/sessions/{id}` with `agent`,
+`workspace`, and `metadata`; see [Sessions](sessions.md) and
+[Workspaces](workspaces.md). A refusal shows the Runtime's message and its
+fix. For example, `409 workspace_sandbox_mismatch` means another session in
+that workspace is running a version with other sandbox settings.
 
 The picker also opens from an agent (**New session on vN…**), a workspace's
-**New session here**, and a session row's ⋯, set to that version or workspace.
+**New session here**, and a session row's ⋯, set to that version or
+workspace; Advanced options then open on their own, so that choice shows.
+
+With no agent yet, the Agent field says **No agents yet** and how to publish
+one: **Upload folder** on [Agents](#agents), or `nylorun apply`. **Create an
+agent** opens Agents. The rest of the picker waits.
 
 ## Session
 
