@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1646" viewBox="0 0 1600 1646" role="img" aria-labelledby="title desc">
+  <title id="title">How Nylorun works</title>
+  <desc id="desc">Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions and sessions run in workspaces, each with files, secrets, a /workspace disk and one sandbox pod. The harness runs each turn: model calls go through the Model Gate, MCP calls through the Tool Gate, and sandbox traffic through the Egress Gate.</desc>
+  <style>
+    text { font-family: Inter, "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #0a0a0a; }
+    .heading { font-size: 29px; font-weight: 600; }
+    .title { font-size: 28px; font-weight: 500; }
+    .desc { font-size: 23px; fill: #737373; }
+    .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; }
+    .frame { fill: #fafafa; stroke: #e5e5e5; stroke-width: 2; }
+    .box { fill: #fbfbfb; stroke: #e5e5e5; stroke-width: 2; }
+    .runtime { fill: #ffffff; stroke: #8f8f8f; stroke-width: 2; }
+    .band { fill: #efefef; stroke: #aeaeae; stroke-width: 2; }
+    .pill { fill: #ffffff; stroke: #b8b8b8; stroke-width: 2; }
+    .arrow { fill: none; stroke: #737373; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect class="frame" x="1" y="1" width="1598" height="1644" rx="32"/>
+
+  <!-- Clients -->
+  <text class="heading" x="42" y="72">Clients</text>
+  <g>
+    <rect class="box" x="43" y="105" width="486" height="148" rx="14"/>
+    <text class="title" x="72" y="161">Your app</text>
+    <text class="desc" x="72" y="211">Agents SDK, Admin SDK or HTTP</text>
+  </g>
+  <g>
+    <rect class="box" x="557" y="105" width="486" height="148" rx="14"/>
+    <text class="title" x="586" y="161">CLI</text>
+    <text class="desc" x="586" y="211">nylorun and nylo</text>
+  </g>
+  <g>
+    <rect class="box" x="1071" y="105" width="486" height="148" rx="14"/>
+    <text class="title" x="1100" y="161">Studio</text>
+    <text class="desc" x="1100" y="211">Dashboard for one Tenant</text>
+  </g>
+  <path class="arrow" d="M800 268V346M786 332L800 346L814 332"/>
+
+  <!-- Runtime -->
+  <rect class="runtime" x="43" y="361" width="1514" height="986" rx="20"/>
+  <text class="heading" x="76" y="413">Runtime</text>
+  <g>
+    <rect class="band" x="77" y="457" width="1446" height="118" rx="14"/>
+    <text class="title" x="800.0" y="512" text-anchor="middle">API</text>
+    <text class="desc" x="800.0" y="560" text-anchor="middle">Runtime API and Management API, over HTTP</text>
+  </g>
+  <g>
+    <rect class="box" x="77" y="603" width="462" height="212" rx="14"/>
+    <text class="title" x="106" y="659">Agents</text>
+    <text class="desc" x="106" y="709">Versioned: model, instructions,</text>
+    <text class="desc" x="106" y="745">skills, MCP servers, subagents</text>
+    <text class="desc" x="106" y="781">and a sandbox</text>
+  </g>
+  <g>
+    <rect class="box" x="569" y="603" width="462" height="212" rx="14"/>
+    <text class="title" x="598" y="659">Sessions</text>
+    <text class="desc" x="598" y="709">Conversations, each pinned to</text>
+    <text class="desc" x="598" y="745">one agent version and run in</text>
+    <text class="desc" x="598" y="781">one workspace</text>
+  </g>
+  <g>
+    <rect class="box" x="1061" y="603" width="462" height="212" rx="14"/>
+    <text class="title" x="1090" y="659">Workspaces</text>
+    <text class="desc" x="1090" y="709">Files, secrets, a /workspace</text>
+    <text class="desc" x="1090" y="745">disk and one sandbox pod</text>
+    <rect class="pill" x="1340" y="631" width="154" height="42" rx="21"/>
+    <text class="mono" x="1417.0" y="659" text-anchor="middle">Kubernetes</text>
+  </g>
+  <g>
+    <rect class="box" x="77" y="843" width="342" height="148" rx="14"/>
+    <text class="title" x="106" y="899">Store</text>
+    <text class="desc" x="106" y="949">State and checkpoints</text>
+    <rect class="pill" x="260" y="871" width="130" height="42" rx="21"/>
+    <text class="mono" x="325.0" y="899" text-anchor="middle">Postgres</text>
+  </g>
+  <g>
+    <rect class="box" x="445" y="843" width="342" height="148" rx="14"/>
+    <text class="title" x="474" y="899">Files</text>
+    <text class="desc" x="474" y="949">Uploads and outputs</text>
+    <rect class="pill" x="652" y="871" width="106" height="42" rx="21"/>
+    <text class="mono" x="705.0" y="899" text-anchor="middle">RustFS</text>
+  </g>
+  <g>
+    <rect class="box" x="813" y="843" width="342" height="148" rx="14"/>
+    <text class="title" x="842" y="899">Execution</text>
+    <text class="desc" x="842" y="949">Turns run durably</text>
+    <rect class="pill" x="1008" y="871" width="118" height="42" rx="21"/>
+    <text class="mono" x="1067.0" y="899" text-anchor="middle">Restate</text>
+  </g>
+  <g>
+    <rect class="box" x="1181" y="843" width="342" height="148" rx="14"/>
+    <text class="title" x="1210" y="899">Streams</text>
+    <text class="desc" x="1210" y="949">History and live events</text>
+    <rect class="pill" x="1436" y="871" width="58" height="42" rx="21"/>
+    <text class="mono" x="1465.0" y="899" text-anchor="middle">S2</text>
+  </g>
+  <g>
+    <rect class="band" x="77" y="1019" width="1446" height="118" rx="14"/>
+    <text class="title" x="800.0" y="1074" text-anchor="middle">Harness</text>
+    <text class="desc" x="800.0" y="1122" text-anchor="middle">Runs each turn: nylorun, or your own on the Harness API</text>
+  </g>
+  <g>
+    <rect class="box" x="77" y="1165" width="462" height="148" rx="14"/>
+    <text class="title" x="106" y="1221">Model Gate</text>
+    <text class="desc" x="106" y="1271">Holds model keys, meters calls</text>
+  </g>
+  <g>
+    <rect class="box" x="569" y="1165" width="462" height="148" rx="14"/>
+    <text class="title" x="598" y="1221">Tool Gate</text>
+    <text class="desc" x="598" y="1271">MCP calls under tool policy</text>
+  </g>
+  <g>
+    <rect class="box" x="1061" y="1165" width="462" height="148" rx="14"/>
+    <text class="title" x="1090" y="1221">Egress Gate</text>
+    <text class="desc" x="1090" y="1271">Sandbox traffic to allowed hosts</text>
+  </g>
+
+  <!-- Outside -->
+  <path class="arrow" d="M308 1362V1440M294 1426L308 1440L322 1426"/>
+  <path class="arrow" d="M800 1362V1440M786 1426L800 1440L814 1426"/>
+  <path class="arrow" d="M1292 1362V1440M1278 1426L1292 1440L1306 1426"/>
+  <g>
+    <rect class="box" x="43" y="1455" width="486" height="148" rx="14"/>
+    <text class="title" x="72" y="1511">Model provider</text>
+    <text class="desc" x="72" y="1561">Keys in the Tenant vault</text>
+  </g>
+  <g>
+    <rect class="box" x="557" y="1455" width="486" height="148" rx="14"/>
+    <text class="title" x="586" y="1511">MCP servers</text>
+    <text class="desc" x="586" y="1561">Remote tools the agent calls</text>
+  </g>
+  <g>
+    <rect class="box" x="1071" y="1455" width="486" height="148" rx="14"/>
+    <text class="title" x="1100" y="1511">Web</text>
+    <text class="desc" x="1100" y="1561">Secrets set as headers per host</text>
+  </g>
+</svg>
