@@ -1,5 +1,0 @@
----
-"@nylorun/studio": patch
----
-
-Studio's **New session** asks only what a first session needs: the **Agent**, a **Message** (⌘/Ctrl+Enter starts the session) and **Files**. **Start** opens the session, uploads the files into it and sends the message as its first, then shows its page; with neither, the session opens waiting for one. Where it runs, its version and its metadata move into a folded **Advanced options**, which holds the defaults (**Workspace**: **Its own**; **Version**: **Latest**, and a session stays on the version it started on) and says them on its header (`Its own workspace · Latest version`, or only what differs). Opened on a workspace (**New session here**), a session's workspace or a version (**New session on vN…**), Advanced options open on their own so that choice shows. With no agent yet, **New session** still opens: its Agent field says **No agents yet**, how to publish one (**Upload folder** on Agents, or `nylorun apply`) and links to Agents with **Create an agent**; the rest of the form waits.

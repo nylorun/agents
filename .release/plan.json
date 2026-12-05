@@ -2,11 +2,10 @@
   "version": 1,
   "channel": "beta",
   "packages": {
-    "agents": "0.45.2-beta",
-    "studio": "0.39.13-beta",
-    "nylorun": "0.37.2-beta",
-    "cli": "0.17.67-beta",
-    "create-agent": "0.17.2-beta"
+    "studio": "0.39.14-beta",
+    "nylorun": "0.37.3-beta",
+    "cli": "0.17.68-beta",
+    "create-agent": "0.17.3-beta"
   },
   "compatibility": {
     "harness": "0.39.2-beta",
