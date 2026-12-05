@@ -178,11 +178,11 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {/* Opens the picker: the agent, its version, and where the session runs. */}
+              {/* Opens the picker: the agent, the first message and files, and Advanced options. */}
               <SidebarMenuItem>
                 <SidebarMenuButton
                   tooltip="New session"
-                  disabled={catalog.manifests.length === 0}
+                  disabled={catalog.status === "Loading"}
                   onClick={() => newSession()}
                 >
                   <SquarePen />

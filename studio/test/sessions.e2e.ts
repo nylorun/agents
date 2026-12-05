@@ -926,11 +926,13 @@ test("a workspace's New session here opens a session in it, for the local develo
     assert.equal(await here.isDisabled(), true);
     await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
     await here.click();
-    // The picker, on the workspace and the agent its sandbox was last pointed at.
+    // The picker, on the workspace and the agent its sandbox was last pointed at: Advanced
+    // options open on their own, so the workspace picked shows.
     const sheet = page.getByRole("dialog", { name: "New session" });
+    assert.equal(await sheet.getByRole("button", { name: /^Advanced options/u }).getAttribute("aria-expanded"), "true");
     assert.equal(await sheet.getByRole("combobox", { name: "Workspace" }).inputValue(), WORKSPACE);
     assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), AGENT);
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    await sheet.getByRole("button", { name: "Start" }).click();
     await page.getByRole("textbox", { name: "Message" }).waitFor();
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.equal(puts.length, 1);
@@ -953,10 +955,11 @@ test("a workspace's New session here opens a session in it, for the local develo
   }, true);
 });
 
-test("New session picks the agent, its version, where it runs and metadata, then opens it", async () => {
-  await withStudio(async ({ page, studioUrl, puts }) => {
+test("New session asks the agent and the first message, and keeps the rest in Advanced options", async () => {
+  await withStudio(async ({ page, studioUrl, puts, uploads, commands }) => {
     const sidebar = page.locator("[data-sidebar=sidebar]");
     const sheet = page.getByRole("dialog", { name: "New session" });
+    const advanced = sheet.getByRole("button", { name: /^Advanced options/u });
     const open = async () => {
       await page.goto(`${studioUrl}/tenants/${TENANT}/sessions`);
       await sidebar.getByRole("button", { name: "New session", exact: true }).click();
@@ -966,15 +969,39 @@ test("New session picks the agent, its version, where it runs and metadata, then
       const { requestId: _id, ...rest } = puts[n]!.body;
       return rest;
     };
-    // The default: the first agent's latest version, in a workspace of its own.
+    const opened = () => decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+    // The default: the first agent's latest version in a workspace of its own, with the first
+    // message and a file. Advanced options are folded, and say so.
     await open();
-    await sheet.getByRole("combobox", { name: "Version" }).locator("option", { hasText: "The latest (v2)" }).waitFor({ state: "attached" });
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    assert.equal(await advanced.getAttribute("aria-expanded"), "false");
+    await advanced.getByText("Its own workspace · Latest version", { exact: true }).waitFor();
+    assert.equal(await sheet.getByRole("combobox", { name: "Version" }).count(), 0);
+    await sheet.getByText("⌘/Ctrl+Enter starts the session.", { exact: true }).waitFor();
+    await sheet.locator('input[type="file"]').setInputFiles([
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("ship by Friday") },
+    ]);
+    await sheet.locator('[data-slot="attachment"]', { hasText: "notes.txt" }).getByText("14 B").waitFor();
+    await sheet.getByRole("textbox", { name: "Message" }).fill("Where is order 42?");
+    // ⌘/Ctrl+Enter starts it.
+    await sheet.getByRole("textbox", { name: "Message" }).press("ControlOrMeta+Enter");
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.deepEqual(body(0), { agent: AGENT, ownerUserId: "local-developer" });
+    assert.deepEqual(
+      uploads.map(({ query }) => query),
+      [`name=notes.txt&sessionId=${opened()}`],
+    );
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0]!.sessionId, opened());
+    assert.deepEqual(commands[0]!.body.parts, [
+      { type: "text", text: "Where is order 42?" },
+      { type: "file", artifactId: "art_1", version: 1 },
+    ]);
     await page.getByRole("link", { name: /^Workspace: ws_/u }).waitFor();
-    // An earlier version, in an existing workspace found by its metadata, with the session's own.
+    // An earlier version, in an existing workspace found by its metadata, with the session's own;
+    // with no message, the session opens waiting for one.
     await open();
+    await advanced.click();
+    await sheet.getByRole("combobox", { name: "Version" }).locator("option", { hasText: "Latest (v2)" }).waitFor({ state: "attached" });
     await sheet.getByRole("combobox", { name: "Version" }).selectOption("1");
     await sheet.getByRole("radio", { name: /An existing workspace/u }).check();
     await sheet.getByRole("textbox", { name: "Find a workspace" }).fill("team=support");
@@ -982,19 +1009,45 @@ test("New session picks the agent, its version, where it runs and metadata, then
     await sheet.getByText("Its sandbox runs orders@1", { exact: false }).waitFor();
     await sheet.getByText("kept until deleted", { exact: false }).waitFor();
     await sheet.getByRole("textbox", { name: "Metadata" }).fill("ticket=42");
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    // Folded again, the header names each choice that is not a default.
+    await advanced.click();
+    await advanced.getByText(`Workspace ${WORKSPACE} · v1 · 1 metadata key`, { exact: true }).waitFor();
+    await sheet.getByRole("button", { name: "Start" }).click();
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.deepEqual(body(1), { agent: "orders@1", workspace: WORKSPACE, metadata: { ticket: "42" }, ownerUserId: "local-developer" });
+    assert.equal(commands.length, 1);
     await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
     // An earlier session's workspace: named by that session's id.
     await open();
+    await advanced.click();
     await sheet.getByRole("radio", { name: /An earlier session's workspace/u }).check();
     await sheet.getByRole("combobox", { name: "Session" }).selectOption(ALICE_SESSION);
     await sheet.getByText(`Runs in ${WORKSPACE}`).waitFor();
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    await sheet.getByRole("button", { name: "Start" }).click();
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.deepEqual(body(2), { agent: AGENT, workspace: ALICE_SESSION, ownerUserId: "local-developer" });
     await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
+  });
+});
+
+test("New session with no agent yet says how to publish one, and asks nothing else", async () => {
+  await withStudio(async ({ page, studioUrl, puts }) => {
+    await page.route(/\/v1\/agents$/u, (route) => route.fulfill({ json: { manifests: [] } }));
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions`);
+    await page.locator("[data-sidebar=sidebar]").getByRole("button", { name: "New session", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    const agent = sheet.getByRole("group", { name: "Agent" });
+    await agent.getByText("No agents yet", { exact: true }).waitFor();
+    await agent.getByText("nylorun apply", { exact: true }).waitFor();
+    for (const name of ["Message", "Metadata"])
+      assert.equal(await sheet.getByRole("textbox", { name }).count(), 0, name);
+    assert.equal(await sheet.getByRole("button", { name: /^Advanced options/u }).count(), 0);
+    assert.equal(await sheet.getByRole("button", { name: "Start" }).count(), 0);
+    // Create an agent opens Agents, where Upload folder publishes one.
+    await agent.getByRole("link", { name: "Create an agent" }).click();
+    await page.waitForURL((url) => url.pathname === `/tenants/${TENANT}/agents`);
+    await sheet.waitFor({ state: "detached" });
+    assert.deepEqual(puts, []);
   });
 });
 
@@ -1008,15 +1061,15 @@ test("a session refused for its workspace's sandbox shows the Runtime's fix, and
     assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), FLOW);
     // Another agent while the flow's turn runs in it: refused, with what to do.
     await sheet.getByRole("combobox", { name: "Agent" }).selectOption(AGENT);
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    await sheet.getByRole("button", { name: "Start" }).click();
     const alert = sheet.getByRole("alert");
     await alert.getByText(`Workspace ${FLOW_WORKSPACE}'s sandbox runs shipping@1`, { exact: false }).waitFor();
     await alert.getByText("or open this session in another workspace", { exact: false }).waitFor();
     assert.equal(puts.length, 1);
     await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
     // A workspace of its own instead.
-    await sheet.getByRole("radio", { name: /A workspace of its own/u }).check();
-    await sheet.getByRole("button", { name: "Open session" }).click();
+    await sheet.getByRole("radio", { name: /^Its own/u }).check();
+    await sheet.getByRole("button", { name: "Start" }).click();
     await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.equal(puts.length, 2);
   });

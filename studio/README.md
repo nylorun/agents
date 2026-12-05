@@ -131,24 +131,34 @@ status, and selecting the Tenant opens its page (`/tenant`), which holds its mod
 rest of its configuration.
 ### New session
 
-**New session**, at the top of the sidebar and on the sessions list, opens the picker:
+**New session**, at the top of the sidebar and on the sessions list, opens the picker. It asks
+the **Agent**, a **Message** (⌘/Ctrl+Enter starts the session) and **Files**. **Advanced
+options**, folded, hold the rest with their defaults, and their header says them
+(`Its own workspace · Latest version`) or only the choices that differ:
 
-- the agent, and its version: the latest by default, or an earlier one (a session keeps
-  the version it opens on);
-- where it runs: **a workspace of its own** (the default; not kept, so it goes with the
+- where it runs (**Workspace**): **Its own** (the default; not kept, so it goes with the
   session, or once unused for the Tenant's retention), **an existing workspace** (found by
   id or metadata, with whether it is kept and, if not, when it is deleted: `deleteAt`), or
   **an earlier session's workspace**;
+- the **Version**: the latest by default, or an earlier one (a session stays on the version
+  it started on);
 - the session's metadata, one `key=value` per line.
 
-**Open session** sends `PUT /v1/sessions/{id} { agent, workspace?, metadata? }` (owner
-`local-developer`; `workspace` is a workspace id, or a session id meaning its workspace) and
-opens the session. A refusal shows the Runtime's message and its fix: a
+**Start** sends `PUT /v1/sessions/{id} { agent, workspace?, metadata? }` (owner
+`local-developer`; `workspace` is a workspace id, or a session id meaning its workspace),
+uploads the files into the session (`POST /v1/artifacts?sessionId=`), sends the message as
+text and file parts, and opens the session; with no message and no files it opens waiting for
+one. A refusal shows the Runtime's message and its fix: a
 `409 workspace_sandbox_mismatch`, while a session in that workspace runs a version with
 other sandbox settings, says to wait for its turn, cancel it, or open the session in
-another workspace. A workspace's **New session here**, a session's ⋯, and an agent's
-**New session on vN…** open the picker on that workspace, session's workspace or version.
+another workspace. A session that opened but whose message was refused stays; **Start** sends
+the message again. A workspace's **New session here**, a session's ⋯, and an agent's
+**New session on vN…** open the picker on that workspace, session's workspace or version,
+with Advanced options open so that choice shows.
 A workspace whose owner guard names another owner offers none.
+With no agent yet the picker still opens: its Agent field says **No agents yet**, how to publish
+one (**Upload folder** on Agents, or `nylorun apply`) and links to Agents (**Create an agent**);
+the rest waits.
 
 A session's **Agent** tab, in its **Workspace** view, shows where it runs: its workspace (linked to the
 sessions list filtered on it), whether it is kept, its kind, state and compute, the agent version the session opened on beside the

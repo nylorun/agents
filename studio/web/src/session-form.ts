@@ -70,3 +70,26 @@ export function sessionRequest(form: NewSessionForm): {
     ...(metadata ? { metadata } : {}),
   };
 }
+
+/**
+ * Whether the picker opens with Advanced options shown: when a preset picked where the session
+ * runs or its version (a workspace's New session here, a session's ⋯, a version's New session on
+ * vN), so that choice is in sight. An agent alone keeps them folded.
+ */
+export function presetShowsAdvanced(preset: NewSessionPreset): boolean {
+  return preset.workspace !== undefined || preset.session !== undefined || preset.version !== undefined;
+}
+
+/**
+ * What folded Advanced options hold, said on their header so no choice hides: the defaults
+ * (`Its own workspace · Latest version`), or only what differs from them.
+ */
+export function advancedSummary(form: NewSessionForm): string {
+  const notes: string[] = [];
+  if (form.choice === "existing") notes.push(form.workspace ? `Workspace ${form.workspace}` : "An existing workspace");
+  if (form.choice === "session") notes.push(form.session ? `Where ${form.session} runs` : "An earlier session's workspace");
+  if (form.version) notes.push(`v${form.version}`);
+  const keys = form.metadata.split("\n").filter((line) => line.trim()).length;
+  if (keys) notes.push(keys === 1 ? "1 metadata key" : `${keys} metadata keys`);
+  return notes.length ? notes.join(" · ") : "Its own workspace · Latest version";
+}
