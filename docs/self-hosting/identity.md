@@ -170,7 +170,7 @@ all of them instead of one per customer. Turn it on with `NYLORUN_TENANT_CREATIO
 
 ```sh
 curl -X POST "$RUNTIME/v1/tenants" -H "Authorization: Bearer $MANAGEMENT_KEY" \
-  -H "Nylorun-Protocol: 18" -H "content-type: application/json" -d '{"name":"acme"}'
+  -H "Nylorun-Protocol: 19" -H "content-type: application/json" -d '{"name":"acme"}'
 # { "tenant": { "id": "tn_…", "name": "acme", … },
 #   "keys": { "management": "…", "application": "…" } }   # shown this once
 ```

@@ -180,7 +180,8 @@ MP3 on OpenAI-compatible completions. Neither is retried. See [Files](run/files.
 * **`409 secret_not_in_manifest`.** A secret write named a secret the agent version the
   workspace's sandbox runs does not declare. Add the slot to the version's runtime section,
   publish it, and open a session on the new version in the workspace. A workspace whose sandbox
-  runs no version with slots takes `{ "value": … }` as an `environment_variable`.
+  runs no version with slots takes `{ "value": … }` as an `environment_variable`, which the
+  first session on a version that declares the name moves into its slot.
 * **`409 credential_conflict`.** A secret write would bind two credentials to one URL, or two
   secrets to one host. See [Secrets and credentials](run/credentials.md).
 

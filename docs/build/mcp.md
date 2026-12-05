@@ -120,9 +120,9 @@ refuse a gap (`422 manifest_inconsistent` from the publish). The builder's
 `.mcp()` takes no `credential`, so a server declared in TypeScript matches the
 workspace's secrets by URL alone.
 
-Write the value into the workspace the agent's sessions run in, once a session
-on the version has opened there (a workspace takes the slots of the version
-its sandbox runs):
+Write the value into the workspace the agent's sessions run in, before or
+after the first session opens there (that session binds the workspace to the
+version, and a value written before takes the slot's type and URL then):
 
 ```sh
 printf %s "$GITHUB_TOKEN" | npx nylorun workspaces secrets put triage GITHUB_TOKEN

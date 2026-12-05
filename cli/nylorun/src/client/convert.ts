@@ -28,21 +28,19 @@ import { isAgentManifestName } from "@nylorun/core/contracts";
 import { folderOfManifest, type FolderOfManifest } from "@nylorun/core/folder";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
-import { parseFlags, runtimeCall, runtimeClient, runtimeFlagsUsage, usageError } from "./runtime.js";
+import { parseFlags, runtimeCall, runtimeClient, usageError } from "./runtime.js";
 
 export const exportUsage = `nylorun export --folder <name>[@<version>] [--out <dir>]
 
-Writes the agent folder of a saved agent manifest (its latest version, or <version>), for one
-saved as JSON or from TypeScript: AGENT.md with its instructions, instructions/, tools/, mcp.json,
-triggers/ and runtime.json, subagents as agents/<name>/, and a flow.json with its agents
+Writes the agent folder of a published agent (its latest version, or <version>), for one
+published as JSON or from TypeScript: AGENT.md with its instructions, instructions/, mcp.json,
+skills/ and runtime.json, subagents as agents/<name>/, and a flow.json with its agents
 under agents/. It says whether the folder compiles back to the same manifest, and notes what it
-cannot write the same way. Skills' files are not in a saved manifest: see the notes.
+cannot write the same way. Skills' files are not in a published manifest: see the notes.
 
   --folder                            write an agent folder (the only export there is)
   --out <dir>                         where the folder goes (default ./<name>); no file is
-                                      written over
-
-${runtimeFlagsUsage}`;
+                                      written over`;
 
 export const migrateFolderUsage = `nylorun migrate folder <dir> [--out <dir>]
 
@@ -56,14 +54,12 @@ AGENT.md. It says whether the folder compiles to the same manifest. Reads no Run
 
 export const pullUsage = `nylorun pull <name>[@<version>] [--out <dir>]
 
-Writes the agent folder a version of manifest <name> (default its latest) was saved from, byte
-for byte, as the Runtime keeps it. A version saved as JSON has none: nylorun export --folder
+Writes the agent folder a version of agent <name> (default its latest) was published from, byte
+for byte, as the Runtime keeps it. A version published as JSON has none: nylorun export --folder
 writes one from its manifest.
 
   --out <dir>                         where the folder goes (default ./<name>); a file with the
-                                      same bytes is left, and no file is written over
-
-${runtimeFlagsUsage}`;
+                                      same bytes is left, and no file is written over`;
 
 /** `name` or `name@version`. */
 function nameAndVersion(ref: string, usage: string): { name: string; version?: number } {

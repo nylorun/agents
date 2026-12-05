@@ -1,6 +1,6 @@
 # The Nylorun Runtime on an Agent Substrate cluster (charts/nylorun-runtime/README.md).
-# Every Agent with a sandbox gets a computer: the loop runs in the harness, and
-# commands and files reach the Agent's actor through the sandbox gateway and atenet-router.
+# Every workspace with a sandbox gets a computer: the loop runs in the harness, and
+# commands and files reach the workspace's actor through the sandbox gateway and atenet-router.
 
 # The Runtime, Studio and sandboxes images. Pin them by digest in production
 # (`ghcr.io/nylorun/runtime@sha256:…`); empty uses the chart's appVersion tag (Studio: its own
@@ -27,7 +27,7 @@ tenant:
   # either way.
   creation: false
 
-# The URL clients reach the Runtime at (webhook URLs, the OAuth resource). Empty: the
+# The URL clients reach the Runtime at (A2A agent card URLs, the OAuth resource). Empty: the
 # ingress's host over https, else the in-cluster Service.
 publicUrl: ""
 
@@ -138,7 +138,7 @@ computer:
   image: ""
 
 # The sandboxes service: `imageMirrors` maps an image repository to the repository that
-# serves the same images, so the nodes pull an Agent's computer image from this cluster's own
+# serves the same images, so the nodes pull a workspace's computer image from this cluster's own
 # registry with the digest it pinned, e.g.
 #   imageMirrors:
 #     ghcr.io/nylorun/bot-computer: asia-south1-docker.pkg.dev/<project>/nylorun/bot-computer

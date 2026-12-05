@@ -114,6 +114,17 @@ describe("nylorun", () => {
     expect(nylorun(["tenant", "settings", "--help"]).stdout).not.toMatch(/budgets|tool-policy|coverage/);
   });
 
+  it("prints the Runtime flags once in export and pull --help, and names no retired feature", () => {
+    for (const args of [["export"], ["pull"]]) {
+      const { stdout } = nylorun([...args, "--help"]);
+      expect(stdout.match(/^Every command takes --tenant/gm)).toHaveLength(1);
+      expect(stdout).not.toMatch(/tools\/|triggers\//);
+    }
+    expect(nylorun(["--help"]).stdout).not.toMatch(/trigger/);
+    expect(nylorun(["tenant", "settings", "--help"]).stdout).not.toMatch(/engine/);
+    expect(nylorun(["migrate", "v8", "--help"]).stdout).not.toMatch(/agents save/);
+  });
+
   it("each group has its own help", () => {
     expect(nylorun(["local", "--help"]).stdout).toMatch(/^ {2}delete <tenant> --yes/m);
     expect(nylorun(["tenant", "--help"]).stdout).toMatch(/^ {2}keys put <id> \[--management\] \[--tenant <name>\]/m);

@@ -9,11 +9,12 @@ import { createClient } from "@nylorun/agents";
 const client = await createClient();
 await client.workspaces.put("projects/acme");
 
-// Opening a session points the workspace at the agent's version, whose
-// runtime section declares the slot "linear": a bearer token for https://mcp.linear.app/mcp.
-const session = await client.createSession({ agent: "triage", workspace: "projects/acme" });
-
+// The agent's runtime section declares the slot "linear": a bearer token for
+// https://mcp.linear.app/mcp. Opening a session points the workspace at that version, and the
+// value takes the slot's type and URL.
 await client.workspaces.secrets.put("projects/acme", "linear", { value: process.env.LINEAR_TOKEN! });
+
+const session = await client.createSession({ agent: "triage", workspace: "projects/acme" });
 await session.input("List my open issues", { idempotencyKey: crypto.randomUUID() });
 ```
 
@@ -80,15 +81,18 @@ no `credential` still matches a secret by its URL.
 
 A workspace takes the slots of the agent version its sandbox follows (`sandboxAgent` in its
 view): a session that opens in it, or starts a turn, while no other session in it has a turn
-points it at the session's version. So open a session in a new workspace before you write a
-slot's value.
+points it at the session's version. A new workspace has no slots yet, so you can write a slot's
+value before its first session: it is kept as an `environment_variable`, and the session that
+opens there moves it into the slot of its name, with the slot's type and binding. A value the
+slot cannot take (a `headers` slot needs `{ headers }`) stays a plain variable, unused.
 
 * **With slots.** A write sends the value: `{ value }`, or `{ headers }` for a `headers` slot.
   The slot's `url` comes from the agent, so app code cannot change which server a key is for. A
   name the version does not declare is `409 secret_not_in_manifest`, and so is a typed write
   whose binding differs from the slot's.
 * **Without slots** (no session has opened in it yet, or its version declares none). A typed
-  write, or `{ value }`, which writes an `environment_variable`.
+  write, or `{ value }`, which writes an `environment_variable` until a session binds the
+  workspace to a version that declares the name as another slot.
 
 To add a slot, publish a version that declares it and open a session on it in the workspace,
 then write the value. While a required slot of the version has no value, the workspace's state

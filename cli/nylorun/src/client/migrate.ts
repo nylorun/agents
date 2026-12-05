@@ -1,7 +1,7 @@
 /**
  * `nylorun migrate v8 <agent.json>`: a one-off for protocol 16. It writes the three
  * authoring files `nylorun apply` reads from an agent manifest v7 (or a workflow manifest v3), as
- * `agents save` took it, and the environment manifest v1 its sessions ran in, if any:
+ * older releases saved it, and the environment manifest v1 its sessions ran in, if any:
  *
  * - `agent.manifest.json`: the name (the v7 id), description and metadata, naming the two files;
  * - `harness.manifest.json`: the loop (`harnessSectionOf`: instructions, tools, skills, MCP
@@ -42,8 +42,8 @@ import { readJson, usageError } from "./runtime.js";
 export const migrateUsage = `nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]
 
 Writes agent.manifest.json, harness.manifest.json and runtime.manifest.json (in --out, default
-.) from an agent manifest v7 or a workflow manifest v3, as nylorun agents save took it, and the
-environment manifest v1 its sessions ran in. Then save it with nylorun apply <dir>.
+.) from an agent manifest v7 or a workflow manifest v3, as older releases saved it, and the
+environment manifest v1 its sessions ran in. Then publish it with nylorun apply <dir>.
 
   --runtime <file>                    the environment manifest: its fields become the runtime
                                       section, its harness the harness file's id

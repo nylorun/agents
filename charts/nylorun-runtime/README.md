@@ -2,10 +2,10 @@
 
 The Nylorun Runtime on an [Agent Substrate](https://github.com/agent-substrate/substrate) cluster,
 in one Helm chart.
-Every Agent with a sandbox gets a **computer**:
+Every workspace with a sandbox gets a **computer**:
 
 - the loop runs in the harness;
-- the Agent's commands and files run in its own Substrate actor, any image;
+- the workspace's commands and files run in its own Substrate actor, any image;
 - they reach it through the sandbox gateway and Substrate's router;
 - in the actor, the computer agent serves them: one static binary from `ghcr.io/nylorun/computer`,
   mounted at `/nylo`, or, with `computer.agent: engine`, the Runtime's engine.
@@ -104,7 +104,7 @@ admin key is in the Secret (`adminKey`); Studio is a port-forward away (`NOTES.t
 | `images.runtime`, `.studio`, `.sandboxes` | the chart's `appVersion` tags | Pin by digest in production |
 | `tenant.name` | `default` | The Tenant, created on the first start |
 | `tenant.creation` | `false` | Its management key may create hosted Tenants in the same database (`/v1/tenants`) |
-| `publicUrl` | the ingress's host, else the Service | What clients use: webhook URLs, the OAuth resource |
+| `publicUrl` | the ingress's host, else the Service | What clients use: A2A agent card URLs, the OAuth resource |
 | `ingress.*` | off | An Ingress for the Runtime API |
 | `service.type`, `.annotations`, `.loadBalancerSourceRanges` | `ClusterIP` | The runtime's Service; a cloud load balancer in front of it, such as GKE's internal one (`networking.gke.io/load-balancer-type: Internal`) behind your own proxy |
 | `serviceAccount.annotations` | none | The runtime's, gateway's and harness's ServiceAccount (`<name>-runtime`, no API token), for a cloud identity: GKE Workload Identity's `iam.gke.io/gcp-service-account` for a model on the host's identity |
@@ -123,7 +123,7 @@ admin key is in the Secret (`adminKey`); Studio is a port-forward away (`NOTES.t
 | `computer.port` | `8080` | The port the computer agent (or the engine) serves in a computer |
 | `computer.agent` | `go` | What serves a computer: `go`, the computer agent from `computer.image`, or `engine`, the Runtime's engine in computer mode, for a Runtime that can't move yet (kept for one minor). Passed to the sandboxes service as `--computer-agent` |
 | `computer.image` | `ghcr.io/nylorun/computer:<nylorun.com/computer-version>` | The computer agent's image (`--computer-image`). Pin it by digest in production, as `computer-image.yml` prints it; a tag is pinned to its digest by the sandboxes service |
-| `sandboxes.imageMirrors` | none | Image repository → the repository that serves the same images: the nodes pull a computer image from the mirror with its digest kept, and the Runtime still reads the Agent's name. Copy each digest there first, and pre-pull the mirror's name |
+| `sandboxes.imageMirrors` | none | Image repository → the repository that serves the same images: the nodes pull a computer image from the mirror with its digest kept, and the Runtime still reads the name the agent version gives. Copy each digest there first, and pre-pull the mirror's name |
 | `sandboxGateway.replicas` | `2` | |
 | `placement.nodeSelector`, `.tolerations` | none | Where the chart's pods run (its pool) |
 | `prepull.enabled`, `.substrateCommit`, `.images`, `.nodeSelector`, `.tolerations` | off | Warm the worker nodes' image cache |

@@ -332,7 +332,7 @@ helpers `readArtifact`, `openArtifactWrite` and `writeArtifactBytes` in
 **Scope.** Everything is the run's session's, never one you name. Agents used as tools share it.
 
 - You may read the session's own artifacts, and the Tenant-wide ones its messages named.
-  Another session's, a Tenant-wide one never named, an Agent's disk versions and a
+  Another session's, a Tenant-wide one never named, a workspace's disk versions and a
   missing one are all the same `not_found`, so nothing tells you which exist.
 - You may write a new file artifact of the session, or a new version of one of its own file
   artifacts.
