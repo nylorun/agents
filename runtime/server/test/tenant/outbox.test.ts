@@ -1,6 +1,6 @@
 /**
  * What a commit asks of other components outside the session's wakes, on a real Tenant runtime
- * (on Postgres; architecture §12.3, F7.2): a pod sandbox's reconcile and timer go through the
+ * (on Postgres): a pod sandbox's reconcile and timer go through the
  * outbox, so a crash between the commit and the send loses neither, and a host revocation goes
  * on the control bus, so it reaches every process with the Tenant open.
  */
@@ -9,7 +9,7 @@ import { afterEach, expect, it } from "vitest";
 import { MemoryExecution } from "../../src/execution/memory.js";
 import type { DurableExecution, SandboxSignal } from "../../src/execution/types.js";
 import { TenantWorkers } from "../../src/tenant/worker.js";
-import { fakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { openTestSessionStore } from "../support/store.js";
 import { startTestTenant } from "../support/tenant.js";
 import { deploy } from "../support/agents.js";
@@ -18,6 +18,17 @@ import { Agent } from "@nylorun/core/define";
 const APP = "outbox-app-token-aaaaaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const podAgent = Agent({ id: "sb1", name: "Pod" }).build();
+
+/** Publishes `sb1` with a pod and makes workspace `sb1`, whose first session gives it its pod. */
+async function podWorkspace(url: string): Promise<void> {
+  await deploy(url, headers, podAgent, { runtime: { kind: "pod" } });
+  const opened = await fetch(`${url}/v1/sessions/pod-s1`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ requestId: "pod-s1", agent: "sb1", workspace: "sb1", ownerUserId: "u" }),
+  });
+  if (!opened.ok) throw new Error(`opening the session failed: ${opened.status} ${await opened.text()}`);
+}
 
 type Started = Awaited<ReturnType<typeof startTestTenant>>;
 const open: (() => Promise<unknown>)[] = [];
@@ -84,11 +95,11 @@ async function until<T>(read: () => Promise<T> | T, ok: (value: T) => boolean, w
   throw new Error(`timed out waiting for ${what}`);
 }
 
-it("loses no pod Agent reconcile or timer to a crash between commit and send: the next process sends them", async () => {
-  // Process A creates a pod Agent, then dies before its signals reach the execution.
+it("loses no pod reconcile or timer to a crash between commit and send: the next process sends them", async () => {
+  // Process A gives a workspace its pod, then dies before its signals reach the execution.
   const crashed = sandboxExecution(true);
   const a = await boot(crashed, { retainRoot: true });
-  await deploy(a.url, headers, podAgent, { runtime: { kind: "pod" } });
+  await podWorkspace(a.url);
   await until(() => crashed.signals, (signals) => signals.length === 2, "both sends tried");
   const [reconcile, arm] = crashed.signals;
   expect(reconcile).toEqual({ kind: "reconcile", key: expect.stringMatching(/^signal:/) });
@@ -105,14 +116,15 @@ it("loses no pod Agent reconcile or timer to a crash between commit and send: th
   try {
     await until(() => recorded.signals, (signals) => signals.length >= 2, "the outbox's signals");
     expect(recorded.signals.slice(0, 2)).toEqual([reconcile, arm]);
-    expect(await outbox(b)).toEqual([]);
+    // A sent request's row is deleted after its send returns, in a transaction of its own.
+    await until(() => outbox(b), (rows) => rows.length === 0, "the outbox emptied");
   } finally {
     await b.close();
     await rm(a.root, { recursive: true, force: true });
   }
 });
 
-it("revokes a pod Agent's host on every process with the Tenant open, not only the one that moved its epoch", async () => {
+it("revokes a pod workspace's host on every process with the Tenant open, not only the one that moved its epoch", async () => {
   const a = await boot(sandboxExecution(false), { retainRoot: true });
   // Process B serves the same Tenant (another API node): the host may be connected there.
   const b = await boot(sandboxExecution(false), { hostRoot: a.root, tenantId: a.tenantId });
@@ -121,8 +133,8 @@ it("revokes a pod Agent's host on every process with the Tenant open, not only t
     const server = (runtime.handle as unknown as { ctx: { harness: { revokeHost: Function } } }).ctx.harness;
     server.revokeHost = (sandboxId: string, epoch: number) => revoked.push({ node, sandboxId, epoch });
   }
-  await deploy(a.url, headers, podAgent, { runtime: { kind: "pod" } });
-  const stopped = await fetch(`${a.url}/v1/agents/sb1/stop`, { method: "POST", headers });
+  await podWorkspace(a.url);
+  const stopped = await fetch(`${a.url}/v1/workspaces/sb1/stop`, { method: "POST", headers });
   expect(stopped.status).toBe(200);
   await until(() => revoked, (calls) => calls.length >= 2, "both processes revoked");
   expect(revoked.sort((x, y) => x.node.localeCompare(y.node))).toEqual([

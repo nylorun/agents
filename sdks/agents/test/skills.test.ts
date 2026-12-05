@@ -109,7 +109,7 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
         held.set(file, bytes);
         return Response.json({ sha256: file, size: bytes.length }, { status: 201 });
       }
-      if (path === "/v1/agent-manifests/assistant" && init?.method === "PUT") {
+      if (path === "/v1/agents/assistant" && init?.method === "PUT") {
         const body = JSON.parse(String(init.body));
         for (const hash of Object.values(body.harness.skills.triage.files))
           expect(held.has(hash as string)).toBe(true);
@@ -118,11 +118,11 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
       throw new Error(`unexpected ${init?.method} ${path}`);
     },
   });
-  await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+  await client.agents.publish({ agent, runtime: { kind: "pod" } });
   expect(held.get(sha256(logo))).toEqual(logo);
   expect(calls.filter((call) => call.startsWith("PUT"))).toEqual([
     `PUT /v1/files/${sha256(logo)}`,
-    "PUT /v1/agent-manifests/assistant",
+    "PUT /v1/agents/assistant",
   ]);
   expect(calls.filter((call) => call.startsWith("HEAD"))).toHaveLength(2);
 });
@@ -226,7 +226,7 @@ it("reads the secret slots a skill's scripts read from its SKILL.md's frontmatte
   expect(loaded.bad).toBeUndefined();
   expect(diagnostics.map((item) => item.message)).toEqual([
     "Skipped skill 'bad' because SKILL.md has secrets that are not a list of environment variable names",
-    "Skill 'open-pr': secrets in SKILL.md is deprecated (D80), since it is not an Agent Skills key: an agent folder lists a skill's secrets in AGENT.md's skills block, where nylorun migrate folder moves them. It is still read until a later release.",
+    "Skill 'open-pr': secrets in SKILL.md is deprecated, since it is not an Agent Skills key: an agent folder lists a skill's secrets in AGENT.md's skills block, where nylorun migrate folder moves them. It is still read until a later release.",
   ]);
   const part = skills(root);
   expect(part.skillSecrets).toEqual({ "open-pr": ["GH_HOST", "GH_TOKEN"] });

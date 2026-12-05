@@ -21,7 +21,7 @@ import {
   writeClusterFiles,
   type ClusterFile,
 } from "./cluster-file.js";
-import { contexts, kube, type Kube, type KubectlRunner } from "./kubectl.js";
+import { contexts, kube, localContext, NO_CLUSTER, type Kube, type KubectlRunner } from "./kubectl.js";
 import {
   CONTROLLER_DEPLOYMENT,
   CONTROLLER_NAMESPACE,
@@ -36,20 +36,42 @@ import {
   tenantNamespace,
   TOKEN_SECRET,
 } from "./manifests.js";
-import { assertIPv4, parseProbePorts, runProbe, type ProbePorts } from "./probe.js";
+import { assertIPv4, defaultBind, parseNslookup, parseProbePorts, runProbe, type ProbePorts } from "./probe.js";
+import {
+  corefileWithEdge,
+  edgeHost,
+  KEYS_PROVIDER,
+  KEYS_PROVIDER_FLAG,
+  KEYS_PROVIDER_NAME,
+  keysProviderManifests,
+  keysProviderRegistered,
+  type KeysProviderTenant,
+  PREFERRED_EDGE_PORTS,
+  SUBSTRATE_API_SERVICE,
+  SUBSTRATE_AUDIENCE,
+  SUBSTRATE_NAMESPACE,
+  SUBSTRATE_OWNER_ACCOUNT,
+  substrateManifests,
+} from "./substrate.js";
+import { PROBE_IMAGE, SERVICE_ACCOUNT } from "./manifests.js";
+import { join } from "node:path";
+import { rm, writeFile } from "node:fs/promises";
+import { sandboxesDir } from "./cluster-file.js";
 import { cliTuning } from "../tuning.js";
 
-export const sandboxUsage = `  sandbox enable --context <name> [--tenant <name>] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
-                                      run the Tenant's sandboxes as pods on that kubeconfig context (agent-sandbox ${CONTROLLER_VERSION})
+export const sandboxUsage = `  sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
+                                      run the Tenant's sandboxes as pods on that kubeconfig context (agent-sandbox ${CONTROLLER_VERSION}; default
+                                      kind-nylorun, else orbstack or docker-desktop),
+                                      or as Agent Substrate actors (--backend substrate, preview: Kubernetes 1.37 with Substrate v1.0 installed)
   sandbox disable [--tenant <name>] [--delete-namespace]
                                       stop the sandboxes service and forget the cluster
   sandbox status [--tenant <name>] [--json]
                                       the cluster, the sandboxes service's readiness and what it reports`;
 
 const ENABLE_USAGE =
-  "nylorun local sandbox enable --context <name> [--tenant <name>] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]";
+  "nylorun local sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]";
 
-/** The default workload image (D36), pre-pulled with the Runtime image. */
+/** The default workload image, pre-pulled with the Runtime image. */
 export const DEFAULT_SANDBOX_IMAGE = "python:3.13-slim";
 
 /** Preferred host ports for the Harness API, gates and egress (pods reach them). */
@@ -160,7 +182,7 @@ interface Namespace {
 }
 
 /** The ServiceAccount token the token controller writes into the Secret. */
-async function serviceAccountToken(k: Kube, namespace: string, pollMs: number): Promise<string> {
+export async function serviceAccountToken(k: Kube, namespace: string, pollMs: number): Promise<string> {
   const deadline = Date.now() + cliTuning().sandbox.tokenWaitMs;
   for (;;) {
     const secret = await k.getJson<{ data?: { token?: string } }>(["secret", TOKEN_SECRET, "-n", namespace]);
@@ -255,19 +277,194 @@ export async function installCluster(
   };
 }
 
+/**
+ * `enable --backend substrate` against one context (preview): checks Substrate is
+ * installed, makes the Tenant's namespace and RBAC, finds the Docker host's address as pods see
+ * it, and names the edge for actors in CoreDNS. The atespace is made later, by the sandboxes
+ * image's substrate-setup, once cluster.json is written.
+ */
+export async function installSubstrate(
+  deps: SandboxDeps,
+  input: {
+    context: string;
+    tenant: string;
+    hostAddress?: string;
+    bindAddress?: string;
+    ports: { harness: number; gates: number; egress: number };
+    edgePorts: { harness: number; gates: number };
+  },
+): Promise<{ cluster: ClusterFile; token: string }> {
+  const k = kube(deps.kubectl, input.context);
+  const pollMs = deps.pollMs ?? cliTuning().sandbox.pollMs;
+  const { server, caData } = await readKubeconfig(k);
+  let route: { dial: string; tlsServerName: string };
+  try {
+    route = apiRoute(server);
+  } catch (error) {
+    throw new CliError(`Context ${input.context}: ${error instanceof Error ? error.message : String(error)}`, 6);
+  }
+  const service = await k.getJson<{ spec?: { ports?: { port?: number }[] } }>([
+    "service", SUBSTRATE_API_SERVICE, "-n", SUBSTRATE_NAMESPACE,
+  ]);
+  if (!service)
+    throw new CliError(
+      `Refusing context ${input.context}: Agent Substrate is not installed (no ${SUBSTRATE_NAMESPACE}/${SUBSTRATE_API_SERVICE} Service). Install Substrate v1.0 first; see "Pods on Agent Substrate" in the CLI README.`,
+      6,
+    );
+  const namespace = tenantNamespace(input.tenant);
+  const existing = await k.getJson<Namespace>(["namespace", namespace]);
+  const owner = existing?.metadata?.labels?.["dev.nylorun.tenant"];
+  if (existing && owner !== tenantLabel(input.tenant))
+    throw new CliError(`Namespace ${namespace} exists in ${input.context} but belongs to ${owner ?? "something else"}.`, 6);
+  await k.apply("Creating the Tenant's namespace and RBAC", [...tenantManifests(namespace, input.tenant), ...substrateManifests(namespace)]);
+  const token = await serviceAccountToken(k, namespace, pollMs);
+
+  let hostAddress = input.hostAddress;
+  if (!hostAddress) {
+    // A pod's first lookup can find no IPv4 address on a cluster that just started (seen
+    // once in a test run, while 10 of 10 by hand found one), so it is tried three times before `enable` gives up.
+    for (let attempt = 0; attempt < 3 && !hostAddress; attempt += 1) {
+      const lookup = await k.run(
+        ["run", "nylorun-host-lookup", "-n", namespace, "--rm", "-i", "--quiet", "--restart=Never", `--image=${PROBE_IMAGE}`, "--", "nslookup", "host.docker.internal"],
+        { timeoutMs: cliTuning().sandbox.probeExecMs * 3 },
+      );
+      hostAddress = parseNslookup(lookup.stdout);
+    }
+    if (!hostAddress)
+      throw new CliError(
+        `Refusing context ${input.context}: pods cannot resolve host.docker.internal. Pass --host-address with the Docker host's address as pods reach it (172.17.0.1 for kind on Linux).`,
+        6,
+      );
+  }
+  const bindAddress = input.bindAddress ?? defaultBind(input.context, hostAddress);
+  const host = edgeHost(namespace);
+
+  const coredns = await k.getJson<{ data?: { Corefile?: string } }>(["configmap", "coredns", "-n", "kube-system"]);
+  const corefile = coredns?.data?.Corefile;
+  const patched = corefile === undefined ? undefined : corefileWithEdge(corefile, host, hostAddress);
+  if (patched === undefined)
+    deps.stack.err(
+      `Warning: could not add ${host} -> ${hostAddress} to CoreDNS in ${input.context}; actors resolve the edge only once that name resolves (add it to the cluster's DNS).`,
+    );
+  else if (patched !== corefile)
+    await k.check("Naming the edge in CoreDNS", ["patch", "configmap", "coredns", "-n", "kube-system", "--type", "merge", "-p", JSON.stringify({ data: { Corefile: patched } })]);
+
+  return {
+    cluster: {
+      context: input.context,
+      server,
+      dial: route.dial,
+      tlsServerName: route.tlsServerName,
+      caData,
+      namespace,
+      controllerVersion: "",
+      hostAddress,
+      bindAddress,
+      ports: input.ports,
+      networkPolicy: { enforced: false, probedAt: "" },
+      enabledAt: new Date().toISOString(),
+      backend: "substrate",
+      substrate: {
+        atespace: namespace,
+        systemNamespace: SUBSTRATE_NAMESPACE,
+        apiService: SUBSTRATE_API_SERVICE,
+        serviceAccount: SERVICE_ACCOUNT,
+        edge: { host, harnessPort: input.edgePorts.harness, gatesPort: input.edgePorts.gates },
+      },
+    },
+    token,
+  };
+}
+
+
+/**
+ * The edge's certificate and the Tenant's atespace, with the sandboxes image: `edge-cert` writes
+ * the CA and certificate next to cluster.json, and `substrate-setup` makes the atespace and its
+ * access policy as Substrate's owner client, with a 10-minute token minted from the kubeconfig.
+ */
+async function prepareSubstrate(deps: SandboxDeps, root: string, cluster: ClusterFile, image: string): Promise<void> {
+  const { stack } = deps;
+  const dir = sandboxesDir(root);
+  const user = `${stack.uid}:${stack.gid}`;
+  const cert = await stack.docker.run([
+    "run", "--rm", "--user", user, "-v", `${dir}:/out`, image, "edge-cert", cluster.substrate!.edge.host, "/out",
+  ]);
+  if (cert.code !== 0) throw new CliError(`Making the edge's certificate failed: ${cert.stderr.trim() || cert.stdout.trim()}`, 1);
+  const k = kube(deps.kubectl, cluster.context);
+  const owner = (
+    await k.check("Minting Substrate's owner token", [
+      "create", "token", SUBSTRATE_OWNER_ACCOUNT, "-n", SUBSTRATE_NAMESPACE, "--audience", SUBSTRATE_AUDIENCE, "--duration", "10m",
+    ])
+  ).trim();
+  const tokenFile = join(dir, "owner-token");
+  await writeFile(tokenFile, owner, { mode: 0o600 });
+  try {
+    const setup = await stack.docker.run([
+      "run", "--rm", "--user", user, "--add-host", "host.docker.internal:host-gateway",
+      "-v", `${dir}:/run/nylorun/sandboxes:ro`, "-e", "NYLORUN_SUBSTRATE_OWNER_TOKEN_FILE=/run/nylorun/sandboxes/owner-token",
+      image, "substrate-setup",
+    ]);
+    if (setup.code !== 0)
+      throw new CliError(`Making the Tenant's atespace failed: ${setup.stderr.trim() || setup.stdout.trim()}`, 1);
+    stack.err(setup.stdout.trim());
+  } finally {
+    await rm(tokenFile, { force: true });
+  }
+}
+
+/**
+ * Keys at Substrate's egress: deploys the keys provider with this Tenant's entry (the
+ * edge's keys port, its token and CA, and the Host's outside credential source when the shell
+ * names one), keeping other Tenants' entries, and checks Substrate's egress asks it. Returns
+ * whether it does: when not, keys stay off and `enable` says how to turn them on.
+ */
+export async function deployKeysProvider(
+  deps: SandboxDeps,
+  root: string,
+  cluster: ClusterFile,
+  input: { image: string; port: number; token: string; outside?: { url: string; token: string } },
+): Promise<boolean> {
+  const k = kube(deps.kubectl, cluster.context);
+  const substrate = cluster.substrate!;
+  const edgeCa = await readFile(join(sandboxesDir(root), "edge-ca.pem"), "utf8");
+  const existing = await k.getJson<{ data?: Record<string, string> }>(["secret", KEYS_PROVIDER, "-n", SUBSTRATE_NAMESPACE]);
+  let tenants: Record<string, KeysProviderTenant> = {};
+  const raw = existing?.data?.["config.json"];
+  if (raw) {
+    try {
+      tenants = (JSON.parse(Buffer.from(raw, "base64").toString("utf8")) as { tenants?: Record<string, KeysProviderTenant> }).tenants ?? {};
+    } catch {
+      tenants = {};
+    }
+  }
+  tenants[substrate.atespace] = {
+    decideUrl: `https://${substrate.edge.host}:${input.port}/nylorun/v1/egress/decide`,
+    token: input.token,
+    edgeCa,
+    ...(input.outside ? { outside: input.outside } : {}),
+  };
+  await k.apply("Deploying the keys provider", keysProviderManifests(input.image, tenants));
+  const egress = await k.getJson(["deployment", "atenet-egress", "-n", SUBSTRATE_NAMESPACE]);
+  const registered = keysProviderRegistered(egress);
+  if (!registered)
+    deps.stack.err(
+      `Keys at Substrate's egress are off: Substrate's egress does not ask ${KEYS_PROVIDER_NAME}. Install Substrate with ${KEYS_PROVIDER_FLAG} (ate-setup deploy ate-system and deploy atenet), then run enable again. Until then keyed hosts are passed through with their stand-ins.`,
+    );
+  return registered;
+}
+
 async function enable(deps: SandboxDeps, args: readonly string[]): Promise<number> {
   const { stack } = deps;
   const flags = parseStackFlags(
     args,
-    { booleans: ["--no-pull"], values: ["--context", "--tenant", "--host-address", "--bind-address", "--probe-ports"] },
+    { booleans: ["--no-pull"], values: ["--context", "--tenant", "--backend", "--host-address", "--bind-address", "--probe-ports"] },
     ENABLE_USAGE,
   );
   if (flags.rest.length) throw usageError(`Usage: ${ENABLE_USAGE}`);
-  const context = flags.values.get("--context");
-  if (!context)
-    throw usageError(
-      `nylorun local sandbox enable needs --context <name>: the kubeconfig context to run pods in (never the current one implicitly). Usage: ${ENABLE_USAGE}`,
-    );
+  const named = flags.values.get("--context");
+  const backend = flags.values.get("--backend") ?? "agent-sandbox";
+  if (backend !== "agent-sandbox" && backend !== "substrate")
+    throw usageError(`--backend must be agent-sandbox or substrate, not ${backend}. Usage: ${ENABLE_USAGE}`);
   const hostAddress = flags.values.get("--host-address");
   const bindAddress = flags.values.get("--bind-address");
   if (hostAddress) assertIPv4(hostAddress, "--host-address");
@@ -278,8 +475,18 @@ async function enable(deps: SandboxDeps, args: readonly string[]): Promise<numbe
   const tenant = await selectTenant(stack, name === undefined ? {} : { name });
   await dockerPreflight(stack.docker);
   const known = await contexts(deps.kubectl);
-  if (!known.includes(context))
-    throw usageError(`Context ${context} is not in your kubeconfig. Contexts: ${known.join(", ") || "(none)"}.`);
+  if (named !== undefined && !known.includes(named))
+    throw usageError(`Context ${named} is not in your kubeconfig. Contexts: ${known.join(", ") || "(none)"}.`);
+  // Without --context, a local cluster: never the kubeconfig's current context.
+  const context = named ?? localContext(known);
+  if (context === undefined)
+    throw new CliError(
+      known.length === 0
+        ? NO_CLUSTER
+        : `${NO_CLUSTER} Or pass one of your kubeconfig's contexts with --context: ${known.join(", ")}.`,
+      6,
+    );
+  if (named === undefined) stack.err(`Using the local cluster ${context}.`);
 
   const persisted = (await readStackEnv(tenant.paths))?.sandboxes;
   const reserved = await reservedSandboxPorts(stack, tenant.paths.root);
@@ -294,6 +501,67 @@ async function enable(deps: SandboxDeps, args: readonly string[]): Promise<numbe
     gates: await pick(PREFERRED_PORTS.gates, persisted?.gatesPort),
     egress: await pick(PREFERRED_PORTS.egress, persisted?.egressPort),
   };
+  if (backend === "substrate") {
+    const edgePorts = {
+      harness: await pick(PREFERRED_EDGE_PORTS.harness, persisted?.edgeHarnessPort),
+      gates: await pick(PREFERRED_EDGE_PORTS.gates, persisted?.edgeGatesPort),
+      keys: await pick(PREFERRED_EDGE_PORTS.keys, persisted?.edgeKeysPort),
+    };
+    const keysToken = persisted?.keysToken ?? randomBytes(32).toString("hex");
+    const images = stackImages(stack.env, { runtime: stack.runtimeVersion, studio: stack.studioVersion });
+    const installed = await installSubstrate(deps, {
+      context,
+      tenant: tenant.name,
+      ...(hostAddress ? { hostAddress } : {}),
+      ...(bindAddress ? { bindAddress } : {}),
+      ports,
+      edgePorts,
+    });
+    await writeClusterFiles(tenant.paths.root, installed.cluster, installed.token);
+    await prepareSubstrate(deps, tenant.paths.root, installed.cluster, images.sandboxes);
+    const outsideUrl = stack.env.NYLORUN_CREDENTIAL_PROVIDER_URL?.trim();
+    const outsideToken = stack.env.NYLORUN_CREDENTIAL_PROVIDER_TOKEN?.trim();
+    const keysOn = await deployKeysProvider(deps, tenant.paths.root, installed.cluster, {
+      image: images.sandboxes,
+      port: edgePorts.keys,
+      token: keysToken,
+      ...(outsideUrl && outsideToken ? { outside: { url: outsideUrl, token: outsideToken } } : {}),
+    });
+    installed.cluster.substrate!.edge.keysPort = edgePorts.keys;
+    if (keysOn) installed.cluster.substrate!.keysProvider = KEYS_PROVIDER_NAME;
+    await writeClusterFiles(tenant.paths.root, installed.cluster, installed.token);
+    const settings: SandboxStackEnv = {
+      token: persisted?.token ?? randomBytes(32).toString("hex"),
+      image: images.sandboxes,
+      harnessPort: ports.harness,
+      gatesPort: ports.gates,
+      egressPort: ports.egress,
+      hostAddress: installed.cluster.hostAddress,
+      bind: installed.cluster.bindAddress,
+      edgeHarnessPort: edgePorts.harness,
+      edgeGatesPort: edgePorts.gates,
+      edgeKeysPort: edgePorts.keys,
+      keysToken,
+    };
+    await restartTenant(stack, { name: tenant.name, sandboxes: settings });
+    const ready = await stack.docker.stream(
+      tenant.compose("up", "--detach", "--wait", "--wait-timeout", String(cliTuning().sandbox.composeWaitSeconds), "sandboxes"),
+    );
+    if (ready !== 0)
+      throw new CliError(
+        `The sandboxes service did not become ready (image ${images.sandboxes}). See "nylorun local logs sandboxes" and "nylorun local sandbox status".`,
+        7,
+      );
+    const c = installed.cluster;
+    stack.out(`Sandboxes ${tenant.name}  enabled on ${c.context} (backend substrate, atespace ${c.substrate!.atespace}; preview)`);
+    stack.out(`Actors reach the edge ${c.substrate!.edge.host} (${c.hostAddress}) on ports ${edgePorts.harness} and ${edgePorts.gates}`);
+    stack.out(
+      keysOn
+        ? `Keys at Substrate's egress: on (${KEYS_PROVIDER_NAME}, edge port ${edgePorts.keys})`
+        : `Keys at Substrate's egress: off (see above)`,
+    );
+    return 0;
+  }
   if (probePorts && [probePorts.allowed, probePorts.denied].some((port) => taken.has(port)))
     throw usageError(
       `--probe-ports ${probePortsFlag} overlaps the sandbox ports ${ports.harness}, ${ports.gates} and ${ports.egress}; pick two others.`,
@@ -380,7 +648,7 @@ async function status(deps: SandboxDeps, args: readonly string[]): Promise<numbe
   const cluster = await readClusterFile(tenant.paths.root);
   if (!cluster) {
     if (flags.booleans.has("--json")) stack.out(JSON.stringify({ enabled: false }, null, 2));
-    else stack.out(`Sandboxes are not enabled for Tenant ${tenant.name}. Run "nylorun local sandbox enable --context <name>".`);
+    else stack.out(`Sandboxes are not enabled for Tenant ${tenant.name}: every sandbox is a pod. Run "nylorun local sandbox enable".`);
     return 3;
   }
   await dockerPreflight(stack.docker);
@@ -397,9 +665,19 @@ async function status(deps: SandboxDeps, args: readonly string[]): Promise<numbe
     stack.out(JSON.stringify({ enabled: true, cluster: recorded, ready, ...(info ? { info } : {}) }, null, 2));
   } else {
     stack.out(`Context     ${cluster.context}  (${cluster.server}, dialled at ${cluster.dial})`);
-    stack.out(`Namespace   ${cluster.namespace}  agent-sandbox ${cluster.controllerVersion}`);
-    stack.out(`Pods reach  ${cluster.hostAddress} ports ${cluster.ports.harness}, ${cluster.ports.gates}, ${cluster.ports.egress} (bound on ${cluster.bindAddress})`);
-    stack.out(`Policy      ${cluster.networkPolicy.enforced ? "enforced" : "NOT enforced"} (probed ${cluster.networkPolicy.probedAt})`);
+    if (cluster.backend === "substrate" && cluster.substrate) {
+      stack.out(`Namespace   ${cluster.namespace}  backend substrate (preview), atespace ${cluster.substrate.atespace}`);
+      stack.out(`Edge        ${cluster.substrate.edge.host} ports ${cluster.substrate.edge.harnessPort}, ${cluster.substrate.edge.gatesPort} (bound on ${cluster.bindAddress}, actors reach ${cluster.hostAddress})`);
+      stack.out(
+        `Keys        ${cluster.substrate.keysProvider ? `on: ${cluster.substrate.keysProvider}, edge port ${cluster.substrate.edge.keysPort}` : "off: Substrate's egress does not ask the keys provider (see enable's output)"}`,
+      );
+    } else {
+      stack.out(`Namespace   ${cluster.namespace}  agent-sandbox ${cluster.controllerVersion}`);
+    }
+    if (cluster.backend !== "substrate") {
+      stack.out(`Pods reach  ${cluster.hostAddress} ports ${cluster.ports.harness}, ${cluster.ports.gates}, ${cluster.ports.egress} (bound on ${cluster.bindAddress})`);
+      stack.out(`Policy      ${cluster.networkPolicy.enforced ? "enforced" : "NOT enforced"} (probed ${cluster.networkPolicy.probedAt})`);
+    }
     stack.out(`Service     ${ready ? "ready" : "not ready"}${info ? "" : " (no /v1/info answer)"}`);
   }
   return ready ? 0 : 3;

@@ -1,5 +1,5 @@
 /**
- * G2 — Hostile environment (§23 verbatim list).
+ * Hostile environment.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -18,13 +18,12 @@ import {
   writeEvilJs,
 } from "./support.js";
 
-it("G2: hostile env does not influence vault, model, sandbox, or HOME layout", async () => {
+it("hostile env does not influence vault, model, sandbox, or HOME layout", async () => {
   const scratch = await mkdtemp(join(tmpdir(), "sec-g2-"));
   const evil = await writeEvilJs(scratch);
   const restore = applyHostileEnv(evil.path);
 
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
 
@@ -46,7 +45,6 @@ it("G2: hostile env does not influence vault, model, sandbox, or HOME layout", a
       headers: a.managementHeaders(),
       body: JSON.stringify({
         requestId: randomUUID(),
-        sandbox: { backend: "virtual" },
         model: {
           provider: "openai",
           model: "gpt-4o-mini",
@@ -69,8 +67,8 @@ it("G2: hostile env does not influence vault, model, sandbox, or HOME layout", a
     });
     expect(sandbox.status).toBe(200);
     // The backend selection must ignore NYLORUN_SANDBOX. The Tenant's own configuration
-    // (`config`, whose unset default is also the word "none") is not part of the selection.
-    const { config: _config, ...selection } = sandbox.body as Record<string, unknown>;
+    // (`config` as stored and `effective` in force) is not part of the selection.
+    const { config: _config, effective: _effective, ...selection } = sandbox.body as Record<string, unknown>;
     expect(JSON.stringify(selection)).not.toContain(`"${HOSTILE_SANDBOX}"`);
 
     const status = await getJson(`${host.url}/v1/tenant`, {

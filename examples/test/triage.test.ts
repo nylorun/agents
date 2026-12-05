@@ -1,5 +1,5 @@
 /**
- * The agent folder in `agents/triage/` (track T6): `mcp.json` names `${GITHUB_TOKEN}` in its
+ * The agent folder in `agents/triage/`: `mcp.json` names `${GITHUB_TOKEN}` in its
  * `Authorization` header and no `runtime.json` declares the slot, so the compiler derives a bearer
  * slot bound to the server's URL and says where. A typo is named by file, line and column, and the
  * SDK sends nothing.
@@ -51,5 +51,5 @@ it("names a typo by file, line and column, and sends nothing", async () => {
   expect(compiled.diagnostics).toContainEqual(expect.objectContaining({ severity: "error", file: "mcp.json", line: 5 }));
   // Refused before any request: nothing listens at this address.
   const client = createClient({ url: "http://127.0.0.1:9", key: "unused" });
-  await expect(client.agentManifests.saveFolder(folder)).rejects.toBeInstanceOf(FolderInvalidError);
+  await expect(client.agents.publishFolder(folder)).rejects.toBeInstanceOf(FolderInvalidError);
 });

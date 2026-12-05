@@ -5,6 +5,10 @@
  *
  * A reset that deletes sessions moves the Tenant to a new basin generation, so a session
  * created again starts in an empty basin; the old basin is deleted after a grace period.
+ *
+ * Every change of a setting here records `settings.changed` (`policy.changed` for the tool
+ * policy) on the Tenant's stream in the transaction that writes it, naming the setting
+ * and never its value.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
@@ -28,6 +32,7 @@ import {
 } from "@nylorun/core/contracts";
 import {
   HostModelCatalog,
+  HostModelTest,
   HostModelView,
   ListProvidersResponse,
   ModelBudgets,
@@ -41,31 +46,37 @@ import {
   PutTenantEnvironmentsRequest,
   PutTenantLimitsRequest,
   ResetTenantRequest,
+  TenantStatus,
   ResetTenantResponse,
   SeedTenantConfigRequest,
   SeedTenantConfigResponse,
   SelectHostModelRequest,
   TenantLimitsView,
   TenantSandboxView,
-  TenantStatus,
 } from "../../components.js";
-import { readRuntimeLimits, writeLimitsConfig } from "../../../tenant/runtime-limits.js";
+import { LIMITS_CONFIG_SETTING, readRuntimeLimits, writeLimitsConfig } from "../../../tenant/runtime-limits.js";
+import { apiActor } from "../../../tenant/audit.js";
+import { vaultActorOf } from "../../../tenant/agents.js";
 import { periodStart } from "../../../gates/meter.js";
 import { readToolPolicy, TOOL_POLICY_SETTING, ToolPolicyUnreadable } from "../../../gates/policy.js";
 import { addableInputs, capabilitiesOf, inputsError } from "../../../model/capabilities.js";
 import { catalogModel, hostModelCatalog } from "../../../model/catalog.js";
 import { sandboxConfigErrors } from "../../../sandbox/resolve.js";
+import { podSandboxReport } from "../../../sandbox/placement.js";
 import {
   effectiveSandboxConfig,
+  ENVIRONMENTS_CONFIG_SETTING,
   readSandboxConfig,
   writeSandboxConfig,
 } from "../../../sandbox/tenant-config.js";
 import type { ModelBudgetRow } from "../../../store/types.js";
 import type { TenantContext } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
+import { drainDeletions } from "../../../tenant/deletions.js";
 import { clearObservers } from "../../../tenant/session-streams.js";
-import { readAddedInputs, usesFixtureModel, writeAddedInputs } from "../../../tenant/model-setting.js";
+import { MODEL_INPUTS_SETTING, readAddedInputs, usesFixtureModel, writeAddedInputs } from "../../../tenant/model-setting.js";
 import { resetTenant } from "../../../tenant/reset.js";
+import { deleteSessionWorkspaces } from "../../../tenant/workspaces.js";
 import { clearWork, drain } from "../../../tenant/scheduler.js";
 import { buildTenantStatus, harnessStatusOf, seedTenantConfig } from "../../../tenant/status.js";
 import {
@@ -74,7 +85,7 @@ import {
 } from "../../../tenant/streams.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
-import { pathSegments, tenantRoute, type RouteAccess } from "../define.js";
+import { tenantRoute, type RouteAccess } from "../define.js";
 import { jsonResponse } from "../respond.js";
 import { rearmPodTimers } from "../../../tenant/agents.js";
 import { hostTuning } from "../../../tuning.js";
@@ -117,17 +128,25 @@ const budgetView = (row: ModelBudgetRow): ModelBudget => ({
   ...(row.limitTokens !== null ? { limitTokens: row.limitTokens } : {}),
 });
 
-/** `GET /v1/tenant/sandbox`: the backend report and the configuration with defaults applied. */
+/**
+ * `GET /v1/tenant/sandbox`: the backend report, the settings as stored (`config`, what `PUT`
+ * takes, so a client can put it back changed) and the configuration in force (`effective`).
+ */
 async function sandboxView(ctx: TenantContext): Promise<unknown> {
   const config = await ctx.store.tx((t) => readSandboxConfig(t));
   return {
-    ...(await ctx.sandbox.report()),
-    config: effectiveSandboxConfig(config),
+    ...(await podSandboxReport(ctx.pods)),
+    config,
+    effective: effectiveSandboxConfig(config),
     cluster: await clusterOf(ctx),
   };
 }
 
-/** The Tenant's cluster for pod sandboxes (F7.2), from the sandboxes service; null without one. */
+/** What the sandbox routes answer, for their descriptions. */
+const SANDBOX_VIEW_TEXT =
+  "`config` is the Tenant's settings as stored: only what it set, in exactly the shape `PUT` takes, so a client changes one setting by putting `config` back with that change. `effective` is the configuration in force: `config` with every default filled in, sizes in MiB (`memoryMiB`).";
+
+/** The Tenant's cluster for pod sandboxes, from the sandboxes service; null without one. */
 async function clusterOf(ctx: TenantContext) {
   if (!ctx.pods) return null;
   try {
@@ -136,6 +155,8 @@ async function clusterOf(ctx: TenantContext) {
       namespace: info.namespace,
       context: info.context,
       ready,
+      backend: info.backend === "substrate" ? ("substrate" as const) : ("agent-sandbox" as const),
+      ...(info.backend === "substrate" && info.atespace ? { atespace: info.atespace } : {}),
       ...(info.controllerVersion ? { controllerVersion: info.controllerVersion } : {}),
       ...(info.networkPolicy
         ? {
@@ -160,7 +181,9 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/tenant",
       tags: ["Tenant"],
       summary: "Get the Tenant's status",
-      responses: { 200: json(TenantStatus, "Readiness, model, sandboxes, streams and counts") },
+      responses: {
+        200: json(TenantStatus, "Readiness, model, sandboxes, streams and counts"),
+      },
     },
     async (c) => {
       const ctx = c.env.tenant;
@@ -172,7 +195,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           config: ctx.config,
           store: ctx.store,
           vault,
-          sandbox: ctx.sandbox,
+          pods: ctx.pods,
           closing: ctx.closing || ctx.closed,
           modelConfigured:
             ctx.scriptedModel ||
@@ -195,31 +218,47 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Reset the Tenant",
       description:
-        "Deletes its sessions, its Agents (with their vaults), or both, after draining or cancelling the turns in progress. The Tenant stays open.",
+        "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
       request: { body: body(ResetTenantRequest) },
       responses: { 200: json(ResetTenantResponse, "Reset") },
     },
     async (c) => {
       const ctx = c.env.tenant;
-      const request = ResetTenantRequestSchema.parse(await readJson(c));
+      const raw = await readJson(c);
+      if ((raw as { scope?: unknown } | null)?.scope === "agents")
+        fail(400, "scope agents is protocol 18's: in protocol 19 agents are definitions, and sessions run in workspaces.", {
+          code: "request_rejected",
+          fix: 'Reset "workspaces" to delete every workspace with its sessions, or "sessions" to delete the sessions.',
+        });
+      const request = ResetTenantRequestSchema.parse(raw);
       await drain(ctx, request.activeWork, hostTuning().tenant.drainTimeoutMs);
       // A sessions reset moves the Tenant to a new basin generation, so a session created
       // again with the same id, during or after the reset, starts in an empty basin at 0.
-      const sessionsReset = request.scope !== "agents";
-      await resetTenant(
-        {
-          store: ctx.store,
-          sandbox: ctx.sandbox,
-          paths: ctx.config.paths,
-          blobs: ctx.blobs,
-          clearSessionState: () => {
-            clearWork(ctx);
-            clearObservers(ctx.sessionStreams);
+      const reset = (scope: "sessions" | "agents" | "all") =>
+        resetTenant(
+          {
+            store: ctx.store,
+            sandbox: ctx.sandbox,
+            paths: ctx.config.paths,
+            blobs: ctx.blobs,
+            drain: (keys) => drainDeletions(ctx, { keys }),
+            clearSessionState: () => {
+              clearWork(ctx);
+              clearObservers(ctx.sessionStreams);
+            },
           },
-        },
-        request.scope,
-      );
-      if (sessionsReset) await tenantReset(ctx);
+          scope,
+        );
+      if (request.scope === "workspaces") {
+        // Every session runs in a workspace: its sessions, then the workspaces.
+        await reset("sessions");
+        await reset("agents");
+      } else {
+        await reset(request.scope);
+        // The workspaces sessions made for themselves go with them.
+        if (request.scope === "sessions") await deleteSessionWorkspaces(ctx);
+      }
+      await tenantReset(ctx);
       // Reset leaves the Tenant open for new work.
       ctx.closing = false;
       return jsonResponse(200, { ok: true });
@@ -241,7 +280,10 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const ctx = c.env.tenant;
       const request = SeedTenantConfigRequestSchema.parse(await readJson(c));
-      return jsonResponse(200, await seedTenantConfig({ store: ctx.store, vault: ctx.vault, keys: ctx.keys }, request));
+      return jsonResponse(
+        200,
+        await seedTenantConfig({ store: ctx.store, vault: ctx.vault, keys: ctx.keys }, request, c.get("scope")),
+      );
     },
   );
 
@@ -285,7 +327,10 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       const refused = inputsError(found!, inputs);
       if (refused) fail(400, refused);
       const added = inputs.filter((input) => addableInputs(found!).includes(input));
-      await c.env.tenant.store.tx((t) => writeAddedInputs(t, `${provider}/${model}`, added));
+      await c.env.tenant.store.tx(async (t) => {
+        await writeAddedInputs(t, `${provider}/${model}`, added);
+        await t.tenantEvent("settings.changed", { key: MODEL_INPUTS_SETTING, model: `${provider}/${model}` }, apiActor(c.get("scope")));
+      });
       return jsonResponse(200, {
         provider,
         model,
@@ -327,7 +372,10 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       const { requestId: _requestId, ...config } = PutTenantLimitsRequestSchema.parse(await readJson(c));
       const issues = runtimeLimitIssues(config.limits);
       if (issues.length > 0) fail(400, issues.join(" "));
-      await c.env.tenant.store.tx((t) => writeLimitsConfig(t, config));
+      await c.env.tenant.store.tx(async (t) => {
+        await writeLimitsConfig(t, config);
+        await t.tenantEvent("settings.changed", { key: LIMITS_CONFIG_SETTING }, apiActor(c.get("scope")));
+      });
       return jsonResponse(200, { limits: runtimeLimitsOf(config.limits) });
     },
   );
@@ -340,7 +388,10 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/tenant/sandbox",
       tags: ["Tenant"],
       summary: "Get the Tenant's sandbox backend and Agent compute settings",
-      responses: { 200: json(TenantSandboxView, "The backend in use and the configuration in force") },
+      description: SANDBOX_VIEW_TEXT,
+      responses: {
+        200: json(TenantSandboxView, "The backend in use, the settings as stored and the configuration in force"),
+      },
     },
     async (c) => jsonResponse(200, await sandboxView(c.env.tenant)),
   );
@@ -353,10 +404,11 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/tenant/sandbox",
       tags: ["Tenant"],
       summary: "Set the Tenant's Agent compute settings",
-      description:
-        "The limits every Agent's runtime must fit, the pods' stop grace and where harnesses may run (Tenant setting `environments.config`).",
+      description: `Replaces the Tenant's settings (Tenant setting \`environments.config\`): the limits every Agent's runtime must fit, the pods' stop grace and where harnesses may run (\`engine.images\` is retired and refused). A setting left out takes its default. Answers like \`GET\`: ${SANDBOX_VIEW_TEXT}`,
       request: { body: body(PutTenantEnvironmentsRequest) },
-      responses: { 200: json(TenantSandboxView, "The configuration now in force") },
+      responses: {
+        200: json(TenantSandboxView, "The settings now stored and the configuration now in force"),
+      },
     },
     async (c) => {
       const ctx = c.env.tenant;
@@ -365,8 +417,11 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       );
       const errors = sandboxConfigErrors(effectiveSandboxConfig(config));
       if (errors.length > 0) fail(400, errors.join(" "));
-      await ctx.store.tx((t) => writeSandboxConfig(t, config));
-      // Pods' idle timers follow the new limits.idle (D36).
+      await ctx.store.tx(async (t) => {
+        await writeSandboxConfig(t, config);
+        await t.tenantEvent("settings.changed", { key: ENVIRONMENTS_CONFIG_SETTING }, apiActor(c.get("scope")));
+      });
+      // Pods' idle timers follow the new limits.idle.
       await rearmPodTimers(ctx);
       return jsonResponse(200, await sandboxView(ctx));
     },
@@ -444,6 +499,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
         const issues = budgetIssues(budgets, await readRuntimeLimits(t));
         if (issues.length > 0) fail(400, issues.join(" "));
         await t.putModelBudgets(budgets.map((budget) => budgetRow(budget, updatedAt)));
+        await t.tenantEvent("settings.changed", { key: "model.budgets" }, apiActor(c.get("scope")));
         return t.listModelBudgets();
       });
       return jsonResponse(200, { budgets: rows.map(budgetView) });
@@ -459,7 +515,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Get the Tenant's tool policy",
       responses: {
-        200: json(ToolPolicy, "The rules the Tool Gate applies to every MCP and HTTP tool call"),
+        200: json(ToolPolicy, "The rules the Tool Gate applies to every MCP tool call"),
         409: { description: "A stored rule names an MCP tool by its model-facing `server__tool` name: every call is refused until the policy is set again" },
       },
     },
@@ -484,7 +540,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Set the Tenant's tool policy",
       description:
-        "Replaces every rule. The Tool Gate applies them to each MCP and HTTP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, or an HTTP tool's declared name, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp` or `http`), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool or of a flow's agent, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
+        "Replaces every rule. The Tool Gate applies them to each MCP tool call of every harness, before it sends the call: the strictest rule that matches decides. `deny` refuses the call (the model gets `tool.denied`), `ask` holds it and pauses the turn until a person answers it with an `approve` command on the session, `allow` runs it. A call no rule matches runs. A rule matches when every selector it sets matches: `tool` (the tool's identity: an MCP tool's own name on its `server`, never the name the model calls it by; `*` matches any run of characters), `server` (an MCP server's name), `kind` (`mcp`; `http` is read and matches no call), `agent` (the agent that calls it: the agent manifest's name, or the id of an agent used as a tool or of a flow's agent, never an Agent's id) and `when` (fields of the call's input by dotted path, each tested with `equals`, `in`, `gt`, `gte`, `lt`, `lte` or `matches`). A `tool` with `__` in it, a model-facing `server__tool` name, is refused (`400`): name an MCP tool by `server` and `tool`. A stored policy with such a rule refuses every call until it is set again. Sandbox tools never cross the gate. An empty list allows every call.",
       request: { body: body(PutToolPolicyRequest) },
       responses: { 200: json(ToolPolicy, "The policy now in force") },
     },
@@ -495,6 +551,8 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
         const issues = toolPolicyIssues(rules, await readRuntimeLimits(t));
         if (issues.length > 0) fail(400, issues.join(" "));
         await t.putSetting(TOOL_POLICY_SETTING, JSON.stringify(policy));
+        // The rules' count, never their values, which may hold what a deny matches.
+        await t.tenantEvent("policy.changed", { rules: rules.length, updatedAt: policy.updatedAt }, apiActor(c.get("scope")));
       });
       return jsonResponse(200, policy);
     },
@@ -511,6 +569,38 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       responses: { 200: json(ListProvidersResponse, "The providers") },
     },
     async (c) => jsonResponse(200, await (c.env.tenant).vault.listHostProviders()),
+  );
+
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
+      method: "post",
+      path: "/v1/tenant/providers/{provider}/test",
+      tags: ["Tenant"],
+      summary: "Test a model provider's key",
+      description:
+        "Makes one short call to the provider's model with its stored credential, once and without retries, and answers whether it worked: `ok`, else `code` (`auth` for a rejected key) and `message`. A convenience: saving a key (`PUT /v1/tenant/model`) never waits on it. 404 when the provider isn't connected.",
+      request: { params: ProviderParams },
+      responses: { 200: json(HostModelTest, "The test's result") },
+    },
+    async (c) => jsonResponse(200, await c.env.tenant.keys.testHostModel(providerParam(c))),
+  );
+
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
+      method: "delete",
+      path: "/v1/tenant/providers/{provider}",
+      tags: ["Tenant"],
+      summary: "Remove a model provider's credentials",
+      description:
+        "Removes the provider and its key. When it was the model in force, the Tenant falls back to another connected provider, or has none. 404 when the provider isn't connected.",
+      request: { params: ProviderParams },
+      responses: { 200: json(ListProvidersResponse, "The providers left") },
+    },
+    async (c) => jsonResponse(200, await c.env.tenant.vault.deleteHostProvider(providerParam(c), vaultActorOf(c.get("scope")))),
   );
 
   tenantRoute(
@@ -541,7 +631,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       const ctx = c.env.tenant;
       return jsonResponse(
         200,
-        await ctx.keys.putHostModel(PutHostModelRequestSchema.parse(await readJson(c))),
+        await ctx.keys.putHostModel(PutHostModelRequestSchema.parse(await readJson(c)), vaultActorOf(c.get("scope"))),
       );
     },
   );
@@ -563,8 +653,17 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
         200,
         await ctx.keys.selectHostModel(
           SelectHostModelRequestSchema.parse(await readJson(c)),
+          vaultActorOf(c.get("scope")),
         ),
       );
     },
   );
+}
+
+/** A provider id in the path, as the Management API names providers. */
+const ProviderParams = z.object({ provider: z.string().meta({ description: "The provider id, as GET /v1/tenant/providers lists it" }) });
+
+/** The path's provider id; the vault refuses one that can't name a provider (400). */
+function providerParam(c: Context): string {
+  return c.req.param("provider") ?? "";
 }

@@ -92,7 +92,7 @@ export function interactionOf(raw: unknown): PendingInteraction | undefined {
       : "question";
   let detail: Record<string, unknown> | undefined;
   if (engineKind === "approval" && kind === "approval") {
-    // A held tool call names its tool; its arguments stay with the Runtime (profile v2 §1).
+    // A held tool call names its tool; its arguments stay with the Runtime (profile v2).
     const held = Object.fromEntries(
       (["server", "tool", "reason"] as const).flatMap((key) =>
         typeof raw[key] === "string" ? [[key, raw[key]]] : []
@@ -126,7 +126,7 @@ export function pendingInteraction(session: SessionSnapshot): PendingInteraction
   return pendingInteractions(session)[0];
 }
 
-/** The state a task waiting on `interaction` is in (profile v2 §1). */
+/** The state a task waiting on `interaction` is in (profile v2). */
 export function interruptedState(interaction: PendingInteraction): TaskState {
   return interaction.kind === "question" ? "TASK_STATE_INPUT_REQUIRED" : "TASK_STATE_AUTH_REQUIRED";
 }
@@ -156,6 +156,19 @@ export function interactionMessage(
 }
 
 export const ENDED: ReadonlySet<string> = new Set(["turn.completed", "turn.failed", "turn.cancelled"]);
+/**
+ * Events that end a queued message's task without a turn (Host feature `queue-recovery`): its
+ * start was refused past the Runtime limit `queuedStartMs`, or for good (`queue.failed`), or a
+ * client cancelled it (`queue.cancelled`). Each names the queued messages it ends.
+ */
+export const QUEUE_ENDED: ReadonlySet<string> = new Set(["queue.failed", "queue.cancelled"]);
+
+/** Whether `event` ends queued message `queuedMessageId`'s task (`QUEUE_ENDED`). */
+export function endsQueued(event: LiveEvent, queuedMessageId: string): boolean {
+  if (!QUEUE_ENDED.has(event.type)) return false;
+  const ids = (event.payload as { queuedMessageIds?: unknown } | null)?.queuedMessageIds;
+  return Array.isArray(ids) && ids.includes(queuedMessageId);
+}
 /** Events after which a blocking `SendMessage` returns: the turn ended or is interrupted. */
 export const SETTLED_EVENTS: ReadonlySet<string> = new Set([
   ...ENDED,
@@ -195,7 +208,7 @@ export function historyOf(events: readonly LiveEvent[], contextId: string, taskI
           "content" in payload
             ? [{ text: String(payload.content) }]
             : Array.isArray(payload.parts)
-            ? // Parts (protocol 6): text as text, a file part as its artifact reference.
+            ? // Parts (protocol 6): text, a file part as its artifact reference.
               payload.parts.map((part: { type?: string; text?: unknown }) =>
                 part.type === "text" ? valuePart(part.text) : valuePart(part)
               )
@@ -207,7 +220,7 @@ export function historyOf(events: readonly LiveEvent[], contextId: string, taskI
         break;
       case "message.assistant":
         // Agents used as tools speak inside the turn; only the agent's own words are history. A
-        // step that said nothing (`text: ""`, R7.1) is none.
+        // step that said nothing (`text: ""`) is none.
         if (!payload.agent && typeof payload.text === "string" && payload.text.trim() !== "")
           add(event.eventId, "ROLE_AGENT", [{ text: payload.text }]);
         break;
@@ -227,10 +240,31 @@ function agentMessage(messageId: string, text: string, contextId: string, taskId
   return { messageId, role: "ROLE_AGENT", parts: [{ text }], contextId, taskId };
 }
 
-function failureText(code: unknown): string {
-  return typeof code === "string" && code !== ""
-    ? `The agent failed (${code}).`
-    : "The agent failed.";
+/** What a failed queued message's task says: why its turn never started. */
+function queueFailureText(payload: Record<string, any>): string {
+  const reason = typeof payload.error?.message === "string" ? ` ${payload.error.message}` : "";
+  return `The message never started a turn.${reason}`;
+}
+
+/**
+ * The Runtime's own reasons a turn fails: fixed text it writes about its run, never a model's or a
+ * provider's message, which may carry what the caller mustn't see. A failed task says one of these
+ * after its code, so the caller can tell a run that couldn't go on from a model that failed.
+ */
+const RUNTIME_REASONS = new Set([
+  "Effect identity request drift",
+  "The session's lease was lost",
+  "The run is stopping",
+  "Not connected to core",
+  "The harness has not said hello yet",
+]);
+
+function failureText(error: unknown): string {
+  const { code, message } = (error && typeof error === "object" ? error : {}) as { code?: unknown; message?: unknown };
+  if (typeof code !== "string" || code === "") return "The agent failed.";
+  return typeof message === "string" && RUNTIME_REASONS.has(message)
+    ? `The agent failed (${code}): ${message}.`
+    : `The agent failed (${code}).`;
 }
 
 const UNCERTAIN_TEXT =
@@ -302,12 +336,15 @@ export function fileUrl(baseUrl: string | undefined, artifactId: string, version
 
 /**
  * The A2A artifact of a file the turn wrote (`artifact.created`, `artifact.version.created`), with
- * `files/v1`, or undefined for the caller's own uploads. A folder is served as its zip.
+ * `files/v1`, or undefined for the caller's own uploads and for a file stored only for the model
+ *. A folder is served as its zip.
  */
 export function fileArtifact(payload: unknown, baseUrl: string | undefined): Artifact | undefined {
   if (!isRecord(payload) || typeof payload.artifactId !== "string" || typeof payload.name !== "string")
     return undefined;
   if (payload.source === "upload") return undefined;
+  // A file stored only for the model to see is no output of the task.
+  if (payload.audience === "model") return undefined;
   const version = Number(payload.version);
   const folder = payload.kind === "folder";
   return {
@@ -346,7 +383,7 @@ function outputArtifact(output: unknown): Artifact | undefined {
  * The single translator from session events to A2A updates (profile v2, pushes): what one event
  * of the task's turn changes, as `StreamResponse`s. Every status update carries the event's time
  * as `status.timestamp`; clients order by it. Tool calls, arguments, results and delegations
- * never show (profile v2 §1): only states, step text, plans, interactions, files and the end.
+ * never show (profile v2): only states, step text, plans, interactions, files and the end.
  */
 export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
   const { contextId, taskId } = view;
@@ -374,6 +411,12 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
       const progress = progressOf(payload);
       return progress ? [status("TASK_STATE_WORKING", { metadata: { [A2A_EXTENSIONS.progress]: progress } })] : [];
     }
+    case "environment.state":
+      // A computer waking for the task's first command, and ready: a client shows
+      // the wait. Other backends' states, and a computer stopping, aren't the caller's concern.
+      return payload.backend === "computer" && (payload.state === "creating" || payload.state === "running")
+        ? [status("TASK_STATE_WORKING", { metadata: { "environment.state": { state: payload.state, backend: "computer" } } })]
+        : [];
     case "message.assistant":
       // The agent's own step text; an agent used as a tool speaks inside the turn.
       return !payload.agent && typeof payload.text === "string" && payload.text.trim() !== ""
@@ -398,6 +441,15 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
       const file = fileArtifact(payload, view.baseUrl);
       return file ? [artifact(file)] : [];
     }
+    case "queue.failed":
+      // A queued message's task that no turn will take (Host feature `queue-recovery`).
+      return [
+        status("TASK_STATE_FAILED", {
+          message: agentMessage(`${taskId}:failed`, queueFailureText(payload), contextId, taskId),
+        }),
+      ];
+    case "queue.cancelled":
+      return [status("TASK_STATE_CANCELED")];
     case "turn.completed":
     case "turn.failed":
     case "turn.cancelled": {
@@ -413,7 +465,7 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
       if (event.type === "turn.cancelled") return [status("TASK_STATE_CANCELED", metadata ? { metadata } : {})];
       return [
         status("TASK_STATE_FAILED", {
-          message: agentMessage(`${event.turnId}:failed`, failureText(payload.error?.code), contextId, taskId),
+          message: agentMessage(`${event.turnId}:failed`, failureText(payload.error), contextId, taskId),
           ...(metadata ? { metadata } : {}),
         }),
       ];
@@ -492,7 +544,7 @@ export function buildTask(input: BuildTaskInput): Task | undefined {
     else if (terminal.type === "turn.cancelled") state = "TASK_STATE_CANCELED";
     else {
       state = "TASK_STATE_FAILED";
-      message = agentMessage(`${turnId}:failed`, failureText(payload.error?.code), contextId, taskId);
+      message = agentMessage(`${turnId}:failed`, failureText(payload.error), contextId, taskId);
     }
     const telemetry = telemetryOf(payload, input.traceId);
     if (telemetry) metadata[A2A_EXTENSIONS.telemetry] = telemetry;
@@ -533,14 +585,30 @@ export function buildTask(input: BuildTaskInput): Task | undefined {
 }
 
 /**
- * A queued message's task while it waits (profile v2 §1): `SUBMITTED`, from its `message.queued`
- * event, until a turn takes it.
+ * A queued message's task while it waits (profile v2): `SUBMITTED` since `queuedAt` (its
+ * `message.queued` event's time, or its queue row's), until a turn takes it.
  */
-export function submittedTask(contextId: string, taskId: string, queued: LiveEvent): Task {
+export function submittedTask(contextId: string, taskId: string, queuedAt: string): Task {
   return {
     id: taskId,
     contextId,
-    status: { state: "TASK_STATE_SUBMITTED", timestamp: queued.time },
+    status: { state: "TASK_STATE_SUBMITTED", timestamp: queuedAt },
+    history: [],
+  };
+}
+
+/**
+ * A queued message's task that ended without a turn (Host feature `queue-recovery`), from the
+ * `queue.failed` or `queue.cancelled` event that names it: `FAILED`, saying why it never started,
+ * or `CANCELED`.
+ */
+export function droppedTask(contextId: string, taskId: string, ended: LiveEvent): Task {
+  const [update] = updatesOf(ended, { contextId, taskId });
+  const status = update && "statusUpdate" in update ? update.statusUpdate.status : undefined;
+  return {
+    id: taskId,
+    contextId,
+    status: status ?? { state: "TASK_STATE_FAILED", timestamp: ended.time },
     history: [],
   };
 }

@@ -14,6 +14,8 @@ import {
   ruleNote,
   ruleTool,
   rulesFor,
+  sandboxForm,
+  sandboxPut,
   sortedRules,
   statusGroups,
   whenText,
@@ -63,7 +65,7 @@ const status = {
   path: "/var/lib/nylorun",
   checks: { store: true, scheduler: true, model: false, schema: true },
   model: { configured: false },
-  agents: [{ agentId: "a" }, { agentId: "b" }],
+  workspaces: [{ workspaceId: "a" }, { workspaceId: "b" }],
   counts: { sessions: 8, runningSessions: 1, uncertainEffects: 2 },
   sandbox: { backend: "local", retained: 1 },
   harness: { mode: "in-process", connected: 3, workspace: true },
@@ -95,7 +97,8 @@ test("compute lists the sandbox, the backends found, what an Agent may ask for, 
       reason: "Chosen: local",
       probes: [{ name: "local", available: true, isolation: "process" }, { name: "virtual", available: false, isolation: "process", reason: "No harness" }],
       defaultImage: "ghcr.io/nylorun/sandbox:0.29",
-      config: {
+      config: { limits: { network: ["github.com"] } },
+      effective: {
         limits: {
           network: ["github.com"],
           resources: { cpus: 4, memoryMiB: 8192 },
@@ -104,6 +107,7 @@ test("compute lists the sandbox, the backends found, what an Agent may ask for, 
           environments: 100,
         },
         lifecycle: { stopGrace: "10s" },
+        placement: { "*": { hosts: ["harness-container", "sandbox"] } },
       },
       cluster: null,
     },
@@ -116,7 +120,63 @@ test("compute lists the sandbox, the backends found, what an Agent may ask for, 
   const env = Object.fromEntries(sections[2].rows.map((row) => [row.label, [row.value, row.note]]));
   assert.deepEqual(env["Most resources"], ["4 CPUs · 8 GiB memory", undefined]);
   assert.deepEqual(env["Most Agents"], ["100", "22 in use"]);
+  assert.equal(env["Engine images"], undefined, "engine.images is retired");
   assert.equal(sections[3].rows[0].value, "The harness container and the sandbox");
+});
+
+/** A Tenant that set its network ceiling and a placement, and left the rest to the defaults. */
+const sandboxView = {
+  preference: "auto",
+  backend: "virtual",
+  isolation: "process",
+  reason: "",
+  probes: [],
+  defaultImage: "ghcr.io/nylorun/sandbox:0.29",
+  config: {
+    limits: { network: ["github.com"] },
+    placement: { nylorun: { hosts: ["sandbox"] } },
+  },
+  effective: {
+    limits: {
+      network: ["github.com"],
+      resources: { cpus: 4, memoryMiB: 8192 },
+      defaultResources: { cpus: 1, memoryMiB: 1024 },
+      idle: "15m",
+      environments: 100,
+    },
+    lifecycle: { stopGrace: "10s" },
+    placement: { nylorun: { hosts: ["sandbox"] } },
+  },
+  cluster: null,
+};
+
+test("the compute form shows the settings in force and saves only what changed, over the stored settings", () => {
+  const initial = sandboxForm(sandboxView);
+  assert.deepEqual(initial, {
+    network: "github.com",
+    cpus: "4",
+    memory: "8GiB",
+    defaultCpus: "1",
+    defaultMemory: "1GiB",
+    idle: "15m",
+    stopGrace: "10s",
+    environments: "100",
+  });
+  assert.deepEqual(sandboxPut(sandboxView.config, initial, initial), {});
+  // The form's other fields (the storage limits) are not the sandbox's.
+  assert.deepEqual(sandboxPut(sandboxView.config, initial, { ...initial, fileBytes: "1GiB" }), {});
+  // Placement, which the form does not show, is kept; no default becomes an override.
+  assert.deepEqual(sandboxPut(sandboxView.config, initial, { ...initial, idle: "30m", memory: "16GiB" }), {
+    put: {
+      limits: { network: ["github.com"], resources: { memory: "16384MiB" }, idle: "30m" },
+      placement: { nylorun: { hosts: ["sandbox"] } },
+    },
+  });
+  // A field cleared goes back to its default.
+  const stored = { limits: { idle: "30m", environments: 5 }, lifecycle: { stopGrace: "20s" } };
+  assert.deepEqual(sandboxPut(stored, initial, { ...initial, idle: " ", stopGrace: "", environments: "" }), { put: {} });
+  assert.deepEqual(sandboxPut({}, initial, { ...initial, defaultCpus: "two" }), { error: "Default CPUs must be a whole number." });
+  assert.deepEqual(sandboxPut({}, initial, { ...initial, memory: "1.5KiB" }), { error: "Most memory must be a whole number of MiB." });
 });
 
 const rules = [
@@ -139,9 +199,8 @@ test("an Agent's tool shows the rules that may decide its calls", () => {
     rulesFor(rules, "fin-ops", { server: "github", tool: "delete_repository", kind: "mcp" }).map(ruleNote),
     ["Deny", "Ask when method in POST, DELETE"],
   );
-  assert.deepEqual(rulesFor(rules, "triage", { tool: "pay_invoice", kind: "http" }).map(ruleNote), [
-    "Ask when amount > 100: Payments over $100 need a person",
-  ]);
+  // A rule of kind http, read from a policy set before, matches no MCP tool.
+  assert.deepEqual(rulesFor(rules, "triage", { server: "billing", tool: "pay_invoice", kind: "mcp" }).map(ruleNote), []);
   assert.deepEqual(rulesFor(rules, "triage", { server: "deepwiki", tool: "ask", kind: "mcp" }).length, 1);
 });
 
@@ -157,10 +216,10 @@ test("a budget reads as what it applies to, its cap and how much of it is used",
   assert.equal(budgetUsed({ scope: "turn", limitTokens: 1 }, undefined).text, "Checked per turn");
 });
 
-test("a manifest's HTTP tools and MCP servers note the rules that may decide their calls", () => {
+test("a manifest's MCP servers note the rules that may decide their calls, and an HTTP tool none", () => {
   const sections = [
     { id: "tools", group: "harness", title: "Tools", hint: "", rows: [
-      { id: "tool:pay_invoice", label: "pay_invoice", value: "HTTP · POST https://pay", json: {} },
+      { id: "tool:pay_invoice", label: "pay_invoice", value: "HTTP tool · no longer supported: its calls fail", json: {} },
       { id: "tool:sum", label: "sum", value: "Code", json: {} },
     ] },
     { id: "mcp", group: "harness", title: "MCP", hint: "", rows: [
@@ -170,7 +229,7 @@ test("a manifest's HTTP tools and MCP servers note the rules that may decide the
   ];
   const [tools, mcp] = withPolicyNotes(sections, rules, "triage");
   assert.deepEqual(tools.rows.map((row) => [row.note, row.tone]), [
-    ["Ask when amount > 100: Payments over $100 need a person", "warn"],
+    [undefined, undefined],
     [undefined, undefined],
   ]);
   assert.deepEqual(mcp.rows.map((row) => [row.note, row.tone]), [

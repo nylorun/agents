@@ -18,7 +18,6 @@ const allowed = {
 // Substrate SDKs (sandbox, durable execution, streams) stay behind adapter contracts.
 const substrates = {
   runtime: [
-    "just-bash",
     "@restatedev/restate-sdk",
     "@restatedev/restate-sdk-clients",
     "@s2-dev/streamstore",
@@ -27,7 +26,7 @@ const substrates = {
     "pg-logical-replication",
   ],
 };
-// The streams module (Durable Streams §7.6) depends only on its own contracts: it receives an
+// The streams module depends only on its own contracts: it receives an
 // already-authorized Tenant and session, never reaches into tenant, engine, API or store code.
 const moduleImports = {
   runtime: [
@@ -37,7 +36,7 @@ const moduleImports = {
       forbidden: ["tenant", "core", "api", "store", "host", "execution"],
       except: [],
     },
-    // The record module (blueprint D27) is the write path into the record. It runs its
+    // The record module is the write path into the record. It runs its
     // statements through the store's RecordWriter and never imports tenant, engine, API, gate
     // or stream code.
     {
@@ -45,7 +44,7 @@ const moduleImports = {
       forbidden: ["tenant", "core", "api", "host", "execution", "gates", "streams"],
       except: [],
     },
-    // A harness (F6, D37) runs the engine and its calls with what it is given: the executors
+    // A harness runs the engine and its calls with what it is given: the executors
     // and the Harness API. It reaches no store, record, key, vault, stream, execution, API or
     // infrastructure code, and never the provider adapter.
     {
@@ -56,7 +55,7 @@ const moduleImports = {
     },
   ],
 };
-// The provider adapter runs behind the Model Gate (blueprint §15): the loop calls the gate and
+// The provider adapter runs behind the Model Gate: the loop calls the gate and
 // never pi-ai, so it never holds a model credential. `node/` and `configuration.ts` re-export
 // the adapter for embedders.
 const restrictedModules = {
@@ -69,8 +68,8 @@ const restrictedModules = {
     { modules: ["vault/host-model.js"], importers: ["gates", "vault"] },
   ],
 };
-// Only the record module inserts into the record, as SQL or through Drizzle's query builder. Its
-// two Postgres statements sit behind the driver boundary in store/postgres/record-writer.ts,
+// Only the record module inserts into the record (sessions', Agents' and the Tenant's streams), as
+// SQL or through Drizzle's query builder. Its Postgres statements sit behind the driver boundary in store/postgres/record-writer.ts,
 // which only the record module calls (`RecordWriter`). Other code may read the record, and the
 // store deletes its rows on reset.
 const recordInserts = {
@@ -78,14 +77,14 @@ const recordInserts = {
     dirs: ["record"],
     files: ["store/postgres/record-writer"],
     pattern:
-      /INSERT\s+INTO\s+[^\n;]{0,80}?(?:SESSION_EVENTS|LOG_HEADS|session_events|session_log_heads|agent_events)|\.insert\(\s*(?:sessionEvents|sessionLogHeads|agentEvents)\b/,
+      /INSERT\s+INTO\s+[^\n;]{0,80}?(?:SESSION_EVENTS|LOG_HEADS|session_events|session_log_heads|workspace_events|tenant_events)|\.insert\(\s*(?:sessionEvents|sessionLogHeads|workspaceEvents|tenantEvents)\b/,
   },
 };
 // The HTTP framework stays in the HTTP layer: the Host and the API routes.
 const httpFramework = {
   runtime: { packages: ["hono", "@hono/[^/\"']+", "@asteasolutions/[^/\"']+"], dirs: ["host", "api"] },
 };
-// The Session Store's driver and query builder stay behind store/postgres/ (session-store.md §3):
+// The Session Store's driver and query builder stay behind store/postgres/:
 // postgres.js and drizzle-orm are imported there only; drizzle-kit is a development tool and is
 // never imported by shipped code.
 const storeDriver = {
@@ -171,7 +170,7 @@ export function checkBoundaries(name) {
           inserts.dirs.some((dir) => inside.startsWith(`${dir}/`)) ||
           inserts.files.includes(inside.replace(/\.(?:d\.ts|ts|js)$/, ""));
         if (!allowed && inserts.pattern.test(source))
-          throw new Error(`${path} inserts into the record; only record/ may (blueprint D27)`);
+          throw new Error(`${path} inserts into the record; only record/ may`);
       }
       const store = storeDriver[name];
       if (store) {

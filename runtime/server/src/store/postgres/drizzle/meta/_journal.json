@@ -316,6 +316,104 @@
       "when": 1793548858191,
       "tag": "0044_agent_triggers_origin_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1793954783377,
+      "tag": "0045_session_queue_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1794240246972,
+      "tag": "0046_artifacts_audience",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1794630124577,
+      "tag": "0047_model_usage_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1794635246579,
+      "tag": "0048_sandbox_pod_drained_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1794674884188,
+      "tag": "0049_agent_triggers_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795164395511,
+      "tag": "0050_tenant_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795538229936,
+      "tag": "0051_agent_events_txid",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795945627603,
+      "tag": "0052_tenant_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795945772168,
+      "tag": "0053_tenant_rows",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795945812969,
+      "tag": "0054_tenant_isolation",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796113077690,
+      "tag": "0055_agent_manifest_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796390199023,
+      "tag": "0056_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796391131274,
+      "tag": "0057_deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796408111485,
+      "tag": "0058_protocol_19_cleanup",
+      "breakpoints": true
     }
   ]
 }

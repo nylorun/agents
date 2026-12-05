@@ -1,6 +1,6 @@
 {
   "name": "@nylorun/cli",
-  "version": "0.17.17-beta",
+  "version": "0.17.68-beta",
   "type": "module",
   "license": "Apache-2.0",
   "description": "nylorun under another name: npx @nylorun/cli <command> runs npx nylorun <command>.",
@@ -30,12 +30,12 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "nylorun": "0.27.0-beta"
+    "nylorun": "0.37.3-beta"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "@types/node": "^26.6.5",
-    "vitest": "^5.0.4"
+    "@types/node": "^26.6.6",
+    "vitest": "^5.1.0"
   },
   "bin": {
     "nylorun": "dist/cli.js"

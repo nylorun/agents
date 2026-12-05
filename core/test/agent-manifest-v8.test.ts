@@ -3,6 +3,7 @@ import {
   AgentManifestFileSchema,
   AgentManifestV8Schema,
   HarnessManifestFileSchema,
+  PutSessionRequestSchema,
   RuntimeManifestFileSchema,
   RuntimeSectionSchema,
   agentModelChoice,
@@ -71,7 +72,7 @@ describe("agent manifest v8 (protocol 16)", () => {
     expect(JSON.stringify(requires.error?.issues)).toContain("harness.requires left the API");
     const harness = RuntimeSectionSchema.safeParse({ kind: "pod", harness: "acme" });
     expect(JSON.stringify(harness.error?.issues)).toContain("runtime.harness moved to harness.id");
-    // Triggers (track T4): a map by id, each with exactly one of schedule, at or webhook.
+    // Triggers: a map by id, each with exactly one of schedule, at or webhook.
     const triggers = RuntimeSectionSchema.safeParse({ kind: "pod", triggers: { daily: { schedule: "0 9 * * *", session: "s", prompt: "Wake." } } });
     expect(triggers.success).toBe(true);
     const both = RuntimeSectionSchema.safeParse({
@@ -112,8 +113,8 @@ describe("checks between the sections", () => {
   });
 
   it("refuses a custom harness off a pod or without an image", () => {
-    const virtual = triage({ harness: { id: "acme-loop" }, runtime: { kind: "virtual" } });
-    expect(sectionGaps(virtual)).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "virtual"']);
+    const none = triage({ harness: { id: "acme-loop" }, runtime: { kind: "none" } });
+    expect(sectionGaps(none)).toEqual(['harness.id "acme-loop" needs runtime.kind "pod"; the runtime is "none"']);
     const imageless = triage({ harness: { id: "acme-loop" }, runtime: { kind: "pod" } });
     expect(sectionGaps(imageless)).toEqual([
       'harness.id "acme-loop" needs runtime.image: a custom harness runs from its pod\'s image',
@@ -142,18 +143,10 @@ describe("checks between the sections", () => {
     expect(sectionGaps({ harness: { mcpServers: server("LINEAR_KEY", "https://other.example/mcp") }, runtime })[0]).toBe(
       'harness.mcpServers.linear.credential "LINEAR_KEY" is bound to https://mcp.linear.app:443/mcp, not to an MCP server\'s URL https://other.example/mcp',
     );
-    // A server that names no credential keeps matching the vault by its URL (Q2).
+    // A server that names no credential keeps matching the vault by its URL.
     expect(sectionGaps({ harness: { mcpServers: { linear: { ...server("x").linear, credential: undefined } } }, runtime })).toEqual(
       [],
     );
-    const tool = {
-      name: "orders",
-      inputSchema: { type: "object" },
-      http: { url: "https://api.example.com/orders", credential: "ORDERS" },
-    };
-    expect(sectionGaps({ harness: { tools: [tool] }, runtime })).toEqual([
-      'harness.tools.orders.http.credential "ORDERS" is not a secret slot in runtime.secrets',
-    ]);
     const skill = { ...SKILL, secrets: ["MODE", "LINEAR_KEY", "MISSING"] };
     expect(sectionGaps({ harness: { skills: { labeler: skill } }, runtime })).toEqual([
       'harness.skills.labeler.secrets "LINEAR_KEY" is a slot of type bearer; a skill reads environment_secret or environment_variable slots',
@@ -161,46 +154,11 @@ describe("checks between the sections", () => {
     ]);
   });
 
-  it("checks a flow's HTTP stages and verifiers, and embedded agents' HTTP tools, as an agent's HTTP tools", () => {
-    const runtime = {
-      kind: "none" as const,
-      secrets: {
-        MODE: { type: "environment_variable" as const },
-        ORDERS: { type: "bearer" as const, url: "https://api.example.com/orders" },
-        CHECKS: { type: "headers" as const, url: "https://checks.example/verify" },
-      },
-    };
-    const http = (credential: string, url = "https://api.example.com/orders") => ({ url, credential });
-    const flow = (stage: string, verifier: string, embedded: string) => ({
-      kind: "workflow" as const,
-      root: {
-        chain: [
-          { tool: { name: "fetch", http: http(stage) } },
-          { loop: { run: { agent: "writer" }, verify: { http: http(verifier, "https://checks.example/verify") }, max: 3 } },
-        ],
-      },
-      agents: {
-        writer: {
-          manifestSchemaVersion: 7 as const,
-          id: "writer",
-          tools: [{ name: "orders", inputSchema: { type: "object" }, http: http(embedded) }],
-        },
-      },
-    });
-    expect(sectionGaps({ harness: flow("ORDERS", "CHECKS", "ORDERS"), runtime })).toEqual([]);
-    expect(sectionGaps({ harness: flow("NOPE", "MODE", "ORDERS"), runtime })).toEqual([
-      'harness.root stage "fetch" http.credential "NOPE" is not a secret slot in runtime.secrets',
-      'harness.root stage "@1.verify" http.credential "MODE" is a slot of type environment_variable; an HTTP verifier needs a bearer or headers slot',
-    ]);
-    expect(sectionGaps({ harness: flow("ORDERS", "ORDERS", "NOPE"), runtime })).toEqual([
-      'harness.root stage "@1.verify" http.credential "ORDERS" is bound to https://api.example.com/orders, not to an HTTP verifier\'s URL https://checks.example/verify',
-      'harness.agents.writer.tools.orders.http.credential "NOPE" is not a secret slot in runtime.secrets',
-    ]);
-    // An agent an agent's tool runs is checked too.
-    const writer = flow("x", "x", "NOPE").agents.writer;
-    expect(sectionGaps({ harness: { tools: [{ name: "write", inputSchema: { type: "object" }, agent: writer }] }, runtime })).toEqual([
-      'harness.tools.write.agent.tools.orders.http.credential "NOPE" is not a secret slot in runtime.secrets',
-    ]);
+  it("leaves an HTTP target's credential to the refusal of HTTP tools, not to the gaps", () => {
+    // A manifest saved before still reads; saving one is refused by httpToolRefusal, not as a gap.
+    const runtime = { kind: "none" as const, secrets: {} };
+    const tool = { name: "orders", inputSchema: { type: "object" }, http: { url: "https://api.example.com/orders", credential: "NOPE" } };
+    expect(sectionGaps({ harness: { tools: [tool] }, runtime })).toEqual([]);
   });
 
   it("derives the sandbox the harness needs and checks the runtime's kind gives it", () => {
@@ -213,7 +171,7 @@ describe("checks between the sections", () => {
     expect(sectionGaps({ harness: { skills: { labeler: SKILL } } })).toEqual([
       "harness.skills needs a sandbox; the manifest has no runtime section, so an Agent made from it has none",
     ]);
-    expect(sectionGaps({ harness: { skills: { labeler: SKILL } }, runtime: { kind: "virtual" } })).toEqual([]);
+    expect(sectionGaps({ harness: { skills: { labeler: SKILL } }, runtime: { kind: "pod" } })).toEqual([]);
   });
 
   it("names every gap at once", () => {
@@ -316,9 +274,20 @@ describe("authoring files", () => {
     expect(loopManifestOf({ ...base, harness: { model: "anthropic/claude-sonnet-4-5", instructions: ["Code."] } })).not.toHaveProperty("model");
   });
 
+  it("takes harness.roles as role names to <provider>/<model>, kept out of the loop manifest", () => {
+    const base = { manifestSchemaVersion: 8, name: "coder", description: "Codes." } as const;
+    expect(AgentManifestV8Schema.safeParse({ ...base, harness: { roles: { builder: "anthropic/claude-sonnet-4-5" } } }).success).toBe(true);
+    for (const roles of [{ Builder: "anthropic/claude" }, { builder: "claude" }, { "": "a/b" }, ["a/b"], "a/b"])
+      expect(AgentManifestV8Schema.safeParse({ ...base, harness: { roles } }).success, JSON.stringify(roles)).toBe(false);
+    expect(HarnessManifestFileSchema.safeParse({ roles: { builder: "google/gemini-2.5-pro" } }).success).toBe(true);
+    expect(PutSessionRequestSchema.safeParse({ requestId: "r1", agent: "bot", ownerUserId: "ada", role: "builder" }).success).toBe(true);
+    expect(PutSessionRequestSchema.safeParse({ requestId: "r1", agent: "bot", ownerUserId: "ada", role: "Builder" }).success).toBe(false);
+    expect(loopManifestOf({ ...base, harness: { roles: { builder: "anthropic/claude-sonnet-4-5" }, instructions: ["Code."] } })).not.toHaveProperty("roles");
+  });
+
   it("publishes the three files as JSON Schema documents", () => {
-    expect(agentManifestJsonSchema().$id).toBe("https://docs.nylorun.com/schemas/agent-manifest/v8.4.json");
-    expect(harnessManifestJsonSchema().$id).toBe("https://docs.nylorun.com/schemas/harness-manifest/v1.4.json");
+    expect(agentManifestJsonSchema().$id).toBe("https://docs.nylorun.com/schemas/agent-manifest/v8.7.json");
+    expect(harnessManifestJsonSchema().$id).toBe("https://docs.nylorun.com/schemas/harness-manifest/v1.7.json");
     const runtime = runtimeManifestJsonSchema();
     expect(runtime.$id).toBe("https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json");
     expect(Object.keys(runtime.properties as object)).toEqual(expect.arrayContaining(["$schema", "kind", "secrets"]));

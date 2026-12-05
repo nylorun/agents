@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { base58btc } from "../../src/host/restate-identity.js";
 import {
   parseServices,
   parseStackConfig,
+  parseTraceContent,
   StackConfigError,
 } from "../../src/host/stack-config.js";
 import { isAllowedRequestHost } from "../../src/host/http.js";
@@ -36,12 +42,12 @@ describe("parseServices", () => {
     });
   });
 
-  it("runs keys with gates (F4.2), and never with core or loop", () => {
+  it("runs keys with gates, and never with core or loop", () => {
     expect(parseServices(["--service", "gates,keys"])).toEqual({ services: services("gates", "keys") });
     expect(() => parseServices(["--service", "core,keys"])).toThrow(/may not share a process/);
   });
 
-  it("runs egress with gates and keys (F7.2), and never with core or loop", () => {
+  it("runs egress with gates and keys, and never with core or loop", () => {
     expect(parseServices(["--service", "gates,keys,egress"])).toEqual({
       services: services("gates", "keys", "egress"),
     });
@@ -116,6 +122,11 @@ describe("parseServices", () => {
   });
 });
 
+/** The default telemetry of a process: `/metrics` on port 9464, no OTLP. */
+function telemetryOf(serviceName: string, host: string) {
+  return { resource: { serviceName, attributes: {} }, metrics: { prometheus: { host, port: 9464 } } };
+}
+
 /** A process that runs only core: it serves the API listener and needs no gate. */
 const CORE = ["--service", "core"];
 
@@ -129,6 +140,8 @@ describe("parseStackConfig", () => {
       services: new Set(["core", "loop"]),
       endpoints: {},
       tenant: { name: "default" },
+      // A local Host serves /metrics on loopback.
+      telemetry: telemetryOf("nylorun-runtime", "127.0.0.1"),
     });
   });
 
@@ -183,6 +196,7 @@ describe("parseStackConfig", () => {
         workspaceStoreUrl: "file:///workspaces",
       },
       tenant: { name: "default" },
+      telemetry: telemetryOf("nylorun-runtime", "0.0.0.0"),
     });
   });
 
@@ -276,6 +290,33 @@ describe("parseStackConfig", () => {
       ).toThrow(/NYLORUN_RESTATE_IDENTITY_KEY must be publickeyv1_/);
   });
 
+  it("computes a Restate identity key from NYLORUN_RESTATE_IDENTITY_KEY_FILE", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nylorun-identity-"));
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const privatePem = join(dir, "private.pem");
+    const publicPem = join(dir, "public.pem");
+    writeFileSync(privatePem, privateKey.export({ format: "pem", type: "pkcs8" }).toString());
+    writeFileSync(publicPem, publicKey.export({ format: "pem", type: "spki" }).toString());
+    const fromPrivate = parseStackConfig({ NYLORUN_RESTATE_IDENTITY_KEY_FILE: privatePem }, []).endpoints.restateIdentityKeys;
+    const fromPublic = parseStackConfig({ NYLORUN_RESTATE_IDENTITY_KEY_FILE: publicPem }, []).endpoints.restateIdentityKeys;
+    expect(fromPrivate).toHaveLength(1);
+    expect(fromPrivate![0]).toMatch(/^publickeyv1_[1-9A-HJ-NP-Za-km-z]{32,64}$/);
+    expect(fromPublic).toEqual(fromPrivate);
+    const rsa = join(dir, "rsa.pem");
+    writeFileSync(rsa, generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString());
+    expect(() => parseStackConfig({ NYLORUN_RESTATE_IDENTITY_KEY_FILE: rsa }, [])).toThrow(
+      /NYLORUN_RESTATE_IDENTITY_KEY_FILE .* is not an Ed25519 PEM/,
+    );
+  });
+
+  it("encodes a known key as Restate does", () => {
+    // 32 bytes: one leading zero, then 1..31.
+    const raw = Uint8Array.from({ length: 32 }, (_, i) => i);
+    expect(base58btc(raw).startsWith("1")).toBe(true);
+    expect(base58btc(Uint8Array.from([0, 0, 1]))).toBe("112");
+    expect(base58btc(Uint8Array.from([255]))).toBe("5Q");
+  });
+
   it("treats blank values as unset", () => {
     expect(
       parseStackConfig(
@@ -291,6 +332,7 @@ describe("parseStackConfig", () => {
       services: new Set(["core", "loop"]),
       endpoints: {},
       tenant: { name: "default" },
+      telemetry: telemetryOf("nylorun-runtime", "127.0.0.1"),
     });
   });
 });
@@ -318,6 +360,7 @@ describe("parseStackConfig for --service gates", () => {
         token,
       },
       endpoints: { databaseUrl: "postgres://nylorun:pw@postgres:5432/nylorun" },
+      telemetry: telemetryOf("nylorun-gateway", "0.0.0.0"),
     });
   });
 
@@ -374,7 +417,7 @@ describe("parseStackConfig: where the loop reaches the gate", () => {
         ["--service", "core,loop"],
       ).modelGate,
     ).toEqual({ url: "http://gateway:4100", token });
-    // core reaches the Tool Gate too: it closes MCP connections outside a run (F4.1).
+    // core reaches the Tool Gate too: it closes MCP connections outside a run.
     expect(
       parseStackConfig({ NYLORUN_GATES_URL: "http://gateway:4100", NYLORUN_GATES_TOKEN: token }, [
         "--service",
@@ -439,6 +482,16 @@ describe("isAllowedRequestHost with an explicit allowlist", () => {
     ).toBe(false);
   });
 
+  it("matches a Host with no port to its scheme's default port", () => {
+    const fronted = [...allowedHosts, "runtime.example.dev:443", "plain.example.dev:80"];
+    for (const host of ["runtime.example.dev", "RUNTIME.example.dev", "plain.example.dev", "runtime.example.dev:443"]) {
+      expect(isAllowedRequestHost(host, { port: 4000, host: "0.0.0.0", allowedHosts: fronted }), host).toBe(true);
+    }
+    for (const host of ["runtime", "runtime.example.dev:80", "other.example.dev", "runtime.example.dev:4000"]) {
+      expect(isAllowedRequestHost(host, { port: 4000, host: "0.0.0.0", allowedHosts: fronted }), host).toBe(false);
+    }
+  });
+
   it("keeps the loopback rule when no allowlist is given", () => {
     expect(isAllowedRequestHost("localhost:4000", { port: 4000, host: "127.0.0.1" })).toBe(true);
     expect(isAllowedRequestHost("runtime:4000", { port: 4000, host: "127.0.0.1" })).toBe(false);
@@ -454,7 +507,7 @@ describe("NYLORUN_BROWSER_ACCESS (protocol 7)", () => {
 
 const HARNESS_TOKEN = "ab".repeat(32);
 
-describe("NYLORUN_HARNESS (F6.2)", () => {
+describe("NYLORUN_HARNESS", () => {
   it("runs the harness in process by default", () => {
     expect(parseStackConfig({}, []).harnessMode).toBeUndefined();
     expect(parseStackConfig({ NYLORUN_HARNESS: "in-process" }, [])).toMatchObject({ harnessMode: "in-process" });
@@ -537,7 +590,7 @@ describe("--service harness", () => {
   });
 });
 
-describe("sandbox pods (F7.2)", () => {
+describe("sandbox pods", () => {
   const pod = {
     NYLORUN_SANDBOX_KIND: "pod",
     NYLORUN_HARNESS_URL: "http://192.168.65.254:47321",
@@ -547,6 +600,13 @@ describe("sandbox pods (F7.2)", () => {
     NYLORUN_POD_UID: "9b2f6c1e-0000-4000-8000-000000000001",
     NYLORUN_SANDBOX_JOIN_FILE: "/run/nylorun/join/token",
   };
+
+  it("marks an Agent Substrate actor's engine, which stays up on SIGTERM (suspend before drain)", () => {
+    expect(parseStackConfig(pod, ["--service", "harness"]).harness?.pod?.substrate).toBeUndefined();
+    expect(
+      parseStackConfig({ ...pod, NYLORUN_SANDBOX_SUBSTRATE: "1" }, ["--service", "harness"]).harness?.pod?.substrate,
+    ).toBe(true);
+  });
 
   it("runs a pod's engine without a harness token: it joins with its join file", () => {
     expect(parseStackConfig(pod, ["--service", "harness"]).harness).toEqual({
@@ -593,6 +653,55 @@ describe("sandbox pods (F7.2)", () => {
     expect(() =>
       parseStackConfig({ NYLORUN_SANDBOXES_URL: "http://sandboxes:4300", NYLORUN_SANDBOXES_TOKEN: "ef".repeat(32) }, []),
     ).toThrow(/NYLORUN_SANDBOX_HARNESS_IMAGE is required/);
+  });
+
+  it("reaches computers through the sandbox gateway with a ticket key", () => {
+    const base = {
+      NYLORUN_SANDBOXES_URL: "http://sandboxes:4300",
+      NYLORUN_SANDBOXES_TOKEN: "ef".repeat(32),
+      NYLORUN_SANDBOX_HARNESS_IMAGE: "ghcr.io/nylorun/runtime:0.53.0",
+      NYLORUN_HARNESS_LISTEN_HOST: "0.0.0.0",
+      NYLORUN_HARNESS_ALLOWED_HOSTS: "runtime:4200",
+    };
+    const stack = parseStackConfig(
+      { ...base, NYLORUN_SANDBOX_GATEWAY_URL: "http://sandbox-gateway:4400/", NYLORUN_COMPUTER_TICKET_KEY_FILE: "/run/nylorun/computer/ticket.key" },
+      [],
+    );
+    expect(stack.sandboxes?.computer).toEqual({
+      gatewayUrl: "http://sandbox-gateway:4400",
+      ticketKeyFile: "/run/nylorun/computer/ticket.key",
+    });
+    expect(() => parseStackConfig({ ...base, NYLORUN_SANDBOX_GATEWAY_URL: "http://sandbox-gateway:4400" }, [])).toThrow(
+      /go together/,
+    );
+  });
+});
+
+describe("--service computer", () => {
+  const computer = {
+    NYLORUN_COMPUTER_TICKET_KEY: "-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n",
+    NYLORUN_COMPUTER_NAME_FILE: "/run/nylorun/actor/actor-name",
+    NYLORUN_SANDBOX_SUBSTRATE: "1",
+  };
+
+  it("runs alone, with its port, key and name file", () => {
+    const stack = parseStackConfig(computer, ["--service", "computer"]);
+    expect(stack.computer).toEqual({
+      port: 8080,
+      ticketKey: computer.NYLORUN_COMPUTER_TICKET_KEY.trim(),
+      nameFile: "/run/nylorun/actor/actor-name",
+      root: "/harness",
+      substrate: true,
+    });
+    expect(() => parseServices(["--service", "computer,harness"])).toThrow(StackConfigError);
+  });
+
+  it("refuses a Runtime credential and needs its key", () => {
+    expect(() => parseStackConfig({ ...computer, NYLORUN_HARNESS_TOKEN: "x".repeat(40) }, ["--service", "computer"])).toThrow(
+      /holds no Runtime credential/,
+    );
+    const { NYLORUN_COMPUTER_TICKET_KEY: _key, ...keyless } = computer;
+    expect(() => parseStackConfig(keyless, ["--service", "computer"])).toThrow(/NYLORUN_COMPUTER_TICKET_KEY is required/);
   });
 });
 
@@ -672,7 +781,7 @@ describe("the Host's Tenant", () => {
   });
 });
 
-describe("NYLORUN_CREDENTIAL_PROVIDER_* (CP-E)", () => {
+describe("NYLORUN_CREDENTIAL_PROVIDER_*", () => {
   const provider = {
     NYLORUN_CREDENTIAL_PROVIDER_URL: "http://172.17.0.1:18793/edge/provider/",
     NYLORUN_CREDENTIAL_PROVIDER_TOKEN: "t".repeat(32),
@@ -753,7 +862,7 @@ describe("NYLORUN_OBJECT_STORE_*", () => {
   });
 });
 
-describe("traces (R7.2)", () => {
+describe("traces", () => {
   it("export nothing without an endpoint, with no content and the default service name", () => {
     expect(parseStackConfig({}, []).traces).toBeUndefined();
     expect(parseStackConfig({ OTEL_SERVICE_NAME: "agents" }, []).traces).toEqual({
@@ -793,5 +902,173 @@ describe("traces (R7.2)", () => {
     ).toEqual(["user", "outputs", "tool-results", "errors"]);
     expect(() => parseStackConfig({ NYLORUN_TRACE_CONTENT: "prompts" }, [])).toThrow(/NYLORUN_TRACE_CONTENT/);
     expect(() => parseStackConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://c:4318", OTEL_EXPORTER_OTLP_HEADERS: "novalue" }, [])).toThrow(/OTEL_EXPORTER_OTLP_HEADERS/);
+  });
+});
+
+describe("trace content", () => {
+  const ALL = ["user", "outputs", "tool-results", "errors"];
+  const contentOf = (env: Record<string, string>) => parseTraceContent(env, []).content;
+  const warningsOf = (env: Record<string, string>) => {
+    const warnings: { event: string; variable: string }[] = [];
+    parseTraceContent(env, warnings);
+    return warnings.map(({ event, variable }) => `${event} ${variable}`);
+  };
+  const NEW = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT";
+
+  it.each([
+    ["NO_CONTENT", [], []],
+    ["SPAN_ONLY", ALL, []],
+    ["span_only", ALL, []],
+    [" Span_Only ", ALL, []],
+    ["EVENT_ONLY", [], [`trace_content_events_unsupported ${NEW}`]],
+    ["SPAN_AND_EVENT", ALL, [`trace_content_events_unsupported ${NEW}`]],
+    ["everything", [], [`trace_content_unknown ${NEW}`]],
+  ])("reads %j as its content, with its warnings", (value, content, warnings) => {
+    expect(contentOf({ [NEW]: value })).toEqual(content);
+    expect(warningsOf({ [NEW]: value })).toEqual(warnings);
+  });
+
+  it("carries no content and warns of nothing when nothing is set", () => {
+    expect(parseTraceContent({}, [])).toEqual({ content: [], set: false });
+    expect(warningsOf({})).toEqual([]);
+  });
+
+  it("still reads the old variables for one release, each with a deprecation warning", () => {
+    expect(contentOf({ NYLORUN_TRACE_CONTENT: "errors, user" })).toEqual(["user", "errors"]);
+    expect(warningsOf({ NYLORUN_TRACE_CONTENT: "errors" })).toEqual(["trace_content_deprecated NYLORUN_TRACE_CONTENT"]);
+    expect(contentOf({ OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "TRUE" })).toEqual(ALL);
+    expect(contentOf({ OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false" })).toEqual([]);
+    expect(warningsOf({ OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "true" })).toEqual([
+      "trace_content_deprecated OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+    ]);
+    expect(() => parseTraceContent({ NYLORUN_TRACE_CONTENT: "prompts" })).toThrow(/NYLORUN_TRACE_CONTENT/);
+  });
+
+  it("lets the new switch win over the old variables, which are then ignored", () => {
+    const env = {
+      [NEW]: "NO_CONTENT",
+      NYLORUN_TRACE_CONTENT: "user",
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "true",
+    };
+    expect(contentOf(env)).toEqual([]);
+    expect(warningsOf(env)).toEqual([
+      "trace_content_deprecated NYLORUN_TRACE_CONTENT",
+      "trace_content_deprecated OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+    ]);
+  });
+
+  it("puts the content on the process's traces, and the warnings on its config, never failing the start", () => {
+    const config = parseStackConfig({ [NEW]: "bogus" }, CORE);
+    expect(config.traces).toEqual({ resource: { serviceName: "nylorun-runtime", attributes: {} }, content: [] });
+    expect(config.warnings?.map((warning) => warning.event)).toEqual(["trace_content_unknown"]);
+    expect(parseStackConfig({ [NEW]: "SPAN_ONLY" }, CORE).traces?.content).toEqual(ALL);
+  });
+});
+
+describe("telemetry", () => {
+  const gates = { NYLORUN_GATES_TOKEN: "a".repeat(64), NYLORUN_GATES_ALLOWED_HOSTS: "gateway:4100" };
+  const container = { NYLORUN_ALLOWED_HOSTS: "runtime:4000" };
+
+  it("serves /metrics on 0.0.0.0:9464 in a container, loopback for a local Host, and names each process", () => {
+    expect(parseStackConfig(container, CORE).telemetry).toEqual(telemetryOf("nylorun-runtime", "0.0.0.0"));
+    expect(parseStackConfig({}, CORE).telemetry).toEqual(telemetryOf("nylorun-runtime", "127.0.0.1"));
+    expect(parseStackConfig(gates, ["--service", "gates,keys,egress"]).telemetry).toEqual(
+      telemetryOf("nylorun-gateway", "0.0.0.0"),
+    );
+    expect(parseStackConfig({ ...gates, NYLORUN_EGRESS_LISTEN_PORT: "4200" }, ["--service", "egress"]).telemetry?.resource.serviceName).toBe(
+      "nylorun-gateway",
+    );
+    expect(
+      parseStackConfig(
+        { ...container, OTEL_EXPORTER_PROMETHEUS_HOST: "127.0.0.1", OTEL_EXPORTER_PROMETHEUS_PORT: "9555" },
+        CORE,
+      ).telemetry?.metrics.prometheus,
+    ).toEqual({ host: "127.0.0.1", port: 9555 });
+    expect(() => parseStackConfig({ OTEL_EXPORTER_PROMETHEUS_PORT: "http" }, CORE)).toThrow(/OTEL_EXPORTER_PROMETHEUS_PORT/);
+  });
+
+  it("lets OTEL_SERVICE_NAME, then the resource attributes' service.name, win", () => {
+    expect(parseStackConfig({ ...container, OTEL_SERVICE_NAME: "agents" }, CORE).telemetry?.resource).toEqual({
+      serviceName: "agents",
+      attributes: {},
+    });
+    expect(
+      parseStackConfig({ ...gates, OTEL_RESOURCE_ATTRIBUTES: "service.name=edge,deployment.environment=prod" }, [
+        "--service",
+        "gates",
+      ]).telemetry?.resource,
+    ).toEqual({ serviceName: "edge", attributes: { "deployment.environment": "prod" } });
+  });
+
+  it("pushes metrics and spans over OTLP only with an endpoint, the signal's own winning", () => {
+    const telemetry = parseStackConfig(
+      {
+        ...container,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318/",
+        OTEL_EXPORTER_OTLP_HEADERS: "x-api-key=k",
+        OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "https://metrics.example/otlp",
+        OTEL_EXPORTER_OTLP_METRICS_HEADERS: "x-api-key=m",
+      },
+      CORE,
+    ).telemetry;
+    expect(telemetry?.metrics).toEqual({
+      prometheus: { host: "0.0.0.0", port: 9464 },
+      otlp: { url: "https://metrics.example/otlp", headers: { "x-api-key": "m" } },
+    });
+    expect(telemetry?.traces).toEqual({
+      url: "http://collector:4318/v1/traces",
+      headers: { "x-api-key": "k" },
+      sampler: { name: "parentbased_always_on", ratio: 1 },
+    });
+    expect(parseStackConfig(container, CORE).telemetry?.traces).toBeUndefined();
+  });
+
+  it("reads OTEL_METRICS_EXPORTER as a list of prometheus, otlp and none", () => {
+    const metricsOf = (value: string, env: Record<string, string> = {}) =>
+      parseStackConfig({ ...container, ...env, OTEL_METRICS_EXPORTER: value }, CORE).telemetry?.metrics;
+    expect(metricsOf("none")).toEqual({});
+    expect(metricsOf("otlp")).toEqual({ otlp: { url: "http://localhost:4318/v1/metrics", headers: {} } });
+    expect(metricsOf("otlp", { OTEL_EXPORTER_OTLP_ENDPOINT: "http://c:4318" })).toEqual({
+      otlp: { url: "http://c:4318/v1/metrics", headers: {} },
+    });
+    expect(metricsOf("Prometheus, otlp", { OTEL_EXPORTER_OTLP_ENDPOINT: "http://c:4318" })).toMatchObject({
+      prometheus: { port: 9464 },
+      otlp: { url: "http://c:4318/v1/metrics" },
+    });
+    const config = parseStackConfig({ ...container, OTEL_METRICS_EXPORTER: "prometheus,statsd" }, CORE);
+    expect(config.telemetry?.metrics).toEqual({ prometheus: { host: "0.0.0.0", port: 9464 } });
+    expect(config.warnings).toEqual([expect.objectContaining({ variable: "OTEL_METRICS_EXPORTER" })]);
+  });
+
+  it.each([
+    [{}, { name: "parentbased_always_on", ratio: 1 }, 0],
+    [{ OTEL_TRACES_SAMPLER: "always_off" }, { name: "always_off", ratio: 1 }, 0],
+    [{ OTEL_TRACES_SAMPLER: "ALWAYS_ON" }, { name: "always_on", ratio: 1 }, 0],
+    [{ OTEL_TRACES_SAMPLER: "parentbased_always_on" }, { name: "parentbased_always_on", ratio: 1 }, 0],
+    [{ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "0.25" }, { name: "traceidratio", ratio: 0.25 }, 0],
+    [
+      { OTEL_TRACES_SAMPLER: "parentbased_traceidratio", OTEL_TRACES_SAMPLER_ARG: "0.1" },
+      { name: "parentbased_traceidratio", ratio: 0.1 },
+      0,
+    ],
+    [{ OTEL_TRACES_SAMPLER: "parentbased_traceidratio", OTEL_TRACES_SAMPLER_ARG: "2" }, { name: "parentbased_traceidratio", ratio: 1 }, 1],
+    [{ OTEL_TRACES_SAMPLER: "jaeger_remote" }, { name: "parentbased_always_on", ratio: 1 }, 1],
+  ])("samples %j as %j", (env, sampler, warnings) => {
+    const config = parseStackConfig({ ...container, OTEL_EXPORTER_OTLP_ENDPOINT: "http://c:4318", ...env }, CORE);
+    expect(config.telemetry?.traces?.sampler).toEqual(sampler);
+    expect(config.warnings ?? []).toHaveLength(warnings);
+  });
+
+  it("has none for the harness or a computer, which run alone", () => {
+    expect(
+      parseStackConfig(
+        {
+          NYLORUN_HARNESS_URL: "ws://runtime:4200/nylorun/harness/v1",
+          NYLORUN_HARNESS_TOKEN: HARNESS_TOKEN,
+          NYLORUN_GATES_URL: "http://gateway:4100",
+        },
+        ["--service", "harness"],
+      ).telemetry,
+    ).toBeUndefined();
   });
 });

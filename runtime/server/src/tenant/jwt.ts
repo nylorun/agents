@@ -4,14 +4,15 @@
  * any key is read when the header is not one the Runtime issues.
  */
 import { maxHeaderSize } from "node:http";
-import { decodeProtectedHeader } from "jose";
+import { decodeJwt, decodeProtectedHeader } from "jose";
 import { SIGNING_KEY_ID_PATTERN } from "@nylorun/core/compatibility";
+import { tenantTokenIssuer } from "@nylorun/core/contracts";
 import { hostTuning } from "../tuning.js";
 
 /**
  * The longest token read: a token arrives in a request's headers (a bearer) or its URL (a
  * capability link), which Node refuses past `http.maxHeaderSize` (16 KiB unless
- * `--max-http-header-size` says otherwise). A dependency's constant, not a limit (B15).
+ * `--max-http-header-size` says otherwise). A dependency's constant, not a limit.
  */
 export const MAX_TOKEN_BYTES = maxHeaderSize;
 /** The clock skew accepted when a token's times are checked (`keys.clockToleranceSeconds`). */
@@ -30,6 +31,21 @@ export function tokenType(raw: string): string | undefined {
   try {
     const typ = decodeProtectedHeader(raw).typ;
     return typeof typ === "string" ? typ : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Tenant a Runtime-signed token names in its `iss` (`urn:nylorun:tenant:<id>`), read without
+ * verifying it: only to choose which Tenant's keys verify it, which then refuse one that lies.
+ */
+export function tokenTenant(raw: string): string | undefined {
+  if (Buffer.byteLength(raw) > MAX_TOKEN_BYTES || !JWT_SHAPE.test(raw)) return undefined;
+  try {
+    const { iss } = decodeJwt(raw);
+    const prefix = tenantTokenIssuer("");
+    return typeof iss === "string" && iss.startsWith(prefix) ? iss.slice(prefix.length) : undefined;
   } catch {
     return undefined;
   }

@@ -13,23 +13,22 @@ ${stackUsage}
   doctor sandbox [--tenant <name>] [--json]
                                       the sandbox backend the Tenant's Host offers
 
-Agent manifests:
+Agents:
   init <path> [--description <text>] [--example]
                                       write <path>/AGENT.md, a new agent folder named after the
-                                      path's last segment; --example adds a tool, mcp.json and a
-                                      trigger
+                                      path's last segment; --example adds an MCP server in
+                                      mcp.json, and a README.md
   check [<dir>...] [--fix] [--explain] [--json]
                                       compile each agent folder offline and print every problem
                                       by file, line and column (reads no Runtime); --fix makes
                                       the edits the fixable ones name; --explain prints each
                                       engine feature on, and the tools and text it adds
-  apply [<dir>...] [--dry-run] [--if-match <n>] [--agent [<id>]] [--watch [--save]]
-                                      save the agent manifest each folder describes (its AGENT.md,
-                                      or its agent.manifest.json), with its files (Runtime API);
-                                      --agent then makes or moves the Agent; --watch plans again
-                                      on each change
-  chat <agent> [--session <id>] [--message <text>]
-                                      talk to an Agent: send each line, print each reply
+  apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]
+                                      publish the agent each folder describes (its AGENT.md, or
+                                      its agent.manifest.json), with its files (Runtime API);
+                                      --watch plans again on each change
+  chat <agent>[@<n>] [--workspace <id>] [--session <id>] [--message <text>]
+                                      talk to an agent: send each line, print each reply
   migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]
                                       write the three manifest files from an agent manifest v7
                                       and an environment manifest v1 (reads no Runtime)
@@ -39,22 +38,27 @@ Agent manifests:
                                       engine feature it gets today, so nothing it gets changes
   migrate folder <dir> --to 3         make an agent-folder/2 folder agent-folder/3, declaring
                                       its Runtime features as plugins (plugins: [nylorun-...])
+  migrate folder <dir> --to plugin    make an agent folder an agent plugin (plugin.json, agent
+                                      manifest v9), its harness settings in runtime.json
+  migrate pod [<dir|file>]            rewrite runtime kind virtual (removed) to pod in the JSON
+                                      files under it, naming code to change by hand
   export --folder <name>[@<version>] [--out <dir>]
-                                      write the agent folder of a saved manifest (Runtime API)
+                                      write the agent folder of a published agent (Runtime API)
   pull <name>[@<version>] [--out <dir>]
-                                      write the folder a version was saved from (Runtime API)
+                                      write the folder a version was published from (Runtime API)
 
 Groups, each with its own --help:
-  agent-manifests  list | get | versions | rm
-                                      the Tenant's agent manifests (Runtime API)
-  agents        list | get | put | pin | track | restart | fork | stop | reset | rm |
-                snapshot | restore | versions | delete-version | events | secrets |
-                triggers | runs | memories
-                                      the Tenant's Agents, made from saved manifests; sessions
-                                      run on them (Runtime API)
-  sessions      list | create | get | send | approve | respond | cancel | watch | history
+  agents        list | get | versions | diff | rm
+                                      the Tenant's agents: named, versioned definitions
+                                      (Runtime API)
+  workspaces    list | get | create | put | stop | reset | rm | snapshot | restore |
+                versions | delete-version | events | secrets
+                                      where sessions run: metadata, a vault and a sandbox with
+                                      its disk (Runtime API)
+  sessions      list | create | get | rm | send | approve | respond | cancel | watch | history
                 usage | calls | trace | exec
-                                      the Tenant's sessions (Runtime API)
+                                      the Tenant's sessions, each on an agent version in a
+                                      workspace (Runtime API)
   artifacts     list | get | upload | download | tree | diff | zip | link | rm
                                       the Tenant's file artifacts (Runtime API)
   tenant        reset | keys | signing-keys | models | usage | calls | budgets | tool-policy |
@@ -67,7 +71,7 @@ A command acts on the local Tenant --tenant names, else the linked project's, el
 project) the default Tenant; NYLORUN_HOME sets its Host root (default
 ~/.nylorun/tenants/<name>). Without --tenant, NYLORUN_RUNTIME_URL names a remote installation:
 with NYLORUN_MANAGEMENT_KEY for status, doctor sandbox and tenant; with NYLORUN_SERVER_KEY, or an
-identity provider's token in NYLORUN_TOKEN, for apply, agent-manifests, agents, sessions and
+identity provider's token in NYLORUN_TOKEN, for apply, agents, workspaces, sessions and
 artifacts.
 The Runtime API groups act for a person with --as <subject> [--scope <scope>]...`;
 
@@ -93,9 +97,10 @@ const MOVED: Record<string, string> = {
   delete: "nylorun delete moved: nylorun local delete",
   telemetry: "nylorun telemetry moved: nylorun local telemetry",
   reset:
-    "nylorun reset moved: nylorun local reset deletes a local Tenant's volumes; nylorun tenant reset clears its sessions or Agents through the Management API",
+    "nylorun reset moved: nylorun local reset deletes a local Tenant's volumes; nylorun tenant reset clears its sessions or workspaces through the Management API",
   environments:
-    "nylorun environments is nylorun agents in protocol 16: Environments are Agents, made from saved agent manifests (nylorun apply). Environment manifests are the runtime section of an agent manifest (nylorun migrate v8).",
+    "nylorun environments is nylorun workspaces: a workspace is where sessions run, with its sandbox and vault. Environment manifests are the runtime section of an agent (nylorun migrate v8).",
+  "agent-manifests": "nylorun agent-manifests is nylorun agents: agents are the named, versioned definitions (list, get, versions, diff, rm).",
   key: "nylorun key moved: nylorun tenant keys put|list|rm",
   keys: "nylorun keys is nylorun tenant keys put|list|rm",
   mcp: "nylorun mcp moved: nylorun tenant mcp inspect <url>",
@@ -108,10 +113,10 @@ const MOVED: Record<string, string> = {
 };
 
 const SANDBOX_MOVED: Record<string, string> = {
-  ls: "nylorun sandbox ls moved: nylorun agents list",
-  list: "nylorun sandbox ls moved: nylorun agents list",
-  rm: "nylorun sandbox rm moved: nylorun agents rm <id>",
-  delete: "nylorun sandbox rm moved: nylorun agents rm <id>",
+  ls: "nylorun sandbox ls moved: nylorun workspaces list",
+  list: "nylorun sandbox ls moved: nylorun workspaces list",
+  rm: "nylorun sandbox rm moved: nylorun workspaces rm <id>",
+  delete: "nylorun sandbox rm moved: nylorun workspaces rm <id>",
 };
 
 const LOCAL_UI_REMOVED =
@@ -209,8 +214,8 @@ async function main() {
     command === "export" ||
     command === "pull" ||
     command === "chat" ||
-    command === "agent-manifests" ||
     command === "agents" ||
+    command === "workspaces" ||
     command === "sessions" ||
     command === "artifacts"
   ) {
@@ -222,8 +227,8 @@ async function main() {
       export: async () => (await import("./client/convert.js")).exportCommand,
       pull: async () => (await import("./client/convert.js")).pullCommand,
       chat: async () => (await import("./client/chat.js")).chatCommand,
-      "agent-manifests": async () => (await import("./client/agent-manifests.js")).agentManifestsCommand,
       agents: async () => (await import("./client/agents.js")).agentsCommand,
+      workspaces: async () => (await import("./client/workspaces.js")).workspacesCommand,
       sessions: async () => (await import("./client/sessions.js")).sessionsCommand,
       artifacts: async () => (await import("./client/artifacts.js")).artifactsCommand,
     }[command];

@@ -3,8 +3,7 @@
  * snapshot and argv. Pure: `host/main.ts` passes the process environment and
  * arguments; nothing here reads ambient state.
  *
- * `--service core,loop` names the Runtime services the process runs (blueprint
- * §19, D12): one image runs every service, and a container may pack several.
+ * `--service core,loop` names the Runtime services the process runs: one image runs every service, and a container may pack several.
  * Without the flag a process runs core and loop. `--role api|worker|all` is
  * the deprecated name of the same choice (core, loop, or both). `gates` (the
  * Model Gate) never shares a process with core or loop: it holds the
@@ -13,12 +12,12 @@
  * listener (`NYLORUN_GATES_LISTEN_*`), and only one that runs loop parses
  * where to reach the gate (`NYLORUN_GATES_URL`). Both read
  * `NYLORUN_GATES_TOKEN`. In a container, loop requires the gate: the loop
- * process must never hold a model credential. `egress` (egress-gate, F7.2) joins gates and keys
+ * process must never hold a model credential. `egress` (egress-gate) joins gates and keys
  * in the gateway and parses its listener (`NYLORUN_EGRESS_LISTEN_*`, default `0.0.0.0:4200`).
  * The credential resolver is gone (protocol 10): its `NYLORUN_RESOLVER_*` variables are ignored,
  * and the Host logs `resolver_removed` when one is set.
  *
- * `harness` (F6.2) runs alone: it holds the harness credential and nothing else. It connects to
+ * `harness` runs alone: it holds the harness credential and nothing else. It connects to
  * core's Harness API listener (`NYLORUN_HARNESS_URL`, `NYLORUN_HARNESS_TOKEN`), calls models and
  * remote MCP servers through the gates service (`NYLORUN_GATES_URL`, with run tokens only), and
  * keeps its workspaces under `NYLORUN_HARNESS_ROOT`. It refuses to start with a database, the
@@ -36,40 +35,49 @@
  * The Postgres, Restate and S2 endpoints are parsed and validated here;
  * `infra/*` builds the clients from them. So is the Object store (`NYLORUN_OBJECT_STORE_*`),
  * which every service may read; `host/main.ts` builds the `BlobStore` from it. So is who the Host's Tenant is when its database
- * holds none yet (`NYLORUN_TENANT_ID`, `NYLORUN_TENANT_NAME`). So are traces (R7.2), for a
+ * holds none yet (`NYLORUN_TENANT_ID`, `NYLORUN_TENANT_NAME`). So are traces, for a
  * process running core: where they go (`OTEL_EXPORTER_OTLP_ENDPOINT`, or
  * `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`), what they say of
  * their source (`OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`) and which content they carry
- * (`NYLORUN_TRACE_CONTENT`, or all of it with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`).
+ * (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`; for one release still `NYLORUN_TRACE_CONTENT` and
+ * `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`, with a deprecation warning). So is the
+ * live telemetry of every process that runs core, loop or the gateway's services
+ * (`telemetry/`): its metric exporters (`OTEL_METRICS_EXPORTER`, `OTEL_EXPORTER_PROMETHEUS_*`), its
+ * OTLP endpoints, its sampler (`OTEL_TRACES_SAMPLER`, `_ARG`) and its `service.name`.
  * So is the Host tuning (`NYLORUN_TUNING`, `tuning.ts`), for every service: its timings,
  * retries and internal sizes. So is the outside credential provider
  * (`NYLORUN_CREDENTIAL_PROVIDER_URL`, `NYLORUN_CREDENTIAL_PROVIDER_TOKEN`), for egress-gate and
  * a process running core or loop (`gates/credential-provider.ts`).
  */
-import { DEFAULT_SERVICE_NAME, type TraceResource } from "../traces/otlp.js";
+import { DEFAULT_SERVICE_NAME, GATEWAY_SERVICE_NAME, type TraceResource } from "../traces/otlp.js";
+import { TRACE_SAMPLERS, type SettingWarning, type TelemetryConfig, type TraceSamplerName } from "../telemetry/config.js";
 import { TRACE_CONTENT_KINDS, type TraceContentKind } from "../traces/map.js";
 import { isTenantId } from "@nylorun/core/compatibility";
 import { LOOPBACK_HOSTS } from "@nylorun/core/contracts";
 import { blockedAddresses, type BlockedAddress } from "../sandbox/pods/network-gate.js";
 import { HostTuningError, parseHostTuning, type HostTuning } from "../tuning.js";
 import { HOST_IDENTITY_PROVIDERS } from "../vault/host-identity.js";
+import type { ComputerServiceConfig } from "../harness/computer.js";
+import { readFileSync } from "node:fs";
+import { restateIdentityKeyOf } from "./restate-identity.js";
 
 /** A Runtime service this release has. */
-export type RuntimeService = "core" | "loop" | "gates" | "keys" | "egress" | "harness";
+export type RuntimeService = "core" | "loop" | "gates" | "keys" | "egress" | "harness" | "computer";
 
 export type RuntimeServices = ReadonlySet<RuntimeService>;
 
-export const RUNTIME_SERVICES: readonly RuntimeService[] = ["core", "loop", "gates", "keys", "egress", "harness"];
+export const RUNTIME_SERVICES: readonly RuntimeService[] = ["core", "loop", "gates", "keys", "egress", "harness", "computer"];
 
 /**
- * Services that may share a process (D12): they hold the same secrets and parse the same
- * trust class of input. keys joins gates (F4.2), and egress joins them (F7.2). The harness
- * (F6.2) runs agent code's neighbours and holds only its own credential: it shares with nothing.
+ * Services that may share a process: they hold the same secrets and parse the same
+ * trust class of input. keys joins gates, and egress joins them. The harness
+ * runs agent code's neighbours and holds only its own credential: it shares with nothing.
  */
 const SERVICE_GROUPS: readonly (readonly RuntimeService[])[] = [
   ["core", "loop"],
   ["gates", "keys", "egress"],
   ["harness"],
+  ["computer"],
 ];
 
 /** Where the gates service listens by default. */
@@ -90,7 +98,7 @@ export const DEFAULT_SERVICES: RuntimeServices = new Set<RuntimeService>([
   "loop",
 ]);
 
-/** Services of the blueprint this release doesn't have yet. */
+/** Service names this release doesn't have yet. */
 const LATER_SERVICES: readonly string[] = [
   "sandboxes",
 ];
@@ -161,6 +169,11 @@ export interface GatesConfig {
 /** egress-gate's listener (`NYLORUN_EGRESS_LISTEN_HOST`, `NYLORUN_EGRESS_LISTEN_PORT`). */
 export interface EgressConfig {
   listen: { host: string; port: number };
+  /**
+   * NYLORUN_EGRESS_KEYS_TOKEN: the token Agent Substrate's keys provider presents to the decide
+   * route on this listener; none: the route is off. 32 bytes or more as hex.
+   */
+  keysToken?: string;
 }
 
 /** Where the loop reaches the gates service (`NYLORUN_GATES_URL`, `NYLORUN_GATES_TOKEN`). */
@@ -173,7 +186,7 @@ export interface ModelGateEndpoint {
  * Core's Harness API listener (`NYLORUN_HARNESS=remote`, or sandbox pods): where harnesses
  * connect, and the credential they present (`NYLORUN_HARNESS_TOKEN`), which nothing else
  * accepts. With sandbox pods and no harness container there is no token: only pods' host tokens
- * are accepted (F7.2).
+ * are accepted.
  */
 export interface HarnessListenConfig {
   listen: ContainerListen;
@@ -181,7 +194,7 @@ export interface HarnessListenConfig {
 }
 
 /**
- * Sandbox pods (`NYLORUN_SANDBOXES_URL`, F7.2): the sandboxes service core drives them with, its
+ * Sandbox pods (`NYLORUN_SANDBOXES_URL`): the sandboxes service core drives them with, its
  * token, and the Runtime image pods copy the engine from.
  */
 export interface SandboxesConfig {
@@ -189,15 +202,23 @@ export interface SandboxesConfig {
   token: string;
   /** `NYLORUN_SANDBOX_HARNESS_IMAGE` (the stack sets it to the Runtime image). */
   harnessImage: string;
+  /**
+   * Computers: `NYLORUN_SANDBOX_GATEWAY_URL`, the sandbox gateway, and
+   * `NYLORUN_COMPUTER_TICKET_KEY_FILE`, the key core signs tickets with. With them, every pod
+   * Agent is a computer: its runs go to the harness container.
+   */
+  computer?: { gatewayUrl: string; ticketKeyFile: string };
 }
 
 /**
- * The engine in a pod sandbox (`--service harness` with `NYLORUN_SANDBOX_KIND=pod`, F7.2): no
+ * The engine in a pod sandbox (`--service harness` with `NYLORUN_SANDBOX_KIND=pod`): no
  * harness token; it joins with the join token mounted in the pod.
  */
 export interface PodHostConfig {
   /** `NYLORUN_SANDBOX_ID`. */
   sandboxId: string;
+  /** `NYLORUN_TENANT_ID`: the Tenant the sandbox is of, which the join names. */
+  tenantId?: string;
   /** `NYLORUN_POD_UID` (the downward API's `metadata.uid`). */
   podUid: string;
   /** `NYLORUN_SANDBOX_JOIN_FILE`. */
@@ -206,6 +227,17 @@ export interface PodHostConfig {
   httpUrl: string;
   /** `NYLORUN_EGRESS_PROXY`: egress-gate's address, or undefined while it is not published. */
   egressProxy?: string;
+  /**
+   * `NYLORUN_SANDBOX_EGRESS_CA_FILE`: Agent Substrate's egress CA, which commands trust
+   * for the hosts whose keys Substrate's egress adds.
+   */
+  egressCaFile?: string;
+  /**
+   * `NYLORUN_SANDBOX_SUBSTRATE=1`: the pod is an Agent Substrate actor. A stopping worker sends
+   * it SIGTERM and gives it 30 minutes to be suspended, which the sandboxes service does; the
+   * engine stays up instead of exiting (suspend before drain).
+   */
+  substrate?: boolean;
   /** Addresses the pod's NetworkPolicy must block, probed before the engine starts. */
   blocked: BlockedAddress[];
 }
@@ -238,7 +270,7 @@ export interface StackConfig {
   workloadToken?: { file?: string; origins?: string[] };
   /**
    * `NYLORUN_MODEL_HOST_IDENTITY`: the comma-separated providers whose models may use the Host's
-   * own identity (ADR-71, `vault/host-identity.ts`). Absent: none.
+   * own identity (`vault/host-identity.ts`). Absent: none.
    */
   modelHostIdentity?: string[];
   /**
@@ -253,6 +285,8 @@ export interface StackConfig {
   egress?: EgressConfig;
   /** Present when the process runs the harness service (`--service harness`). */
   harness?: HarnessServiceConfig;
+  /** `--service computer`: the engine in a computer. */
+  computer?: ComputerServiceConfig;
   /**
    * `NYLORUN_HARNESS` (`in-process` or `remote`; absent means `in-process`), for a process running
    * core or loop: whether the Tenant runs its own harness, or harnesses connect to
@@ -261,18 +295,18 @@ export interface StackConfig {
   harnessMode?: "in-process" | "remote";
   /** Present when `harnessMode` is `remote`, or with `sandboxes`: core's Harness API listener. */
   harnessListener?: HarnessListenConfig;
-  /** Present when the process runs core or loop and `NYLORUN_SANDBOXES_URL` is set (F7.2). */
+  /** Present when the process runs core or loop and `NYLORUN_SANDBOXES_URL` is set. */
   sandboxes?: SandboxesConfig;
   /**
    * Present when the process runs core or loop and `NYLORUN_GATES_URL` is set: its model calls,
-   * remote MCP calls and HTTP tool calls cross the gates service. Required for loop in
+   * remote MCP calls cross the gates service. Required for loop in
    * container mode; outside a container (a development Host, tests) the loop may make them in
    * its own process.
    */
   modelGate?: ModelGateEndpoint;
   /**
    * Present when the process runs core or loop and `NYLORUN_KEYS_URL`, or else
-   * `NYLORUN_GATES_URL`, is set (F4.2): its vault writes and token signing cross the gateway's
+   * `NYLORUN_GATES_URL`, is set: its vault writes and token signing cross the gateway's
    * keys service, with `NYLORUN_GATES_TOKEN`, and it never reads the vault key. A loop in a
    * container always has it, since it requires `NYLORUN_GATES_URL`.
    */
@@ -298,7 +332,7 @@ export interface StackConfig {
    */
   publicUrl?: string;
   /**
-   * How the Runtime may call MCP servers and HTTP tools: `NYLORUN_ENDPOINT_LOOPBACK=docker-host`
+   * How the Runtime may call MCP servers: `NYLORUN_ENDPOINT_LOOPBACK=docker-host`
    * (the local stack: `localhost` means the machine that runs Docker), `NYLORUN_ENDPOINT_PRIVATE`
    * (`allow` or `refuse`) and `NYLORUN_ENDPOINT_HTTP` (`allow` or `refuse`).
    */
@@ -316,17 +350,28 @@ export interface StackConfig {
   /** Present when the process runs core or loop: who its Tenant is on first start. */
   tenant?: TenantSettings;
   /**
-   * The Object store (blueprint D35) behind the `BlobStore` seam's `s3` adapter, from
+   * The Object store behind the `BlobStore` seam's `s3` adapter, from
    * `NYLORUN_OBJECT_STORE_*`; the local stack's RustFS. Absent: the Tenant keeps blobs on disk
    * (the `fs` adapter, `TenantPaths.blobs`).
    */
   objectStore?: ObjectStoreConfig;
   /**
    * Present when the process runs core and an `OTEL_*` or `NYLORUN_TRACE_CONTENT` variable is set:
-   * how spans are made, for the trace projector and the trace route (R7.2, R7.5). `export` is
-   * present only with an endpoint (Q5): without one there is no replication slot and no cost.
+   * how spans are made, for the trace projector and the trace route. `export` is
+   * present only with an endpoint: without one there is no replication slot and no cost.
    */
   traces?: TraceConfig;
+  /**
+   * Present when the process runs core, loop or the gateway's services (gates, keys, egress): its
+   * live telemetry, which `host/main.ts` starts. Always present for those: metrics are
+   * served on `/metrics` by default.
+   */
+  telemetry?: TelemetryConfig;
+  /**
+   * Settings read with a warning (an unknown or deprecated value): `host/main.ts` logs each once.
+   * Telemetry fails open, so none of them stops a start.
+   */
+  warnings?: SettingWarning[];
   /**
    * Present when `NYLORUN_TUNING` is set: the Host tuning (`tuning.ts`) over its defaults,
    * and the overrides as written, which core hands a pod sandbox's engine. Every service reads it.
@@ -334,11 +379,14 @@ export interface StackConfig {
   tuning?: { values: HostTuning; overrides: Record<string, unknown> };
 }
 
-/** Traces (R7.2), from the standard `OTEL_*` variables and `NYLORUN_TRACE_CONTENT`. */
+/** Traces, from the standard `OTEL_*` variables. */
 export interface TraceConfig {
-  /** `OTEL_SERVICE_NAME` (default `nylorun`) and `OTEL_RESOURCE_ATTRIBUTES`. */
+  /** `OTEL_SERVICE_NAME` (default `nylorun-runtime`) and `OTEL_RESOURCE_ATTRIBUTES`. */
   resource: TraceResource;
-  /** The content kinds spans carry: none by default. */
+  /**
+   * The content kinds spans carry: none by default, all of them with
+   * `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY` (`parseTraceContent`).
+   */
   content: TraceContentKind[];
   /** Where the projector posts: the traces URL and `OTEL_EXPORTER_OTLP_HEADERS`. */
   export?: { url: string; headers: Record<string, string> };
@@ -359,7 +407,7 @@ export interface ObjectStoreConfig {
 }
 
 /**
- * The Tenant a Host creates when its database holds none (tenancy.md §4). Later starts open the
+ * The Tenant a Host creates when its database holds none. Later starts open the
  * Tenant the database holds; only principals missing from it are added.
  */
 export interface TenantSettings {
@@ -367,6 +415,12 @@ export interface TenantSettings {
   id?: string;
   /** `NYLORUN_TENANT_NAME`. Default `default`. */
   name: string;
+  /**
+   * `NYLORUN_TENANT_CREATION=on`: the Tenant's management key may create, list and delete hosted
+   * Tenants in the same database (`/v1/tenants`). Default `off`: the routes are not there. Hosted
+   * Tenants the database already holds are served either way.
+   */
+  creation?: boolean;
   /**
    * `NYLORUN_IDENTITY_FILE`: the identity file listing the trusted issuers (Host feature
    * `trusted-issuers`), read once at boot (`host/main.ts`). Absent: no issuer is trusted.
@@ -589,13 +643,28 @@ function parseListen(env: EnvSnapshot): ContainerListen | undefined {
 
 const IDENTITY_KEY = /^publickeyv1_[1-9A-HJ-NP-Za-km-z]{32,64}$/;
 
+/**
+ * The keys Restate signs with: NYLORUN_RESTATE_IDENTITY_KEY (`publickeyv1_…`, comma-separated),
+ * and NYLORUN_RESTATE_IDENTITY_KEY_FILE, a PEM of the key (Restate's private key as the Helm chart
+ * mounts it, or the public key) whose `publickeyv1_…` the Runtime computes.
+ */
 function parseIdentityKeys(env: EnvSnapshot): string[] | undefined {
   const raw = read(env, "NYLORUN_RESTATE_IDENTITY_KEY");
-  if (raw === undefined) return undefined;
-  const keys = raw
+  const file = read(env, "NYLORUN_RESTATE_IDENTITY_KEY_FILE");
+  if (raw === undefined && file === undefined) return undefined;
+  const keys = (raw ?? "")
     .split(",")
     .map((key) => key.trim())
     .filter((key) => key !== "");
+  if (file !== undefined) {
+    try {
+      keys.push(restateIdentityKeyOf(readFileSync(file, "utf8")));
+    } catch (error) {
+      throw new StackConfigError(
+        `NYLORUN_RESTATE_IDENTITY_KEY_FILE ${file} is not an Ed25519 PEM: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   for (const key of keys)
     if (!IDENTITY_KEY.test(key))
       throw new StackConfigError(
@@ -613,6 +682,8 @@ export function parseStackConfig(
   const tuning = parseTuning(env);
   if (services.has("harness"))
     return { services, harness: parseHarnessService(env), endpoints: {}, ...(tuning ? { tuning } : {}) };
+  if (services.has("computer"))
+    return { services, computer: parseComputerService(env), endpoints: {}, ...(tuning ? { tuning } : {}) };
   // The image sets NYLORUN_LISTEN_*: only the API's processes read them.
   const servesApi = services.has("core") || services.has("loop");
   const listen = servesApi ? parseListen(env) : undefined;
@@ -680,7 +751,17 @@ export function parseStackConfig(
   const modelHostIdentity = parseModelHostIdentity(env);
   const credentialProvider = servesApi || services.has("egress") ? parseCredentialProvider(env) : undefined;
   const objectStore = parseObjectStore(env);
-  const traces = services.has("core") ? parseTraces(env) : undefined;
+  const warnings: SettingWarning[] = [];
+  const traces = services.has("core") ? parseTraces(env, warnings) : undefined;
+  const gateway = services.has("gates") || services.has("keys") || services.has("egress");
+  const telemetry =
+    servesApi || gateway
+      ? parseTelemetry(env, warnings, {
+          serviceName: gateway ? GATEWAY_SERVICE_NAME : DEFAULT_SERVICE_NAME,
+          // A local Host (no NYLORUN_LISTEN_*) serves /metrics on loopback, as it does its API.
+          prometheusHost: servesApi && !listen ? "127.0.0.1" : "0.0.0.0",
+        })
+      : undefined;
   const removedResolverVariables = Object.keys(env)
     .filter((name) => name.startsWith(REMOVED_RESOLVER_PREFIX) && read(env, name) !== undefined)
     .sort();
@@ -707,6 +788,8 @@ export function parseStackConfig(
     ...(credentialProvider ? { credentialProvider } : {}),
     ...(objectStore ? { objectStore } : {}),
     ...(traces ? { traces } : {}),
+    ...(telemetry ? { telemetry } : {}),
+    ...(warnings.length ? { warnings } : {}),
     ...(tuning ? { tuning } : {}),
   };
 }
@@ -725,19 +808,89 @@ function parseTuning(env: EnvSnapshot): StackConfig["tuning"] {
 }
 
 /**
- * `StackConfig.traces` (R7.2). The OTLP endpoint is the collector's base URL, to which
+ * `StackConfig.traces`. The OTLP endpoint is the collector's base URL, to which
  * `/v1/traces` is added; `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full URL and wins. Headers
  * and resource attributes are `key=value` lists separated by commas, values percent-encoded (the
  * OTel SDK environment specification).
  */
-function parseTraces(env: EnvSnapshot): TraceConfig | undefined {
-  const traces = parseUrl(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ["http:", "https:"]);
-  const base = parseUrl(env, "OTEL_EXPORTER_OTLP_ENDPOINT", ["http:", "https:"]);
-  const url = traces ?? (base === undefined ? undefined : `${base.replace(/\/+$/, "")}/v1/traces`);
+function parseTraces(env: EnvSnapshot, warnings: SettingWarning[]): TraceConfig | undefined {
+  const target = otlpTarget(env, "traces");
   const resource = keyValues(env, "OTEL_RESOURCE_ATTRIBUTES");
-  const all = read(env, "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT")?.toLowerCase() === "true";
-  const content = new Set<TraceContentKind>(all ? TRACE_CONTENT_KINDS : []);
-  for (const kind of (read(env, "NYLORUN_TRACE_CONTENT") ?? "").split(",").map((part) => part.trim())) {
+  const { content, set } = parseTraceContent(env, warnings);
+  const serviceName = read(env, "OTEL_SERVICE_NAME") ?? resource["service.name"];
+  // Nothing set: the defaults (`service.name` nylorun-runtime, no content, no export).
+  if (target === undefined && serviceName === undefined && Object.keys(resource).length === 0 && !set)
+    return undefined;
+  return {
+    resource: {
+      serviceName: serviceName ?? DEFAULT_SERVICE_NAME,
+      attributes: resource,
+    },
+    content,
+    ...(target ? { export: { url: target.url, headers: { ...target.headers } } } : {}),
+  };
+}
+
+/** The values of `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` (the GenAI conventions). */
+export const CAPTURE_CONTENT_VALUES = ["NO_CONTENT", "SPAN_ONLY", "EVENT_ONLY", "SPAN_AND_EVENT"] as const;
+
+/**
+ * The content spans carry, from `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`, read
+ * without regard to case: `NO_CONTENT` (the default) none, `SPAN_ONLY` every kind. The event forms
+ * wait for OTLP logs: `EVENT_ONLY` acts as `NO_CONTENT` and `SPAN_AND_EVENT` as `SPAN_ONLY`, with a
+ * warning; an unknown value is `NO_CONTENT`, with a warning, never a failed start.
+ *
+ * For one release the old variables still work when the new one is unset, each with a deprecation
+ * warning: `NYLORUN_TRACE_CONTENT`'s kinds (an unknown kind still stops the start, as before) and
+ * `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`, every kind. Set beside the new one,
+ * they are ignored. `set` says whether any of them is set.
+ */
+export function parseTraceContent(
+  env: EnvSnapshot,
+  warnings: SettingWarning[] = [],
+): { content: TraceContentKind[]; set: boolean } {
+  const NEW = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT";
+  const KINDS = "NYLORUN_TRACE_CONTENT";
+  const MESSAGES = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT";
+  const raw = read(env, NEW);
+  const kinds = read(env, KINDS);
+  const messages = read(env, MESSAGES);
+  const old = [kinds === undefined ? undefined : KINDS, messages === undefined ? undefined : MESSAGES].filter(
+    (name): name is string => name !== undefined,
+  );
+  const all = [...TRACE_CONTENT_KINDS];
+  if (raw !== undefined) {
+    for (const variable of old)
+      warnings.push({
+        event: "trace_content_deprecated",
+        variable,
+        message: `${variable} is deprecated and ignored beside ${NEW}; remove it`,
+      });
+    const value = raw.toUpperCase();
+    switch (value) {
+      case "NO_CONTENT":
+        return { content: [], set: true };
+      case "SPAN_ONLY":
+        return { content: all, set: true };
+      case "EVENT_ONLY":
+      case "SPAN_AND_EVENT":
+        warnings.push({
+          event: "trace_content_events_unsupported",
+          variable: NEW,
+          message: `${NEW}=${value}: the Runtime does not emit content as events yet, so this acts as ${value === "EVENT_ONLY" ? "NO_CONTENT" : "SPAN_ONLY"}`,
+        });
+        return { content: value === "EVENT_ONLY" ? [] : all, set: true };
+      default:
+        warnings.push({
+          event: "trace_content_unknown",
+          variable: NEW,
+          message: `${NEW} is one of ${CAPTURE_CONTENT_VALUES.join(", ")}, not ${raw}: spans carry no content`,
+        });
+        return { content: [], set: true };
+    }
+  }
+  const content = new Set<TraceContentKind>(messages?.toLowerCase() === "true" ? all : []);
+  for (const kind of (kinds ?? "").split(",").map((part) => part.trim())) {
     if (kind === "") continue;
     if (!(TRACE_CONTENT_KINDS as readonly string[]).includes(kind))
       throw new StackConfigError(
@@ -745,18 +898,113 @@ function parseTraces(env: EnvSnapshot): TraceConfig | undefined {
       );
     content.add(kind as TraceContentKind);
   }
-  const serviceName = read(env, "OTEL_SERVICE_NAME") ?? resource["service.name"];
-  // Nothing set: the defaults (`service.name` nylorun, no content, no export).
-  if (url === undefined && serviceName === undefined && Object.keys(resource).length === 0 && content.size === 0)
-    return undefined;
+  for (const variable of old)
+    warnings.push({
+      event: "trace_content_deprecated",
+      variable,
+      message: `${variable} is deprecated and goes in the next release: set ${NEW}=SPAN_ONLY for content on spans, or NO_CONTENT`,
+    });
+  return { content: TRACE_CONTENT_KINDS.filter((kind) => content.has(kind)), set: old.length > 0 };
+}
+
+/**
+ * Where a signal's OTLP/HTTP exporter posts: `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` as the full
+ * URL, else `OTEL_EXPORTER_OTLP_ENDPOINT` plus `/v1/<signal>`; with `OTEL_EXPORTER_OTLP_HEADERS`
+ * and the signal's own headers over them. Undefined without an endpoint.
+ */
+function otlpTarget(env: EnvSnapshot, signal: "traces" | "metrics"): { url: string; headers: Record<string, string> } | undefined {
+  const upper = signal.toUpperCase();
+  const own = parseUrl(env, `OTEL_EXPORTER_OTLP_${upper}_ENDPOINT`, ["http:", "https:"]);
+  const base = parseUrl(env, "OTEL_EXPORTER_OTLP_ENDPOINT", ["http:", "https:"]);
+  const url = own ?? (base === undefined ? undefined : `${base.replace(/\/+$/, "")}/v1/${signal}`);
+  if (url === undefined) return undefined;
   return {
-    resource: {
-      serviceName: serviceName ?? DEFAULT_SERVICE_NAME,
-      attributes: resource,
-    },
-    content: TRACE_CONTENT_KINDS.filter((kind) => content.has(kind)),
-    ...(url ? { export: { url, headers: keyValues(env, "OTEL_EXPORTER_OTLP_HEADERS") } } : {}),
+    url,
+    headers: { ...keyValues(env, "OTEL_EXPORTER_OTLP_HEADERS"), ...keyValues(env, `OTEL_EXPORTER_OTLP_${upper}_HEADERS`) },
   };
+}
+
+/** The OTLP/HTTP endpoint the OTel SDK uses when none is set, for an exporter named explicitly. */
+const DEFAULT_OTLP_ENDPOINT = "http://localhost:4318";
+
+/**
+ * `StackConfig.telemetry`. Metrics: `OTEL_METRICS_EXPORTER`, a comma list of
+ * `prometheus`, `otlp` and `none` (default `prometheus`, and `otlp` too when an OTLP endpoint is
+ * set; an unknown name is skipped with a warning). Prometheus listens on
+ * `OTEL_EXPORTER_PROMETHEUS_HOST`:`OTEL_EXPORTER_PROMETHEUS_PORT` (default `0.0.0.0:9464`). Spans:
+ * only with an OTLP endpoint, sampled by `OTEL_TRACES_SAMPLER` (default `parentbased_always_on`)
+ * and its `_ARG`; an unknown sampler or ratio is the default, with a warning. `service.name`:
+ * `OTEL_SERVICE_NAME`, then `OTEL_RESOURCE_ATTRIBUTES`' own, then the process's.
+ */
+function parseTelemetry(
+  env: EnvSnapshot,
+  warnings: SettingWarning[],
+  defaults: { serviceName: string; prometheusHost: string },
+): TelemetryConfig {
+  const attributes = keyValues(env, "OTEL_RESOURCE_ATTRIBUTES");
+  const serviceName = read(env, "OTEL_SERVICE_NAME") ?? attributes["service.name"] ?? defaults.serviceName;
+  delete attributes["service.name"];
+  const metricsTarget = otlpTarget(env, "metrics");
+  const named = read(env, "OTEL_METRICS_EXPORTER");
+  const exporters = new Set<string>();
+  if (named === undefined) {
+    exporters.add("prometheus");
+    if (metricsTarget) exporters.add("otlp");
+  } else
+    for (const name of named.split(",").map((part) => part.trim().toLowerCase())) {
+      if (name === "" || name === "none") continue;
+      if (name === "prometheus" || name === "otlp") exporters.add(name);
+      else
+        warnings.push({
+          event: "telemetry_setting_ignored",
+          variable: "OTEL_METRICS_EXPORTER",
+          message: `OTEL_METRICS_EXPORTER lists prometheus, otlp or none, not ${name}: it is skipped`,
+        });
+    }
+  const metrics: { -readonly [K in keyof TelemetryConfig["metrics"]]: TelemetryConfig["metrics"][K] } = {};
+  if (exporters.has("prometheus")) {
+    const rawPort = read(env, "OTEL_EXPORTER_PROMETHEUS_PORT");
+    const port = rawPort === undefined ? 9464 : Number(rawPort);
+    if (!Number.isInteger(port) || port < 0 || port > 65535)
+      throw new StackConfigError(`OTEL_EXPORTER_PROMETHEUS_PORT must be a port (0 to 65535), not ${rawPort}`);
+    metrics.prometheus = { host: read(env, "OTEL_EXPORTER_PROMETHEUS_HOST") ?? defaults.prometheusHost, port };
+  }
+  if (exporters.has("otlp"))
+    metrics.otlp = metricsTarget ?? { url: `${DEFAULT_OTLP_ENDPOINT}/v1/metrics`, headers: keyValues(env, "OTEL_EXPORTER_OTLP_HEADERS") };
+  const tracesTarget = otlpTarget(env, "traces");
+  return {
+    resource: { serviceName, attributes },
+    metrics,
+    ...(tracesTarget ? { traces: { ...tracesTarget, sampler: parseSampler(env, warnings) } } : {}),
+  };
+}
+
+/** `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`; the default for anything else. */
+function parseSampler(env: EnvSnapshot, warnings: SettingWarning[]): { name: TraceSamplerName; ratio: number } {
+  const raw = read(env, "OTEL_TRACES_SAMPLER")?.toLowerCase();
+  let name: TraceSamplerName = "parentbased_always_on";
+  if (raw !== undefined) {
+    if ((TRACE_SAMPLERS as readonly string[]).includes(raw)) name = raw as TraceSamplerName;
+    else
+      warnings.push({
+        event: "telemetry_setting_ignored",
+        variable: "OTEL_TRACES_SAMPLER",
+        message: `OTEL_TRACES_SAMPLER is one of ${TRACE_SAMPLERS.join(", ")}, not ${raw}: parentbased_always_on is used`,
+      });
+  }
+  const arg = read(env, "OTEL_TRACES_SAMPLER_ARG");
+  let ratio = 1;
+  if (arg !== undefined && name.endsWith("traceidratio")) {
+    const parsed = Number(arg);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) ratio = parsed;
+    else
+      warnings.push({
+        event: "telemetry_setting_ignored",
+        variable: "OTEL_TRACES_SAMPLER_ARG",
+        message: `OTEL_TRACES_SAMPLER_ARG is a ratio from 0 to 1, not ${arg}: 1 is used`,
+      });
+  }
+  return { name, ratio };
 }
 
 /** A `key=value,key=value` variable, values percent-decoded; a malformed one is refused. */
@@ -814,9 +1062,13 @@ function parseTenant(env: EnvSnapshot): TenantSettings {
     );
   const identityFile = read(env, "NYLORUN_IDENTITY_FILE");
   const managementKeyFile = read(env, "NYLORUN_MANAGEMENT_KEY_FILE");
+  const creation = read(env, "NYLORUN_TENANT_CREATION") ?? "off";
+  if (creation !== "on" && creation !== "off")
+    throw new StackConfigError(`NYLORUN_TENANT_CREATION must be on or off, not ${creation}`);
   return {
     ...(id ? { id } : {}),
     name: read(env, "NYLORUN_TENANT_NAME") ?? "default",
+    ...(creation === "on" ? { creation: true } : {}),
     ...(identityFile ? { identityFile } : {}),
     ...(managementKeyFile ? { managementKeyFile } : {}),
   };
@@ -833,7 +1085,7 @@ function parseWorkloadToken(env: EnvSnapshot): StackConfig["workloadToken"] {
   return { ...(file ? { file } : {}), ...(origins ? { origins } : {}) };
 }
 
-/** `StackConfig.modelHostIdentity` (ADR-71): each a provider that can use the Host's identity. */
+/** `StackConfig.modelHostIdentity`: each a provider that can use the Host's identity. */
 function parseModelHostIdentity(env: EnvSnapshot): StackConfig["modelHostIdentity"] {
   const raw = read(env, "NYLORUN_MODEL_HOST_IDENTITY");
   if (raw === undefined) return undefined;
@@ -938,7 +1190,18 @@ function parseSandboxes(env: EnvSnapshot): SandboxesConfig | undefined {
     throw new StackConfigError(
       "NYLORUN_SANDBOX_HARNESS_IMAGE is required with NYLORUN_SANDBOXES_URL: the Runtime image sandbox pods copy the engine from (`nylorun start` sets it)",
     );
-  return { url: url.replace(/\/+$/, ""), token, harnessImage };
+  const gatewayUrl = parseUrl(env, "NYLORUN_SANDBOX_GATEWAY_URL", ["http:", "https:"]);
+  const ticketKeyFile = read(env, "NYLORUN_COMPUTER_TICKET_KEY_FILE");
+  if ((gatewayUrl === undefined) !== (ticketKeyFile === undefined))
+    throw new StackConfigError(
+      "NYLORUN_SANDBOX_GATEWAY_URL and NYLORUN_COMPUTER_TICKET_KEY_FILE go together: computers need the sandbox gateway and the key core signs their tickets with",
+    );
+  return {
+    url: url.replace(/\/+$/, ""),
+    token,
+    harnessImage,
+    ...(gatewayUrl && ticketKeyFile ? { computer: { gatewayUrl: gatewayUrl.replace(/\/+$/, ""), ticketKeyFile } } : {}),
+  };
 }
 
 /**
@@ -959,6 +1222,35 @@ function parseHarnessListener(env: EnvSnapshot, tokenRequired = true): HarnessLi
 
 /** What a harness process must not hold: it runs next to agent code. */
 const HARNESS_REFUSED = ["NYLORUN_DATABASE_URL", "NYLORUN_GATES_TOKEN", "NYLORUN_KEYS_URL"];
+
+/**
+ * The engine in a computer, from the variables its template carries: the port, the
+ * ticket key's public half and the file with the actor's name. It holds no Runtime credential.
+ */
+function parseComputerService(env: EnvSnapshot): ComputerServiceConfig {
+  const held = [...HARNESS_REFUSED, "NYLORUN_HARNESS_TOKEN", "NYLORUN_JOIN_TOKEN"].filter((name) => read(env, name) !== undefined);
+  if (held.length > 0)
+    throw new StackConfigError(`--service computer refuses to start with ${held.join(", ")} set: a computer holds no Runtime credential`);
+  const ticketKey = read(env, "NYLORUN_COMPUTER_TICKET_KEY");
+  if (ticketKey === undefined || !ticketKey.includes("PUBLIC KEY"))
+    throw new StackConfigError("NYLORUN_COMPUTER_TICKET_KEY is required for --service computer: the PEM public key tickets are checked with");
+  const nameFile = read(env, "NYLORUN_COMPUTER_NAME_FILE");
+  if (nameFile === undefined)
+    throw new StackConfigError("NYLORUN_COMPUTER_NAME_FILE is required for --service computer: the file holding the actor's name");
+  const rawPort = read(env, "NYLORUN_COMPUTER_PORT");
+  const root = read(env, "NYLORUN_HARNESS_ROOT") ?? "/harness";
+  if (!root.startsWith("/"))
+    throw new StackConfigError(`NYLORUN_HARNESS_ROOT must be an absolute path, not ${root}`);
+  const egressCaFile = read(env, "NYLORUN_SANDBOX_EGRESS_CA_FILE");
+  return {
+    port: rawPort === undefined ? 8080 : parsePort("NYLORUN_COMPUTER_PORT", rawPort),
+    ticketKey,
+    nameFile,
+    root,
+    ...(egressCaFile ? { egressCaFile } : {}),
+    substrate: read(env, "NYLORUN_SANDBOX_SUBSTRATE") === "1",
+  };
+}
 
 /** `StackConfig.harness` from `NYLORUN_HARNESS_*` and `NYLORUN_GATES_URL`. */
 function parseHarnessService(env: EnvSnapshot): HarnessServiceConfig {
@@ -1020,14 +1312,18 @@ function parsePodHost(env: EnvSnapshot, url: string): { config: PodHostConfig; w
   const secure = base.protocol === "https:" || base.protocol === "wss:";
   const origin = `${secure ? "https" : "http"}://${base.host}`;
   const egress = read(env, "NYLORUN_EGRESS_PROXY");
+  const egressCa = read(env, "NYLORUN_SANDBOX_EGRESS_CA_FILE");
   return {
     wsUrl: `${secure ? "wss" : "ws"}://${base.host}/nylorun/harness/v1`,
     config: {
       sandboxId: need("NYLORUN_SANDBOX_ID"),
+      ...(read(env, "NYLORUN_TENANT_ID") ? { tenantId: read(env, "NYLORUN_TENANT_ID")! } : {}),
       podUid: need("NYLORUN_POD_UID"),
       joinFile: need("NYLORUN_SANDBOX_JOIN_FILE"),
       httpUrl: origin,
       ...(egress ? { egressProxy: egress.replace(/\/+$/, "") } : {}),
+      ...(egressCa ? { egressCaFile: egressCa } : {}),
+      ...(read(env, "NYLORUN_SANDBOX_SUBSTRATE") === "1" ? { substrate: true } : {}),
       blocked: blockedAddresses(env),
     },
   };
@@ -1054,7 +1350,13 @@ const REMOVED_RESOLVER_PREFIX = "NYLORUN_RESOLVER_";
 
 /** `StackConfig.egress` from `NYLORUN_EGRESS_LISTEN_*`. CONNECT has no Host header to check. */
 function parseEgress(env: EnvSnapshot): EgressConfig {
-  return { listen: parseListener(env, "NYLORUN_EGRESS_", DEFAULT_EGRESS_LISTEN_PORT) };
+  const keysToken = read(env, "NYLORUN_EGRESS_KEYS_TOKEN");
+  if (keysToken !== undefined && !/^[0-9a-f]{64,}$/i.test(keysToken))
+    throw new StackConfigError("NYLORUN_EGRESS_KEYS_TOKEN must be 32 bytes or more as hex (nylorun local sandbox enable makes it)");
+  return {
+    listen: parseListener(env, "NYLORUN_EGRESS_", DEFAULT_EGRESS_LISTEN_PORT),
+    ...(keysToken === undefined ? {} : { keysToken }),
+  };
 }
 
 /** `StackConfig.modelGate` from `NYLORUN_GATES_URL` and `NYLORUN_GATES_TOKEN`. */

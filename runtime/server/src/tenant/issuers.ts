@@ -1,5 +1,5 @@
 /**
- * Trusted issuers (Host feature `trusted-issuers`, F9 I2): JWTs from the operator's own
+ * Trusted issuers (Host feature `trusted-issuers`): JWTs from the operator's own
  * identity provider, declared in the identity file (`identity-file.ts`), accepted as bearers.
  * A token is one of theirs when its unverified `iss` names a configured issuer; it is then
  * verified like this, and nothing else is tried:
@@ -17,7 +17,7 @@
  *   `maxLifetime`); an `iat` in the future is still refused;
  * - a subject the template renders from scalar claims, valid and not reserved.
  *
- * The result is the `token` AuthScope (F9-D12) with `issuer`: only its expiry ends it. An
+ * The result is the `token` AuthScope with `issuer`: only its expiry ends it. An
  * expired token is `401 token_expired`; every other refusal is `401 credential_invalid`
  * (`resource-server.ts`), its reason logged.
  */
@@ -43,7 +43,7 @@ import {
 /**
  * The longest issuer token read: a bearer arrives in a request's headers, which Node refuses past
  * `http.maxHeaderSize` (16 KiB unless `--max-http-header-size` says otherwise). A dependency's
- * constant, not a limit (B15).
+ * constant, not a limit.
  */
 export const MAX_ISSUER_TOKEN_BYTES = maxHeaderSize;
 /** Subjects the Runtime keeps for itself: never an issuer token's. */
@@ -339,14 +339,17 @@ export async function verifyIssuerToken(
   const subject = renderTemplate(config.subject, (claim) => scalarClaim(payload, claim));
   if (subject === undefined || !isSubject(subject) || RESERVED.has(subject))
     return rejected("issuer_token_subject");
-  const agents = (config.agents ?? []).flatMap((grant) => {
-    const rendered = renderTemplate(grant, (claim) => {
-      const value = scalarClaim(payload, claim);
-      return value !== undefined && GRANT_SEGMENT.test(value) ? value : undefined;
+  const render = (templates: readonly string[]): string[] | "*" => {
+    const rendered = templates.flatMap((grant) => {
+      const value = renderTemplate(grant, (claim) => {
+        const value = scalarClaim(payload, claim);
+        return value !== undefined && GRANT_SEGMENT.test(value) ? value : undefined;
+      });
+      // A grant whose claim is missing or not one id segment reaches nothing.
+      return value === undefined ? [] : [value];
     });
-    // A grant whose claim is missing or not one id segment reaches nothing.
-    return rendered === undefined ? [] : [rendered];
-  });
+    return rendered.includes("*") ? "*" : [...new Set(rendered)];
+  };
   // A `jti` longer than an id the Runtime keeps (`TOKEN_ID_MAX`) is replaced by the token's hash.
   const jti = typeof payload.jti === "string" && payload.jti.length > 0 && payload.jti.length <= TOKEN_ID_MAX
     ? payload.jti
@@ -356,8 +359,10 @@ export async function verifyIssuerToken(
     issuer: config.name,
     subject,
     scopes: scopesOf(config, payload),
-    // `*` reaches every Agent; no grant reaches none.
-    agents: agents.includes("*") ? "*" : [...new Set(agents)],
+    // The agents' names it opens sessions on, and the workspaces it reaches besides its own: `*`
+    // reaches every one; no grant reaches none.
+    agents: render(config.agents ?? []),
+    workspaces: render(config.workspaces ?? []),
     expiresAt: payload.exp! * 1000,
     tokenId: jti,
     ...(verdict.kid !== undefined ? { keyId: verdict.kid } : {}),

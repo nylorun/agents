@@ -49,9 +49,10 @@ try {
       import { createAgUiHandler, toNodeListener } from '@nylorun/agents/ag-ui';
       assert.equal(Agent({id:'isolated',name:'Isolated'}).manifest.id, 'isolated');
       assert.equal(typeof createClient, 'function');
-      assert.equal(typeof sdk.http, 'function');
-      // The Runtime runs no code of the app's: the SDK serves no Action endpoint.
+      // The Runtime runs no code of the app's: the SDK serves no Action endpoint, and declares
+      // no HTTP tool (an API is a remote MCP server's tools).
       assert.equal('createActionHandler' in sdk, false);
+      assert.equal('http' in sdk, false);
       await assert.rejects(import('@nylorun/agents/executor'));
       assert.equal(typeof createAgUiHandler, 'function');
       assert.equal(typeof toNodeListener, 'function');

@@ -1,3 +1,4 @@
+import { CLIENT_LABEL } from "../client-label.js";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { basename, resolve } from "node:path";
@@ -29,6 +30,7 @@ import {
   type ComposeService,
   type DockerRunner,
 } from "./docker.js";
+import { readClusterFile } from "../sandbox/cluster-file.js";
 import type { HarnessMode, SandboxStackEnv } from "./env-file.js";
 import { readAdminKey, readHostConfig, STACK_CLIENT_HOST } from "./host-files.js";
 import { runtimeImageOverridden, stackImages } from "./images.js";
@@ -366,6 +368,7 @@ async function fetchHealth(
 ): Promise<Health | undefined> {
   try {
     const response = await deps.fetch(`${runtimeUrl}/health`, {
+      headers: { ...CLIENT_LABEL },
       signal: AbortSignal.timeout(cliTuning().stack.probeTimeoutMs),
       redirect: "error",
     });
@@ -412,7 +415,7 @@ export interface StackTenant {
   message?: string;
 }
 
-/** `GET /ready` (no key): whether the Tenant is open, and its harnesses (I-D5). */
+/** `GET /ready` (no key): whether the Tenant is open, and its harnesses. */
 interface StackReady {
   ready: boolean;
   tenant: boolean;
@@ -423,7 +426,7 @@ interface StackReady {
 async function fetchReady(deps: StackDeps, runtimeUrl: string): Promise<StackReady | undefined> {
   try {
     const response = await deps.fetch(`${runtimeUrl}/ready`, {
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...CLIENT_LABEL },
       signal: AbortSignal.timeout(cliTuning().stack.probeTimeoutMs),
       redirect: "error",
     });
@@ -888,10 +891,16 @@ async function start(deps: StackDeps, args: readonly string[]): Promise<number> 
     deps.out(`Studio    ${started.studioUrl}`);
     deps.err(STUDIO_SIGN_IN_HINT);
   }
+  // Every sandbox is a pod: without a cluster, only agents of kind none run.
+  if (!(await readClusterFile(ctx.paths.root))) deps.err(NO_PODS_HINT);
   await alsoRunning(ctx);
   deps.err(HELP_HINT);
   return 0;
 }
+
+/** After `start`, for a Tenant whose sandboxes have no cluster yet. */
+const NO_PODS_HINT =
+  "No sandbox pods yet: an agent with a sandbox (runtime kind pod) runs once this Tenant has a Kubernetes cluster. Run nylorun local sandbox enable (nylorun doctor checks for one).";
 
 /** After `start`: the machine's other running Tenants and their memory, on stderr. */
 async function alsoRunning(ctx: Context): Promise<void> {
@@ -978,7 +987,7 @@ export interface StackStatus {
     /** `http://localhost:<port>`: also what an embedding app frames (same site as its own localhost). */
     url?: string;
     state: string;
-    /** Exact origins that may show Studio in a frame (Studio §8.9). */
+    /** Exact origins that may show Studio in a frame. */
     embedOrigins?: string[];
   };
   /** Restate's UI: `url` only while published (`nylorun start --restate-ui`). */
@@ -986,7 +995,7 @@ export interface StackStatus {
   /** The gateway container (the Model Gate), in the combined packing. */
   gateway: { state: string; healthy: boolean };
   /**
-   * Where agent turns, MCP servers and workspaces run (F6.2): `remote`, the harness container,
+   * Where agent turns, MCP servers and workspaces run: `remote`, the harness container,
    * or `in-process`, the runtime container (`NYLORUN_HARNESS` in .env). `connected` counts the
    * harnesses attached to the Tenant, as the Runtime reports them.
    */

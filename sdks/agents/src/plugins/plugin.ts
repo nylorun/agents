@@ -1,4 +1,4 @@
-import type { PartDeclaration, PluginLabel } from "@nylorun/core/define";
+import type { PartDeclaration, PluginLabel, PluginManifest } from "@nylorun/core/define";
 import { skillsDeclaration } from "../skills/skills.js";
 import {
   loadPlugin,
@@ -11,10 +11,11 @@ export interface PluginPart extends PartDeclaration {
 }
 
 /**
- * Read an Agent Plugin package as one part of an agent, for `.plugin()`. Each part it skips
- * (an invalid MCP server or skill) is a process warning, so building or saving its manifest
- * says why the agent has less than the package declares. A stdio MCP server throws: Nylorun
- * accepts remote servers only.
+ * Read an Agent Plugin package as one part of an agent, for `.plugin()`. Each part it skips (a
+ * skill or MCP server that is not valid, a stdio server, which Nylorun does not run, or an
+ * `mcp.json` that is not Agent Plugins 1.0.0) is a process warning, so building or saving its
+ * manifest says why the agent has less than the package declares. Only an invalid `plugin.json`
+ * throws (`PluginError`).
  */
 export function plugin(directory: string): PluginPart {
   const loaded = loadPlugin(directory);
@@ -35,7 +36,8 @@ function warn(loaded: LoadedPlugin): void {
 
 /**
  * The part a plugin adds: its skills and remote MCP servers, each labelled with the plugin's name
- * and version. The plugin itself is not in the manifest; the labels say where each part came from.
+ * and version, and, when it holds files beyond those parts, the plugin with its `files`, mounted
+ * in the sandbox.
  */
 export function partFromPlugin(loaded: LoadedPlugin): PluginPart {
   const label: PluginLabel = {
@@ -44,9 +46,14 @@ export function partFromPlugin(loaded: LoadedPlugin): PluginPart {
   };
   const skills = Object.values(loaded.skills);
   const servers = Object.entries(loaded.mcpServers);
+  const declared = skills.length === 0 ? undefined : skillsDeclaration(skills, label);
+  const mounted: PluginManifest | undefined = loaded.files ? { ...label, files: loaded.files } : undefined;
+  const skillFiles = { ...(declared?.skillFiles ?? {}), ...(loaded.fileSources ?? {}) };
   return {
     id: `plugin:${loaded.name}`,
-    ...(skills.length === 0 ? {} : skillsDeclaration(skills, label)),
+    ...(declared ?? {}),
+    ...(Object.keys(skillFiles).length === 0 ? {} : { skillFiles }),
+    ...(mounted ? { plugins: [mounted] } : {}),
     ...(servers.length === 0
       ? {}
       : {

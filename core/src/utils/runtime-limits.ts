@@ -73,8 +73,8 @@ const JSON_ESCAPE_MAX_BYTES = 6;
  *   to it (`transcriptUpdates`).
  * - `modelCallBytes`: the largest model call body the Model Gate reads.
  * - `modelFileBytes`: the largest file (an image, a text file) the Model Gate sends a model.
- * - `toolAnswerBytes`: the largest answer the Tool Gate keeps of an MCP or HTTP tool
- *   (`mcp.too-large`, `http.too-large` past it), and the largest tool call body it reads.
+ * - `toolAnswerBytes`: the largest answer the Tool Gate keeps of an MCP tool (`mcp.too-large`
+ *   past it), and the largest tool call body it reads.
  * - `harnessStateBytes`: the most state a custom harness may keep per session, as JSON.
  * - `chunkBytes`: the most bytes one chunked Harness API answer carries (`definition.file` and
  *   `artifact.read` with a range, a disk read).
@@ -105,7 +105,7 @@ const harnessLimits = {
  *   endpoint reads a body of one file at this size in base64 and `requestBodyBytes` more
  *   (`inlineBodyBytes`).
  * - `a2aWaitMs`: how long a blocking A2A `SendMessage` waits for its task to end or ask for input.
- * - `errorExcerptChars`: how much of a failed MCP server's or HTTP tool's answer an error quotes.
+ * - `errorExcerptChars`: how much of a failed MCP server's answer an error quotes.
  * - `traceContentBytes`: the most UTF-8 bytes of one content attribute of an exported span.
  *
  * Labels (an Environment's and an artifact's, checked whenever they are set):
@@ -148,10 +148,11 @@ const harnessLimits = {
  *   one attempt, and the longest delay it waits before one.
  *
  * Tools:
- * - `toolAttempts`: how many times an MCP or HTTP tool call is sent, across crashes and lost
- *   hops, before it fails to the model as `tool.interrupted`.
- * - `httpToolTimeoutMs`: the longest `timeoutMs` an HTTP tool may ask for (a tool's default is
- *   60 s), checked when an agent is deployed and when the tool is called.
+ * - `toolAttempts`: how many times an MCP tool call is sent, across crashes and lost hops, before
+ *   it fails to the model as `tool.interrupted`.
+ * - `httpToolTimeoutMs`: no longer used. It bounded an HTTP tool's `timeoutMs`, and HTTP tools
+ *   are no longer supported; it is still accepted and returned, so limits set or stored before
+ *   still read, and it changes nothing.
  * - `mcpSnapshotBytes`: the most JSON a session pins of what its MCP servers said at discovery
  *   (tools with their schemas, instructions), which every `turn.start.mcp` carries. A server that
  *   does not fit is left out, with a diagnostic.
@@ -187,13 +188,16 @@ const harnessLimits = {
  * Sessions:
  * - `sessionQueuedMessages`: the most messages one session's queue holds while its turn runs or
  *   waits (protocol 17); one more is `429 queue_full`.
+ * - `queuedStartMs`: how long queued messages wait for their Agent once no turn holds them and the
+ *   Agent refused their turn's start (its disk being copied, its pod lost, the Agent deleted); the
+ *   start is tried again meanwhile, and after it they fail (`queue.failed`).
  *
- * Flows (`workflows.md` §13):
+ * Flows:
  * - `flowConcurrency`: the most effects one flow turn runs at once; the rest wait their turn.
  * - `flowMapItems`: the most items one map stage may fan out to (`map.too-many-items` past it).
  * - `flowLoopIterations`: the most iterations one loop stage runs (`loop.too-many-iterations`).
  *
- * Agent folders (track T7, checked when a folder is saved, and by the compiler):
+ * Agent folders (checked when a folder is saved, and by the compiler):
  * - `folderFiles`: the most files one agent folder holds.
  * - `folderBytes`: the most bytes its files hold together.
  * - `folderTextFileBytes`: the largest Markdown or JSON file of a folder the compiler reads.
@@ -261,6 +265,7 @@ export const RuntimeLimitsSchema = z
     memoryIndexLines: z.number().int().positive(),
     memoryIndexBytes: z.number().int().positive(),
     sessionQueuedMessages: z.number().int().positive(),
+    queuedStartMs: z.number().int().positive(),
     flowConcurrency: z.number().int().positive(),
     flowMapItems: z.number().int().positive(),
     flowLoopIterations: z.number().int().positive(),
@@ -496,6 +501,7 @@ export const RUNTIME_LIMIT_CEILINGS: { readonly [K in RuntimeLimit]: Ceiling } =
     why: `the payload goes into one record entry, which holds at most ${recordEntryCeiling} bytes`,
   },
   sessionQueuedMessages: counted("entries", "queued messages are counted"),
+  queuedStartMs: counted("milliseconds", "the deadline is reckoned from the clock"),
   flowConcurrency: counted("effects", "running effects are counted"),
   flowMapItems: counted("entries", "items are counted"),
   flowLoopIterations: counted("iterations", "iterations are counted"),
@@ -582,10 +588,11 @@ export const RUNTIME_LIMIT_DEFAULTS: RuntimeLimits = Object.freeze({
   memoryIndexLines: 200,
   memoryIndexBytes: 25 * 1024,
   sessionQueuedMessages: 100,
+  queuedStartMs: 15 * 60_000,
   flowConcurrency: 8,
   flowMapItems: 1_000,
   flowLoopIterations: 100,
-  // T6's fixed values (`AGENT_FOLDER_LIMITS` in `@nylorun/core/folder`).
+  // The compiler's fixed values (`AGENT_FOLDER_LIMITS` in `@nylorun/core/folder`).
   folderFiles: 2_000,
   folderBytes: 50 * 1024 * 1024,
   folderTextFileBytes: 1024 * 1024,

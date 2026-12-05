@@ -4,18 +4,24 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { Agent, createClient } from "@nylorun/agents";
+import { OPTIONAL_HOST_FEATURES } from "@nylorun/core/compatibility";
 import type { LiveEvent } from "@nylorun/core/contracts";
 import type { ModelProvider } from "../../src/core/provider.js";
 import { A2A_EXTENSIONS, keepExtensions, parseExtensions } from "../../src/api/a2a/extensions.js";
 import { pushRetry } from "../../src/api/a2a/push.js";
 import { buildTask, contextSessionId, taskIdOf, updatesOf } from "../../src/api/a2a/tasks.js";
 import { startTestTenant } from "../support/tenant.js";
+import { FaultyStreams } from "../support/faulty-streams.js";
+import { MemoryStreams } from "../../src/streams/memory.js";
 import { startToolServer, type ToolServer } from "../support/tool-server.js";
 import { setToolPolicy } from "../support/tool-policy.js";
 import { deploy } from "../support/agents.js";
+import { setLimits } from "../support/limits.js";
+import { withTestSessionStore } from "../support/store.js";
+import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../../src/tuning.js";
 
 /**
- * The Nylorun A2A profile v2 conformance suite (A2A-E15): what a v2 caller (Nylorun Bot's
+ * The Nylorun A2A profile v2 conformance suite: what a v2 caller (Nylorun Bot's
  * service) relies on, called the way it calls: straight to the Runtime with an application key
  * acting for a subject. Push signatures are verified here with `node:crypto` alone, as a receiver
  * that shares nothing with the Runtime would.
@@ -30,8 +36,10 @@ const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 type Step = { text?: string; call?: { name: string; args: object } };
 const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
   support: { steps: [], closing: "Hello from support." },
-  guarded: { steps: [{ call: { name: "save", args: { note: "hi" } } }], closing: "Saved." },
-  slow: { steps: [{ text: "Starting.", call: { name: "wait", args: {} } }], closing: "Finished." },
+  guarded: { steps: [{ call: { name: "tools__save", args: { note: "hi" } } }], closing: "Saved." },
+  slow: { steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }], closing: "Finished." },
+  // `slow` with a disk (kind virtual), which a disk copy holds.
+  disked: { steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }], closing: "Finished." },
   writer: {
     steps: [{ call: { name: "save_artifact", args: { content: "# Report", name: "report.md" } } }],
     closing: "Wrote the report.",
@@ -68,6 +76,8 @@ interface Received {
 
 let held: Promise<void> = Promise.resolve();
 let runtime: Awaited<ReturnType<typeof startTestTenant>>;
+/** The Tenant's session streams: a test holds their appends to lag behind the record. */
+const streams = new FaultyStreams(new MemoryStreams());
 let service: ToolServer;
 let receiver: Server;
 let receiverBase: string;
@@ -95,13 +105,15 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
   const port = (receiver.address() as AddressInfo).port;
   receiverBase = `http://127.0.0.1:${port}`;
+  // The sweep tries a refused queued start again at every pass (Host feature `queue-recovery`).
+  useHostTuning(hostTuningOf({ sweep: { queueRetryMs: 100 } }));
   runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
     modelProvider: scriptedModel(),
-    sandbox: { backend: "virtual" },
     sweepIntervalMs: 200,
     a2a: { push: { secret: SECRET, allowHosts: [`127.0.0.1:${port}`] } },
+    streams,
   });
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   service = await startToolServer({
@@ -113,26 +125,30 @@ beforeAll(async () => {
   });
   const support = Agent({ id: "support", name: "Support", description: "Answers questions." }).build();
   const guarded = Agent({ id: "guarded", name: "Guarded" })
-    .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+    .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
     .build();
-  const slow = Agent({ id: "slow", name: "Slow" }).tools(service.tool("wait", { input: z.object({}) })).build();
-  for (const agent of [support, guarded, slow]) {
-    await client.agentManifests.save({ agent });
-    await client.agents.put(agent.id, { manifest: agent.id });
-  }
+  const slow = Agent({ id: "slow", name: "Slow" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
+  for (const agent of [support, guarded, slow]) await client.agents.publish({ agent });
   const writer = Agent({ id: "writer", name: "Writer" }).instructions("Write.").build();
   await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, writer, {
     name: "writer",
-    runtime: { kind: "virtual" },
+    runtime: { kind: "pod" },
+  });
+  const disked = Agent({ id: "disked", name: "Disked" }).mcp(service.mcp({ wait: { input: z.object({}) } })).build();
+  await deploy(runtime.url, { ...runtime.headers(), "content-type": "application/json" }, disked, {
+    name: "disked",
+    runtime: { kind: "pod" },
   });
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
 }, 60_000);
 
 afterAll(async () => {
+  useHostTuning(DEFAULT_HOST_TUNING);
   receiver?.closeAllConnections();
   await new Promise((resolve) => receiver?.close(resolve));
   await service?.close();
   await runtime?.close();
+  await streams.close();
 });
 
 interface Call {
@@ -234,7 +250,7 @@ describe("extensions", () => {
     expect(plain.headers.get("a2a-extensions")).toBeNull();
     expect(plain.body.result.status.state).toBe("TASK_STATE_AUTH_REQUIRED");
     expect(plain.body.result.status.message.metadata).toBeUndefined();
-    expect(plain.body.result.status.message.parts).toEqual([{ text: "Approve save?" }]);
+    expect(plain.body.result.status.message.parts).toEqual([{ text: "Approve tools / save?" }]);
     await rpc("CancelTask", { id: task.id }, { agent: "guarded" });
   });
 
@@ -386,6 +402,8 @@ describe("a follow-up to a busy context", () => {
     expect(queued.status.state).toBe("TASK_STATE_SUBMITTED");
     expect(queued.id).not.toBe(first.id);
     expect(queued.contextId).toBe(contextId);
+    // Only a message that asked to steer is told which delivery applied (a2a-steer).
+    expect(queued.metadata?.delivery).toBeUndefined();
     expect((await rpc("GetTask", { id: queued.id }, { agent: "slow" })).body.result.status.state).toBe(
       "TASK_STATE_SUBMITTED"
     );
@@ -414,6 +432,315 @@ describe("a follow-up to a busy context", () => {
   });
 });
 
+describe("a steer to a context (a2a-steer)", () => {
+  it("is a Host feature", () => {
+    expect(OPTIONAL_HOST_FEATURES).toContain("a2a-steer");
+  });
+
+  it("is taken by the busy context's running turn before its next step, and answered steered", async () => {
+    let release!: () => void;
+    held = new Promise((resolve) => (release = resolve));
+    try {
+      const contextId = next("ctx");
+      const first = (
+        await rpc("SendMessage", { message: message("Go", { contextId }), configuration: { returnImmediately: true } }, { agent: "slow" })
+      ).body.result.task;
+      expect(first.status.state).toBe("TASK_STATE_WORKING");
+      const sent = (
+        await rpc(
+          "SendMessage",
+          {
+            message: message("Only the first three", { contextId, metadata: { delivery: "steer" } }),
+            configuration: { returnImmediately: true },
+          },
+          { agent: "slow" }
+        )
+      ).body;
+      expect(sent.error).toBeUndefined();
+      const steered = sent.result.task;
+      expect(steered).toMatchObject({ contextId, status: { state: "TASK_STATE_SUBMITTED" }, metadata: { delivery: "steered" } });
+      expect(steered.id).not.toBe(first.id);
+      // It waits in the session queue marked steer until the turn's next step takes it.
+      const sessionId = contextSessionId("u:org:ada", "slow", contextId);
+      const queuedId = steered.id.split(".").at(-1);
+      const rows = await withTestSessionStore(runtime, (store) => store.tx((t) => t.queuedMessages(sessionId)));
+      expect(rows.find((row) => row.id === queuedId)?.delivery).toBe("steer");
+      release();
+      await until(
+        async () => (await rpc("GetTask", { id: first.id }, { agent: "slow" })).body.result,
+        (task) => task.status.state === "TASK_STATE_COMPLETED"
+      );
+      // The running turn took it before its second step: one turn, and the steered task is that turn's.
+      const taken = await withTestSessionStore(runtime, (store) =>
+        store.tx((t) => t.turnOfQueuedMessage(sessionId, queuedId!))
+      );
+      expect(taken?.turnId).toBe(first.id.split(".").at(-1));
+      const log = (
+        await (await fetch(`${runtime.url}/v1/sessions/${sessionId}/items?limit=200`, { headers: runtime.headers() })).json()
+      ).items as LiveEvent[];
+      expect(log.find((event) => event.type === "queue.taken")?.payload).toMatchObject({
+        queuedMessageIds: [queuedId],
+        step: 2,
+      });
+      expect(new Set(log.filter((event) => event.type === "command.message").map((event) => event.turnId)).size).toBe(1);
+      const done = (await rpc("GetTask", { id: steered.id }, { agent: "slow" })).body.result;
+      expect(done).toMatchObject({ id: steered.id, status: { state: "TASK_STATE_COMPLETED" } });
+    } finally {
+      release();
+    }
+  });
+
+  it("starts a turn on an idle context, answered queued", async () => {
+    const task = (
+      await rpc("SendMessage", { message: message("Hello", { contextId: next("ctx"), metadata: { delivery: "steer" } }) })
+    ).body.result.task;
+    expect(task).toMatchObject({ status: { state: "TASK_STATE_COMPLETED" }, metadata: { delivery: "queued" } });
+  });
+
+  it("is refused for a delivery the endpoint doesn't know", async () => {
+    const refused = await rpc("SendMessage", { message: message("Hello", { metadata: { delivery: "interrupt" } }) });
+    expect(refused.body.error).toMatchObject({ code: -32602 });
+    expect(refused.body.error.message).toContain('"queue", "reject" or "steer"');
+  });
+});
+
+describe("a queued task while the session stream lags behind the record", () => {
+  /** Holds each append to the session streams for `ms`, as the Host's relay lags a commit. */
+  async function lagging<T>(ms: number, run: () => Promise<T>): Promise<T> {
+    streams.beforeAppend = () => new Promise((resolve) => setTimeout(resolve, ms));
+    try {
+      return await run();
+    } finally {
+      streams.beforeAppend = undefined;
+    }
+  }
+  const getTask = async (id: string) => (await rpc("GetTask", { id }, { agent: "slow" })).body.result;
+
+  /** A task that runs in a new context, held until `release` (#585, #586). */
+  async function busy() {
+    let release!: () => void;
+    held = new Promise((resolve) => (release = resolve));
+    const contextId = next("ctx");
+    const first = (
+      await rpc("SendMessage", { message: message("Go", { contextId }), configuration: { returnImmediately: true } }, { agent: "slow" })
+    ).body.result.task;
+    expect(first.status.state).toBe("TASK_STATE_WORKING");
+    return { first, contextId, release };
+  }
+
+  it("answers a follow-up sent with returnImmediately as SUBMITTED (#586)", async () => {
+    const { first, contextId, release } = await busy();
+    try {
+      const queued = await lagging(200, async () => {
+        const sent = (
+          await rpc(
+            "SendMessage",
+            { message: message("And then this", { contextId }), configuration: { returnImmediately: true } },
+            { agent: "slow" }
+          )
+        ).body;
+        expect(sent.error).toBeUndefined();
+        expect(sent.result.task.status.state).toBe("TASK_STATE_SUBMITTED");
+        expect((await getTask(sent.result.task.id)).status.state).toBe("TASK_STATE_SUBMITTED");
+        return sent.result.task;
+      });
+      release();
+      await until(() => getTask(first.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+      await until(() => getTask(queued.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+    } finally {
+      release();
+    }
+  });
+
+  it("answers CancelTask on a queued task as CANCELED, and GetTask agrees (#585)", async () => {
+    const { first, contextId, release } = await busy();
+    try {
+      const queued = (
+        await rpc("SendMessage", { message: message("Then this", { contextId }), configuration: { returnImmediately: true } }, { agent: "slow" })
+      ).body.result.task;
+      await until(() => getTask(queued.id), (task) => task?.status.state === "TASK_STATE_SUBMITTED");
+      await lagging(200, async () => {
+        const cancelled = (await rpc("CancelTask", { id: queued.id }, { agent: "slow" })).body;
+        expect(cancelled.error).toBeUndefined();
+        expect(cancelled.result).toMatchObject({ id: queued.id, status: { state: "TASK_STATE_CANCELED" } });
+        expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_CANCELED");
+      });
+      release();
+      await until(() => getTask(first.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+      expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_CANCELED");
+    } finally {
+      release();
+    }
+  });
+});
+
+describe("a queued task whose turn the workspace refuses to start", () => {
+  /** Holds workspace `agent`'s disk as a snapshot does (`workspace_busy`), or lets it go. */
+  const copying = (agent: string, on: boolean) =>
+    withTestSessionStore(runtime, (store) =>
+      store.tx(async (t) => {
+        await t.environment(agent, { lock: true });
+        const now = new Date();
+        await t.updateEnvironment(
+          agent,
+          {
+            diskOp: on
+              ? { kind: "snapshot", startedAt: now.toISOString(), until: new Date(now.getTime() + 600_000).toISOString() }
+              : null,
+          },
+          now.toISOString()
+        );
+      })
+    );
+  const limits = (queuedStartMs: number) => withTestSessionStore(runtime, (store) => setLimits(store, { queuedStartMs }));
+  const getTask = async (id: string) => (await rpc("GetTask", { id }, { agent: "disked" })).body.result;
+  const itemsOf = async (contextId: string) => {
+    const sessionId = contextSessionId("u:org:ada", "disked", contextId);
+    const page = (await (
+      await fetch(`${runtime.url}/v1/sessions/${sessionId}/items?limit=200`, { headers: runtime.headers() })
+    ).json()) as { items: { type: string; payload: any }[] };
+    return page.items;
+  };
+
+  /**
+   * A task that runs in a new context, a second message queued behind it with a push config, and
+   * the workspace's disk held when the first ends: the second's start is refused, and it waits.
+   */
+  async function refused(path: string) {
+    let release!: () => void;
+    held = new Promise((resolve) => (release = resolve));
+    const contextId = next("ctx");
+    const first = (
+      await rpc(
+        "SendMessage",
+        // The context's session runs in the workspace `disked`, whose disk the test holds.
+        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        { agent: "disked" }
+      )
+    ).body.result.task;
+    const queued = (
+      await rpc(
+        "SendMessage",
+        {
+          message: message("And then this", { contextId }),
+          configuration: { returnImmediately: true, taskPushNotificationConfig: { url: `${receiverBase}${path}` } },
+        },
+        { agent: "disked" }
+      )
+    ).body.result.task;
+    expect(queued.status.state).toBe("TASK_STATE_SUBMITTED");
+    await copying("disked", true);
+    release();
+    await until(() => getTask(first.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+    return { first, queued, contextId };
+  }
+
+  it("waits while the start is refused, and starts once the refusal clears", async () => {
+    const path = "/push/refused-then-started";
+    try {
+      const { queued, contextId } = await refused(path);
+      // Several sweeps try it; each is refused, and the task waits.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_SUBMITTED");
+      expect((await itemsOf(contextId)).map((item) => item.type)).not.toContain("queue.failed");
+      await copying("disked", false);
+      const done = await until(() => getTask(queued.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+      expect(done.history[0].parts).toEqual([{ text: "And then this" }]);
+      await until(() => states(path), (seen) => seen.includes("TASK_STATE_COMPLETED"));
+      expect(states(path)[0]).toBe("TASK_STATE_WORKING");
+    } finally {
+      await copying("disked", false);
+    }
+  });
+
+  it("fails with a reason once the start was refused for longer than queuedStartMs, with a push", async () => {
+    const path = "/push/refused-then-failed";
+    await limits(500);
+    try {
+      const { queued, contextId } = await refused(path);
+      const failed = await until(() => getTask(queued.id), (task) => task.status.state !== "TASK_STATE_SUBMITTED");
+      expect(failed.id).toBe(queued.id);
+      expect(failed.status.state).toBe("TASK_STATE_FAILED");
+      expect(failed.status.message.parts[0].text).toMatch(/never started a turn.*queuedStartMs/);
+      await until(() => states(path), (seen) => seen.includes("TASK_STATE_FAILED"));
+      expect(states(path)).toEqual(["TASK_STATE_FAILED"]);
+      const items = await itemsOf(contextId);
+      const event = items.find((item) => item.type === "queue.failed");
+      expect(event?.payload).toMatchObject({
+        queuedMessageIds: [queued.id.split(".").at(-1)],
+        error: { code: "queue.start_expired", reason: "workspace_busy" },
+      });
+      // Once the disk is free again, nothing starts: the message is gone from the queue.
+      await copying("disked", false);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_FAILED");
+      expect((await itemsOf(contextId)).filter((item) => item.type === "queue.taken")).toEqual([]);
+      // A failed task is not cancelable.
+      const cancel = await rpc("CancelTask", { id: queued.id }, { agent: "disked" });
+      expect(cancel.body.error.code).toBe(-32002);
+    } finally {
+      await copying("disked", false);
+      await limits(15 * 60_000);
+    }
+  });
+
+  it("is taken out of the queue by CancelTask when no task runs, CANCELED with a push", async () => {
+    const path = "/push/refused-then-cancelled";
+    try {
+      const { queued, contextId } = await refused(path);
+      const cancelled = (await rpc("CancelTask", { id: queued.id }, { agent: "disked" })).body.result;
+      expect(cancelled).toMatchObject({ id: queued.id, status: { state: "TASK_STATE_CANCELED" } });
+      await until(() => states(path), (seen) => seen.includes("TASK_STATE_CANCELED"));
+      expect(states(path)).toEqual(["TASK_STATE_CANCELED"]);
+      // Cancelling again answers the same; a freed disk starts nothing.
+      expect((await rpc("CancelTask", { id: queued.id }, { agent: "disked" })).body.result.status.state).toBe(
+        "TASK_STATE_CANCELED"
+      );
+      await copying("disked", false);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_CANCELED");
+      const items = await itemsOf(contextId);
+      expect(items.filter((item) => item.type === "queue.taken")).toEqual([]);
+      expect(items.find((item) => item.type === "queue.cancelled")?.payload).toMatchObject({
+        queuedMessageIds: [queued.id.split(".").at(-1)],
+      });
+      // The context takes a new message at once.
+      const after = (
+        await rpc("SendMessage", { message: message("Fresh", { contextId }), configuration: { returnImmediately: true } }, { agent: "disked" })
+      ).body.result.task;
+      expect(after.status.state).toBe("TASK_STATE_WORKING");
+      await until(() => getTask(after.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+    } finally {
+      await copying("disked", false);
+    }
+  });
+
+  it("is taken out of the queue by CancelTask while the context's task runs", async () => {
+    let release!: () => void;
+    held = new Promise((resolve) => (release = resolve));
+    const contextId = next("ctx");
+    const first = (
+      await rpc(
+        "SendMessage",
+        // The context's session runs in the workspace `disked`, whose disk the test holds.
+        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        { agent: "disked" }
+      )
+    ).body.result.task;
+    const queued = (
+      await rpc("SendMessage", { message: message("Then this", { contextId }), configuration: { returnImmediately: true } }, { agent: "disked" })
+    ).body.result.task;
+    expect(queued.status.state).toBe("TASK_STATE_SUBMITTED");
+    const cancelled = (await rpc("CancelTask", { id: queued.id }, { agent: "disked" })).body.result;
+    expect(cancelled.status.state).toBe("TASK_STATE_CANCELED");
+    expect((await getTask(first.id)).status.state).toBe("TASK_STATE_WORKING");
+    release();
+    await until(() => getTask(first.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
+    expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_CANCELED");
+    expect((await itemsOf(contextId)).filter((item) => item.type === "queue.taken")).toEqual([]);
+  });
+});
+
 describe("interactions over A2A", () => {
   const answer = (task: { id: string; contextId: string }, interactionId: string, approved: boolean) => ({
     message: {
@@ -435,8 +762,8 @@ describe("interactions over A2A", () => {
     expect(open).toEqual({
       interactionId: expect.any(String),
       kind: "approval",
-      prompt: "Approve save?",
-      detail: expect.objectContaining({ tool: "save" }),
+      prompt: "Approve tools / save?",
+      detail: expect.objectContaining({ server: "tools", tool: "save" }),
     });
     expect(JSON.stringify(open)).not.toContain("hi");
     // Text never approves.
@@ -457,7 +784,7 @@ describe("interactions over A2A", () => {
     const items = (await (await fetch(`${runtime.url}/v1/sessions/${sessionId}/items`, { headers: runtime.headers() })).json()) as {
       items: { type: string; payload: any }[];
     };
-    const completed = items.items.find((item) => item.type === "tool.completed" && item.payload.toolName === "save");
+    const completed = items.items.find((item) => item.type === "tool.completed" && item.payload.toolName === "tools__save");
     expect(completed?.payload.policy).toMatchObject({ decision: "ask", approvedBy: expect.stringContaining("u:org:ada") });
   });
 
@@ -553,6 +880,17 @@ describe("the translator", () => {
       { label: "x".repeat(200), state: "weird" },
     ],
   };
+
+  it("sends a computer's wake as environment.state on WORKING updates, and nothing for other backends", () => {
+    const waking = updatesOf(event("environment.state", { state: "creating", backend: "computer" }), view) as any[];
+    expect(waking).toHaveLength(1);
+    expect(waking[0].statusUpdate.status.state).toBe("TASK_STATE_WORKING");
+    expect(waking[0].statusUpdate.metadata["environment.state"]).toEqual({ state: "creating", backend: "computer" });
+    const ready = updatesOf(event("environment.state", { state: "running", backend: "computer" }), view) as any[];
+    expect(ready[0].statusUpdate.metadata["environment.state"]).toEqual({ state: "running", backend: "computer" });
+    expect(updatesOf(event("environment.state", { state: "creating", backend: "virtual" }), view)).toEqual([]);
+    expect(updatesOf(event("environment.state", { state: "stopped", backend: "computer" }), view)).toEqual([]);
+  });
 
   it("sends plan.updated as progress/v1 on a WORKING update, and keeps the latest on the task", () => {
     const updates = updatesOf(event("plan.updated", plan), view) as any[];

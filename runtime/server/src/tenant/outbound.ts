@@ -1,15 +1,15 @@
 /**
- * The Runtime's requests to developer URLs: HTTP tools (`gates/http-tool.ts`) and, through
- * `guardedFetch`, remote MCP servers: one request, no redirects, a bounded answer, and
- * the Host's address policy checked on the address actually connected to, so a DNS answer cannot
- * steer a request somewhere the Host forbids.
+ * The Runtime's requests to developer URLs, through `guardedFetch`: remote MCP servers, A2A push
+ * notifications, inbound files. One request, no redirects, a bounded answer, and the Host's
+ * address policy checked on the address actually connected to, so a DNS answer cannot steer a
+ * request somewhere the Host forbids.
  *
- * The result says whether anything reached the URL. A request that failed before its body was
- * flushed (refused connection, unknown host, TLS failure, a refused address) was `not_sent`;
- * one that failed after (reset, timeout) is `lost`.
+ * A failure says whether anything reached the URL (`OutboundFailed.sent`): a request that failed
+ * before its body was flushed (refused connection, unknown host, TLS failure) was not sent; one
+ * that failed after (reset, timeout) may have been acted on.
  */
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
@@ -26,13 +26,6 @@ export interface OutboundPolicy {
    */
   loopback?: "docker-host";
 }
-
-export type OutboundResult =
-  | { kind: "response"; status: number; headers: IncomingHttpHeaders; body: Buffer }
-  /** The answer was larger than `maxResponseBytes`. */
-  | { kind: "too_large"; status: number }
-  | { kind: "not_sent"; code: string; message: string }
-  | { kind: "lost"; code: string; message: string };
 
 const PRIVATE = new BlockList();
 for (const [network, prefix] of [
@@ -108,88 +101,6 @@ function guardedLookup(policy: OutboundPolicy) {
 }
 
 /**
- * Sends one request to `url` under `policy`: with `method` (default `POST`) and the JSON `body`,
- * or with no body (and no `content-type`) when `body` is undefined, as for a `GET`. Never
- * throws; `signal` aborts the request.
- */
-export async function send(
-  target: string,
-  body: string | undefined,
-  headers: Record<string, string>,
-  options: {
-    policy: OutboundPolicy;
-    signal: AbortSignal;
-    /** The largest answer read: the Tenant's Runtime limit `toolAnswerBytes` for an HTTP tool. */
-    maxResponseBytes: number;
-    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  },
-): Promise<OutboundResult> {
-  const { policy, signal } = options;
-  const limit = options.maxResponseBytes;
-  const url = new URL(target);
-  const refused = refusal(url, policy);
-  if (refused) return { kind: "not_sent", code: "ENDPOINT_ADDRESS_REFUSED", message: refused };
-  const originalHost = url.host;
-  dockerHost(url, policy);
-  const lookup = guardedLookup(policy);
-  return new Promise<OutboundResult>((resolve) => {
-    let sent = false;
-    let settled = false;
-    const finish = (result: OutboundResult) => {
-      if (settled) return;
-      settled = true;
-      resolve(result);
-    };
-    const failed = (error: NodeJS.ErrnoException) =>
-      finish({
-        kind: sent ? "lost" : "not_sent",
-        code: signal.aborted ? "ABORTED" : (error.code ?? error.name),
-        message: signal.aborted ? "The request was aborted" : error.message,
-      });
-    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
-      url,
-      {
-        method: options.method ?? "POST",
-        headers: {
-          ...headers,
-          host: originalHost,
-          ...(body === undefined
-            ? {}
-            : { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) }),
-        },
-        lookup: lookup as never,
-        signal,
-      },
-      (response) => {
-        const status = response.statusCode ?? 0;
-        const chunks: Buffer[] = [];
-        let size = 0;
-        response.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > limit) {
-            // Settle first: destroying the answer reports an error of its own.
-            finish({ kind: "too_large", status });
-            response.destroy();
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.on("end", () =>
-          finish({ kind: "response", status, headers: response.headers, body: Buffer.concat(chunks) }),
-        );
-        response.on("error", failed);
-        response.on("aborted", () => failed(Object.assign(new Error("The answer was cut off"), { code: "ECONNRESET" })));
-      },
-    );
-    request.on("finish", () => {
-      sent = true;
-    });
-    request.on("error", failed);
-    request.end(body);
-  });
-}
-
-/**
  * A refusal of `guardedFetch`: the Host's policy forbids the URL or every address it resolves
  * to. Not a `TypeError`, so callers that read a `TypeError` as a CORS failure (the MCP SDK's
  * discovery) see the refusal instead of trying again.
@@ -208,8 +119,7 @@ export class OutboundFailed extends Error {
     message: string,
     readonly code: string,
     /**
-     * The request was sent in full before it failed, as `send()`'s `lost` (R2b C7): the server
-     * may have acted on it. False for a failure to resolve or connect.
+     * The request was sent in full before it failed: the server may have acted on it. False for a failure to resolve or connect.
      */
     readonly sent = false,
   ) {
@@ -219,7 +129,7 @@ export class OutboundFailed extends Error {
 }
 
 /**
- * A `fetch` under the Host's address policy (F9 C2): the literal-IP and DNS checks of `post`
+ * A `fetch` under the Host's address policy: the literal-IP and DNS checks of `post`
  * on the address actually connected to, `localhost` rewritten for the local stack, no
  * redirects (`redirect: "error"`; a 3xx answer rejects), an answer of at most `maxResponseBytes`
  * and a `timeoutMs` timeout unless the caller passes a signal, both the caller's (a Tenant's
@@ -267,8 +177,8 @@ export function guardedFetch(
     if (body) outgoing["content-length"] = String(body.byteLength);
     return await new Promise<Response>((resolve, reject) => {
       let settled = false;
-      // Set when the request is fully sent, as `send()` does: a failure after it may follow
-      // the server acting on the request.
+      // Set when the request is fully sent: a failure after it may follow the server acting on
+      // the request.
       let delivered = false;
       const settle = (fn: () => void) => {
         if (settled) return;

@@ -35,6 +35,8 @@ describe("B3 /health compatibility cache", () => {
       for (const call of authenticated) {
         expect(call.headers.authorization).toBe(`Bearer ${MANAGEMENT_KEY}`);
         expect(call.headers["nylorun-protocol"]).toBe(String(PROTOCOL_VERSION));
+        // The Runtime's telemetry labels the request by client.
+        expect(call.headers["nylorun-client"]).toBe("sdk");
       }
     } finally {
       await server.close();
@@ -109,8 +111,8 @@ describe("B3 /health compatibility cache", () => {
               ? healthBody()
               : healthBody({
                   protocol: {
-                    min: 19,
-                    max: 19,
+                    min: 20,
+                    max: 20,
                     features: [...PROTOCOL_FEATURES],
                   },
                 }),
@@ -126,7 +128,7 @@ describe("B3 /health compatibility cache", () => {
             status: "rejected",
             code: "protocol_unsupported",
             message: "upgrade",
-            protocol: { min: 19, max: 19, features: [...PROTOCOL_FEATURES] },
+            protocol: { min: 20, max: 20, features: [...PROTOCOL_FEATURES] },
           }),
         );
         return;

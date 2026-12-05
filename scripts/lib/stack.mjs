@@ -21,6 +21,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { root, run } from "./repo.mjs";
+import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 
 /** Tags `ensureImages` builds when no image is named in the environment. */
 export const LOCAL_IMAGES = Object.freeze({
@@ -197,6 +198,19 @@ export async function createStack({
       assert.ok(runtimeUrl, `nylorun start prints the Runtime URL:\n${stdout}`);
       stack.runtimeUrl = runtimeUrl;
       return { runtimeUrl, studioUrl: /^Studio\s+(\S+)/m.exec(stdout)?.[1] };
+    },
+    /**
+     * `nylorun local sandbox enable --no-pull`: this Tenant's sandboxes as pods on the machine's
+     * local cluster (`kind-nylorun`, else OrbStack's or Docker Desktop's; NYLORUN_TEST_KUBE_CONTEXT
+     * names another), every sandbox being one. Pods reach the Docker host at
+     * NYLORUN_TEST_HOST_ADDRESS when set (172.17.0.1 for kind on Linux). The cluster must hold the
+     * images already (`kind load`), as CI loads them.
+     */
+    async enableSandboxes() {
+      const args = ["local", "sandbox", "enable", "--no-pull"];
+      if (env.NYLORUN_TEST_KUBE_CONTEXT) args.push("--context", env.NYLORUN_TEST_KUBE_CONTEXT);
+      if (env.NYLORUN_TEST_HOST_ADDRESS) args.push("--host-address", env.NYLORUN_TEST_HOST_ADDRESS);
+      await stack.nylorun(args, { timeout: 900_000 });
     },
     /** `docker compose` on this Tenant's Compose project; returns stdout. */
     async compose(args, { check = true, echo = false } = {}) {
@@ -390,7 +404,7 @@ const managementKeys = new Map();
 
 /**
  * The Host's one Tenant from `nylorun-operate status`, once it is open, with a key for the
- * checks: the application key `checks` (F9 I1), put with `nylorun tenant keys put checks` once per
+ * checks: the application key `checks`, put with `nylorun tenant keys put checks` once per
  * Tenant in this process and reused after. Putting it again would rotate it, and a linked
  * project's `project` key is never touched. It reaches the Runtime API only; `/v1/tenant/*`
  * takes the management key (`stack.managementKey()`, or `stack.tenant()` for both).
@@ -419,8 +433,8 @@ export async function hostTenant(stack) {
   return { id: tenant.id, key: await key };
 }
 
-/** The protocol the checks speak: the Host accepts 16 only (protocol 16, agents from one manifest). */
-export const PROTOCOL = "16";
+/** The protocol the checks speak: this checkout's clients' (`PROTOCOL_VERSION`). */
+export const PROTOCOL = String(PROTOCOL_VERSION);
 
 /**
  * Headers for the Tenant's APIs (an application key for the Runtime API, a management key for

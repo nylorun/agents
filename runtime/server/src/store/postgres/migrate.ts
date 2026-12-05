@@ -1,5 +1,5 @@
 /**
- * The migrations of a Tenant database (session-store.md §3) and the runner that applies them.
+ * The migrations of a Tenant database and the runner that applies them.
  *
  * drizzle-kit generates the migrations from `schema.ts` into `drizzle/` (SQL files and
  * `meta/_journal.json`); custom SQL migrations carry what it does not model (the schemas,
@@ -103,11 +103,13 @@ export async function assertCurrentLayout(q: Queryable): Promise<void> {
       EXISTS (
         SELECT 1 FROM pg_namespace WHERE starts_with(nspname, ${OLD_TENANT_SCHEMA_PREFIX})
       ) AS tenant_schemas,
+      -- The old layout's record had a Tenant column and no migration journal; this layout's
+      -- record has one too (from migration 0053), always with the journal.
       EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = ${STREAMS_SCHEMA} AND table_name = 'session_events'
           AND column_name = 'tenant_id'
-      ) AS keyed_record,
+      ) AND to_regclass(${`${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`}) IS NULL AS keyed_record,
       to_regclass(${`${TENANT_SCHEMA}.schema_version`}) IS NOT NULL
         OR to_regclass(${`${STREAMS_SCHEMA}.schema_version`}) IS NOT NULL AS versioned`);
   if (row?.tenant_schemas || row?.keyed_record)
@@ -174,6 +176,8 @@ export async function applyMigrations(
         `The database's migration ${index + 1} is not this Runtime's ${migrations[index]!.tag}`,
       );
   });
+  // Migrations read and change every Tenant's rows (row-level security, migration 0054).
+  await tx.execute(sql`SELECT set_config('nylorun.tenant_id', ${"*"}, true)`);
   for (const migration of migrations.slice(applied.length)) {
     try {
       for (const statement of migration.statements)

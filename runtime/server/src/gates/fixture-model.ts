@@ -1,5 +1,5 @@
 /**
- * The fixture model (R4.3): a deterministic, scripted model the Model Gate answers with when the
+ * The fixture model: a deterministic, scripted model the Model Gate answers with when the
  * Tenant's setting `model.fixture` is on (`PUT /v1/tenant/config/seed {fixtureModel: true}`).
  * The gate answers it itself, metered like any model (a `model_usage` row per call, provider
  * `fixture`, tokens counted from the text, cost 0), so every harness that calls the gate is seen
@@ -15,9 +15,9 @@
  * - `fixture:budget`: a `budget_exhausted` failure.
  * - `fixture:slow <seconds>`: a text answer after that long (at most 60 s), or nothing once
  *   the call is aborted, for cancel checks.
- * - Anything else keeps the release demo: with a `lookup_order` tool it looks up order
- *   `demo-123` once, then answers with the result; on a later user message it says what the
- *   first one was; otherwise it says hello.
+ * - Anything else keeps the release demo: with a `lookup_order` tool (an MCP server's
+ *   `<server>__lookup_order` included) it looks up order `demo-123` once, then answers with the
+ *   result; on a later user message it says what the first one was; otherwise it says hello.
  */
 import type { ModelCandidate, ModelFailureOutcome, PromptItem } from "@nylorun/core/harness-api";
 import { FILES_MESSAGE_HEADER } from "@nylorun/harness";
@@ -42,9 +42,9 @@ export async function fixtureAnswer(call: RuntimeModelCall, signal?: AbortSignal
   if (marker) return scripted(call, marker[1]!, marker[2]?.trim() ?? "", last, signal);
   if (last?.kind === "tool-result") return candidate(call, `Order lookup complete: ${textOf(last.content, true)}`);
   if (users.length > 1) return candidate(call, `I remember: ${textOf(users[0]!.content)}`);
-  if (!call.tools.some((tool) => tool.name === "lookup_order"))
-    return candidate(call, "Hello from the fixture model.");
-  return candidate(call, [{ type: "tool-call", id: "fixture_lookup", name: "lookup_order", args: { orderId: "demo-123" } }]);
+  const lookup = call.tools.find((tool) => tool.name === "lookup_order" || tool.name.endsWith("__lookup_order"));
+  if (!lookup) return candidate(call, "Hello from the fixture model.");
+  return candidate(call, [{ type: "tool-call", id: "fixture_lookup", name: lookup.name, args: { orderId: "demo-123" } }]);
 }
 
 async function scripted(

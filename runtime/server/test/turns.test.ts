@@ -1,5 +1,5 @@
 /**
- * The turn index (A2A design §9, Host feature `turns`): each turn's row is written with the
+ * The turn index (Host feature `turns`): each turn's row is written with the
  * events that change it, so it agrees with the session's log through completion, failure,
  * cancellation and a pause for approval; `GET /v1/turns` pages the rows in the order they
  * changed, one session's or the whole feed, scoped to the caller; and the migration's backfill
@@ -11,7 +11,7 @@ import { Agent } from "@nylorun/agents";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import { sql } from "drizzle-orm";
 import type { ModelProvider } from "../src/core/provider.js";
-import { database } from "../src/store/postgres/db.js";
+import { scopeTo, database } from "../src/store/postgres/db.js";
 import { shippedMigrations } from "../src/store/postgres/migrate.js";
 import { deploy, openSession } from "./support/agents.js";
 import { testTenantPool, withTestSessionStore } from "./support/store.js";
@@ -42,7 +42,7 @@ const model: ModelProvider = async (effect, signal) => {
     });
   if (last === "save" && !prompt.some((item) => item.kind === "tool-result"))
     return {
-      output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "save", args: { note: "hi" } }],
+      output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "tools__save", args: { note: "hi" } }],
     };
   return { output: [{ type: "text", text: `answered ${last}` }] };
 };
@@ -64,7 +64,7 @@ beforeAll(async () => {
     app,
     Agent({ id: "guarded", name: "Guarded" })
       .instructions("Save.")
-      .tools(service.tool("save", { input: z.object({ note: z.string() }) }))
+      .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
       .build(),
   );
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
@@ -409,6 +409,8 @@ describe("the backfill migration", () => {
     expect(live.length).toBeGreaterThanOrEqual(7);
     const backfill = shippedMigrations().find((migration) => migration.tag === "0041_turn_index_backfill")!;
     await db.transaction(async (tx) => {
+      // As the Runtime migrates: the rows it writes take the transaction's Tenant.
+      await scopeTo(db, tx, runtime.tenantId);
       await tx.execute(sql`DELETE FROM nylorun.turns`);
       for (const statement of backfill.statements) if (statement.trim()) await tx.execute(sql.raw(statement));
     });

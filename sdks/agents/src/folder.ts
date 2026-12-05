@@ -1,9 +1,9 @@
 /**
- * Agent folders (track T6, D79): a folder of Markdown and JSON (`AGENT.md`, `mcp.json`,
+ * Agent folders: a folder of Markdown and JSON (`AGENT.md`, `mcp.json`,
  * `runtime.json`, `skills/`, `tools/`, `triggers/`, `files/`) that `@nylorun/core/folder`
  * compiles into agent manifest v8. `packFolder(dir)` (`folder-pack.ts`, Node only) lists it with
  * each file's size and hash, `checkFolder` compiles it offline with the same compiler the Runtime
- * runs, and `client.agentManifests.saveFolder` sends it by hash, so the Runtime keeps the folder
+ * runs, and `client.agents.publishFolder` sends it by hash, so the Runtime keeps the folder
  * as the version's source. This module loads neither the file system nor the compiler, whose
  * YAML parser needs Node: the client entry loads it, and `checkFolder` (`folder-check.ts`) only
  * when a folder is sent.

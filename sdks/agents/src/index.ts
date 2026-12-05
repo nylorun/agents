@@ -42,10 +42,9 @@ export {
   isBuiltWorkflow,
   flow,
   tool,
-  http,
   defineSchema,
   ToolError,
-  // The harness section `agentManifests.save` makes from a built agent or flow, and the gaps the
+  // The harness section `agents.publish` makes from a built agent or flow, and the gaps the
   // Runtime refuses between a manifest's two sections, for code that builds a manifest itself.
   harnessSectionOf,
   sectionGaps,
@@ -56,7 +55,6 @@ export type {
   Named,
   LoopOptions,
   StageOptions,
-  HttpTarget,
 } from "@nylorun/core/define";
 export type {
   AgentOptions,
@@ -75,6 +73,11 @@ export type {
 export type {
   SessionPage,
   SessionListItem,
+  SessionSummary,
+  ListSessionsResponse,
+  SessionAgent,
+  DeleteSessionResponse,
+  DeleteSessionsResponse,
   SessionManifestView,
   HistoryPage,
   SessionUsageTotals,
@@ -84,20 +87,28 @@ export type {
   CostSplit,
   ModelCall,
   ModelCallsPage,
-  AgentPage,
   ToolCall,
+  TurnTrace,
+  OtlpSpan,
   ToolCallsPage,
   LiveEvent,
   SessionEvent,
   SessionEventOf,
   EventType,
   SessionCommand,
+  MessageContextItem,
   SubjectScope,
-  AgentView,
+  WorkspaceView,
+  WorkspacePage,
+  WorkspaceMetadata,
+  WorkspaceEvent,
+  WorkspaceEventType,
+  PutWorkspaceRequest,
+  PatchWorkspaceRequest,
+  DeleteWorkspaceResponse,
+  AgentVersionPin,
   AgentState,
   AgentAttention,
-  AgentEvent,
-  AgentEventType,
   EgressRunningTurn,
   EnvironmentKind,
   EnvironmentRecipe,
@@ -107,16 +118,13 @@ export type {
   AgentRestore,
   AgentDiskVersions,
   RestoreAgentRequest,
-  AgentForkPlan,
-  AgentMovePlan,
-  RestartAgentRequest,
-  ForkAgentRequest,
-  ForkAgentResponse,
-  DeleteAgentResponse,
-  PutAgentRequest,
   PutAgentSecretRequest,
   PutAgentSecretValueRequest,
   AgentManifestV8,
+  AgentManifestV9,
+  AgentPluginSection,
+  RuntimeConfiguration,
+  RuntimePluginEntry,
   AgentManifestFile,
   HarnessManifestFile,
   RuntimeManifestFile,
@@ -144,23 +152,21 @@ export type {
   ArtifactTree,
   ArtifactDiff,
   FolderEntry,
-  TriggerView,
-  TriggerOrigin,
-  TriggerRun,
-  TriggerRunPage,
-  TriggerToolInput,
-  TriggerToolOutput,
-  TenantRun,
 } from "@nylorun/core/contracts";
 export {
-  AGENT_EVENT_TYPES,
+  WORKSPACE_EVENT_TYPES,
   AGENT_FOLDER_MEDIA_TYPE,
+  EVENT_LAYERS,
+  eventLayer,
   AGENT_STATES,
   COMPUTE_STATES,
   RUNTIME_LIMIT_DEFAULTS,
   SUBJECT_SCOPES,
+  isWorkspaceId,
+  parseAgentRef,
 } from "@nylorun/core/contracts";
 export type {
+  EventLayer,
   AgentHarnessSection,
   HarnessSection,
   HarnessSkill,
@@ -183,10 +189,12 @@ export type {
   CommandOptions,
   CreateSessionOptions,
   SessionSandbox,
-  AgentFilter,
-  AgentInput,
-  AgentSecretInput,
-  AgentSecretRouting,
+  SessionFilter,
+  WorkspaceFilter,
+  WorkspaceInput,
+  WorkspacePatch,
+  WorkspaceSecretInput,
+  WorkspaceSecretRouting,
   RuntimeFileBytes,
   AgentManifestDocument,
   AgentManifestFromAgent,
@@ -196,10 +204,9 @@ export type {
   DefinitionFiles,
 } from "./client.js";
 export {
-  AgentInstancesClient,
-  AgentManifestsClient,
-  AgentMemoriesClient,
-  AgentSecretsClient,
+  AgentDefinitionsClient,
+  WorkspacesClient,
+  WorkspaceSecretsClient,
   ManifestGapsError,
   agentManifest,
   requirementGaps,
@@ -208,7 +215,7 @@ export {
 export { composeManifest, manifestFolders, ComposeError, AGENT_MANIFEST_FILE } from "./compose.js";
 export { AGENT_FOLDER_FILE, FolderError, FolderInvalidError, diagnosticLine } from "./folder.js";
 export { checkFolder, folderOfManifest, type FolderOfManifest, type FolderOfManifestOptions } from "./folder-check.js";
-// What the model of a turn reads and may call (ADR-100), offline: our engine's own code.
+// What the model of a turn reads and may call, offline: our engine's own code.
 export {
   ENGINE_BLOCK_NAMES,
   previewTurn,
@@ -222,11 +229,10 @@ export type { PackedFolder } from "./folder.js";
 export { packFolder, isAgentFolder, FOLDER_IGNORE_FILE } from "./folder-pack.js";
 export { ignoreMatcher } from "./folder-ignore.js";
 export { AccessClient } from "./access.js";
-export { RunsClient } from "./runs.js";
-export type { TenantRunEvent } from "./runs.js";
 export { resolveConnection, ConnectionError } from "./connection.js";
 export type { ResolvedConnection } from "./connection.js";
 export { RuntimeError, IncompatibleRuntimeError } from "./http.js";
+export { SSEIdleTimeoutError, SSEStreamClosedError, SSE_MAX_EMPTY_CONNECTIONS } from "./sse.js";
 export type { Destination, IncompatibleReason, TokenSource } from "./http.js";
 export { loadMcpServers, loadPlugin, PluginError } from "./plugins/load.js";
 export type { LoadedPlugin, PluginDiagnostic } from "./plugins/load.js";

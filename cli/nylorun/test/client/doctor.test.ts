@@ -41,25 +41,17 @@ async function runtime(report: unknown): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-const probes = [
-  {
-    name: "virtual",
-    isolation: "process",
-    available: true,
-    reason: "emulated shell in the Runtime process (not a VM)",
-  },
-];
-
 const report = {
   preference: "auto",
-  backend: "virtual",
-  isolation: "process",
-  reason: "emulated shell in the Runtime process (not a VM)",
-  probes,
+  backend: "local",
+  isolation: "container",
+  reason: "every sandbox is a pod on the Tenant's cluster",
+  probes: [],
   defaultImage: "python:3.13-slim",
+  cluster: { namespace: "nylorun-sbx-shop", context: "kind-nylorun", ready: true, backend: "agent-sandbox", controllerVersion: "v1.0.10" },
 };
 
-it("F2-4: doctor sandbox prints Tenant API report (snapshot)", async () => {
+it("doctor sandbox prints Tenant API report (snapshot)", async () => {
   const url = await runtime(report);
   const deps = testDeps(await temporaryHome(), {
     fetch: (input, init) => fetch(input, init),
@@ -67,10 +59,30 @@ it("F2-4: doctor sandbox prints Tenant API report (snapshot)", async () => {
   deps.env = { ...deps.env, NYLORUN_RUNTIME_URL: url, NYLORUN_MANAGEMENT_KEY: "key" };
   await doctorSandbox(deps, { json: false });
   const text = deps.lines.join("\n");
-  expect(text).toContain("virtual");
+  expect(text).toContain("local (container isolation)");
   expect(text).toContain("selected");
-  expect(text).toContain("preference");
+  expect(text).toContain("agent-sandbox v1.0.10, on kind-nylorun, namespace nylorun-sbx-shop, ready");
   expect(text).toMatch(/platform/);
   // The report request names no Tenant: the installation serves one.
   expect(tenantHeaders).toEqual([undefined]);
+});
+
+it("doctor sandbox prints the limits in force: effective, or config from a Runtime before #588", async () => {
+  const limits = { network: ["github.com", "pypi.org"], idle: "15m", environments: 100 };
+  for (const sent of [
+    // `config` is what the Tenant set; `effective` is in force.
+    { ...report, config: { limits: { network: ["github.com", "pypi.org"] } }, effective: { limits } },
+    // An older Runtime sent the settings in force as `config`.
+    { ...report, config: { limits } },
+  ]) {
+    const url = await runtime(sent);
+    const deps = testDeps(await temporaryHome(), {
+      fetch: (input, init) => fetch(input, init),
+    });
+    deps.env = { ...deps.env, NYLORUN_RUNTIME_URL: url, NYLORUN_MANAGEMENT_KEY: "key" };
+    await doctorSandbox(deps, { json: false });
+    expect(deps.lines.find((text) => text.trim().startsWith("limits"))).toContain(
+      "idle 15m, 100 Agents, 2 allowed hosts",
+    );
+  }
 });

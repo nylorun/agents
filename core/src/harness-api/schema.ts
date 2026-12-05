@@ -12,7 +12,13 @@ import {
   HARNESS_ERROR_CODES,
 } from "./messages.js";
 import { HarnessApiError } from "./errors.js";
-import { ARTIFACT_NAME_MAX, ENVIRONMENT_KINDS, EffectOutcomeSchema, ModelInputSchema } from "../contracts.js";
+import {
+  ARTIFACT_NAME_MAX,
+  ArtifactAudienceSchema,
+  ENVIRONMENT_KINDS,
+  EffectOutcomeSchema,
+  ModelInputSchema,
+} from "../contracts.js";
 import { HarnessLimitsSchema, RUNTIME_LIMIT_CEILINGS } from "../utils/runtime-limits.js";
 import { SANDBOX_TOOL_NAMES } from "../utils/sandbox.js";
 import { McpFactsSchema, McpSnapshotSchema } from "./mcp.js";
@@ -75,7 +81,9 @@ export const FrameSchema = z.union([
  *   agent declares (`effect.agent`, absent for the root), as the session discovered it
  *   (`turn.start.mcp`); the harness calls it through the Tool Gate. The record refuses one the
  *   session did not discover (`tool.unknown`) or the turn disables (`tool.disabled`).
- * - `http`: the HTTP tool the agent declares as `tool`; the harness calls it through the Tool Gate.
+ * - `http`: an HTTP tool of a manifest saved before (`tool`, its declared name). HTTP tools are no
+ *   longer supported: the record answers the call `completed` with a `tool.unavailable` failure
+ *   saying so, and nothing runs. The kind stays in the schema so such a call still parses.
  * - `sandbox`: one of the sandbox operations (`bash`, `read`, `write`, `edit`, `grep`, `glob`,
  *   named by `toolName`) in the session's sandbox, which the harness runs. Only a session with a
  *   sandbox runs one.
@@ -83,8 +91,7 @@ export const FrameSchema = z.union([
  *   our engine's `load_skill`, `read_artifact` and `tool_search`. Its egress gate is its only
  *   control.
  *
- * Tool policy and approval key on the identity (`server` and `tool`, or the HTTP tool's declared
- * name), never on the model's name. A tool call without a target, or with one the session lacks,
+ * Tool policy and approval key on the identity (`server` and `tool`), never on the model's name. A tool call without a target, or with one the session lacks,
  * fails to the model (`tool.unavailable`), and nothing runs.
  */
 export const EffectTargetSchema = z.discriminatedUnion("kind", [
@@ -97,10 +104,18 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
    * the effect id: `schedule_wake` books the session's next turn; `memory` is a
    * call of the `memory` tool, with Anthropic's memory tool parameters as its input,
    * on the Agent's memories; `triggers` lists, creates and deletes the triggers the session made
-   * (D83, `TriggerToolInputSchema`). Answered at once, unless the Tenant's tool policy holds it
-   * for a person; the harness never executes it.
+   * (`TriggerToolInputSchema`); `update_plan` records the agent's plan (`plan.updated`). Answered
+   * at once, unless the Tenant's tool policy holds it for a person; the harness never executes
+   * it. `ask` and `request_connection` ask a person (a question; an app to connect): the call
+   * waits `pending` while the turn pauses on its interaction, whose id is the effect id, and the
+   * person's `respond` settles it.
    */
-  z.object({ kind: z.literal("runtime"), operation: z.enum(["schedule_wake", "memory", "triggers"]) }).strict(),
+  z
+    .object({
+      kind: z.literal("runtime"),
+      operation: z.enum(["schedule_wake", "memory", "triggers", "update_plan", "ask", "request_connection"]),
+    })
+    .strict(),
 ]);
 
 /**
@@ -113,7 +128,12 @@ export const EffectTargetSchema = z.discriminatedUnion("kind", [
  * A model effect that writes a compaction's summary says so (`purpose: "summary"`): it is no
  * assistant message, and the compaction edit that follows names it (`CompactionFactsSchema`).
  *
- * An agent's tool effect names its `target` (what runs it: for an MCP or HTTP tool, its
+ * An `inputs` effect (revision 4) asks core for the messages steered into the running turn
+ * (`delivery: "steer"`), before a step: core takes them in the transaction that journals the
+ * effect and answers `{value: {events}}` at once, the messages' input events in order (none when
+ * nothing waits). The journal keeps the answer, so a replay takes the same messages at that step.
+ *
+ * An agent's tool effect names its `target` (what runs it: for an MCP tool, its
  * identity) beside the name the model used (`toolName`, for display), and may name the `skill` it
  * ran (a skill tool's skill, or a sandbox call in a skill's folder): the record keeps the skill,
  * and the plugin that brought it, when the agent has that skill. The target is in the request
@@ -134,7 +154,7 @@ export const EffectIntentSchema = z
     turnId: id,
     agentId: id,
     manifestHash: z.string(),
-    kind: z.enum(["model", "tool", "delegation", "agent"]),
+    kind: z.enum(["model", "tool", "delegation", "agent", "inputs"]),
     agent: z.object({ id: z.string(), path: z.string(), delegationId: z.string().optional() }).strict().optional(),
     toolName: z.string().optional(),
     target: EffectTargetSchema.optional(),
@@ -268,7 +288,7 @@ export const RunRoutingSchema = z
     /** The session's pinned manifest: an effect's agent resolves against it. */
     rootManifest: document,
     /**
-     * The session's sandbox: the session, and the Environment whose sandbox it is. `spec` is the
+     * The session's sandbox: the session, and the workspace whose sandbox it is. `spec` is the
      * sandbox spec the session pinned when it opened (`SandboxManifest`); absent, the session has
      * no sandbox, and a `sandbox` call fails.
      */
@@ -282,6 +302,12 @@ export const RunRoutingSchema = z
          * the sentinel `nylorun_managed`, and each `environment_variable`'s value. Never a secret.
          */
         environment: z.record(z.string(), z.string()).optional(),
+        /**
+         * The sandbox is a computer (Harness API 5.6): an Agent Substrate actor whose
+         * engine runs no loop. A harness opens it with `computer.open` and sends its sandbox
+         * calls to it through the sandbox gateway.
+         */
+        computer: z.literal(true).optional(),
       })
       .strict()
       .optional(),
@@ -337,10 +363,11 @@ export const ModelDescriptorSchema = z
   .strict();
 
 /**
- * The Agent a turn runs on (Harness API 5, protocol 16): its id and kind and, when it has a
- * sandbox, the workspace its commands start in. A harness writes the model's instructions and
- * defines its sandbox tools from it; the sandbox's spec is the routing's (`routing.sandbox.spec`).
- * The Agent's runtime section never reaches the harness.
+ * Where a turn runs (Harness API 5): since protocol 19 `id` is the session's workspace's (an
+ * Agent's in protocol 16–18), with its sandbox's kind and, when it has a sandbox, the directory
+ * its commands start in. A harness writes the model's instructions and defines its sandbox tools
+ * from it; the sandbox's spec is the routing's (`routing.sandbox.spec`). The version's runtime
+ * section never reaches the harness.
  */
 export const TurnAgentSchema = z
   .object({
@@ -354,7 +381,7 @@ export const TurnAgentSchema = z
      */
     selfWake: z.boolean().optional(),
     /**
-     * The version the session runs declares `harness.engine.triggers` (D83): our engine offers
+     * The version the session runs declares `harness.engine.triggers`: our engine offers
      * the root agent the `triggers` tool, a `runtime` effect.
      */
     triggers: z.literal(true).optional(),
@@ -374,7 +401,7 @@ export const TurnMemorySchema = z
   .object({
     access: z.enum(["read_write", "read_only"]),
     instructions: z.string().optional(),
-    /** Absent when the version sets `harness.memory.index: false` (ADR-100): nothing is pinned. */
+    /** Absent when the version sets `harness.memory.index: false`: nothing is pinned. */
     index: z.string().optional(),
     truncated: z.boolean(),
     /**
@@ -408,6 +435,11 @@ export const TurnStartSchema = z
      * "connection"`.
      */
     loop: document.optional(),
+    /**
+     * The role the session was opened with (`PUT /v1/sessions/{id}` `role`), so a harness
+     * can use its settings for that role. Absent for a session opened without one.
+     */
+    role: z.string().min(1).max(64).optional(),
     /** The Agent's memory, when the version its session runs sets `harness.memory`. Absent for a flow. */
     memory: TurnMemorySchema.optional(),
     /** The segment's checkpoint; an agent's state has no transcript (`transcript.cursor`). */
@@ -455,8 +487,8 @@ export const TurnStartSchema = z
      */
     model: ModelDescriptorSchema.optional(),
     /**
-     * The Agent the session runs on (Harness API 5; `environment` before): what our engine writes
-     * the sandbox notes and defines the sandbox tools from. Absent for a flow.
+     * The workspace the session runs in (Harness API 5; `environment` before): what our engine
+     * writes the sandbox notes and defines the sandbox tools from. Absent for a flow.
      */
     agent: TurnAgentSchema.optional(),
   })
@@ -548,6 +580,15 @@ export const harnessRequests = {
       })
       .strict(),
   },
+  /**
+   * The hosted Tenants open on the Host, asked by our harness on the Host's own Tenant's
+   * connection: it connects to each of them too, naming it (`Nylorun-Tenant`). Empty on any
+   * other connection.
+   */
+  tenants: {
+    params: empty,
+    result: z.object({ tenants: z.array(id) }).strict(),
+  },
   lease: {
     params: z.object({ slots: z.number().int().positive().optional() }).strict(),
     result: z.object({ run: RunGrantSchema, input: TurnStartSchema }).strict(),
@@ -614,6 +655,28 @@ export const harnessRequests = {
     result: z.object({ base64: z.string() }).strict(),
   },
   /**
+   * Opens the computer of the run's session (Harness API 5.6): `environmentId` must be
+   * the run's `routing.sandbox.environmentId` with `computer: true`. Core wakes it, waits until it
+   * is ready, writes a seed onto a new disk and runs the disk's setup when needed, and answers the
+   * sandbox gateway's URL for it, a ticket the gateway and the computer check, and when the ticket
+   * expires (ms since the epoch). A harness opens it again before then.
+   */
+  "computer.open": {
+    params: runId.extend({ environmentId: id }).strict(),
+    result: z.object({ url: z.string().url(), ticket: z.string().min(1), expiresAt: z.number().int() }).strict(),
+  },
+  /**
+   * Where the computer of the run's session is now (Harness API 5.7), without waking it: the
+   * sandbox gateway's URL for its current incarnation. A restore, a reset or a lost volume's
+   * recovery gives the computer a new volume, and with it a new URL: a harness asks before each
+   * request to the computer and, when the URL is not the one its `computer.open` answered, opens
+   * it again rather than reach the last one. Refused as `computer.open` is for another computer.
+   */
+  "computer.current": {
+    params: runId.extend({ environmentId: id }).strict(),
+    result: z.object({ url: z.string().url() }).strict(),
+  },
+  /**
    * An artifact the run's session may read (the artifact seam, protocol 15): one of the session's
    * own, or a Tenant-wide one its messages named; anything else is `not_found`, alike. The answer
    * carries the version's metadata (`version`, default the latest) and its bytes from `offset`
@@ -677,6 +740,11 @@ export const harnessRequests = {
           size: z.number().int().nonnegative().optional(),
           effectId: id.optional(),
           base64: z.string().optional(),
+          /**
+           * `model` (revision 5): a file stored only for the model to see, never an
+           * output. Only our own engine sends it; core accepts it within v5.
+           */
+          audience: ArtifactAudienceSchema.optional(),
         })
         .strict(),
       runId

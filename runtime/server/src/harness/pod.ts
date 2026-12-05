@@ -1,12 +1,12 @@
 /**
- * The engine in a pod sandbox (F7.2, D42): its credentials. It holds no harness token. Before
+ * The engine in a pod sandbox: its credentials. It holds no harness token. Before
  * each connection to the Harness API it renews its host token (`host/renew`), or, with none or
  * one refused (its epoch moved), exchanges the join token mounted in the pod (`host/join`,
  * read afresh each time: a reset writes a new one). The egress token minted with the host token
  * is the password of the proxy every command gets (`proxyEnv`); both are renewed every
  * `RENEW_MS`, well inside their 15-minute life.
  *
- * The join answer also carries the installation's egress CA (R2c, D50). The engine writes it,
+ * The join answer also carries the installation's egress CA. The engine writes it,
  * after the public roots, to a trust bundle on the pod (`caBundleFile`) and points every
  * command's trust variables at it, so a CLI trusts the leaf egress-gate presents for a host an
  * `environment_secret` is bound to. The bundle is rewritten only when the CA changes.
@@ -17,8 +17,6 @@ import { rootCertificates } from "node:tls";
 import { dirname } from "node:path";
 import type { PodHostConfig } from "../host/stack-config.js";
 import { hostTuning } from "../tuning.js";
-import { RUNTIME_VERSION } from "../version.js";
-import { IMAGE_ENGINE_HEADER, isBuiltinEngine } from "./image-engine.js";
 
 interface Held {
   readonly hostToken: string;
@@ -31,7 +29,7 @@ interface Held {
 /** What to run and copy on a new disk (`sandbox/setup.ts` in core), from the join answer. */
 export interface DiskSetup {
   readonly recipeVersion: number;
-  /** The sha256 of the commands and files (track T3): a marker with another runs the setup again. */
+  /** The sha256 of the commands and files: a marker with another runs the setup again. */
   readonly setupHash?: string;
   readonly commands: readonly { readonly command: string; readonly cwd: string; readonly timeoutMs: number }[];
   readonly files: readonly { readonly index: number; readonly path: string }[];
@@ -47,7 +45,7 @@ export interface DiskSetupReport {
 }
 
 /** The variables CLIs read their trust bundle from: OpenSSL, Node, Python, curl, git, AWS. */
-const TRUST_VARIABLES = [
+export const TRUST_VARIABLES = [
   "SSL_CERT_FILE",
   "NODE_EXTRA_CA_CERTS",
   "REQUESTS_CA_BUNDLE",
@@ -57,8 +55,11 @@ const TRUST_VARIABLES = [
 ] as const;
 
 export interface PodHost {
-  /** A current host token, for the next connection. Throws when neither renewal nor join works. */
-  token(): Promise<string>;
+  /**
+   * A current host token, for the next connection. Throws when neither renewal nor join works,
+   * or when `signal` drops the attempt.
+   */
+  token(signal?: AbortSignal): Promise<string>;
   /** `HTTPS_PROXY` and friends with the current egress token; none before the first join. */
   proxyEnv(): Record<string, string>;
   /** The host epoch of the tokens held. */
@@ -68,7 +69,7 @@ export interface PodHost {
   /** The last join's volume starts from a disk version core writes: no setup runs on it… */
   readonly seeded: boolean;
   /**
-   * …unless it is a fork onto other setup (Q17): the setup runs once core has written the
+   * …unless it is a fork onto other setup: the setup runs once core has written the
    * version, which it does through this engine's connection, so the engine connects first.
    */
   readonly afterSeed: boolean;
@@ -83,6 +84,42 @@ export interface PodHost {
 
 class Refused extends Error {}
 
+/**
+ * The engine's first join, tried again while the edge can't be reached. On Agent Substrate a new
+ * actor can start before its egress policy reaches the egress gateway, so its first request to
+ * the edge fails at the network ("fetch failed"), and an engine that then exited stayed down: an
+ * actor's main process is not restarted the way a pod's container is (2 of 3 first starts on
+ * a GitHub runner). A refusal (400, 401) is final at once; anything else is tried again with a
+ * pause from 250 ms doubling to 5 s, until `budgetMs` (default 4 min, inside the Runtime's 5-minute
+ * ready deadline) has passed.
+ */
+export async function firstJoin(
+  host: Pick<PodHost, "token">,
+  log: (message: string, fields: Record<string, unknown>) => void,
+  options: { budgetMs?: number; firstWaitMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
+): Promise<void> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + (options.budgetMs ?? 240_000);
+  let wait = options.firstWaitMs ?? 250;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await host.token();
+      return;
+    } catch (error) {
+      if (error instanceof Refused || now() + wait > deadline) throw error;
+      log("sandbox_join_retry", { attempt, waitMs: wait, error: error instanceof Error ? error.message : String(error) });
+      await sleep(wait);
+      wait = Math.min(wait * 2, 5_000);
+    }
+  }
+}
+
+/** Whether `error` is the Runtime refusing a join or a renewal (final), not the network. */
+export function isRefused(error: unknown): boolean {
+  return error instanceof Refused;
+}
+
 export function podHost(
   config: PodHostConfig,
   logger: { info(message: string, fields?: Record<string, unknown>): void; warn(message: string, fields?: Record<string, unknown>): void },
@@ -91,14 +128,16 @@ export function podHost(
     renewMs?: number;
     /** Where the engine keeps the volume's id (on the volume): a new volume gets a new one. */
     volumeFile?: string;
-    /** Where the engine writes the trust bundle: the public roots and the egress CA (R2c). */
+    /** Where the engine writes the trust bundle: the public roots and the egress CA. */
     caBundleFile?: string;
-    /** Whether this engine runs from the workload image (default: from where its code is). */
-    imageEngine?: boolean;
+    /**
+     * Agent Substrate's egress CA (`NYLORUN_SANDBOX_EGRESS_CA_FILE`): Substrate's egress
+     * ends TLS for the hosts whose keys it adds, so commands trust it with no proxy in between.
+     */
+    extraCaFile?: string;
   } = {},
 ): PodHost {
   const call = options.fetch ?? fetch;
-  const imageEngine = options.imageEngine ?? isBuiltinEngine(import.meta.url);
   let held: Held | undefined;
   let setup: DiskSetup | undefined;
   let seeded = false;
@@ -106,17 +145,16 @@ export function podHost(
   /** The CA in the bundle on disk, once one is written. */
   let bundled: string | undefined;
 
-  const post = async (path: string, init: { body?: unknown; bearer?: string }): Promise<Held> => {
+  const post = async (path: string, init: { body?: unknown; bearer?: string }, signal?: AbortSignal): Promise<Held> => {
+    const timeout = AbortSignal.timeout(hostTuning().harness.podJoinTimeoutMs);
     const response = await call(`${config.httpUrl}/nylorun/harness/v1/host/${path}`, {
       method: "POST",
       headers: {
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
         ...(init.bearer ? { authorization: `Bearer ${init.bearer}` } : {}),
-        // An engine the workload image carries says which Runtime it came from (ADR-99).
-        ...(path === "join" && imageEngine ? { [IMAGE_ENGINE_HEADER]: RUNTIME_VERSION } : {}),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(hostTuning().harness.podJoinTimeoutMs),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     const text = await response.text();
     if (response.status === 401 || response.status === 400) throw new Refused(`host/${path} refused: ${response.status}`);
@@ -131,7 +169,7 @@ export function podHost(
       seeded?: boolean;
       afterSeed?: boolean;
     };
-    if (typeof body.caCertificate === "string") await writeBundle(body.caCertificate);
+    if (typeof body.caCertificate === "string" || options.extraCaFile) await writeBundle(body.caCertificate ?? "");
     if (path === "join") {
       setup = body.setup;
       seeded = body.seeded === true;
@@ -148,13 +186,22 @@ export function podHost(
 
   const writeBundle = async (ca: string): Promise<void> => {
     const file = options.caBundleFile;
-    if (!file || ca === bundled) return;
+    let extra = "";
+    if (options.extraCaFile) {
+      try {
+        extra = (await readFile(options.extraCaFile, "utf8")).trim();
+      } catch {
+        // Not mounted (yet): the bundle holds the roots and the join's CA.
+      }
+    }
+    const content = [ca.trim(), extra].filter((part) => part !== "").join("\n");
+    if (!file || content === bundled) return;
     await mkdir(dirname(file), { recursive: true });
     // Written beside it and renamed, so a command never reads half a bundle.
     const next = `${file}.${randomUUID()}`;
-    await writeFile(next, `${rootCertificates.join("\n")}\n${ca.trim()}\n`, { mode: 0o644 });
+    await writeFile(next, `${rootCertificates.join("\n")}\n${content}\n`, { mode: 0o644 });
     await rename(next, file);
-    bundled = ca;
+    bundled = content;
   };
 
   /** The volume's id, created on a volume that has none. */
@@ -171,17 +218,22 @@ export function podHost(
     }
   };
 
-  const join = async (): Promise<Held> => {
+  const join = async (signal?: AbortSignal): Promise<Held> => {
     const joinToken = (await readFile(config.joinFile, "utf8")).trim();
     const volume = await volumeId();
-    held = await post("join", {
-      body: {
-        sandboxId: config.sandboxId,
-        podUid: config.podUid,
-        joinToken,
-        ...(volume === undefined ? {} : { volumeId: volume }),
+    held = await post(
+      "join",
+      {
+        body: {
+          sandboxId: config.sandboxId,
+          ...(config.tenantId === undefined ? {} : { tenantId: config.tenantId }),
+          podUid: config.podUid,
+          joinToken,
+          ...(volume === undefined ? {} : { volumeId: volume }),
+        },
       },
-    });
+      signal,
+    );
     logger.info("sandbox_host_joined", { sandboxId: config.sandboxId, epoch: held.epoch });
     return held;
   };
@@ -199,10 +251,10 @@ export function podHost(
     });
   };
 
-  const renew = async (): Promise<Held | undefined> => {
+  const renew = async (signal?: AbortSignal): Promise<Held | undefined> => {
     if (!held) return undefined;
     try {
-      held = await post("renew", { bearer: held.hostToken });
+      held = await post("renew", { bearer: held.hostToken }, signal);
       return held;
     } catch (error) {
       if (error instanceof Refused) {
@@ -222,12 +274,19 @@ export function podHost(
   timer.unref();
 
   return {
-    async token() {
-      const current = (await renew()) ?? (await join());
+    async token(signal?: AbortSignal) {
+      const current = (await renew(signal)) ?? (await join(signal));
       return current.hostToken;
     },
     proxyEnv(): Record<string, string> {
-      if (!config.egressProxy || !held) return {};
+      if (!held) return {};
+      const trustOnly =
+        bundled !== undefined && options.caBundleFile
+          ? Object.fromEntries(TRUST_VARIABLES.map((name) => [name, options.caBundleFile!]))
+          : {};
+      // On Agent Substrate there is no proxy: Substrate's egress adds keys on its own,
+      // and commands only need to trust its CA.
+      if (!config.egressProxy) return options.extraCaFile ? trustOnly : {};
       const url = new URL(config.egressProxy);
       url.username = "nylorun";
       url.password = held.egressToken;
@@ -245,7 +304,7 @@ export function podHost(
         NO_PROXY: "localhost,127.0.0.1",
         no_proxy: "localhost,127.0.0.1",
         // Node's fetch (and corepack's pnpm and yarn) use the proxy only with this set; the engine
-        // drops `*_PROXY` names from the image's own environment, so it comes from here (ADR-92 §10).
+        // drops `*_PROXY` names from the image's own environment, so it comes from here.
         NODE_USE_ENV_PROXY: "1",
       };
     },

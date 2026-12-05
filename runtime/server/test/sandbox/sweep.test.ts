@@ -1,15 +1,16 @@
 /**
  * Sandbox lifecycle driven by the Tenant sweep: idle stop, stale record reset and the
- * once-per-process reconcile (architecture §12.3, "Timers").
+ * once-per-process reconcile ("Timers").
  */
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { AgentManifest, SandboxManifest } from "@nylorun/core/define";
-import { virtualBackend } from "../../src/adapters/sandbox/virtual.js";
+import { localBackend } from "../../src/adapters/sandbox/local.js";
 import { SandboxManager } from "../../src/sandbox/manager.js";
 import { storeSandboxRecords } from "../../src/sandbox/records.js";
+import type { SandboxBackend } from "../../src/sandbox/types.js";
 import { createTestSessionStore } from "../support/store.js";
 
 const roots: string[] = [];
@@ -22,6 +23,30 @@ afterEach(async () => {
 const manifest: AgentManifest = { manifestSchemaVersion: 7, id: "bot" };
 const SPEC: SandboxManifest = { idle: "1m" };
 
+/**
+ * Sandboxes as directories under `root`, one per key, each a workspace the `local` backend runs
+ * commands and files in; removing one deletes its directory.
+ */
+function directories(root: string): SandboxBackend {
+  return {
+    name: "local",
+    isolation: "process",
+    probe: async () => ({ name: "local", isolation: "process", available: true }),
+    unmet: () => undefined,
+    async open(spec) {
+      const workspace = join(root, spec.key);
+      await mkdir(workspace, { recursive: true });
+      return localBackend({ env: { PATH: process.env.PATH }, workspace, shell: "/bin/sh" }).open(spec);
+    },
+    async remove(key) {
+      await rm(join(root, key), { recursive: true, force: true });
+    },
+    async list(prefix) {
+      return (await readdir(root)).filter((name) => name.startsWith(prefix));
+    },
+  };
+}
+
 async function setup() {
   const root = await mkdtemp(join(tmpdir(), "nylorun-sandbox-sweep-"));
   roots.push(root);
@@ -30,8 +55,7 @@ async function setup() {
   const manager = new SandboxManager({
     scope: "tn_sandbox",
     records: storeSandboxRecords(store),
-    backends: [virtualBackend({ root })],
-    preference: "virtual",
+    backends: [directories(root)],
     ephemeral: false,
     emit: (sessionId, _turnId, type, payload) => {
       events.push({ sessionId, type, state: (payload as { state?: string }).state });
@@ -50,7 +74,7 @@ async function setup() {
 }
 
 it("stops a sandbox once it has been idle for its timeout, and reattaches on the next call", async () => {
-  const { store, events, manager, run } = await setup();
+  const { root, store, events, manager, run } = await setup();
   const sessionExists = () => true;
   expect((await run("s1", "a.txt")).kind).toBe("completed");
   const key = manager.keyOf("s1");
@@ -63,6 +87,7 @@ it("stops a sandbox once it has been idle for its timeout, and reattaches on the
 
   // The next call reattaches; the files are still there.
   expect((await run("s1", "b.txt")).kind).toBe("completed");
+  expect((await readdir(join(root, key))).sort()).toEqual(["a.txt", "b.txt"]);
   expect(await store.tx((t) => t.get("sandboxes", key))).toMatchObject({ state: "running" });
   expect(events.filter((e) => e.state === "creating")).toHaveLength(2);
   await manager.close();
@@ -77,8 +102,7 @@ it("marks records of compute it does not hold as stopped and removes sandboxes o
   const restarted = new SandboxManager({
     scope: "tn_sandbox",
     records: storeSandboxRecords(store),
-    backends: [virtualBackend({ root })],
-    preference: "virtual",
+    backends: [directories(root)],
     ephemeral: false,
     emit: () => undefined,
   });
@@ -86,7 +110,7 @@ it("marks records of compute it does not hold as stopped and removes sandboxes o
     t.put("sandboxes", "nylorun-tn_sandbox-stale", {
       key: "nylorun-tn_sandbox-stale",
       sessionId: "kept",
-      backend: "virtual",
+      backend: "local",
       image: "",
       state: "running",
       createdAt: new Date().toISOString(),

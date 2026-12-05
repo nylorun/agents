@@ -3,9 +3,8 @@ import { Agent, VerdictSchema } from "@nylorun/agents";
 import { z } from "zod";
 import { DEEPWIKI_MCP_URL } from "../mcp/agent.js";
 import { EXAMPLES_ROOT } from "../shared/root.js";
-import { tools as clock } from "../shared/tools/catalog/now.js";
-import { serviced, TOOLS_URL } from "../shared/tools/service.js";
-import { Brief, publishBrief } from "./publish.js";
+import { toolsServer, TOOLS_URL } from "../shared/tools/service.js";
+import { Brief, Published } from "./publish.js";
 
 /** The `repo-brief` skill: SKILL.md and the check script the writer runs in the sandbox. */
 export const REPO_BRIEF_SKILLS = projectAsset("agents/repo-brief/skills", EXAMPLES_ROOT);
@@ -14,20 +13,24 @@ export const REPO_BRIEF_SKILLS = projectAsset("agents/repo-brief/skills", EXAMPL
 export type RepoBriefServices = Readonly<{ toolsUrl?: string; mcpUrl?: string }>;
 
 /**
- * Every manifest-only piece in one flow agent (track R2): ask it to brief you on a public
- * GitHub repository, named as owner/repo.
+ * Every manifest-only piece in one agent and the flow it calls: ask it to brief you on a public
+ * GitHub repository, named as owner/repo. The agent passes the request to its subagent `brief`,
+ * a flow:
  *
- *   triage → switch ┬ repo:    map(researcher) → parallel(overview, risks) → loop(writer, editor) → publish_brief
+ *   triage → switch ┬ repo:    map(researcher) → parallel(overview, risks) → loop(writer, editor) → publisher
  *                   └ default: decline
  *
- * The researcher asks DeepWiki's remote MCP server, once per question. The writer follows the
+ * A flow is a tool an agent calls: the Runtime runs `brief` in a session of its own, linked to
+ * the agent's call, and its output (what the publisher published) is the tool's result. The
+ * researcher asks DeepWiki's remote MCP server, once per question. The writer follows the
  * `repo-brief` skill: it writes the brief in the session's sandbox, runs the skill's check
- * script there, and dates the brief with the `now` HTTP tool. The editor verifies each draft,
- * and the last stage is the `publish_brief` HTTP tool. The Runtime runs all of it from the
- * manifest: no code of this project runs during a session, so save it with a runtime that has
- * a sandbox (`agentManifests.save({ agent, runtime: { kind: "virtual" } })`) for the writer's
- * shell, and open the session on an Agent made from it (`createSession({ agent: id })`).
- * Design: docs/design/agent/flow-agents.md
+ * script there, and dates the brief with the `now` tool of the tools service's MCP server
+ * `clock`. The editor verifies each draft, and the publisher publishes it with `publish_brief`,
+ * a tool of the tools service's MCP server `briefs`. The Runtime runs all of it from the
+ * manifest: no code of this project runs during a session, so publish it with a runtime that has
+ * a sandbox (`agents.publish({ agent, runtime: { kind: "pod" } })`) for the writer's shell, and
+ * open a session on it (`createSession({ agent: id })`): the flow's sessions run in the same
+ * workspace.
  */
 export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_URL }: RepoBriefServices = {}) {
   const triage = Agent({
@@ -78,7 +81,7 @@ export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_UR
       "Write the repo brief from the overview and the risks. Load the repo-brief skill and follow it, and date the brief with the now tool. Return the title and the Markdown that passed the check. When you get feedback, fix the brief and check it again.",
     )
     .skills(REPO_BRIEF_SKILLS)
-    .tools(...clock.map((tool) => serviced(tool, toolsUrl)))
+    .mcp({ clock: toolsServer("clock", toolsUrl) })
     .output(Brief);
 
   const editor = Agent({
@@ -90,6 +93,17 @@ export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_UR
       "You check a repo brief. Pass it when its findings are concrete statements and its risks follow from them; otherwise say what to fix.",
     )
     .output(VerdictSchema);
+
+  const publisher = Agent({
+    id: "publisher",
+    name: "Publisher",
+    description: "Publishes the checked brief.",
+  })
+    .instructions(
+      "You get a checked repo brief as its title and Markdown. Publish it with the publish_brief tool, passing the title and the Markdown unchanged, and return what publish_brief answered.",
+    )
+    .mcp({ briefs: toolsServer("briefs", toolsUrl) })
+    .output(Published);
 
   const decline = Agent({
     id: "decline",
@@ -105,14 +119,25 @@ export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_UR
     .map(researcher, { id: "ask" })
     .parallel({ overview, risks }, { id: "review" })
     .loop(writer, { verify: editor, max: 2, id: "draft" })
-    .pipe(publishBrief(toolsUrl));
+    .pipe(publisher);
+
+  const brief = Agent({
+    id: "brief",
+    name: "Brief",
+    description:
+      "Researches a public GitHub repository through DeepWiki, then writes, checks and publishes a brief. Give it the person's request as the task.",
+  })
+    .pipe(triage)
+    .switch({ repo: research, default: decline }, { id: "route" });
 
   return Agent({
     id: "repo-brief",
     name: "Repo brief",
-    description: "Researches a public GitHub repository through DeepWiki, then writes, checks and publishes a brief.",
+    description: "Briefs you on a public GitHub repository, researched through DeepWiki, then written, checked and published.",
   })
-    .pipe(triage)
-    .switch({ repo: research, default: decline }, { id: "route" })
+    .instructions(
+      "Pass the person's request to brief as the task, word for word. Then tell them in one or two sentences what came back: the published brief's title and id, or what brief asked them.",
+    )
+    .subagents(brief)
     .build();
 }

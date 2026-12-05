@@ -1,9 +1,9 @@
 /**
- * egress-gate (F7.2, `gates/egress.ts`): a CONNECT proxy that opens a tunnel only with a live
+ * egress-gate (`gates/egress.ts`): a CONNECT proxy that opens a tunnel only with a live
  * egress token, only to a host the sandbox's spec allows, on 443 or 80, never to an IP literal or
  * a private address. Name resolution and dialling go through test hooks: every allowed name
  * "resolves" to a local echo server, which the hook's address check lets through. Each
- * connection is recorded once (R7.3), on the test Tenant's record.
+ * connection is recorded once, on the test Tenant's record.
  */
 import { createServer as createTcpServer, connect, type Server as TcpServer, type Socket } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -28,6 +28,7 @@ import type { Environment, SandboxPodState } from "../../src/store/types.js";
 import { recordedRows } from "../support/record.js";
 import { clientHelloFor } from "../support/tls-hello.js";
 import { testTenantPool } from "../support/store.js";
+import { startTestTelemetry } from "../support/telemetry.js";
 import { writeSandboxConfig } from "../../src/sandbox/tenant-config.js";
 
 let runs: RunFixture;
@@ -124,7 +125,7 @@ const sockets: Socket[] = [];
 /**
  * Opens a tunnel. On an open 443 tunnel it then sends a ClientHello naming the target, as a TLS
  * client does, and reads the echo server's copy back, so the tunnel is past the gate's SNI check
- * (ADR-92 §11). `serverName` overrides the name sent; `null` sends none.
+ *. `serverName` overrides the name sent; `null` sends none.
  */
 async function tunnel(proxy: EgressGate, target: string, authorization?: string, serverName?: string | null): Promise<Answer> {
   const answer = await send(
@@ -217,6 +218,33 @@ describe("egress-gate", () => {
     expect((await tunnel(proxy, "wild.test:443", basic(raw))).status).toBe(403);
   });
 
+  it("counts each connection once by outcome and refusal reason, and an allowed one's bytes", async () => {
+    const test = startTestTelemetry();
+    try {
+      sandboxes.set("sbx_1", { epoch: 1, allow: ["allowed.test"] });
+      const proxy = await gate();
+      expect((await tunnel(proxy, "allowed.test:443")).status).toBe(407);
+      expect((await tunnel(proxy, "other.test:443", basic(await token()))).status).toBe(403);
+      const allowed = await tunnel(proxy, "allowed.test:80", basic(await token()));
+      expect(await roundTrip(allowed.socket, "ping")).toBe("ping");
+      allowed.socket.end();
+      await closed(allowed.socket);
+      await expect
+        .poll(async () => (await test.points("nylorun.egress.connections")).map((point) => [point.attributes, point.value]))
+        .toEqual([
+          [{ "nylorun.egress.outcome": "refused", "nylorun.egress.reason": "egress_token_missing" }, 1],
+          [{ "nylorun.egress.outcome": "refused", "nylorun.egress.reason": "host_not_allowed" }, 1],
+          [{ "nylorun.egress.outcome": "allowed" }, 1],
+        ]);
+      expect(await test.points("nylorun.egress.bytes")).toEqual([
+        { attributes: { "network.io.direction": "transmit" }, value: 4 },
+        { attributes: { "network.io.direction": "receive" }, value: 4 },
+      ]);
+    } finally {
+      await test.close();
+    }
+  });
+
   it("refuses a host the spec does not allow, and every host when the spec allows none", async () => {
     sandboxes.set("sbx_1", { epoch: 1, allow: ["allowed.test"] });
     sandboxes.set("sbx_2", { epoch: 1, allow: [] });
@@ -231,7 +259,7 @@ describe("egress-gate", () => {
     });
   });
 
-  it("closes a 443 tunnel whose ClientHello names another host, or none, or isn't TLS (ADR-92 §11)", async () => {
+  it("closes a 443 tunnel whose ClientHello names another host, or none, or isn't TLS", async () => {
     sandboxes.set("sbx_1", { epoch: 1, allow: ["allowed.test", "*.wild.test"] });
     const proxy = await gate({ helloMs: 2_000 });
     const raw = await token();
@@ -395,7 +423,7 @@ describe("egress-gate", () => {
   it("runs in the gateway over the Tenant's keys (`--service egress`)", async () => {
     sandboxes.set("sbx_1", { epoch: 1, allow: ["allowed.test"] });
     const vaults: TenantVaults = {
-      // No session on the sandbox binds a shell secret (R2c): every host is a tunnel.
+      // No session on the sandbox binds a shell secret: every host is a tunnel.
       open: async () =>
         ({ tenantId: runs.tenantId, store: runs.store, environmentSecretBound: async () => false }) as unknown as TenantVault,
     };
@@ -439,7 +467,8 @@ async function podAgent(id: string, allow: string[]): Promise<void> {
       {
         id,
         kind: "pod",
-        labels: {},
+        metadata: {},
+        keep: true,
         recipe,
         applied: recipe,
         version: 1,
@@ -515,7 +544,7 @@ async function sessionRows(): Promise<{ sessionId: string; body: Record<string, 
 const egressOf = async (id: string) =>
   (await runs.store.tx((t) => t.agentEvents(id, { types: ["agent.egress"] }))) as Record<string, any>[];
 
-describe("egress-gate events (R7.3, D67)", () => {
+describe("egress-gate events", () => {
   it("records one agent.egress per tunnel, naming the turns that ran when it opened", async () => {
     await podAgent("egress-held", ["allowed.test"]);
     await sessionOn("egress-held-s", "egress-held", "turn-1");
@@ -696,7 +725,8 @@ describe("egress-gate helpers", () => {
     ): Environment => ({
       id,
       kind,
-      labels: {},
+      metadata: {},
+      keep: true,
       recipe: recipe(asked),
       applied: recipe(allow),
       version: 1,
@@ -721,21 +751,22 @@ describe("egress-gate helpers", () => {
       await t.createEnvironment(row("egress-virtual", "virtual", ["example.com"]), 100);
     });
     const store = storeEgressSandboxes(runs.store);
-    expect(await store.live("egress-pod")).toEqual({ epoch: 4, podUid: "pod-7", allow: ["*.example.com"] });
-    expect(await store.live("egress-pod-none")).toEqual({ epoch: 0, allow: [] });
-    expect(await store.live("egress-pod-pending")).toEqual({ epoch: 4, podUid: "pod-7", allow: ["a.example.com"] });
+    expect(await store.live("egress-pod")).toEqual({ epoch: 4, podUid: "pod-7", name: "sbx-x-g0", allow: ["*.example.com"] });
+    expect(await store.live("egress-pod-none")).toEqual({ epoch: 0, name: "sbx-x-g0", allow: [] });
+    expect(await store.live("egress-pod-pending")).toEqual({ epoch: 4, podUid: "pod-7", name: "sbx-x-g0", allow: ["a.example.com"] });
     for (const id of ["egress-pod-deleted", "egress-pod-lost", "egress-virtual", "egress-unknown"])
       expect(await store.live(id), id).toBeUndefined();
   });
 
-  it("reads an owned pod Agent's owner, and the Tenant's egress ceiling once it sets one (CP-E)", async () => {
+  it("reads an owned pod Agent's owner, and the Tenant's egress ceiling once it sets one", async () => {
     const now = new Date().toISOString();
     await runs.store.tx(async (t) => {
       await t.createEnvironment(
         {
           id: "egress-owned",
           kind: "pod",
-          labels: {},
+          metadata: {},
+          keep: true,
           recipe: { harness: "nylorun", lifecycle: {}, network: { allowedHosts: ["a.example.com"] } },
           applied: { harness: "nylorun", lifecycle: {}, network: { allowedHosts: ["a.example.com"] } },
           version: 1,
@@ -756,17 +787,18 @@ describe("egress-gate helpers", () => {
     });
     const store = storeEgressSandboxes(runs.store);
     // No ceiling of the Tenant's own: none is read into the answer.
-    expect(await store.live("egress-owned")).toEqual({ epoch: 2, podUid: "pod-8", allow: ["a.example.com"], owner: "u:org:ada" });
+    expect(await store.live("egress-owned")).toEqual({ epoch: 2, podUid: "pod-8", name: "sbx-o-g0", allow: ["a.example.com"], owner: "u:org:ada" });
     await runs.store.tx((t) => writeSandboxConfig(t, { limits: { network: ["*.example.com", "api.vercel.com"] } }));
     expect(await store.live("egress-owned")).toEqual({
       epoch: 2,
       podUid: "pod-8",
+      name: "sbx-o-g0",
       allow: ["a.example.com"],
       owner: "u:org:ada",
       ceiling: ["*.example.com", "api.vercel.com"],
     });
     // An Agent with no owner is never asked about, so its ceiling is not read.
-    expect(await store.live("egress-pod")).toEqual({ epoch: 4, podUid: "pod-7", allow: ["*.example.com"] });
+    expect(await store.live("egress-pod")).toEqual({ epoch: 4, podUid: "pod-7", name: "sbx-x-g0", allow: ["*.example.com"] });
     await runs.store.tx((t) => writeSandboxConfig(t, {}));
   });
 

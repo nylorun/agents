@@ -23,8 +23,8 @@ it("documents opt-in artifact pages and legacy metadata with the same artifact a
       .filter((p: { in: string }) => p.in === "query")
       .map((p: { name: string }) => [p.name, p]),
   );
-  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId"]);
-  // At most the Tenant's Runtime limit pageItems, checked by the route (B15).
+  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId", "workspace"]);
+  // At most the Tenant's Runtime limit pageItems, checked by the route.
   expect(parameters.limit).toMatchObject({ required: false, schema: { minimum: 1 } });
   expect(parameters.limit.schema.maximum).toBeUndefined();
   expect(op.security).toEqual([{ applicationKey: [] }, { issuerToken: [] }]);
@@ -43,7 +43,7 @@ it("documents opt-in artifact pages and legacy metadata with the same artifact a
 
 it("documents the session reads with the same privileged credentials as serving", () => {
   const access = {
-    "/v1/sessions/{sessionId}/manifest": [["application", "subject"], ["agents:read", "agents:write"]],
+    "/v1/sessions/{sessionId}/manifest": [["application", "subject"], ["agents:read", "agents:publish"]],
     "/v1/sessions/{sessionId}/usage": [["application"], "never"],
     "/v1/sessions/{sessionId}/calls/model": [["application"], "never"],
     "/v1/sessions/{sessionId}/calls/tool": [["application"], "never"],
@@ -58,7 +58,7 @@ it("documents the session reads with the same privileged credentials as serving"
     expect(op["x-nylorun-browser"]).toBeUndefined();
     expect(op["x-nylorun-scopes"]).toEqual(scopes);
   }
-  for (const path of ["/v1/sessions", "/v1/sessions/{sessionId}/items", "/v1/agents"]) {
+  for (const path of ["/v1/sessions", "/v1/sessions/{sessionId}/items", "/v1/workspaces"]) {
     expect(operation("get", path).parameters.find((p: {name: string}) => p.name === "limit").required).toBe(false);
   }
 });
@@ -97,7 +97,7 @@ it("documents session commands for every caller that sends them, with their head
       .filter((parameter: { in: string }) => parameter.in === "header")
       .map((parameter: { name: string; required?: boolean }) => [parameter.name, parameter.required ?? false]),
   );
-  // Protocol 5: no request names the Tenant. W3C trace context joins the caller's trace (R7.4).
+  // Protocol 5: no request names the Tenant. W3C trace context joins the caller's trace.
   expect(headers).toEqual({
     "Nylorun-Protocol": true,
     "Nylorun-Subject": false,
@@ -139,32 +139,30 @@ it("publishes one component per event type, on the nylorun.event/2 envelope", ()
   });
 });
 
-it("documents agent manifests for application keys only, and sandbox tools for no subject", () => {
+it("documents agents for application keys only, and sandbox tools for no subject", () => {
   const reads = [
-    ["get", "/v1/agent-manifests"],
-    ["get", "/v1/agent-manifests/{name}"],
-    ["get", "/v1/agent-manifests/{name}/versions"],
-    ["get", "/v1/agent-manifests/{name}/versions/{version}"],
+    ["get", "/v1/agents"],
+    ["get", "/v1/agents/{name}"],
+    ["get", "/v1/agents/{name}/versions"],
+    ["get", "/v1/agents/{name}/versions/{version}"],
   ] as const;
   const writes = [
-    ["put", "/v1/agent-manifests/{name}"],
-    ["delete", "/v1/agent-manifests/{name}"],
+    ["put", "/v1/agents/{name}"],
+    ["delete", "/v1/agents/{name}"],
   ] as const;
   for (const [method, path] of [...reads, ...writes]) {
     const op = operation(method, path);
     expect(op, `${method} ${path}`).toBeDefined();
-    // A manifest holds an agent's instructions, tools and servers: no token caller reads one.
+    // An agent holds its instructions, tools and servers: no token caller reads one.
     expect(op.security, `${method} ${path}`).toEqual([{ applicationKey: [] }]);
     expect(op["x-nylorun-credentials"], `${method} ${path}`).toEqual(["application", "subject"]);
   }
   for (const [method, path] of reads)
-    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual([
-      "agents:read",
-      "agents:write",
-      "agent-manifests:write",
-    ]);
+    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["agents:read", "agents:publish"]);
   for (const [method, path] of writes)
-    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["agent-manifests:write"]);
+    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["agents:publish"]);
+  // Agent manifests are agents (protocol 19).
+  for (const path of Object.keys(document.paths ?? {})) expect(path).not.toMatch(/^\/v1\/agent-manifests/);
   expect(operation("post", "/v1/sessions/{sessionId}/sandbox/{tool}")["x-nylorun-scopes"]).toBe(
     "never",
   );
@@ -213,26 +211,27 @@ it("documents Tenant settings and credential coverage for management keys only (
   expect(JSON.stringify(document)).not.toContain("tenant:settings");
 });
 
-it("documents the Agent routes for callers that may use sessions or change Agents", () => {
+it("documents the workspace routes for callers that may use sessions or change workspaces", () => {
   const reads = [
-    ["get", "/v1/agents"],
-    ["get", "/v1/agents/{agentId}"],
-    ["get", "/v1/agents/{agentId}/events"],
-    ["get", "/v1/agents/{agentId}/secrets"],
-    ["get", "/v1/agents/{agentId}/secrets/{name}"],
-    ["get", "/v1/agents/{agentId}/versions"],
+    ["get", "/v1/workspaces"],
+    ["get", "/v1/workspaces/{workspaceId}"],
+    ["get", "/v1/workspaces/{workspaceId}/events"],
+    ["get", "/v1/workspaces/{workspaceId}/secrets"],
+    ["get", "/v1/workspaces/{workspaceId}/secrets/{name}"],
+    ["get", "/v1/workspaces/{workspaceId}/versions"],
   ] as const;
   const writes = [
-    ["put", "/v1/agents/{agentId}"],
-    ["delete", "/v1/agents/{agentId}"],
-    ["post", "/v1/agents/{agentId}/stop"],
-    ["post", "/v1/agents/{agentId}/reset"],
-    ["post", "/v1/agents/{agentId}/fork"],
-    ["put", "/v1/agents/{agentId}/secrets/{name}"],
-    ["delete", "/v1/agents/{agentId}/secrets/{name}"],
-    ["post", "/v1/agents/{agentId}/snapshot"],
-    ["post", "/v1/agents/{agentId}/restore"],
-    ["delete", "/v1/agents/{agentId}/versions/{version}"],
+    ["post", "/v1/workspaces"],
+    ["put", "/v1/workspaces/{workspaceId}"],
+    ["patch", "/v1/workspaces/{workspaceId}"],
+    ["delete", "/v1/workspaces/{workspaceId}"],
+    ["post", "/v1/workspaces/{workspaceId}/stop"],
+    ["post", "/v1/workspaces/{workspaceId}/reset"],
+    ["put", "/v1/workspaces/{workspaceId}/secrets/{name}"],
+    ["delete", "/v1/workspaces/{workspaceId}/secrets/{name}"],
+    ["post", "/v1/workspaces/{workspaceId}/snapshot"],
+    ["post", "/v1/workspaces/{workspaceId}/restore"],
+    ["delete", "/v1/workspaces/{workspaceId}/versions/{version}"],
   ] as const;
   for (const [method, path] of [...reads, ...writes]) {
     const op = operation(method, path);
@@ -242,12 +241,23 @@ it("documents the Agent routes for callers that may use sessions or change Agent
   for (const [method, path] of reads)
     expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual([
       "sessions:own",
-      "agents:read",
-      "agents:write",
+      "workspaces:read",
+      "workspaces:write",
     ]);
   for (const [method, path] of writes)
-    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["agents:write"]);
-  // Environments, environment manifests and agent definitions are gone (protocol 16).
+    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["workspaces:write"]);
+  // Agents made from a manifest, their fork and restart, triggers, runs and memories are gone
+  // (protocol 19), and so are Environments (protocol 16).
+  for (const [method, path] of [
+    ["get", "/v1/agents/{agentId}"],
+    ["post", "/v1/agents/{agentId}/fork"],
+    ["post", "/v1/workspaces/{workspaceId}/fork"],
+    ["post", "/v1/workspaces/{workspaceId}/restart"],
+    ["get", "/v1/agents/{agentId}/triggers"],
+    ["get", "/v1/agents/{agentId}/memories"],
+    ["get", "/v1/runs/stream"],
+  ] as const)
+    expect(operation(method, path), `${method} ${path}`).toBeUndefined();
   for (const path of Object.keys(document.paths ?? {})) expect(path).not.toMatch(/^\/v1\/environment/);
   const text = JSON.stringify(document);
   expect(text).not.toContain("sandboxes:write");
@@ -328,16 +338,6 @@ it("documents no Nylorun-Tenant header anywhere (protocol 5)", () => {
   expect(text).not.toContain('"name":"Nylorun-Tenant"');
 });
 
-it("documents a webhook delivery with no credential and no Nylorun-* header, signed by its webhook-* headers", () => {
-  const delivery = operation("post", "/v1/webhooks/{endpointId}");
-  expect(delivery.security).toEqual([]);
-  expect(delivery["x-nylorun-credentials"]).toEqual([]);
-  const headers = delivery.parameters.filter((p: { in: string }) => p.in === "header");
-  expect(headers.map((p: { name: string }) => p.name).sort()).toEqual([
-    "webhook-id",
-    "webhook-signature",
-    "webhook-timestamp",
-  ]);
-  for (const header of headers) expect(header.required, header.name).toBe(true);
-  expect(delivery.responses["403"]).toBeUndefined();
+it("documents no webhook deliveries: triggers are not served", () => {
+  expect(operation("post", "/v1/webhooks/{endpointId}")).toBeUndefined();
 });

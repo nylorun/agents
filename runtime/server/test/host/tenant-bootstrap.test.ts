@@ -1,5 +1,5 @@
 /**
- * A Host and its Tenant (tenancy.md §4–§5, plan P9): the Host creates its Tenant in its
+ * A Host and its Tenant: the Host creates its Tenant in its
  * database on first start and serves it again after a restart; the Studio key the admin key
  * derives reaches it without naming it, and no other key is derived (protocol 7); a database it may not open leaves it not ready,
  * with the cause in the Tenant module's state (`nylorun-operate status` reads it from the database;
@@ -145,8 +145,8 @@ it("keeps a principal an earlier Runtime registered as an ordinary key", async (
   await host.close();
   // A derived principal registered by a protocol 6 Host stays in the principals table.
   const key = "b".repeat(64);
-  await sql`INSERT INTO nylorun.principals (id, role, token_hash, created_at)
-    VALUES ('legacy', 'application', ${hashToken(key)}, ${new Date().toISOString()})`;
+  await sql`INSERT INTO nylorun.principals (id, role, token_hash, created_at, tenant_id)
+    VALUES ('legacy', 'application', ${hashToken(key)}, ${new Date().toISOString()}, ${id})`;
   const restarted = await startHost(sql, { adminKey: host.adminKey });
   const me = await fetch(`${restarted.url}/v1/me`, {
     headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },

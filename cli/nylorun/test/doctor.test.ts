@@ -3,6 +3,11 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { doctorStack } from "../src/doctor.js";
 import { fakeDocker, temporaryHome, testDeps } from "./stack/support.js";
+import { healthyCluster } from "./sandbox/support.js";
+import type { KubectlRunner } from "../src/sandbox/kubectl.js";
+
+/** kubectl that is not installed. */
+const noKubectl: KubectlRunner = { run: async () => ({ code: 127, stdout: "", stderr: "spawn kubectl ENOENT", missing: true }) };
 
 describe("doctor (the Tenant)", () => {
   it("reports Node, Docker, Compose and an absent Tenant; exit 0", async () => {
@@ -58,5 +63,21 @@ describe("doctor (the Tenant)", () => {
     const deps = testDeps(await temporaryHome(), { docker });
     expect(await doctorStack({ json: false, deps, log: (line) => lines.push(line) })).toBe(1);
     expect(lines.join("\n")).toMatch(/compose\s+✗ Docker Compose v2 is required/);
+  });
+
+  it("says where sandboxes can run: a local cluster, or how to make one, without failing", async () => {
+    const home = await temporaryHome();
+    const found: string[] = [];
+    const deps = testDeps(home);
+    expect(await doctorStack({ json: false, deps, kubectl: healthyCluster(), log: (line) => found.push(line) })).toBe(0);
+    expect(found.join("\n")).toMatch(/kubernetes\s+- kind-nylorun found; run nylorun local sandbox enable/);
+
+    const none: string[] = [];
+    expect(await doctorStack({ json: false, deps, kubectl: healthyCluster({ contexts: ["prod"] }), log: (line) => none.push(line) })).toBe(0);
+    expect(none.join("\n")).toMatch(/kubernetes\s+! Nylorun runs every workspace's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`/);
+
+    const missing: string[] = [];
+    expect(await doctorStack({ json: true, deps, kubectl: noKubectl, log: (line) => missing.push(line) })).toBe(0);
+    expect(JSON.parse(missing.join("\n")).kubernetes).toMatchObject({ ok: false, enabled: false, problem: expect.stringMatching(/kubectl is not installed.*kind create cluster/) });
   });
 });

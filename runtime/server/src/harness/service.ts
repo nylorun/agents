@@ -1,11 +1,10 @@
 /**
- * A harness service (F6.2): a harness that runs the Tenant's segments and serves its workspaces
+ * A harness service: a harness that runs the Tenant's segments and serves its workspaces
  * over the Harness API, with its own MCP pool and SandboxManager, and no store. `main.ts` runs
  * one as `--service harness`; a Tenant opened with `harness: "ws"` (tests) runs one in its own
  * process over a loopback WebSocket.
  *
- * It learns its Tenant and the sandbox backend preference from core's answer to `hello`, and
- * only then creates its SandboxManager: workspace keys are scoped by the Tenant. The manager
+ * It learns its Tenant from core's answer to `hello`, and only then creates its SandboxManager: workspace keys are scoped by the Tenant. The manager
  * keeps its compute records in `<sandboxes>/records.json` and claims its events from core
  * (`event`): for the run that made the call, or the workspace request core sent.
  */
@@ -24,9 +23,10 @@ import type { HarnessOptions } from "@nylorun/harness/api";
 import type { ModelGate } from "../gates/model-gate.js";
 import { openMcpThrough, type ToolGate } from "../gates/tool-gate.js";
 import { McpPool } from "../mcp/pool.js";
-import { SandboxManager } from "../sandbox/manager.js";
-import { fileSandboxRecords, workspacePrefix } from "../sandbox/records.js";
-import { defaultSandboxBackends } from "../sandbox/select.js";
+import { SandboxManager, type SandboxManagerOptions } from "../sandbox/manager.js";
+import { computerBackend } from "../adapters/sandbox/computer.js";
+import type { HarnessRun } from "@nylorun/harness/api";
+import { fileSandboxRecords, memorySandboxRecords, workspacePrefix } from "../sandbox/records.js";
 import type { SandboxBackend } from "../sandbox/types.js";
 import { harnessExecutors } from "./executors.js";
 import { connectHarness, type HarnessClient, type HarnessClientOptions } from "./ws-client.js";
@@ -45,16 +45,22 @@ const METHODS: Readonly<Record<SandboxToolName, string>> = {
 export interface HarnessServiceOptions {
   readonly url: string;
   readonly token: HarnessClientOptions["token"];
+  /** The hosted Tenant this service connects to (`Nylorun-Tenant`); absent, the Host's own. */
+  readonly tenant?: string;
+  readonly redialOnClockJump?: boolean;
   /** Where workspaces (and their records) live. */
   readonly paths: { readonly sandboxes: string };
   /** Every model call (the gates service's client; a scripted model's gate in tests). */
   readonly modelGate: ModelGate;
   /**
-   * Remote MCP servers (`openMcp`), HTTP tools and keyed cancels: the gates service's client. A
+   * Remote MCP servers (`openMcp`) and keyed cancels: the gates service's client. A
    * harness process has no vault: it opens MCP servers only through the Tool Gate.
    */
-  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp" | "callHttp">;
-  /** Default: the virtual backend under `paths.sandboxes`. */
+  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "openMcp">;
+  /**
+   * Where its workspaces run: `local` in a pod's engine. Default none: the harness container
+   * runs no sandbox (a computer's are reached per computer, `computerOf`).
+   */
   readonly sandboxBackends?: readonly SandboxBackend[];
   /** Delete the workspaces on stop (an ephemeral Runtime's loopback harness). */
   readonly ephemeral?: boolean;
@@ -77,16 +83,23 @@ export interface HarnessService {
   stop(waitMs?: number): Promise<void>;
 }
 
+/** The keys of the Host tuning's `engine` group the Runtime reads itself: its flow engine's. */
+type RuntimeEngineKey = "flowValueChars";
+
 /**
  * The options of `createHarness` the Host tuning's `engine` group sets (`tuning.ts`): only the
- * ones set, so the engine keeps its own default for the rest.
+ * ones set, so the engine keeps its own default for the rest. `flowValueChars` is the Runtime's
+ * own flow engine's (`flows/`), never a harness's.
  */
-export function engineOptionsOf(engine: EngineTuning): Pick<HarnessOptions, keyof EngineTuning> {
-  // Every key of the group is an option of `createHarness`, with a type it takes.
-  const options: Pick<HarnessOptions, keyof EngineTuning> = engine;
+export function engineOptionsOf(
+  engine: EngineTuning,
+): Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> {
+  const { flowValueChars: _, ...rest } = engine;
+  // Every other key of the group is an option of `createHarness`, with a type it takes.
+  const options: Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>> = rest;
   return Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as Pick<HarnessOptions, keyof EngineTuning>;
+  ) as Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>>;
 }
 
 /** The SandboxManager's view of the session a workspace request acts for. */
@@ -100,7 +113,7 @@ function refOf(session: WorkspaceSession) {
 
 export function startHarnessService(options: HarnessServiceOptions): HarnessService {
   const { logger } = options;
-  const backends = options.sandboxBackends ?? defaultSandboxBackends({ root: options.paths.sandboxes });
+  const backends = options.sandboxBackends ?? [];
   let tenantId = "";
   let manager: SandboxManager | undefined;
   let client!: HarnessClient;
@@ -108,6 +121,80 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
   const sandbox = () => {
     if (!manager) throw new HarnessApiError("unavailable", "The harness has not said hello yet");
     return manager;
+  };
+
+  // A claim core refuses (its run ended, the session is gone) is dropped, as core's own
+  // SandboxManager drops an event it cannot write.
+  const emit: SandboxManagerOptions["emit"] = async (sessionId, turnId, type, payload, meta) => {
+    const channel = client.channel();
+    if (!channel) return;
+    await channel
+      .request("event", {
+        ...(meta.claim === undefined ? {} : { runId: meta.claim }),
+        sessionId,
+        turnId,
+        type,
+        payload,
+        ...(meta.record ? { record: meta.record } : {}),
+      })
+      .catch((error: unknown) =>
+        logger.warn("harness sandbox event not claimed", {
+          sessionId,
+          type,
+          message: error instanceof Error ? error.message : String(error),
+        })
+      );
+  };
+
+  // Computers: one manager per computer, on the computer backend, opened with
+  // `computer.open` for the latest run that used it. Before each request it asks core where the
+  // computer is now (`computer.current`): after a restore, a reset or a lost volume's recovery
+  // the computer has a new volume and a new address, and the access held for the last one is
+  // opened again rather than used. A core that predates the request is not asked again, and an
+  // access then holds until its ticket is renewed, as before.
+  const computers = new Map<string, { manager: SandboxManager; runId: string }>();
+  let asksWhere = true;
+  const computerOf = (run: HarnessRun): SandboxManager => {
+    const environmentId = run.start.routing.sandbox?.environmentId;
+    if (environmentId === undefined) throw new HarnessApiError("invalid", "A computer's run names its Environment");
+    const known = computers.get(environmentId);
+    if (known) {
+      known.runId = run.runId;
+      return known.manager;
+    }
+    const entry: { manager?: SandboxManager; runId: string } = { runId: run.runId };
+    entry.manager = new SandboxManager({
+      scope: tenantId,
+      records: memorySandboxRecords(),
+      backends: [
+        computerBackend({
+          open: async (signal) => {
+            const channel = client.channel();
+            if (!channel) throw new HarnessApiError("unavailable", "Not connected to core");
+            return channel.request("computer.open", { runId: entry.runId, environmentId }, signal);
+          },
+          isCurrent: async (access) => {
+            if (!asksWhere) return true;
+            const channel = client.channel();
+            if (!channel) throw new HarnessApiError("unavailable", "Not connected to core");
+            try {
+              const { url } = await channel.request("computer.current", { runId: entry.runId, environmentId });
+              return url === access.url;
+            } catch (error) {
+              if (error instanceof HarnessApiError && /^Unknown (request computer\.current|computer\.current request)/.test(error.message)) {
+                asksWhere = false;
+                return true;
+              }
+              throw error;
+            }
+          },
+        }),
+      ],
+      ephemeral: false,
+      emit,
+    });
+    computers.set(environmentId, entry as { manager: SandboxManager; runId: string });
+    return entry.manager;
   };
 
   const pool = new McpPool({ openRemote: openMcpThrough(options.toolGate) });
@@ -132,6 +219,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
     toolGate: options.toolGate,
     mcp: pool,
     sandbox,
+    computer: (run) => computerOf(run),
     ...(sandboxTools ? { sandboxTools } : {}),
   });
 
@@ -141,7 +229,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
       case "workspace.write":
       case "workspace.exec": {
         if ("disk" in (params as object)) {
-          // A disk version's read or write (R2d step 3).
+          // A disk version's read or write.
           const call = params as WorkspaceDiskCall;
           const answer = await sandbox().disk(
             refOf(call.session),
@@ -192,10 +280,12 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
   client = connectHarness({
     url: options.url,
     token: options.token,
+    ...(options.tenant === undefined ? {} : { tenant: options.tenant }),
+    ...(options.redialOnClockJump ? { redialOnClockJump: true } : {}),
     logger,
     executors,
     serve,
-    // Our harness: its hello names our harness id (R4.1).
+    // Our harness: its hello names our harness id.
     name: DEFAULT_HARNESS,
     ...(options.version ? { version: options.version } : {}),
     features: { workspace: { backends: backends.map((backend) => backend.name) } },
@@ -207,30 +297,8 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
         scope: answer.tenantId,
         records: fileSandboxRecords(join(options.paths.sandboxes, "records.json")),
         backends,
-        preference: answer.sandbox.backend ?? "auto",
         ephemeral: options.ephemeral === true,
-        // A claim core refuses (its run ended, the session is gone) is dropped, as core's own
-        // SandboxManager drops an event it cannot write.
-        emit: async (sessionId, turnId, type, payload, meta) => {
-          const channel = client.channel();
-          if (!channel) return;
-          await channel
-            .request("event", {
-              ...(meta.claim === undefined ? {} : { runId: meta.claim }),
-              sessionId,
-              turnId,
-              type,
-              payload,
-              ...(meta.record ? { record: meta.record } : {}),
-            })
-            .catch((error: unknown) =>
-              logger.warn("harness sandbox event not claimed", {
-                sessionId,
-                type,
-                message: error instanceof Error ? error.message : String(error),
-              })
-            );
-        },
+        emit,
       });
     },
     ...(options.onGrant ? { onGrant: options.onGrant } : {}),

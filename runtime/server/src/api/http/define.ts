@@ -118,17 +118,23 @@ export function keyAccess(access: RouteAccess): KeyAccess {
 /** A declared route: what `findTenantRoute` looks up. */
 interface Declared {
   readonly method: string;
+  /** The path as declared, `{param}`s and all: a request's `http.route`. */
+  readonly path: string;
   readonly segments: readonly string[];
   readonly access: RouteAccess;
 }
-const declared: Declared[] = [];
+/** Each app's declared routes: one app per protocol a Host may speak (`app.ts`). */
+const declaredOf = new WeakMap<OpenAPIHono<TenantEnv>, Declared[]>();
 
-/** The declared route `method path` is, if any. `{param}` segments match any one segment. */
-export function declaredRoute(
-  method: string,
-  segments: readonly string[],
-): RouteAccess | undefined {
-  return declared.find(
+function declaredIn(api: OpenAPIHono<TenantEnv>): Declared[] {
+  let routes = declaredOf.get(api);
+  if (!routes) declaredOf.set(api, (routes = []));
+  return routes;
+}
+
+/** The declared route `method path` is in `api`, if any. `{param}` segments match any one segment. */
+function findDeclared(api: OpenAPIHono<TenantEnv>, method: string, segments: readonly string[]): Declared | undefined {
+  return declaredIn(api).find(
     (route) =>
       route.method === method.toUpperCase() &&
       route.segments.length === segments.length &&
@@ -137,7 +143,28 @@ export function declaredRoute(
           segment === segments[index] ||
           (segment.startsWith("{") && segments[index] !== ""),
       ),
-  )?.access;
+  );
+}
+
+/** Who may call the declared route `method path` is in `api`, if it is one. */
+export function declaredRoute(
+  api: OpenAPIHono<TenantEnv>,
+  method: string,
+  segments: readonly string[],
+): RouteAccess | undefined {
+  return findDeclared(api, method, segments)?.access;
+}
+
+/**
+ * The declared route `method path` is, as declared (`/v1/sessions/{sessionId}/commands`), if it
+ * is one: never a path with its ids.
+ */
+export function declaredRoutePattern(
+  api: OpenAPIHono<TenantEnv>,
+  method: string,
+  segments: readonly string[],
+): string | undefined {
+  return findDeclared(api, method, segments)?.path;
 }
 
 function authenticated(access: RouteAccess): MiddlewareHandler<TenantEnv> {
@@ -155,7 +182,7 @@ function authenticated(access: RouteAccess): MiddlewareHandler<TenantEnv> {
   };
 }
 
-/** W3C trace context a request may send (R7.4): the turn it starts joins the caller's trace. */
+/** W3C trace context a request may send: the turn it starts joins the caller's trace. */
 export const TraceHeaders = z.object({
   traceparent: z
     .string()
@@ -197,7 +224,7 @@ export function tenantRoute(
     security: open
       ? []
       : [...schemes.map((scheme) => ({ [scheme]: [] })), ...(access.anonymous ? [{}] : [])],
-    // A route's own headers (`traceparent`, R7.4) beside the common ones.
+    // A route's own headers (`traceparent`) beside the common ones.
     request: {
       ...route.request,
       headers: route.request?.headers instanceof z.ZodObject ? headers.extend(route.request.headers.shape) : headers,
@@ -227,7 +254,7 @@ export function tenantRoute(
     "x-nylorun-scopes": access.scopes,
   } as RouteConfig);
   const method = route.method.toUpperCase();
-  declared.push({ method, segments: route.path.split("/").filter(Boolean), access });
+  declaredIn(api).push({ method, path: route.path, segments: route.path.split("/").filter(Boolean), access });
   const path = route.path.replaceAll(/\/{(.+?)}/g, "/:$1");
   // Hono answers a HEAD request with the GET route: a HEAD route is served there, and a GET of
   // its path is no route.

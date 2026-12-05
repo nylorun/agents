@@ -15,13 +15,12 @@ and S2, serving exactly that Tenant, and its name is the Tenant's name.
 `nylorun start` in a project creates the project's Tenant (the Runtime creates
 it on its first start) and links the project to it; anywhere else, it starts
 the Tenant `default`. Projects that must not share agents, credentials or
-history run separate Tenants. The `tenant`, `agents` and `apply` commands act on a
+history run separate Tenants. The `tenant`, `agents`, `workspaces` and `apply` commands act on a
 Tenant over its APIs, so they work on a remote installation too
 ([below](#remote-installations)). Depends on `@nylorun/core`,
 `@nylorun/admin` and `@nylorun/agents` among Nylorun packages and never imports
 `@nylorun/runtime`; `start`, `stop` and the `local` commands load neither
-`@nylorun/agents` nor `@nylorun/admin`. Vocabulary:
-[runtime/server/src/CONTEXT.md](../../runtime/server/src/CONTEXT.md).
+`@nylorun/agents` nor `@nylorun/admin`.
 
 Prerequisites, installed by the developer (nylorun never downloads them): Node
 24 or newer, and Docker with Compose v2 ([Docker
@@ -51,37 +50,33 @@ nylorun studio [--tenant <name>] [--no-open]   # sign a browser in to Studio on 
 nylorun doctor [--json]            # prerequisites and the Tenant's health
 nylorun doctor sandbox [--tenant <name>] [--json]   # the sandbox backend the Tenant's Host offers
 
-# apply, agent-manifests, agents, sessions, artifacts: the Runtime API (an application key, or NYLORUN_TOKEN)
+# apply, agents, workspaces, sessions, artifacts: the Runtime API (an application key, or NYLORUN_TOKEN)
 # every one takes --tenant <name>, and --as <subject> [--scope <scope>]... to act for a person
 nylorun init <path> [--description <text>] [--example]   # write <path>/AGENT.md, a new agent folder named after the last segment
 nylorun check [<dir>...] [--fix] [--explain] [--json]  # compile each agent folder offline: every problem by file, line and column; --fix makes the fixable ones' edits; --explain prints each engine feature on, and what it adds
-nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--agent [<id>]] [--watch [--save]]   # plan, then save each folder (AGENT.md or agent.manifest.json), its files uploaded
-nylorun chat <agent> [--session <id>] [--message <text>]   # send each line (or --message), print each reply
+nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]   # plan, then publish each folder (AGENT.md or agent.manifest.json), its files uploaded
+nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>]   # send each line (or --message), print each reply
 nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]   # the three files from a v7 manifest; reads no Runtime
 nylorun migrate folder <dir> [--out <dir>]   # the agent folder of a three-file folder; reads no Runtime
 nylorun migrate folder <dir> --to 2   # make an agent folder agent-folder/2, declaring what it gets today
 nylorun migrate folder <dir> --to 3   # make an agent-folder/2 folder agent-folder/3, with the Runtime's plugins
-nylorun export --folder <name>[@<n>] [--out <dir>]   # the agent folder of a saved manifest (JSON or TypeScript)
-nylorun pull <name>[@<n>] [--out <dir>]   # the folder a version was saved from, byte for byte
-nylorun agent-manifests list [--json]       # name, latest version, runtime kind, harness, Agents
-nylorun agent-manifests get <name>[@<n>] | versions <name> | rm <name>
-nylorun agents list [--state <s>] [--manifest <name>] [--label <key=value>]... [--outdated] [--limit <n>] [--cursor <c>] [--json]   # --outdated (or --behind): moving to another manifest version
-nylorun agents get|stop|reset|rm|snapshot|versions <id>
-nylorun agents put <id> --manifest <name[@n]> [--owner <user>] [--label <key=value>]... [--dry-run]   # name tracks its latest version, name@n pins one; --dry-run prints the move
-nylorun agents pin <id> <version>   # move it to that manifest version, and keep it there
-nylorun agents track <id>           # move it to its manifest's latest version, and with each save
-nylorun agents restart <id> [--retry]   # apply the version it waits to start on now; --retry: the one that failed to start
-nylorun agents fork <id> <new-id> [--manifest <name[@n]>] [--disk <latest|n|empty>] [--secrets <copy|none>] [--label <key=value>]... [--dry-run]   # onto a new manifest version
-nylorun agents restore <id> <version|latest>
-nylorun agents delete-version <id> <version>
-nylorun agents events <id> [--from <n>] [--types <type,…>] [--since <time>] [--until <time>]
-nylorun agents triggers list <id> | pause|resume <id> <trigger> | run <id> <trigger> [--idempotency-key <k>] | new-secret <id> <trigger>
-nylorun agents runs <id> [--trigger <id>] [--limit <n>] [--cursor <c>]   # what each trigger fire came to
-nylorun agents memories ls|cat|put|rm|versions <id> [<path>] [<file|->]   # its memories; put seeds one
-nylorun agents secrets list|get|put|rm <id> [<name>] [<secret.json|->]   # put without a file: a slot's value on stdin
-nylorun sessions list [--agent <id>] [--manifest <name>] [--status <s>] [--owner <user>] [--limit <n>] [--cursor <c>] [--json]
-nylorun sessions create --agent <id> --owner <user> [--id <id>] [--info <json>]   # a session on Agent <id>
+nylorun migrate pod [<dir|file>]   # rewrite runtime kind virtual (removed) to pod in its JSON files; names code to change by hand
+nylorun export --folder <name>[@<n>] [--out <dir>]   # the agent folder of a published agent (JSON or TypeScript)
+nylorun pull <name>[@<n>] [--out <dir>]   # the folder a version was published from, byte for byte
+nylorun agents list [--json]       # name, latest version, runtime kind, harness, sessions
+nylorun agents get <name>[@<n>] | versions <name> | diff <name> <from> <to> | rm <name>
+nylorun workspaces list [--metadata <key=value>]... [--keep | --no-keep] [--state <s>] [--limit <n>] [--cursor <c>] [--json]
+nylorun workspaces get|stop|reset|rm|snapshot|versions <id>   # rm deletes every session in it too
+nylorun workspaces create [--metadata <key=value>]... [--owner <user>] [--no-keep]   # a new ws_… id
+nylorun workspaces put <id> [--metadata <key=value>]... [--owner <user>] [--keep | --no-keep]   # create it, or change it
+nylorun workspaces restore <id> <version|latest>
+nylorun workspaces delete-version <id> <version>
+nylorun workspaces events <id> [--from <n>] [--types <type,…>] [--since <time>] [--until <time>]
+nylorun workspaces secrets list|get|put|rm <id> [<name>] [<secret.json|->]   # put without a file: a slot's value on stdin
+nylorun sessions list [--agent <name>] [--workspace <id>] [--status <s>] [--owner <user>] [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]
+nylorun sessions create --agent <name>[@<n>] [--workspace <id|session>] [--metadata <key=value>]... [--owner <user>] [--id <id>] [--info <json>] [--message <text>]
 nylorun sessions get <id>
+nylorun sessions rm <id> | rm --metadata <key=value>...   # with its history; its own workspace goes with it
 nylorun sessions send <id> [<text>] [--data <json>] [--file <artifact>[@<version>]]... [--idempotency-key <k>] [--reject-if-busy]   # queued while a turn runs
 nylorun sessions approve <id> <interaction> [--deny]
 nylorun sessions respond <id> <interaction> <json>
@@ -96,7 +91,7 @@ nylorun artifacts download <id> [--version <n>] [--output <file>]
 nylorun artifacts zip <id> [--version <n>] --output <file>
 
 # tenant: the Tenant's settings (Management API, a management key)
-nylorun tenant reset [--sessions|--agents|--all] [--yes] [--tenant <name>]
+nylorun tenant reset [--sessions|--workspaces|--all] [--yes] [--tenant <name>]
 nylorun tenant keys put <id> [--management] [--tenant <name>]   # create or rotate key <id>; prints it once
 nylorun tenant keys list [--tenant <name>] [--json]   # id, role, when issued
 nylorun tenant keys rm <id> [--tenant <name>]         # it stops working at once
@@ -106,20 +101,20 @@ nylorun tenant models set [--tenant <name>]           # sign in to a model provi
 nylorun tenant models set --provider <id> --model <id> [--base-url <url>] [--tenant <name>]   # the same, with an API key piped in on stdin (CI)
 nylorun tenant models set --provider google-vertex --model <id> --host-identity --project <id> --location <location>   # the Host's Google identity, no key
 nylorun tenant models select <provider> [--model <id>] [--tenant <name>]   # use another provider that has a credential
-nylorun tenant usage [--scope tenant|manifest|turn] [--id <id>] [--period day|month|total] [--tenant <name>]   # calls, tokens and cost (JSON); manifest: the Agents made from agent manifest <id>
+nylorun tenant usage [--scope tenant|manifest|turn] [--id <id>] [--period day|month|total] [--tenant <name>]   # calls, tokens and cost (JSON); manifest: the sessions of agent <id>
 nylorun tenant calls [--after <cursor>] [--limit <n>] [--tenant <name>]   # every recorded model call as NDJSON, until caught up
 nylorun tenant budgets [get | put <file|->] [--tenant <name>]       # the model spend caps: tenant, manifest (id: its name) or turn
 nylorun tenant tool-policy [get | put <file|->] [--tenant <name>]   # the Tool Gate's rules
-nylorun tenant settings sandbox|artifacts|skills|limits [get | put <file|->] [--tenant <name>]   # Agents' environments, artifact store and skill settings, Runtime limits
-nylorun tenant coverage --agent <id> [--tenant <name>] [--json]   # which secret of Agent <id>'s vault each MCP server and HTTP tool would get
-nylorun tenant mcp inspect <url> [--server <name>] [--agent <id>] [--sse] [--tenant <name>] [--json]
+nylorun tenant settings sandbox|artifacts|skills|limits [get | put <file|->] [--tenant <name>]   # workspaces' sandboxes, artifact store and skill settings, Runtime limits
+nylorun tenant coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]   # which secret of the workspace's vault each MCP server would get
+nylorun tenant mcp inspect <url> [--server <name>] [--workspace <id>] [--sse] [--tenant <name>] [--json]
 
 # local: the Tenants on this machine (Docker and kubectl)
 nylorun local ls [--json]          # the Tenants on this machine, with their state, memory and URLs
 nylorun local delete <tenant> --yes   # remove a Tenant: containers, volumes, Host root and vault key
 nylorun local logs [service] [--tenant <name>] [-f] [--tail <n>]   # postgres, restate, s2-lite, rustfs, gateway, runtime, harness, studio, sandboxes
 nylorun local reset [--tenant <name>] [--yes]   # delete the Tenant's volumes, Tenant directory and vault key; the next start creates it anew
-nylorun local sandbox enable --context <name> [--tenant <name>] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
+nylorun local sandbox enable [--context <name>] [--tenant <name>] [--backend agent-sandbox|substrate] [--host-address <ip>] [--bind-address <ip>] [--probe-ports <allowed>,<denied>] [--no-pull]
 nylorun local sandbox disable [--tenant <name>] [--delete-namespace]
 nylorun local sandbox status [--tenant <name>] [--json]   # pods on a Kubernetes context (see Sandboxes)
 nylorun local telemetry [status|enable|disable]   # Studio's anonymous usage analytics
@@ -130,13 +125,17 @@ stops the containers and keeps the volumes, so no Tenant data is lost. A command
 that moved into a group, or was removed, exits 2 naming its replacement:
 `nylorun logs`, `ls`, `delete`, `reset` and `telemetry` are under `local` (and
 `sandbox enable|disable|status`); `nylorun key` and `mcp` are under `tenant`;
-`nylorun sandbox ls|rm` is `nylorun agents list|rm`; `nylorun environments` is
-`nylorun agents` (protocol 16: Environments are Agents, and environment manifests
-are the runtime section of an agent manifest); `nylorun agents save` is `nylorun
-apply`; `nylorun configure` is `nylorun tenant models set`. `nylorun dev`,
-`nylorun env` and the MCP OAuth `connect` subcommand of `nylorun tenant mcp`
-(protocol 10: write a key or a gateway credential as an Agent's secret instead)
-are gone.
+`nylorun sandbox ls|rm` and `nylorun environments` are `nylorun workspaces`;
+`nylorun agent-manifests` is `nylorun agents`, the named, versioned definitions;
+`nylorun agents save` and `apply --agent` are `nylorun apply`, which publishes;
+`nylorun configure` is `nylorun tenant models set`. The verbs of the Agents of
+protocol 16–18 under `nylorun agents` (`put`, `stop`, `reset`, `snapshot`,
+`restore`, `secrets`, `events`) name `nylorun workspaces <verb>`; `pin`, `track`,
+`fork`, `restart`, `triggers`, `runs` and `memories` are gone, since a session
+keeps the version it opened on and memory and triggers are not served.
+`nylorun dev`, `nylorun env` and the MCP OAuth `connect` subcommand of
+`nylorun tenant mcp` (protocol 10: write a key or a gateway credential as a
+workspace's secret instead) are gone.
 
 The package's second command, `nylo`, was the Runtime client until nylorun took
 its commands. It still ships, and a later release removes it: it names the
@@ -243,11 +242,12 @@ its own `.gitignore` of `*`):
 
 Later starts reuse the Tenant and rewrite the link only when the Tenant's name,
 URL, Host or id changed (after `nylorun local reset`, for example). When it writes a
-new link, `start` seeds the Tenant from the project's `.env`: the sandbox
-backend (`NYLORUN_SANDBOX=auto|virtual`) and the model credential
+new link, `start` seeds the Tenant from the project's `.env`: the model credential
 (`MODEL_PROVIDER`, `MODEL`, `MODEL_PROVIDER_API_KEY`, `MODEL_PROVIDER_BASE_URL`,
 or `.nylorun/auth.json`), unless the Tenant has a model or
 `NYLORUN_DEV_MODEL=fixture`. `.env` never configures the containers.
+`NYLORUN_SANDBOX` chooses nothing any more: every sandbox is a pod. A Tenant with
+no sandbox pods yet gets a line saying so after `start`.
 
 A fresh clone or a second worktree has no link: `nylorun start` there creates a
 new Tenant, or `nylorun start --tenant <name>` attaches it to an existing one so
@@ -264,7 +264,7 @@ replaced by the application key otherwise.
 
 Every Tenant serves the Runtime API, which takes **application keys**, and the
 Management API (`/v1/tenant/*`), which takes **management keys**
-([SELF_HOSTING.md](../../guides/SELF_HOSTING.md#keys)). On a local Tenant,
+([Identity and access](../../docs/self-hosting/identity.md#keys)). On a local Tenant,
 `nylorun tenant keys` manages both through `nylorun-operate` in its runtime
 container, so only this machine can issue a management key. On a remote
 installation ([below](#remote-installations)) it manages application keys
@@ -283,27 +283,30 @@ they put once and keep in `<Host root>/cli-credentials.json` (mode 0600).
 
 ## MCP servers
 
-An agent manifest names its MCP servers by URL, and may name the runtime
-section's secret slot each one authenticates with (`credential`); a session gets
-a credential for a URL from the Agent it runs on (`createSession({ agent })`): a
-secret of that Agent's vault, a `bearer` token or a `headers` map, with `via` and
-an identity header when an MCP gateway holds each person's sign-in. Write it with
-`nylorun agents secrets put <id> <name>` (a slot's value on standard input) or
-`nylorun agents secrets put <id> <name> <secret.json|->` (the secret's JSON
+An agent names its MCP servers by URL, and may name the runtime section's
+secret slot each one authenticates with (`credential`); a session gets a
+credential for a URL from the workspace it runs in
+(`createSession({ agent, workspace })`): a secret of that workspace's vault, a
+`bearer` token or a `headers` map, with `via` and an identity header when an MCP
+gateway holds each person's sign-in. A session opened without a workspace gets
+one of its own, with an empty vault, so put the secrets in a workspace and open
+the sessions there. Write it with
+`nylorun workspaces secrets put <id> <name>` (a slot's value on standard input) or
+`nylorun workspaces secrets put <id> <name> <secret.json|->` (the secret's JSON
 comes from a file or standard input, never the command line; for a slot, only
 `{ "value": … }` or `{ "headers": { … } }`), with `--via <url>` and
 `--tool-prefix <prefix>` for this installation's routing of a `bearer` or
 `headers` secret (Host feature `secret-routing`: the write's `via` wins over the
 slot's, the slot's tool prefix over the write's),
-`client.agents.secrets.put(id, name, secret)` of `@nylorun/agents` (the
+`client.workspaces.secrets.put(id, name, secret)` of `@nylorun/agents` (the
 Runtime API, an application key) or in Studio.
 The whole flow, with gateway recipes, is in
-[DEPLOYMENT.md](../../guides/DEPLOYMENT.md#mcp-servers-and-http-tools).
+[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers).
 
 `nylorun tenant mcp inspect <url>` shows what a remote MCP server offers before an
 agent names it, through the Tenant's Management API
 (`POST /v1/tenant/mcp/preview`, with the management key). The Runtime connects
-with Agent `<id>`'s credential for `<url>` when `--agent <id>` names one
+with workspace `<id>`'s credential for `<url>` when `--workspace <id>` names one
 (without it, no credential is sent), lists the tools within 15 s and calls none. It
 prints a table of each tool's model name, input schema size, hints
 (`read-only`, `destructive`, `idempotent`) and description, then the tools
@@ -311,7 +314,7 @@ renamed for the model. `--server` is the server name your manifest uses (default
 the host's name, `linear` for `mcp.linear.app`); `--sse` speaks the older SSE
 transport; `--json` prints the Runtime's answer. A server that answers `401`
 needs a credential: it says so, and names the server's sign-in from its
-protected-resource metadata, since such a server needs a key in an Agent's
+protected-resource metadata, since such a server needs a key in a workspace's
 secrets or an MCP gateway that holds each person's sign-in. A server it cannot list exits 1 with
 the reason (`mcp.unreachable` for an address the Runtime refuses).
 
@@ -390,7 +393,7 @@ page passes the token to Studio by `postMessage`. The message contract is
 
 Studio reports anonymous page views to Google Analytics, so we can see which
 parts of it are used. A page view carries the route's shape only: every Tenant,
-agent and session id becomes `:id` (`/tenants/:id/agents/:id/sessions/:id`)
+agent, workspace and session id becomes `:id` (`/tenants/:id/sessions/:id`)
 and the query is dropped. Nothing you send to agents, no names, keys or
 responses, and no Google signals or ad personalization are collected. Studio
 loads no analytics inside an embedding app, or when the browser sends Do Not
@@ -405,29 +408,36 @@ on every start and writes the result to `NYLORUN_STUDIO_ANALYTICS_ID` in
 
 ## Sandboxes
 
-A session gets a sandbox from the Agent it runs on (`createSession({ agent: id })`;
-protocol 16): an Agent has its own id (`PUT /v1/agents/{id}`, `client.agents` in
-`@nylorun/agents`), is made from a saved agent manifest, has the sandbox its
-manifest's `runtime.kind` gives and one vault of secrets, and outlives its
-sessions. Kind `virtual` runs on the Runtime's **virtual** backend: an emulated
-shell in the Runtime process, with no extra containers. It is not a VM or
-container boundary. Kind `pod` runs in a pod on a cluster (below); kind `none`
-has no sandbox, and a manifest with no runtime section makes Agents of kind
-`none`.
+A session gets a sandbox from the workspace it runs in
+(`createSession({ agent, workspace })`; protocol 19): a workspace has its own id
+(`PUT /v1/workspaces/{id}`, `client.workspaces` in `@nylorun/agents`), a sandbox
+with its `/workspace` disk and one vault of secrets, and outlives its sessions
+when it is kept (`keep`). It names no agent: its sandbox follows the version of
+the session that runs in it, so sessions running at once in one workspace need
+the same sandbox settings (`409 workspace_sandbox_mismatch`). A session opened
+without one gets a workspace of its own, deleted with its last session. Every
+sandbox is a pod: kind `pod` runs in a pod on the Tenant's Kubernetes cluster
+(below); kind `none` has no sandbox, and an agent with no runtime section is
+kind `none`. Kind `virtual`, an emulated shell in the Runtime's harness, was
+removed: `nylorun migrate pod` rewrites it in a project's files.
 
-`nylorun agents list` lists the Tenant's Agents with the manifest version each
-runs, its kind, state, sessions, owner and labels; `nylorun agents rm <id>`
-deletes one, with its files and vault (refused while a turn runs on it). Neither
-starts a stopped Tenant (exit 3). The Tenant's limits for Agents
+`nylorun workspaces list` lists the Tenant's workspaces with whether each is
+kept, its kind, the agent version its sandbox runs, state, sessions, owner and
+metadata; `nylorun workspaces rm <id>` deletes one, with every session in it, its
+files and vault (refused while a turn runs in it). Neither starts a stopped
+Tenant (exit 3). The Tenant's limits for workspaces
 (`limits.environments`, `idle`, resources, network) are `PUT /v1/tenant/sandbox`
-on the Management API.
+on the Management API (`nylorun tenant settings sandbox`).
 
-### Pods on a cluster (preview)
+### Pods on a cluster
 
-`nylorun local sandbox enable --context <name>` prepares a Kubernetes context for the
+`nylorun local sandbox enable [--context <name>]` prepares a Kubernetes context for the
 Tenant's sandboxes as pods ([agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox)
-v1.0.5): Docker Desktop's cluster (`--context docker-desktop`) or kind. It only
-touches the context you name. It installs the pinned agent-sandbox controller
+v1.0.10). Without `--context` it uses a local cluster: `kind-nylorun` (made with
+`kind create cluster --name nylorun`), else OrbStack's (`orbstack`) or Docker
+Desktop's (`docker-desktop`), never the kubeconfig's current context; with none,
+it says how to make one. `nylorun doctor` reports which it would use. It only
+touches the context it uses. It installs the pinned agent-sandbox controller
 when the cluster has none (and refuses another version), creates the namespace
 `nylorun-sbx-<tenant>` with a ServiceAccount limited to Sandbox lifecycle, proves
 with a probe that the cluster enforces NetworkPolicy (and refuses it otherwise),
@@ -438,9 +448,59 @@ The probe publishes two free ports on the Docker host. Behind a firewall that
 opens only named ports to the pods, such as a cloud VPC's, pass two of them with
 `--probe-ports <allowed>,<denied>`. Open both, so that only NetworkPolicy can
 block the denied one.
+A context that runs an earlier pin, such as v1.0.5, is refused too: upgrade its
+controller yourself with `kubectl apply --server-side -f
+https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.10/sandbox.yaml`,
+then run `enable` again.
 `nylorun local sandbox disable` removes the service (`--delete-namespace` also deletes
 the namespace and every sandbox in it). Sessions run in a pod when their
-Agent's manifest has `runtime.kind` `pod`.
+agent's `runtime.kind` is `pod`.
+
+### Pods on Agent Substrate (preview)
+
+`nylorun local sandbox enable --context <name> --backend substrate` runs the Tenant's pods as
+[Agent Substrate](https://github.com/agent-substrate/substrate) v1.0 actors instead
+(a preview). Actors suspend to a snapshot of their memory and resume where they stopped, which suits
+sessions that are short and mostly asleep. The cluster needs Kubernetes 1.37 with Substrate v1.0
+installed (its `ate-system` namespace and `api` Service): a kind cluster on Docker Desktop, made
+with Substrate's own kind script, works. `enable` refuses a context without Substrate.
+
+It only touches the context you name. It creates the namespace `nylorun-sbx-<tenant>` and a
+ServiceAccount allowed only what the sandboxes service uses (its state ConfigMaps, a token for
+itself, a port-forward to Substrate's API, Substrate's trust bundles, and reading worker pods),
+and adds a `hosts` entry
+to CoreDNS so that actors resolve the Tenant's edge, `nylorun-sbx-<tenant>.edge.nylorun.internal`,
+to the Docker host. The edge is a TLS front in the `sandboxes` container, published on two host
+ports (8793 and 8794 by default), through which actors reach the Harness API and the gates; its
+certificate is made for that name and its CA is given to each actor. Then, as one of Substrate's
+owners (a 10-minute token for `ate-system/ate-client`, deleted after use), it makes the Tenant's
+atespace with the sandboxes service as its editor.
+
+Each workspace's network (preset, hosts, suffixes) becomes its actors' egress policy: only the edge
+and the allowed hosts resolve and connect.
+
+A worker pod that stops (`kubectl drain`, a node upgrade or scale-down, a WorkerPool rollout, a
+deleted pod) gives its actors 30 minutes to be suspended. The sandboxes service suspends each of
+the Tenant's actors on it, with its memory and files, and resumes the running ones on another
+worker; the workspace records `workspace.suspended` with reason `drain`, and nothing is lost. A spot node
+that is reclaimed (15 s to 2 min) or a node that dies still crashes its actors, which go back to
+their last suspend, so don't run workers on spot nodes. An actor created by an earlier release
+keeps an engine that exits on that signal; reset the workspace's pod to update it.
+
+Keys reach commands through Substrate's own egress:
+a command sends its stand-in (`Authorization: Bearer nylorun_managed`) with no proxy, and
+Substrate's egress replaces the header on each request to a host the workspace has a key for, asking
+the keys provider, which asks the Tenant. `enable` deploys the keys provider in `ate-system`
+(`nylorun-keys-provider`, from the sandboxes image), publishes a third edge port (8795 by
+default) for it, and keeps its token in `docker/.env` (`NYLORUN_EGRESS_KEYS_TOKEN`). Substrate's
+egress must be installed asking it:
+`ate-setup deploy ate-system` and `deploy atenet` with
+`--credential-provider='[{"name":"keys.nylorun.dev","address":"nylorun-keys-provider.ate-system.svc:50051"}]'`.
+Without that, `enable` says so and keys stay off. A person's connected keys come from the outside
+credential source the shell names (`NYLORUN_CREDENTIAL_PROVIDER_URL` and `_TOKEN`), which must
+answer `/v1/fetch` and be reachable from the cluster. Builds and tags are not on Substrate yet. `nylorun local sandbox status` names the backend, the atespace, the edge and whether keys are on.
+`disable` works as for agent-sandbox; the atespace stays until you delete it with Substrate's
+tools.
 
 ## Host root
 
@@ -460,14 +520,14 @@ containers, volumes and Host root: the vault key (KEK) and all its data go with 
 
 ## Remote installations
 
-The `apply`, `agent-manifests`, `agents`, `sessions`, `artifacts` and `tenant` commands,
+The `apply`, `agents`, `workspaces`, `sessions`, `artifacts` and `tenant` commands,
 `status` and `doctor sandbox` act on a Tenant over its APIs. Without `--tenant`, they act on the installation the
 environment names, when it names one for their API:
 
 | Variables | Acts on |
 | --- | --- |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox` and `tenant` (the Management API) |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `agent-manifests`, `agents`, `sessions` and `artifacts` (the Runtime API) |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `agents`, `workspaces`, `sessions` and `artifacts` (the Runtime API) |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN` | the same, with an identity provider's token in place of the key: the person it names, with the scopes it grants |
 
 `NYLORUN_RUNTIME_URL` alone is an app's and names nothing, as for
@@ -485,26 +545,28 @@ An application key acts for the whole Tenant. `--as <subject>` on a Runtime API
 command sends `Nylorun-Subject` and `Nylorun-Scopes`, as `client.as(subject)` of
 `@nylorun/agents` does, so the Runtime limits the command to that person's own
 sessions and to the scopes given (`--scope`, repeatable; default
-`sessions:own`). Use it to see what one person sees, or to act on their sessions
+`sessions:own`; the others are `agents:read`, `agents:publish`, `workspaces:read`
+and `workspaces:write`, and `agents:write` and `agent-manifests:write` are refused
+with their new names, `workspaces:write` and `agents:publish`). Use it to see what one person sees, or to act on their sessions
 from a terminal.
 
-### Agent manifests: `apply`
+### Agents: `apply`
 
-An agent runs from a saved **agent manifest** (protocol 16): one named, versioned
-document with a harness section (instructions, tools, skills, MCP servers,
+An **agent** (protocol 19) is a named, versioned definition, its agent manifest:
+one document with a harness section (instructions, tools, skills, MCP servers,
 plugins) and a runtime section (kind, image, network, setup, files, secret
-slots). Author it as an agent folder (tracks T6 and T7), one folder per agent:
+slots). Author it as an agent folder, one folder per agent:
 
 ```
 agents/support/AGENT.md        # frontmatter (name, description), then the instructions
 agents/support/mcp.json        # MCP servers; "Authorization": "Bearer ${GITHUB_TOKEN}" names a slot
 agents/support/runtime.json    # kind, network, secrets (optional)
-agents/support/skills/<skill>/SKILL.md, tools/<tool>.json, triggers/<id>.md, files/**
-agents/support/agents/<id>/    # a subagent, offered to support as the tool <id>
-agents/support/plugins/<name>/ # a vendored Agent Plugin: its skills and mcp.json servers
+agents/support/skills/<skill>/SKILL.md, files/**
+agents/support/agents/<id>.md   # a subagent (agent-folder/4), offered to support as the tool its name names
+agents/support/plugins/<name>/ # a vendored Agent Plugin: its skills and mcp.json servers; its other files are mounted with it
 ```
 
-A small one, with an HTTP tool and GitHub's MCP server. `AGENT.md`:
+A small one, with two remote MCP servers: the orders service's and GitHub's. `AGENT.md`:
 
 <!-- doc-test: folder support AGENT.md -->
 ```markdown
@@ -516,30 +578,19 @@ Answer questions about the customer's orders. Look an order up with lookup_order
 answer a question about it. When the customer reports a bug, find the matching GitHub issue.
 ```
 
-`tools/lookup_order.json`, an HTTP tool named after its file. `credential` names
-the secret slot `ORDERS_TOKEN`, sent as a bearer token, never a value:
-
-<!-- doc-test: folder support tools/lookup_order.json -->
-```json
-{
-  "description": "Look up one order by its id: its status, items and total.",
-  "inputSchema": {
-    "type": "object",
-    "properties": { "orderId": { "type": "string", "description": "The order's id, such as A-1001." } },
-    "required": ["orderId"],
-    "additionalProperties": false
-  },
-  "http": { "url": "https://orders.example.com/lookup", "method": "POST", "credential": "ORDERS_TOKEN" }
-}
-```
-
-`mcp.json`, in Agent Plugins syntax; `${GITHUB_TOKEN}` names the slot the
-server authenticates with:
+`mcp.json`, in Agent Plugins syntax; `${ORDERS_TOKEN}` and `${GITHUB_TOKEN}` name the
+slots the servers authenticate with, sent as bearer tokens, never values. The model knows the
+orders server's tool as `orders__lookup_order`:
 
 <!-- doc-test: folder support mcp.json -->
 ```json
 {
   "mcpServers": {
+    "orders": {
+      "type": "streamable-http",
+      "url": "https://orders.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${ORDERS_TOKEN}" }
+    },
     "github": {
       "type": "streamable-http",
       "url": "https://api.githubcopilot.com/mcp/",
@@ -550,8 +601,8 @@ server authenticates with:
 ```
 
 With no `runtime.json`, the compiler derives both slots (`ORDERS_TOKEN` and
-`GITHUB_TOKEN`, each bound to its URL) and says so; write their values with
-`nylorun agents secrets put support <name>`.
+`GITHUB_TOKEN`, each bound to its URL) and says so; write their values in the
+workspace its sessions run in, `nylorun workspaces secrets put <workspace> <name>`.
 
 `nylorun init agents/support` writes the `AGENT.md`; `nylorun check agents/support`
 compiles the folder offline with the Runtime's compiler and prints every problem
@@ -566,11 +617,11 @@ leaves a file whose bytes changed since it was checked, and a `runtime.json`
 that `extends` another; without `--fix`, `check` writes nothing.
 `nylorun apply agents/support` checks it the same way (sending nothing when it
 does not compile), plans it, prints the compiler's notes (such as a slot derived
-from `mcp.json`) and saves it, uploading its files by hash; the Runtime keeps the
+from `mcp.json`) and publishes it, uploading its files by hash; the Runtime keeps the
 folder as the version's source. `--dry-run` also prints the compiled manifest. A
 change only to a file outside the agent, such as a README, is `unchanged`.
 
-**What the engine adds (`agent-folder/2`, ADR-100).** An `agent-folder/1` folder (no `format`,
+**What the engine adds (`agent-folder/2`).** An `agent-folder/1` folder (no `format`,
 the default) gets every engine feature by default: with a computer in `runtime.json`, the six
 sandbox tools, `save_artifact` and the outputs folder; always `read_artifact`; and its MCP tools
 deferred behind `tool_search` past a share of the context window. A folder with
@@ -583,8 +634,6 @@ deferred behind `tool_search` past a share of the context window. A folder with
 name: declared
 description: Answers from the docs it is given.
 format: agent-folder/2
-memory:
-  index: false
 engine:
   artifacts: { read: true }
   toolSearch: false
@@ -598,16 +647,15 @@ replaces a text block's wording with a Markdown file under `engine/` (the blocks
 `sandbox`, `skill_folder`, `artifacts_save`, `outputs`, `artifacts_read`, `wake`, `triggers`,
 `memory`, `plan`, `connection` and `tool_search`; memory's rule that outside text is data stays).
 `engine.triggers: true` offers the root agent the `triggers` tool: it sets up its own schedules,
-one-time runs and follow-ups (`list`, `create`, `delete`), which the Agent keeps beside its
-manifest's triggers (`nylorun agents triggers list`, `rm` for one an agent made). A
-subagent declares its own `engine:`, a subset of its parent's, and never `triggers`. The compiled manifest lists the
+one-time runs and follow-ups (`list`, `create`, `delete`); the Runtime publishes no new
+version that uses it (below). A subagent declares its own `engine:`, a subset of its parent's, and never `triggers`. The compiled manifest lists the
 blocks the agent gets, with their versions and hashes (`harness.engine.blocks`).
 `nylorun check --explain` prints each feature on, and the tools and blocks it adds;
 `previewTurn(manifest)` in `@nylorun/agents` returns the exact system text and tool list.
 `nylorun migrate folder <dir> --to 2` writes the declarations that keep what an `agent-folder/1`
 folder gets, so nothing changes until you remove a line.
 
-**The Runtime's plugins (`agent-folder/3`, ADR-106).** A v3 folder names the Runtime's features
+**The Runtime's plugins (`agent-folder/3`).** A v3 folder names the Runtime's features
 as plugins instead of keys:
 
 ```yaml
@@ -625,12 +673,17 @@ follow the Runtime installed, so they take no version. `nylorun-interactions` ad
 question to whoever gave the agent its task. `nylorun migrate folder <dir> --to 3` writes the
 plugins that keep an `agent-folder/2` folder's tools and features.
 
+The Runtime publishes no version that uses memory or triggers: a folder that declares
+`memory`, `engine.triggers`, `nylorun-memory` or `nylorun-triggers`, or whose `runtime.json` has
+`triggers` or `selfWake: true`, still compiles, and `nylorun apply` refuses it, as the Runtime
+does (`400 builtin_unavailable`), naming what to remove.
+
 The loop from an empty folder to an answer:
 
 ```
-nylorun init agents/hello --example   # AGENT.md, tools/, mcp.json and triggers/, each explained in its README.md
-nylorun apply agents/hello --agent    # save it, then make the Agent hello from it (or move it to the new version)
-nylorun chat hello                    # send each line, print each reply; --message <text> sends one
+nylorun init agents/hello --example   # AGENT.md and mcp.json, explained in its README.md
+nylorun apply agents/hello            # publish it: its next version
+nylorun chat hello                    # a session on it: send each line, print each reply; --message <text> sends one
 ```
 
 `init <path>` names the agent after the path's last segment. The first run in a
@@ -642,8 +695,8 @@ into the file that is there. `check --json` prints
 diagnostic with its `fix`; with `--fix`, each folder also lists what was `fixed`
 and what was `unfixed`, with why. A plan's change
 to the instructions prints their text diff. `apply --watch` checks and plans
-again on each change, and saves only with `--save` (for a development manifest:
-each save is a new version that moves the Agents tracking it).
+again on each change, and publishes only with `--save` (for a development agent:
+each publish is a new version that new sessions run).
 
 `.nyloignore` in a folder names, in gitignore syntax, what packing leaves out.
 `runtime.json` may say `"extends": "../../platform/pod.runtime.json"`: `apply`
@@ -651,25 +704,38 @@ and `check` merge that file under it (the folder's keys win, objects merge,
 arrays replace), send the merged `runtime.json`, and name the files it came from
 in `.nylorun/origin.json`.
 
-A folder with `flow.json` is a flow: its stages name agents of the folder's one
-`agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow),
-`"tool": "<name>"` names `tools/<name>.json` beside the `flow.json`, and its
-`AGENT.md` has frontmatter only (and may set `inputSchema`). A two-stage chain:
+A flow runs as a tool an agent calls: its folder is one of the agent's subagents,
+`agents/<id>/`. A folder with `flow.json` is a flow: its stages name agents of its own
+one `agents/` by id (an `agents/<id>/` with a `flow.json` of its own is a sub-flow), and its
+`AGENT.md` has frontmatter only (and may set `inputSchema`). The Runtime refuses a
+folder with `flow.json` at its root (`manifest_is_flow`): a flow is never an
+agent of its own. A stage that calls a tool is an agent whose `mcp.json` declares the
+server: HTTP tools are no longer supported, so `tools/<name>.json`, and a stage or a loop's
+`verify` that names one (`"tool": "<name>"`), is the error `http_tool_removed`. The agent `desk` calls a two-stage chain, `brief`:
 
-<!-- doc-test: folder brief AGENT.md -->
+<!-- doc-test: folder desk AGENT.md -->
+```markdown
+---
+name: desk
+description: Briefs the team on a topic.
+---
+Pass the topic the person asks about to brief as the task, then reply with the brief it returns.
+```
+
+<!-- doc-test: folder desk agents/brief/AGENT.md -->
 ```markdown
 ---
 name: brief
-description: Researches a topic, then writes a short brief on it.
+description: Researches a topic, then writes a short brief on it. Give it the topic as the task.
 ---
 ```
 
-<!-- doc-test: folder brief flow.json -->
+<!-- doc-test: folder desk agents/brief/flow.json -->
 ```json
 { "chain": [{ "agent": "researcher" }, { "agent": "writer" }] }
 ```
 
-<!-- doc-test: folder brief agents/researcher/AGENT.md -->
+<!-- doc-test: folder desk agents/brief/agents/researcher/AGENT.md -->
 ```markdown
 ---
 name: researcher
@@ -678,7 +744,7 @@ description: Lists what matters about the topic.
 List the five facts about the topic a newcomer most needs, each with one sentence of context.
 ```
 
-<!-- doc-test: folder brief agents/writer/AGENT.md -->
+<!-- doc-test: folder desk agents/brief/agents/writer/AGENT.md -->
 ```markdown
 ---
 name: writer
@@ -688,16 +754,40 @@ Write a brief of at most 200 words from the facts you are given, for a reader ne
 ```
 
 [`examples/agents/repo-brief-folder/`](../../examples/agents/repo-brief-folder/)
-is a whole flow as a folder: a switch, a map, a parallel stage, a loop and an HTTP
-tool stage. Without `flow.json`, each `agents/<id>/` is a subagent: the agent
-calls it as the tool `<id>` with `{ task }`, one level deep. `plugins/<name>/`
-folds a plugin's skills and `mcp.json` servers in as `.plugin()` does, and notes
-what Nylorun does not run (hooks, commands).
+is an agent and the whole flow it calls as a folder: a switch, a map, a parallel stage,
+a loop, and remote MCP servers its researcher, writer and publisher call. Each subagent is the agent's tool `<id>`, called with
+`{ task }`, one level deep (a flow's stages are the flow's own). In `format: agent-folder/4` a subagent is one file,
+`agents/<id>.md`, named by its frontmatter `name` whatever the file is called, as Claude Code and
+Cursor name theirs: it gets the root's `skills/`, `mcp.json` servers and
+Runtime plugins a subagent can use, and narrows them with `tools`,
+`disallowedTools`, `skills` and `mcpServers` (`tools: [read, grep, glob]`); a
+file with `flow: ./<id>.flow.json` is driven by that flow. Older formats write a
+subagent as a folder, `agents/<id>/`, and `nylorun migrate folder <dir> --to 4`
+turns each into a file. `plugins/<name>/`
+folds a plugin's skills and `mcp.json` servers in as `.plugin()` does, read as
+[Agent Plugins 1.0.0](https://agent-plugins.org) says. Only `plugin.json` refuses
+a plugin (`plugin_invalid`): it needs `"$schema":
+"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`, a valid `name` and
+fields of the right types; an unknown field is a warning. Servers come from the
+plugin's root `mcp.json` only (Claude Code's `.mcp.json` is not read), which needs
+`"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`: without
+it, the plugin has no servers and a warning. A server that is not valid or that
+the Runtime does not run (`stdio`, Claude Code's `"type": "http"`, which Agent
+Plugins writes `streamable-http`) is skipped with a warning, `sse` loads with a
+deprecation warning, and a plugin's headers are sent as written: `${NAME}` names a
+slot only in the agent's own `mcp.json`, so give a plugin's server its slot with
+`credential` in `AGENT.md`'s `mcpServers` block. A skill that does not conform to
+Agent Skills is skipped with a warning. The plugin's other files (another client's
+hooks or commands, say) are kept with the source and mounted with it. A plugin's
+`agents/*.md` are such files too: Agent Plugins brings skills and MCP servers, and
+subagents are the agent's own `agents/<id>.md`, which inherit the plugin's skills and
+servers with the rest of the library. `nylorun check` prints a line per plugin with
+the skills and servers it brings and how many of its files are mounted.
 
 `nylorun pull support[@3] [--out <dir>]` writes back the folder a version was
-saved from, byte for byte. A version saved as JSON or from TypeScript has none:
+published from, byte for byte. A version published as JSON or from TypeScript has none:
 `nylorun export --folder support[@3] [--out <dir>]` writes its folder from the
-manifest instead (instructions as Markdown, tools, `mcp.json`, triggers,
+manifest instead (instructions as Markdown, `mcp.json`, skills,
 `runtime.json`, subagents as `agents/<id>/`, and a flow as `flow.json` with its
 agents), says whether it compiles back to the same manifest, and notes what it
 writes differently (a skill's files, which the manifest names by hash only, are
@@ -722,29 +812,32 @@ shared/runtime.manifest.json          # kind, image, "files": [{ "path": "/works
 plugins and `from` folders hashed; `credentials` set on the servers and HTTP
 tools it names; `requires` checked against the runtime and left out), prints the
 plan (`triage: version 2 → 3`, then each change as `section path op`, warnings
-and errors) and saves it under `If-Match` set to the version it planned
+and errors) and publishes it under `If-Match` set to the version it planned
 against, uploading the files the Runtime does not hold (`PUT /v1/files/sha256:…`).
 A manifest whose sections do not fit, or whose runtime misses what its harness
-`requires`, is an error: nothing is saved and the command exits 1. `--dry-run`
-prints the plans only; `--if-match <n>` saves only over version `n`.
+`requires`, is an error: nothing is published and the command exits 1. `--dry-run`
+prints the plans only; `--if-match <n>` publishes only over version `n`.
 `nylorun apply agents/` applies every subfolder with an `AGENT.md` (or an
 `agent.manifest.json`); every folder compiles, or composes, before anything is
 sent.
 
-`nylorun agent-manifests list` shows each manifest's latest version, runtime
-kind, harness and the Agents made from it; `get <name>[@<n>]` prints a version,
-`versions <name>` its history and `rm <name>` deletes it (refused while an Agent
-was made from it). Make an Agent from it with `nylorun agents put <id> --manifest
-<name>` (tracking its latest version) or `--manifest <name>@<n>` (pinned), and
-open sessions on it with `nylorun sessions create --agent <id> --owner <user>`.
+`nylorun agents list` shows each agent's latest version, runtime kind, harness
+and the sessions on it; `get <name>[@<n>]` prints a version, `versions <name>` its
+history, `diff <name> <from> <to>` what changed between two versions' sources,
+and `rm <name>` deletes it (refused while a session runs a version of it,
+`409 agent_in_use`). Open a session on it with `nylorun sessions create --agent
+<name>` (its latest version) or `--agent <name>@<n>`; the session keeps that
+version for its life. `--workspace <id>` runs it in a workspace (`nylorun
+workspaces put <id>`, which holds the secrets), or in another session's workspace
+when it names a session; without one, the session gets a workspace of its own.
 
 `nylorun migrate v8 agent.json [--runtime box.json] [--out agents/triage]`
-writes the three files from an agent manifest v7 (as `nylorun agents save` took
-it) and the environment manifest v1 its sessions ran in: the environment
+writes the three files from an agent manifest v7 and the environment manifest v1 its sessions ran in: the environment
 manifest's fields become the runtime file, its `harness` the harness file's `id`,
 and v7's `requires` stays in the harness file for `apply` to check. With no
-environment manifest the kind is `pod` when the agent requires one, `virtual`
-when it has skills or requires a sandbox, else `none`. It overwrites no file and
+environment manifest the kind is `pod` when the agent has skills or requires a
+sandbox, else `none`; an environment manifest of kind `virtual`, or with no kind,
+becomes `pod`. It overwrites no file and
 prints the gaps to fix before `apply`. The three files are deprecated: `nylorun
 migrate folder agents/triage --out <dir>` then writes them as an agent folder.
 
@@ -755,7 +848,7 @@ Both reset a Tenant, in different ways:
 | | `nylorun local reset` | `nylorun tenant reset` |
 | --- | --- | --- |
 | Acts on | the local Tenant on this machine, through Docker | the Tenant, local or remote, through the Management API with a management key |
-| Deletes | all the Tenant's data: volumes, `tenant/` and the vault key; the next `start` creates it anew, with a new id, and relinks the project | the sessions (the default), the Agents with their vaults, disks and sessions (`--agents`) or all the data (`--all`) after draining work in flight; the Tenant, its keys and the Project link are kept |
+| Deletes | all the Tenant's data: volumes, `tenant/` and the vault key; the next `start` creates it anew, with a new id, and relinks the project | the sessions with the workspaces they made for themselves (the default), the workspaces with their vaults, disks and sessions (`--workspaces`) or all the data, agents included (`--all`), after draining work in flight; the Tenant, its keys and the Project link are kept |
 
 `nylorun tenant reset --all` asks first; pass `--yes` when not in a terminal.
 `nylorun local reset` asks too, or takes `--yes`.
@@ -813,14 +906,22 @@ nylorun tenant tool-policy get > tool-policy.json   # edit it, then
 nylorun tenant tool-policy put tool-policy.json
 ```
 
-`settings sandbox get` prints the effective settings and what the Host offers;
-its `put` takes the settings alone (`limits`, `lifecycle`, `placement`).
+`settings sandbox get` prints what the Host offers, the Tenant's settings as
+stored (`config`: only what it set, the body `put` takes) and the settings in
+force (`effective`: every default filled in, sizes in MiB). Its `put` takes the
+settings alone (`limits`, `lifecycle`, `placement`), or what `get`
+printed, of which it puts back `config`, so no default becomes a setting:
+
+```sh
+nylorun tenant settings sandbox get > sandbox.json   # edit its config, then
+nylorun tenant settings sandbox put sandbox.json
+```
 
 `settings limits` is the Tenant's Runtime limits: the sizes, counts and
 deadlines the Runtime holds what crosses it to, such as `recordEntryBytes`,
-`requestBodyBytes`, `environmentLabels`, `pageItems`, `modelRequestMs` and
-`httpToolTimeoutMs` (each one, with its default and ceiling, in DEPLOYMENT.md's
-Runtime limits). A
+`requestBodyBytes`, `environmentLabels`, `pageItems` and `modelRequestMs` (each
+one, with its default and ceiling, in DEPLOYMENT.md's Runtime limits; `httpToolTimeoutMs` is
+still accepted and no longer used). A
 limit left out of a `put` takes its default; one above its ceiling (S2's 1 MiB
 record, the Harness API's 64 MiB frame, a JavaScript timer) is refused, and the
 error names the ceiling.
@@ -869,4 +970,4 @@ them. The Runtime's own are `NYLORUN_TUNING`, which `nylorun start` passes on.
 | `403 key_role_mismatch` | The key belongs to the other API: a management key for the Management API, an application key for the Runtime API |
 | Old Project link refused | `npx nylorun start` in the project |
 
-See [MIGRATION.md](../../guides/MIGRATION.md).
+See [migration notes](../../docs/upgrading/migration.md).

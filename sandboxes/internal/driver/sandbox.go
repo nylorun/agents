@@ -32,7 +32,7 @@ var (
 )
 
 const (
-	// APIVersion is the agent-sandbox API this service drives (controller v1.0.5).
+	// APIVersion is the agent-sandbox API this service drives (controller v1.0.10).
 	APIVersion = "agents.x-k8s.io/v1beta1"
 	// FieldManager owns every field this service applies.
 	FieldManager = "nylorun-sandboxes"
@@ -81,9 +81,9 @@ type Spec struct {
 	// Image is the workload image (default python:3.13-slim).
 	Image string `json:"image,omitempty"`
 	// Entrypoint is what the workload container runs: "engine" (the default), the Runtime's
-	// engine copied in from HarnessImage; "builtin", the Runtime's engine built into the workload
-	// image under /opt/nylorun (ADR-99); or "image", the workload image's own ENTRYPOINT and CMD:
-	// a custom harness built into the image (track R4). With "builtin" or "image" nothing is copied in.
+	// engine copied in from HarnessImage; or "image", the workload image's own ENTRYPOINT and CMD:
+	// a custom harness built into the image, with nothing copied in. "builtin", an
+	// engine built into the image, is refused: no image carries the engine.
 	Entrypoint string `json:"entrypoint,omitempty"`
 	// HarnessImage is the Runtime image the engine is copied from (init container nylo-copy).
 	HarnessImage string `json:"harnessImage,omitempty"`
@@ -99,6 +99,79 @@ type Spec struct {
 	Env              map[string]string `json:"env,omitempty"`
 	// JoinToken, when set, is written to Secret <name>-join before the Sandbox is applied.
 	JoinToken string `json:"joinToken,omitempty"`
+	// Network is the Agent's resolved network. agent-sandbox ignores it (egress-gate enforces
+	// it); the Substrate backend renders the actor's egress policy from it.
+	Network *SpecNetwork `json:"network,omitempty"`
+	// Keys are the hosts the sandbox has a key for. agent-sandbox ignores them
+	// (egress-gate adds keys); the Substrate backend renders an https rule per host whose
+	// header the keys provider fills.
+	Keys *SpecKeys `json:"keys,omitempty"`
+}
+
+// SpecKeys names the sandbox the keys provider asks the Tenant about, and its keyed hosts.
+type SpecKeys struct {
+	// Sandbox is the Runtime's id for the sandbox (the Environment); references carry it
+	// base64url-encoded, since an id may hold a slash.
+	Sandbox string    `json:"sandbox"`
+	Hosts   []KeyHost `json:"hosts,omitempty"`
+}
+
+// KeyHost is one keyed host (exact, or "*.suffix") and the header its key goes in.
+type KeyHost struct {
+	Host   string `json:"host"`
+	Header string `json:"header,omitempty"`
+}
+
+// MaxKeyHosts bounds a sandbox's keyed hosts, so its egress policy stays under Substrate's 256
+// rules.
+const MaxKeyHosts = 200
+
+// keyHostPattern is a lowercase DNS name, or one with "*" as its leftmost label.
+var keyHostPattern = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// keyHeaderPattern is an HTTP header name (RFC 9110 token).
+var keyHeaderPattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
+
+func (k *SpecKeys) normalize() error {
+	if k == nil {
+		return nil
+	}
+	if k.Sandbox == "" || len(k.Sandbox) > 256 || strings.ContainsFunc(k.Sandbox, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return invalid("keys.sandbox must be 1 to 256 printable characters")
+	}
+	if len(k.Hosts) > MaxKeyHosts {
+		return invalid("keys.hosts holds at most %d hosts", MaxKeyHosts)
+	}
+	seen := map[string]bool{}
+	hosts := make([]KeyHost, 0, len(k.Hosts))
+	for _, h := range k.Hosts {
+		h.Host = strings.ToLower(strings.TrimSuffix(h.Host, "."))
+		if !keyHostPattern.MatchString(h.Host) || len(h.Host) > 253 {
+			return invalid("keys.hosts: %q is not a host name", h.Host)
+		}
+		if h.Header == "" {
+			h.Header = "Authorization"
+		}
+		if !keyHeaderPattern.MatchString(h.Header) {
+			return invalid("keys.hosts: %q is not a header name", h.Header)
+		}
+		if seen[h.Host] {
+			continue
+		}
+		seen[h.Host] = true
+		hosts = append(hosts, h)
+	}
+	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Host < hosts[j].Host })
+	k.Hosts = hosts
+	return nil
+}
+
+// SpecNetwork is an Agent's resolved network: a preset (dev or open), exact hosts and
+// ".suffix" patterns.
+type SpecNetwork struct {
+	Preset   string   `json:"preset,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
+	Suffixes []string `json:"suffixes,omitempty"`
 }
 
 // PodURLs are the pod-facing addresses on the Docker host (empty until the stack publishes them).
@@ -133,6 +206,9 @@ func (s *Spec) Normalize() error {
 	if s.Mode != "Running" && s.Mode != "Suspended" {
 		return invalid("mode must be Running or Suspended")
 	}
+	if err := s.Keys.normalize(); err != nil {
+		return err
+	}
 	if s.Image == "" {
 		s.Image = DefaultImage
 	}
@@ -151,15 +227,13 @@ func (s *Spec) Normalize() error {
 			return invalid("harnessImage is required unless command is given")
 		}
 	case EntrypointBuiltin:
-		if s.HarnessImage != "" {
-			return invalid("harnessImage is not allowed with entrypoint builtin: the image has the engine")
-		}
+		return invalid("entrypoint builtin is retired: no image carries the engine; use engine with harnessImage")
 	case EntrypointImage:
 		if s.HarnessImage != "" {
 			return invalid("harnessImage is not allowed with entrypoint image: the image is the harness")
 		}
 	default:
-		return invalid("entrypoint must be engine, builtin or image")
+		return invalid("entrypoint must be engine or image")
 	}
 	if len(s.Command) > 64 {
 		return invalid("command has more than 64 arguments")
@@ -240,9 +314,10 @@ func millicores(cpus float64) string {
 
 // The workload's entrypoints (Spec.Entrypoint).
 const (
-	EntrypointEngine  = "engine"
+	EntrypointEngine = "engine"
+	EntrypointImage  = "image"
+	// EntrypointBuiltin is refused: it ran an engine built into the image.
 	EntrypointBuiltin = "builtin"
-	EntrypointImage   = "image"
 )
 
 // EngineCommand runs the copied engine under tini as PID 1 (signals reach the whole group).
@@ -252,16 +327,9 @@ var EngineCommand = []string{
 	"/nylo/node", "/nylo/entry.mjs", "--service", "harness",
 }
 
-// BuiltinCommand runs the engine an image carries under /opt/nylorun (ADR-99), under tini as PID 1:
-// the Runtime image's tini, node and bundled engine, copied there when the image was built.
-var BuiltinCommand = []string{
-	"/opt/nylorun/bin/tini", "-g", "--",
-	"/opt/nylorun/bin/node", "/opt/nylorun/engine/harness.mjs", "--service", "harness",
-}
-
 // EngineCopy copies tini, node and the engine from the Runtime image into /nylo and links
 // /nylo/entry.mjs to it: the bundled engine (/engine, 12 files) when the image has it, else the
-// Runtime's /app (about 30,000 files), for an older Runtime image pinned by hand (ADR-92 §5).
+// Runtime's /app (about 30,000 files), for an older Runtime image pinned by hand.
 var EngineCopy = []string{"/bin/sh", "-c", "set -e; " +
 	"if [ -f /engine/harness.mjs ]; then " +
 	"cp -a /usr/bin/tini-static /usr/local/bin/node /engine /nylo/ && ln -s engine/harness.mjs /nylo/entry.mjs; " +
@@ -295,8 +363,6 @@ func Render(namespace, name string, spec Spec, urls PodURLs) *unstructured.Unstr
 	switch spec.Entrypoint {
 	case EntrypointEngine:
 		command = EngineCommand
-	case EntrypointBuiltin:
-		command = BuiltinCommand
 	}
 	if len(spec.Command) > 0 {
 		command = spec.Command
@@ -305,7 +371,7 @@ func Render(namespace, name string, spec Spec, urls PodURLs) *unstructured.Unstr
 		map[string]any{"name": VolumeName, "mountPath": "/workspace", "subPath": "workspace"},
 		map[string]any{"name": VolumeName, "mountPath": "/harness", "subPath": "harness"},
 		map[string]any{"name": "tmp", "mountPath": "/tmp"},
-		// The engine writes the session's skills here, read-only by mode (track R2 M4).
+		// The engine writes the session's skills here, read-only by mode.
 		map[string]any{"name": "skills", "mountPath": "/skills"},
 		map[string]any{"name": "join", "mountPath": JoinDir, "readOnly": true},
 	}
@@ -325,7 +391,7 @@ func Render(namespace, name string, spec Spec, urls PodURLs) *unstructured.Unstr
 			"runAsGroup":   uid,
 			"fsGroup":      uid,
 			// Own the disk once, not every file at every mount: a home full of installs and
-			// repositories took 15 to 21 s per mount with the default (ADR-92 §6).
+			// repositories took 15 to 21 s per mount with the default.
 			"fsGroupChangePolicy": "OnRootMismatch",
 			"seccompProfile":      map[string]any{"type": "RuntimeDefault"},
 		},
@@ -419,6 +485,7 @@ type Driver struct {
 	client    dynamic.Interface
 	namespace string
 	urls      PodURLs
+	mirrors   Mirrors
 	cache     *Cache
 	locks     sync.Map
 }
@@ -428,8 +495,19 @@ func New(client dynamic.Interface, namespace string, urls PodURLs) *Driver {
 	return &Driver{client: client, namespace: namespace, urls: urls, cache: NewCache(client, namespace)}
 }
 
+// WithMirrors makes the driver pull workload images from their mirrors and report
+// them under the names the specs asked for.
+func (d *Driver) WithMirrors(m Mirrors) *Driver {
+	d.mirrors = m
+	d.cache.mirrors = m
+	return d
+}
+
 // Cache is the driver's namespace informers.
 func (d *Driver) Cache() *Cache { return d.cache }
+
+// Synced reports whether the informers have listed once.
+func (d *Driver) Synced() bool { return d.cache.Synced() }
 
 // Namespace is the namespace the driver manages.
 func (d *Driver) Namespace() string { return d.namespace }
@@ -484,7 +562,10 @@ func (d *Driver) Put(ctx context.Context, name string, spec Spec) (Status, error
 			return Status{}, err
 		}
 	}
-	applied, err := d.sandboxes().Apply(ctx, name, Render(d.namespace, name, spec, d.urls),
+	// The node pulls the workload image from its mirror, if it has one.
+	rendered := spec
+	rendered.Image = d.mirrors.To(spec.Image)
+	applied, err := d.sandboxes().Apply(ctx, name, Render(d.namespace, name, rendered, d.urls),
 		metav1.ApplyOptions{FieldManager: FieldManager, Force: true})
 	if err != nil {
 		return Status{}, err
@@ -539,7 +620,7 @@ func (d *Driver) Wait(ctx context.Context, name, want string, timeout time.Durat
 	if err := ValidateName(name); err != nil {
 		return Status{}, false, err
 	}
-	match, ok := waits[want]
+	match, ok := Waits[want]
 	if !ok {
 		return Status{}, false, invalid("wait must be ready, suspended, expired or gone")
 	}

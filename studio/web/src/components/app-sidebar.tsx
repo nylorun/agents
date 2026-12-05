@@ -1,14 +1,11 @@
 import { Link } from "react-router-dom";
-import type { AgentView } from "@nylorun/agents";
-import { Bot, Building2, LoaderCircle, Plus } from "lucide-react";
-import type { Connection } from "@/studio-types";
+import { Bot, Building2, LoaderCircle, MessagesSquare, SquarePen } from "lucide-react";
+import type { Connection, SessionSummary } from "@/studio-types";
 import { shortTenantId, type StudioTenantInfo } from "@/config";
 import { embedded } from "@/embed/index.ts";
-import { useStartSession } from "@/components/new-session";
-import { agentsPath, manifestVersionOf, stateLabel, waitingSessions } from "@/agent-list";
-import { agentPath, tenantPath } from "@/agent-path";
-import { agentUnavailable } from "@/credential-coverage";
-import { STUDIO_OWNER } from "@/session-open";
+import { useNewSession } from "@/components/new-session";
+import { agentPath, sessionPath, tenantPath } from "@/agent-path";
+import { needsPerson, sortSessions } from "@/session-list";
 import type { AgentCatalog } from "@/resources/agents";
 import {
   Sidebar,
@@ -25,58 +22,13 @@ import {
 } from "@/components/ui/sidebar";
 import { COUNT_BADGE, STATUS_DOT } from "@/lib/status";
 
-/** The dot of an Agent's state: darkest when it fails or needs input. */
-function stateDot(state: string): string {
-  return state === "failing" || state === "input_required"
+/** The dot of a session's status: darkest when it waits on a person or failed. */
+function sessionDot(status: string): string {
+  return needsPerson(status) || status === "failed"
     ? STATUS_DOT.attention
-    : state === "working"
+    : status === "running" || status === "runnable"
       ? STATUS_DOT.running
       : STATUS_DOT.idle;
-}
-
-/**
- * One Agent under Agents: it opens the Agent's page. Hovering it (or reaching it by keyboard)
- * shows a + that starts a session on it: a session always runs on one Agent.
- */
-function AgentItem({ agent, active }: Readonly<{ agent: AgentView; active: boolean }>) {
-  const start = useStartSession();
-  const waiting = waitingSessions(agent);
-  const unavailable = agentUnavailable(agent, STUDIO_OWNER);
-  // The dot and the count are seen only: the name says them too.
-  const label =
-    `${agent.id} · ${stateLabel(agent.state)}` +
-    (waiting > 0 ? ` · ${waiting} ${waiting === 1 ? "session needs" : "sessions need"} attention` : "");
-  return (
-    <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild isActive={active} size="sm" className="pr-8">
-        <Link to={agentPath(agent.id)} aria-label={label} title={`${label} · ${manifestVersionOf(agent)}`}>
-          <span className={"size-1.5 shrink-0 rounded-full " + stateDot(agent.state)} aria-hidden />
-          <span className="min-w-0 flex-1 truncate font-mono text-xs">{agent.id}</span>
-          {waiting > 0 ? (
-            <span
-              className={
-                "ml-auto shrink-0 rounded-full px-1.5 text-xs tabular-nums group-focus-within/menu-sub-item:invisible group-hover/menu-sub-item:invisible " +
-                COUNT_BADGE
-              }
-              aria-hidden
-            >
-              {waiting}
-            </span>
-          ) : null}
-        </Link>
-      </SidebarMenuSubButton>
-      <button
-        type="button"
-        aria-label={`New session on ${agent.id}`}
-        title={unavailable ?? `New session on ${agent.id}`}
-        disabled={unavailable !== undefined}
-        onClick={() => start(agent)}
-        className="absolute top-0.5 right-1 flex size-5 items-center justify-center rounded-md text-sidebar-foreground/70 opacity-0 outline-hidden group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-0 [&>svg]:size-3.5"
-      >
-        <Plus />
-      </button>
-    </SidebarMenuSubItem>
-  );
 }
 
 function statusDotClass(status: Connection["status"]): string {
@@ -96,11 +48,11 @@ function TenantNavigation({
   tenant?: StudioTenantInfo;
   active: boolean;
 }>) {
-  // Embedded, the app owns the Tenant's name too (Studio §8.7).
+  // Embedded, the app owns the Tenant's name too.
   const named = tenant !== undefined && !embedded();
   const title = named ? tenant.name : "Runtime";
   return (
-    // Set apart from the brand above it (when shown) and the Agents below it.
+    // Set apart from the brand above it (when shown) and the items below it.
     <SidebarMenuItem
       className={
         "border-b border-sidebar-border py-2" +
@@ -145,31 +97,54 @@ function TenantNavigation({
     </SidebarMenuItem>
   );
 }
+/** How many recent sessions the sidebar lists. */
+const RECENT_SESSIONS = 8;
+
+/** The page the route names, and the agent, workspace or session open on it. */
+export type SidebarPlace = {
+  page?: "agents" | "sessions" | "tenant" | "artifacts";
+  id?: string;
+};
+
+/** A line under a group that says why it lists nothing, or that it is loading. */
+function GroupNote({ children, loading = false }: Readonly<{ children: string; loading?: boolean }>) {
+  return (
+    <SidebarMenuSubItem>
+      <span className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+        {loading ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
+        {children}
+      </span>
+    </SidebarMenuSubItem>
+  );
+}
+
+/**
+ * Studio's navigation: the Tenant at the top, then New session and two groups. **Sessions** lists
+ * the most recent sessions, each with its status, and how many wait on a person; **Agents** each
+ * agent with its latest version. Each group's name opens its page. Workspaces are a filter of the
+ * sessions list, not an item of their own.
+ */
 export function AppSidebar({
   connection,
   tenant,
   catalog,
-  agentsActive,
-  activeAgentId,
-  tenantActive,
+  place,
 }: Readonly<{
   connection: Connection;
   tenant?: StudioTenantInfo;
   catalog: AgentCatalog;
-  /** The Agents list is open. */
-  agentsActive?: boolean;
-  /** The Agent whose page, or one of whose sessions, is open. */
-  activeAgentId?: string;
-  /** The Tenant's page is open: its configuration, manifests and models. */
-  tenantActive?: boolean;
+  place: SidebarPlace;
 }>) {
-  // By id, so a row stays put as its state changes; its dot tells the state.
-  const agents = [...catalog.agents].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const agents = [...catalog.manifests].sort((a, b) => a.name.localeCompare(b.name));
+  const recent: readonly SessionSummary[] = sortSessions(connection.sessions, "newest").slice(0, RECENT_SESSIONS);
+  const waiting = connection.sessions.filter((session) => needsPerson(session.status)).length;
+  const sessionsKnown = connection.status !== "Connecting";
+  const newSession = useNewSession();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <SidebarMenu>
-          {/* Embedded, the app owns the branding (Studio §8.7). */}
+          {/* Embedded, the app owns the branding. */}
           {embedded() ? null : (
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
@@ -195,7 +170,7 @@ export function AppSidebar({
           <TenantNavigation
             connection={connection}
             tenant={tenant}
-            active={tenantActive === true}
+            active={place.page === "tenant"}
           />
         </SidebarMenu>
       </SidebarHeader>
@@ -203,40 +178,103 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {/* Agents opens the Agents list; each Agent opens its page, which opens on its sessions. */}
+              {/* Opens the picker: the agent, the first message and files, and Advanced options. */}
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={agentsActive} tooltip="Agents">
-                  <Link to={agentsPath()}>
-                    <Bot />
-                    <span>Agents</span>
-                    {catalog.status === "Ready" ? (
-                      <span className="tabular-nums text-sidebar-foreground/70">
-                        ({catalog.agents.length})
+                <SidebarMenuButton
+                  tooltip="New session"
+                  disabled={catalog.status === "Loading"}
+                  onClick={() => newSession()}
+                >
+                  <SquarePen />
+                  <span>New session</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={place.page === "sessions" && place.id === undefined} tooltip="Sessions">
+                  <Link
+                    to="/sessions"
+                    aria-label={
+                      waiting > 0
+                        ? `Sessions · ${waiting} ${waiting === 1 ? "waits" : "wait"} on a person`
+                        : "Sessions"
+                    }
+                  >
+                    <MessagesSquare />
+                    <span>Sessions</span>
+                    {sessionsKnown && connection.status === "Running" ? (
+                      <span className="tabular-nums text-sidebar-foreground/70">({connection.sessions.length})</span>
+                    ) : null}
+                    {waiting > 0 ? (
+                      <span className={"ml-auto shrink-0 rounded-full px-1.5 text-xs tabular-nums " + COUNT_BADGE} aria-hidden>
+                        {waiting}
                       </span>
                     ) : null}
                   </Link>
                 </SidebarMenuButton>
                 <SidebarMenuSub>
-                  {agents.map((agent) => (
-                    <AgentItem key={agent.id} agent={agent} active={agent.id === activeAgentId} />
+                  {recent.map((session) => (
+                    <SidebarMenuSubItem key={session.session}>
+                      <SidebarMenuSubButton
+                        asChild
+                        size="sm"
+                        isActive={place.page === "sessions" && place.id === session.session}
+                      >
+                        <Link
+                          to={sessionPath(session.session)}
+                          aria-label={`${session.session} · ${session.agent ?? "no agent"} · ${session.status}`}
+                          title={`${session.session} · ${session.agent ?? "no agent"} · ${session.status}`}
+                        >
+                          <span className={"size-1.5 shrink-0 rounded-full " + sessionDot(session.status)} aria-hidden />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs">{session.session}</span>
+                        </Link>
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
                   ))}
-                  {catalog.status === "Ready" && agents.length === 0 ? (
+                  {!sessionsKnown ? <GroupNote loading>Loading sessions</GroupNote> : null}
+                  {connection.status === "Offline" ? <GroupNote>Sessions unavailable</GroupNote> : null}
+                  {connection.status === "Running" && recent.length === 0 ? <GroupNote>No sessions yet</GroupNote> : null}
+                  {connection.sessions.length > recent.length ? (
                     <SidebarMenuSubItem>
-                      <span className="block px-2 py-1 text-xs text-muted-foreground">No Agents yet</span>
+                      <SidebarMenuSubButton asChild size="sm">
+                        <Link to="/sessions" className="text-xs text-sidebar-foreground/70">
+                          All {connection.sessions.length} sessions
+                        </Link>
+                      </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
                   ) : null}
-                  {catalog.status === "Failed" ? (
-                    <SidebarMenuSubItem>
-                      <span className="block px-2 py-1 text-xs text-muted-foreground">Agents unavailable</span>
+                </SidebarMenuSub>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={place.page === "agents" && place.id === undefined} tooltip="Agents">
+                  <Link to={agentPath()}>
+                    <Bot />
+                    <span>Agents</span>
+                    {catalog.status === "Ready" && !catalog.manifestsError ? (
+                      <span className="tabular-nums text-sidebar-foreground/70">({agents.length})</span>
+                    ) : null}
+                  </Link>
+                </SidebarMenuButton>
+                <SidebarMenuSub>
+                  {agents.map((agent) => (
+                    <SidebarMenuSubItem key={agent.name}>
+                      <SidebarMenuSubButton
+                        asChild
+                        size="sm"
+                        isActive={place.page === "agents" && place.id === agent.name}
+                      >
+                        <Link to={agentPath(agent.name)} title={`${agent.name}, latest v${agent.version}`}>
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs">{agent.name}</span>
+                          <span className="ml-auto shrink-0 text-xs tabular-nums text-sidebar-foreground/70">
+                            v{agent.version}
+                          </span>
+                        </Link>
+                      </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
-                  ) : null}
-                  {catalog.status === "Loading" ? (
-                    <SidebarMenuSubItem>
-                      <span className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-                        <LoaderCircle className="size-3.5 animate-spin" />
-                        Loading Agents
-                      </span>
-                    </SidebarMenuSubItem>
+                  ))}
+                  {catalog.status === "Loading" ? <GroupNote loading>Loading agents</GroupNote> : null}
+                  {catalog.status !== "Loading" && catalog.manifestsError ? <GroupNote>Agents unavailable</GroupNote> : null}
+                  {catalog.status !== "Loading" && !catalog.manifestsError && agents.length === 0 ? (
+                    <GroupNote>No agents yet</GroupNote>
                   ) : null}
                 </SidebarMenuSub>
               </SidebarMenuItem>

@@ -1,5 +1,5 @@
 /**
- * The turn index (A2A design §9, Host feature `turns`): the `turns` table's writes and the typed
+ * The turn index (Host feature `turns`): the `turns` table's writes and the typed
  * queries on it. `Tx.event` calls `indexTurn` for every event it writes, in the same
  * transaction, so a turn's row changes exactly when its log does:
  *
@@ -113,9 +113,9 @@ export async function indexTurn(db: Queryable, event: IndexedEvent): Promise<voi
   // A turn's further messages (a queued batch) add their queued ids and change nothing else.
   await db.execute(
     event.type === "command.message"
-      ? sql`${insert} ON CONFLICT ("session_id", "turn_id") DO UPDATE SET
+      ? sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET
           "queued_message_ids" = ${turns}."queued_message_ids" || excluded."queued_message_ids"`
-      : sql`${insert} ON CONFLICT ("session_id", "turn_id") DO UPDATE SET
+      : sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET
           "status" = excluded."status",
           "ended_at" = excluded."ended_at",
           "changed_at" = excluded."changed_at",
@@ -160,9 +160,10 @@ export interface TurnState {
 }
 
 /** Which turns `listTurns` reads: one owner's A2A tasks with one Agent (`ListTasks`). */
-export interface TurnListQuery {
+export type TurnListQuery = {
   readonly ownerUserId: string;
-  readonly agentId: string;
+  /** Only this Agent's turns; or (protocol 19, `agentName`) only the turns of this agent's sessions. */
+} & ({ readonly agentId: string; readonly agentName?: never } | { readonly agentName: string; readonly agentId?: never }) & {
   /** Only turns of A2A contexts. */
   readonly a2a: true;
   /** Only this session (one A2A context's). */
@@ -174,7 +175,7 @@ export interface TurnListQuery {
   /** Only turns after this one in the order: the last row of the previous page. */
   readonly after?: { readonly changedAt: string; readonly sessionId: string; readonly turnId: string };
   readonly limit: number;
-}
+};
 
 /**
  * The turns `query` names, latest status change first (then by session and turn id, descending),
@@ -187,7 +188,12 @@ export async function listTurns(
   if (query.states?.length === 0) return { turns: [], total: 0 };
   const where: SQL[] = [
     eq(turns.ownerUserId, query.ownerUserId),
-    eq(turns.agentId, query.agentId),
+    query.agentId !== undefined
+      ? eq(turns.agentId, query.agentId)
+      : inArray(
+          turns.sessionId,
+          db.select({ id: sessions.id }).from(sessions).where(eq(sessions.manifestName, query.agentName)),
+        ),
     isNotNull(turns.a2aContextId),
   ];
   if (query.sessionId !== undefined) where.push(eq(turns.sessionId, query.sessionId));

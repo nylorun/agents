@@ -1,5 +1,5 @@
 /**
- * Protocol 16: migration `0032_agents` is a fresh start for Agents (track T2). It closes every
+ * Protocol 16: migration `0032_agents` is a fresh start for Agents. It closes every
  * open session (`closedReason: "protocol_16"`) and leaves one closed before as it is, drops
  * agent definitions and environment manifests, deletes the Environments with their vaults (the
  * host's stays), workspaces, disks and streams, and renames `environments` to `agents`; the usage
@@ -10,6 +10,21 @@ import { newTenantId } from "@nylorun/core/compatibility";
 import { shippedMigrations } from "../../src/store/postgres/migrate.js";
 import { openTenantDatabase } from "../../src/store/postgres/tenant.js";
 import { emptyTestDatabase } from "../support/database.js";
+
+import type { PostgresClient } from "../../src/store/postgres/connect.js";
+/**
+ * Writes session rows as an older layout keeps them: `id` and `body`. The current store writes
+ * `tenant_id`, which a database from before migration 0053 does not have.
+ */
+async function writeOld(
+  sql: PostgresClient,
+  fn: (t: { put(table: "sessions", id: string, body: object): Promise<unknown> }) => Promise<void>,
+): Promise<void> {
+  await fn({
+    put: (_table, id, body) => sql`insert into nylorun.sessions (id, body) values (${id}, ${JSON.stringify(body)}::text::json)`,
+  });
+}
+
 
 const AT = "2030-01-01T00:00:00.000Z";
 
@@ -26,7 +41,7 @@ it("closes every open session, drops definitions and environment manifests, and 
     manifest: { manifestSchemaVersion: 7, id: "bot" },
     ...body,
   });
-  await old.store.tx(async (t) => {
+  await writeOld(db.sql, async (t) => {
     await t.put("sessions", "idle", session({ status: "idle", environmentId: "e1" }));
     await t.put("sessions", "waiting", session({ status: "waiting" }));
     await t.put("sessions", "completed", session({ status: "completed" }));
@@ -83,11 +98,12 @@ it("closes every open session, drops definitions and environment manifests, and 
       "nylorun_streams.environment_events",
     ])
       expect(await table(gone), gone).toBeNull();
-    for (const made of ["nylorun.agents", "nylorun.agent_manifests", "nylorun_streams.agent_events"])
+    // Migration 0056 renamed `agents` and `agent_events` to `workspaces` and `workspace_events`.
+    for (const made of ["nylorun.workspaces", "nylorun.agent_manifests", "nylorun_streams.workspace_events"])
       expect(await table(made), made).not.toBeNull();
     // The Environments went with their vaults, workspaces, disks and signals; the host's vault
     // and a session's artifact stay.
-    expect(await sql`select id from nylorun.agents`).toEqual([]);
+    expect(await sql`select id from nylorun.workspaces`).toEqual([]);
     expect(await sql`select id from nylorun.vaults`).toEqual([{ id: "host" }]);
     expect(await sql`select id from nylorun.sandbox_signals`).toEqual([]);
     expect(await sql`select id from nylorun.artifacts order by id`).toEqual([{ id: "af-session" }]);

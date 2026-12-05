@@ -1,5 +1,5 @@
 /**
- * The example agent the A2A TCK runs against (A2A-E18, `.github/workflows/a2a-tck.yml`): a Runtime
+ * The example agent the A2A TCK runs against (`.github/workflows/a2a-tck.yml`): a Runtime
  * with one Agent, `tck`, published over A2A, behind a small app server that does what an app
  * server does for its partners (README "Serving people through an app server"): it holds the
  * application key, acts for one subject, serves the agent's card at
@@ -41,8 +41,7 @@ it.runIf(process.env.NYLORUN_A2A_TCK === "1")("serves an example agent for the A
   });
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   const agent = Agent({ id: AGENT, name: "TCK", description: "The Nylorun example agent the A2A TCK runs against." }).build();
-  await client.agentManifests.save({ agent });
-  await client.agents.put(AGENT, { manifest: AGENT });
+  await client.agents.publish({ agent });
 
   const port = Number(process.env.NYLORUN_A2A_TCK_PORT ?? 9999);
   const base = `http://localhost:${port}`;

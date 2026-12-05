@@ -5,8 +5,8 @@
  * and whether the vault holds a value), and a trigger's schedule in words. No React here, so
  * `scripts/agent-spec.test.mjs` runs it without a browser.
  */
-import type { AgentSecretView, AgentView } from "@nylorun/agents";
-import type { AgentTab } from "@/agent-path";
+import type { AgentSecretView, WorkspaceView as AgentView } from "@nylorun/agents";
+import type { WorkspaceTab } from "@/agent-path";
 import { SANDBOX_TOOLS, manifestView, pluginText, type PluginLabel } from "./manifest/model.ts";
 import { isWorkflowManifest, type WorkflowManifest } from "./workflow/types.ts";
 
@@ -31,7 +31,7 @@ export type SpecRow = {
   /** The part of the manifest it comes from, as the panel shows it. */
   json: unknown;
   /** The tab that holds it, when one does: the panel links there. */
-  tab?: AgentTab;
+  tab?: WorkspaceTab;
 };
 
 export type SpecSection = {
@@ -44,7 +44,8 @@ export type SpecSection = {
 
 const KIND_LABELS: Record<string, string> = {
   pod: "Pod, with its own volume",
-  virtual: "Virtual workspace in the harness",
+  // Saved before kind virtual was removed: it runs nothing until it moves to a pod.
+  virtual: "Virtual (removed): move it to a pod version to run it",
   none: "None: a vault with no compute",
 };
 
@@ -101,19 +102,31 @@ export type VaultRow = {
   rotatedAt?: string;
 };
 
+/** The secret slots a workspace's sandbox declares: those of the agent version it was last pointed at. */
+function slotsOf(agent: Pick<AgentView, "sandbox">, held: ReadonlyMap<string, unknown>) {
+  const declared = isRecord(agent.sandbox?.secrets) ? (agent.sandbox.secrets as Record<string, unknown>) : {};
+  return Object.entries(declared).map(([name, slot]) => ({
+    name,
+    type: isRecord(slot) && typeof slot.type === "string" ? slot.type : "environment_secret",
+    required: isRecord(slot) && slot.required === true,
+    set: held.has(name),
+  }));
+}
+
 /**
- * The Vault's rows: each slot the manifest version declares, with its binding and whether the
- * vault holds a value; then any secret the vault holds that no slot declares (an Agent made
- * before its manifest declared slots), which can only be deleted.
+ * The Vault's rows: each slot the agent version its sandbox was last pointed at declares, with
+ * its binding and whether the vault holds a value; then any secret the vault holds that no slot
+ * declares, which can only be deleted.
  */
 export function vaultRows(
-  agent: Pick<AgentView, "slots" | "runtime">,
+  agent: Pick<AgentView, "sandbox">,
   secrets: readonly AgentSecretView[],
   harness?: unknown,
 ): VaultRow[] {
-  const declared = isRecord(agent.runtime.secrets) ? agent.runtime.secrets : {};
+  const declared = isRecord(agent.sandbox?.secrets) ? (agent.sandbox.secrets as Record<string, unknown>) : {};
   const held = new Map(secrets.map((secret) => [secret.name, secret]));
-  const rows: VaultRow[] = agent.slots.map((slot) => {
+  const slots = slotsOf(agent, held);
+  const rows: VaultRow[] = slots.map((slot) => {
     const binding = isRecord(declared[slot.name]) ? (declared[slot.name] as Json) : {};
     const secret = held.get(slot.name);
     const url = typeof binding.url === "string" ? binding.url : secret?.binding.url;
@@ -138,7 +151,7 @@ export function vaultRows(
     };
   });
   for (const secret of secrets)
-    if (!agent.slots.some((slot) => slot.name === secret.name))
+    if (!slots.some((slot) => slot.name === secret.name))
       rows.push({
         name: secret.name,
         type: secret.type,
@@ -211,15 +224,15 @@ function notes(...parts: (string | false | undefined)[]): { note?: string } {
 
 const fromPlugin = (plugin: PluginLabel | undefined) => plugin && `from ${pluginText(plugin)}`;
 
-/** The harness section: instructions, tools, skills, MCP servers and memory, or a flow's agents. */
+/** The harness section: a model loop's instructions, tools, skills, MCP servers and memory, or a flow's stages. */
 function harnessSections(harness: Json, add: Add): void {
   if (harness.kind === "workflow") {
     const agents = isRecord(harness.agents) ? harness.agents : {};
     add(
       "harness",
       "flow",
-      "Flow agents",
-      "Each step of the flow is an agent",
+      "Stages",
+      "Each stage of the flow is a subagent",
       Object.entries(agents).map(([name, value]) => {
         const description = isRecord(value) && typeof value.description === "string" ? value.description : undefined;
         return { id: `flow:${name}`, label: name, mono: true, value: description ?? "Agent", json: value };
@@ -245,7 +258,7 @@ function harnessSections(harness: Json, add: Add): void {
     "harness",
     "tools",
     "Tools",
-    "The Runtime makes an HTTP tool's request",
+    "Subagents, and the tools a version saved before declares",
     view.tools.map((tool) => {
       const raw = tools.find((item) => item.name === tool.name) ?? {};
       return {
@@ -253,14 +266,15 @@ function harnessSections(harness: Json, add: Add): void {
         label: tool.name,
         mono: true,
         value: tool.http
-          ? `HTTP · ${tool.http.method} ${tool.http.url}`
+          ? "HTTP tool · no longer supported: its calls fail"
           : tool.kind === "subagent"
-            ? `Agent${tool.description ? ` · ${tool.description}` : ""}`
+            ? `Subagent${tool.description ? ` · ${tool.description}` : ""}`
             : tool.kind === "flow-subagent"
-              ? `Flow agent${tool.description ? ` · ${tool.description}` : ""}`
+              ? `Subagent · flow${tool.description ? ` · ${tool.description}` : ""}`
               : `Code${tool.description ? ` · ${tool.description}` : ""}`,
-        ...(typeof raw.credential === "string" ? { note: `uses ${raw.credential}`, tab: "vault" as const } : {}),
-        ...(tool.approval ? { note: "each call waits for approval" } : {}),
+        // Approval's note, when there is one, takes the place of the credential's, as before.
+        ...notes(fromPlugin(tool.plugin), tool.approval ? "each call waits for approval" : typeof raw.credential === "string" && `uses ${raw.credential}`),
+        ...(typeof raw.credential === "string" ? { tab: "vault" as const } : {}),
         json: raw,
       };
     }),
@@ -315,7 +329,6 @@ function harnessSections(harness: Json, add: Add): void {
         label: "Access",
         value: memory.access === "read_only" ? "Read only" : "Read and write",
         ...(typeof memory.instructions === "string" ? { note: memory.instructions } : {}),
-        tab: "memory",
         json: memory,
       },
     ]);
@@ -331,13 +344,13 @@ type Limits = {
 /** What the runtime section rows read: the Agent's runtime, or a manifest version's. */
 type RuntimeInput = {
   kind: string;
-  runtime: Pick<AgentView["runtime"], "image" | "resources" | "storage" | "network" | "lifecycle" | "setup" | "files">;
+  runtime: Pick<NonNullable<AgentView["sandbox"]>, "image" | "resources" | "storage" | "network" | "lifecycle" | "setup" | "files">;
   /** The version's runtime section, for its triggers and self-wake. */
   doc: Json;
   slots: { name: string; type: string; required: boolean; set?: boolean }[];
   limits?: Limits;
-  /** The Agent it describes: its compute state and slots' values become notes. */
-  agent?: AgentView;
+  /** The workspace it describes: its compute state becomes a note. */
+  agent?: Pick<AgentView, "compute">;
 };
 
 /** The runtime section: compute, lifecycle, network, setup, vault slots, triggers and limits. */
@@ -458,11 +471,10 @@ function runtimeSections({ kind, runtime, doc, slots, limits, agent }: RuntimeIn
           ...(typeof trigger.timezone === "string" ? { timezone: trigger.timezone } : {}),
           ...(typeof trigger.at === "string" ? { at: trigger.at } : {}),
         })} → ${triggerSession(String(trigger.session ?? "new"))}`,
-        tab: "triggers" as const,
         json: trigger,
       })),
     ...(doc.selfWake === true
-      ? [{ id: "trigger:wake", label: "Self-wake", value: "The agent may book its own next turn", note: "on", tab: "triggers" as const, json: { selfWake: true } }]
+      ? [{ id: "trigger:wake", label: "Self-wake", value: "The agent may book its own next turn", note: "on", json: { selfWake: true } }]
       : []),
   ]);
   const artifacts = limits?.artifacts;
@@ -475,7 +487,7 @@ function runtimeSections({ kind, runtime, doc, slots, limits, agent }: RuntimeIn
             id: "limits:artifacts",
             label: "Artifacts",
             value: `${sizeText(artifacts.fileBytes)} a file · ${sizeText(artifacts.totalBytes)} in all`,
-            tab: "artifacts" as const,
+            tab: "files" as const,
             json: artifacts,
           },
         ]
@@ -501,30 +513,6 @@ const collect = (): [SpecSection[], Add] => {
   const sections: SpecSection[] = [];
   return [sections, (group, id, title, hint, rows) => void (rows.length && sections.push({ id, group, title, hint, rows }))];
 };
-
-/**
- * The Manifest tab: the harness section (instructions, tools, skills, MCP servers, memory),
- * then the runtime section (compute, lifecycle, network, setup, vault slots, triggers, limits),
- * a section only when it holds something. `manifest` is the version's whole document; without
- * it (not read yet, or unreadable) the runtime section comes from the Agent's view alone.
- */
-export function manifestSections(agent: AgentView, manifest?: unknown): SpecSection[] {
-  const doc = isRecord(manifest) ? manifest : {};
-  const [sections, add] = collect();
-  harnessSections(isRecord(doc.harness) ? doc.harness : {}, add);
-  runtimeSections(
-    {
-      kind: agent.kind,
-      runtime: agent.runtime,
-      doc: isRecord(doc.runtime) ? doc.runtime : {},
-      slots: agent.slots,
-      limits: agent.limits,
-      agent,
-    },
-    add,
-  );
-  return sections;
-}
 
 /**
  * A session's manifest as a readable spec: the harness section it pinned (its runtime is the

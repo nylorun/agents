@@ -4,7 +4,7 @@ The Management API client (protocol 15): the Tenant's status, seed and reset, it
 models, credential coverage, MCP server previews, signing keys, settings and application keys, through
 `/v1/tenant/*` with a **management key**. It also holds the two helpers over the
 admin key that Studio needs. Depends only on `@nylorun/core`.
-Requires Node 24+. Vocabulary: [runtime/server/src/CONTEXT.md](../../runtime/server/src/CONTEXT.md).
+Requires Node 24+.
 
 Developer applications do **not** depend on this package: they use the Runtime
 API through `@nylorun/agents`. Operators' clients do: the CLI, Studio, CI and
@@ -54,7 +54,7 @@ Host's `/health` and throws `incompatible_host` unless the Host serves this clie
 Management keys are issued on the Tenant's machine only:
 `npx nylorun tenant keys put <id> --management` on a local Tenant, or
 `nylorun-operate keys put <id> --role management` inside the runtime container
-([SELF_HOSTING.md](../../guides/SELF_HOSTING.md#keys)). No API call creates one.
+([Identity and access](../../docs/self-hosting/identity.md#keys)). No API call creates one.
 
 ## The groups
 
@@ -63,9 +63,9 @@ Management keys are issued on the Tenant's machine only:
 | `admin.tenant` | `status()`, `seed(request)`, `reset(request)` | `GET /v1/tenant`, `PUT /v1/tenant/config/seed`, `POST /v1/tenant/reset` |
 | `admin.keys` | `list()`, `put(id)`, `delete(id)` | `/v1/tenant/keys…` |
 | `admin.models` | `catalog()`, `providers()`, `get()`, `put(request)`, `select(request)`, `setInputs(request)`, `usage(query)`, `budgets.get()`, `budgets.put(request)` | `/v1/tenant/models`, `/providers`, `/model`, `/model/selection`, `/models/inputs`, `/usage`, `/budgets` |
-| `admin.coverage` | called directly: `admin.coverage({ agentId })`, an Agent's id | `POST /v1/tenant/credential-coverage` |
-| `admin.mcp` | `preview({ url, type?, name?, agentId? })` | `POST /v1/tenant/mcp/preview` |
-| `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP and HTTP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
+| `admin.coverage` | called directly: `admin.coverage({ agent, workspace })`, an agent (`name` or `name@n`) and a workspace's id | `POST /v1/tenant/credential-coverage` |
+| `admin.mcp` | `preview({ url, type?, name?, workspace? })` | `POST /v1/tenant/mcp/preview` |
+| `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
 | `admin.signingKeys` | `list()`, `rotate({ force? })`, `revoke(kid)` | `/v1/tenant/signing-keys…` |
 | `admin.settings` | `sandbox.get()`, `sandbox.put(request)`, `artifacts.get()`, `artifacts.put(request)`, `skills.get()`, `skills.put(request)`, `limits.get()`, `limits.put(request)` | `/v1/tenant/sandbox`, `/v1/tenant/artifacts`, `/v1/tenant/skills`, `/v1/tenant/limits` |
 
@@ -84,28 +84,27 @@ await admin.keys.list(); // [{ id, role, createdAt }]
 await admin.keys.delete("backend"); // true when it existed
 ```
 
-Credentials for MCP servers, HTTP tools and skills are not the Management
-API's: each Agent has one vault, whose secrets the app writes on the
-Runtime API (`client.agents.secrets.put` in
-[`@nylorun/agents`](../agents/README.md), `PUT /v1/agents/{id}/secrets/{name}`)
-and never reads back. See "MCP servers and HTTP tools" in
-[DEPLOYMENT.md](../../guides/DEPLOYMENT.md#mcp-servers-and-http-tools), with
+Credentials for MCP servers and skills are not the Management
+API's: each workspace has one vault, whose secrets the app writes on the
+Runtime API (`client.workspaces.secrets.put` in
+[`@nylorun/agents`](../agents/README.md), `PUT /v1/workspaces/{id}/secrets/{name}`)
+and never reads back. See "MCP servers" in
+[Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), with
 gateway recipes.
 
-`admin.coverage` says what a session on an Agent would send for each MCP server
-and HTTP tool credential of the manifest version the Agent runs, from the
-Agent's vault, before any session starts: `covered` (with the secret's name and
-`via`) or `missing`. It reads no secret and calls no server (Host feature
-`credential-coverage`).
+`admin.coverage` says what a session of an agent version in a workspace would
+send for each of the version's MCP servers, from the workspace's vault, before
+any session starts: `covered` (with the secret's name and `via`) or `missing`.
+It reads no secret and calls no server (Host feature `credential-coverage`).
 
 ```ts
-const coverage = await admin.coverage({ agentId: "projects/acme" });
+const coverage = await admin.coverage({ agent: "triage", workspace: "projects/acme" });
 if (!coverage.complete)
   for (const entry of coverage.entries) if (entry.status !== "covered") console.log(entry.name, entry.message);
 ```
 
-`admin.mcp.preview` shows what a server offers with an Agent's credential
-for its URL (none without `agentId`), before a manifest names it: the
+`admin.mcp.preview` shows what a server offers with a workspace's credential
+for its URL (none without `workspace`), before an agent names it: the
 Runtime connects, lists the tools within 15 s and calls none. Each tool has the
 name the model would call it (made with `name`, default from the URL's host),
 its annotations and its input schema's size. A server that answers `401` comes
@@ -113,23 +112,44 @@ back with `authRequired` and its RFC 9728 protected-resource metadata; one that
 cannot be listed rejects with `mcp_preview_failed` (`details.failure`).
 
 ```ts
-const preview = await admin.mcp.preview({ url: "https://mcp.linear.app/mcp", name: "linear", agentId: "projects/acme" });
+const preview = await admin.mcp.preview({ url: "https://mcp.linear.app/mcp", name: "linear", workspace: "projects/acme" });
 for (const tool of preview.tools) console.log(tool.modelName, tool.schemaBytes);
 if (preview.authRequired) console.log("needs a sign-in:", preview.authRequired.resourceMetadata);
 ```
 
 `admin.settings.sandbox` reads and replaces the Tenant's settings for its
-Agents' environments (Tenant setting `environments.config`): `limits`
+workspaces' sandboxes (Tenant setting `environments.config`): `limits`
 (`network`, `resources`, `defaultResources`, `idle`, `environments`, the most
-Agents), the pods' `lifecycle.stopGrace` and `placement`.
-`admin.tenant.reset({ scope })` takes `sessions`, `agents` (the Agents, their
-vaults and disks, and their sessions) or `all`.
+workspaces), `lifecycle.deleteAfter` (the retention of the workspaces sessions
+made for themselves), the pods' `lifecycle.stopGrace` and `placement` (`engine.images`
+is retired: no image carries the engine). `get()` and `put()` answer
+the backend report with the settings twice: `config` is what the Tenant set, in
+exactly the shape `put()` takes and with no defaults, and `effective` is the
+configuration in force, every default filled in and sizes in MiB
+(`memoryMiB`). `put()` replaces every setting, so change one by putting
+`config` back with that change:
+
+<!-- doc-test: typescript -->
+```ts
+import { createAdmin } from "@nylorun/admin";
+
+const admin = createAdmin();
+const { config } = await admin.settings.sandbox.get();
+const saved = await admin.settings.sandbox.put({ ...config, limits: { ...config.limits, idle: "30m" } });
+console.log(saved.effective.limits.idle, saved.effective.limits.resources.memoryMiB);
+```
+
+`admin.tenant.reset({ scope })` takes `sessions` (with the workspaces sessions
+made for themselves), `workspaces` (with their vaults, disks and sessions) or
+`all` (agents included).
+
+`admin.tenant.exportWorkspaceEvents({ after?, types? })` pages every
+workspace's events (`GET /v1/tenant/workspace-events`) until it is caught up.
 
 `admin.models.usage({ scope, id?, period? })` totals the Tenant's model calls
-for the Tenant, the Agents made from one agent manifest (`scope: "manifest"`,
-`id` its name) or one turn (`scope: "turn"`), and `admin.models.budgets.put`
-caps them: a `manifest` budget caps the sessions of every Agent made from that
-manifest, over a day or a month.
+for the Tenant, the sessions of one agent (`scope: "manifest"`, `id` its name)
+or one turn (`scope: "turn"`), and `admin.models.budgets.put` caps them: a
+`manifest` budget caps the sessions of that agent, over a day or a month.
 
 ```ts
 await admin.models.budgets.put({
@@ -150,7 +170,7 @@ or effect outcome in the record), `modelCallBytes`, `modelFileBytes`,
 harness writes, a count). The Runtime's own: request bodies and inline files
 (`requestBodyBytes`, `inlineFileBytes`), `messageParts`, page sizes (`pageItems`,
 `exportPageItems`, `environmentEventItems`), `a2aWaitMs`, `errorExcerptChars`,
-`traceContentBytes`, an Agent's labels, setup and input files
+`traceContentBytes`, a workspace's metadata, an agent's setup and input files
 (`environmentLabels`, `environmentSetupCommands`, `environmentFiles`,
 `environmentFilesPerEntry`, `environmentSecretSlots`, `setupCommandChars`,
 `setupCommandMs`, `setupOutputChars`, `setupReasonChars`, `setupCommandExcerptChars`,
@@ -159,13 +179,16 @@ harness writes, a count). The Runtime's own: request bodies and inline files
 the tool policy and budgets (`toolRules`, `toolRuleFieldChars`, `toolRuleTextChars`,
 `modelBudgets`), flows (`flowConcurrency`, `flowMapItems`, `flowLoopIterations`), agent folders
 (`folderFiles`, `folderBytes`, `folderTextFileBytes`), sessions
-(`sessionQueuedMessages`), triggers (`triggersPerAgent`, `triggerMinIntervalMs`,
-`triggerRunsPerHour`, `triggerJitterPercent`, `triggerJitterMaxMs`, `triggerPromptChars`,
-`triggerRunRetentionMs`, `webhookBodyBytes`, `wakeMaxAheadMs`, `wakeNoteChars`), memory (`memoryBytes`, `memoriesPerAgent`, `memoryIndexLines`, `memoryIndexBytes`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
+(`sessionQueuedMessages`, `queuedStartMs`), disk versions (`diskVersionEntries`, `diskVersionBytes`,
 `diskLeaseMs`, `diskPodWaitMs`), model calls (`modelRequestMs`, `modelIdleMs`,
 `modelAttempts`, `modelRetryDelayMs`, `modelProviderRetries`,
-`modelRetryDelayMaxMs`) and tools (`toolAttempts`, `httpToolTimeoutMs`,
-`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`). A limit left out takes
+`modelRetryDelayMaxMs`) and tools (`toolAttempts`,
+`mcpSnapshotBytes`, `mcpPreviewMs`, `mcpMetadataBytes`). `httpToolTimeoutMs`, the trigger
+limits (`triggersPerAgent`, `triggerMinIntervalMs`, `triggerRunsPerHour`, `triggerJitterPercent`,
+`triggerJitterMaxMs`, `triggerPromptChars`, `triggerRunRetentionMs`, `webhookBodyBytes`), the wake
+limits (`wakeMaxAheadMs`, `wakeNoteChars`) and the memory limits (`memoryBytes`,
+`memoriesPerAgent`, `memoryIndexLines`, `memoryIndexBytes`) are still accepted and returned, and
+nothing reads them: HTTP tools, triggers, wakes and memory are not served. A limit left out takes
 its default; one above its ceiling, which a dependency such as S2's 1 MiB record
 or a JavaScript timer sets, is refused with `400`. See DEPLOYMENT.md's Runtime
 limits for each one's default and ceiling.

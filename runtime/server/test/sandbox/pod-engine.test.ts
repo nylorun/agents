@@ -1,5 +1,5 @@
 /**
- * The engine's side of a pod sandbox (F7.2): it stays off the network until a known-blocked
+ * The engine's side of a pod sandbox: it stays off the network until a known-blocked
  * address refuses (the NetworkPolicy is in force), and its `local` backend runs commands in the
  * pod's workspace with the egress proxy and none of the engine's own variables.
  */
@@ -15,8 +15,6 @@ import { createCertificateAuthority } from "../../src/keys/x509.js";
 import { awaitNetworkPolicy, blockedAddresses } from "../../src/sandbox/pods/network-gate.js";
 import { runSandboxTool } from "../../src/sandbox/tools.js";
 import { resolveNetwork } from "../../src/sandbox/policy.js";
-import { IMAGE_ENGINE_HEADER } from "../../src/harness/image-engine.js";
-import { RUNTIME_VERSION } from "../../src/version.js";
 
 const servers: Server[] = [];
 const dirs: string[] = [];
@@ -63,6 +61,42 @@ describe("the network gate", () => {
     expect((logs[0] as { openedBefore: number }).openedBefore).toBeGreaterThan(0);
   });
 
+  it("checks a wake with one quick probe", async () => {
+    const server = await listening();
+    const port = server.port;
+    await new Promise((resolve) => server.close(resolve));
+    servers.splice(0);
+    const logs: unknown[] = [];
+    const started = Date.now();
+    const result = await awaitNetworkPolicy({
+      addresses: [{ host: "127.0.0.1", port }],
+      wake: true,
+      attemptMs: 5_000,
+      confirmations: 3,
+      timeoutMs: 10_000,
+      log: (_message, fields) => logs.push(fields),
+    });
+    expect(result.check).toBe("wake");
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(logs[0]).toMatchObject({ check: "wake", openedBefore: 0 });
+  });
+
+  it("goes back to the full check when a wake finds an address answering", async () => {
+    const server = await listening();
+    const gate = awaitNetworkPolicy({
+      addresses: [{ host: "127.0.0.1", port: server.port }],
+      wake: true,
+      attemptMs: 100,
+      confirmations: 3,
+      pauseMs: 20,
+      timeoutMs: 10_000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => server.close(resolve));
+    servers.splice(0);
+    expect((await gate).check).toBe("full");
+  });
+
   it("gives up while the policy is never in force", async () => {
     const server = await listening();
     await expect(
@@ -97,7 +131,7 @@ describe("the local backend", () => {
   });
 });
 
-describe("credentials for skills in a pod (R2c)", () => {
+describe("credentials for skills in a pod", () => {
   it("gives every command the session's variables, and the proxy wins over them", async () => {
     const workspace = await realpath(await mkdtemp(join(tmpdir(), "nylorun-local-")));
     dirs.push(workspace);
@@ -145,39 +179,36 @@ describe("credentials for skills in a pod (R2c)", () => {
       for (const name of ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "AWS_CA_BUNDLE"])
         expect(env[name]).toBe(caBundleFile);
       expect(env.HTTPS_PROXY).toBe("http://nylorun:e@egress:4200");
-      // Node's fetch, pnpm and yarn reach the gate only with this (ADR-92 §10).
+      // Node's fetch, pnpm and yarn reach the gate only with this.
       expect(env.NODE_USE_ENV_PROXY).toBe("1");
     } finally {
       host.stop();
     }
   });
 
-  it("says at join which Runtime an engine the image carries came from, and only then (ADR-99)", async () => {
+  it("says nothing at join about an engine of the image's own", async () => {
     const root = await mkdtemp(join(tmpdir(), "nylorun-pod-"));
     dirs.push(root);
     const joinFile = join(root, "join");
     await writeFile(joinFile, "join-token\n");
     const answer = { hostToken: "h", egressToken: "e", epoch: 1, expiresAt: new Date(Date.now() + 900_000).toISOString() };
-    for (const imageEngine of [true, false]) {
-      const seen: Record<string, string>[] = [];
-      const host = podHost(
-        { sandboxId: "sbx_1", podUid: "uid-1", joinFile, httpUrl: "http://listener", egressProxy: "http://egress:4200", blocked: [] },
-        { info: () => undefined, warn: () => undefined },
-        {
-          fetch: async (_url, init) => {
-            seen.push({ ...(init?.headers as Record<string, string>) });
-            return new Response(JSON.stringify(answer));
-          },
-          imageEngine,
-          caBundleFile: join(root, `bundle-${imageEngine}.pem`),
+    const seen: Record<string, string>[] = [];
+    const host = podHost(
+      { sandboxId: "sbx_1", podUid: "uid-1", joinFile, httpUrl: "http://listener", egressProxy: "http://egress:4200", blocked: [] },
+      { info: () => undefined, warn: () => undefined },
+      {
+        fetch: async (_url, init) => {
+          seen.push({ ...(init?.headers as Record<string, string>) });
+          return new Response(JSON.stringify(answer));
         },
-      );
-      try {
-        await host.token();
-        expect(seen[0]?.[IMAGE_ENGINE_HEADER]).toBe(imageEngine ? RUNTIME_VERSION : undefined);
-      } finally {
-        host.stop();
-      }
+        caBundleFile: join(root, "bundle.pem"),
+      },
+    );
+    try {
+      await host.token();
+      expect(seen[0]).not.toHaveProperty("nylorun-image-engine");
+    } finally {
+      host.stop();
     }
   });
 });

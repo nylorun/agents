@@ -1,5 +1,5 @@
 /**
- * The folders inside an agent folder (track T7, D80; design §3.3, §3.8), compiled by the same
+ * The folders inside an agent folder, compiled by the same
  * compiler, one level in:
  *
  * - **Subagents.** `agents/<id>/` of an agent (no `flow.json` beside it) is an agent folder
@@ -20,7 +20,7 @@
  * and `./x` one from its own. A slot it needs is derived in the uploaded folder's runtime
  * section.
  */
-import { DELEGATE_INPUT_SCHEMA, DELEGATE_NAME_PATTERN } from "../definition/delegate.js";
+import { DELEGATE_INPUT_SCHEMA, DELEGATE_NAME_PATTERN, delegateInputIssue } from "../definition/delegate.js";
 import { loopManifestOf } from "../definition/sections.js";
 import { TOOL_SECRET_NAME_PATTERN, type AgentManifestV8 } from "../contracts.js";
 import type { AgentFolderEntry } from "./compile.js";
@@ -72,7 +72,7 @@ export function scopedSchema(scope: FolderScope, value: string, fail: (code: str
 export function folderParts(ctx: FolderContext) {
   const isFlow = [...ctx.kinds.values()].includes("flow");
   let plugins: FoldedPlugins | undefined;
-  const folded = () => (plugins ??= isFlow ? { servers: new Map(), skills: new Map() } : foldPlugins(ctx));
+  const folded = () => (plugins ??= isFlow ? { servers: new Map(), skills: new Map(), mounted: new Map() } : foldPlugins(ctx));
   return {
     /** Adds the plugins' MCP servers, before `AGENT.md` says how the agent uses them. */
     mergeServers(servers: Record<string, Record<string, unknown>>): void {
@@ -101,10 +101,6 @@ export function folderParts(ctx: FolderContext) {
         ctx.report("error", "credential_name", "credential names a secret slot: 1-64 letters, digits, '.', '_' and '-'", AGENT_FILE, path);
         return true;
       }
-      if (server.credential !== undefined) {
-        ctx.report("error", "credential_twice", `The plugin's mcp.json already names ${String(server.credential)} for ${key}: a server authenticates with one credential`, AGENT_FILE, path);
-        return true;
-      }
       server.credential = credential;
       ctx.deriveSlot(credential, "bearer", String(server.url), AGENT_FILE, path);
       ctx.origins.push([["harness", "mcpServers", key, "credential"], { file: AGENT_FILE, path }]);
@@ -128,7 +124,7 @@ export function folderParts(ctx: FolderContext) {
     compose(): boolean {
       if (ctx.scope && ctx.scope.role !== "plugin") nestedChecks(ctx);
       if (isFlow) return composeFlow(ctx);
-      composeAgent(ctx);
+      composeAgent(ctx, folded().mounted);
       return true;
     },
   };
@@ -206,9 +202,10 @@ function nestedChecks(ctx: FolderContext): void {
     memory: `memory is the root agent's: ${what} keeps none of its own`,
     loop: `loop settings are the root agent's: ${what} has none of its own`,
     model: `model is the root agent's: ${what} runs in the root agent's session, on its model`,
+    roles: `roles are the root agent's: ${what} runs in the root agent's session, on its model`,
   };
   for (const [key, message] of Object.entries(keys)) if (ctx.front[key] !== undefined) refuse(message, AGENT_FILE, [key]);
-  // Triggers are the root agent's (D83): a subagent of a parent without them fails engine_subset.
+  // Triggers are the root agent's: a subagent of a parent without them fails engine_subset.
   if (
     isObject(ctx.front.engine) &&
     ctx.front.engine.triggers === true &&
@@ -233,12 +230,12 @@ function nestedChecks(ctx: FolderContext): void {
 }
 
 /** An agent: its `agents/` are tools, and its plugins are listed. */
-function composeAgent(ctx: FolderContext): void {
+function composeAgent(ctx: FolderContext, mounted: FoldedPlugins["mounted"]): void {
   if (ctx.front.inputSchema !== undefined)
     ctx.report(
       "error",
       "input_schema_refused",
-      "inputSchema is a flow's: an agent's input is the message, and a subagent's is { task }. A folder is a flow when it has a flow.json",
+      "inputSchema is for a manifest driven by a flow: one driven by a model loop takes the message, and a subagent used as a tool takes { task }. flow.json makes a manifest driven by a flow",
       AGENT_FILE,
       ["inputSchema"],
       { key: true },
@@ -250,7 +247,7 @@ function composeAgent(ctx: FolderContext): void {
       ctx.report(
         "error",
         "subagent_depth",
-        `A subagent has no subagents: agents used as tools nest one level deep. Move agents/${id}/ to the agent that uses it`,
+        `A subagent has no subagents: subagents used as tools nest one level deep. Move agents/${id}/ to the manifest that uses it`,
         folderFile(id, inner),
       );
   else if (folders.size > 0) {
@@ -264,6 +261,11 @@ function composeAgent(ctx: FolderContext): void {
       }
       const manifest = compileInner(ctx, `agents/${id}/`, "subagent");
       if (!manifest) continue;
+      const input = delegateInputIssue(id, (manifest.harness as { inputSchema?: unknown }).inputSchema);
+      if (input) {
+        ctx.report("error", "delegation_input", input, `agents/${id}/${AGENT_FILE}`, ["inputSchema"], { key: true });
+        continue;
+      }
       ctx.origins.push([["harness", "tools", tools.length], { file: `agents/${id}/${AGENT_FILE}`, path: [] }]);
       // As the TypeScript builder emits an agent used as a tool (`delegateTool`).
       tools.push({
@@ -281,6 +283,8 @@ function composeAgent(ctx: FolderContext): void {
     const label = isObject(item) && isObject(item.plugin) ? (item.plugin as { name: string; version?: string }) : undefined;
     if (label && !labels.has(label.name)) labels.set(label.name, { ...label });
   }
+  // A plugin mounted whole carries its files, whether or not its parts carry its label.
+  for (const plugin of mounted.values()) labels.set(plugin.name, plugin as { name: string; version?: string });
   if (labels.size > 0) harness.plugins = [...labels.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -320,25 +324,29 @@ function composeFlow(ctx: FolderContext): boolean {
     const lines = ctx.agent.body.split("\n");
     const first = lines.findIndex((line) => line.trim() !== "");
     if (first >= 0)
-      ctx.report("error", "flow_body", "A flow's AGENT.md has no body: a flow has no instructions, and each of its agents has its own", AGENT_FILE, undefined, {
+      ctx.report("error", "flow_body", "A manifest driven by a flow has no instructions, so its AGENT.md has no body: each subagent under agents/ has its own", AGENT_FILE, undefined, {
         at: { line: ctx.agent.bodyLine + first, column: 1 },
       });
   }
   const noted = new Set<string>();
+  // agent-folder/4: a flow root's mcp.json, skills/, plugins/ and tools are the library
+  // its stages draw on, not its own.
+  const library = !ctx.scope && ctx.engineFacts().v4 !== undefined;
   for (const [path, kind] of ctx.kinds) {
+    if (library) break;
     const top = path.split("/").slice(0, 2).join("/");
-    if (kind === "instructions") refuse("A flow has no instructions: move this to the agent under agents/ that needs it", path);
-    else if (kind === "mcp") refuse("A flow has no MCP servers of its own: give mcp.json to the agents under agents/ that call them", path);
+    if (kind === "instructions") refuse("A manifest driven by a flow has no instructions: move this to the subagent under agents/ that needs it", path);
+    else if (kind === "mcp") refuse("A manifest driven by a flow has no MCP servers of its own: give mcp.json to the subagents under agents/ that call them", path);
     else if ((kind === "skill" || kind === "plugin") && !noted.has(top)) {
       noted.add(top);
       refuse(
-        kind === "skill" ? `A flow has no skills of its own: move ${top}/ to the agent that uses it` : `A flow takes no plugins: vendor ${top}/ in the agent that uses it`,
+        kind === "skill" ? `A manifest driven by a flow has no skills of its own: move ${top}/ to the subagent that uses it` : `A manifest driven by a flow takes no plugins: vendor ${top}/ in the subagent that uses it`,
         `${top}/`,
       );
     }
   }
   for (const key of ["mcpServers", "skills", "memory", "model"])
-    if (front[key] !== undefined) refuse(`${key} is an agent's: set it in the AGENT.md of the agent under agents/ that needs it`, AGENT_FILE, [key]);
+    if (front[key] !== undefined) refuse(`${key} belongs to a model loop: set it in the AGENT.md of the subagent under agents/ that needs it`, AGENT_FILE, [key]);
   const inputSchema = front.inputSchema === undefined ? undefined : ctx.schemaAt(AGENT_FILE, ["inputSchema"], front.inputSchema);
 
   // The agents it names: the flow root's.
@@ -376,7 +384,7 @@ function composeFlow(ctx: FolderContext): boolean {
     ctx.suggest,
   );
   for (const name of tools.keys())
-    if (!translated.toolsUsed.has(name))
+    if (!library && !translated.toolsUsed.has(name))
       ctx.report("error", "tool_unused", `No node of flow.json names ${name}: a flow holds only the tools its nodes name`, `tools/${name}.json`);
   if (isRoot) {
     const unused = namespace.ids.filter((id) => !namespace.used.has(id));

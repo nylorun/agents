@@ -2,7 +2,7 @@
  * The gates service's listener (`host/gates.ts`, `api/gate/routes.ts`) on 127.0.0.1:0, with
  * stub Tenant vaults (the ledger, signing keys and sessions on the file's database) and the
  * provider stubbed as the global `fetch`. Requests to the gate use the real `fetch`, captured
- * before any stub. Model calls carry a session's run token (F5), minted as an advance would.
+ * before any stub. Model calls carry a session's run token, minted as an advance would.
  */
 import { request } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -167,6 +167,41 @@ describe("the gates service", () => {
     expect(JSON.stringify(logs)).not.toContain(grant.token);
   });
 
+  it("retries a provider stream cut before its terminal chunk and logs the retry", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls++;
+        if (calls > 1) return completion("after the cut");
+        return new Response(
+          `data: ${JSON.stringify({ error: { message: "Upstream stream ended before terminal chunk" } })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }),
+    );
+    const server = await gate();
+    const grant = await running();
+    const response = await post(server, grant);
+    expect(await response.json()).toMatchObject({
+      outcome: { output: [{ type: "text", text: "after the cut" }] },
+    });
+    expect(calls).toBe(2);
+    expect(logs).toContainEqual({
+      message: "model_retry",
+      fields: expect.objectContaining({
+        session: grant.claims.sessionId,
+        effect: body.effectId,
+        attempt: 2,
+        error: expect.stringContaining("Upstream stream ended before terminal chunk"),
+      }),
+    });
+    expect(logs).toContainEqual({
+      message: "model_call",
+      fields: expect.objectContaining({ effect: body.effectId, attempts: 2, outcome: "ok" }),
+    });
+  }, 15_000);
+
   it("reads a file part only from the run token's session (protocol 6)", async () => {
     const providerBodies: string[] = [];
     vi.stubGlobal(
@@ -310,7 +345,7 @@ describe("the gates service", () => {
     expect((await runs.store.tx((t) => t.modelUsageTotals({ scope: "turn", id: "turn-1" }))).calls).toBeGreaterThan(0);
   });
 
-  describe("credentials (F5)", () => {
+  describe("credentials", () => {
     it("refuses a model call with no credential, core's credential or a bad token: 401 gate_unauthorized", async () => {
       const provider = vi.fn();
       vi.stubGlobal("fetch", provider);
@@ -354,7 +389,7 @@ describe("the gates service", () => {
       });
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ error: { code: "gate_unauthorized" } });
-      // Action deliveries are gone (track R2).
+      // Action deliveries are gone.
       const deliveries = await realFetch(`${server.url}/nylorun/v1/deliveries`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -453,7 +488,7 @@ describe("the gates service", () => {
     await vi.waitFor(() => expect(upstream?.aborted).toBe(true));
   });
 
-  describe("keyed calls (P1.2)", () => {
+  describe("keyed calls", () => {
     /** A provider whose answer the test releases, counting calls. */
     function heldProvider() {
       let calls = 0;

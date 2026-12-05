@@ -55,10 +55,10 @@ it("documents every operation in one document, with who may call it; /v1/me in b
   const routes = tenantApi().openAPIRegistry.definitions.filter((d) => d.type === "route");
   expect(new Set([...runtime, ...management]).size).toBe(routes.length + 5);
   expect(runtime.filter((operation) => management.includes(operation))).toEqual(["GET /v1/me"]);
-  // The Management API is /v1/tenant/*, /v1/me and its document.
+  // The Management API is /v1/tenant/*, the hosted Tenants (/v1/tenants), /v1/me and its document.
   for (const operation of management)
     expect(operation, operation).toMatch(
-      /^(GET|PUT|POST|DELETE) (\/v1\/tenant(\/|$)|\/v1\/me$|\/openapi\/management\.json$)/,
+      /^(GET|PUT|POST|DELETE) (\/v1\/tenants?(\/|$)|\/v1\/me$|\/openapi\/management\.json$)/,
     );
   for (const operation of runtime) expect(operation, operation).not.toMatch(/ \/v1\/tenant/);
   for (const document of [runtimeDocument(), managementDocument()])
@@ -80,13 +80,11 @@ it("describes and groups the tags, every operation in one of them, in the order 
     "Artifacts",
     "Service",
   ]);
-  // Environments are Agents, made from agent manifests (protocol 16).
+  // Agents are definitions, and sessions run in workspaces.
   expect(runtime["x-tagGroups"].find((group) => group.name === "Agents")?.tags).toEqual([
-    "Agent manifests",
-    "Definition files",
     "Agents",
-    "Triggers",
-    "Memory",
+    "Definition files",
+    "Workspaces",
   ]);
   for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/environment/);
   expect(runtime["x-tagGroups"].find((group) => group.name === "Sessions")?.tags).toEqual([
@@ -102,11 +100,13 @@ it("describes and groups the tags, every operation in one of them, in the order 
   expect(management.tags.map((tag) => tag.name)).toEqual([
     "Tenant",
     "Application keys",
+    "Tenants",
     "Models",
     "Tool policy",
     "Credential coverage",
     "MCP servers",
     "Signing keys",
+    "Audit",
     "Settings",
   ]);
   for (const document of [runtime, management])
@@ -136,8 +136,8 @@ it("serves both documents to anyone, but not to a browser", async () => {
 });
 
 /**
- * Internal roadmap codes: `track T3`, `D74`, `Q15`, `R2b C12`, `R5 step 2`, `R7.1`, `B15`, `F8.2`,
- * `M4`, `P0.3`, `T28`. Not `S2` (the stream store), a status code, a hash or base64.
+ * Internal plan codes (a track, decision, question or step number, as in the examples below).
+ * Not `S2` (the stream store), a status code, a hash or base64.
  */
 const ROADMAP_CODE = /\btrack [A-Z]\d|\b(?:[DQ]\d{1,3}|R\d{1,2}[a-d]?(?:\.\d+)?|[BCFIMPT]\d{1,2}(?:\.\d+)?)\b/;
 

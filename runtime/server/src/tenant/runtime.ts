@@ -12,9 +12,9 @@
  *
  * Execution: the Host passes its `TenantExecution` (`TenantOpenHooks.execution`); without
  * one, the Tenant runs its own in-process `MemoryExecution`. No lock file: several processes may open a Tenant, and ownership of each
- * session (§10.6) keeps its advances apart.
+ * session keeps its advances apart.
  */
-import type { ServerResponse, IncomingMessage } from "node:http";
+import { computerManagers, openComputer } from "../sandbox/computer.js";
 import { mkdirSync } from "node:fs";
 import type { HarnessStatus, TenantEnvelope } from "@nylorun/core/contracts";
 import {
@@ -32,7 +32,6 @@ import { VaultService, type AuthorizeResult } from "../vault/service.js";
 import { McpPool } from "../mcp/pool.js";
 import { SandboxManager } from "../sandbox/manager.js";
 import { storeSandboxRecords } from "../sandbox/records.js";
-import { defaultSandboxBackends } from "../sandbox/select.js";
 import { MemoryExecution } from "../execution/memory.js";
 import { openError } from "./cause.js";
 import { MemoryStreams } from "../streams/memory.js";
@@ -67,6 +66,7 @@ import {
 import { advance } from "./advance.js";
 import { outboxFields, sweep } from "./sweep.js";
 import { deliverPush } from "../api/a2a/push.js";
+import { recordTurnEnds } from "../telemetry/core.js";
 import {
   TenantWorkers,
   WORKER_ID,
@@ -101,7 +101,6 @@ import {
 import { hostAuthority, type HostAuthority } from "../sandbox/join.js";
 import { harnessOfToken } from "./harness-tokens.js";
 import { reconcileSandbox } from "../sandbox/pods/reconcile.js";
-import { fireTimer } from "./triggers.js";
 import type { TenantPods } from "./context.js";
 import type { TraceOptions } from "../traces/options.js";
 import { hostTuning } from "../tuning.js";
@@ -116,17 +115,17 @@ export type TenantOpenHooks = {
    */
   modelGate?: ModelGate;
   /**
-   * Serves the Tenant's remote MCP servers and HTTP tools (the gates service's client).
+   * Serves the Tenant's remote MCP servers (the gates service's client).
    * Without one, the Tenant opens and calls them in this process.
    */
   toolGate?: ToolGate;
   /**
-   * Runs vault writes and token signing (the `keys` service's client, F4.2). With one, this
+   * Runs vault writes and token signing (the `keys` service's client). With one, this
    * process never reads, creates or holds the vault key. Without one, it does them here.
    */
   keys?: Keys;
   /**
-   * The run grants the gates service's clients read (F5): each advance mints its session's
+   * The run grants the gates service's clients read: each advance mints its session's
    * run token into them. Give the same object to `modelGate` and `toolGate`.
    */
   runGrants?: RunGrants;
@@ -155,12 +154,12 @@ export type TenantOpenHooks = {
   /** How long a retired stream basin is kept after a reset (tests). Default 60 s. */
   retireGraceMs?: number;
   /**
-   * The Object store, owned by the caller (the Host's `s3` BlobStore, D35). Without one the
+   * The Object store, owned by the caller (the Host's `s3` BlobStore). Without one the
    * Tenant keeps blobs on disk under `paths.blobs` (the `fs` adapter: embedding, tests).
    */
   blobs?: BlobStore;
   /**
-   * The Tenant's harness (F6.1, F6.2): `memory` (default) runs one in this process over a memory
+   * The Tenant's harness: `memory` (default) runs one in this process over a memory
    * channel, with the Tenant's MCP pool and SandboxManager; `json` the same through JSON with
    * every frame validated (tests). `remote` runs none: harnesses attach with
    * `TenantHandle.attachHarness` (the Harness API listener, `NYLORUN_HARNESS=remote`), and the
@@ -172,8 +171,8 @@ export type TenantOpenHooks = {
   /** Sees each frame of the in-process harness's channel (tests and benchmarks). */
   harnessTap?: MemoryPortsOptions["tap"];
   /**
-   * Sandbox pods (F7.2): the sandboxes service (`NYLORUN_SANDBOXES_URL`) and the Runtime image
-   * pods copy the engine from. Without it, kind `pod` is `agent_unavailable`.
+   * Sandbox pods: the sandboxes service (`NYLORUN_SANDBOXES_URL`) and the Runtime image
+   * pods copy the engine from. Without it, kind `pod` is `workspace_unavailable`.
    */
   pods?: TenantPods;
   /**
@@ -181,7 +180,7 @@ export type TenantOpenHooks = {
    * the variables it names for the Agent's owner to the stand-in, under the vault's own.
    */
   credentialProvider?: CredentialProvider;
-  /** How the trace route makes spans (R7.5): the Host's `OTEL_*` resource and content opt-ins. */
+  /** How the trace route makes spans: the Host's `OTEL_*` resource and content opt-ins. */
   traces?: TraceOptions;
 } & OpenedTenant;
 
@@ -211,12 +210,12 @@ export class TenantRuntime implements TenantHandle {
     private readonly hosts?: HostAuthority
   ) {}
 
-  /** The Tenant's side of a sandbox pod's join (F7.2). */
+  /** The Tenant's side of a sandbox pod's join. */
   hostAuthority(): HostAuthority | undefined {
     return this.ctx.closing || this.ctx.closed ? undefined : this.hosts;
   }
 
-  /** The custom harness a per-harness token is for (R4.1), or undefined. */
+  /** The custom harness a per-harness token is for, or undefined. */
   harnessOfToken(token: string): Promise<string | undefined> {
     return harnessOfToken(this.ctx.store, token);
   }
@@ -235,12 +234,14 @@ export class TenantRuntime implements TenantHandle {
     mkdirSync(paths.logs, { recursive: true });
 
     const store: SessionStore = hooks.store;
+    // Turn durations for operators, from the turns this process's commits end.
+    store.onCommit(recordTurnEnds);
     let wired: StreamsWiring | undefined;
     let control: TenantContext["control"];
     let detach: (() => Promise<void>) | undefined;
     let harness: InProcessHarness | undefined;
     try {
-      // With the keys service (F4.2) the key lives in the gateway: this process never reads,
+      // With the keys service the key lives in the gateway: this process never reads,
       // creates or holds it, and the gateway reports a missing key on its readiness.
       let kek = hooks.keys
         ? undefined
@@ -272,10 +273,6 @@ export class TenantRuntime implements TenantHandle {
         return kek;
       };
       const opened = store;
-      // A seeded Tenant setting wins over the Host default (A18).
-      const seededBackend = await opened.tx((t) =>
-        t.getSetting("sandbox.backend")
-      );
 
       const vault = new VaultService({ store: opened, kek: ensureKek });
       // `ctx` is assigned below; these callbacks only run once the Tenant is open.
@@ -300,9 +297,8 @@ export class TenantRuntime implements TenantHandle {
         });
       const harnessMode = hooks.harness ?? "memory";
       const inProcess = harnessMode === "memory" || harnessMode === "json";
-      const preference = seededBackend ?? config.sandbox.backend;
       // With a harness in this process, the Tenant's MCP pool and SandboxManager are its
-      // executors; otherwise the harness holds both (F6.2).
+      // executors; otherwise the harness holds both.
       // The pool opens every server through the Tool Gate: core never authorizes an MCP
       // connection outside a gate (protocol 15).
       const mcp = inProcess ? new McpPool({ openRemote: openMcpThrough(toolGate) }) : undefined;
@@ -311,10 +307,8 @@ export class TenantRuntime implements TenantHandle {
         ? new SandboxManager({
             scope: config.tenantId,
             records: storeSandboxRecords(opened),
-            backends:
-              config.sandbox.backends ??
-              defaultSandboxBackends({ root: paths.sandboxes }),
-            preference,
+            // Every sandbox is a pod: this process runs none unless a test gives it a backend.
+            backends: config.sandbox?.backends ?? [],
             ephemeral,
             emit: async (sessionId, turnId, type, payload) => {
               if (ctx.closed) return;
@@ -335,9 +329,8 @@ export class TenantRuntime implements TenantHandle {
             },
             store: opened,
             logger: config.logger,
-            preference,
           });
-      // A pod sandbox's workspace is in its pod, served by its engine (F7.2).
+      // A pod sandbox's workspace is in its pod, served by its engine.
       const sandbox: WorkspacePort = hooks.pods
         ? withPodWorkspaces(workspaces, {
             get server() {
@@ -345,9 +338,26 @@ export class TenantRuntime implements TenantHandle {
             },
             store: opened,
             logger: config.logger,
-            preference,
             isPod: async (sandboxId) =>
               (await opened.tx((t) => t.environment(sandboxId)))?.kind === "pod",
+            ...(hooks.pods.computer
+              ? {
+                  computer: (() => {
+                    const managerOf = computerManagers(
+                      () => ctx,
+                      async (sessionId, turnId, type, payload) => {
+                        if (ctx.closed) return;
+                        try {
+                          await opened.tx((t) => t.event(sessionId, turnId, type, payload));
+                        } catch {
+                          /* the session is gone (reset) or the store closed */
+                        }
+                      }
+                    );
+                    return (environmentId: string) => localWorkspace(managerOf(environmentId));
+                  })(),
+                }
+              : {}),
           })
         : workspaces;
 
@@ -468,11 +478,31 @@ export class TenantRuntime implements TenantHandle {
           return false;
         }
       });
-      harnessServer = createHarnessApiServer(ctx, { sandboxPreference: preference });
+      harnessServer = createHarnessApiServer(ctx);
       if (mcp && manager)
         harness = await startInProcessHarness(
           ctx,
-          { mcp, sandbox: manager },
+          {
+            mcp,
+            sandbox: manager,
+            // A computer's run reaches it through the gateway, as `computer.open` opens it.
+            ...(hooks.pods?.computer
+              ? {
+                  computer: computerManagers(
+                    () => ctx,
+                    async (sessionId, turnId, type, payload) => {
+                      if (ctx.closed) return;
+                      try {
+                        await opened.tx((t) => t.event(sessionId, turnId, type, payload));
+                      } catch {
+                        /* the session is gone (reset) or the store closed */
+                      }
+                    },
+                    openComputer,
+                  ),
+                }
+              : {}),
+          },
           {
             json: harnessMode === "json",
             ...(hooks.harnessTap ? { tap: hooks.harnessTap } : {}),
@@ -480,7 +510,7 @@ export class TenantRuntime implements TenantHandle {
         );
       else if (harnessMode === "ws")
         harness = await startLoopbackHarness(ctx, {
-          ...(config.sandbox.backends ? { sandboxBackends: config.sandbox.backends } : {}),
+          ...(config.sandbox?.backends ? { sandboxBackends: config.sandbox.backends } : {}),
         });
       wired = await wireStreams(ctx, {
         store: opened,
@@ -499,7 +529,8 @@ export class TenantRuntime implements TenantHandle {
         advance: (sessionId, signal) => advance(ctx, sessionId, signal),
         sweep: () => sweep(ctx),
         sandbox: (sandboxId, trigger) => reconcileSandbox(ctx, sandboxId, trigger),
-        fire: (key) => fireTimer(ctx, key),
+        // Durable timers armed triggers, which this Runtime no longer runs: one still armed is dropped.
+        fire: async () => {},
       };
       const unregister = workers.register(config.tenantId, worker);
       detach = async () => {
@@ -580,7 +611,22 @@ export class TenantRuntime implements TenantHandle {
   }
 
   attachHarness(channel: HarnessChannel, peer: HarnessPeer): () => void {
-    return this.ctx.harness.attach(channel, peer);
+    const detach = this.ctx.harness.attach(channel, peer);
+    // A pod's engine that (re)connects asks for its sandbox's reconcile: after a drain (Agent
+    // Substrate's eviction contract) the restored engine redials with its host token and no join,
+    // and this is what lets the Runtime see the move (`drainedAt`, `agent.suspended` reason
+    // `drain`) at once rather than at the next turn or idle timer.
+    const sandboxId = peer.host?.sandboxId;
+    if (sandboxId !== undefined)
+      void this.ctx.store
+        .tx((t) => t.signalSandbox(sandboxId, { kind: "reconcile" }))
+        .catch((error: unknown) =>
+          this.ctx.config.logger.warn("sandbox reconcile after connect failed", {
+            sandboxId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+    return detach;
   }
 
   harnessStatus(): HarnessStatus {
@@ -601,7 +647,7 @@ export class TenantRuntime implements TenantHandle {
       ["detach", () => this.detach()],
       ["mcp", () => ctx.mcp?.close()],
       ["session streams", () => endAllStreams(ctx.sessionStreams)],
-      // Bounded: an advance that ignores its abort is abandoned; its lease lapses (§11.4).
+      // Bounded: an advance that ignores its abort is abandoned; its lease lapses.
       ["idle", () => waitForIdle(ctx, Math.max(0, idleBy - Date.now()))],
       [
         "harness",
@@ -640,7 +686,7 @@ export class TenantRuntime implements TenantHandle {
 }
 
 /**
- * Open a Tenant Runtime from an explicit `TenantConfig`. No listen() (A1).
+ * Open a Tenant Runtime from an explicit `TenantConfig`. No listen().
  * Implements `OpenTenantRuntime`.
  */
 export async function openTenantRuntime(

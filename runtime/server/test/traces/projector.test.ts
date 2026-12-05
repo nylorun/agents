@@ -1,5 +1,5 @@
 /**
- * The trace projector (R7.2) over a change source in memory: batches, acknowledgement in commit
+ * The trace projector over a change source in memory: batches, acknowledgement in commit
  * order after a post or a drop, and a turn's trace read once after a restart.
  */
 import { randomBytes } from "node:crypto";
@@ -51,6 +51,7 @@ function setup(options: { post?: (spans: readonly OtlpSpan[]) => Promise<"posted
   const batches: OtlpSpan[][] = [];
   const turnMessage = vi.fn(async (_sessionId: string, turnId: string) => ({ ...message(), turnId }) as LiveEvent);
   const projector = createTraceProjector({
+    tenantId: TENANT,
     contentBytes: async () => 8 * 1024,
     source: memory.source,
     post: async (spans) => {

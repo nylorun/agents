@@ -10,9 +10,8 @@
 export const FILE_NAME_MAX = 255;
 
 /**
- * The longest path: `PATH_MAX` of macOS (1024, `<sys/syslimits.h>`), where a local Runtime's
- * virtual workspace lives, and the smallest of the systems a workspace lives on (Linux's is
- * 4096).
+ * The longest path: `PATH_MAX` of macOS (1024, `<sys/syslimits.h>`), the smallest of the
+ * systems an agent folder is written on (Linux's is 4096).
  */
 export const FILE_PATH_MAX = 1024;
 

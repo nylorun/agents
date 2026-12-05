@@ -2,7 +2,7 @@
  * Definition files: `client.files`. A definition names the files it needs by the
  * SHA-256 of their bytes (a skill's folder, `SkillManifest.files`); the Runtime holds each one
  * once, uploaded with `PUT /v1/files/sha256:<hex>`, and refuses a manifest naming a file it
- * does not hold (`400 definition_files_missing`). `agentManifests.save` uploads them itself.
+ * does not hold (`400 definition_files_missing`). `agents.publish` uploads them itself.
  */
 import {
   isDefinitionFileHash,
@@ -58,7 +58,7 @@ export class FilesClient {
   }
 
   /**
-   * Uploads one file from a stream, so a large file never sits in memory (ADR-93). `sha256` is
+   * Uploads one file from a stream, so a large file never sits in memory. `sha256` is
    * required: the bytes aren't read before they are sent. The Runtime refuses a body with another
    * hash and stores nothing.
    */

@@ -60,7 +60,7 @@ export function sendJson(
   body: unknown,
 ): void {
   const payload = JSON.stringify(body);
-  // No Access-Control-* headers (D§11).
+  // No Access-Control-* headers.
   response.writeHead(status, jsonHeaders(payload));
   response.end(payload);
 }
@@ -128,11 +128,13 @@ export function protocolRejectedResponse(
 }
 
 /**
- * D§11 Host allowlist: loopback forms with the listening port, plus the
+ * Host allowlist: loopback forms with the listening port, plus the
  * configured host when `allowNonLoopback` is set.
  *
  * An explicit `allowedHosts` list (container mode) replaces that rule: only
- * those exact `name:port` values are accepted.
+ * those exact `name:port` values are accepted. A `Host` with no port names its
+ * scheme's default (RFC 9110 §7.2): it matches a `name:443` or `name:80` entry,
+ * as a load balancer or ingress in front sends it.
  */
 export function isAllowedRequestHost(
   hostHeader: string | undefined,
@@ -146,8 +148,11 @@ export function isAllowedRequestHost(
   if (hostHeader === undefined) return false;
   const normalized = hostHeader.trim().toLowerCase();
   if (options.allowedHosts !== undefined) {
-    return options.allowedHosts.some(
-      (entry) => entry.trim().toLowerCase() === normalized,
+    const candidates = /:\d+$/.test(normalized)
+      ? [normalized]
+      : [`${normalized}:443`, `${normalized}:80`];
+    return options.allowedHosts.some((entry) =>
+      candidates.includes(entry.trim().toLowerCase()),
     );
   }
   const port = String(options.port);
@@ -170,7 +175,7 @@ export function isAllowedRequestHost(
 export function isJsonContentType(value: string | undefined): boolean {
   if (value === undefined) return false;
   const media = value.split(";")[0]!.trim().toLowerCase();
-  // An agent folder by hash (track T6) is JSON too.
+  // An agent folder by hash is JSON too.
   return media === "application/json" || media === AGENT_FOLDER_MEDIA_TYPE;
 }
 
@@ -205,7 +210,7 @@ export function redactRoutePath(pathname: string): string {
   }
   if (parts[1] === "v1" && parts[2] === "artifact-links" && parts.length > 3)
     return "/v1/artifact-links/:token";
-  // A webhook endpoint's id is its address: whoever has it may try to deliver (T4).
+  // A webhook endpoint's id is its address: whoever has it may try to deliver.
   if (parts[1] === "v1" && parts[2] === "webhooks" && parts.length > 3) return "/v1/webhooks/:endpointId";
   return pathname;
 }

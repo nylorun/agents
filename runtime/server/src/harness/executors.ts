@@ -1,6 +1,5 @@
 /**
- * A harness's executors (F6.1, F6.2): the model route, the Tool Gate (remote MCP and HTTP
- * tools), an MCP pool and a SandboxManager, injected. They reach no store: a run's routing comes
+ * A harness's executors: the model route, the Tool Gate (remote MCP), an MCP pool and a SandboxManager, injected. They reach no store: a run's routing comes
  * with its `turn.start`, and the session's MCP discovery is recorded through core (`session.mcp`,
  * `prepare`).
  *
@@ -14,10 +13,8 @@ import type { ToolGate } from "../gates/tool-gate.js";
 import { GateCallLost } from "../gates/tool-client.js";
 import { serversOf, type McpPool } from "../mcp/pool.js";
 import type { SandboxManager, SandboxSessionRef } from "../sandbox/manager.js";
-import { isHttpToolCall } from "../gates/http-tool.js";
 import {
   abortOn,
-  callHttpTool,
   callMcpTool,
   callSandboxTool,
   invokeModel,
@@ -29,10 +26,15 @@ import {
 export interface HarnessExecutorsOptions {
   /** Where model calls go. Read per call: a harness process learns its Tenant at `hello`. */
   readonly model: ModelRoute;
-  readonly toolGate: Pick<ToolGate, "recovers" | "cancel" | "callHttp">;
+  readonly toolGate: Pick<ToolGate, "recovers" | "cancel">;
   readonly mcp: McpPool;
   /** The SandboxManager; a harness process creates it once `hello` names the Tenant. */
   readonly sandbox: () => SandboxManager;
+  /**
+   * The manager of a run whose sandbox is a computer (`routing.sandbox.computer`): one on
+   * the computer backend, opened with `computer.open`. Absent: such a run's sandbox calls fail.
+   */
+  readonly computer?: (run: HarnessRun) => SandboxManager;
   /**
    * The sandbox tools' limits the calls run with: the harness's configuration, the same it gives
    * `createHarness({ sandboxTools })`. Each left out is its default.
@@ -41,31 +43,34 @@ export interface HarnessExecutorsOptions {
 }
 
 export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecutors {
+  /** The run's SandboxManager: its computer's, or the harness's own. */
+  const managerOf = (run: HarnessRun): SandboxManager => {
+    if (run.start.routing.sandbox?.computer !== true) return options.sandbox();
+    if (!options.computer) throw new Error("This harness can't reach computers: the run's sandbox is one");
+    return options.computer(run);
+  };
   const recoversTools = options.toolGate.recovers === true;
   const sandboxTools = sandboxToolLimitsOf(options.sandboxTools);
   const atGate = (effect: Parameters<HarnessExecutors["tool"]>[0], run: HarnessRun) => {
     const routing = routingOf(run);
-    return isRemoteMcpCall(routing, effect) || isHttpToolCall(routing.rootManifest, effect);
+    return isRemoteMcpCall(routing, effect);
   };
   const recovered = (effect: Parameters<HarnessExecutors["tool"]>[0], run: HarnessRun) =>
     recoversTools && atGate(effect, run);
   return {
     // Every call goes through the Model Gate (protocol 15); with the Tenant's fixture model on,
-    // the gate answers it (R4.3), metered like any call.
+    // the gate answers it, metered like any call.
     model: (effect, signal) => invokeModel(options.model, effect, signal),
     tool(effect, signal, run, call) {
       const routing = routingOf(run);
       const traceparent = call?.traceparent;
       // A call at the Tool Gate outlives a shutdown there; a local one finishes and is recorded.
       const kinds = recovered(effect, run) ? (["cancel", "shutdown"] as const) : (["cancel"] as const);
-      // A call is routed by what it names as its target (protocol 15); a flow's HTTP stage names
-      // its stage.
-      if (isHttpToolCall(routing.rootManifest, effect))
-        return callHttpTool(options.toolGate, effect, abortOn(signal, kinds), traceparent);
-      // A sandbox command joins its call's span (R7.4): a CLI that reads TRACEPARENT traces under it.
+      // A call is routed by what it names as its target (protocol 15).
+      // A sandbox command joins its call's span: a CLI that reads TRACEPARENT traces under it.
       if (effect.target?.kind === "sandbox")
         return callSandboxTool(
-          options.sandbox(),
+          managerOf(run),
           traceparent ? { ...routing, environment: { ...routing.environment, TRACEPARENT: traceparent } } : routing,
           effect,
           signal,
@@ -88,7 +93,7 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
       },
       tool: recovered,
     },
-    // A gate hop that lost the answer: the call is sent again with its key (R5.3).
+    // A gate hop that lost the answer: the call is sent again with its key.
     resends: (effect, error, run) => error instanceof GateCallLost && atGate(effect, run),
     async cancelAtGate(effect) {
       await options.toolGate.cancel?.({
@@ -100,12 +105,12 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
     prepare: (run, record) => prepareMcp(options.mcp, run, record),
     files: {
       read: (run, path, maxBytes, signal) =>
-        withSandbox(run, (session, spec) => options.sandbox().readBytes(session, spec, path, maxBytes, signal)),
+        withSandbox(run, (session, spec) => managerOf(run).readBytes(session, spec, path, maxBytes, signal)),
       write: (run, path, body, signal) =>
-        withSandbox(run, (session, spec) => options.sandbox().writeBytes(session, spec, path, body, signal)),
+        withSandbox(run, (session, spec) => managerOf(run).writeBytes(session, spec, path, body, signal)),
       list: (run, dir, maxEntries, signal) =>
         withSandbox(run, async (session, spec) => {
-          const listed = await options.sandbox().listFiles(session, spec, dir, maxEntries, signal);
+          const listed = await managerOf(run).listFiles(session, spec, dir, maxEntries, signal);
           return listed.kind === "listed"
             ? { kind: "listed" as const, entries: listed.listing.entries, truncated: listed.listing.truncated }
             : listed.kind === "missing"
@@ -114,7 +119,7 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
         }),
       mount: (run, folder, files, read, signal) =>
         withSandbox(run, (session, spec) =>
-          options.sandbox().mountFolder(session, spec, folder, files, read, signal)
+          managerOf(run).mountFolder(session, spec, folder, files, read, signal)
         ),
     },
   };
@@ -144,7 +149,7 @@ async function withSandbox<T>(
 }
 
 /**
- * Readies the run's MCP servers (§10.5 step 3): a run without MCP facts (`turn.start.mcp`, the
+ * Readies the run's MCP servers: a run without MCP facts (`turn.start.mcp`, the
  * session's first) discovers their tools and records the snapshot (the first recorded wins);
  * later ones reconnect the snapshot's servers and record what failed. A turn's first segment also
  * discovers again each declared server the snapshot lacks (one that failed or was refused before),

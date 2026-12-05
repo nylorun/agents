@@ -1,9 +1,9 @@
 /**
- * Trusted issuers (Host feature `trusted-issuers`, F9 I2): JWTs from the operator's identity
+ * Trusted issuers (Host feature `trusted-issuers`): JWTs from the operator's identity
  * provider, configured in the identity file, verified against an in-test JWKS server or static
  * keys. Covers what verification refuses, the JWKS cache and outage, what an issuer token
- * reaches (its own sessions, the Agents its grants name), browsers, and `GET /v1/me` for every
- * credential.
+ * reaches (its own sessions, the agents and workspaces its grants name), browsers, and
+ * `GET /v1/me` for every credential.
  */
 import { createPublicKey } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -13,13 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
-import { PROTOCOL_HEADER, PROTOCOL_VERSION, SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER, SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import { startEphemeralRuntime, type EphemeralRuntime } from "../../src/tenant/ephemeral.js";
 import { parseIdentityFile } from "../../src/tenant/identity-file.js";
 import { createTrustedIssuers } from "../../src/tenant/issuers.js";
 import { testPool } from "../support/store.js";
 import { deploy } from "../support/agents.js";
+
 
 const ISS = "https://idp.test/realms/eng";
 const STATIC_ISS = "https://static.test";
@@ -81,7 +82,7 @@ async function call(
   const response = await fetch(`${runtime.url}${path}`, {
     method,
     headers: {
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      [PROTOCOL_HEADER]: "19",
       authorization: `Bearer ${bearer}`,
       "content-type": "application/json",
       ...options.headers,
@@ -130,7 +131,8 @@ issuers:
     subject: "u:{sub}"
     scopes: { claim: nylorun_scopes }
     allowedScopes: [agents:read, sessions:own, studio]
-    agents: [bot, "{org}/*", "shared"]
+    agents: [bot]
+    workspaces: [bot, "{org}/*", "shared"]
   - name: fixed
     issuer: ${STATIC_ISS}
     audience: api
@@ -146,7 +148,7 @@ ${edPem
     allowedScopes: [sessions:own]
 `;
   root = await mkdtemp(join(tmpdir(), "nylorun-issuers-"));
-  runtime = await startEphemeralRuntime({
+  runtime = await startEphemeralRuntime({ 
     database: testPool(),
     hostRoot: root,
     issuers: createTrustedIssuers(parseIdentityFile(file, "identity.yaml"), {
@@ -154,7 +156,7 @@ ${edPem
     }),
   });
   const headers = {
-    [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+    [PROTOCOL_HEADER]: "19",
     authorization: `Bearer ${runtime.applicationKey}`,
     "content-type": "application/json",
   };
@@ -182,7 +184,8 @@ describe("verification", () => {
     expect(reply.body).toEqual({
       subject: "u:alice",
       scopes: ["agents:read", "sessions:own", "studio"],
-      agents: ["acme/*", "bot", "shared"],
+      agents: ["bot"],
+      workspaces: ["acme/*", "bot", "shared"],
       via: "issuer:idp",
     });
   });
@@ -203,8 +206,9 @@ describe("verification", () => {
     expect(fixed.body).toEqual({
       subject: "s:pat@acme.dev",
       scopes: ["sessions:own"],
-      // No `agents` in its entry: it reaches no Agent.
+      // No `agents` or `workspaces` in its entry: it reaches no agent, and only its own workspaces.
       agents: [],
+      workspaces: [],
       via: "issuer:fixed",
     });
   });
@@ -323,29 +327,39 @@ describe("what an issuer token reaches", () => {
     expect((await call("GET", "/v1/sessions/alice-1", alice)).status).toBe(200);
   });
 
-  it("opens sessions only on the Agents its grants name", async () => {
+  it("opens sessions only on the agents and in the workspaces its grants name", async () => {
     const alice = await as("alice");
     const refused = await call("PUT", "/v1/sessions/alice-other", alice, {
       body: { requestId: "alice-other", agent: "other", ownerUserId: "u:alice" },
     });
     expect([403, 404]).toContain(refused.status);
+    const elsewhere = await call("PUT", "/v1/sessions/alice-globex", alice, {
+      body: { requestId: "alice-globex", agent: "bot", workspace: "globex/box", ownerUserId: "u:alice" },
+    });
+    expect([403, 404]).toContain(elsewhere.status);
     const granted = await call("PUT", "/v1/sessions/alice-box", alice, {
-      body: { requestId: "alice-box", agent: "acme/box", ownerUserId: "u:alice" },
+      body: { requestId: "alice-box", agent: "bot", workspace: "acme/box", ownerUserId: "u:alice" },
     });
     expect(granted.status, JSON.stringify(granted.body)).toBe(200);
   });
 
-  it("reaches only the Agents its rendered grants name", async () => {
+  it("reaches only the workspaces its rendered grants name, and those it owns", async () => {
     const alice = await as("alice");
-    expect((await call("GET", `/v1/agents/${encodeURIComponent("acme/box")}`, alice)).status).toBe(200);
-    expect((await call("GET", `/v1/agents/${encodeURIComponent("globex/box")}`, alice)).status).toBe(404);
-    expect((await call("GET", "/v1/agents/other", alice)).status).toBe(404);
-    const listed = await call("GET", "/v1/agents", alice);
+    expect((await call("GET", `/v1/workspaces/${encodeURIComponent("acme/box")}`, alice)).status).toBe(200);
+    expect((await call("GET", `/v1/workspaces/${encodeURIComponent("globex/box")}`, alice)).status).toBe(404);
+    expect((await call("GET", "/v1/workspaces/other", alice)).status).toBe(404);
+    const listed = await call("GET", "/v1/workspaces", alice);
     expect(listed.status).toBe(200);
-    expect(listed.body.agents.map((item: { id: string }) => item.id).sort()).toEqual(["acme/box", "bot", "shared"]);
+    // Its sessions' own workspaces (`ws_` ids, guarded for it) aside.
+    expect(
+      listed.body.workspaces
+        .map((item: { id: string }) => item.id)
+        .filter((id: string) => !id.startsWith("ws_"))
+        .sort(),
+    ).toEqual(["acme/box", "bot", "shared"]);
     // A claim that is not one id segment renders no grant: it never widens the template.
     const sneaky = await as("mallory", { org: "globex/box/.." });
-    expect((await call("GET", "/v1/me", sneaky)).body.agents).toEqual(["bot", "shared"]);
+    expect((await call("GET", "/v1/me", sneaky)).body.workspaces).toEqual(["bot", "shared"]);
   });
 
   it("is accepted from a browser, with no toggle (protocol 7)", async () => {
@@ -365,7 +379,7 @@ describe("GET /v1/me", () => {
   it("reports an application key, alone and acting for a subject", async () => {
     const alone = await app("GET", "/v1/me");
     expect(alone.status).toBe(200);
-    expect(alone.body).toMatchObject({ agents: "*", via: `application:${runtime.principalId}` });
+    expect(alone.body).toMatchObject({ agents: "*", workspaces: "*", via: `application:${runtime.principalId}` });
     expect(alone.body.subject).toBeUndefined();
     expect(alone.body.environments).toBeUndefined();
     expect(alone.body.sandboxes).toBeUndefined();
@@ -376,6 +390,7 @@ describe("GET /v1/me", () => {
       subject: "u:carol",
       scopes: ["agents:read", "sessions:own"],
       agents: "*",
+      workspaces: "*",
       via: "subject",
     });
   });

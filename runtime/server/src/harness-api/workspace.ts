@@ -1,5 +1,5 @@
 /**
- * The workspace feature (F6.2): what core does with the Tenant's sandbox workspaces outside a
+ * The workspace feature: what core does with the Tenant's sandbox workspaces outside a
  * run. `ctx.sandbox` is a `WorkspacePort`: the sandbox tool route (`POST
  * /v1/sessions/:id/sandbox/:tool`), Tenant status, the Tenant sweep, a sandbox resource's deletion and a sandboxes reset.
  *
@@ -12,10 +12,12 @@
  *   stop idle workspaces and list them (`workspace.sweep`), decides which owners are gone, and
  *   removes theirs (`workspace.remove`); it also keeps the `sandboxes` table in step with the
  *   list.
- * - **Pod sandboxes** (F7.2, `withPodWorkspaces`): a session attached to a pod sandbox has its
+ * - **Computers**: a pod Agent's workspace when the Tenant's pod Agents are computers,
+ *   through a SandboxManager on the computer backend (`sandbox/computer.ts`).
+ * - **Pod sandboxes** (`withPodWorkspaces`): a session attached to a pod sandbox has its
  *   workspace in the pod, served by the sandbox's engine (its host connection). Its tool calls
  *   and disk operations go there whatever serves the other workspaces; with the pod stopped or
- *   starting they are `409 agent_unavailable`.
+ *   starting they are `409 workspace_unavailable`.
  */
 import { HarnessApiError, type CoreMethod, type WorkspaceRecord } from "@nylorun/core/harness-api";
 import type { SandboxManifest, SandboxToolName } from "@nylorun/core/define";
@@ -43,7 +45,7 @@ export interface WorkspacePort {
     input: unknown,
     signal: AbortSignal
   ): Promise<SandboxToolOutcome>;
-  /** One operation on the disk of the workspace of `session` (R2d step 3). */
+  /** One operation on the disk of the workspace of `session`. */
   disk(
     session: SandboxSessionRef,
     sandbox: SandboxManifest | undefined,
@@ -87,9 +89,7 @@ export interface RemoteWorkspaceOptions {
   readonly server: HarnessApiServer;
   readonly store: SessionStore;
   readonly logger: Logger;
-  /** The sandbox backend preference, reported while no harness serves workspaces. */
-  readonly preference: string;
-  /** The pod sandbox whose host serves these workspaces (F7.2). */
+  /** The pod sandbox whose host serves these workspaces. */
   readonly pod?: string;
   /** With `pod`: the oldest host epoch that may serve them (`SandboxSessionRef.hostEpoch`). */
   readonly minEpoch?: number;
@@ -113,7 +113,7 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
   const unavailable = (error: NoWorkspaceHarness): never =>
     error.pod === undefined
       ? fail(503, error.message, { code: "request_rejected" })
-      : fail(409, error.message, { code: "agent_unavailable" });
+      : fail(409, error.message, { code: "workspace_unavailable" });
   /** The harness's answer, or `undefined` when none serves workspaces. */
   const ask = async <M extends CoreMethod>(
     method: M,
@@ -194,7 +194,7 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
       const answer = await ask("workspace.report", {}).catch(() => undefined);
       if (answer) return answer as unknown as WorkspaceReport;
       return {
-        preference: options.preference === "virtual" ? "virtual" : "auto",
+        preference: "auto",
         backend: null,
         isolation: null,
         reason: "No harness serving workspaces is connected",
@@ -219,18 +219,25 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
 }
 
 /**
- * Routes the workspaces of sessions attached to a pod sandbox to that sandbox's engine (F7.2);
+ * Routes the workspaces of sessions attached to a pod sandbox to that sandbox's engine;
  * everything else goes to `base`. `podOf` says whether a sandbox resource is a pod sandbox.
  */
 export function withPodWorkspaces(
   base: WorkspacePort,
   options: Omit<RemoteWorkspaceOptions, "pod"> & {
     readonly isPod: (environmentId: string) => Promise<boolean>;
+    /**
+     * Computers: a pod Agent's workspace, reached through the sandbox gateway rather
+     * than a pod's host connection.
+     */
+    readonly computer?: (environmentId: string) => WorkspacePort;
   }
 ): WorkspacePort {
   const routed = async (session: SandboxSessionRef): Promise<WorkspacePort> =>
     session.environmentId !== undefined && (await options.isPod(session.environmentId))
-      ? remoteWorkspace({
+      ? options.computer
+        ? options.computer(session.environmentId)
+        : remoteWorkspace({
           ...options,
           pod: session.environmentId,
           ...(session.hostEpoch === undefined ? {} : { minEpoch: session.hostEpoch }),

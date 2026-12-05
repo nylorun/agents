@@ -1,5 +1,5 @@
 /**
- * Host tokens (F7.2, D42): what a pod Agent's join token and host token reach, and what they
+ * Host tokens: what a pod workspace's join token and host token reach, and what they
  * do not. The join is bound to the token's hash and the Sandbox's current pod; a host token is
  * accepted only by the Harness API listener, for a connection that hosts its sandbox alone; an
  * older epoch, an egress token, a run token or a forged token is refused; a host connection
@@ -14,7 +14,7 @@ import { HARNESS_API_HEADER, wsPort } from "../../src/harness/ws-port.js";
 import { startHarnessListener, HOST_JOIN_PATH, HOST_RENEW_PATH, type HarnessListener } from "../../src/harness-api/ws-server.js";
 import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, putAgent, saveManifest } from "../support/agents.js";
 
@@ -53,8 +53,16 @@ async function until<T>(read: () => Promise<T> | T, ok: (value: T) => boolean): 
   throw new Error("timed out");
 }
 
+/** Workspace `id` with a pod: a session on agent `bot-pod` opened in it points its sandbox there. */
 async function pod(id: string) {
-  await putAgent(runtime.url, HEADERS, id, { manifest: "bot-pod" });
+  await putAgent(runtime.url, HEADERS, id, {} as never);
+  const opened = await call("PUT", `/v1/sessions/${encodeURIComponent(`pod-${id.replace(/\//g, "-")}`)}`, {
+    requestId: `pod-${id}`,
+    agent: "bot-pod",
+    workspace: id,
+    ownerUserId: "app:ada",
+  });
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const name = podName(tenantId, id, 0);
   await until(() => fake.podUid(name), (uid) => uid !== undefined);
   return name;
@@ -86,7 +94,6 @@ beforeAll(async () => {
   runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: KEK,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -101,7 +108,7 @@ beforeAll(async () => {
   });
   base = listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, "");
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("x").build();
-  for (const [name, kind] of [["bot-pod", "pod"], ["bot-virtual", "virtual"]] as const)
+  for (const [name, kind] of [["bot-pod", "pod"], ["bot-none", "none"]] as const)
     await saveManifest(runtime.url, HEADERS, manifestOf(agent, { name, runtime: { kind } }));
 });
 
@@ -136,7 +143,7 @@ describe("host tokens", { timeout: 60_000 }, () => {
     expect(joined.status).toBe(200);
     const grant = (await joined.json()) as { hostToken: string; egressToken: string; epoch: number; caCertificate: string };
     expect(grant.epoch).toBe(1);
-    // The egress CA (R2c): a CA certificate, never its key, the same on every answer.
+    // The egress CA: a CA certificate, never its key, the same on every answer.
     expect(new X509Certificate(grant.caCertificate).ca).toBe(true);
     expect(JSON.stringify(grant)).not.toContain("PRIVATE KEY");
     const renewed = await post(HOST_RENEW_PATH, {}, grant.hostToken);
@@ -173,16 +180,19 @@ describe("host tokens", { timeout: 60_000 }, () => {
     await expect(
       channel.request("event", { sessionId: "someone-else", turnId: null, type: "environment.exec", payload: {} }),
     ).rejects.toMatchObject({ code: "run_not_held" });
-    // A session on another pod Agent is not served by this host.
-    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
+    // A session in another pod workspace is not served by this host.
+    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", workspace: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
     const refused = await call("POST", "/v1/sessions/ht-b/sandbox/read", { path: "x" });
     expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("agent_unavailable");
-    // A session on an Agent that is not a pod is never served by a host either: the in-process
-    // harness holds those workspaces.
-    await putAgent(runtime.url, HEADERS, "ht/plain", { manifest: "bot-virtual" });
-    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
-    expect((await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).status).toBe(200);
+    expect(refused.body.code).toBe("workspace_unavailable");
+    // A session on a version with no pod is never served by a host either: it has no sandbox
+    // to send there.
+    await putAgent(runtime.url, HEADERS, "ht/plain", {} as never);
+    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "bot-none", workspace: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
+    expect(await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).toMatchObject({
+      status: 404,
+      body: { message: "Session has no sandbox" },
+    });
     // Nor does it lease a turn of one: the host's lease waits while the turn completes elsewhere.
     let leased = false;
     void channel.request("lease", {}).then(() => (leased = true), () => undefined);
@@ -197,8 +207,8 @@ describe("host tokens", { timeout: 60_000 }, () => {
     expect(await closed).toContain("epoch");
     expect((await connect(first.hostToken)).status).toBe(401);
     expect((await connect(second.hostToken)).status).toBe(101);
-    // Stopping the Agent moves it again.
-    expect((await call("POST", "/v1/agents/ht%2Fa/stop")).status).toBe(200);
+    // Stopping the workspace's pod moves it again.
+    expect((await call("POST", "/v1/workspaces/ht%2Fa/stop")).status).toBe(200);
     await expect(hosts.renew(second.hostToken)).rejects.toBeInstanceOf(HostAuthError);
   });
 });

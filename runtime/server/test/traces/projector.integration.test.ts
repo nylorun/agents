@@ -1,20 +1,19 @@
 /**
- * The trace projector on Postgres logical replication (R7.2): turns run by a test Tenant reach
+ * The trace projector on Postgres logical replication: turns run by a test Tenant reach
  * an OTLP receiver in this process as one trace per turn; a slot reset to an earlier position
  * posts byte-identical spans; a receiver that is down for the whole run costs only its spans,
  * and the slot is acknowledged anyway.
  */
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Agent, http } from "@nylorun/core/define";
+import { Agent } from "@nylorun/core/define";
 import type { ModelProvider } from "../../src/core/provider.js";
 import type { OtlpSpan } from "../../src/traces/map.js";
 import { STACK_ENABLED } from "../stack/endpoints.js";
 import { deploy, openSession } from "../support/agents.js";
 import { testTenantPool } from "../support/store.js";
 import { startTestTenant } from "../support/tenant.js";
+import { startToolServer } from "../support/tool-server.js";
 import {
   confirmedOf,
   createSlot,
@@ -37,20 +36,16 @@ afterEach(async () => {
 const model: ModelProvider = async (effect) => {
   const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
   if (prompt.some((item) => item.kind === "tool-result")) return { output: [{ type: "text", text: "done" }] };
-  return { output: [{ type: "tool-call", id: "call-1", name: "hook", args: { n: 1 } }] };
+  return { output: [{ type: "tool-call", id: "call-1", name: "tools__hook", args: { n: 1 } }] };
 };
 
 async function boot() {
-  const server = createServer(async (req, res) => {
-    for await (const _ of req);
-    res.writeHead(200, { "content-type": "application/json" }).end("{}");
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const service = await startToolServer({ hook: () => ({}) });
+  cleanups.push(() => service.close());
   const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   cleanups.push(() => runtime.close());
   const manifest = Agent({ id: "bot", name: "Bot" })
-    .tools(http({ name: "hook", input: z.object({ n: z.number() }), url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` }))
+    .mcp(service.mcp({ hook: { input: z.object({ n: z.number() }) } }))
     .build().manifest;
   await deploy(runtime.url, headers, manifest);
   const opened = await openSession(runtime.url, headers, "s1", { agent: "bot", ownerUserId: "u" });
@@ -96,7 +91,7 @@ describe.skipIf(!STACK_ENABLED)("trace projector on logical replication", { time
     for (const span of receiver.spans) traces.set(span.traceId, [...(traces.get(span.traceId) ?? []), span]);
     expect(traces.size).toBe(2);
     // The first turn calls the tool; the second answers from what it already has.
-    const names = [["chat", "execute_tool hook", "chat", "invoke_agent bot"], ["chat", "invoke_agent bot"]];
+    const names = [["chat", "execute_tool tools__hook", "chat", "invoke_agent bot"], ["chat", "invoke_agent bot"]];
     for (const [at, turnId] of turns.entries()) {
       const answered = await route(turnId);
       const posted = traces.get(answered[0]!.traceId)!;

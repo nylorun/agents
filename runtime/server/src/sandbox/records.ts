@@ -1,7 +1,7 @@
 /**
  * Where the SandboxManager keeps its workspaces' compute records (`SandboxRecords`). In core's
  * process the records are the Tenant's `sandboxes` table (`storeSandboxRecords`). A harness
- * process reaches no store (F6.2): it keeps them in a file on its volume
+ * process reaches no store: it keeps them in a file on its volume
  * (`fileSandboxRecords`), and core keeps its table in step from the harness's `sandbox.state`
  * claims and `workspace.sweep` answers.
  *
@@ -41,7 +41,7 @@ export function sessionWorkspaceKey(scope: string, sessionId: string): string {
 
 /**
  * The key of sandbox resource `environmentId`'s workspace: apart from every session key (16 hex
- * characters after the prefix). The virtual backend keeps it in `<sandboxes>/<key>/workspace`.
+ * characters after the prefix).
  */
 export function sandboxWorkspaceKey(scope: string, environmentId: string): string {
   return `${workspacePrefix(scope)}sbx-${createHash("sha256").update(environmentId).digest("hex").slice(0, 16)}`;
@@ -93,5 +93,17 @@ export function fileSandboxRecords(path: string): SandboxRecords {
     },
     list: async () => [...records.values()],
     count: async () => records.size,
+  };
+}
+
+/** Records kept in memory: a computer's compute is core's pod row, not a `sandboxes` row. */
+export function memorySandboxRecords(): SandboxRecords {
+  const rows = new Map<string, SandboxRecord>();
+  return {
+    get: async (key) => rows.get(key),
+    put: async (record) => void rows.set(record.key, record),
+    delete: async (key) => void rows.delete(key),
+    list: async () => [...rows.values()],
+    count: async () => rows.size,
   };
 }

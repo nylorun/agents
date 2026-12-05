@@ -14,19 +14,18 @@ import {
   OpenApiGeneratorV32,
   type RouteConfig,
 } from "@asteasolutions/zod-to-openapi";
-import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import { HealthResponseSchema, ReadyResponseSchema } from "@nylorun/core/contracts";
 import { z } from "zod";
 import { RUNTIME_VERSION } from "../version.js";
 import { tenantApi } from "./http/app.js";
+import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 
 type OpenApiDocument = ReturnType<OpenApiGeneratorV32["generateDocument"]>;
 
-const PROTOCOL = {
-  min: HOST_PROTOCOL.min,
-  max: HOST_PROTOCOL.max,
-  features: [...HOST_PROTOCOL.features],
-};
+/** The protocol range a document describes: the Host's. */
+function protocolInfo() {
+  return { min: HOST_PROTOCOL.min, max: HOST_PROTOCOL.max, features: [...HOST_PROTOCOL.features] };
+}
 
 const bearer = (description: string, bearerFormat?: string) => ({
   type: "http" as const,
@@ -156,20 +155,20 @@ interface Tag {
 
 const RUNTIME_TAGS: readonly Tag[] = [
   {
-    name: "Agent manifests",
+    name: "Agents",
     group: "Agents",
     description:
-      "Named, versioned agent manifests (protocol 16): one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is saved. Save one with a plan first (`?dryRun=true`) and `If-Match`; an Agent runs one version at a time, and a save moves every Agent that tracks the manifest to the new version, while a pinned one stays. `client.agentManifests` in `@nylorun/agents`, and `nylorun apply`.",
+      "Agents: named, versioned definitions, each one document with what runs inside an agent's loop (`harness`) and what the Runtime provides around it (`runtime`), checked against each other when it is published. Publish one with a plan first (`?dryRun=true`) and `If-Match`. A session pins the version it opens on and keeps it: a publish moves no session.",
     operations: [
-      "PUT /v1/agent-manifests/{name}",
-      "GET /v1/agent-manifests",
-      "GET /v1/agent-manifests/{name}",
-      "GET /v1/agent-manifests/{name}/versions",
-      "GET /v1/agent-manifests/{name}/versions/{version}",
-      "GET /v1/agent-manifests/{name}/versions/{version}/source",
-      "GET /v1/agent-manifests/{name}/versions/{version}/source/files/{path}",
-      "GET /v1/agent-manifests/{name}/source/diff",
-      "DELETE /v1/agent-manifests/{name}",
+      "PUT /v1/agents/{name}",
+      "GET /v1/agents",
+      "GET /v1/agents/{name}",
+      "GET /v1/agents/{name}/versions",
+      "GET /v1/agents/{name}/versions/{version}",
+      "GET /v1/agents/{name}/versions/{version}/source",
+      "GET /v1/agents/{name}/versions/{version}/source/files/{path}",
+      "GET /v1/agents/{name}/source/diff",
+      "DELETE /v1/agents/{name}",
     ],
   },
   {
@@ -180,59 +179,28 @@ const RUNTIME_TAGS: readonly Tag[] = [
     operations: ["PUT /v1/files/{file}", "HEAD /v1/files/{file}"],
   },
   {
-    name: "Agents",
+    name: "Workspaces",
     group: "Agents",
     description:
-      "The live instances of agent manifests: an Agent has a stable id, its manifest version, one sandbox (a virtual workspace, a pod with its own volume, or none), one vault of secrets for its shell, MCP servers and HTTP tools, its disk versions, and its sessions. Its `state` says whether it is working, sleeping, needs a person (`input_required`), is failing or paused. Create or find one from a saved manifest, watch its lifecycle, stop, reset, fork or delete it, and write its secrets. In `@nylorun/agents`.",
+      "Where sessions run: an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.",
     operations: [
-      "PUT /v1/agents/{agentId}",
-      "GET /v1/agents",
-      "GET /v1/agents/{agentId}",
-      "GET /v1/agents/{agentId}/events",
-      "POST /v1/agents/{agentId}/stop",
-      "POST /v1/agents/{agentId}/reset",
-      "POST /v1/agents/{agentId}/restart",
-      "DELETE /v1/agents/{agentId}",
-      "GET /v1/agents/{agentId}/secrets",
-      "GET /v1/agents/{agentId}/secrets/{name}",
-      "PUT /v1/agents/{agentId}/secrets/{name}",
-      "DELETE /v1/agents/{agentId}/secrets/{name}",
-      "POST /v1/agents/{agentId}/snapshot",
-      "POST /v1/agents/{agentId}/restore",
-      "POST /v1/agents/{agentId}/fork",
-      "GET /v1/agents/{agentId}/versions",
-      "DELETE /v1/agents/{agentId}/versions/{version}",
-    ],
-  },
-  {
-    name: "Triggers",
-    group: "Agents",
-    description:
-      "What starts an Agent's turns with no client connected: the schedules, one-shot times and webhook endpoints its manifest's `runtime.triggers` declare, and the schedules and follow-ups its agents set up with the `triggers` tool (`engine.triggers`). Each trigger's status is the Agent's: pause and resume it, run it now, delete one an agent made, make a webhook trigger's signing secret, and read its runs (`started`, `queued`, `skipped` or `failed`, with a reason), an Agent's or the whole Tenant's as a stream. In `@nylorun/agents` and `nylorun agents triggers`.",
-    operations: [
-      "GET /v1/agents/{agentId}/triggers",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/pause",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/resume",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/run",
-      "DELETE /v1/agents/{agentId}/triggers/{triggerId}",
-      "GET /v1/agents/{agentId}/runs",
-      "GET /v1/runs/stream",
-      "POST /v1/agents/{agentId}/triggers/{triggerId}/secret",
-      "POST /v1/webhooks/{endpointId}",
-    ],
-  },
-  {
-    name: "Memory",
-    group: "Agents",
-    description:
-      "An Agent's memories: Markdown files under `/memories` it keeps across sessions, wakes and upgrades, shaped like Anthropic's memory stores. List and read them, write one whole (with a `content_sha256` precondition), delete one or a folder, and read the version every change leaves, with who made it. In `@nylorun/agents` and `nylorun agents memories`.",
-    operations: [
-      "GET /v1/agents/{agentId}/memories",
-      "GET /v1/agents/{agentId}/memories/{path}",
-      "PUT /v1/agents/{agentId}/memories/{path}",
-      "DELETE /v1/agents/{agentId}/memories/{path}",
-      "GET /v1/agents/{agentId}/memory_versions",
-      "GET /v1/agents/{agentId}/memory_versions/{versionId}",
+      "POST /v1/workspaces",
+      "PUT /v1/workspaces/{workspaceId}",
+      "GET /v1/workspaces",
+      "GET /v1/workspaces/{workspaceId}",
+      "PATCH /v1/workspaces/{workspaceId}",
+      "DELETE /v1/workspaces/{workspaceId}",
+      "GET /v1/workspaces/{workspaceId}/events",
+      "POST /v1/workspaces/{workspaceId}/stop",
+      "POST /v1/workspaces/{workspaceId}/reset",
+      "GET /v1/workspaces/{workspaceId}/secrets",
+      "GET /v1/workspaces/{workspaceId}/secrets/{name}",
+      "PUT /v1/workspaces/{workspaceId}/secrets/{name}",
+      "DELETE /v1/workspaces/{workspaceId}/secrets/{name}",
+      "POST /v1/workspaces/{workspaceId}/snapshot",
+      "POST /v1/workspaces/{workspaceId}/restore",
+      "GET /v1/workspaces/{workspaceId}/versions",
+      "DELETE /v1/workspaces/{workspaceId}/versions/{version}",
     ],
   },
   {
@@ -244,6 +212,8 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "PUT /v1/sessions/{sessionId}",
       "GET /v1/sessions",
       "GET /v1/sessions/{sessionId}",
+      "DELETE /v1/sessions",
+      "DELETE /v1/sessions/{sessionId}",
       "POST /v1/sessions/{sessionId}/commands",
       "GET /v1/sessions/{sessionId}/events",
       "GET /v1/sessions/{sessionId}/items",
@@ -338,6 +308,12 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
     operations: ["GET /v1/tenant/keys", "PUT /v1/tenant/keys/{keyId}", "DELETE /v1/tenant/keys/{keyId}"],
   },
   {
+    name: "Tenants",
+    description:
+      "Hosted Tenants: other Tenants in the Host's database, which the Host's own management key creates, lists and deletes when the Host allows it (`NYLORUN_TENANT_CREATION=on`). A request reaches one by naming it in `Nylorun-Tenant`, with one of its own keys.",
+    operations: ["GET /v1/tenants", "POST /v1/tenants", "GET /v1/tenants/{tenantId}", "DELETE /v1/tenants/{tenantId}"],
+  },
+  {
     name: "Models",
     description:
       "Model providers, their credentials, the model the Tenant uses, what each model reads, what it spent, every model call for export, and the budgets that cap it. `admin.models`.",
@@ -345,11 +321,14 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
       "GET /v1/tenant/models",
       "PUT /v1/tenant/models/inputs",
       "GET /v1/tenant/providers",
+      "POST /v1/tenant/providers/{provider}/test",
+      "DELETE /v1/tenant/providers/{provider}",
       "GET /v1/tenant/model",
       "PUT /v1/tenant/model",
       "PUT /v1/tenant/model/selection",
       "GET /v1/tenant/usage",
       "GET /v1/tenant/calls/model",
+      "GET /v1/tenant/workspace-events",
       "GET /v1/tenant/budgets",
       "PUT /v1/tenant/budgets",
     ],
@@ -357,13 +336,13 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
   {
     name: "Tool policy",
     description:
-      "The rules the Tool Gate applies to every MCP and HTTP tool call of every harness: refuse it, hold it for a person's approval, or run it. `admin.toolPolicy`.",
+      "The rules the Tool Gate applies to every MCP tool call of every harness: refuse it, hold it for a person's approval, or run it. `admin.toolPolicy`.",
     operations: ["GET /v1/tenant/tool-policy", "PUT /v1/tenant/tool-policy"],
   },
   {
     name: "Credential coverage",
     description:
-      "Which secret of an Agent's vault each of its manifest's MCP servers and HTTP tools would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
+      "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
     operations: ["POST /v1/tenant/credential-coverage"],
   },
   {
@@ -381,6 +360,12 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
       "POST /v1/tenant/signing-keys/rotate",
       "POST /v1/tenant/signing-keys/{kid}/revoke",
     ],
+  },
+  {
+    name: "Audit",
+    description:
+      "The Tenant's stream (Host feature `tenant-audit`): keys put and deleted, signing keys rotated and revoked, tool policy and settings changes, vault credentials written and used, and Studio sign-ins, each with who did it and never a secret, newest first. `admin.tenant.audit`.",
+    operations: ["GET /v1/tenant/audit", "POST /v1/tenant/audit/studio-sign-in"],
   },
   {
     name: "Settings",
@@ -480,32 +465,35 @@ function documents(): { runtime: OpenApiDocument; management: OpenApiDocument } 
   if (built) return built;
   const host = hostRoutes();
   tenantSchemes(host);
+  const runtimeTags = RUNTIME_TAGS;
+  const managementTags = MANAGEMENT_TAGS;
   const all = new OpenApiGeneratorV32([
     ...host.definitions,
     ...tenantApi().openAPIRegistry.definitions,
   ]).generateDocument({
     openapi: "3.2.0",
-    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": PROTOCOL },
+    info: { title: "Nylorun Runtime", version: RUNTIME_VERSION, "x-nylorun-protocol": protocolInfo() },
     servers: SERVERS,
   });
-  const listed = new Set([...RUNTIME_TAGS, ...MANAGEMENT_TAGS].flatMap((tag) => tag.operations));
+  const listed = new Set([...runtimeTags, ...managementTags].flatMap((tag) => tag.operations));
   for (const [path, item] of Object.entries(all.paths ?? {}))
     for (const method of METHODS)
       if ((item as Record<string, unknown>)[method] && !listed.has(`${method.toUpperCase()} ${path}`))
         throw new Error(`${method.toUpperCase()} ${path} is in no reference tag (api/openapi.ts)`);
-  built = {
-    runtime: document(all, RUNTIME_TAGS, {
+  const made = {
+    runtime: document(all, runtimeTags, {
       title: "Nylorun Runtime API",
       description:
-        "For developers: agent manifests, Agents, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
+        "For developers: agents, workspaces, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
     }),
-    management: document(all, MANAGEMENT_TAGS, {
+    management: document(all, managementTags, {
       title: "Nylorun Management API",
       description:
         "For operators: the Tenant's models, vaults, signing keys, settings and application keys, at `/v1/tenant/*` on the Tenant's URL, through `@nylorun/admin`. Every operation takes a management key, acting as itself: never for a subject and never from a browser. Management keys are issued only on the Tenant's machine (`nylorun tenant keys put <id> --management`) or from `NYLORUN_MANAGEMENT_KEY_FILE`.",
     }),
   };
-  return built;
+  built = made;
+  return made;
 }
 
 /** The Runtime API's document: `/openapi/runtime.json` and `/openapi.json`. */

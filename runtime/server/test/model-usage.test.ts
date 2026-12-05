@@ -1,5 +1,5 @@
 /**
- * The model usage ledger (blueprint P1.3): whichever gate serves the call, every model call
+ * The model usage ledger: whichever gate serves the call, every model call
  * that answers is recorded once, and `GET /v1/tenant/usage` totals the rows by scope. A call
  * that fails records nothing. Providers are faked by answering the custom endpoint's requests.
  */
@@ -22,6 +22,18 @@ function answer(content: string) {
       choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
       usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
     })}\n\ndata: [DONE]\n\n`,
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+/**
+ * Vercel AI Gateway's answer when the provider behind it fails mid-stream: a first chunk, then
+ * an error chunk and no finish_reason.
+ */
+function cut() {
+  return new Response(
+    `data: ${JSON.stringify({ id: "r", choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }] })}\n\n` +
+      `data: ${JSON.stringify({ error: { message: "Upstream stream ended before terminal chunk" } })}\n\n`,
     { headers: { "content-type": "text/event-stream" } },
   );
 }
@@ -49,7 +61,7 @@ afterEach(async () => {
 });
 
 async function tenant() {
-  const runtime = await startTestTenant({
+  const runtime = await startTestTenant({ 
     applicationKey: APP,
     useHostModel: true,
     modelCall: { retryBaseDelayMs: 1 },
@@ -96,7 +108,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     const { client, usage } = await tenant();
     expect((await usage()).body).toEqual({ scope: "tenant", period: "total", calls: 0, tokens: 0, costUsd: 0 });
 
-    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("completed");
     await session.input("again", { idempotencyKey: "m2" });
@@ -111,10 +123,10 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     expect((await usage("?scope=manifest&id=other")).body).toMatchObject({ calls: 0 });
   });
 
-  it("puts the gate's timing and metered usage on the outcome, and the turn's totals on its end (R7.1)", async () => {
+  it("puts the gate's timing and metered usage on the outcome, and the turn's totals on its end", async () => {
     provider(() => answer("hi"));
     const { client, usage } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("completed");
     const { items } = await session.history();
@@ -128,6 +140,9 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
       meteredUsage: { inputTokens: 12, outputTokens: 3, totalTokens: 15 },
     });
     expect(payload.meteredUsage).not.toHaveProperty("costUsd");
+    // One provider call answered it: no retry to report.
+    expect(payload.attempts).toBe(1);
+    expect(payload).not.toHaveProperty("retries");
     const { startedAt, endedAt } = payload.gate as { startedAt: string; endedAt: string };
     expect(Date.parse(endedAt)).toBeGreaterThanOrEqual(Date.parse(startedAt));
     // The gate's call sits inside the journal's window.
@@ -144,19 +159,63 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     expect(turn).toMatchObject({ calls: 1, tokens: 15 });
   });
 
+  it("puts a call's retries on its message.assistant and its ledger row", async () => {
+    const counter = provider(() => (counter.calls() === 1 ? cut() : answer("after the cut")));
+    const { client, usage } = await tenant();
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    await session.input("hello", { idempotencyKey: "m1" });
+    expect((await settle(session)).status).toBe("completed");
+    expect(counter.calls()).toBe(2);
+    const { items } = await session.history();
+    const message = items.find((item) => item.type === "message.assistant")!.payload as Record<string, unknown>;
+    expect(message).toMatchObject({
+      text: "after the cut",
+      attempts: 2,
+      retries: [{ attempt: 2, delayMs: 1, error: expect.stringContaining("Upstream stream ended before terminal chunk") }],
+    });
+    // The call is metered once, as one call, whatever it took.
+    expect((await usage()).body).toMatchObject({ calls: 1, tokens: 15 });
+  });
+
+  it("puts the retries on model.failed when every attempt is cut", async () => {
+    const counter = provider(() => cut());
+    const { client } = await tenant();
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    await session.input("hello", { idempotencyKey: "m1" });
+    expect((await settle(session)).status).toBe("failed");
+    expect(counter.calls()).toBe(3);
+    const { items } = await session.history();
+    const failed = items.find((item) => item.type === "model.failed")!.payload as Record<string, any>;
+    expect(failed).toMatchObject({
+      code: "transient",
+      retryable: true,
+      attempts: 3,
+      retries: [
+        { attempt: 2, delayMs: 1, error: expect.stringContaining("Upstream stream ended") },
+        { attempt: 3, delayMs: 2, error: expect.stringContaining("Upstream stream ended") },
+      ],
+    });
+    expect(items.find((item) => item.type === "turn.failed")!.payload).toMatchObject({
+      error: { code: "model.transient" },
+    });
+  });
+
   it("records nothing for a call that fails", async () => {
     provider(() => new Response(JSON.stringify({ error: { message: "bad request" } }), { status: 400 }));
     const { client, usage } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("failed");
     expect((await usage()).body).toMatchObject({ calls: 0 });
-    // Nothing was metered: the outcome's span is the journal's window alone (R7.1).
+    // Nothing was metered: the outcome's span is the journal's window alone.
     const { items } = await session.history();
     const failed = items.find((item) => item.type === "model.failed")!.payload as Record<string, unknown>;
     expect(failed).toMatchObject({ effectId: expect.any(String), durationMs: expect.any(Number) });
     expect(failed).not.toHaveProperty("gate");
     expect(failed).not.toHaveProperty("meteredUsage");
+    // A refusal the request caused is never retried: one attempt, no retries.
+    expect(failed).toMatchObject({ attempts: 1 });
+    expect(failed).not.toHaveProperty("retries");
     expect(items.find((item) => item.type === "turn.failed")!.payload).toMatchObject({
       agentId: "bot",
       totals: { steps: 0, tokens: 0, costUsd: 0 },

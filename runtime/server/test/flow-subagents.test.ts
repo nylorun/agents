@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Agent, createClient } from "@nylorun/agents";
+import { z } from "zod";
 import type { HostEffect } from "@nylorun/harness/run";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 
 /**
- * Flow Agents Phase 3, end to end: a ReAct agent delegates to a flow agent. The flow runs
+ * Flow agents, end to end: a ReAct agent delegates to a flow agent. The flow runs
  * in its own linked session (its agents in theirs), and its output returns to the parent
  * as the tool result.
  */
@@ -58,11 +59,10 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     const tenant = await startTestTenant({ applicationKey: APP, modelProvider: provider });
     cleanups.push(() => tenant.close());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-    await client.agentManifests.save({ agent: lead });
-    await client.agents.put("lead", { manifest: "lead" });
+    await client.agents.publish({ agent: lead });
 
-    // The flow is embedded in the parent's manifest, not saved on its own.
-    expect((await client.agentManifests.list()).map((manifest) => manifest.name)).toEqual(["lead"]);
+    // The flow is embedded in the parent's manifest, not published on its own.
+    expect((await client.agents.list()).map((manifest) => manifest.name)).toEqual(["lead"]);
 
     const session = await client.createSession({ id: "lead-1", agent: "lead", ownerUserId: "user-1" });
     const events: { type: string; sessionId: string; payload: any }[] = [];
@@ -81,7 +81,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
 
     const last = events.at(-1)!;
     expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
-    // The summarizer sees the flow's input beside the searcher's notes (D12).
+    // The summarizer sees the flow's input beside the searcher's notes.
     const summary = "summary of Original request:\nWhy is the sky blue?\n\nnotes on Why is the sky blue?";
     expect(last.payload.output).toBe(`lead heard: ${JSON.stringify(summary)}`);
 
@@ -90,12 +90,13 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     const flowSession = linked.payload.sessionId as string;
     // The flow's own session: a workflow session whose agents are linked in turn.
     const flow = await client.session(flowSession).inspect();
-    // It runs on the parent's Agent, under the parent's manifest version; its loop is the flow's.
-    expect(flow).toMatchObject({ agentId: "lead", manifest: { name: "lead", version: 1 }, status: "completed" });
+    // It runs in the parent's workspace, on the parent's agent version; its loop is the flow's.
+    const parent = await session.inspect();
+    expect(flow).toMatchObject({ workspace: parent.workspace, agent: { name: "lead", version: 1 }, status: "completed" });
     const pinned = (await (
       await fetch(`${tenant.url}/v1/sessions/${flowSession}/manifest`, { headers: tenant.headers() })
-    ).json()) as { agentId: string; manifest: { id: string; kind?: string } };
-    expect(pinned).toMatchObject({ agentId: "lead", manifest: { id: "research", kind: "workflow" } });
+    ).json()) as { manifest: { id: string; kind?: string } };
+    expect(pinned).toMatchObject({ manifest: { id: "research", kind: "workflow" } });
     const flowEvents: { type: string; payload: any }[] = [];
     for await (const event of client.session(flowSession).observe()) {
       flowEvents.push({ type: event.type, payload: event.payload });
@@ -108,6 +109,46 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     expect(flowEvents.at(-1)?.payload.output).toBe(summary);
     expect(events.filter((e) => e.sessionId === session.id).map((e) => e.type)).toEqual(
       expect.arrayContaining(["delegation.started", "delegation.completed"])
+    );
+  });
+
+  it("refuses a flow subagent whose inputSchema can't take the task, and gives a string one the task", async () => {
+    const tenant = await startTestTenant({ applicationKey: APP, modelProvider: provider });
+    cleanups.push(() => tenant.close());
+    const typed = Agent({ id: "research", description: "Researches a question and reports back." })
+      .input(z.string())
+      .pipe(Agent({ id: "searcher" }).instructions("Search."), Agent({ id: "summarizer" }).instructions("Summarize."));
+    const typedLead = Agent({ id: "lead" }).instructions("Delegate research.").subagents(typed).build();
+
+    // The same manifest, with the subagent taking an object: refused when it is published.
+    const { manifestOf } = await import("./support/agents.js");
+    const refused = JSON.parse(JSON.stringify(manifestOf(typedLead))) as ReturnType<typeof manifestOf>;
+    const tool = (refused.harness as { tools: { agent: Record<string, unknown> }[] }).tools[0]!;
+    tool.agent = { ...tool.agent, inputSchema: { type: "object", properties: { repo: { type: "string" } } } };
+    const put = await fetch(`${tenant.url}/v1/agents/lead`, {
+      method: "PUT",
+      headers: { ...tenant.headers(), "content-type": "application/json" },
+      body: JSON.stringify(refused),
+    });
+    expect(put.status).toBe(400);
+    expect(await put.text()).toContain("'research' is used as a tool, so it receives { task } as a string");
+
+    // With { type: "string" } it publishes, and the flow's first stage gets the task.
+    const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
+    await client.agents.publish({ agent: typedLead });
+    const session = await client.createSession({ id: "lead-typed", agent: "lead", ownerUserId: "user-1" });
+    await session.input("Research the sky.", { idempotencyKey: "msg-1" });
+    let output: unknown;
+    for await (const event of session.observe({ follow: true })) {
+      if (event.sessionId !== session.id) continue;
+      if (event.type === "turn.completed" || event.type === "turn.failed") {
+        expect(event.type, JSON.stringify(event.payload)).toBe("turn.completed");
+        output = (event.payload as { output?: unknown }).output;
+        break;
+      }
+    }
+    expect(output).toBe(
+      `lead heard: ${JSON.stringify("summary of Original request:\nWhy is the sky blue?\n\nnotes on Why is the sky blue?")}`
     );
   });
 
@@ -132,8 +173,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     cleanups.push(() => tenant.close());
     cleanups.push(async () => release());
     const client = createClient({ url: tenant.url, key: tenant.applicationKey, tenant: tenant.tenantId });
-    await client.agentManifests.save({ agent: lead });
-    await client.agents.put("lead", { manifest: "lead" });
+    await client.agents.publish({ agent: lead });
     const session = await client.createSession({ id: "lead-2", agent: "lead", ownerUserId: "user-1" });
     await session.input("Research the sky.", { idempotencyKey: "msg-1" });
     await searching;

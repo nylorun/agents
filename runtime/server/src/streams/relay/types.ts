@@ -1,10 +1,13 @@
 /**
- * Contracts of the stream relay (Durable Streams §7): what it reads committed events from,
+ * Contracts of the stream relay: what it reads committed events from,
  * and how it reads the record back to refill and reconcile. Postgres implements both with
  * logical replication (`adapters/replication/pgoutput.ts`) and the record tables
  * (`store/postgres/record.ts`); the relay core's unit tests use an in-memory pair
  * (`test/support/relay-record.ts`).
  */
+
+/** The replication slot the Host's stream relay reads the record from. */
+export const RELAY_SLOT = "nylorun_stream_relay";
 
 /** One committed row of the record: a session event and the basin generation it goes to. */
 export interface RecordRow {
@@ -79,4 +82,6 @@ export interface RecordReader {
   ): Promise<LogHead[]>;
   /** The Tenant's current basin generation; undefined when the Tenant is gone. */
   generation(tenantId: string): Promise<number | undefined>;
+  /** Whether the record has a log head for the session: false once the session was deleted. */
+  hasSession?(tenantId: string, sessionId: string): Promise<boolean>;
 }

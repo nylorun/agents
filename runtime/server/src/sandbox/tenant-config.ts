@@ -45,9 +45,12 @@ export interface EffectiveSandboxConfig {
     /** The most Environments the Tenant may hold. */
     readonly environments: number;
   };
-  /** Pods (F7.2, D36). */
-  readonly lifecycle: { readonly stopGrace: string };
-  /** Where each harness may run (D38). */
+  /** Pods. */
+  /**
+   * `deleteAfter`: the Tenant's retention of workspaces with `keep: false`; absent, never.
+   */
+  readonly lifecycle: { readonly stopGrace: string; readonly deleteAfter?: string };
+  /** Where each harness may run. */
   readonly placement: Readonly<Record<string, { readonly hosts: readonly PlacementHost[] }>>;
 }
 
@@ -89,16 +92,27 @@ export function effectiveSandboxConfig(config: TenantSandboxConfig): EffectiveSa
       idle: limits.idle ?? DEFAULT_SANDBOX_IDLE,
       environments: limits.environments ?? DEFAULT_MAX_ENVIRONMENTS,
     },
-    lifecycle: { stopGrace: config.lifecycle?.stopGrace ?? "10s" },
+    lifecycle: {
+      stopGrace: config.lifecycle?.stopGrace ?? "10s",
+      ...(config.lifecycle?.deleteAfter === undefined ? {} : { deleteAfter: config.lifecycle.deleteAfter }),
+    },
     placement: config.placement ?? { "*": { hosts: ["harness-container", "sandbox"] } },
   };
 }
+
+/** Settings an older Runtime stored that this one no longer has: dropped on read, gone at the next write. */
+const RETIRED_SETTINGS = [
+  // The images that carried the engine, retired.
+  "engine",
+] as const;
 
 /** The stored configuration, or `{}` when the Tenant has none. */
 export async function readSandboxConfig(t: SettingsReader): Promise<TenantSandboxConfig> {
   const raw = await t.getSetting(ENVIRONMENTS_CONFIG_SETTING);
   if (raw === undefined) return {};
-  return TenantEnvironmentsConfigSchema.parse(JSON.parse(raw));
+  const stored = JSON.parse(raw) as Record<string, unknown>;
+  for (const key of RETIRED_SETTINGS) delete stored[key];
+  return TenantEnvironmentsConfigSchema.parse(stored);
 }
 
 export async function writeSandboxConfig(

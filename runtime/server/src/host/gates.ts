@@ -1,9 +1,9 @@
 /**
- * The gates service's process (blueprint §15, §19): one listener serving the Model Gate's and
+ * The gates service's process: one listener serving the Model Gate's and
  * the Tool Gate's routes (`api/gate/routes.ts`), behind the same `Host` check as the Runtime's
  * listeners.
  * It opens no Tenant runtime, no Restate endpoint and no stream relay, and runs no migration;
- * it needs only the Postgres pool and the Host's tenant directory (read-only). Run tokens (F5)
+ * it needs only the Postgres pool and the Host's tenant directory (read-only). Run tokens
  * verify against the Tenant's public keys and session rows in that database.
  *
  * Nothing is written while a model call runs, so the server's request timeout sits above the
@@ -18,14 +18,14 @@ import { createModelCallHandler } from "../gates/handler.js";
 import { createInflightCalls, type InflightCallsOptions } from "../gates/inflight.js";
 import { createMcpHandler } from "../gates/mcp-handler.js";
 import { createToolCalls } from "../gates/tool-calls.js";
-import { gateHttpTools } from "../gates/http-tool.js";
 import type { openMcpServer } from "../mcp/connect.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import { existsSync } from "node:fs";
 import { tenantPaths } from "../tenant/paths.js";
 import { staleRun, verifyRunToken, type RunTokenKeyCache } from "../tenant/run-token.js";
 import { createFsBlobStore, type BlobStore } from "../blob/index.js";
-import { createTenantVaults, type TenantVaults } from "../gates/tenant-vaults.js";
+import { createTenantVaults, GateRefusal, type TenantVaults } from "../gates/tenant-vaults.js";
+import { tokenTenant } from "../tenant/jwt.js";
 import { journalCheck } from "../gates/journal.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { probeDatabase } from "../infra/database.js";
@@ -59,7 +59,7 @@ export interface StartGatesOptions {
   /** How long keyed outcomes are kept, and how many (tests). */
   readonly inflight?: InflightCallsOptions;
   /**
-   * How the gate may call MCP servers and HTTP tools (`NYLORUN_ENDPOINT_*`).
+   * How the gate may call MCP servers (`NYLORUN_ENDPOINT_*`).
    * Default: no limits.
    */
   readonly delivery?: OutboundPolicy;
@@ -68,7 +68,7 @@ export interface StartGatesOptions {
   /** Tests replace how a remote MCP server is opened. */
   readonly openMcp?: typeof openMcpServer;
   /**
-   * Serve the keys service too (`--service gates,keys`, F4.2): vault writes and token signing
+   * Serve the keys service too (`--service gates,keys`): vault writes and token signing
    * with the Tenant's vault key. The gateway is then not ready until the key file is there.
    */
   readonly keys?: boolean;
@@ -125,17 +125,25 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
   sweep.unref();
   const prune = setInterval(() => void toolCalls.prune(), tuning.toolCrossingPruneMs);
   prune.unref();
-  // Run tokens verify against the Tenant's public keys and session rows (F5): the same
-  // database the ledger and `tool_crossings` use.
+  // Run tokens verify against the Tenant's public keys and session rows: the same
+  // database the ledger and `tool_crossings` use. The token's issuer picks the Tenant, a hosted
+  // one's included; its signature is then checked against that Tenant's keys only, so naming
+  // another Tenant gains nothing.
   const publicKeys: RunTokenKeyCache = new Map();
   const app = createGatesApp({
     token: gates.token,
     runs: {
       async verify(raw) {
-        const vault = await vaults.open();
+        let vault: Awaited<ReturnType<typeof vaults.open>>;
+        try {
+          vault = await vaults.open(tokenTenant(raw));
+        } catch (error) {
+          if (error instanceof GateRefusal) return { ok: false, reason: "run_token_tenant_unknown" };
+          throw error;
+        }
         return verifyRunToken(vault.store, vault.tenantId, raw, publicKeys);
       },
-      stale: async (claims) => staleRun((await vaults.open()).store, claims),
+      stale: async (claims) => staleRun((await vaults.open(claims.tenantId)).store, claims),
     },
     inflight,
     modelGate: createModelCallHandler({
@@ -155,14 +163,14 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
         return false;
       }
     },
-    // The Tenant's Runtime limits, read from its database for each call.
-    limits: async () => (await vaults.open()).store.tx((t) => readRuntimeLimits(t)),
+    // The Runtime limits of the request's Tenant, read from its database for each call.
+    limits: async (tenantId) => (await vaults.open(tenantId)).store.tx((t) => readRuntimeLimits(t)),
     mcp,
-    http: gateHttpTools(vaults, options.delivery ?? {}, logger),
     toolCalls,
     journal: journalCheck(vaults),
     logger,
-    ...(options.keys ? { keys: async () => (await vaults.open()).keys() } : {}),
+    // The keys of the Tenant core names: a hosted Tenant signs and writes with its own.
+    ...(options.keys ? { keys: async (tenantId) => (await vaults.open(tenantId)).keys() } : {}),
   });
   const listener = getRequestListener(app.fetch);
   const inFlight = new Set<ServerResponse>();
@@ -238,9 +246,9 @@ export interface StartEgressOptions {
 }
 
 /**
- * egress-gate (`--service egress`, F7.2): pods' CONNECT proxy, verifying egress tokens against the
+ * egress-gate (`--service egress`): pods' CONNECT proxy, verifying egress tokens against the
  * Tenant's public keys and reading its sandboxes from the same database as the gates, where it
- * also records each connection (R7.3). With a credential provider, the hosts it lists for an
+ * also records each connection. With a credential provider, the hosts it lists for an
  * Agent's owner are terminated and handed to it.
  */
 export async function startEgress(options: StartEgressOptions): Promise<EgressGate> {
@@ -261,7 +269,7 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
       return verifyEgressToken(vault.store, vault.tenantId, raw, publicKeys);
     },
     sandboxes: { live: async (sandboxId) => storeEgressSandboxes((await tenant.open()).store).live(sandboxId) },
-    // Each connection on the Tenant's record (R7.3): the gates' one write into it.
+    // Each connection on the Tenant's record: the gates' one write into it.
     record: {
       runningTurns: async (environmentId) => storeEgressRecord((await tenant.open()).store).runningTurns(environmentId),
       write: async (connection) => storeEgressRecord((await tenant.open()).store).write(connection),
@@ -279,6 +287,7 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
     ...(options.credentialProvider
       ? { provider: createCredentialProvider(options.credentialProvider, { logger: options.logger }) }
       : {}),
+    ...(options.egress.keysToken ? { keysToken: options.egress.keysToken } : {}),
     ...options.gate,
   });
 }

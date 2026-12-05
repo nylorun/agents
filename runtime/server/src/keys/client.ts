@@ -1,5 +1,5 @@
 /**
- * The runtime container's client of the `keys` service in the gateway (F4.2, `contract.ts`).
+ * The runtime container's client of the `keys` service in the gateway (`contract.ts`).
  * Over `node:http` rather than `fetch`, which tests and embedders may replace. A refusal comes
  * back as the error the operation threw in the gateway (`VaultError` or `HttpError`, same status,
  * code and details); a hop failure is a 503, so the API route answers that the gateway is down.
@@ -9,6 +9,7 @@ import { request as httpsRequest } from "node:https";
 import { HttpError } from "../tenant/http.js";
 import { VaultError } from "../vault/error.js";
 import { KEYS_PATH, type KeysAnswer } from "./contract.js";
+import { TENANT_HEADER } from "../gates/contract.js";
 import { KEYS_OPERATIONS, type Keys, type KeysOperation } from "./keys.js";
 import { hostTuning } from "../tuning.js";
 
@@ -19,6 +20,11 @@ export interface HttpKeysOptions {
   readonly token: string;
   /** Default `keys.timeoutMs` (Host tuning): signing and vault writes are short. */
   readonly timeoutMs?: number;
+  /**
+   * A hosted Tenant's id, sent as `Nylorun-Tenant`: the gateway signs and writes with that
+   * Tenant's keys and vault. Left out for the Host's own Tenant.
+   */
+  readonly tenantId?: string;
 }
 
 export function httpKeys(options: HttpKeysOptions): Keys {
@@ -44,6 +50,7 @@ export function httpKeys(options: HttpKeysOptions): Keys {
             authorization: `Bearer ${options.token}`,
             "content-type": "application/json",
             "content-length": payload.byteLength,
+            ...(options.tenantId === undefined ? {} : { [TENANT_HEADER]: options.tenantId }),
           },
           timeout: timeoutMs,
         },

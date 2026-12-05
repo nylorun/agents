@@ -1,5 +1,5 @@
 /**
- * R5 step 2: the Tenant's tool policy. The strictest matching rule decides, a call no rule
+ * The Tenant's tool policy. The strictest matching rule decides, a call no rule
  * matches runs, and every selector a rule sets must match. Protocol 15: a rule names a tool by
  * its identity (an MCP tool's own name on its server, an HTTP tool's declared name), never by the
  * name a harness gave the model; a stored rule that does refuses every call.
@@ -21,8 +21,9 @@ import {
 import type { Session } from "../../src/tenant/context.js";
 
 const refund: PolicyCall = {
-  kind: "http",
+  kind: "mcp",
   tool: "refund",
+  server: "billing",
   agent: "support",
   input: { charge: "ch_1", amount: 3000, customer: { tier: "gold" } },
 };
@@ -45,7 +46,7 @@ describe("the tool policy", () => {
     const rules: ToolRule[] = [
       { effect: "allow", tool: "*" },
       { effect: "ask", tool: "refund", reason: "Refunds need a person" },
-      { effect: "deny", kind: "http", when: { amount: { gt: 10_000 } }, reason: "Too large" },
+      { effect: "deny", kind: "mcp", when: { amount: { gt: 10_000 } }, reason: "Too large" },
     ];
     expect(decide(rules, refund)).toEqual({ effect: "ask", reason: "Refunds need a person" });
     expect(decide(rules, { ...refund, input: { amount: 50_000 } })).toEqual({ effect: "deny", reason: "Too large" });
@@ -56,9 +57,11 @@ describe("the tool policy", () => {
     expect(decide([{ effect: "ask", tool: "create.*" }], issue).effect).toBe("ask");
     expect(decide([{ effect: "ask", server: "github", tool: "create.issue" }], issue).effect).toBe("ask");
     expect(decide([{ effect: "ask", server: "git*" }], issue).effect).toBe("ask");
-    // A server selector never matches an HTTP tool, which has no server.
-    expect(decide([{ effect: "ask", server: "*" }], refund).effect).toBe("allow");
-    expect(decide([{ effect: "ask", kind: "mcp" }], refund).effect).toBe("allow");
+    expect(decide([{ effect: "ask", server: "git*" }], refund).effect).toBe("allow");
+    // A rule of kind http, from a policy set when HTTP tools ran, matches no call.
+    expect(decide([{ effect: "deny", kind: "http" }], refund).effect).toBe("allow");
+    expect(decide([{ effect: "deny", kind: "http" }], issue).effect).toBe("allow");
+    expect(decide([{ effect: "ask", kind: "runtime" }], refund).effect).toBe("allow");
     expect(decide([{ effect: "ask", agent: "sales" }], refund).effect).toBe("allow");
     expect(decide([{ effect: "ask", agent: "supp*" }], refund).effect).toBe("ask");
     // Regex characters in a glob are literal.
@@ -116,32 +119,28 @@ describe("a call as the policy reads it (protocol 15)", () => {
   const effect = (fields: Partial<HostEffect>): HostEffect =>
     ({ kind: "tool", effectId: "e1", sessionId: "s", turnId: "t", input: {}, context: {}, ...fields }) as HostEffect;
 
-  it("keys an MCP call on its server and the server's own tool name, an HTTP call on its declared name", () => {
+  it("keys an MCP call on its server and the server's own tool name, and a flow stage on its key", () => {
     expect(
       policyCallOf(session, effect({ toolName: "github__create_issue", target: { kind: "mcp", server: "github", tool: "create.issue" } }), "mcp"),
     ).toEqual({ kind: "mcp", tool: "create.issue", server: "github", agent: "support", input: {}, name: "github__create_issue" });
-    expect(policyCallOf(session, effect({ toolName: "pay", target: { kind: "http", tool: "refund" } }), "http")).toMatchObject({
-      tool: "refund",
-      name: "pay",
-    });
-    expect(policyCallOf(session, effect({ key: "stage" }), "http")).toMatchObject({ tool: "stage" });
+    expect(policyCallOf(session, effect({ key: "stage" }), "mcp")).toMatchObject({ tool: "stage" });
   });
 
   it("names the calling agent by its manifest, never by the Agent the session runs on (protocol 16)", () => {
-    const http = effect({ target: { kind: "http", tool: "lookup_order" } });
-    expect(policyCallOf(session, http, "http").agent).toBe("support");
-    expect(decide([{ effect: "ask", tool: "lookup_order", agent: "support" }], policyCallOf(session, http, "http")).effect).toBe("ask");
-    expect(decide([{ effect: "ask", agent: "users/*" }], policyCallOf(session, http, "http")).effect).toBe("allow");
+    const call = effect({ target: { kind: "mcp", server: "orders", tool: "lookup_order" } });
+    expect(policyCallOf(session, call, "mcp").agent).toBe("support");
+    expect(decide([{ effect: "ask", tool: "lookup_order", agent: "support" }], policyCallOf(session, call, "mcp")).effect).toBe("ask");
+    expect(decide([{ effect: "ask", agent: "users/*" }], policyCallOf(session, call, "mcp")).effect).toBe("allow");
     // An agent used as a tool is named by its own id.
-    const delegated = effect({ target: { kind: "http", tool: "lookup_order" }, agent: { id: "billing", path: "billing" } });
-    expect(policyCallOf(session, delegated, "http").agent).toBe("billing");
+    const delegated = effect({ target: { kind: "mcp", server: "orders", tool: "lookup_order" }, agent: { id: "billing", path: "billing" } });
+    expect(policyCallOf(session, delegated, "mcp").agent).toBe("billing");
   });
 
   it("matches a subagent's call by the root agent's name too, and still by its own id", () => {
     const delegated = policyCallOf(
       session,
-      effect({ target: { kind: "http", tool: "lookup_order" }, agent: { id: "billing", path: "billing" } }),
-      "http",
+      effect({ target: { kind: "mcp", server: "orders", tool: "lookup_order" }, agent: { id: "billing", path: "billing" } }),
+      "mcp",
     );
     expect(delegated).toMatchObject({ agent: "billing", root: "support" });
     expect(decide([{ effect: "deny", agent: "support", tool: "lookup_order" }], delegated).effect).toBe("deny");
@@ -149,13 +148,13 @@ describe("a call as the policy reads it (protocol 15)", () => {
     expect(decide([{ effect: "ask", agent: "billing" }], delegated).effect).toBe("ask");
     expect(decide([{ effect: "ask", agent: "sales" }], delegated).effect).toBe("allow");
     // The root's own call names no root, and a rule for the subagent leaves it alone.
-    const own = policyCallOf(session, effect({ target: { kind: "http", tool: "lookup_order" } }), "http");
+    const own = policyCallOf(session, effect({ target: { kind: "mcp", server: "orders", tool: "lookup_order" } }), "mcp");
     expect(own).not.toHaveProperty("root");
     expect(decide([{ effect: "deny", agent: "billing" }], own).effect).toBe("allow");
   });
 
   it("finds a pinned approval by the tool's identity", () => {
-    // A manifest saved before R5 step 2, as a pinned session keeps it.
+    // A manifest saved before the Tenant's tool policy, as a pinned session keeps it.
     const manifest = {
       manifestSchemaVersion: 7,
       id: "support",
@@ -180,8 +179,8 @@ describe("a call as the policy reads it (protocol 15)", () => {
     const decision = await toolCallDecision(
       t,
       { agentId: "support", manifest: Agent({ id: "support" }).build().manifest } as Session,
-      effect({ toolName: "x", target: { kind: "http", tool: "x" } }),
-      "http",
+      effect({ toolName: "x", target: { kind: "mcp", server: "s", tool: "x" } }),
+      "mcp",
     );
     expect(decision).toEqual({ effect: "deny", reason: expect.stringContaining("Rule 1 of the Tenant's tool policy names a tool by a model-facing name") });
   });

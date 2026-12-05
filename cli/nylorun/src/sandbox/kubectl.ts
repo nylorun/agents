@@ -99,6 +99,22 @@ export function kube(runner: KubectlRunner, context: string): Kube {
   };
 }
 
+/**
+ * The local clusters `nylorun local sandbox enable` picks when no `--context` is given, in order:
+ * the kind cluster made for Nylorun (`kind create cluster --name nylorun`), then OrbStack's and
+ * Docker Desktop's built-in Kubernetes. Never the kubeconfig's current context.
+ */
+export const LOCAL_CONTEXTS = ["kind-nylorun", "orbstack", "docker-desktop"] as const;
+
+/** What to do when this machine has no cluster: every sandbox is a pod. */
+export const NO_CLUSTER =
+  "Nylorun runs every workspace's sandbox as a pod on Kubernetes, and no local cluster was found. Create one with `kind create cluster --name nylorun` (https://kind.sigs.k8s.io; or turn on Kubernetes in Docker Desktop or OrbStack), then run `nylorun local sandbox enable`.";
+
+/** The first of `LOCAL_CONTEXTS` the kubeconfig has, or undefined. */
+export function localContext(known: readonly string[]): string | undefined {
+  return LOCAL_CONTEXTS.find((name) => known.includes(name));
+}
+
 /** The kubeconfig's contexts (`kubectl config get-contexts -o name`). */
 export async function contexts(runner: KubectlRunner): Promise<string[]> {
   const result = await runner.run(["config", "get-contexts", "-o", "name"]);

@@ -41,9 +41,13 @@ type Status struct {
 	// Reason and Message are the Ready condition's.
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+	// DrainedAt (Agent Substrate) is when the sandbox was last suspended because its worker
+	// stopped (RFC 3339); while it moves to another worker, Reason is Moving.
+	DrainedAt string `json:"drainedAt,omitempty"`
 }
 
-var waits = map[string]func(Status) bool{
+// Waits are the states GET ?wait= can wait for.
+var Waits = map[string]func(Status) bool{
 	"ready":     func(s Status) bool { return s.Exists && !s.Deleting && s.Ready },
 	"suspended": func(s Status) bool { return s.Exists && s.Suspended && s.PodPhase == "" },
 	"expired":   func(s Status) bool { return s.Exists && s.Expired },
@@ -54,8 +58,10 @@ var waits = map[string]func(Status) bool{
 type Cache struct {
 	sandboxes, pods, claims cache.SharedIndexInformer
 	namespace               string
-	mu                      sync.Mutex
-	changed                 chan struct{}
+	// mirrors maps a pulled image back to the repository it mirrors.
+	mirrors Mirrors
+	mu      sync.Mutex
+	changed chan struct{}
 }
 
 const podIndex = "sandbox"
@@ -145,7 +151,9 @@ func (c *Cache) statusWith(name string, sandbox *unstructured.Unstructured) Stat
 		}
 	}
 	claim := get(c.claims.GetStore(), c.namespace+"/"+VolumeName+"-"+name)
-	return Compute(name, sandbox, pods, claim)
+	s := Compute(name, sandbox, pods, claim)
+	s.ImageID = c.mirrors.From(s.ImageID)
+	return s
 }
 
 func condition(o *unstructured.Unstructured, kind string) (status, reason, message string, current bool) {

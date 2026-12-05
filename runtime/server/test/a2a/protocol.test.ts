@@ -155,6 +155,22 @@ describe("SendMessage params", () => {
       expect(() => parseSendParams(message({ parts: [{ text: "a" }], metadata: { removeTools } }))).toThrow(/removeTools/);
   });
 
+  it("takes metadata.skill, on the message or the request, and refuses a bad one", () => {
+    expect(parseSendParams(message({ parts: [{ text: "a" }], metadata: { skill: "egm-review" } })).skill).toBe("egm-review");
+    expect(parseSendParams({ ...message({ parts: [{ text: "a" }] }), metadata: { skill: "notes" } }).skill).toBe("notes");
+    expect(parseSendParams(message({ parts: [{ text: "a" }] })).skill).toBeUndefined();
+    for (const skill of ["", 1, "x".repeat(65)])
+      expect(() => parseSendParams(message({ parts: [{ text: "a" }], metadata: { skill } }))).toThrow(/skill/);
+  });
+
+  it("takes metadata.role, on the message or the request, and refuses a bad one", () => {
+    expect(parseSendParams(message({ parts: [{ text: "a" }], metadata: { role: "builder" } })).role).toBe("builder");
+    expect(parseSendParams({ ...message({ parts: [{ text: "a" }] }), metadata: { role: "deep-research" } }).role).toBe("deep-research");
+    expect(parseSendParams(message({ parts: [{ text: "a" }] })).role).toBeUndefined();
+    for (const role of ["Builder", "", 3, ["builder"], `a${"b".repeat(32)}`])
+      expect(() => parseSendParams(message({ parts: [{ text: "a" }], metadata: { role } }))).toThrow(/role/);
+  });
+
   it("joins text parts", () => {
     expect(
       parseSendParams(message({ parts: [{ text: "a" }, { text: "b" }] }))
@@ -222,6 +238,8 @@ describe("SendMessage params", () => {
     );
     expect(answer.answer).toEqual({ interactionId: "eff_1", approved: true });
     expect(parseSendParams({ ...message(), metadata: { delivery: "reject" } }).delivery).toBe("reject");
+    // a2a-steer: a session message's steer.
+    expect(parseSendParams(message({ metadata: { delivery: "steer" } })).delivery).toBe("steer");
   });
 
   it.each([
@@ -313,7 +331,7 @@ describe("buildTask", () => {
       },
       events: [
         sent,
-        // A step that said nothing is in the log for its timing (R7.1), not in the history.
+        // A step that said nothing is in the log for its timing, not in the history.
         event("message.assistant", turnId, { invocationId: "e", text: "", toolCalls: [], durationMs: 5 }),
         event("message.assistant", turnId, { invocationId: "i", text: "Let me check.", toolCalls: [] }),
         paused,
@@ -388,7 +406,7 @@ describe("buildTask", () => {
     expect(task.status.state).toBe("TASK_STATE_COMPLETED");
   });
 
-  it("reports a failure by code only, and a cancellation", () => {
+  it("reports a failure by its code and the Runtime's own reason, never a provider's message, and a cancellation", () => {
     const failed = buildTask({
       contextId: "ctx",
       turnId,
@@ -398,6 +416,15 @@ describe("buildTask", () => {
     expect(failed.status.state).toBe("TASK_STATE_FAILED");
     expect(JSON.stringify(failed.status.message)).toContain("model_error");
     expect(JSON.stringify(failed)).not.toContain("secret detail");
+    // The Runtime's own reasons are fixed text, so the task says them: the caller can tell a run
+    // that couldn't be replayed from a model that failed.
+    const drifted = buildTask({
+      contextId: "ctx",
+      turnId,
+      session: { status: "failed", activeTurnId: null, lastTurnId: turnId },
+      events: [sent, event("turn.failed", turnId, { error: { code: "model.failed", message: "Effect identity request drift" } })],
+    })!;
+    expect(drifted.status.message!.parts).toEqual([{ text: "The agent failed (model.failed): Effect identity request drift." }]);
     const cancelled = buildTask({
       contextId: "ctx",
       turnId,

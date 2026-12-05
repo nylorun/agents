@@ -1,5 +1,5 @@
 /**
- * The Session Store seam (architecture §12.2).
+ * The Session Store seam.
  *
  * The Session Store records what happened. It is async, transactional and
  * tenant-scoped: one `SessionStore` per Tenant. Postgres is the
@@ -71,7 +71,15 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
+  WorkspaceEvent,
+  WorkspaceEventPayload,
+  WorkspaceEventType,
   AgentManifestV8,
+  AgentManifestV9,
+  TenantEvent,
+  TenantEventPayload,
+  TenantEventSource,
+  TenantEventType,
   EnvironmentKind,
   EnvironmentRecipe,
   PodDesired,
@@ -83,6 +91,7 @@ import type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -123,7 +132,7 @@ export const DOC_TABLES: readonly DocTable[] = [
   "links",
 ];
 
-/** Session lifecycle (architecture §10.2). */
+/** Session lifecycle. */
 export type SessionStatus =
   | "idle"
   | "runnable"
@@ -135,11 +144,11 @@ export type SessionStatus =
   | "failed"
   | "cancelled";
 
-/** Effect states (§10.3), plus the flow host's `queued` and `cancelled`. */
+/** Effect states, plus the flow host's `queued` and `cancelled`. */
 export type EffectStatus =
   | "pending"
   | "invoking"
-  /** A tool call the Tool Gate held for a person's approval (R5 step 2): nothing was sent. */
+  /** A tool call the Tool Gate held for a person's approval: nothing was sent. */
   | "held"
   | "completed"
   | "uncertain"
@@ -149,7 +158,7 @@ export type EffectStatus =
 export type EffectKind = HostEffect["kind"];
 
 /**
- * Ownership of a session by a Worker (§10.6). Read with the session; written
+ * Ownership of a session by a Worker. Read with the session; written
  * only through the ownership methods on `Tx`.
  */
 export interface SessionOwnership {
@@ -176,6 +185,8 @@ export interface SessionRunState {
 export interface SessionDoc {
   id: string;
   agentId: string;
+  /** The workspace it runs in (its Agent's id in protocol 16–18). */
+  workspaceId?: string;
   status: SessionStatus | (string & {});
   activeTurnId: string | null;
 }
@@ -200,14 +211,22 @@ export interface SandboxDoc {
 }
 
 /**
- * An Agent's row (`agents`; an Environment's before protocol 16): what `PUT /v1/agents/{id}`
- * created. The Runtime's own code calls the part it runs on (its kind, recipe, pod, disk and
- * vault) the Agent's environment, keyed by the Agent's id.
+ * A workspace's row (`workspaces`): an Agent's in protocol 16–18, what `PUT /v1/agents/{id}`
+ * created (an Environment's before protocol 16). The Runtime's own code calls the part it runs on
+ * (its kind, recipe, pod, disk and vault) the environment, keyed by the workspace's id.
  */
 export interface Environment {
   id: string;
   kind: EnvironmentKind;
-  labels: Record<string, string>;
+  /** The developer's key-value pairs (an Agent's `labels` in protocol 16–18). */
+  metadata: Record<string, string>;
+  /**
+   * Whether it stays until it is deleted: `false` for one a session made for itself, which the
+   * Tenant's retention deletes once it has gone unused.
+   */
+  keep: boolean;
+  /** The agent version its sandbox was last pointed at: the manifest version an Agent runs. */
+  sandboxAgent?: SandboxAgent;
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
@@ -220,53 +239,31 @@ export interface Environment {
   lastUsedAt: string;
   createdAt: string;
   updatedAt: string;
-  /** Kind `pod`: the pod's lifecycle (F7.2). Absent otherwise. */
+  /** Kind `pod`: the pod's lifecycle. Absent otherwise. */
   pod?: SandboxPodState;
-  /** The disk lease while a snapshot, restore or seed copies the disk (R2d step 3). */
+  /** The disk lease while a snapshot, restore or seed copies the disk. */
   diskOp?: DiskOperation;
   /**
-   * The disk version the next volume starts from (R2d step 3). `setup` (a fork onto other setup,
-   * Q17): the setup runs once the version is written (`written`), and the seed stays until it is done.
+   * The disk version the next volume starts from. `setup` (a fork onto other
+   * setup): the setup runs once the version is written (`written`), and the seed stays until it is done.
    */
   diskSeed?: DiskSeed;
-  /** The agent manifest it was made from and the version it resolved then, which it runs. */
-  manifestName: string;
-  manifestVersion: number;
-  /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-  manifestRef: "tracking" | "pinned";
-  /** The hash of that manifest version. */
-  manifestHash: string;
-  /** `on`, or `off` once paused (track T6). */
+  /** `on`, or `off` once paused. */
   desiredState: "on" | "off";
-  /** The Agent it was forked from and the disk version it started from (Q15). */
-  forkedFrom?: { agent: string; disk: number | null };
-  /**
-   * The manifest version it moves to while it is outdated (track T3, D73): it waits for its
-   * required secrets or its pod's next start. Absent when it runs the version it should.
-   */
-  targetVersion?: number;
-  /** A version that failed to start (T3): a tracking Agent does not move to it again on its own. */
-  failedVersion?: number;
-  /** While a pod starts on a new version (T3): what it ran before, which a failed start reverts to. */
-  startCheck?: AgentStartCheck;
 }
 
-/** What a pod Agent ran before it started on a new version (track T3), and since when it starts. */
-export interface AgentStartCheck {
-  from: {
-    manifestVersion: number;
-    manifestHash: string;
-    applied: EnvironmentRecipe;
-    imageDigest?: string;
-  };
-  startedAt: string;
+/** An agent version a workspace's sandbox runs: its name, version and hash. */
+export interface SandboxAgent {
+  name: string;
+  version: number;
+  hash: string;
 }
 
 /** A pending seed of an Environment's disk (`disk_seed`). */
 export interface DiskSeed {
   artifactId: string;
   version: number;
-  /** Run the setup on the seeded disk (a fork onto other setup, Q17). */
+  /** Run the setup on the seeded disk (a fork onto other setup). */
   setup?: true;
   /** The version is written; with `setup`, the seed waits for the setup to be done. */
   written?: true;
@@ -280,8 +277,13 @@ export interface AgentManifestRow {
   hash: string;
   savedBy: { actor: string };
   createdAt: string;
-  /** The agent folder the version was compiled from (track T6); none for a version saved as JSON. */
+  /** The agent folder the version was compiled from; none for a version saved as JSON. */
   source?: AgentManifestSourceRecord;
+  /**
+   * The manifest as saved, when that was agent manifest v9 (a document or an agent plugin
+   * folder): `body` is what it lowered to, and `hash` is this document's.
+   */
+  document?: AgentManifestV9;
 }
 
 /** An agent folder as a version keeps it: its compiler, size and files, each a definition file. */
@@ -293,7 +295,7 @@ export interface AgentManifestSourceRecord {
   entries: { path: string; size: number; sha256: string }[];
 }
 
-/** A disk lease (R2d step 3): what holds the disk, since when, and until when unless renewed. */
+/** A disk lease: what holds the disk, since when, and until when unless renewed. */
 export interface DiskOperation {
   kind: "snapshot" | "restore" | "seed";
   version?: number;
@@ -303,7 +305,7 @@ export interface DiskOperation {
 }
 
 /**
- * A pod Environment's lifecycle columns (`environments`, F7.2, D34): what the Runtime wants
+ * A pod Environment's lifecycle columns (`environments`): what the Runtime wants
  * (`desired`), what it last saw (`observed`), and the fences of its incarnations.
  */
 export interface SandboxPodState {
@@ -330,15 +332,14 @@ export interface SandboxPodState {
   volumeId?: string;
   /**
    * The workload image by digest (`repo@sha256:…`), recorded the first time a pod of the
-   * Environment is ready (Q14): every later pod, after a stop, a relaunch or a reset, runs it.
+   * Environment is ready: every later pod, after a stop, a relaunch or a reset, runs it.
    */
   imageDigest?: string;
   /**
-   * The engine the workload image carries (ADR-99, `sandbox/pods/builtin.ts`): its Runtime
-   * version, as its engine reported at join, and the digest that pod ran. It counts only while
-   * that digest is `imageDigest`.
+   * When the sandbox was last suspended because its Agent Substrate worker stopped (the sandboxes
+   * service's `drainedAt`), so each drain is recorded once (`agent.suspended`, reason `drain`).
    */
-  engineImage?: { version: string; digest?: string };
+  drainedAt?: string;
 }
 
 /** A change to a pod's columns: `null` clears an optional one. */
@@ -351,6 +352,12 @@ export type SandboxPodPatch = {
 /** A session as read from the store: its document plus the store-managed ownership fields. */
 export type StoredSession<T extends SessionDoc = SessionDoc> = T &
   SessionOwnership;
+
+/** A deletion outside Postgres (`Tx.queueDeletions`). */
+export interface DeletionItem {
+  kind: "blob" | "stream";
+  key: string;
+}
 
 /** A link row together with the agent session it names. */
 export interface LinkedSession<S extends SessionDoc = SessionDoc> {
@@ -373,7 +380,7 @@ export interface Commit {
   readonly generations: readonly number[];
 }
 
-/** A Tenant's basin generations (Durable Streams §8.1). */
+/** A Tenant's basin generations. */
 export interface BasinGenerations {
   /** The basin session streams are written to and read from. */
   current: number;
@@ -396,6 +403,7 @@ export type {
   ArtifactRow,
   ArtifactVersionRow,
   DefinitionFileRow,
+  DeletionRow,
   ModelBudgetRow,
   ModelUsageRow,
   ModelUsageWrite,
@@ -463,7 +471,7 @@ export type TakeOwnership =
       status: "owned";
       /** The new epoch every later transaction of this advance must present. */
       epoch: number;
-      /** True when a previous owner's lease had expired without release: run takeover (§10.5 step 2). */
+      /** True when a previous owner's lease had expired without release: run takeover. */
       takeover: boolean;
       previous: SessionOwnership;
     }
@@ -493,7 +501,7 @@ export interface SessionStore {
   /** Reachability and schema check for Tenant status and `/ready`. Never throws. */
   health(): Promise<StoreHealth>;
   /**
-   * Follows the control bus (D21): calls `onSignal` once for each signal committed after the
+   * Follows the control bus: calls `onSignal` once for each signal committed after the
    * returned promise resolves, on every process that follows. Delivery is by notification,
    * backed by a poll of recent signals (every `pollMs`, and each time the listener connects
    * again) that catches the notifications a dropped connection missed. `onSignal` must not
@@ -563,7 +571,7 @@ export interface PendingRequest extends OutboxRef {
 }
 
 /**
- * A signal on the control bus (D21, D48): one process tells the others with the Tenant open.
+ * A signal on the control bus: one process tells the others with the Tenant open.
  * Signals are not events: they are never recorded in a session's log or streamed, and a
  * lost one costs latency, never correctness. They never go through S2.
  */
@@ -626,7 +634,7 @@ export interface Tx {
   put(table: DocTable, id: string, body: unknown): Promise<void>;
   /**
    * Deletes a document. Deleting a session keeps its record rows and log head
-   * (per-session record deletion is deferred, Durable Streams §15), so a session
+   * (per-session record deletion is deferred), so a session
    * created again with the same id continues its log and stream.
    */
   delete(table: DocTable, id: string): Promise<void>;
@@ -665,7 +673,7 @@ export interface Tx {
     turnId: string | null,
     type: T,
     payload: EventPayload<T>,
-    /** Who wrote it (R4.9): absent, core, observed. */
+    /** Who wrote it: absent, core, observed. */
     writer?: EventWriter,
   ): Promise<SessionEventOf<T>>;
 
@@ -685,7 +693,7 @@ export interface Tx {
    */
   listTurns(query: TurnListQuery): Promise<{ turns: TurnRow[]; total: number }>;
 
-  // --- outbox (architecture §12.3) ------------------------------------------
+  // --- outbox ------------------------------------------
 
   /**
    * Asks for an advance of `sessionId` once this transaction commits. The request is a row
@@ -722,6 +730,28 @@ export interface Tx {
    */
   failOutbox(row: OutboxRef, retry: { retryInMs: number; park: boolean }): Promise<void>;
 
+  // --- deletion outbox ----------------------------------------------------
+
+  /**
+   * Queues deletions outside Postgres for after this transaction commits: Object store keys
+   * (`blob`) and session streams (`stream`, `<generation>/<sessionId>`). A stream's row records
+   * the WAL position now, so it is deleted only once the stream relay has confirmed past it.
+   * Queuing one already queued changes nothing.
+   */
+  queueDeletions(items: readonly DeletionItem[]): Promise<void>;
+  /**
+   * Queued deletions whose time has come (`keys` limits them to those), oldest first, at most
+   * `limit`. A stream's only once the stream relay's slot `relaySlot` on this database has
+   * confirmed past its position (at once without that slot).
+   */
+  dueDeletions(options: { limit: number; relaySlot: string; keys?: readonly DeletionItem[] }): Promise<DeletionRow[]>;
+  /** Removes a deletion that is done. */
+  deletionDone(item: DeletionItem): Promise<void>;
+  /** Counts a failed attempt and tries it again in `retryInMs`. */
+  deletionFailed(item: DeletionItem, error: string, retryInMs: number): Promise<void>;
+  /** Whether the deletion is still queued. */
+  deletionQueued(item: DeletionItem): Promise<boolean>;
+
   // --- A2A push (Host feature `a2a-profile-v2`) --------------------------------
 
   /** Adds or replaces a task's push config (its `createdAt` and `doneAt` start again). */
@@ -749,7 +779,7 @@ export interface Tx {
    */
   enqueuePush(push: Omit<OutboxPush, "id">): Promise<void>;
 
-  // --- ownership (§10.6) ---------------------------------------------------
+  // --- ownership ---------------------------------------------------
 
   /**
    * Locks the session and takes ownership when it has no owner or the owner's
@@ -787,7 +817,7 @@ export interface Tx {
   ): Promise<StoredSession<T>>;
 
   /**
-   * What a run token's live check reads of a session (F5 gate trust): its lease epoch, status
+   * What a run token's live check reads of a session (gate trust): its lease epoch, status
    * and active turn, without the body. Undefined when the session is gone. Does not lock.
    */
   runState(sessionId: string): Promise<SessionRunState | undefined>;
@@ -825,23 +855,26 @@ export interface Tx {
   createEnvironment(row: Environment, limit: number): Promise<"created" | "exists" | "limit">;
   /**
    * Changes an Environment's columns other than its pod's (the caller holds the row's lock):
-   * labels, recipe and version, the applied recipe and its version, the manifest version it runs
-   * and how it names it (track T3), the owner guard (`null` clears it), and when it was last used.
+   * its kind (an Agent that becomes a computer), metadata, `keep`, recipe and version, the applied
+   * recipe and its version, the manifest version it runs (its `sandboxAgent` follows) and how it
+   * names it, the owner guard (`null` clears it), and when it was last used.
    */
   updateEnvironment(
     id: string,
     patch: {
-      labels?: Record<string, string>;
+      /**
+       * `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod; `none` →
+       * `pod`, when a protocol 19 workspace's sandbox is pointed at a version with a pod.
+       */
+      kind?: Environment["kind"];
+      metadata?: Record<string, string>;
+      keep?: boolean;
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;
       appliedVersion?: number;
-      manifestVersion?: number;
-      manifestHash?: string;
-      manifestRef?: "tracking" | "pinned";
-      targetVersion?: number | null;
-      failedVersion?: number | null;
-      startCheck?: AgentStartCheck | null;
+      /** The agent version its sandbox now runs. */
+      sandboxAgent?: SandboxAgent;
       ownerUserId?: string | null;
       lastUsedAt?: string;
       diskOp?: DiskOperation | null;
@@ -853,11 +886,18 @@ export interface Tx {
   updateEnvironmentPod(id: string, patch: SandboxPodPatch, updatedAt: string): Promise<void>;
   /** Deletes the Environment; its vault and credentials go with it (foreign key). */
   deleteEnvironment(id: string): Promise<void>;
-  /** Environments by id, those with every label in `labels` when it is given. */
-  listEnvironments(filter?: { labels?: Record<string, string> }): Promise<Environment[]>;
+  /**
+   * Workspaces by id: those with every pair of `metadata` when it is given, and those whose
+   * `keep` is `keep` when it is given.
+   */
+  listEnvironments(filter?: { metadata?: Record<string, string>; keep?: boolean }): Promise<Environment[]>;
   /** Sessions on Agent `environmentId` (`Session.environmentId`), by id. */
   sessionsOnEnvironment<T extends SessionDoc = SessionDoc>(
     environmentId: string,
+  ): Promise<StoredSession<T>[]>;
+  /** Sessions in workspace `workspaceId` (`SessionDoc.workspaceId`), by id. */
+  sessionsInWorkspace<T extends SessionDoc = SessionDoc>(
+    workspaceId: string,
   ): Promise<StoredSession<T>[]>;
   /**
    * Appends an event to the Agent's lifecycle stream through the record module. The caller holds
@@ -869,10 +909,37 @@ export interface Tx {
     payload: AgentEventPayload<T>,
   ): Promise<AgentEvent>;
   /**
+   * Appends an event only a workspace has (protocol 19: `workspace.created`,
+   * `workspace.repointed`) to its stream, the Agent stream of its id (`record/workspace.ts`).
+   * The caller holds the workspace row's lock (or created the row in this transaction).
+   */
+  workspaceEvent<T extends WorkspaceEventType>(
+    workspaceId: string,
+    type: T,
+    payload: WorkspaceEventPayload<T>,
+  ): Promise<WorkspaceEvent>;
+  /**
    * The Agent's stream, from `fromSeq` on, at most `limit` events: only `types` when given, and
    * only events recorded at or after `since` and before `until` (ISO times) when given.
    */
   agentEvents(agentId: string, options?: AgentEventsQuery): Promise<AgentEvent[]>;
+
+  // --- the Tenant's stream ------------------------------------------------
+
+  /**
+   * Appends an event to the Tenant's stream through the record module, in this transaction: it
+   * commits with the change it records. Holds the stream's append lock until the transaction ends.
+   */
+  tenantEvent<T extends TenantEventType>(
+    type: T,
+    payload: TenantEventPayload<T>,
+    by: TenantEventActor,
+  ): Promise<TenantEvent>;
+  /**
+   * The Tenant's stream, newest first: at most `limit` events, before seq `beforeSeq` when given,
+   * only `types` when given, and only events at or after `since` and before `until` (ISO times).
+   */
+  tenantEvents(options: TenantEventsQuery): Promise<TenantEvent[]>;
 
   // --- Agent manifests (protocol 16) -------------------------------------------
 
@@ -888,8 +955,8 @@ export interface Tx {
   agentManifestVersions(name: string): Promise<AgentManifestRow[]>;
   /** Deletes every version of manifest `name`; how many there were. */
   deleteAgentManifest(name: string): Promise<number>;
-  /** How many Agents were made from each version of manifest `name` (deleting ones too). */
-  agentsOfManifest(name: string): Promise<Map<number, number>>;
+  /** How many sessions pinned each version of agent `name` (`SessionDoc.definition`, protocol 19). */
+  sessionsOfAgent(name: string): Promise<Map<number, number>>;
 
   /** `invoking` effects of one session; takeover turns them `uncertain`. */
   invokingEffects<T extends EffectDoc = EffectDoc>(
@@ -909,15 +976,25 @@ export interface Tx {
     filter?: { kinds?: readonly EffectKind[] },
   ): Promise<T[]>;
 
-  // Session queues (protocol 17, D76); the caller holds the session's lock.
+  // Session queues (protocol 17); the caller holds the session's lock.
   /** Adds a message at the end of its session's queue; returns its position in the queue's order. */
   enqueueMessage(row: Omit<QueuedMessageRow, "seq">): Promise<number>;
   /** A session's queued messages, first to go first. */
   queuedMessages(sessionId: string): Promise<QueuedMessageRow[]>;
   countQueuedMessages(sessionId: string): Promise<number>;
-  /** Removes queued messages a turn took. */
+  /** Removes queued messages: a turn took them, or they failed or were cancelled. */
   deleteQueuedMessages(ids: readonly string[]): Promise<void>;
-  // Triggers (track T4, D74); runs are ordered by id, which `newRunId` makes increase with time.
+  /**
+   * The ids of sessions with queued messages whose status is one of `statuses` (no turn holds
+   * them), by id after `after`, optionally on one Environment: queues a refused start left waiting.
+   */
+  queuedSessions(options: {
+    statuses: readonly string[];
+    limit: number;
+    after?: string;
+    environmentId?: string;
+  }): Promise<string[]>;
+  // Triggers; runs are ordered by id, which `newRunId` makes strictly increase within a process.
   agentTriggers(agentId: string): Promise<AgentTriggerRow[]>;
   /** One trigger's state; with `lock`, its row is locked until the transaction ends. */
   agentTrigger(agentId: string, triggerId: string, options?: { lock?: boolean }): Promise<AgentTriggerRow | undefined>;
@@ -951,13 +1028,13 @@ export interface Tx {
   /** Deletes runs fired before `before`; returns how many. */
   pruneTriggerRuns(before: string): Promise<number>;
   /**
-   * Runs of every Agent not yet on the Tenant's runs stream (D83), fired before `firedBefore`,
+   * Runs of every Agent not yet on the Tenant's runs stream, fired before `firedBefore`,
    * oldest first.
    */
   unstreamedTriggerRuns(options: { firedBefore: string; limit: number }): Promise<TriggerRunRow[]>;
   /** Marks runs as on the runs stream, at `at`; one already marked keeps its time. */
   markTriggerRunsStreamed(ids: readonly string[], at: string): Promise<void>;
-  // Memory (track T5, D72): paths are normalised `/memories/...` paths; versions page by id.
+  // Memory: paths are normalised `/memories/...` paths; versions page by id.
   /** One memory; with `lock`, its path is locked until the transaction ends, whether or not a row has it. */
   memory(agentId: string, path: string, options?: { lock?: boolean }): Promise<MemoryRow | undefined>;
   /**
@@ -988,6 +1065,13 @@ export interface Tx {
   copyMemories(from: string, to: string, now: string): Promise<number>;
   /** Deletes an Agent's memories and their versions. */
   deleteAgentMemories(agentId: string): Promise<void>;
+  /**
+   * Deletes session `id` (the caller holds its lock) and what is its alone: its commands, effects,
+   * link, booked wake and wake rows, queued messages, turn index, A2A push configs and pushes,
+   * and its record rows and log head. Its artifacts are the caller's to delete; the model usage
+   * ledger keeps its rows. True when the session existed.
+   */
+  deleteSessionRows(id: string): Promise<boolean>;
   /** Links of one workflow session joined to their existing agent sessions, ordered by agent session id. */
   linkedSessions<S extends SessionDoc = SessionDoc>(
     workflowSessionId: string,
@@ -995,17 +1079,23 @@ export interface Tx {
 
   counts(): Promise<StoreCounts>;
 
-  // --- control bus (D21) ---------------------------------------------------
+  // --- control bus ---------------------------------------------------
 
   /**
    * Puts `signal` on the control bus: a row, and a notification Postgres sends every
    * following process when this transaction commits (and never on rollback).
    */
   signal(signal: ControlSignal): Promise<void>;
+  /**
+   * Calls `listener` once this transaction has committed, in this process, and never on
+   * rollback: for what only a committed change may cause, such as a metric point. A
+   * listener that throws is reported to the store's `onError` and never fails the transaction.
+   */
+  afterCommit(listener: () => void): void;
   /** Deletes signals written before `before`. Returns how many. */
   pruneSignals(before: Date): Promise<number>;
 
-  // --- basin generations (Durable Streams §8.1) ----------------------------
+  // --- basin generations ----------------------------
 
   basinGenerations(): Promise<BasinGenerations>;
   /** Forgets a retired generation once its basin is deleted. */
@@ -1039,7 +1129,7 @@ export interface Tx {
   /** Rejects on a duplicate id, or a second vault for one Environment. */
   insertVault(row: VaultRow): Promise<void>;
   getVault(id: string): Promise<VaultRow | undefined>;
-  /** The vault of Environment `environmentId` (D56). */
+  /** The vault of Environment `environmentId`. */
   vaultOfEnvironment(environmentId: string): Promise<VaultRow | undefined>;
   updateVaultMetadata(id: string, metadataJson: string | null): Promise<void>;
   /** Deletes the vault and its credentials. */
@@ -1108,7 +1198,7 @@ export interface Tx {
   /** Appends a row, setting `duplicate` when one with the same `effectKey` exists; returns it. */
   recordModelUsage(row: ModelUsageWrite): Promise<ModelUsageRow>;
   /**
-   * The first row the gate recorded for the model call `effectKey` (R7.1), never a `duplicate`;
+   * The first row the gate recorded for the model call `effectKey`, never a `duplicate`;
    * undefined when no gate metered it.
    */
   modelUsageOf(effectKey: string): Promise<ModelUsageRow | undefined>;
@@ -1118,13 +1208,13 @@ export interface Tx {
   /** Replaces every budget with `rows`. */
   putModelBudgets(rows: readonly ModelBudgetRow[]): Promise<void>;
 
-  // --- tool crossings (F4.1) ------------------------------------------------
+  // --- tool crossings ------------------------------------------------
 
   toolCrossing(key: string): Promise<ToolCrossingRow | undefined>;
   /** Inserts the running call's row; false when a row with `key` already exists. */
   startToolCrossing(row: Pick<ToolCrossingRow, "key" | "hash" | "startedAt">): Promise<boolean>;
   /**
-   * Starts a lost call's row again (R5.3): `startedAt` moves on, on a row with no answer and
+   * Starts a lost call's row again: `startedAt` moves on, on a row with no answer and
    * `hash`. False when the row is gone, settled, or another request's.
    */
   restartToolCrossing(row: Pick<ToolCrossingRow, "key" | "hash" | "startedAt">): Promise<boolean>;
@@ -1133,14 +1223,14 @@ export interface Tx {
   /** Deletes rows that settled before `before`; returns how many. */
   pruneToolCrossings(before: string): Promise<number>;
 
-  // --- file artifacts (blueprint D35, F8.1) ----------------------------------
+  // --- file artifacts ----------------------------------
 
   /** The artifact `id`; with `lock`, its row is locked until the transaction ends. */
   artifact(id: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
-  /** The folder artifact that holds Environment `environmentId`'s disk versions (R2d step 3). */
+  /** The folder artifact that holds Environment `environmentId`'s disk versions. */
   diskArtifact(environmentId: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
   /** Artifacts by creation time, then id: those of one session when `sessionId` is given. */
-  listArtifacts(filter?: { sessionId?: string }): Promise<ArtifactRow[]>;
+  listArtifacts(filter?: { sessionId?: string; workspaceId?: string }): Promise<ArtifactRow[]>;
   /** Writes a new artifact with its first version. Rejects on a duplicate id. */
   insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void>;
   /**
@@ -1167,7 +1257,7 @@ export interface Tx {
   lockArtifactQuota(): Promise<void>;
   /**
    * The bytes the artifacts store: every file version, plus each distinct content-addressed file
-   * of the folders once (F8.2). With `environmentId`, only that Environment's artifacts: its disk
+   * of the folders once. With `environmentId`, only that Environment's artifacts: its disk
    * versions and its sessions' artifacts.
    */
   artifactBytes(scope?: { environmentId: string }): Promise<number>;
@@ -1176,7 +1266,7 @@ export interface Tx {
    * only, or of all of them.
    */
   artifactBlobKeys(scope: "sessions" | "all"): Promise<string[]>;
-  /** Records the distinct content-addressed files a folder version references (F8.2). */
+  /** Records the distinct content-addressed files a folder version references. */
   insertArtifactContent(
     artifactId: string,
     version: number,
@@ -1193,7 +1283,7 @@ export interface Tx {
    */
   artifactContentShas(scope: "sessions" | "all" | { artifactId: string }): Promise<string[]>;
 
-  // --- definition files (track R2 M4) ---------------------------------------
+  // --- definition files ---------------------------------------
 
   /** The definition file `sha256` (`sha256:<hex>`) names, once its bytes are stored. */
   definitionFile(sha256: string): Promise<DefinitionFileRow | undefined>;
@@ -1223,6 +1313,21 @@ export interface Tx {
    *   settings, audit and vault idempotency rows stay.
    */
   reset(scope: ResetScope): Promise<void>;
+}
+
+/** Who a Tenant event names (`Tx.tenantEvent`): the principal, from the request's credential, and what wrote it. */
+export interface TenantEventActor {
+  readonly principal: string;
+  readonly source: TenantEventSource;
+}
+
+/** Which of the Tenant's events to read (`Tx.tenantEvents`), newest first. */
+export interface TenantEventsQuery {
+  readonly limit: number;
+  readonly beforeSeq?: number;
+  readonly types?: readonly string[];
+  readonly since?: string;
+  readonly until?: string;
 }
 
 /** Which of an Agent's events to read (`Tx.agentEvents`). */

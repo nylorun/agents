@@ -1,5 +1,5 @@
 /**
- * The sandboxes service's client (F7.2, D32): the Go service (`sandboxes/`) that alone holds
+ * The sandboxes service's client: the Go service (`sandboxes/`) that alone holds
  * the cluster credentials and drives agent-sandbox Sandboxes in the Tenant's namespace. Core
  * reaches it at `NYLORUN_SANDBOXES_URL` with `NYLORUN_SANDBOXES_TOKEN`; nothing else does.
  *
@@ -16,12 +16,12 @@ export interface PodSpec {
   /** The workload image; the service defaults it to `python:3.13-slim`. */
   readonly image?: string;
   /**
-   * What the workload runs: `engine` (default), our engine copied from `harnessImage`;
-   * `builtin`, our engine the image carries under `/opt/nylorun` (ADR-99); or `image`, the image's
-   * own entrypoint, for a custom harness built into it (R4.4).
+   * What the workload runs: `engine` (default), our engine copied from `harnessImage`; or
+   * `image`, the image's own entrypoint, for a custom harness built into it. No image
+   * carries our engine.
    */
-  readonly entrypoint?: "engine" | "builtin" | "image";
-  /** The Runtime image the engine is copied from; not with `entrypoint: "builtin"` or `"image"`. */
+  readonly entrypoint?: "engine" | "image";
+  /** The Runtime image the engine is copied from; not with `entrypoint: "image"`. */
   readonly harnessImage?: string;
   /** Replaces the engine command (diagnostics). */
   readonly command?: readonly string[];
@@ -35,6 +35,23 @@ export interface PodSpec {
   readonly env?: Readonly<Record<string, string>>;
   /** Written to the Sandbox's join Secret before it is applied. */
   readonly joinToken?: string;
+  /**
+   * The Agent's resolved network. agent-sandbox ignores it (egress-gate enforces it); the
+   * Substrate backend renders the actor's egress policy from it.
+   */
+  readonly network?: {
+    readonly preset: string;
+    readonly hosts: readonly string[];
+    readonly suffixes: readonly string[];
+  };
+  /**
+   * The hosts the sandbox has a key for, each with its header (`keys.ts`). agent-sandbox
+   * ignores them; on Agent Substrate each becomes an https rule the keys provider fills.
+   */
+  readonly keys?: {
+    readonly sandbox: string;
+    readonly hosts: readonly { readonly host: string; readonly header: string }[];
+  };
 }
 
 /** A Sandbox as the service's informers see it (`driver.Status` in Go). */
@@ -55,6 +72,11 @@ export interface PodStatus {
   readonly shutdownTime?: string;
   readonly reason?: string;
   readonly message?: string;
+  /**
+   * Agent Substrate: when the sandbox was last suspended because its worker stopped. While it
+   * moves to another worker, `reason` is `Moving`.
+   */
+  readonly drainedAt?: string;
   /** With `?wait=`: whether the state was reached before the timeout. */
   readonly met?: boolean;
 }
@@ -65,6 +87,9 @@ export interface ClusterInfo {
   readonly context: string;
   readonly controllerVersion?: string;
   readonly apiVersion?: string;
+  /** `agent-sandbox` (also when absent: older services) or `substrate` (preview). */
+  readonly backend?: "agent-sandbox" | "substrate";
+  readonly atespace?: string;
   readonly hostAddress?: string;
   readonly ports?: Readonly<Record<string, number>>;
   readonly networkPolicy?: { readonly enforced: boolean; readonly probedAt?: string };

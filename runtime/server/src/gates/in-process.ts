@@ -18,6 +18,7 @@ import { fixtureAnswer } from "./fixture-model.js";
 import type { BlobStore } from "../blob/index.js";
 import { isSubject } from "@nylorun/core/contracts";
 import type { ModelCaller } from "../model/call-headers.js";
+import type { ModelRetry } from "../model/retry.js";
 import type { Session } from "../tenant/context.js";
 
 export interface InProcessModelGateOptions {
@@ -32,12 +33,14 @@ export interface InProcessModelGateOptions {
   readonly files?: (request: ModelGateRequest) => FileResolver;
   /** Reads who makes a call, for a custom endpoint's per-call headers (#493). */
   readonly caller?: (request: ModelGateRequest) => Promise<ModelCaller | undefined>;
+  /** Hears each retry of a call (`piModel`'s `onRetry`): the gates service logs it. */
+  readonly onRetry?: (request: ModelGateRequest, retry: ModelRetry) => void;
 }
 
 /**
  * The files a call names, from the Tenant's artifacts, limited to the call's session: in
  * process, the loop's own request; over HTTP, the session of the run token's claims, which the
- * gate's route puts on the request (F5). A request without a session reads no file at all.
+ * gate's route puts on the request. A request without a session reads no file at all.
  */
 export function callFiles(
   store: SessionStore,
@@ -61,7 +64,7 @@ export function callCaller(
       if (!session || !agent) return undefined;
       return {
         agentId: agent.id,
-        labels: agent.labels,
+        labels: agent.metadata,
         ...(isSubject(session.ownerUserId) ? { owner: session.ownerUserId } : {}),
       };
     });
@@ -105,7 +108,7 @@ export async function modelCallSettings(store: SessionStore): Promise<Required<M
 }
 
 /**
- * Serves one call: from the fixture model while the Tenant's `model.fixture` setting is on (R4.3),
+ * Serves one call: from the fixture model while the Tenant's `model.fixture` setting is on,
  * else from `gate`. Read per call, so a seed applies to the next call.
  */
 export async function serve(
@@ -135,6 +138,7 @@ export function inProcessModelGate(options: InProcessModelGateOptions): ModelGat
         ...(options.settings ? { settings: options.settings } : {}),
         ...(options.files ? { files: options.files(request) } : {}),
         ...(options.caller ? { caller: () => options.caller!(request) } : {}),
+        ...(options.onRetry ? { onRetry: (retry: ModelRetry) => options.onRetry!(request, retry) } : {}),
       });
       return adapter(request.call, {
         // The Runtime never journals the provider request (harness `durable.ts`), and

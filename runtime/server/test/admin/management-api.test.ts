@@ -1,5 +1,5 @@
 /**
- * The Management API (protocol 8, A2): `/v1/tenant/keys`, credential coverage and signing keys
+ * The Management API (protocol 8): `/v1/tenant/keys`, credential coverage and signing keys
  * under `/v1/tenant`, with a management key, through `@nylorun/admin`'s `createManagementClient`.
  * A management key issues application keys, never management keys. Application keys do not
  * reach the Management API, and the old paths (`/v1/vaults`, `/v1/access/signing-keys`) are
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AdminError, createAdmin, createManagementClient } from "@nylorun/admin";
-import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import { Agent } from "@nylorun/core/define";
 import { runOperate } from "../../src/host/operate.js";
 import { hostModelCatalog } from "../../src/model/catalog.js";
@@ -52,7 +52,7 @@ async function startHost() {
     (
       await fetch(`${runtime.url}${path}`, {
         method,
-        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) },
+        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: "19" },
       })
     ).status;
   return { ...runtime, admin, managementKey, status };
@@ -144,7 +144,7 @@ describe("the Management API's groups", () => {
     expect((await host.admin.models.setInputs({ ...model, inputs: [] })).inputs).toEqual(["text", "image"]);
   });
 
-  it("checks credential coverage by Agent, and has no vault routes (protocol 11)", async () => {
+  it("checks credential coverage of an agent in a workspace, and has no vault routes (protocol 11)", async () => {
     const host = await startHost();
     const url = "https://mcp.example.com/mcp";
     const runtimeApi = async (method: string, path: string, body: unknown) => {
@@ -152,7 +152,7 @@ describe("the Management API's groups", () => {
         method,
         headers: {
           authorization: `Bearer ${host.applicationKey}`,
-          [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+          [PROTOCOL_HEADER]: "19",
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
@@ -160,29 +160,28 @@ describe("the Management API's groups", () => {
       expect(response.status, await response.clone().text()).toBe(200);
     };
     const agent = Agent({ id: "linear-bot" }).instructions("Triage.").mcp({ linear: { type: "streamable-http", url } }).build();
-    // Two Agents of the manifest `linear-bot`: one with the server's credential in its vault.
-    await runtimeApi("PUT", "/v1/agent-manifests/linear-bot", manifestOf(agent));
-    await runtimeApi("PUT", "/v1/agents/tools", { requestId: "tools", manifest: "linear-bot" });
-    await runtimeApi("PUT", "/v1/agents/bare", { requestId: "bare", manifest: "linear-bot" });
-    await runtimeApi("PUT", "/v1/agents/tools/secrets/linear", { type: "bearer", url, value: "secret" });
+    // The agent `linear-bot` and two workspaces: one with the server's credential in its vault.
+    await runtimeApi("PUT", "/v1/agents/linear-bot", manifestOf(agent));
+    await runtimeApi("PUT", "/v1/workspaces/tools", { requestId: "tools" });
+    await runtimeApi("PUT", "/v1/workspaces/bare", { requestId: "bare" });
+    await runtimeApi("PUT", "/v1/workspaces/tools/secrets/linear", { type: "bearer", url, value: "secret" });
 
-    expect(await host.admin.coverage({ agentId: "tools" })).toMatchObject({
-      agentId: "tools",
+    expect(await host.admin.coverage({ agent: "linear-bot", workspace: "tools" })).toMatchObject({
+      agent: { name: "linear-bot", version: 1 },
+      workspace: "tools",
       complete: true,
-      entries: [{ kind: "mcp", name: "linear", status: "covered", credential: { agentId: "tools", name: "linear" } }],
+      entries: [{ kind: "mcp", name: "linear", status: "covered", credential: { workspace: "tools", name: "linear" } }],
     });
-    expect(await host.admin.coverage({ agentId: "bare" })).toMatchObject({
-      agentId: "bare",
+    expect(await host.admin.coverage({ agent: "linear-bot@1", workspace: "bare" })).toMatchObject({
+      workspace: "bare",
       complete: false,
       entries: [{ status: "missing" }],
     });
-    expect(await refusal(host.admin.coverage({ agentId: "missing" }))).toMatchObject({
+    expect(await refusal(host.admin.coverage({ agent: "linear-bot", workspace: "missing" }))).toMatchObject({
       status: 404,
     });
-    // The old body, naming an agent definition and an Environment, is refused (protocol 16).
-    expect(
-      await refusal(host.admin.coverage({ agentId: "tools", environmentId: "tools" } as never)),
-    ).toMatchObject({ status: 400 });
+    // The protocol 18 body, naming an Agent, is refused.
+    expect(await refusal(host.admin.coverage({ agentId: "tools" } as never))).toMatchObject({ status: 400 });
     // Application keys never reach coverage; the vault routes and the old paths are gone.
     expect(await host.status(host.applicationKey, "POST", "/v1/tenant/credential-coverage")).toBe(403);
     expect(await host.status(host.managementKey, "GET", "/v1/tenant/vaults")).toBe(404);

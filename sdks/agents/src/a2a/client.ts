@@ -1,6 +1,6 @@
 /**
  * An A2A 1.0 client for one agent's JSON-RPC endpoint (a Nylorun Runtime's
- * `/v1/a2a/agents/{agentId}`, the SDK gateway, or any A2A agent), with the Nylorun profile v2's
+ * `/v1/a2a/agents/{agent}`, the SDK gateway, or any A2A agent), with the Nylorun profile v2's
  * extensions activated, and the Runtime's change feed (`GET /v1/turns`). Plain `fetch`: it loads
  * no A2A package and needs no Runtime client.
  */
@@ -45,7 +45,7 @@ export class A2aError extends Error {
 }
 
 export interface A2aClientOptions {
-  /** The agent's A2A endpoint, e.g. `${runtimeUrl}/v1/a2a/agents/${agentId}`. */
+  /** The agent's A2A endpoint, e.g. `${runtimeUrl}/v1/a2a/agents/${agentName}`. */
   url: string;
   /** A Nylorun application key, sent as `Authorization: Bearer`. */
   key?: string;
@@ -82,15 +82,22 @@ export interface A2aSendOptions {
   extensions?: string[];
   /**
    * What a message to a busy context does: `queue` (profile v2's default) is answered with the
-   * task that will take it; `reject` is `A2aError` with reason `CONTEXT_BUSY`. Sent as
+   * task that will take it; `reject` is `A2aError` with reason `CONTEXT_BUSY`; `steer` (Host
+   * feature `a2a-steer`) has the running turn take it before its next step, as a session
+   * message's steer, and the task answered says what applied (`readDelivery`). Sent as
    * `metadata.delivery`.
    */
-  delivery?: "queue" | "reject";
+  delivery?: "queue" | "reject" | "steer";
   /**
    * The tools this message's turn may not use, by name (Host feature `remove-tools`), as a
    * session message's `removeTools`. Sent as `metadata.removeTools`; a new message only.
    */
   removeTools?: readonly string[];
+  /**
+   * The skill a person starts with this message (Host feature `person-started-skills`), as a
+   * session message's `skill`. Sent as `metadata.skill`; a new message only.
+   */
+  skill?: string;
   /** Where the agent pushes this task's updates; verify each with `verifyA2aPush`. */
   push?: PushNotificationConfig;
   /** Answer at once with the task (`SUBMITTED` or `WORKING`) instead of waiting. */
@@ -236,7 +243,7 @@ export function createA2aClient(options: A2aClientOptions): A2aClient {
 
   async function sendMessage(
     message: Message,
-    options: Omit<A2aSendOptions, "messageId" | "parts" | "contextId" | "taskId" | "metadata" | "extensions" | "delivery" | "removeTools">
+    options: Omit<A2aSendOptions, "messageId" | "parts" | "contextId" | "taskId" | "metadata" | "extensions" | "delivery" | "removeTools" | "skill">
   ): Promise<Task> {
     const configuration: Record<string, unknown> = {};
     if (options.returnImmediately !== undefined)
@@ -276,6 +283,7 @@ export function createA2aClient(options: A2aClientOptions): A2aClient {
         ...send.metadata,
         ...(send.delivery ? { delivery: send.delivery } : {}),
         ...(send.removeTools?.length ? { removeTools: [...send.removeTools] } : {}),
+        ...(send.skill !== undefined ? { skill: send.skill } : {}),
       };
       return sendMessage(
         {

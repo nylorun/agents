@@ -1,5 +1,4 @@
 import {
-  retryAssistantCall,
   type AssistantMessage,
   type AuthContext,
   type Context,
@@ -32,6 +31,7 @@ import { essence, inputLabel, isModelImage, modelInputOf } from "@nylorun/core/c
 import { scrub } from "../redact.js";
 import type { HostModelSecret } from "../vault/service.js";
 import { classifyAssistantError, failure } from "./classify.js";
+import { retryModelCall, type ModelRetry } from "./retry.js";
 import { addedInputsOf, describeModel, selectionOf } from "./descriptor.js";
 import { modelsFor } from "./models.js";
 import { callHeaders, type ModelCaller } from "./call-headers.js";
@@ -46,7 +46,7 @@ export interface ModelPreview {
 }
 
 /**
- * Retry and timeout settings for one model call (Model Calls §5, §6): the Tenant's Runtime limits
+ * Retry and timeout settings for one model call: the Tenant's Runtime limits
  * `model*` (`modelCallSettingsOf`), which the gates read for each call. Each left out is that
  * limit's default.
  */
@@ -98,9 +98,14 @@ export interface PiModelOptions {
    * come from it. Without it, a call sends none of them.
    */
   readonly caller?: () => Promise<ModelCaller | undefined>;
+  /** Hears each retry of a call before its delay: the gate logs it. Never changes the call. */
+  readonly onRetry?: (retry: ModelRetry) => void;
 }
 
 const OPENAI_COMPATIBLE_REASONING = /^reasoning(_content|_text)?$/;
+
+/** How much of a retried attempt's error the outcome keeps. */
+const RETRY_ERROR_CHARS = 300;
 
 const emptyUsage = (): Usage => ({
   input: 0,
@@ -129,7 +134,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
   const settings = { ...modelCallSettingsOf(RUNTIME_LIMIT_DEFAULTS), ...options.settings };
   return async (call, context) => {
     context.signal.throwIfAborted();
-    // The first stream event's time, from here (R7.1): the meter keeps it on the usage row.
+    // The first stream event's time, from here: the meter keeps it on the usage row.
     const calledAt = Date.now();
     let firstEventAt: number | undefined;
     const root = options.root ?? "";
@@ -150,7 +155,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
         throw error;
       }
     }
-    // The Host's identity (ADR-71): only while its operator still lends it.
+    // The Host's identity: only while its operator still lends it.
     if (stored.authType === "host_identity") {
       const refused = hostIdentityRefused(stored.provider);
       if (refused) return failure("auth", refused, false);
@@ -217,7 +222,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
       sessionId: call.executionId,
       cacheRetention: "short" as const,
       ...(Object.keys(perCall).length > 0 ? { headers: perCall } : {}),
-      // With the Host's identity: where Agent Platform runs the call (ADR-71).
+      // With the Host's identity: where Agent Platform runs the call.
       ...(stored.authType === "host_identity" && stored.credential.env ? { env: stored.credential.env } : {}),
       timeoutMs: settings.requestTimeoutMs,
       maxRetries: settings.providerRetries,
@@ -285,30 +290,41 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
         clearTimeout(timer);
       }
     };
-    const response = await retryAssistantCall(
+    // Each retry, for the outcome: the gate's ledger row and the call's event
+    // carry how many times the provider was called, and why again.
+    const retries: { attempt: number; delayMs: number; error: string }[] = [];
+    const response = await retryModelCall(
       attempt,
-      {
-        enabled: settings.attempts > 1,
-        maxRetries: settings.attempts - 1,
-        baseDelayMs: settings.retryBaseDelayMs,
-      },
+      { attempts: settings.attempts, baseDelayMs: settings.retryBaseDelayMs },
       context.signal,
+      (retry) => {
+        retries.push({
+          attempt: retry.attempt,
+          delayMs: retry.delayMs,
+          error: String(scrub(retry.errorMessage, secrets)).slice(0, RETRY_ERROR_CHARS),
+        });
+        options.onRetry?.(retry);
+      },
     );
+    const tried = { attempts: retries.length + 1, ...(retries.length ? { retries } : {}) };
     // An abort is never a failure outcome: the host decides what it means.
     context.signal.throwIfAborted();
     if (natives.error) return redacted(failure("invalid_request", natives.error, false));
     if (response.stopReason === "aborted")
-      return redacted(failure("transient", "The provider stream was aborted.", true));
+      return { ...redacted(failure("transient", "The provider stream was aborted.", true)), ...tried };
     if (response.stopReason === "error") {
       const outcome = classifyAssistantError(response, selected.contextWindow);
-      return redacted(
-        outcome.code === "auth"
-          ? {
-              ...outcome,
-              message: `${outcome.message} Update the provider credential in Studio's Model Settings, or run nylorun tenant models set.`,
-            }
-          : outcome,
-      );
+      return {
+        ...redacted(
+          outcome.code === "auth"
+            ? {
+                ...outcome,
+                message: `${outcome.message} Update the provider credential in Studio's Model Settings, or run nylorun tenant models set.`,
+              }
+            : outcome,
+        ),
+        ...tried,
+      };
     }
     if (response.stopReason === "deferred")
       return failure(
@@ -366,11 +382,14 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
             api: selected.api,
             model: selected.id,
           },
-          // The engine keeps the next prompt inside this window (Model Calls §7).
+          // The engine keeps the next prompt inside this window.
           contextWindow: selected.contextWindow,
           maxOutputTokens: selected.maxTokens,
-          // From the call to the provider's first stream event (R7.1); absent when none came.
+          // From the call to the provider's first stream event; absent when none came.
           ...(firstEventAt !== undefined ? { firstTokenMs: firstEventAt - calledAt } : {}),
+          // The provider calls this answer took, and each retry before it: the ledger keeps them.
+          attempts: tried.attempts,
+          ...(retries.length ? { retries: retries as JsonValue } : {}),
         },
       },
     };
@@ -656,7 +675,7 @@ function hostCredentialStore(
   stored: HostModelSecret,
   write: ((credential: Credential) => void | Promise<void>) | undefined,
 ): CredentialStore {
-  // The Host's identity (ADR-71): pi-ai's Vertex AI client uses Application Default Credentials
+  // The Host's identity: pi-ai's Vertex AI client uses Application Default Credentials
   // for this marker in place of a key.
   let current: Credential =
     stored.authType === "host_identity"

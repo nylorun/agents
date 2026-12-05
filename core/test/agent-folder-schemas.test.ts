@@ -24,12 +24,14 @@ import {
   TOOL_KEYS,
   TRIGGER_KEYS,
 } from "../src/folder/compile.js";
+import { SUBAGENT_FILE_KEYS } from "../src/folder/subagent-files.js";
+import { AGENT_PLUGIN_KEYS } from "../src/folder/agent-plugin.js";
 import { LOOP_KEYS, MAP_KEYS, NODE_KINDS, SWITCH_KEYS, VERIFY_KEYS } from "../src/folder/flow.js";
 import { parseMarkdown } from "../src/folder/frontmatter.js";
 import { jsonSchemaIssues } from "../src/folder/json-schema.js";
 import { schemaErrors } from "./support/json-schema-instances.js";
 
-/** The JSON Schema of each kind of file in an agent folder (track T7, design §3.10). */
+/** The JSON Schema of each kind of file in an agent folder. */
 
 type Json = Record<string, unknown>;
 
@@ -129,7 +131,7 @@ Answer questions about orders.
   "schemas/order.json": JSON.stringify({ type: "object", properties: { id: { type: "string" } }, required: ["id"] }),
   "runtime.json": JSON.stringify({
     $schema: `${FOLDER_SCHEMAS}runtime.json`,
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: ["api.github.com"] },
     secrets: { NOTES_TOKEN: { type: "environment_variable", description: "Read by the order-notes skill" } },
     selfWake: true,
@@ -144,20 +146,13 @@ Answer questions about orders.
       },
     },
   }),
-  "tools/get_order.json": JSON.stringify({
-    $schema: `${FOLDER_SCHEMAS}tool.json`,
-    description: "Look up an order by its id.",
-    inputSchema: "./schemas/order.json",
-    outputSchema: { type: "object", properties: { status: { type: "string" } } },
-    http: { url: "https://orders.example.com/orders/{id}", method: "GET", credential: "ORDERS_TOKEN", timeoutMs: 5000 },
-  }),
   "triggers/daily.md": "---\nschedule: 0 9 * * 1-5\ntimezone: Asia/Kolkata\nsession: daily\n---\nSummarize yesterday's orders.\n",
   "triggers/hook.md": "---\nwebhook: standard-webhooks\nsession: new\n---\nTriage the order in the event.\n",
   "triggers/once.md": "---\nat: 2026-11-01T09:00:00+05:30\nsession: launch\n---\nCheck the launch orders.\n",
   "skills/order-notes/SKILL.md": "---\nname: order-notes\ndescription: Notes on orders.\n---\nRead the notes.\n",
 };
 
-/** A flow with every kind of node, both kinds of verifier and an inline inputSchema. */
+/** A flow with every kind of node, a verifier agent and an inline inputSchema. */
 const PIPELINE = {
   "AGENT.md": `---\nname: pipeline\ndescription: Writes and publishes a brief.\ninputSchema:\n  type: object\n  properties:\n    topic:\n      type: string\n---\n`,
   "flow.json": JSON.stringify({
@@ -165,13 +160,10 @@ const PIPELINE = {
     chain: [
       { agent: "triage" },
       { id: "route", switch: { cases: { many: { map: { each: { agent: "writer" } } } }, default: { agent: "writer" } } },
-      { id: "review", parallel: { edit: { agent: "editor" }, publish: { tool: "publish" } } },
-      { loop: { run: { agent: "writer" }, verify: { tool: "check" }, max: 2 } },
+      { id: "review", parallel: { edit: { agent: "editor" }, draft: { agent: "writer" } } },
       { loop: { run: { agent: "writer" }, verify: { agent: "editor", id: "judge" }, max: 1 } },
     ],
   }),
-  "tools/publish.json": JSON.stringify({ inputSchema: { type: "object" }, http: { url: "https://cms.example.com/publish" } }),
-  "tools/check.json": JSON.stringify({ inputSchema: { type: "object" }, http: { url: "https://cms.example.com/check", method: "POST" } }),
   "agents/triage/AGENT.md": "---\nname: triage\ndescription: Routes the request.\noutputSchema:\n  type: object\n  properties:\n    route:\n      type: string\n  required: [route]\n---\nRoute it.\n",
   "agents/writer/AGENT.md": "---\nname: writer\ndescription: Writes the brief.\n---\nWrite it.\n",
   "agents/editor/AGENT.md": "---\nname: editor\ndescription: Checks the brief.\n---\nCheck it.\n",
@@ -187,9 +179,9 @@ describe("agent folder JSON Schemas", () => {
   });
 
   it("are published at the $id the compiler takes in $schema and nylorun init maps", () => {
-    // AGENT.md gained `model`, then `engine` (ADR-100), then `engine.triggers` (D83): revision 3;
-    // runtime.json a slot's `toolPrefix`, then `limits.triggers` (D83): revision 2.
-    const revision: Record<string, string> = { "agent-md": ".4", runtime: ".2" };
+    // AGENT.md gained `model`, then `engine`, then `engine.triggers`: revision 3;
+    // runtime.json a slot's `toolPrefix`, then `limits.triggers`: revision 2.
+    const revision: Record<string, string> = { "agent-md": ".6", runtime: ".2" };
     for (const kind of AGENT_FOLDER_SCHEMA_KINDS)
       expect(SCHEMAS[kind].$id).toBe(`https://docs.nylorun.com/schemas/agent-folder/v1/${kind}${revision[kind] ?? ""}.json`);
     for (const [kind, urls] of Object.entries(SCHEMA_URLS)) expect(urls[0], kind).toBe(SCHEMAS[kind as keyof typeof SCHEMA_URLS].$id);
@@ -218,7 +210,7 @@ describe("agent folder JSON Schemas", () => {
         checked.add(kind);
       }
     }
-    expect([...checked].sort()).toEqual(["agent-md", "flow", "mcp", "runtime", "tool"]);
+    expect([...checked].sort()).toEqual(["agent-md", "flow", "mcp", "runtime"]);
   });
 
   it("validate a folder with every key, and a flow with every kind of node, that compile", () => {
@@ -227,13 +219,70 @@ describe("agent folder JSON Schemas", () => {
       const results = validateFolder(files);
       for (const { path, errors } of results) expect(errors, path).toEqual([]);
     }
-    expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(new Set(AGENT_FOLDER_SCHEMA_KINDS));
+    // An agent plugin's files have their own kinds, checked below, and a tool file next.
+    expect(new Set(validateFolder({ ...ORDERS, ...PIPELINE }).map((item) => item.kind))).toEqual(
+      new Set(AGENT_FOLDER_SCHEMA_KINDS.filter((kind) => !kind.startsWith("agent-plugin-") && kind !== "tool")),
+    );
+  });
+
+  it("keep the tool file's schema for files written before, which the compiler refuses", () => {
+    const files = {
+      "AGENT.md": "---\nname: orders\ndescription: Looks up orders.\n---\nLook it up.\n",
+      "tools/get_order.json": JSON.stringify({
+        $schema: `${FOLDER_SCHEMAS}tool.json`,
+        description: "Look up an order by its id.",
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        http: { url: "https://orders.example.com/orders/{id}", method: "GET", credential: "ORDERS_TOKEN", timeoutMs: 5000 },
+      }),
+    };
+    for (const { path, errors } of validateFolder(files)) expect(errors, path).toEqual([]);
+    expect(SCHEMAS.tool.description).toContain("no longer supported");
+    expect(compile(files).diagnostics.filter((item) => item.severity === "error").map((item) => [item.code, item.file])).toEqual([
+      ["http_tool_removed", "tools/get_order.json"],
+    ]);
+  });
+
+  it("validate an agent plugin's AGENT.md and runtime.json that compile, and refuse what the compiler refuses", () => {
+    const files = {
+      "plugin.json": JSON.stringify({ name: "triage", description: "Sorts the inbox." }),
+      "AGENT.md": `---
+name: triage
+description: Sorts the inbox.
+model: anthropic/claude-sonnet-4-5
+plugins:
+  - nylorun-memory: { access: read_only, instructions: Remember the queues. }
+  - nylorun-sandbox: { tools: [read, grep, glob] }
+  - nylorun-plan
+---
+Sort the inbox.
+`,
+      "runtime.json": JSON.stringify({
+        $schema: `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
+        kind: "pod",
+        harness: { loop: { compaction: { threshold: 40000 } }, toolSearch: true, outputs: true },
+        roles: { builder: "anthropic/claude-opus-4-1" },
+      }),
+    };
+    const compiled = compile(files);
+    expect(compiled.diagnostics.filter((item) => item.severity !== "note")).toEqual([]);
+    expect(compiled.compiler).toBe("agent-plugin/1");
+    expect(schemaErrors(SCHEMAS["agent-plugin-md"], instanceOf("agent-plugin-md", files["AGENT.md"]))).toEqual([]);
+    expect(schemaErrors(SCHEMAS["agent-plugin-runtime"], JSON.parse(files["runtime.json"]))).toEqual([]);
+    const refused: [AgentFolderSchemaKind, unknown][] = [
+      ["agent-plugin-md", { name: "a", description: "A.", format: "agent-folder/4" }],
+      ["agent-plugin-md", { name: "a", description: "A.", memory: { access: "read_only" } }],
+      ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-sandbox": { tools: ["read"] }, "nylorun-plan": {} }] }],
+      ["agent-plugin-md", { name: "a", description: "A.", plugins: [{ "nylorun-plan": { bogus: true } }] }],
+      ["agent-plugin-runtime", { kind: "pod", harness: { bogus: true } }],
+      ["agent-plugin-runtime", { kind: "pod", roles: { Builder: "anthropic/claude-opus-4-1" } }],
+    ];
+    for (const [kind, instance] of refused) expect(schemaErrors(SCHEMAS[kind], instance), `${kind} ${JSON.stringify(instance)}`).not.toEqual([]);
   });
 
   it("refuse what the compiler refuses", () => {
     const refused: [AgentFolderSchemaKind, unknown][] = [
       ["agent-md", { name: "a", description: "A." , approval: "always" }],
-      ["agent-md", { name: "a", description: "A.", format: 4 }],
+      ["agent-md", { name: "a", description: "A.", format: 5 }],
       ["agent-md", { description: "A." }],
       ["agent-md", { name: "a", description: "A.", mcpServers: { github: { approval: "never" } } }],
       ["agent-md", { name: "a", description: "A.", mcpServers: { github: { tools: { list: { approval: "never" } } } } }],
@@ -245,7 +294,7 @@ describe("agent folder JSON Schemas", () => {
       ["trigger-md", { schedule: "0 9 * * *", session: "s", prompt: "Go." }],
       ["runtime", {}],
       ["runtime", { kind: "virtal" }],
-      ["runtime", { kind: "virtual", bogus: true }],
+      ["runtime", { kind: "pod", bogus: true }],
       ["runtime", { kind: "none", triggers: { t: { schedule: "0 9 * * *", webhook: "standard-webhooks", session: "s", prompt: "Go." } } }],
       ["tool", { name: "t", inputSchema: {}, http: { url: "https://x.example.com" } }],
       ["tool", { inputSchema: {}, http: { url: "https://x.example.com" }, approval: "always" }],
@@ -270,7 +319,8 @@ describe("agent folder JSON Schemas", () => {
   });
 
   it("name exactly the keys the compiler takes", () => {
-    expect(keysOf(SCHEMAS["agent-md"])).toEqual(sorted(AGENT_KEYS));
+    // agent-folder/4: a subagent file's keys, and the root's tools and disallowedTools.
+    expect(keysOf(SCHEMAS["agent-md"])).toEqual(sorted([...AGENT_KEYS, ...SUBAGENT_FILE_KEYS]));
     expect(keysOf(defsOf("agent-md").McpServerSettings)).toEqual(sorted(PLUGIN_SERVER_SETTING_KEYS));
     expect(SERVER_SETTING_KEYS.every((key) => PLUGIN_SERVER_SETTING_KEYS.includes(key))).toBe(true);
     expect(keysOf(SCHEMAS["trigger-md"])).toEqual(sorted(TRIGGER_KEYS));
@@ -278,6 +328,8 @@ describe("agent folder JSON Schemas", () => {
     expect(keysOf(SCHEMAS.runtime)).toEqual(sorted([...Object.keys(RuntimeSectionSchema.shape), "$schema", "extends"]));
     expect(keysOf(SCHEMAS.tool)).toEqual(sorted([...TOOL_KEYS, "$schema"]));
     expect(keysOf(SCHEMAS.mcp)).toEqual(sorted(MCP_KEYS));
+    expect(keysOf(SCHEMAS["agent-plugin-md"])).toEqual(sorted([...AGENT_PLUGIN_KEYS]));
+    expect(keysOf(SCHEMAS["agent-plugin-runtime"])).toEqual(sorted([...Object.keys(RuntimeSectionSchema.shape), "$schema", "extends", "harness", "roles"]));
     expect(keysOf(defsOf("mcp").McpServer)).toEqual(sorted(SERVER_KEYS));
 
     const flow = defsOf("flow");

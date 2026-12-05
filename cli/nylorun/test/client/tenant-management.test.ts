@@ -82,7 +82,8 @@ function route(url: string, init?: RequestInit): Response | undefined {
   if (method === "PUT" && path === "/v1/tenant/limits") return json({ limits: body.limits });
   if (method === "POST" && path === "/v1/tenant/credential-coverage")
     return json({
-      agentId: body.agentId,
+      agent: { name: String(body.agent).split("@")[0], version: 2 },
+      workspace: body.workspace,
       complete: false,
       entries: [
         {
@@ -92,7 +93,7 @@ function route(url: string, init?: RequestInit): Response | undefined {
           url: "https://mcp.github.test/",
           required: false,
           status: "covered",
-          credential: { environmentId: body.agentId, name: "GITHUB" },
+          credential: { workspace: body.workspace, name: "GITHUB" },
           message: "Sends GITHUB.",
         },
         {
@@ -307,6 +308,29 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
     expect(puts[3]!.body).toMatchObject({ limits: { environments: 3 } });
   });
 
+  it("settings sandbox put of what get printed puts back its stored config, not the defaults in force (#588)", async () => {
+    const config = { limits: { idle: "30m" }, placement: { nylorun: { hosts: ["sandbox"] } } };
+    const view = {
+      preference: "auto",
+      backend: "local",
+      config,
+      effective: {
+        limits: {
+          network: [],
+          resources: { cpus: 4, memoryMiB: 8192 },
+          defaultResources: { cpus: 1, memoryMiB: 1024 },
+          idle: "30m",
+          environments: 100,
+        },
+        placement: config.placement,
+      },
+      cluster: null,
+    };
+    const deps = await remote(piped(JSON.stringify(view)));
+    expect(await tenantCommand(deps, ["settings", "sandbox", "put", "-"])).toBe(0);
+    expect(sent(deps)[0]!.body).toEqual({ requestId: expect.any(String), ...config });
+  });
+
   it("a body that is missing, not JSON or not valid is a usage error, before any request", async () => {
     const dir = await temporaryDir();
     await writeFile(join(dir, "bad.json"), "{");
@@ -327,21 +351,22 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
 });
 
 describe("nylorun tenant coverage", () => {
-  it("posts the Agent and prints a summary and a table, else JSON", async () => {
+  it("posts the agent and the workspace and prints a summary and a table, else JSON", async () => {
     const deps = await remote();
-    expect(await tenantCommand(deps, ["coverage", "--agent", "users/u1/support"])).toBe(0);
+    expect(await tenantCommand(deps, ["coverage", "--agent", "support", "--workspace", "users/u1/support"])).toBe(0);
     expect(deps.lines.splice(0)).toEqual([
-      "Agent users/u1/support: 1 of 2 missing",
+      "support@2 in workspace users/u1/support: 1 of 2 missing",
       "STATUS   KIND  NAME     URL                       SECRET",
       "covered  mcp   github   https://mcp.github.test/  GITHUB",
       "missing  http  billing  https://billing.test/     (required)",
     ]);
-    expect(await tenantCommand(deps, ["coverage", "--agent", "support", "--json"])).toBe(0);
-    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ agentId: "support", complete: false });
+    expect(await tenantCommand(deps, ["coverage", "--agent", "support@2", "--workspace", "w1", "--json"])).toBe(0);
+    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ workspace: "w1", complete: false });
     expect(sent(deps).map((r) => r.body)).toEqual([
-      { requestId: expect.any(String), agentId: "users/u1/support" },
-      { requestId: expect.any(String), agentId: "support" },
+      { requestId: expect.any(String), agent: "support", workspace: "users/u1/support" },
+      { requestId: expect.any(String), agent: "support@2", workspace: "w1" },
     ]);
+    await expect(tenantCommand(deps, ["coverage", "--agent", "support"])).rejects.toMatchObject({ exitCode: 2 });
   });
 });
 

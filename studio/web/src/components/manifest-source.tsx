@@ -11,7 +11,7 @@ import { ReadState } from "@/components/resource-layout";
 import { SidePanel } from "@/components/data-table";
 
 /**
- * A manifest version's Source view (track T7): the agent folder it was saved from, read only, as
+ * A manifest version's Source view: the agent folder it was saved from, read only, as
  * a tree (`GET .../versions/{v}/source`), each file marked when it was added or changed since the
  * version before (`GET .../source/diff`). A file opens beside it (`.../source/files/{path}`): its
  * text, or its size for one that is not text. A version saved as JSON has no source.
@@ -26,11 +26,11 @@ export function ManifestSource({
   const load = useCallback(
     async (signal: AbortSignal) => {
       if (!summary) return undefined;
-      const source = await sdk.agentManifests.source(name, version, { signal });
+      const source = await sdk.agents.source(name, version, { signal });
       // The version before may have been saved as JSON: then there is nothing to compare.
       const diff =
         version > 1
-          ? await sdk.agentManifests.sourceDiff(name, version - 1, version, { signal }).catch(() => undefined)
+          ? await sdk.agents.sourceDiff(name, version - 1, version, { signal }).catch(() => undefined)
           : undefined;
       return { source, diff };
     },
@@ -142,7 +142,7 @@ function SourceFile({
   const load = useCallback(
     async (signal: AbortSignal) => {
       const response = await fetchRuntime(
-        `/v1/agent-manifests/${encodeURIComponent(name)}/versions/${version}/source/files/${encodeURIComponent(path)}`,
+        `/v1/agents/${encodeURIComponent(name)}/versions/${version}/source/files/${encodeURIComponent(path)}`,
         { signal },
       );
       if (!response.ok) {

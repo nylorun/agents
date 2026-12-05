@@ -1,6 +1,6 @@
 {
   "name": "@nylorun/agents",
-  "version": "0.35.0-beta",
+  "version": "0.45.2-beta",
   "description": "Nylorun agent definitions and session client",
   "type": "module",
   "license": "Apache-2.0",
@@ -43,16 +43,16 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@nylorun/core": "0.36.0-beta",
+    "@nylorun/core": "0.58.1-beta",
     "gray-matter": "^4.0.3"
   },
   "peerDependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^5.0.4"
+    "vitest": "^5.1.0"
   },
   "engines": {
     "node": ">=24"

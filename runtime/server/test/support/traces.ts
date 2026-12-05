@@ -1,5 +1,5 @@
 /**
- * Trace export in tests (R7.2): an OTLP/HTTP receiver in the test process, and the trace
+ * Trace export in tests: an OTLP/HTTP receiver in the test process, and the trace
  * projector on a test Tenant's database, on a slot of the test's own. A slot belongs to the
  * Postgres server, not to a database, so each test names its own and drops it after.
  */
@@ -97,7 +97,9 @@ export async function startTestProjector(input: {
 }): Promise<{ projector: TraceProjector; close(): Promise<void> }> {
   const store: SessionStore = await openTestSessionStore({ root: input.root, tenantId: input.tenantId });
   const log = input.log ?? (() => {});
+  const turnMessages = createPostgresTurnMessages(testTenantPool(input.tenantId));
   const projector = createTraceProjector({
+    tenantId: input.tenantId,
     contentBytes: async () => 8 * 1024,
     source: createPgoutputSource({
       connectionString: testTenantUrl(input.tenantId),
@@ -114,7 +116,7 @@ export async function startTestProjector(input: {
       log,
     }),
     key: () => traceKey(store),
-    turnMessage: createPostgresTurnMessages(testTenantPool(input.tenantId)),
+    turnMessage: (sessionId, turnId) => turnMessages(input.tenantId, sessionId, turnId),
     content: input.content ?? new Set(),
     maxDelayMs: 50,
     log,

@@ -1,8 +1,7 @@
 /**
- * The stream relay's change source on Postgres logical replication (Durable Streams §7.1,
- * §7.4, §7.6): a persistent `pgoutput` slot on the `nylorun_stream_relay` publication, read
+ * The stream relay's change source on Postgres logical replication: a persistent `pgoutput` slot on the `nylorun_stream_relay` publication, read
  * with `pg-logical-replication`. The only file importing it (with `pg`, which it needs). The
- * trace projector (R7.2) reads the same publication from a slot of its own
+ * trace projector reads the same publication from a slot of its own
  * (`traces/projector.ts`); for it a fresh slot means nothing to reconcile.
  *
  * - **One reader per slot.** Postgres lets one connection hold a slot, so every Runtime
@@ -21,11 +20,12 @@
  */
 import pg from "pg";
 import { LogicalReplicationService, PgoutputPlugin } from "pg-logical-replication";
-import type {
-  ChangeHandlers,
-  ChangeSource,
-  CommittedTx,
-  RecordRow,
+import {
+  RELAY_SLOT,
+  type ChangeHandlers,
+  type ChangeSource,
+  type CommittedTx,
+  type RecordRow,
 } from "../../streams/relay/types.js";
 import { hostTuning } from "../../tuning.js";
 
@@ -33,8 +33,8 @@ export interface PgoutputSourceOptions {
   /** A Postgres URL whose role may replicate (`REPLICATION`) and read `nylorun_streams`. */
   connectionString: string;
   /**
-   * The Tenant the database holds. The record has no Tenant column (one Tenant per
-   * database), so every row read is this Tenant's.
+   * The Tenant of a row that has no `tenant_id`: a row is its own column's Tenant's, which a
+   * record written before rows had one lacks.
    */
   tenantId: string;
   /** Default `nylorun_stream_relay`. */
@@ -50,7 +50,7 @@ export interface PgoutputSourceOptions {
   log?: (message: string, fields?: Record<string, unknown>) => void;
 }
 
-export const DEFAULT_RELAY_SLOT = "nylorun_stream_relay";
+export const DEFAULT_RELAY_SLOT = RELAY_SLOT;
 
 interface DecodingTx {
   rows: RecordRow[];
@@ -213,7 +213,7 @@ export function createPgoutputSource(options: PgoutputSourceOptions): ChangeSour
 /** A decoded `session_events` row (`pg` parses `json`; `bigint` arrives as text). */
 function rowOf(values: Record<string, any>, tenantId: string): RecordRow {
   return {
-    tenantId,
+    tenantId: typeof values.tenant_id === "string" ? values.tenant_id : tenantId,
     sessionId: values.session_id,
     seq: Number(values.seq),
     generation: Number(values.generation),

@@ -1,7 +1,7 @@
 /**
  * The AG-UI example (`src/ag-ui/`) as a browser sees it: two signed-in people chat with the
  * support agent through the backend, against an in-process Runtime whose fixture model calls
- * `lookup_order` (an HTTP tool the backend answers). Each person reaches only their own
+ * `lookup_order` (a tool of the remote MCP server `orders`, which the backend serves). Each person reaches only their own
  * threads, a forged `Nylorun-*` header changes nothing, and no response carries the application
  * key, Runtime URL or Tenant id.
  */
@@ -44,7 +44,7 @@ beforeAll(async () => {
   server = createServer(app.listener);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  // The fixture model calls lookup_order, an HTTP tool this app answers at `origin`.
+  // The fixture model calls lookup_order, a tool of the MCP server this app serves at `origin`.
   await app.save(origin);
   base = `${origin}/api/agui`;
 }, 60_000);
@@ -90,8 +90,11 @@ function chat(user: string, threadId: string) {
 }
 
 describe("the AG-UI example", () => {
-  it("saves the support agent's manifest and makes the Agent its endpoint runs", async () => {
-    expect(await client.agents.get("support")).toMatchObject({ id: "support", manifest: "support", kind: "none" });
+  it("publishes the support agent its endpoint runs by name", async () => {
+    const support = await client.agents.get("support");
+    expect(support.name).toBe("support");
+    // No sandbox: each person's thread runs in a workspace of its own, with no pod.
+    expect(support.manifest.runtime?.kind ?? "none").toBe("none");
   });
 
   it("runs a chat with an approval for a signed-in person", async () => {

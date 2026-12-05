@@ -43,14 +43,15 @@ describe("nylorun", () => {
     expect(stdout).toMatch(/up\|start \[--tenant <name>\]/);
     expect(stdout).toMatch(/down\|stop/);
     expect(stdout).toMatch(/^ {2}doctor sandbox \[--tenant <name>\] \[--json\]/m);
-    expect(stdout).toMatch(/^ {2}apply \[<dir>\.\.\.\] \[--dry-run\] \[--if-match <n>\] \[--agent \[<id>\]\] \[--watch \[--save\]\]$/m);
-    expect(stdout).toMatch(/^ {2}chat <agent> \[--session <id>\] \[--message <text>\]$/m);
+    expect(stdout).toMatch(/^ {2}apply \[<dir>\.\.\.\] \[--dry-run\] \[--if-match <n>\] \[--watch \[--save\]\]$/m);
+    expect(stdout).toMatch(/^ {2}chat <agent>\[@<n>\] \[--workspace <id>\] \[--session <id>\] \[--message <text>\]$/m);
     expect(stdout).toMatch(
       /^ {2}migrate v8 <agent\.json> \[--runtime <environment-manifest\.json>\] \[--name <name>\] \[--out <dir>\]$/m,
     );
-    expect(stdout).toMatch(/^ {2}agent-manifests {2}list \| get \| versions \| rm$/m);
-    expect(stdout).toMatch(/^ {2}agents {8}list \| get \| put \| pin \| track \| restart \| fork \| stop /m);
-    expect(stdout).toMatch(/^ {2}sessions {6}list \| create \| get \| send/m);
+    expect(stdout).not.toMatch(/^ {2}agent-manifests/m);
+    expect(stdout).toMatch(/^ {2}agents {8}list \| get \| versions \| diff \| rm$/m);
+    expect(stdout).toMatch(/^ {2}workspaces {4}list \| get \| create \| put \| stop \| reset \| rm /m);
+    expect(stdout).toMatch(/^ {2}sessions {6}list \| create \| get \| rm \| send/m);
     expect(stdout).not.toMatch(/^ {2}environments/m);
     expect(stdout).toMatch(/^ {2}artifacts {5}list \| get \| upload/m);
     expect(stdout).toMatch(
@@ -61,27 +62,30 @@ describe("nylorun", () => {
     expect(stdout).not.toMatch(/^ {2}(up|down|status|studio)\b.*--name/m);
   });
 
-  it("lists every agents command the agents group's help names", () => {
+  it("lists every agents and workspaces command each group's help names", () => {
     const top = nylorun(["--help"]).stdout;
-    const group = top.match(/^ {2}agents {8}.*(\n {16}.*)*/m)![0];
-    const commands = [...nylorun(["agents", "--help"]).stdout.matchAll(/^ {2}([a-z][a-z-]*)\b/gm)].map((m) => m[1]!);
-    expect(commands).toEqual(expect.arrayContaining(["pin", "track", "restart", "triggers", "runs", "memories"]));
-    for (const command of new Set([...commands, "reset"]))
-      expect(group).toMatch(new RegExp(`(^|[ |])${command}( |$)`, "m"));
+    for (const name of ["agents", "workspaces"]) {
+      const group = top.match(new RegExp(`^ {2}${name} +.*(\\n {16}.*)*`, "m"))![0];
+      const commands = [...nylorun([name, "--help"]).stdout.matchAll(/^ {2}([a-z][a-z-]*)\b/gm)].map((m) => m[1]!);
+      expect(commands.length).toBeGreaterThan(3);
+      for (const command of new Set([...commands, ...(name === "workspaces" ? ["reset"] : [])]))
+        expect(group).toMatch(new RegExp(`(^|[ |])${command}( |$)`, "m"));
+    }
+    const workspaces = [...nylorun(["workspaces", "--help"]).stdout.matchAll(/^ {2}([a-z][a-z-]*)\b/gm)].map((m) => m[1]!);
+    for (const removed of ["pin", "track", "restart", "fork", "triggers", "runs", "memories"]) expect(workspaces).not.toContain(removed);
   });
 
   it.each([
     [["migrate", "v8"], /^Usage: nylorun migrate v8 <agent\.json>.*--name <name>/],
     [["apply", "agent"], /^Usage: nylorun apply /],
-    [["chat", "hello"], /^Usage: nylorun chat <agent> \[--session <id>\]/],
-    [["agents", "get"], /^Usage: nylorun agents get <id>\n\nEvery command takes --tenant <name>/],
-    [["agents", "pin", "a1"], /^Usage: nylorun agents pin <id> <version>/],
-    [["agents", "secrets"], /^Usage:\n {2}secrets list <id>/],
-    [["agents", "triggers"], /^Usage:\n {2}triggers list <id>/],
-    [["agents", "memories", "ls"], /^Usage: nylorun agents memories ls <id>/],
+    [["chat", "hello"], /^Usage: nylorun chat <agent>\[@<n>\] \[--workspace <id\|session>\] \[--session <id>\]/],
+    [["agents", "get"], /^Usage: nylorun agents get <name>\[@<n>\]\n\nEvery command takes --tenant <name>/],
+    [["agents", "diff"], /^Usage: nylorun agents diff <name> <from> <to>/],
+    [["workspaces", "get"], /^Usage: nylorun workspaces get <id>\n\nEvery command takes --tenant <name>/],
+    [["workspaces", "put", "w1"], /^Usage: nylorun workspaces put <id> \[--metadata <key=value>\]/],
+    [["workspaces", "secrets"], /^Usage:\n {2}secrets list <id>/],
     [["sessions", "exec", "s1"], /^Usage: nylorun sessions exec <id>/],
     [["artifacts", "zip"], /^Usage: nylorun artifacts zip/],
-    [["agent-manifests", "get"], /^Usage: nylorun agent-manifests get/],
     [["tenant", "reset"], /^Usage: nylorun tenant reset /],
     [["tenant", "keys"], /^Usage:\n {2}keys put <id>/],
     [["tenant", "keys", "put"], /^Usage: nylorun tenant keys put <id>/],
@@ -91,7 +95,7 @@ describe("nylorun", () => {
     [["tenant", "budgets"], /^Usage: nylorun tenant budgets \[get \| put <file\|->\]/],
     [["tenant", "settings"], /^Usage:\n {2}settings sandbox [^]*settings limits/],
     [["tenant", "settings", "limits"], /^Usage: nylorun tenant settings limits/],
-    [["tenant", "coverage"], /^Usage: nylorun tenant coverage --agent <id>/],
+    [["tenant", "coverage"], /^Usage: nylorun tenant coverage --agent <name>\[@<n>\] --workspace <id>/],
     [["tenant", "mcp"], /^Usage:\n {2}mcp inspect <url>/],
     [["tenant", "usage"], /^Usage: nylorun tenant usage /],
     [["up"], /^Usage: nylorun (up|start) /],
@@ -110,18 +114,30 @@ describe("nylorun", () => {
     expect(nylorun(["tenant", "settings", "--help"]).stdout).not.toMatch(/budgets|tool-policy|coverage/);
   });
 
+  it("prints the Runtime flags once in export and pull --help, and names no retired feature", () => {
+    for (const args of [["export"], ["pull"]]) {
+      const { stdout } = nylorun([...args, "--help"]);
+      expect(stdout.match(/^Every command takes --tenant/gm)).toHaveLength(1);
+      expect(stdout).not.toMatch(/tools\/|triggers\//);
+    }
+    expect(nylorun(["--help"]).stdout).not.toMatch(/trigger/);
+    expect(nylorun(["tenant", "settings", "--help"]).stdout).not.toMatch(/engine/);
+    expect(nylorun(["migrate", "v8", "--help"]).stdout).not.toMatch(/agents save/);
+  });
+
   it("each group has its own help", () => {
     expect(nylorun(["local", "--help"]).stdout).toMatch(/^ {2}delete <tenant> --yes/m);
     expect(nylorun(["tenant", "--help"]).stdout).toMatch(/^ {2}keys put <id> \[--management\] \[--tenant <name>\]/m);
-    expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}secrets put <id> <name> <secret\.json\|->/m);
-    expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}put <id> --manifest <name\[@n\]> \[--owner <user>\]/m);
+    expect(nylorun(["workspaces", "--help"]).stdout).toMatch(/^ {2}secrets put <id> <name> <secret\.json\|->/m);
+    expect(nylorun(["workspaces", "--help"]).stdout).toMatch(/^ {2}put <id> \[--metadata <key=value>\]\.\.\. \[--owner <user>\]/m);
+    expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}versions <name> /m);
     expect(nylorun(["sessions", "--help"]).stdout).toMatch(/^ {2}exec <id> \[--timeout <s>\] -- <command>/m);
     expect(nylorun(["artifacts", "--help"]).stdout).toMatch(/^ {2}upload <file\|->/m);
-    expect(nylorun(["local", "sandbox", "--help"]).stdout).toMatch(/sandbox enable --context <name>/);
+    expect(nylorun(["local", "sandbox", "--help"]).stdout).toMatch(/sandbox enable \[--context <name>\]/);
   });
 
-  it("the agent manifest commands have their own help", () => {
-    expect(nylorun(["agent-manifests", "--help"]).stdout).toMatch(/^ {2}get <name>\[@<n>\]/m);
+  it("the agent commands have their own help", () => {
+    expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}get <name>\[@<n>\]/m);
     expect(nylorun(["apply", "--help"]).stdout).toMatch(/^ {2}--if-match <n> /m);
     expect(nylorun(["migrate", "--help"]).stdout).toMatch(/^ {2}--runtime <file> /m);
   });
@@ -143,10 +159,10 @@ describe("nylorun", () => {
     [["access", "signing-keys", "list"], /nylorun tenant signing-keys/],
     [["env"], /nylorun env was removed: the SDKs read the Project link themselves/],
     [["status", "--env"], /nylorun env was removed/],
-    [["sandbox", "ls"], /^nylorun sandbox ls moved: nylorun agents list$/m],
-    [["sandbox", "rm", "x"], /^nylorun sandbox rm moved: nylorun agents rm <id>$/m],
+    [["sandbox", "ls"], /^nylorun sandbox ls moved: nylorun workspaces list$/m],
+    [["sandbox", "rm", "x"], /^nylorun sandbox rm moved: nylorun workspaces rm <id>$/m],
     [["sandbox", "enable"], /^nylorun sandbox moved: nylorun local sandbox enable$/m],
-    [["local", "sandbox", "ls"], /^nylorun sandbox ls moved: nylorun agents list$/m],
+    [["local", "sandbox", "ls"], /^nylorun sandbox ls moved: nylorun workspaces list$/m],
     [["local", "nothing"], /^Unknown local command nothing\./m],
     [["tenant"], /^nylorun tenant <command>/m],
     [["tenant", "list"], /^Unknown tenant command list\./m],
@@ -155,19 +171,32 @@ describe("nylorun", () => {
     [["tenant", "models"], /^ {2}models set --provider <id> --model <id>/m],
     [["tenant", "models", "set", "--provider", "openai"], /Pass both --provider and --model/],
     [["tenant", "budgets", "put"], /Usage: nylorun tenant budgets \[get \| put <file\|->\]/],
-    [["tenant", "reset", "--sessions", "--all"], /Pass only one of --sessions, --agents, --all/],
-    [["tenant", "reset", "--environments"], /--environments is --agents in protocol 16/],
-    [["environments"], /^nylorun environments is nylorun agents in protocol 16/m],
-    [["environments", "list"], /^nylorun environments is nylorun agents in protocol 16/m],
+    [["tenant", "reset", "--sessions", "--all"], /Pass only one of --sessions, --workspaces, --all/],
+    [["tenant", "reset", "--environments"], /--environments is --workspaces/],
+    [["tenant", "reset", "--agents"], /--agents is --workspaces: .*Pass --workspaces/],
+    [["environments"], /^nylorun environments is nylorun workspaces/m],
+    [["environments", "list"], /^nylorun environments is nylorun workspaces/m],
     [["agents"], /^nylorun agents <command>/m],
-    [["agents", "save", "agent.json"], /nylorun agents save was removed in protocol 16: .*nylorun apply <dir>/],
-    [["agents", "put", "a1"], /Usage: nylorun agents put <id> --manifest <name\[@n\]>/],
-    [["agents", "put", "a1", "--manifest", "box", "--kind", "pod"], /--kind was removed in protocol 16/],
-    [["agent-manifests"], /^nylorun agent-manifests <command>/m],
-    [["agent-manifests", "get", "bad name"], /is not an agent manifest's name/],
+    [["workspaces"], /^nylorun workspaces <command>/m],
+    [["agents", "save", "agent.json"], /Publish an agent with nylorun apply <dir>/],
+    [["agents", "put", "a1"], /Agents are definitions now; this is nylorun workspaces put/],
+    [["agents", "stop", "a1"], /Agents are definitions now; this is nylorun workspaces stop/],
+    [["agents", "secrets", "list", "a1"], /Agents are definitions now; this is nylorun workspaces secrets/],
+    [["agents", "pin", "a1", "2"], /nylorun agents pin was removed: a session keeps the version it opened on/],
+    [["agents", "fork", "a1", "a2"], /nylorun agents fork was removed/],
+    [["agents", "triggers", "list", "a1"], /nylorun agents triggers was removed: memory and triggers are not served/],
+    [["workspaces", "memories", "ls", "a1"], /nylorun workspaces memories was removed/],
+    [["workspaces", "put", "w1", "--manifest", "box"], /--manifest was removed: a workspace names no agent/],
+    [["agent-manifests"], /^nylorun agent-manifests is nylorun agents/m],
+    [["agent-manifests", "get", "triage"], /^nylorun agent-manifests is nylorun agents/m],
+    [["agents", "get", "bad name"], /is not an agent's name/],
+    [["apply", "--agent"], /apply --agent was removed: apply publishes the agent/],
+    [["apply", ".", "--agent=bot"], /apply --agent was removed/],
+    [["sessions", "create", "--agent", "bad name"], /--agent is an agent's name/],
+    [["sessions", "list", "--manifest", "triage"], /--manifest was removed: agents are definitions now/],
     [["migrate"], /^nylorun migrate v8 <agent\.json>/m],
-    [["migrate", "v7", "a.json"], /nylorun migrate knows v8 and folder only/],
-    [["sessions", "create", "--agent", "a", "--owner", "u", "--environment", "e"], /--environment was removed in protocol 16/],
+    [["migrate", "v7", "a.json"], /nylorun migrate knows v8, folder and pod only/],
+    [["sessions", "create", "--agent", "a", "--owner", "u", "--environment", "e"], /--environment was removed: a session names an agent/],
     [["sessions", "nope"], /^Unknown sessions command nope\./m],
     [["artifacts"], /^nylorun artifacts <command>/m],
     [["sessions", "send", "s1"], /Nothing to send/],
@@ -176,8 +205,9 @@ describe("nylorun", () => {
     [["sessions", "list", "--scope", "sessions:own"], /--scope needs --as <subject>/],
     [["sessions", "list", "--as", "u1", "--scope", "everything"], /Unknown scope everything/],
     [["sessions", "send", "s1", "--file", "a@x"], /the version must be a positive number/],
-    [["agents", "restore", "a1", "v2"], /The version is a positive number or latest/],
-    [["agents", "list", "--label", "nokey"], /--label must be key=value/],
+    [["workspaces", "restore", "a1", "v2"], /The version is a positive number or latest/],
+    [["workspaces", "list", "--metadata", "nokey"], /--metadata must be key=value/],
+    [["workspaces", "list", "--keep", "--no-keep"], /Give --keep or --no-keep, not both/],
     [["artifacts", "upload", "-"], /Name the file with --name/],
     [["artifacts", "zip", "a1"], /Usage: nylorun artifacts zip/],
     [["doctor", "sandbox", "--tenant"], /Usage: nylorun doctor sandbox \[--tenant <name>\] \[--json\]/],

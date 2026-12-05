@@ -246,7 +246,7 @@ describe("Harness API 5", () => {
   });
 });
 
-describe("published contract (R4.5)", () => {
+describe("published contract", () => {
   it("derives effect ids from the turn and segment, and tells a segment's own", async () => {
     const { effectIdOf, isEffectIdOf } = await import("../src/harness-api/index.js");
     expect(effectIdOf("t1", 0, "model", "i1")).toBe("t1:0:model:i1");
@@ -317,7 +317,7 @@ describe("published contract (R4.5)", () => {
       limits: RUNTIME_LIMIT_DEFAULTS,
     };
     expect(TurnStartSchema.safeParse(start).success).toBe(true);
-    const agent = { id: "triage", kind: "virtual", sandbox: { workspace: "/workspace" } };
+    const agent = { id: "triage", kind: "pod", sandbox: { workspace: "/workspace" } };
     expect(TurnStartSchema.safeParse({ ...start, agent, definition: { name: "triage", version: 3 }, loop: { steps: 5 } }).success).toBe(true);
     // Harness API 4's environment is gone.
     expect(TurnStartSchema.safeParse({ ...start, environment: agent }).success).toBe(false);

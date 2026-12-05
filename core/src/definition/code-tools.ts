@@ -1,6 +1,7 @@
 /**
- * Tools that would run the developer's code: an agent's own tool with no `http`
- * and no `agent`, and a flow agent's `tool` stage without `http`. The tools in a pinned
+ * Tools that would run the developer's code: an agent's own tool with no `agent`, and a flow
+ * agent's `tool` stage. A tool or stage with `http`, from a manifest saved before HTTP tools were
+ * removed, is not one: `httpToolRefusal` names it. The tools in a pinned
  * manifest's `runtime` block are the Runtime's own. The
  * Runtime runs agents from their manifests alone, so `PUT /v1/agents/:id` refuses a definition
  * with one, and the SDK refuses it before sending. The local engine (`@nylorun/harness/run`)
@@ -26,7 +27,7 @@ export function codeToolsOf(
 ): CodeTool[] {
   if ("kind" in manifest && manifest.kind === "workflow") {
     forEachFlowNode(manifest.root, ({ node }) => {
-      // An HTTP stage (`tool.http`) and an HTTP verifier are requests the Runtime makes.
+      // An HTTP stage (`tool.http`) is `httpToolRefusal`'s.
       if ("tool" in node && node.tool.http === undefined)
         into.push({ name: node.tool.name, owner: manifest.id, kind: "stage" });
     });
@@ -46,8 +47,8 @@ export function codeToolRefusal(manifest: AgentManifest | WorkflowManifest): str
   if (!first) return undefined;
   const what =
     first.kind === "stage"
-      ? `The tool stage '${first.name}' of flow agent '${first.owner}'`
+      ? `The tool stage '${first.name}' of the flow of '${first.owner}'`
       : `Tool '${first.name}' of agent '${first.owner}'`;
   const more = rest.length === 0 ? "" : ` (and ${rest.length} more)`;
-  return `${what}${more} runs your code, but the Runtime runs agents from their manifests alone. Make it an http() tool or serve it from a remote MCP server (see MIGRATION.md).`;
+  return `${what}${more} runs your code, but the Runtime runs agents from their manifests alone. Serve it from a remote MCP server (see MIGRATION.md).`;
 }

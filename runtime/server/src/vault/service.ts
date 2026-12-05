@@ -1,5 +1,5 @@
 /**
- * The Runtime vault (docs/design/runtime/vault.md, D56): one vault per Environment, created and
+ * The Runtime vault (docs/design/runtime/vault.md): one vault per Environment, created and
  * deleted with it, holding the Environment's secrets; and the host vault, which holds the model
  * credential. Storage is the async Session Store (`store/types.ts`); this module holds no SQL.
  *
@@ -9,10 +9,10 @@
  * new VaultService({ store: SessionStore, kek: () => Buffer })
  *
  * // An Environment's vault, in the caller's transaction (`tenant/environments.ts`).
- * createEnvironmentVault(t: Tx, environmentId: string, actor: string, id?: string): Promise<string>
- * deleteEnvironmentVault(t: Tx, environmentId: string, actor: string): Promise<void>
+ * createEnvironmentVault(t: Tx, environmentId: string, actor: VaultActor, id?: string): Promise<string>
+ * deleteEnvironmentVault(t: Tx, environmentId: string, actor: VaultActor): Promise<void>
  *
- * // A fork's secrets (Q15): `Keys` seals the copies with the vault key in its own transaction,
+ * // A fork's secrets: `Keys` seals the copies with the vault key in its own transaction,
  * // before the fork's; the fork's transaction inserts them, so the process that forks never
  * // holds the key.
  * sealEnvironmentSecretCopies(from, vaultId, slots | null): Promise<SealedSecretCopies>
@@ -25,25 +25,31 @@
  * getEnvironmentSecret(environmentId, name): Promise<AgentSecretView>
  * deleteEnvironmentSecret(environmentId, name, actor): Promise<{ id: string }>
  *
- * // The shell's variables of a session's sandbox, in the caller's transaction (R2c).
+ * // A value written before the Environment had secret slots, moved into the slot of its name
+ * // once a session binds it to a version: the check in the caller's transaction, the move
+ * // (which seals) through `Keys`.
+ * hasUnslottedValues(t: Tx, environmentId): Promise<boolean>
+ * fillEnvironmentSecretSlots(environmentId, actor): Promise<string[]>
+ *
+ * // The shell's variables of a session's sandbox, in the caller's transaction.
  * environmentVariables(t: Tx, environmentId: string | undefined): Promise<Record<string, string>>
  *
  * // Use: opens its own transactions; never call it inside one. `sessionCredentials`
- * // (`vault/sources.ts`) calls it for a session's MCP servers and HTTP tools; a tool preview
- * // (R2b C12, `mcp/preview.ts`) for no session; egress-gate releases shell secrets.
+ * // (`vault/sources.ts`) calls it for a session's MCP servers; a tool preview
+ * // (`mcp/preview.ts`) for no session; egress-gate releases shell secrets.
  * authorize(input: { sessionId?; environmentId?; url }): Promise<AuthorizeResult>
  * releaseEnvironmentSecret(input: { environmentId; host }): Promise<…>
  *
  * // Coverage: what `authorize` would decide for each URL a manifest names, in one transaction,
  * // with no secret read and no audit row.
- * coverage(manifest: AgentManifest | WorkflowManifest, request: CredentialCoverageRequest): Promise<CredentialCoverage>
+ * coverage(manifest: AgentManifest | WorkflowManifest, environmentId: string): Promise<Pick<CredentialCoverage, "complete" | "entries">>
  *
  * // Host model credential: each opens its own transaction.
  * getHostModel(choice?: SessionModelChoice): Promise<HostModelView>
  * getSessionModel(choice?: SessionModelChoice): Promise<SessionModelView>
  * listHostProviders(): Promise<{ providers: HostModelProviderInfo[] }>
- * putHostModel(body: PutHostModelRequest): Promise<HostModelView>
- * selectHostModel(body: SelectHostModelRequest): Promise<HostModelView>
+ * putHostModel(body: PutHostModelRequest, actor?: VaultActor): Promise<HostModelView>
+ * selectHostModel(body: SelectHostModelRequest, actor?: VaultActor): Promise<HostModelView>
  * ```
  *
  * Reading the host model's secret and writing back a refreshed one are `HostModelVault`'s
@@ -70,7 +76,17 @@
  *   leaves the vault, so every approved use has an audit row. Unreadable ciphertext is audited
  *   in its own transaction before the refusal is returned.
  *
- * ## Credentials (R2b C2)
+ * ## Audit
+ *
+ * Every write and use of a credential writes a `vault_audit` row naming its actor, and, in the
+ * same transaction, the Tenant event it is: `credential.created` (also a fork's copy),
+ * `.rotated`, `.deleted` or `.used`, with the row's vault, credential, session, target and
+ * outcome, never a value. A vault made or deleted with its Agent is on the Agent's stream
+ * (`agent.created`, `agent.deleted`) instead. Setting or selecting the host model also records
+ * `settings.changed` (`model`). Who the event names comes from the request's credential
+ * (`VaultActor`); the Runtime's own writes and every use name `host` or the sweep.
+ *
+ * ## Credentials
  *
  * A tool credential is bound to the URL a manifest names and sends a `bearer` token or a
  * `headers` map, both sealed. Its `via` (where requests go, such as a gateway) and `identity`
@@ -89,7 +105,6 @@ import type {
   CoverageCredential,
   CredentialCoverage,
   CredentialCoverageEntry,
-  CredentialCoverageRequest,
   CredentialIdentity,
   EnvironmentSecretInject,
   EnvironmentSecretSlot,
@@ -105,10 +120,12 @@ import type {
   ModelInput,
   SelectHostModelRequest,
 } from "@nylorun/core/contracts";
+import type { TenantEventType } from "@nylorun/core/contracts";
 import type { AgentManifest, WorkflowManifest } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import type {
   SessionStore,
+  TenantEventActor,
   Tx,
   VaultCredentialRow,
   VaultRow,
@@ -130,7 +147,7 @@ export type HostModelSecret = {
   provider: string;
   model: string;
   baseUrl?: string;
-  /** A custom endpoint's window, output limit, reasoning, inputs and pi-ai compat (Model Calls §7). */
+  /** A custom endpoint's window, output limit, reasoning, inputs and pi-ai compat. */
   settings?: CustomModelSettings;
   /** The inputs the operator added to catalog models, by `<provider>/<model>` (protocol 12). */
   addedInputs?: Readonly<Record<string, readonly ModelInput[]>>;
@@ -149,7 +166,7 @@ export type HostModelSecret = {
 type SecretPayload = {
   /** A `bearer` credential's token. */
   token?: string;
-  /** An `environment_secret`'s value (R2c). */
+  /** An `environment_secret`'s value. */
   value?: string;
   /** A `headers` credential's map, names lower-cased. */
   headers?: Record<string, string>;
@@ -183,11 +200,11 @@ export interface SealedSecretCopies {
 type CredentialBinding = {
   /** A `bearer` or `headers` credential's server URL; absent for the environment kinds. */
   url?: string;
-  /** An `environment_secret`'s variable, hosts and header (R2c); sealed into its AAD. */
+  /** An `environment_secret`'s variable, hosts and header; sealed into its AAD. */
   secretName?: string;
   allowedHosts?: string[];
   inject?: EnvironmentSecretInject;
-  /** An `environment_variable`'s name and plain value (R2c): not a secret. */
+  /** An `environment_variable`'s name and plain value: not a secret. */
   variableName?: string;
   variableValue?: string;
   via?: string;
@@ -240,8 +257,24 @@ export type AuthorizeResult =
       reason: string;
     };
 
+/**
+ * Who changed a vault: the name its `vault_audit` rows keep (`actor`: the subject a request acted
+ * for, else `application`) and the principal the Tenant's stream names, from the request's
+ * credential (`principal`): a request's change (source `api`). A bare name is both, for
+ * the Runtime's own changes (source `runtime`: `host`, the sweep).
+ */
+export type VaultActor = string | { readonly actor: string; readonly principal: string };
+
+/** The Tenant event of each audited credential action. */
+const CREDENTIAL_EVENTS = {
+  create: "credential.created",
+  rotate: "credential.rotated",
+  delete: "credential.deleted",
+  use: "credential.used",
+} as const satisfies Record<string, TenantEventType>;
+
 type AuditEntry = {
-  actor: string;
+  actor: VaultActor;
   action: string;
   outcome: string;
   vaultId?: string;
@@ -268,10 +301,10 @@ export class VaultService {
   // --- an Environment's vault (caller's transaction) ------------------------------
 
   /**
-   * Creates Environment `environmentId`'s vault (D56), in the transaction that creates it; answers
+   * Creates Environment `environmentId`'s vault, in the transaction that creates it; answers
    * its id, `id` when given (a fork's, whose secrets were sealed for it first).
    */
-  async createEnvironmentVault(t: Tx, environmentId: string, actor: string, id: string = randomUUID()): Promise<string> {
+  async createEnvironmentVault(t: Tx, environmentId: string, actor: VaultActor, id: string = randomUUID()): Promise<string> {
     const row: VaultRow = {
       id,
       name: environmentId,
@@ -289,7 +322,7 @@ export class VaultService {
    * the transaction that deletes the Environment: no release or tool call finds them after it
    * commits.
    */
-  async deleteEnvironmentVault(t: Tx, environmentId: string, actor: string): Promise<void> {
+  async deleteEnvironmentVault(t: Tx, environmentId: string, actor: VaultActor): Promise<void> {
     const vault = await t.vaultOfEnvironment(environmentId);
     if (!vault) return;
     for (const credential of await t.credentialsForVault(vault.id))
@@ -306,10 +339,10 @@ export class VaultService {
   }
 
   /**
-   * Seals Environment `from`'s secrets again for vault `vaultId`, a fork's new vault (Q15): each
+   * Seals Environment `from`'s secrets again for vault `vaultId`, a fork's new vault: each
    * value is unsealed and sealed under the new vault's and credential's ids, which its AAD binds.
    * Needs the vault key, so callers reach it through `Keys`; it reads `from` in its own
-   * transaction and writes nothing. With `slots` (what the fork runs declares secret slots, D64),
+   * transaction and writes nothing. With `slots` (what the fork runs declares secret slots),
    * only the names it declares are sealed, each with its slot's binding; a value the slot's type
    * cannot take is left behind. The fork's transaction inserts the copies
    * (`insertEnvironmentSecretCopies`).
@@ -385,7 +418,7 @@ export class VaultService {
     t: Tx,
     vaultId: string,
     from: string,
-    actor: string,
+    actor: VaultActor,
     sealed: SealedSecretCopies,
   ): Promise<{ copied: string[]; dropped: string[] }> {
     const now = new Date().toISOString();
@@ -422,7 +455,7 @@ export class VaultService {
     environmentId: string,
     name: string,
     body: PutAgentSecretRequest,
-    actor: string,
+    actor: VaultActor,
     options?: SecretWriteOptions | null,
   ): Promise<AgentSecretView> {
     const invalid = environmentSecretNameError(body.type, name);
@@ -505,7 +538,7 @@ export class VaultService {
   async deleteEnvironmentSecret(
     environmentId: string,
     name: string,
-    actor: string,
+    actor: VaultActor,
   ): Promise<{ id: string }> {
     return this.store.tx(async (t) => {
       const vault = await this.environmentVault(t, environmentId, { lock: true });
@@ -520,7 +553,76 @@ export class VaultService {
   }
 
   /**
-   * The variables a session's sandbox commands get (R2c, D50): each `environment_secret`'s name
+   * Whether Environment `environmentId` holds a plain variable that a secret slot of the version
+   * it runs declares with another type (`fillEnvironmentSecretSlots` would move it into the
+   * slot). Reads rows only; no plaintext. Run in the caller's transaction.
+   */
+  async hasUnslottedValues(t: Tx, environmentId: string): Promise<boolean> {
+    const slots = await appliedSlots(t, environmentId);
+    if (slots === undefined) return false;
+    const vault = await t.vaultOfEnvironment(environmentId);
+    if (!vault) return false;
+    return (await t.credentialsForVault(vault.id)).some((row) => fillsAnotherSlot(slots, row));
+  }
+
+  /**
+   * Moves Environment `environmentId`'s plain variables into the secret slots of the version it
+   * runs: a `{ value }` written while it had no slots (before its first session) is an
+   * `environment_variable`, and once a session binds it to a version that declares the name
+   * with another type, the value takes that slot's type and binding, sealed. A value the slot's
+   * type cannot take (a `headers` slot), or one another credential already holds the slot's host
+   * or URL for, stays as it is, dormant. Needs the vault key, so callers reach it through `Keys`.
+   * Returns the names it moved.
+   */
+  async fillEnvironmentSecretSlots(environmentId: string, actor: VaultActor): Promise<string[]> {
+    const kek = this.kek();
+    return this.store.tx(async (t) => {
+      const vault = await this.environmentVault(t, environmentId, { lock: true });
+      const slots = await appliedSlots(t, environmentId);
+      if (slots === undefined) return [];
+      const rows = (await t.credentialsForVault(vault.id)).filter(isUserCredential);
+      const now = new Date().toISOString();
+      const filled: string[] = [];
+      for (const row of rows) {
+        if (!fillsAnotherSlot(slots, row)) continue;
+        const slot = slots[row.name]!;
+        const rebound = rebind(row.name, slot as unknown as Record<string, unknown>, row, {}, credentialBinding(row));
+        if (rebound === undefined) continue;
+        try {
+          conflictOf(rebound.type, rebound.binding, rows.filter((other) => other.name !== row.name));
+        } catch (error) {
+          if (!(error instanceof VaultError)) throw error;
+          continue;
+        }
+        await t.deleteCredential(vault.id, row.id);
+        await this.audit(t, { actor, action: "delete", vaultId: vault.id, credentialId: row.id, outcome: "rebound" });
+        const id = randomUUID();
+        const moved: UserCredentialRow = {
+          id,
+          vaultId: vault.id,
+          name: row.name,
+          type: rebound.type,
+          bindingJson: JSON.stringify(rebound.binding),
+          expiresAt: row.expiresAt,
+          createdAt: now,
+          rotatedAt: null,
+          ...encryptSecret(
+            kek,
+            credentialAad(vault.id, id, rebound.type, rebound.binding),
+            Buffer.from(JSON.stringify(rebound.payload), "utf8"),
+          ),
+        };
+        await t.insertCredential(moved);
+        await this.audit(t, { actor, action: "create", vaultId: vault.id, credentialId: id, outcome: "rebound" });
+        rows[rows.indexOf(row)] = moved;
+        filled.push(row.name);
+      }
+      return filled;
+    });
+  }
+
+  /**
+   * The variables a session's sandbox commands get: each `environment_secret`'s name
    * set to the sentinel, and each `environment_variable`'s value, from the Environment's vault.
    * Reads rows only; no plaintext. Run in the caller's transaction.
    */
@@ -545,9 +647,9 @@ export class VaultService {
 
   /**
    * The header egress-gate sets on a request from Environment `environmentId`'s sandbox to
-   * `host` (R2c, D50): the `environment_secret` of its vault bound to `host`, its value unsealed
+   * `host`: the `environment_secret` of its vault bound to `host`, its value unsealed
    * and rendered into its format. `none` when no secret is bound to the host; `refused` when the
-   * sealed value cannot be read. One query and one unseal per call; nothing is cached (E3).
+   * sealed value cannot be read. One query and one unseal per call; nothing is cached.
    * Plaintext exists only in the returned header.
    */
   async releaseEnvironmentSecret(input: {
@@ -586,7 +688,7 @@ export class VaultService {
    * it, or none (`unauthenticated`) without an Environment or such a credential.
    */
   async authorize(input: {
-    /** The session the request is made for; absent for a tool preview (R2b C12). */
+    /** The session the request is made for; absent for a tool preview. */
     sessionId?: string;
     environmentId?: string;
     url: string;
@@ -616,7 +718,7 @@ export class VaultService {
           .sort((a, b) => a.id.localeCompare(b.id));
         if (matches.length === 0) return { result: { status: "unauthenticated", url, headers: {} } };
         if (matches.length > 1) {
-          // Refused at write (D56); kept as a guard.
+          // Refused at write; kept as a guard.
           await this.audit(t, {
             actor: "host",
             action: "use",
@@ -685,20 +787,19 @@ export class VaultService {
   // --- coverage --------------------------------------------------------------------
 
   /**
-   * What a session on Agent `request.agentId` would send for each URL `manifest` (its manifest
+   * What a session in workspace `environmentId` would send for each URL `manifest` (its agent
    * version's loop manifest) names (`credentialNeeds`), decided as `authorize` decides a call:
-   * the credential of the Agent's vault bound to the URL. Reads no secret, writes no audit row.
+   * the credential of the workspace's vault bound to the URL. Reads no secret, writes no audit row.
    */
   async coverage(
     manifest: AgentManifest | WorkflowManifest,
-    request: CredentialCoverageRequest,
-  ): Promise<CredentialCoverage> {
-    const environmentId: string | undefined = request.agentId;
+    environmentId: string,
+  ): Promise<Pick<CredentialCoverage, "complete" | "entries">> {
     return this.store.tx(async (t) => {
       const credentials: { row: UserCredentialRow; url?: string; slot?: EnvironmentSecretSlot }[] = [];
       {
         const vault = await this.environmentVault(t, environmentId);
-        const slots = environmentId === undefined ? undefined : await appliedSlots(t, environmentId);
+        const slots = await appliedSlots(t, environmentId);
         const live = liveFilterOf(slots);
         for (const row of await t.credentialsForVault(vault.id))
           if (isUserCredential(row) && live(row)) {
@@ -715,10 +816,9 @@ export class VaultService {
           return coverageEntry(need, need.url, undefined, environmentId, error.message);
         }
         const bound = credentials.find((item) => item.url === url);
-        return coverageEntry(need, url, bound && coverageCredential(environmentId!, bound.row, bound.slot), environmentId);
+        return coverageEntry(need, url, bound && coverageCredential(environmentId, bound.row, bound.slot), environmentId);
       });
       return {
-        agentId: request.agentId,
         complete: entries.every((entry) => entry.status === "covered"),
         entries,
       };
@@ -783,7 +883,7 @@ export class VaultService {
     });
   }
 
-  async putHostModel(body: PutHostModelRequest): Promise<HostModelView> {
+  async putHostModel(body: PutHostModelRequest, actor: VaultActor = "application"): Promise<HostModelView> {
     const kek = this.kek();
     return this.store.tx((t) =>
       this.replay(t, `host-model:${body.idempotencyKey}`, body, async () => {
@@ -798,7 +898,7 @@ export class VaultService {
         const credentialId = hostModelCredentialId(body.provider);
         await this.deleteHostProviderRows(t, body.provider);
         // The workload token is read on every call and never stored (#496); the Host's identity
-        // too (ADR-71), which keeps only where its calls go.
+        // too, which keeps only where its calls go.
         const payload: HostSecretPayload =
           body.auth.type === "api_key"
             ? {
@@ -821,18 +921,19 @@ export class VaultService {
         });
         await this.setActiveProvider(t, body.provider);
         await this.audit(t, {
-          actor: "application",
+          actor,
           action: "rotate",
           vaultId: HOST_VAULT_ID,
           credentialId,
           outcome: "rotated",
         });
+        await this.modelChanged(t, actor, body.provider, body.model);
         return this.hostModelView(t);
       }),
     );
   }
 
-  async selectHostModel(body: SelectHostModelRequest): Promise<HostModelView> {
+  async selectHostModel(body: SelectHostModelRequest, actor: VaultActor = "application"): Promise<HostModelView> {
     const kek = this.kek();
     return this.store.tx((t) =>
       this.replay(t, `host-model-select:${body.idempotencyKey}`, body, async () => {
@@ -856,15 +957,30 @@ export class VaultService {
         });
         await this.setActiveProvider(t, body.provider);
         await this.audit(t, {
-          actor: "application",
+          actor,
           action: "rotate",
           vaultId: HOST_VAULT_ID,
           credentialId,
           outcome: "rotated",
         });
+        await this.modelChanged(t, actor, body.provider, body.model);
         return this.hostModelView(t);
       }),
     );
+  }
+
+  /**
+   * Removes `provider`'s credentials. When it was the model in force, the Tenant falls back to
+   * another connected provider, or has none.
+   */
+  async deleteHostProvider(provider: string, actor: VaultActor = "application"): Promise<{ providers: HostModelProviderInfo[] }> {
+    await this.store.tx(async (t) => {
+      const row = await hostCredentialRowFor(t, provider);
+      if (!row) throw new VaultError(404, "Model provider is not configured");
+      await this.deleteHostProviderRows(t, provider);
+      await this.audit(t, { actor, action: "delete", vaultId: HOST_VAULT_ID, credentialId: row.id, outcome: "deleted" });
+    });
+    return this.listHostProviders();
   }
 
   // --- internals -----------------------------------------------------------------
@@ -1062,10 +1178,11 @@ export class VaultService {
   }
 
   private async audit(t: Tx, entry: AuditEntry): Promise<void> {
+    const by = actorOf(entry.actor);
     await t.insertVaultAudit({
       id: randomUUID(),
       at: new Date().toISOString(),
-      actor: entry.actor,
+      actor: by.actor,
       action: entry.action,
       vaultId: entry.vaultId ?? null,
       credentialId: entry.credentialId ?? null,
@@ -1073,7 +1190,37 @@ export class VaultService {
       target: entry.target ?? null,
       outcome: entry.outcome,
     });
+    const type = CREDENTIAL_EVENTS[entry.action as keyof typeof CREDENTIAL_EVENTS];
+    // A vault made or deleted with its Agent (no credential) is on the Agent's stream.
+    if (type === undefined || (entry.credentialId === undefined && entry.action !== "use")) return;
+    await t.tenantEvent(
+      type,
+      {
+        ...(entry.vaultId === undefined ? {} : { vaultId: entry.vaultId }),
+        ...(entry.credentialId === undefined ? {} : { credentialId: entry.credentialId }),
+        ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+        ...(entry.target === undefined ? {} : { target: entry.target }),
+        outcome: entry.outcome,
+      },
+      by.event,
+    );
   }
+
+  /** `settings.changed` for the host model now in force, in the transaction that changed it. */
+  private async modelChanged(t: Tx, actor: VaultActor, provider: string, model: string | undefined): Promise<void> {
+    await t.tenantEvent(
+      "settings.changed",
+      { key: "model", provider, ...(model === undefined ? {} : { model }) },
+      actorOf(actor).event,
+    );
+  }
+}
+
+/** A vault actor's audit name and the Tenant event's principal and source. */
+function actorOf(actor: VaultActor): { actor: string; event: TenantEventActor } {
+  return typeof actor === "string"
+    ? { actor, event: { principal: actor, source: "runtime" } }
+    : { actor: actor.actor, event: { principal: actor.principal, source: "api" } };
 }
 
 function isUserCredential(row: VaultCredentialRow): row is UserCredentialRow {
@@ -1087,7 +1234,7 @@ function bindingUrl(row: VaultCredentialRow): string | undefined {
 /** Where a credential is, for coverage, with the `via` in force (`routingOf`): never its value. */
 function coverageCredential(environmentId: string, row: UserCredentialRow, slot?: EnvironmentSecretSlot): CoverageCredential {
   const { via } = routingOf(credentialBinding(row), slot);
-  return { agentId: environmentId, name: row.name, ...(via === undefined ? {} : { via }) };
+  return { workspace: environmentId, name: row.name, ...(via === undefined ? {} : { via }) };
 }
 
 /** One coverage entry, with the sentence that says what the session would do. */
@@ -1095,30 +1242,23 @@ function coverageEntry(
   need: CredentialNeed,
   url: string,
   credential: CoverageCredential | undefined,
-  environmentId: string | undefined,
+  environmentId: string,
   invalid?: string,
 ): CredentialCoverageEntry {
-  const required = need.kind === "http";
-  const where =
-    environmentId === undefined
-      ? "Without an Agent, no credential is sent"
-      : `Agent ${environmentId} holds no credential for this URL`;
+  const where = `Workspace ${environmentId} holds no credential for this URL`;
   const message =
     invalid !== undefined
       ? `No credential can be bound to this URL (${invalid}).`
       : credential !== undefined
-        ? `Sends '${credential.name}' from Agent ${credential.agentId}${credential.via ? ` through ${credential.via}` : ""}.`
-        : required
-          ? `${where}: each call fails with http.credential.`
-          : `${where}: the server is called without one, which only a public server accepts.`;
+        ? `Sends '${credential.name}' from workspace ${credential.workspace}${credential.via ? ` through ${credential.via}` : ""}.`
+        : `${where}: the server is called without one, which only a public server accepts.`;
   return {
     kind: need.kind,
     ...(need.agentId === undefined ? {} : { agentId: need.agentId }),
-    ...(need.stage === undefined ? {} : { stage: need.stage }),
     name: need.name,
     serverName: need.serverName,
     url,
-    required,
+    required: false,
     status: credential === undefined ? "missing" : "covered",
     ...(credential === undefined ? {} : { credential }),
     message,
@@ -1126,7 +1266,7 @@ function coverageEntry(
 }
 
 /**
- * Refuses a write that would bind a second credential to a host or a URL (D56): `others` are
+ * Refuses a write that would bind a second credential to a host or a URL: `others` are
  * the vault's other credentials.
  */
 function conflictOf(
@@ -1411,7 +1551,7 @@ export function hostModelAad(provider: string, model: string): Buffer {
 
 /**
  * What a user credential's ciphertext is bound to: its vault, id, type and URL; for an
- * `environment_secret` (R2c) also its variable, hosts and header, so the value can never be sent
+ * `environment_secret` also its variable, hosts and header, so the value can never be sent
  * anywhere else without a new seal.
  */
 function credentialAad(
@@ -1438,7 +1578,7 @@ function credentialAad(
 }
 
 /**
- * A copied credential's type, binding and payload under a slot of the fork (D64): its value with
+ * A copied credential's type, binding and payload under a slot of the fork: its value with
  * the slot's binding, or undefined when the slot's type cannot take it.
  */
 function rebind(
@@ -1484,7 +1624,7 @@ function rebind(
   }
 }
 
-/** The sealed payload and unsealed binding of a shell credential named `name` (R2c). */
+/** The sealed payload and unsealed binding of a shell credential named `name`. */
 function environmentCredential(
   name: string,
   body:
@@ -1509,7 +1649,7 @@ function requestHash(body: unknown): string {
   return canonical(rest);
 }
 
-/** The `environment_secret` credentials of Environment `environmentId` bound to `host` (R2c). */
+/** The `environment_secret` credentials of Environment `environmentId` bound to `host`. */
 async function environmentSecretsFor(t: Tx, environmentId: string, host: string): Promise<UserCredentialRow[]> {
   const lower = host.toLowerCase();
   const vault = await t.vaultOfEnvironment(environmentId);
@@ -1524,7 +1664,7 @@ async function environmentSecretsFor(t: Tx, environmentId: string, host: string)
 }
 
 /**
- * Whether the credential in `row` fills secret slot `slot` (D64): of the slot's type, with its
+ * Whether the credential in `row` fills secret slot `slot`: of the slot's type, with its
  * binding (the hosts and header of an `environment_secret`, the URL of a `bearer` or `headers`).
  */
 export function slotHolds(slot: EnvironmentSecretSlot, row: Pick<VaultCredentialRow, "type" | "bindingJson">): boolean {
@@ -1544,7 +1684,7 @@ export function slotHolds(slot: EnvironmentSecretSlot, row: Pick<VaultCredential
 }
 
 /**
- * Which of Agent `environmentId`'s credentials are live (track T3, D73): with secret slots in the
+ * Which of Agent `environmentId`'s credentials are live: with secret slots in the
  * runtime it applies, only those that fill a slot of the name (`slotHolds`). Another stays in the
  * vault, dormant: a slot the version dropped, or one whose binding changed until it gets a value
  * again. Without slots, every one.
@@ -1554,6 +1694,18 @@ async function liveFilter(t: Tx, environmentId: string): Promise<(row: VaultCred
 }
 
 /** `liveFilter` under `slots`, the secret slots of the runtime an Agent applies. */
+/**
+ * Whether `row` is a plain variable whose name `slots` declares with another type: a value
+ * written before the Environment had slots (`fillEnvironmentSecretSlots`).
+ */
+function fillsAnotherSlot(
+  slots: Readonly<Record<string, EnvironmentSecretSlot>>,
+  row: Pick<VaultCredentialRow, "name" | "type">,
+): boolean {
+  const slot = slots[row.name];
+  return row.type === "environment_variable" && slot !== undefined && slot.type !== "environment_variable";
+}
+
 function liveFilterOf(slots: Readonly<Record<string, EnvironmentSecretSlot>> | undefined): (row: VaultCredentialRow) => boolean {
   if (slots === undefined) return () => true;
   return (row) => slotOf(slots, row) !== undefined;
@@ -1590,4 +1742,34 @@ export function routingOf(
   if (via === undefined) return {};
   const toolPrefix = routed?.toolPrefix ?? binding.toolPrefix;
   return toolPrefix === undefined ? { via } : { via, toolPrefix };
+}
+
+/**
+ * The hosts Environment `environmentId`'s sandbox has a key for, each with the header
+ * the key goes in: the hosts of its live `environment_secret`s and of its applied
+ * `environment_secret` slots, filled or not, so a slot whose value is removed still has its rule
+ * and fails closed. Read in `t` from the clear binding: no value is read and no key is needed.
+ */
+export async function environmentSecretHosts(t: Tx, environmentId: string): Promise<{ host: string; header: string }[]> {
+  const hosts = new Map<string, string>();
+  const add = (list: readonly string[] | undefined, header: string | undefined) => {
+    for (const host of list ?? []) {
+      const name = host.toLowerCase();
+      if (!hosts.has(name)) hosts.set(name, header ?? ENVIRONMENT_SECRET_DEFAULT_INJECT.header);
+    }
+  };
+  const slots = await appliedSlots(t, environmentId);
+  const vault = await t.vaultOfEnvironment(environmentId);
+  if (vault) {
+    const live = liveFilterOf(slots);
+    for (const row of await t.credentialsForVault(vault.id)) {
+      if (row.type !== "environment_secret" || !live(row)) continue;
+      const binding = credentialBinding(row as UserCredentialRow);
+      add(binding.allowedHosts, binding.inject?.header);
+    }
+  }
+  for (const slot of Object.values(slots ?? {})) {
+    if (slot.type === "environment_secret") add(slot.allowedHosts, slot.inject?.header);
+  }
+  return [...hosts.entries()].map(([host, header]) => ({ host, header }));
 }

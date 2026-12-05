@@ -1,13 +1,15 @@
 /**
- * A flow's Agent (protocol 16; an Environment from protocol 11): the agents in a flow saved as an
- * agent manifest run on the flow's Agent, with the sandbox tools; the tree shares the Agent's one
- * sandbox, its leaf sessions name the flow's Agent, and its turns nest in the flow's without
- * being refused as busy.
+ * A flow's Agent (protocol 16; an Environment from protocol 11): a flow an agent calls runs on the
+ * caller's Agent, and so do its agents, with the sandbox tools; the tree shares the Agent's one
+ * sandbox, its leaf sessions name the caller's Agent, and its turns nest in the caller's and the
+ * flow's without being refused as busy.
  */
 import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession } from "./support/agents.js";
+import { withFlowCaller } from "./support/flows.js";
+import { deriveSessionId } from "../src/core/flow-host.js";
 import type { ModelProvider } from "../src/core/provider.js";
 
 const APP = "sandbox-inherit-app-token-aaaaaaaa";
@@ -35,17 +37,23 @@ const writer: ModelProvider = async (effect) => {
   };
 };
 
-it("runs the flow's agents on the flow's Agent, in its sandbox", { timeout: 30_000 }, async () => {
-  const tenant = await startTestTenant({ applicationKey: APP, modelProvider: writer });
+it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30_000 }, async () => {
+  // The desk calls its flow at once; the flow's drafter writes.
+  const tenant = await startTestTenant({ applicationKey: APP, modelProvider: withFlowCaller(writer, "drafting", "desk") });
   cleanups.push(() => tenant.close());
   const headers = { ...tenant.headers(), "content-type": "application/json" };
   const get = async (path: string) => (await fetch(`${tenant.url}${path}`, { headers })).json() as Promise<any>;
   const desk = Agent({ id: "desk", name: "desk" })
-    .pipe(Agent({ id: "drafter", name: "drafter" }).instructions("Write a draft to draft.txt."))
+    .instructions("Call drafting.")
+    .subagents(
+      Agent({ id: "drafting", description: "Drafts." }).pipe(
+        Agent({ id: "drafter", name: "drafter" }).instructions("Write a draft to draft.txt."),
+      ),
+    )
     .build();
-  await deploy(tenant.url, headers, desk, { id: "desks/user-1", runtime: { kind: "virtual" } });
+  await deploy(tenant.url, headers, desk, { id: "desks/user-1", runtime: { kind: "pod" } });
 
-  const opened = await openSession(tenant.url, headers, "desk-session", { agent: "desks/user-1", ownerUserId: "user-1" });
+  const opened = await openSession(tenant.url, headers, "desk-session", { agent: "desk", workspace: "desks/user-1", ownerUserId: "user-1" });
   expect(opened.status, await opened.clone().text()).toBe(200);
   const sent = await fetch(`${tenant.url}/v1/sessions/desk-session/commands`, {
     method: "POST",
@@ -60,21 +68,26 @@ it("runs the flow's agents on the flow's Agent, in its sandbox", { timeout: 30_0
   }
   expect(status).toBe("completed");
 
-  // The flow's leaf session runs on the flow's Agent.
-  const listed = (await get(`/v1/sessions?agentId=${encodeURIComponent("desks/user-1")}`)).sessions as { id: string }[];
-  const leaf = listed.map((session) => session.id).find((id) => id !== "desk-session")!;
-  expect(leaf).toBeDefined();
-  expect(await get(`/v1/sessions/${leaf}`)).toMatchObject({ agentId: "desks/user-1", status: "completed" });
+  // The flow's session and its leaf's run on the caller's Agent.
+  const called = (await get("/v1/sessions/desk-session/items")) as { items: { type: string; payload: any }[] };
+  const flow = called.items.find((item) => item.type === "node.agent")!.payload.sessionId as string;
+  const leaf = deriveSessionId(flow, "drafter");
+  const listed = (await get(`/v1/sessions?workspace=${encodeURIComponent("desks/user-1")}`)).sessions as { id: string }[];
+  expect(listed.map((session) => session.id).sort()).toEqual(["desk-session", flow, leaf].sort());
+  expect(await get(`/v1/sessions/${flow}`)).toMatchObject({ workspace: "desks/user-1", status: "completed" });
+  expect(await get(`/v1/sessions/${leaf}`)).toMatchObject({ workspace: "desks/user-1", status: "completed" });
   // The sandbox's events go to the log of the session that ran the tool: the leaf's.
   const leafItems = (await get(`/v1/sessions/${leaf}/items`)) as { items: { type: string; payload: any }[] };
   expect(
     leafItems.items.some((item) => item.type === "environment.exec" && item.payload.tool === "write")
   ).toBe(true);
-  // The leaf's turn ran inside the flow's: neither was refused as busy.
-  const items = (await get("/v1/sessions/desk-session/items")) as { items: { type: string }[] };
-  expect(items.items.some((item) => item.type === "turn.failed")).toBe(false);
+  // The leaf's turn ran inside the flow's, and the flow's inside the caller's: none was refused as busy.
+  for (const id of ["desk-session", flow]) {
+    const items = (await get(`/v1/sessions/${id}/items`)) as { items: { type: string }[] };
+    expect(items.items.some((item) => item.type === "turn.failed")).toBe(false);
+  }
 
-  // The file the leaf wrote is in the Agent's sandbox, the flow session's too.
+  // The file the leaf wrote is in the Agent's sandbox, the caller's too.
   const read = (await (
     await fetch(`${tenant.url}/v1/sessions/desk-session/sandbox/read`, {
       method: "POST",

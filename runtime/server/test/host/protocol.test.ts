@@ -10,7 +10,7 @@ import {
   tenantHeaders,
 } from "./support.js";
 
-it("C3: missing Nylorun-Protocol returns 426 before authentication", async () => {
+it("missing Nylorun-Protocol returns 426 before authentication", async () => {
   const tenantId = FAKE_TENANT_ID;
   const module = createFakeModule();
   const resolve = vi.spyOn(module, "resolve");
@@ -25,7 +25,7 @@ it("C3: missing Nylorun-Protocol returns 426 before authentication", async () =>
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it("C3: unsupported Nylorun-Protocol returns 426 before resolve", async () => {
+it("unsupported Nylorun-Protocol returns 426 before resolve", async () => {
   const tenantId = FAKE_TENANT_ID;
   const module = createFakeModule();
   const resolve = vi.spyOn(module, "resolve");
@@ -45,7 +45,7 @@ it("C3: unsupported Nylorun-Protocol returns 426 before resolve", async () => {
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it("C3: the Admin API's old paths require the protocol first, as any route does", async () => {
+it("the Admin API's old paths require the protocol first, as any route does", async () => {
   const { url } = await startTestHost();
   const missing = await getJson(`${url}/v1/admin/host`, {
     headers: { authorization: `Bearer ${"0".repeat(64)}` },
@@ -60,36 +60,22 @@ it("C3: the Admin API's old paths require the protocol first, as any route does"
   expect(bad.status).toBe(426);
 });
 
-it("P18: the Host serves protocol 16, 17 and 18 clients, and refuses 4 to 15 and 19 with 426", async () => {
+it("the Host serves protocol 19 clients, and refuses 4 to 18 and 20 with 426", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
-  for (const version of ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "19"]) {
+  for (const version of ["4", "8", "11", "15", "16", "17", "18", "20"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 16, max: 18 });
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 19 });
   }
-  // Protocol 16 makes Environments Agents, made from agent manifests: a fresh start, so 15 is
-  // not served. Protocol 17 (the session queue) and 18 (usage by kind) are additive.
-  for (const version of ["16", "17", "18"]) {
-    const { status } = await getJson(`${url}/v1/agents`, {
-      headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
-    });
-    expect(status, `protocol ${version}`).toBe(200);
-  }
+  // Protocol 19 makes agents definitions and Agents workspaces: a fresh start, so 18 is not served.
+  const served = await getJson(`${url}/v1/agents`, { headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: "19" } });
+  expect(served.status).toBe(200);
   // Only a capability link is served without the header (protocol 6).
   const { [PROTOCOL_HEADER]: _protocol, ...unversioned } = tenantHeaders();
   const link = await getJson(`${url}/v1/artifact-links/not-a-token`, { headers: unversioned });
   expect(link.status).not.toBe(426);
-  // A webhook delivery (T4) carries neither the header nor a credential, nor JSON.
-  const delivery = await fetch(`${url}/v1/webhooks/wh_${"0".repeat(32)}`, {
-    method: "POST",
-    headers: { "content-type": "text/plain" },
-    body: "hello",
-  });
-  expect(delivery.status).not.toBe(426);
-  expect(delivery.status).not.toBe(415);
-  expect(delivery.status).not.toBe(401);
   const noProtocol = await getJson(`${url}/v1/agents`, { headers: unversioned });
   expect(noProtocol.status).toBe(426);
 });
@@ -105,4 +91,15 @@ it("lets only an artifact upload carry a body that is not JSON", async () => {
   expect((await send("/v1/sessions/s1/commands")).status).toBe(415);
   expect((await send("/v1/artifacts?name=a.png")).status).not.toBe(415);
   expect((await send(`/v1/artifacts/af_${"0".repeat(26)}/versions`)).status).not.toBe(415);
+});
+
+it("serves protocol 19 clients only: 16, 17 and 18 clients are answered 426", async () => {
+  const { url } = await startTestHost({ module: createFakeModule() });
+  for (const version of ["15", "16", "17", "18", "20"]) {
+    const { status, body } = await getJson(`${url}/v1/agents`, {
+      headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
+    });
+    expect(status, `protocol ${version}`).toBe(426);
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 19 });
+  }
 });

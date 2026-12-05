@@ -13,7 +13,7 @@ import { startToolServer, type ToolServer } from "./support/tool-server.js";
 import { setToolPolicy } from "./support/tool-policy.js";
 
 /**
- * Phase 0 and Phase 1 exit gates: an AG-UI client drives the handler against a Runtime,
+ * An AG-UI client drives the handler against a Runtime,
  * through `toNodeListener` on `node:http`, inside a stub app server that authenticates the
  * person (`x-user`) and strips any `Nylorun-*` header its clients send. The handler calls the
  * Runtime as each person (`client.as`), so the Runtime enforces who owns which thread.
@@ -25,7 +25,7 @@ type Step = { text?: string; call?: { name: string; args: object } };
 const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
   shop: {
     steps: [
-      { text: "Looking it up.", call: { name: "lookup", args: { orderId: "o-1" } } },
+      { text: "Looking it up.", call: { name: "tools__lookup", args: { orderId: "o-1" } } },
       {
         text: "Saving a note.",
         call: { name: "write", args: { path: "note.txt", content: "o-1" } },
@@ -34,11 +34,11 @@ const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
     closing: "All done.",
   },
   guarded: {
-    steps: [{ call: { name: "save", args: { note: "hi" } } }],
+    steps: [{ call: { name: "tools__save", args: { note: "hi" } } }],
     closing: "Saved.",
   },
   slow: {
-    steps: [{ text: "Starting.", call: { name: "wait", args: {} } }],
+    steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }],
     closing: "Finished.",
   },
   plain: { steps: [], closing: "Got it." },
@@ -82,26 +82,30 @@ function scriptedModel(): ModelProvider {
 let release: () => void = () => {};
 let held: Promise<void> = Promise.resolve();
 
-/** The agents' HTTP tools, answered by the app's own service. */
+/** The agents' tools: a remote MCP server the app serves itself. */
 function agents(service: ToolServer) {
   const shop = Agent({ id: "shop", name: "Shop" })
-    .tools(
-      service.tool("lookup", {
-        input: z.object({ orderId: z.string() }),
-        output: z.object({ status: z.string() }),
+    .mcp(
+      service.mcp({
+        lookup: {
+          input: z.object({ orderId: z.string() }),
+          output: z.object({ status: z.string() }),
+        },
       })
     )
     .build();
   const guarded = Agent({ id: "guarded", name: "Guarded" })
-    .tools(
-      service.tool("save", {
-        input: z.object({ note: z.string() }),
-        output: z.object({ saved: z.literal(true) }),
+    .mcp(
+      service.mcp({
+        save: {
+          input: z.object({ note: z.string() }),
+          output: z.object({ saved: z.literal(true) }),
+        },
       })
     )
     .build();
   const slow = Agent({ id: "slow", name: "Slow" })
-    .tools(service.tool("wait", { input: z.object({}) }))
+    .mcp(service.mcp({ wait: { input: z.object({}) } }))
     .build();
   const plain = Agent({ id: "plain", name: "Plain" }).build();
   return [shop, guarded, slow, plain];
@@ -120,7 +124,6 @@ beforeAll(async () => {
   runtime = await startTestTenant({
     applicationKey: APP,
     vaultKek: null,
-    sandbox: { backend: "virtual" },
     modelProvider: scriptedModel(),
   });
   const client = createClient({
@@ -137,17 +140,14 @@ beforeAll(async () => {
     },
   });
   const built = agents(service);
-  // Each agent's manifest, with a sandbox that holds the files it writes, and an Agent of the
-  // same id made from it: the handler's paths name the Agents (protocol 16).
-  for (const agent of built) {
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
-    await client.agents.put(agent.id, { manifest: agent.id });
-  }
-  // The guarded agent's save waits for a person (R5 step 2).
+  // Each agent, published with a sandbox that holds the files it writes: the handler's paths
+  // name the agents, and each thread's session runs in a workspace of its own.
+  for (const agent of built) await client.agents.publish({ agent, runtime: { kind: "pod" } });
+  // The guarded agent's save waits for a person.
   await setToolPolicy(runtime, [{ effect: "ask", tool: "save", agent: "guarded" }]);
   const handler = createAgUiHandler({
     basePath: "/api/agui",
-    agents: built,
+    agents: built.map((agent) => agent.id),
     client,
     subject: (request) => request.headers.get("x-user") ?? undefined,
   });
@@ -258,7 +258,7 @@ describe("AG-UI handler against the Runtime", () => {
     ]);
     expect(live[1]).toMatchObject({
       content: "Looking it up.",
-      toolCalls: [{ function: { name: "lookup" } }],
+      toolCalls: [{ function: { name: "tools__lookup" } }],
     });
     expect(JSON.parse(String(live[2]!.content))).toEqual({ status: "shipped" });
     expect(live[5]).toMatchObject({ content: "All done." });
@@ -293,7 +293,7 @@ describe("AG-UI handler against the Runtime", () => {
       headers: {
         "x-user": "bob",
         "Nylorun-Subject": "ada",
-        "Nylorun-Scopes": "sessions:own agents:write",
+        "Nylorun-Scopes": "sessions:own workspaces:write",
       },
     });
     expect(forged.status).toBe(200);
@@ -405,7 +405,7 @@ describe("AG-UI handler against the Runtime", () => {
     };
     expect(interrupt).toMatchObject({
       reason: "tool_approval",
-      message: "Approve save?",
+      message: "Approve tools / save?",
       toolCallId: call.toolCallId,
     });
 

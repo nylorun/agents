@@ -1,5 +1,5 @@
 /**
- * A pod Environment's lifecycle (blueprint D34, D36), as one pure decision: from the row, the
+ * A pod Environment's lifecycle, as one pure decision: from the row, the
  * Tenant's lifecycle settings, the Sandbox's status as the sandboxes service sees it and the
  * clock, what to ask of the service, what to write to the row, which events to record, and
  * when to look again. `reconcile.ts` gathers the facts, carries the decision out and runs it
@@ -14,7 +14,25 @@
  *   is not the row's is applied again.
  * - **Idle** (`trigger: idle`): no turn on a session that names it, and none ended within its
  *   `lifecycle.idle` (at most the Tenant's `limits.idle`) → `Suspended` (`agent.suspended`,
- *   reason `idle`). The volume is kept; the next turn start asks for `Running` again.
+ *   reason `idle`). The volume is kept; the next turn start asks for `Running` again. Every
+ *   running, ready pod has its idle timer armed (at `lastActiveAt` + idle) whenever it is
+ *   reconciled, whichever path woke it: a turn's end arms it too, but a wake with no turn end
+ *   (a disk copy's `wakePod`, commands through the session's sandbox route) armed nothing and
+ *   ran on for days. A timer that fires during a turn looks again one idle period later.
+ *   Becoming ready moves `lastActiveAt` to that moment, so a slow start doesn't use up the
+ *   idle period before the pod can take a turn.
+ * - **Crashed** (Agent Substrate): a running pod whose sandbox crashed is `failed` at once
+ *   (`agent.failed`, saying what the Agent lost); a crash an idle suspend finds is recorded the
+ *   same way. The next turn start asks for `Running`, and the sandboxes service reverts the
+ *   sandbox to its last suspend before resuming it.
+ * - **Drained** (Agent Substrate): a worker that stops gives its actors 30 minutes to be
+ *   suspended. The sandboxes service suspends each, records `drainedAt` and resumes it on
+ *   another worker; a new `drainedAt` is `agent.suspended` (reason `drain`) and `agent.resumed`
+ *   (cause `drain`), once, and a pod that is `Moving` waits rather than fail at the ready deadline.
+ * - **Awake time**: a pod that becomes `running` (its first start, a resume, a restart) writes
+ *   `agent.resumed`, so every stretch of awake time starts with an event and ends with the next
+ *   `agent.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`.
+ *   A meter pairs them; the Runtime meters nothing.
  * - **Lost**: an incarnation that has run (a pod joined) whose Sandbox is gone or whose volume
  *   is missing is `lost` (`agent.lost`): its host epoch moves, its Sandbox is deleted, and
  *   only a reset brings the Environment back. agent-sandbox recreates a deleted claim empty, so
@@ -25,9 +43,9 @@
  * - **Reset** (`tenant/environments.ts`) bumps the volume generation: a new name, so a new
  *   Sandbox and volume; the old name is `retiring` and deleted here.
  *
- * - **Setup** (R2d step 2): a failed setup (`sandbox/setup.ts`) leaves the pod `failed` with a
+ * - **Setup**: a failed setup (`sandbox/setup.ts`) leaves the pod `failed` with a
  *   reason that starts `setup:`, even while the pod is ready, until a turn start asks it to run.
- * - **Image** (Q14): the first ready pod's workload image is recorded by digest (`imageDigest`),
+ * - **Image**: the first ready pod's workload image is recorded by digest (`imageDigest`),
  *   and every later apply runs that digest, so a stop, relaunch or reset never pulls another
  *   image under the same tag. Only a digest of the repository the Environment asked for is
  *   pinned: an image id with no repository, or one a node gave a name of its own (kind names an
@@ -72,10 +90,37 @@ export function imageDigestOf(imageID: string | undefined, requested: string): s
   return repositoryOf(id) === repositoryOf(requested) ? id : undefined;
 }
 
+/**
+ * The sandboxes service's reason for a sandbox suspended because its Agent Substrate worker
+ * stopped, until it runs on another one.
+ */
+export const MOVING = "Moving";
+
+/**
+ * The sandboxes service's reason for a sandbox whose actor cannot take the template asked for
+ * (Agent Substrate: its volumes would change, so only a new incarnation can). The pod never
+ * starts on that volume again: the Runtime gives it a new one (`renew`).
+ */
+export const REPOINT_REFUSED = "RepointRefused";
+
 /** A setup failure's `reason` starts with this (`sandbox/setup.ts`); it is sticky. */
 export const SETUP_FAILED = "setup:";
 
-/** The lifecycle settings (D36), read each time a decision is made. */
+/** A crash's `reason` (see `crashReasonOf`) starts with this; it stays until a turn starts the pod. */
+export const CRASHED = "Crashed: ";
+
+/**
+ * A sandbox that crashed (Agent Substrate: its worker went away, or a wake failed) lost what its
+ * Agent wrote since its last suspend; the next start reverts it to that suspend. The reason
+ * `agent.failed` records, or undefined when the sandbox has not crashed.
+ */
+export function crashReasonOf(status: PodStatus): string | undefined {
+  if (status.reason !== "Crashed") return undefined;
+  const what = status.message?.trim() || "the sandbox stopped";
+  return `${CRASHED}${what}. What the Agent wrote since its last suspend is lost; its next turn starts it from that suspend.`;
+}
+
+/** The lifecycle settings, read each time a decision is made. */
 export interface PodLifecycleConfig {
   readonly idleMs: number;
 }
@@ -118,6 +163,11 @@ export interface PodDecision {
   readonly events: readonly PodEvent[];
   /** The Sandbox is gone and the Environment deleted: remove the row. */
   readonly removeRow?: true;
+  /**
+   * The Sandbox can't take the spec it was asked to run on its volume (`REPOINT_REFUSED`): give
+   * the pod a new volume (`renewRefusedVolume`), saying why.
+   */
+  readonly renew?: { readonly reason: string };
   /** Look again this soon. */
   readonly retryAfterMs?: number;
   /** Timers to (re)arm, at ms since the epoch. */
@@ -151,7 +201,7 @@ export function decide(facts: PodFacts): PodDecision {
   const again = (ms: number) => {
     retryAfterMs = retryAfterMs === undefined ? ms : Math.min(retryAfterMs, ms);
   };
-  const done = (extra: Partial<Pick<PodDecision, "apply" | "removeRow">> = {}): PodDecision => ({
+  const done = (extra: Partial<Pick<PodDecision, "apply" | "removeRow" | "renew">> = {}): PodDecision => ({
     ...extra,
     delete: deletes,
     patch,
@@ -193,7 +243,10 @@ export function decide(facts: PodFacts): PodDecision {
 
   let desired = pod.desired;
   let rev = pod.rev;
-  if (facts.trigger === "idle" && desired === "running" && !facts.busy) {
+  // Ready on this revision but not yet seen running (the idle timer and the ready poll fired
+  // together): it runs first, and its idle period starts now, below.
+  const becomingReady = status.ready && pod.observed === "creating" && status.opId === opIdOf(pod);
+  if (facts.trigger === "idle" && desired === "running" && !facts.busy && !becomingReady) {
     const last = Date.parse(pod.lastActiveAt ?? row.createdAt);
     const due = last + facts.config.idleMs;
     if (now >= due) {
@@ -204,6 +257,10 @@ export function decide(facts: PodFacts): PodDecision {
       patch.hostEpoch = pod.hostEpoch + 1;
       events.push(event("agent.suspended", { reason: "idle" }));
     } else arm.push({ timer: "idle", at: due });
+  } else if (facts.trigger === "idle" && desired === "running" && !becomingReady) {
+    // Busy: a turn's end arms the timer again, but look again anyway, so a turn that never ends
+    // cleanly doesn't keep the pod running for good.
+    arm.push({ timer: "idle", at: now + facts.config.idleMs });
   }
 
   // An incarnation a pod has joined, whose Sandbox or volume is gone: lost.
@@ -227,6 +284,14 @@ export function decide(facts: PodFacts): PodDecision {
     again(pollMs);
     return done();
   }
+  // Agent Substrate: its worker stopped, and the sandboxes service suspended it with everything it
+  // held and resumes it on another worker (suspend before drain). Recorded once per drain.
+  if (status.drainedAt !== undefined && status.drainedAt !== pod.drainedAt) {
+    patch.drainedAt = status.drainedAt;
+    // The move keeps it awake: its awake time goes on, on another worker.
+    events.push(event("agent.suspended", { reason: "drain" }));
+    events.push(event("agent.resumed", { cause: "drain" }));
+  }
   const opId = opIdOf({ k8sName: pod.k8sName, rev });
   if (desired === "suspended" && !status.exists) {
     if (pod.observed !== "suspended") patch.observed = "suspended";
@@ -247,25 +312,59 @@ export function decide(facts: PodFacts): PodDecision {
   }
 
   if (desired === "running") {
-    // A failed setup (R2d step 2) stays failed until a turn start asks the pod to run again,
+    // A failed setup stays failed until a turn start asks the pod to run again,
     // though the pod itself is ready: its engine takes no turn meanwhile.
     if (pod.observed === "failed" && pod.reason?.startsWith(SETUP_FAILED)) return done();
     if (status.ready) {
+      // Becoming ready counts as activity: the idle period runs from when the pod could first take
+      // a turn, so a slow start (a cold node's image pull) doesn't use it up (a 56 s
+      // start was once suspended as idle 3.6 s after it ran).
+      let lastActive = Date.parse(pod.lastActiveAt ?? row.createdAt);
       if (pod.observed !== "running") {
         patch.observed = "running";
         patch.reason = null;
+        events.push(event("agent.resumed", { cause: "use" }));
+        if (now > lastActive) {
+          patch.lastActiveAt = new Date(now).toISOString();
+          lastActive = now;
+        }
       }
-      // The image it runs, pinned by digest from now on (Q14).
+      // The image it runs, pinned by digest from now on.
       const digest = pod.imageDigest === undefined ? imageDigestOf(status.imageID, facts.image) : undefined;
       if (digest !== undefined) patch.imageDigest = digest;
+      // Whatever woke it, a running pod has an idle timer (the idle trigger armed its own above,
+      // unless this is when it became ready).
+      if (facts.trigger !== "idle" || becomingReady)
+        arm.push({ timer: "idle", at: lastActive + facts.config.idleMs });
       return done();
     }
     const startedAt = Date.parse(pod.startedAt ?? row.updatedAt);
+    // Its actor can't take this spec on its volume, crashed or not: no wait for the deadline,
+    // a new volume now (reconcile.ts).
+    if (status.reason === REPOINT_REFUSED && status.opId === opIdOf(pod) && pod.observed !== "failed") {
+      again(pollMs);
+      return done({ renew: { reason: [status.reason, status.message].filter(Boolean).join(": ") } });
+    }
     if (pod.observed === "failed") return done();
+    // A pod that was running and crashed will not come back by itself: failed now, not at the
+    // ready deadline. One still starting is left to its wake, which reverts a crashed sandbox.
+    const crash = crashReasonOf(status);
+    if (crash !== undefined && pod.observed === "running") {
+      patch.observed = "failed";
+      patch.reason = crash;
+      events.push(event("agent.failed", { reason: crash }));
+      return done();
+    }
+    // On its way to another worker after a drain: neither failed nor starting.
+    if (status.reason === MOVING) {
+      again(pollMs);
+      return done();
+    }
     if (now - startedAt >= readyDeadlineMs) {
       const reason =
-        [status.reason, status.message].filter(Boolean).join(": ") ||
-        `The pod was not ready within ${Math.round(readyDeadlineMs / 1000)} s`;
+        crash ??
+        ([status.reason, status.message].filter(Boolean).join(": ") ||
+          `The pod was not ready within ${Math.round(readyDeadlineMs / 1000)} s`);
       patch.observed = "failed";
       patch.reason = reason;
       events.push(event("agent.failed", { reason }));
@@ -279,6 +378,13 @@ export function decide(facts: PodFacts): PodDecision {
   // Suspended, applied: suspended once its pod is gone.
   if (status.suspended || !status.podPhase) {
     if (pod.observed !== "suspended") patch.observed = "suspended";
+    // A suspend can find the sandbox already crashed (the idle timer fired before anything saw
+    // the crash): record the crash once, so its owner learns what it lost.
+    const crash = crashReasonOf(status);
+    if (crash !== undefined && pod.reason !== crash) {
+      patch.reason = crash;
+      events.push(event("agent.failed", { reason: crash }));
+    }
     return done();
   }
   again(pollMs);

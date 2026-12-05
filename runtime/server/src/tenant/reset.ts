@@ -6,10 +6,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { ResetScope, SessionStore } from "../store/types.js";
+import type { DeletionItem, ResetScope, SessionStore } from "../store/types.js";
 import type { WorkspacePort } from "../harness-api/workspace.js";
 import type { TenantPaths } from "./types.js";
 import { detachAllSessions } from "./agents.js";
+import { queueBlobDeletions } from "./deletions.js";
 import type { BlobStore } from "../blob/index.js";
 import { contentKey } from "../artifacts/folders.js";
 
@@ -21,6 +22,11 @@ export interface ResetTenantContext {
   paths: TenantPaths;
   /** Where the deleted artifacts' bytes are; they are removed after the store wipe. */
   blobs?: BlobStore;
+  /**
+   * Deletes the deletions the wipe queued, after it commits (`drainDeletions`); without it they
+   * wait for the Tenant sweep.
+   */
+  drain?: (keys: readonly DeletionItem[]) => Promise<void>;
   /** Clear in-memory session observers after the store wipe. */
   clearSessionState: () => void;
 }
@@ -28,7 +34,7 @@ export interface ResetTenantContext {
 /**
  * Rename `dir` to a sibling, delete the sibling, recreate an empty `dir`.
  * Failure before rename leaves the original intact; after rename the empty
- * target is restored so the Tenant layout stays valid (A17).
+ * target is restored so the Tenant layout stays valid.
  */
 function replaceDirectory(dir: string): void {
   mkdirSync(dir, { recursive: true });
@@ -52,7 +58,7 @@ function replaceDirectory(dir: string): void {
 }
 
 /**
- * Reset Tenant durable state for `scope` (A17).
+ * Reset Tenant durable state for `scope`.
  * Caller must have already drained (`activeWork`). Deletes store state in one
  * transaction (`Tx.reset`), which also signals a sessions reset to every process on the
  * control bus, then does the filesystem rename+delete for sandboxes / log as needed. The host vault (model credentials), principals and settings stay.
@@ -75,7 +81,7 @@ export async function resetTenant(
     if (clearSessions && !clearSandboxes) await detachAllSessions(t);
     const scoped = clearAll ? "all" : "sessions";
     const keys = clearSessions ? await t.artifactBlobKeys(scoped) : [];
-    // Folders' content-addressed files: those no remaining folder names (F8.2).
+    // Folders' content-addressed files: those no remaining folder names.
     const content = clearSessions ? await t.artifactContentShas(scoped) : [];
     await t.reset(scope);
     // Every process moves its session streams to the new basin generation (control.ts).
@@ -86,13 +92,12 @@ export async function resetTenant(
       });
     const kept = await t.referencedArtifactContent(content);
     for (const sha of content) if (!kept.has(sha)) keys.push(contentKey(sha));
-    return keys;
+    return queueBlobDeletions(t, keys);
   });
 
   if (clearSessions) ctx.clearSessionState();
 
-  if (ctx.blobs)
-    for (const key of blobKeys) await ctx.blobs.delete(key).catch(() => undefined);
+  if (ctx.blobs && ctx.drain) await ctx.drain(blobKeys);
 
   if (clearSandboxes) replaceDirectory(ctx.paths.sandboxes);
 

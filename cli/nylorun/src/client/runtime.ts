@@ -1,8 +1,9 @@
 /**
- * What the Runtime API commands (`apply`, `agent-manifests`, `agents`, `sessions`, `artifacts`)
+ * What the Runtime API commands (`apply`, `agents`, `workspaces`, `sessions`, `artifacts`)
  * share: their flags, the `@nylorun/agents` client of the installation `target.ts` picks, acting
  * for a subject with `--as`, and how they read input and print output.
  */
+import { labelledFetch } from "../client-label.js";
 import { readFile } from "node:fs/promises";
 import {
   AgentsClient,
@@ -10,6 +11,7 @@ import {
   SUBJECT_SCOPES,
   type SubjectScope,
 } from "@nylorun/agents";
+import { RENAMED_SCOPES } from "@nylorun/core/contracts";
 import { CliError, HelpRequest, isHelp } from "../errors.js";
 import { parseStackFlags, usageText, type StackDeps } from "../stack/commands.js";
 import { connect, type Connection } from "./target.js";
@@ -56,12 +58,15 @@ export async function runtimeClient(
   const scopes = flags.lists.get("--scope");
   const subject = flags.values.get("--as");
   if (scopes && subject === undefined) throw usageError("--scope needs --as <subject>.");
-  for (const scope of scopes ?? [])
+  for (const scope of scopes ?? []) {
+    if (RENAMED_SCOPES[scope] !== undefined)
+      throw usageError(`${scope} is ${RENAMED_SCOPES[scope]} now: agents are definitions, and workspaces are where sessions run.`);
     if (!(SUBJECT_SCOPES as readonly string[]).includes(scope))
       throw usageError(`Unknown scope ${scope}: one of ${SUBJECT_SCOPES.join(", ")}.`);
+  }
   const connection = await connect(deps, "runtime", flags.values.get("--tenant"));
-  const fetch: typeof globalThis.fetch = (input, init) =>
-    deps.fetch(input instanceof Request ? input.url : String(input), init);
+  // Every request is labelled the CLI's (`Nylorun-Client: cli`), not the SDK's.
+  const fetch = labelledFetch(deps.fetch);
   const token = connection.token;
   if (!token && !connection.applicationKey)
     throw new CliError(`No application key for ${connection.label}: set NYLORUN_SERVER_KEY.`, 1);

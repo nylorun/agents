@@ -1,10 +1,10 @@
 /**
- * Model Calls P0 (design §6): a provider failure is a known outcome, not a lost call. The
+ * A provider failure is a known outcome, not a lost call. The
  * turn retries, then fails cleanly with `model.<code>`, and the session takes the next
  * message. Providers are faked by answering the custom endpoint's requests.
  *
  * Every case runs twice: with the model called in the Tenant's process, and through the gates
- * service over HTTP (blueprint P1.1), which must behave the same.
+ * service over HTTP, which must behave the same.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agent, createClient, type AgentsClient } from "@nylorun/agents";
@@ -51,7 +51,7 @@ function provider(reply: Reply) {
 }
 
 async function tenant(idleTimeoutMs = 5_000) {
-  const runtime = await startTestTenant({
+  const runtime = await startTestTenant({ 
     applicationKey: APP,
     useHostModel: true,
     modelCall: { retryBaseDelayMs: 1, idleTimeoutMs },
@@ -101,7 +101,7 @@ async function run(reply: Reply, idleTimeoutMs?: number) {
   const counter = provider(reply);
   const { runtime, client } = await tenant(idleTimeoutMs);
   closers.push(() => runtime.close());
-  const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+  const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
   await session.input("hello", { idempotencyKey: "m1" });
   const view = await settle(session);
   const { items } = await session.history();
@@ -195,7 +195,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     );
     const { runtime, client } = await tenant();
     closers.push(() => runtime.close());
-    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     await new Promise((resolve) => setTimeout(resolve, 30));
     await session.cancel({ idempotencyKey: "c1" });

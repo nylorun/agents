@@ -31,10 +31,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
-import {
-  PutSessionRequestSchema,
-  type LiveEvent,
-} from "@nylorun/core/contracts";
+import { PutSessionRequestSchema, type LiveEvent } from "@nylorun/core/contracts";
 import { messagesFromEvents, NYLORUN_FILE_PROVIDER } from "./history.js";
 import {
   discardFiles,
@@ -57,15 +54,17 @@ import {
 } from "../../tenant/context.js";
 import { fail, HttpError } from "../../tenant/http.js";
 import {
+  drained,
   observeSession,
   readHistory,
+  send,
   StreamClosed,
   streamHolderOf,
   type StreamHolder,
 } from "../../tenant/session-streams.js";
-import { putSession, sessionView } from "../../tenant/sessions.js";
+import { sessionStateView } from "../../tenant/sessions.js";
+import { putSession } from "../../tenant/session-open.js";
 import { mayUseAgent } from "../../tenant/auth.js";
-import { agentGrantsOf } from "../../tenant/agents.js";
 import type { TraceContext } from "../../traces/ids.js";
 import { hostTuning } from "../../tuning.js";
 
@@ -156,15 +155,18 @@ function lastUserMessage(
   return { id: last.id, text };
 }
 
-/** `forwardedProps.nylorun.session`: the options a thread's session is created with. */
+/**
+ * `forwardedProps.nylorun.session`: the options a thread's session is created with: `info`,
+ * `workspace` (a workspace id, or a session id meaning its workspace) and `metadata`.
+ */
 function sessionOptions(
   input: RunAgentInput,
   scope: AuthScope
-): { info?: Record<string, unknown> } {
+): { info?: Record<string, unknown>; workspace?: string; metadata?: Record<string, string> } {
   const raw = (input.forwardedProps as { nylorun?: { session?: unknown } } | undefined)
     ?.nylorun?.session;
   if (raw === undefined) return {};
-  const parsed = PutSessionRequestSchema.pick({ info: true })
+  const parsed = PutSessionRequestSchema.pick({ info: true, workspace: true, metadata: true })
     .strict()
     .safeParse(raw);
   if (!parsed.success)
@@ -200,7 +202,7 @@ async function submit(
   if (input.resume?.length) {
     // The interaction's kind is on the session's pending view, not in its id.
     const view = (await ctx.store.tx(async (t) =>
-      sessionView(t, await sessionOf(t, id, accessOf(scope)))
+      sessionStateView(t, await sessionOf(t, id, accessOf(scope)))
     )) as { waits?: unknown };
     const waits = Array.isArray(view.waits) ? view.waits : [];
     let cursor: string | null = null;
@@ -303,7 +305,7 @@ async function stream(
   });
   response.flushHeaders();
   const write = (text: string) => {
-    if (!response.writableEnded && !response.write(text)) response.destroy();
+    send(response, text);
   };
   const heartbeat = setInterval(() => write(SSE_HEARTBEAT), hostTuning().api.agUiHeartbeatMs);
   heartbeat.unref();
@@ -317,6 +319,8 @@ async function stream(
           write(sseFrame(out, index === step.events.length - 1 ? event.cursor : undefined))
         );
         if (step.finished || reading.signal.aborted) break;
+        // A full response: wait for the client to take it, or stop if it left or stalled.
+        if (!(await drained(response))) break;
       }
   } catch (error) {
     if (!reading.signal.aborted) {
@@ -394,7 +398,7 @@ export async function startRun(
   caller: { subject: string; access: SessionAccess | undefined },
   body: unknown,
   response: ServerResponse,
-  /** The request's trace context (R7.4): the turn the run starts joins the caller's trace. */
+  /** The request's trace context: the turn the run starts joins the caller's trace. */
   trace?: TraceContext
 ): Promise<void> {
   // Clients before AG-UI 1.0 send `null` for optional fields (`forwardedProps`,
@@ -416,11 +420,8 @@ export async function startRun(
       ownerUserId: caller.subject,
       ...sessionOptions(input, scope),
     },
-    caller.access,
-    {
-      createOnly: true,
-      ...(agentGrantsOf(scope) === undefined ? {} : { agentGrants: agentGrantsOf(scope)! }),
-    }
+    scope,
+    { createOnly: true }
   );
   const translator = new RunTranslator(input.threadId, input.runId);
   let cursor: string | null;

@@ -65,7 +65,7 @@ test("reads rules from TypeScript, a shell command's JSON body, or a rule alone"
   assert.throws(() => rulesOf(`put({ rules: [ruleFor("x")] })`), /not a literal list/);
 });
 
-test("a tool policy rule with a model-facing server__tool name fails (the 0.31 review's C1)", async () => {
+test("a tool policy rule with a model-facing server__tool name fails", async () => {
   const c1 = `<!-- doc-test: tool-policy -->\n${fence}ts\nawait createAdmin().toolPolicy.put({\n  rules: [\n    { effect: "ask", server: "github", tool: "github__delete_*" },\n  ],\n});\n${fence}\n`;
   const { failures } = await run(c1);
   assert.equal(failures.length, 1);
@@ -84,16 +84,16 @@ test("tool-policy refused passes only when a rule is refused", async () => {
 });
 
 test("an agent folder's blocks compile together; an error names the block's line", async () => {
-  const agent = `<!-- doc-test: folder hello AGENT.md -->\n${fence}markdown\n---\nname: hello\ndescription: Says hello.\n---\nSay hello.\n${fence}\n`;
+  const agent = `<!-- doc-test: folder hello AGENT.md -->\n${fence}markdown\n---\nname: hello\ndescription: Says hello.\noutputSchema: ./output.schema.json\n---\nSay hello.\n${fence}\n`;
   const tool = (type) =>
-    `\nText between the files.\n\n<!-- doc-test: folder hello tools/now.json -->\n${fence}json\n{\n  "description": "The time.",\n  "inputSchema": { "type": "${type}" },\n  "http": { "url": "https://time.example.com/now" }\n}\n${fence}\n`;
+    `\nText between the files.\n\n<!-- doc-test: folder hello output.schema.json -->\n${fence}json\n{\n  "description": "The greeting.",\n  "type": "${type}"\n}\n${fence}\n`;
   const good = await run(agent + tool("object"));
   assert.deepEqual(good.failures, []);
   assert.equal(good.counts.folders, 1);
   const { failures } = await run(agent + tool("objekt"));
   assert.ok(failures.length > 0);
-  assert.equal(failures[0].line, 14);
-  assert.match(failures[0].message, /^agent folder hello: tools\/now\.json:\d+:\d+ error: .*objekt/);
+  assert.equal(failures[0].line, 15);
+  assert.match(failures[0].message, /^agent folder hello: output\.schema\.json:\d+:\d+ error: .*objekt/);
 });
 
 test("unknown checks and malformed folder markers fail", async () => {

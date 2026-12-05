@@ -51,7 +51,27 @@ export class HostModelVault {
       };
     });
     if (!found) return undefined;
-    const { row, binding } = found;
+    return this.secretOf(found.row, found.binding, addedInputs);
+  }
+
+  /**
+   * Reads the stored secret of one connected provider, in force or not, with its own model:
+   * what a key test calls (`gates/model-test.ts`). Undefined when the provider isn't connected.
+   */
+  async readProviderModel(provider: string): Promise<HostModelSecret | undefined> {
+    const { row, addedInputs } = await this.store.tx(async (t) => ({
+      row: await hostCredentialRowFor(t, provider),
+      addedInputs: await readAddedInputs(t),
+    }));
+    if (!row) return undefined;
+    return this.secretOf(row, modelBinding(row), addedInputs);
+  }
+
+  private secretOf(
+    row: Parameters<typeof modelBinding>[0],
+    binding: ReturnType<typeof modelBinding>,
+    addedInputs: Awaited<ReturnType<typeof readAddedInputs>>,
+  ): HostModelSecret {
     // The row's own binding seals its secret; a session's model only changes what is called.
     const payload = readHostPayload(this.kek(), row, modelBinding(row));
     const credential =
@@ -61,7 +81,7 @@ export class HostModelVault {
           ? // The workload token is read from its file at each call (#496), never stored.
             { type: "workload" as const }
           : binding.authType === "host_identity"
-            ? // The Host's identity is found at each call (ADR-71): only where the calls go is kept.
+            ? // The Host's identity is found at each call: only where the calls go is kept.
               { type: "host_identity" as const, ...(payload.env ? { env: payload.env } : {}) }
             : {
               type: "api_key" as const,

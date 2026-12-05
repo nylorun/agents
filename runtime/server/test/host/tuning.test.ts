@@ -1,5 +1,5 @@
 /**
- * Host tuning (`tuning.ts`, B15): one schema of the processes' timings, retries and internal
+ * Host tuning (`tuning.ts`): one schema of the processes' timings, retries and internal
  * sizes, each with a default equal to the value the Runtime used before; `NYLORUN_TUNING` sets
  * any of them, read once at start. A value set reaches the code that uses it.
  */
@@ -79,8 +79,6 @@ describe("the Host tuning schema", () => {
       signingKeyRotationGraceMs: 60_000,
       retryAfterSeconds: 5,
       seedLeaseMs: 10 * 60_000,
-      upgradeIdleMs: 60_000,
-      upgradeStartMs: 10 * 60_000,
     });
     expect(t.sweep).toEqual({
       intervalMs: 5_000,
@@ -93,6 +91,7 @@ describe("the Host tuning schema", () => {
       outboxAttempts: 10,
       outboxRetry: { minMs: 5_000, maxMs: 600_000 },
       stalePodMs: 60_000,
+      queueRetryMs: 30_000,
     });
     expect(t.execution).toEqual({
       advanceDeadlineMs: 50 * 60_000,
@@ -152,6 +151,8 @@ describe("the Host tuning schema", () => {
       podRenewMs: 5 * 60_000,
       networkPolicyTimeoutMs: 120_000,
       networkConfirmations: 3,
+      wakeNetworkProbeMs: 150,
+      wakeNetworkConfirmations: 1,
       setupReportTailChars: 4 * 1024,
       mcpListPages: 100,
       mcpDiagnosticChars: 500,
@@ -213,7 +214,7 @@ describe("the Host tuning schema", () => {
     expect(() => hostTuningOf({ streams: { relayBatchBytes: 2 * 1024 * 1024 } })).toThrow(/relayBatchBytes/);
     // The sandboxes service waits 30 s at most.
     expect(() => hostTuningOf({ pods: { waitMs: 60_000 } })).toThrow(/pods\.waitMs/);
-    // A dedupe key is kept a day at least (§12.3).
+    // A dedupe key is kept a day at least.
     expect(() => hostTuningOf({ execution: { dedupeRetentionMs: 60_000 } })).toThrow(/dedupeRetentionMs/);
     expect(() => hostTuningOf({ tenant: { openRetry: { minMs: 10, maxMs: 5 } } })).toThrow(
       /tenant\.openRetry: minMs must be at most maxMs/,
@@ -224,7 +225,7 @@ describe("the Host tuning schema", () => {
     expect(() => hostTuningOf({ postgres: { controlWindowSeconds: 1 } })).toThrow(/controlWindowSeconds/);
     expect(() => hostTuningOf({ engine: { compaction: { keepShare: 2 } } })).toThrow(/engine\.compaction\.keepShare/);
     expect(() => hostTuningOf({ engine: { outputs: { dir: "outputs" } } })).toThrow(/engine\.outputs\.dir/);
-    // B15c: Postgres binds 65,535 parameters a statement, four a content row.
+    // Postgres binds 65,535 parameters a statement, four a content row.
     expect(() => hostTuningOf({ postgres: { contentBatchRows: 16_384 } })).toThrow(/postgres\.contentBatchRows/);
     expect(hostTuningOf({ postgres: { contentBatchRows: 16_383 } }).postgres.contentBatchRows).toBe(16_383);
     // Token lifetimes against each other, and the advance deadline against Restate's.
@@ -277,7 +278,7 @@ describe("the Host tuning schema", () => {
   });
 
   it("is listed whole in the deployment guide", () => {
-    const guide = readFileSync(new URL("../../../../guides/DEPLOYMENT.md", import.meta.url), "utf8");
+    const guide = readFileSync(new URL("../../../../docs/self-hosting/docker-compose.md", import.meta.url), "utf8");
     const missing = hostTuningPaths().filter((path) => !guide.includes(`\`${path}\``));
     expect(missing).toEqual([]);
   });

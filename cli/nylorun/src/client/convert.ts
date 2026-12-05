@@ -1,12 +1,12 @@
 /**
- * Converting to agent folders (track T7, D80):
+ * Converting to agent folders:
  *
  * - `nylorun export --folder <name>[@<version>]` writes the agent folder of a saved manifest, from
  *   JSON or TypeScript (`folderOfManifest`, `@nylorun/core/folder`), read with the Runtime API.
  * - `nylorun migrate folder <dir>` does the same, offline, for a three-file folder
  *   (`agent.manifest.json`), composed as `nylorun apply` composes it, with its skills' bytes.
  * - `nylorun pull <name>[@<version>]` writes back the folder a version was saved from, byte for
- *   byte, from the version's source (`agentManifests.source` and `sourceFile`).
+ *   byte, from the version's source (`agents.source` and `sourceFile`).
  *
  * None writes over a file whose bytes differ: a file that is already there with the same bytes
  * is left as it is, and a conflict writes nothing.
@@ -28,21 +28,19 @@ import { isAgentManifestName } from "@nylorun/core/contracts";
 import { folderOfManifest, type FolderOfManifest } from "@nylorun/core/folder";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
-import { parseFlags, runtimeCall, runtimeClient, runtimeFlagsUsage, usageError } from "./runtime.js";
+import { parseFlags, runtimeCall, runtimeClient, usageError } from "./runtime.js";
 
 export const exportUsage = `nylorun export --folder <name>[@<version>] [--out <dir>]
 
-Writes the agent folder of a saved agent manifest (its latest version, or <version>), for one
-saved as JSON or from TypeScript: AGENT.md with its instructions, instructions/, tools/, mcp.json,
-triggers/ and runtime.json, subagents as agents/<name>/, and a flow as flow.json with its agents
+Writes the agent folder of a published agent (its latest version, or <version>), for one
+published as JSON or from TypeScript: AGENT.md with its instructions, instructions/, mcp.json,
+skills/ and runtime.json, subagents as agents/<name>/, and a flow.json with its agents
 under agents/. It says whether the folder compiles back to the same manifest, and notes what it
-cannot write the same way. Skills' files are not in a saved manifest: see the notes.
+cannot write the same way. Skills' files are not in a published manifest: see the notes.
 
   --folder                            write an agent folder (the only export there is)
   --out <dir>                         where the folder goes (default ./<name>); no file is
-                                      written over
-
-${runtimeFlagsUsage}`;
+                                      written over`;
 
 export const migrateFolderUsage = `nylorun migrate folder <dir> [--out <dir>]
 
@@ -56,14 +54,12 @@ AGENT.md. It says whether the folder compiles to the same manifest. Reads no Run
 
 export const pullUsage = `nylorun pull <name>[@<version>] [--out <dir>]
 
-Writes the agent folder a version of manifest <name> (default its latest) was saved from, byte
-for byte, as the Runtime keeps it. A version saved as JSON has none: nylorun export --folder
+Writes the agent folder a version of agent <name> (default its latest) was published from, byte
+for byte, as the Runtime keeps it. A version published as JSON has none: nylorun export --folder
 writes one from its manifest.
 
   --out <dir>                         where the folder goes (default ./<name>); a file with the
-                                      same bytes is left, and no file is written over
-
-${runtimeFlagsUsage}`;
+                                      same bytes is left, and no file is written over`;
 
 /** `name` or `name@version`. */
 function nameAndVersion(ref: string, usage: string): { name: string; version?: number } {
@@ -147,9 +143,9 @@ export async function exportCommand(deps: StackDeps, args: readonly string[]): P
   const { name, version } = nameAndVersion(flags.rest[0]!, exportUsage);
   const cwd = deps.cwd ?? process.cwd();
   const { client } = await runtimeClient(deps, flags);
-  const view = await runtimeCall(() => client.agentManifests.get(name, version));
+  const view = await runtimeCall(() => client.agents.get(name, version));
   if (view.source)
-    deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it as it was saved.`);
+    deps.err(`${name}@${view.version} was saved from a folder: nylorun pull ${name}@${view.version} writes it was saved.`);
   const out = resolve(cwd, flags.values.get("--out") ?? name);
   return writeDecompiled(deps, folderOfManifest(view.manifest), out, cwd);
 }
@@ -183,9 +179,10 @@ export async function migrateFolderCommand(deps: StackDeps, args: readonly strin
 /** The source of `name@version`, or a `CliError` that says a JSON save has none. */
 async function sourceOf(client: AgentsClient, name: string, version: number) {
   try {
-    return await client.agentManifests.source(name, version);
+    return await client.agents.source(name, version);
   } catch (error) {
-    if (error instanceof RuntimeError && error.status === 404 && (error.body as { code?: unknown } | undefined)?.code !== "manifest_not_found")
+    const code = error instanceof RuntimeError ? (error.body as { code?: unknown } | undefined)?.code : undefined;
+    if (error instanceof RuntimeError && error.status === 404 && code !== "agent_not_found" && code !== "agent_version_not_found")
       throw new CliError(
         `${name}@${version} was saved as JSON, not from a folder, so it has no source. nylorun export --folder ${name}@${version} writes a folder from its manifest.`,
         1,
@@ -201,11 +198,11 @@ export async function pullCommand(deps: StackDeps, args: readonly string[]): Pro
   const ref = nameAndVersion(flags.rest[0]!, pullUsage);
   const cwd = deps.cwd ?? process.cwd();
   const { client } = await runtimeClient(deps, flags);
-  const version = ref.version ?? (await runtimeCall(() => client.agentManifests.get(ref.name))).version;
+  const version = ref.version ?? (await runtimeCall(() => client.agents.get(ref.name))).version;
   const source = await sourceOf(client, ref.name, version);
   const files = new Map<string, Uint8Array>();
   for (const entry of source.entries) {
-    const bytes = await runtimeCall(() => client.agentManifests.sourceFile(ref.name, version, entry.path));
+    const bytes = await runtimeCall(() => client.agents.sourceFile(ref.name, version, entry.path));
     if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256)
       throw new CliError(`${entry.path} came back with other bytes than the source lists: nothing was written. Pull again.`, 1);
     files.set(entry.path, bytes);

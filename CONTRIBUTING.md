@@ -4,14 +4,16 @@
 
 Directories follow the Docker images: `runtime/` builds `ghcr.io/nylorun/runtime`,
 `studio/` builds `ghcr.io/nylorun/studio` and `sandboxes/` builds `ghcr.io/nylorun/sandboxes`.
-`sdks/` and `cli/` hold the npm packages that ship no image.
+`harness/` is the agent loop the runtime image runs, and `plugins/` holds the Runtime's
+capabilities as Agent Plugins. `sdks/` and `cli/` hold the npm packages that ship no image.
 
 | Directory           | Responsibility                                                                 |
 | ------------------- | ------------------------------------------------------------------------------ |
 | `core/`             | Shared definitions and contracts                                               |
+| `harness/`          | `@nylorun/harness`: the agent loop                                             |
+| `plugins/`          | The Runtime's own Agent Plugins, compiled into `@nylorun/core`                 |
 | `runtime/`          | The runtime image (`runtime/Dockerfile`): the `runtime`, `gateway` and `harness` containers |
 | `runtime/server/`   | `@nylorun/runtime`: Runtime Host, execution and persistence                    |
-| `runtime/harness/`  | `@nylorun/harness`: agent execution engine                                     |
 | `studio/`           | Studio server and dashboard (the `studio` image)                               |
 | `sandboxes/`        | The sandboxes service (Go, the `sandboxes` image)                              |
 | `sdks/agents/`      | `@nylorun/agents`: agent definitions and the session client                    |
@@ -21,7 +23,9 @@ Directories follow the Docker images: `runtime/` builds `ghcr.io/nylorun/runtime
 | `cli/legacy/`       | `@nylorun/cli`: nylorun under another name; its `nylorun` runs nylorun's       |
 | `examples/`         | Generated application shell and authored demonstrations                        |
 | `scripts/`          | Repository development, validation, and release tooling                        |
-| `guides/`           | Deployment, self-hosting, migration and release guides                         |
+| `docs/`             | Self-hosting, upgrading and reference docs ([index](./docs/README.md))         |
+
+What each package publishes: [docs/reference/packages.md](./docs/reference/packages.md).
 
 Harness and Runtime must not depend on each other. Studio depends on neither.
 Cross-package contracts are tested in the creator. Examples remains a separate
@@ -65,7 +69,6 @@ Agent edits in `examples/` restart the application through `tsx watch`; start a
 new session after definition changes. Stop development before changing
 dependencies, then rerun setup. The examples model provider lives in the
 Tenant's vault: run `npm run configure` (or replace it from Studio).
-Vocabulary: [runtime/server/src/CONTEXT.md](./runtime/server/src/CONTEXT.md).
 
 To run the examples on another Tenant, set `NYLORUN_TENANT` (its Host root is
 `~/.nylorun/tenants/<name>/`), or `NYLORUN_HOME` (and `NYLORUN_COMPOSE_PROJECT`
@@ -140,7 +143,12 @@ startup and refuses a database holding one it does not ship.
    a custom migration with `npm run db:generate --workspace @nylorun/runtime --
    --custom --name=<name>` and write the SQL into the empty file it creates; separate
    statements with `--> statement-breakpoint`.
-4. Run the Runtime's tests: the template database every test file clones is migrated
+4. A new table that holds a Tenant's rows takes the `tenantId` column (`tenantIdColumn()`), last
+   in its primary key and unique indexes, and a custom migration turns on and forces row-level
+   security with the `tenant_rows` policy, as `0054_tenant_isolation.sql` does for the others;
+   `test/store/tenant-rows.test.ts` fails for a table without them. Store queries need no
+   Tenant filter: the transaction names its Tenant (`scopeTo`, `db.ts`).
+5. Run the Runtime's tests: the template database every test file clones is migrated
    with the new files.
 
 `npm run db:studio --workspace @nylorun/runtime` opens Drizzle Studio on the database in
@@ -163,7 +171,7 @@ commit for the `stack`, `smoke-starter`, `smoke-dev` and `acceptance` jobs. `che
 their tests, and `integration` runs the Runtime's integration tests against it
 (`npm run test:stack:up --workspace @nylorun/runtime`, then
 `NYLORUN_TEST_STACK=1 npm run test:integration --workspace @nylorun/runtime`).
-Releases publish both images; see [RELEASING.md](./guides/RELEASING.md).
+Releases publish both images.
 
 ## Generated examples and dependencies
 
@@ -202,8 +210,7 @@ To run the full tier on a branch before merging, use
 reverted or fixed forward before the next release, which needs the full suite
 to pass.
 
-See [RELEASING.md](./guides/RELEASING.md) for administrators and
-[DEPLOYMENT.md](./guides/DEPLOYMENT.md) for application hosting.
+See the [Docker Compose reference](./docs/self-hosting/docker-compose.md) for application hosting.
 
 | Problem                         | Action                                                                                                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

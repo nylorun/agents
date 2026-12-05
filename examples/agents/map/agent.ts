@@ -5,7 +5,9 @@ import { z } from "zod";
  * Map: the same stage once per item of a list, concurrently. A map runs over the previous
  * output's `items` (or over the output itself when it is an array); its output is the list
  * of results, in order.
- * Design: docs/design/agent/flow-agents.md
+ *
+ * A flow is a tool an agent calls: `digest` is an agent whose subagent is the flow. Its model
+ * passes the topic to `write-digest` as the task, and answers with the digest the flow returns.
  */
 const planner = Agent({
   id: "planner",
@@ -29,11 +31,20 @@ const editor = Agent({
   .instructions("Join the sections you are given into one digest, in order.")
   .output(z.object({ digest: z.string() }));
 
+/** The flow: plan the sections, write each one, join them. */
+export const writeDigest = Agent({
+  id: "write-digest",
+  name: "Write digest",
+  description: "Plans sections, writes each one, and joins them into a digest. Give it the topic as the task.",
+})
+  .pipe(planner)
+  .map(sectionWriter, { id: "write" })
+  .pipe(editor);
+
 export const digest = Agent({
   id: "digest",
   name: "Digest",
   description: "Plans sections, writes each one, and joins them into a digest.",
 })
-  .pipe(planner)
-  .map(sectionWriter, { id: "write" })
-  .pipe(editor);
+  .instructions("Pass the topic the person asks about to write-digest as the task, then reply with the digest it returns.")
+  .subagents(writeDigest);

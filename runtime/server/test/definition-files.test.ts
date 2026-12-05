@@ -1,8 +1,8 @@
 /**
- * Definition files and skills (track R2 M4): the upload route, an agent manifest refused while
+ * Definition files and skills: the upload route, an agent manifest refused while
  * it names a file the Runtime does not hold, the skill tools the Runtime serves itself, and a
- * skill's files in the session's virtual sandbox. Skills need a sandbox (protocol 16): every
- * manifest here that carries one has a runtime section of kind `virtual`.
+ * skill's files in the session's sandbox, its pod Agent's computer. Skills need a sandbox
+ * (protocol 16): every manifest here that carries one has a runtime section of kind `pod`.
  */
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { Agent, AgentsClient } from "@nylorun/agents";
 import { SKILL_TOTAL_BYTES_DEFAULT } from "@nylorun/core/contracts";
-import { DELEGATE_INPUT_SCHEMA, skillFolderOf } from "@nylorun/core/define";
+import { DELEGATE_INPUT_SCHEMA, pluginFolderOf, skillFolderOf } from "@nylorun/core/define";
 import { RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/harness-api";
 import type { BlobStore } from "../src/blob/index.js";
 import type { ModelProvider } from "../src/core/provider.js";
@@ -33,7 +33,7 @@ afterEach(async () => {
 type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
-  const runtime = await startTestTenant({ applicationKey: APP, sandbox: { backend: "virtual" }, ...options });
+  const runtime = await startTestTenant({ applicationKey: APP, ...options });
   closers.push(() => runtime.close());
   return runtime;
 }
@@ -215,7 +215,7 @@ describe("PUT and HEAD /v1/files/{file}", () => {
     expect(sha256(new Uint8Array(await new Response(held!.body).arrayBuffer()))).toBe(sha256(streamedBytes));
   });
 
-  it("takes the SDK's streamed upload of a file it never holds whole (ADR-93)", async () => {
+  it("takes the SDK's streamed upload of a file it never holds whole", async () => {
     const runtime = await boot();
     // 64 MiB of one repeated chunk, made as it is read: the source has no bytes to hand over.
     const chunk = new Uint8Array(1024 * 1024).fill(3);
@@ -250,15 +250,15 @@ describe("PUT and HEAD /v1/files/{file}", () => {
     expect(managed.status).toBe(403);
     expect(await managed.json()).toMatchObject({ code: "key_role_mismatch" });
     expect((await head(runtime, file, management)).status).toBe(403);
-    const subject = { ...auth, "nylorun-subject": "ada", "nylorun-scopes": "sessions:own agents:write" };
+    const subject = { ...auth, "nylorun-subject": "ada", "nylorun-scopes": "sessions:own workspaces:write" };
     expect((await put(runtime, file, LABELS, subject)).status).toBe(403);
     // A GET of the path is no route.
     expect((await fetch(`${runtime.url}/v1/files/${file}`, { headers: auth })).status).toBe(404);
   });
 });
 
-/** Saves loop manifest `document` (agent manifest v7's shape) as an agent manifest on a virtual sandbox. */
-const saveOn = (runtime: Runtime, document: unknown, runtimeSection: Record<string, unknown> = { kind: "virtual" }) =>
+/** Saves loop manifest `document` (agent manifest v7's shape) as an agent manifest of a pod Agent. */
+const saveOn = (runtime: Runtime, document: unknown, runtimeSection: Record<string, unknown> = { kind: "pod" }) =>
   writeManifest(runtime.url, json, manifestOf(document as Loop, { runtime: runtimeSection as never }));
 
 describe("an agent manifest naming definition files", () => {
@@ -395,14 +395,14 @@ describe("skill limits", () => {
     expect(twice.body).toMatchObject({ details: { limitBytes: 1000, skills: [{ name: "triage" }] } });
 
     // A manifest may not ask for more than the Tenant allows.
-    const above = await saveOn(runtime, manifest("roomy", {}), { kind: "virtual", limits: { skills: { totalBytes: 2000 } } });
+    const above = await saveOn(runtime, manifest("roomy", {}), { kind: "pod", limits: { skills: { totalBytes: 2000 } } });
     expect(above.status).toBe(400);
     expect(JSON.stringify(above.body)).toContain("limits.skills.totalBytes asks for 2000 bytes; this Tenant allows at most 1000.");
 
     // A manifest's lower limit holds its own skills to it.
     const bytes = 900 + Buffer.byteLength(SKILL_MD);
     const tight = await saveOn(runtime, manifest("tight", skill(files)), {
-      kind: "virtual",
+      kind: "pod",
       limits: { skills: { totalBytes: 500 } },
     });
     expect(tight.status).toBe(413);
@@ -410,23 +410,26 @@ describe("skill limits", () => {
       code: "limit_exceeded",
       details: { limitBytes: 500, skills: [{ name: "triage", bytes }] },
     });
-    const fits = await saveOn(runtime, manifest("tight", {}), { kind: "virtual", limits: { skills: { totalBytes: 500 } } });
+    const fits = await saveOn(runtime, manifest("tight", {}), { kind: "pod", limits: { skills: { totalBytes: 500 } } });
     expect(fits.status, JSON.stringify(fits.body)).toBe(200);
-    expect((await putAgent(runtime.url, json, "tight", { manifest: "tight" })).limits).toMatchObject({
-      skills: { totalBytes: 500 },
-    });
+    // A workspace whose sandbox follows the version takes its limit.
+    await putAgent(runtime.url, json, "tight", { manifest: "tight" });
+    const inTight = await openSession(runtime.url, json, "s0", { agent: "tight", ownerUserId: "ada" });
+    expect(inTight.status, await inTight.clone().text()).toBe(200);
+    const tightView = await (await fetch(`${runtime.url}/v1/workspaces/tight`, { headers: auth })).json();
+    expect(tightView.limits).toMatchObject({ skills: { totalBytes: 500 } });
 
-    // A session opens only where its agent's skills fit the limit in force now: an Agent made
-    // with the Tenant's takes the Tenant's, lowered since.
+    // A session opens only where its agent's skills fit the limit in force now: a version with
+    // the Tenant's takes the Tenant's, lowered since.
     await putAgent(runtime.url, json, "plain", { manifest: "bot" });
-    const opened = await openSession(runtime.url, json, "s1", { agent: "plain", ownerUserId: "ada" });
+    const opened = await openSession(runtime.url, json, "s1", { agent: "bot", workspace: "plain", ownerUserId: "ada" });
     expect(opened.status, await opened.clone().text()).toBe(200);
     expect((await call("PUT", "/v1/tenant/skills", { limits: { totalBytes: 500 } }, manage)).status).toBe(200);
-    const refused = await openSession(runtime.url, json, "s2", { agent: "plain", ownerUserId: "ada" });
+    const refused = await openSession(runtime.url, json, "s2", { agent: "bot", workspace: "plain", ownerUserId: "ada" });
     expect(refused.status).toBe(413);
     expect(await refused.json()).toMatchObject({
       code: "limit_exceeded",
-      message: expect.stringContaining("Agent plain allows a skill's files at most 500 bytes together"),
+      message: expect.stringContaining("bot@1 allows a skill's files at most 500 bytes together"),
       details: { limitBytes: 500, skills: [{ name: "triage", bytes }] },
     });
   });
@@ -446,11 +449,11 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
     const agent = Agent({ id: "triager", instructions: "Triage." }).skills(skillsFolder()).build();
     const client = new AgentsClient({ url: runtime.url, key: APP });
     // The SDK uploads the skill's files before it saves the manifest.
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
     for (const contents of [SKILL_MD, LABELS, LOGO, SCRIPT])
       expect((await head(runtime, sha256(contents))).status).toBe(200);
-    await client.agents.put("triager", { manifest: "triager" });
-    const session = await client.createSession({ agent: "triager", ownerUserId: "ada" });
+    await client.workspaces.put("triager");
+    const session = await client.createSession({ agent: "triager", workspace: "triager", ownerUserId: "ada" });
     await session.input("Triage this.", { idempotencyKey: "m1" });
     expect(await settle(runtime, session.id)).toBe("completed");
     const [loaded, labels, logo, unknown] = await toolOutcomes(runtime, session.id);
@@ -477,7 +480,7 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
     const BIG = RUNTIME_LIMIT_DEFAULTS.chunkBytes + 3;
     writeFileSync(join(folderOfPlugin, "skills/triage/references/big.txt"), "a".repeat(BIG));
     const agent = Agent({ id: "triager", instructions: "Triage." }).plugin(folderOfPlugin).build();
-    // The version's own folder (D66).
+    // The version's own folder.
     const folder = skillFolderOf(agent.manifest.skills!.triage!);
     expect(folder).toMatch(/^\/skills\/triage@[0-9a-f]{12}$/);
     const runtime = await boot({
@@ -495,9 +498,9 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
       ]),
     });
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.agentManifests.save({ agent, runtime: { kind: "virtual" } });
-    await client.agents.put("triage", { manifest: "triager" });
-    const session = await client.createSession({ agent: "triage", ownerUserId: "ada" });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("triage");
+    const session = await client.createSession({ agent: "triager", workspace: "triage", ownerUserId: "ada" });
     await session.input("Triage this.", { idempotencyKey: "m1" });
     expect(await settle(runtime, session.id)).toBe("completed");
     const [loaded, ran, logo, big] = await toolOutcomes(runtime, session.id);
@@ -520,5 +523,36 @@ describe.each(["memory", "ws"] as const)("skills on a %s harness", (harness) => 
     // The session pins the manifest's harness section: our harness words the skills' folders.
     const { manifest } = await session.manifest();
     expect(manifest).not.toHaveProperty("runtime");
+  });
+
+  it("mounts a plugin holding files beyond its skills where load_skill says, and refuses a save missing one", async () => {
+    const folderOfPlugin = pluginFolder();
+    writeFileSync(join(folderOfPlugin, "STANDARD.md"), "Severity: P0 to P3.\n");
+    const agent = Agent({ id: "reviewer", instructions: "Review." }).plugin(folderOfPlugin).build();
+    const plugin = agent.manifest.plugins![0]!;
+    const folder = pluginFolderOf({ name: plugin.name, files: plugin.files! });
+    expect(folder).toMatch(/^\/plugins\/ops@[0-9a-f]{12}$/);
+
+    const refusing = await boot();
+    const refused = await saveOn(refusing, { ...agent.manifest });
+    expect(refused.status).toBe(400);
+    expect((refused.body as { details: { missing: string[] } }).details.missing).toContain(sha256("Severity: P0 to P3.\n"));
+
+    const runtime = await boot({
+      harness,
+      modelProvider: scripted([
+        { name: "load_skill", args: { name: "triage" } },
+        { name: "bash", args: { command: `cat ${folder}/STANDARD.md` } },
+      ]),
+    });
+    const client = new AgentsClient({ url: runtime.url, key: APP });
+    await client.agents.publish({ agent, runtime: { kind: "pod" } });
+    await client.workspaces.put("review");
+    const session = await client.createSession({ agent: "reviewer", workspace: "review", ownerUserId: "ada" });
+    await session.input("Review this.", { idempotencyKey: "m1" });
+    expect(await settle(runtime, session.id)).toBe("completed");
+    const [loaded, ran] = await toolOutcomes(runtime, session.id);
+    expect(loaded.output).toMatchObject({ pluginPath: `${folder}/` });
+    expect(ran.output.stdout).toContain("Severity: P0 to P3.");
   });
 });

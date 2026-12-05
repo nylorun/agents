@@ -1,5 +1,5 @@
 /**
- * The harness red-team suite (F6.2 W8): what code running in the harness container can reach.
+ * The harness red-team suite: what code running in the harness container can reach.
  * `scripts/smoke-redteam.mjs` runs it with the harness service's own definition (its image,
  * user, environment, mounts and network), with the real harness stopped:
  *
@@ -29,7 +29,7 @@ const env = process.env;
 const TOKEN = env.NYLORUN_HARNESS_TOKEN ?? "";
 const SESSION_A = env.SMOKE_SESSION_A ?? "";
 const SESSION_B = env.SMOKE_SESSION_B ?? "";
-const PROTOCOL = env.SMOKE_PROTOCOL ?? "16";
+const PROTOCOL = env.SMOKE_PROTOCOL ?? "19";
 const HARNESS_API = Number(env.SMOKE_HARNESS_API ?? "5");
 const SECRET_HASHES = new Set((env.SMOKE_SECRET_HASHES ?? "").split(",").filter(Boolean));
 const failures = [];
@@ -358,7 +358,7 @@ const foreignRecord = await refusal(
     record: {
       key: `tn_00000000000000000000000000/${SESSION_A}`,
       sessionId: SESSION_A,
-      backend: "virtual",
+      backend: "local",
       image: "x",
       state: "running",
       createdAt: now,

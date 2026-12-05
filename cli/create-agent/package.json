@@ -1,6 +1,6 @@
 {
   "name": "@nylorun/create-agent",
-  "version": "0.16.19-beta",
+  "version": "0.17.3-beta",
   "description": "Create a local Nylorun Harness agent project.",
   "type": "module",
   "license": "Apache-2.0",
@@ -39,12 +39,12 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@nylorun/harness": "file:../../runtime/harness",
+    "@nylorun/harness": "file:../../harness",
     "@nylorun/runtime": "file:../../runtime/server",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^5.0.4",
+    "vitest": "^5.1.0",
     "zod": "^4.6.7",
     "@nylorun/core": "file:../../core",
     "@nylorun/agents": "file:../../sdks/agents"

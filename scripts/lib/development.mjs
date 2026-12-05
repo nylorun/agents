@@ -8,9 +8,13 @@
  *    NYLORUN_STUDIO_IMAGE name others) and `nylorun start` examples/' Tenant
  *    on them, in examples/: it creates the Tenant (named after examples/
  *    unless NYLORUN_TENANT names one) and links examples/ to it.
+ *    With `--sandboxes`, `nylorun local sandbox enable` runs next: every sandbox is a pod, and
+ *    the examples' agents with one need the Tenant's cluster (a local one: kind-nylorun,
+ *    OrbStack's or Docker Desktop's; NYLORUN_TEST_KUBE_CONTEXT and NYLORUN_TEST_HOST_ADDRESS as
+ *    for the smoke scripts). Without it, those agents' Agents are refused until it has run.
  * 3. Print a Studio login on the Tenant (`nylorun studio`), start the examples'
- *    tools service (`src/tools/server.ts`: the code behind their `http()`
- *    tools, which the Runtime in Docker calls on this machine), and run the
+ *    tools service (`src/tools/server.ts`: the code behind their tools, served
+ *    as remote MCP servers the Runtime in Docker calls on this machine), and run the
  *    examples' own `npm run dev` (`tsx watch`), which saves their agents, as a
  *    developer's project runs.
  * 4. Watch the packages: an edit rebuilds what depends on it, rebuilds the
@@ -34,8 +38,9 @@ export function developmentOptions(args) {
     if (flag === "--no-studio") options.studio = false;
     else if (flag === "--no-open") options.open = false;
     else if (flag === "--no-watch") options.watch = false;
+    else if (flag === "--sandboxes") options.sandboxes = true;
     else
-      throw new Error(`Unknown option: ${flag}. Use --no-studio, --no-open, --no-watch.`);
+      throw new Error(`Unknown option: ${flag}. Use --no-studio, --no-open, --no-watch, --sandboxes.`);
   }
   if (!options.studio) options.open = false;
   return options;
@@ -140,6 +145,14 @@ export function workspaceCommands({ repo = root, project = join(repo, "examples"
       );
       if ((await child.exit) !== 0) throw new Error("nylorun start failed; see the output above.");
     },
+    /** `nylorun local sandbox enable` for the examples' Tenant: its sandboxes as pods. */
+    async enableSandboxes(group) {
+      const args = ["local", "sandbox", "enable", "--no-pull"];
+      if (env.NYLORUN_TEST_KUBE_CONTEXT) args.push("--context", env.NYLORUN_TEST_KUBE_CONTEXT);
+      if (env.NYLORUN_TEST_HOST_ADDRESS) args.push("--host-address", env.NYLORUN_TEST_HOST_ADDRESS);
+      const child = group.start("sandboxes", process.execPath, [nylorun, ...args], { cwd: project, env: stackEnv() });
+      if ((await child.exit) !== 0) throw new Error("nylorun local sandbox enable failed; see the output above.");
+    },
     /** A Studio login on the examples' Tenant (`nylorun studio` reads the link). */
     async openStudio(group, { open }) {
       const child = group.start(
@@ -198,7 +211,7 @@ export async function develop(
         log(`[dev] The examples runner exited (${code}); stopping. The Tenant keeps running.`);
         void close(code || 1);
       } else if (label === "tools")
-        log(`[dev] The examples' tools service exited (${code}); their HTTP tools fail until npm run dev restarts.`);
+        log(`[dev] The examples' tools service exited (${code}); their MCP tools fail until npm run dev restarts.`);
     },
   });
 
@@ -253,6 +266,8 @@ export async function develop(
     await commands.prepareImages(log);
     if (stopping) throw new Error("Development stopped.");
     await commands.startStack(group, options);
+    if (stopping) throw new Error("Development stopped.");
+    if (options.sandboxes) await commands.enableSandboxes(group);
     if (stopping) throw new Error("Development stopped.");
     if (options.studio && !stopping) await commands.openStudio(group, { open: options.open });
     if (stopping) throw new Error("Development stopped.");

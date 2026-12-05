@@ -2,132 +2,163 @@
 
 # Nylorun
 
-**Build AI agents. Run them on a durable, self-hosted Runtime.**
+**The open-source runtime for AI agents.**<br>
+Define agents as files. Run them on durable infrastructure you host.
 
 [![CI](https://github.com/nylorun/agents/actions/workflows/ci.yml/badge.svg)](https://github.com/nylorun/agents/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/nylorun/beta?label=nylorun&color=0b0b0b)](https://www.npmjs.com/package/nylorun)
 [![License](https://img.shields.io/badge/license-Apache--2.0-0b0b0b)](./LICENSE)
+[![Discussions](https://img.shields.io/github/discussions/nylorun/agents?color=0b0b0b)](https://github.com/nylorun/agents/discussions)
 
-[Docs](https://docs.nylorun.com/docs) ·
+[Docs](./docs/quickstart.md) ·
 [Quickstart](#quickstart) ·
-[API reference](https://docs.nylorun.com/reference/runtime) ·
-[Examples](./examples)
+[Self-host](#self-host) ·
+[Examples](./examples) ·
+[API reference](./docs/reference/runtime-api.md)
 
 </div>
 
 > [!WARNING]
-> **Beta.** APIs, protocols and on-disk formats change before 1.0. Upgrade every
-> Nylorun package together, and read
-> [Compatibility](https://docs.nylorun.com/docs/compatibility) before you skip a
-> release.
-
-## Quickstart
-
-```sh
-npx nylorun up
-```
-
-This starts a Runtime and Studio on your machine and prints their URLs. Check
-it with `npx nylorun status`; stop it with `npx nylorun down` (volumes stay).
-
-Requires Node.js 24, Docker Compose v2, and a model key if you call a provider.
-On Windows, use WSL2 and keep the project on the Linux filesystem.
-
-Next:
-
-- [**Studio**](https://docs.nylorun.com/docs/run/studio): chat with agents and inspect sessions.
-- [**Agents SDK**](https://docs.nylorun.com/docs/build): define an agent and give it tools.
-
-## How it works
+> **Beta.** APIs and on-disk formats change before 1.0. Upgrade every Nylorun
+> package together and read [Compatibility](./docs/compatibility.md)
+> before you skip a release.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.png">
-    <img alt="Clients (CLI, Agents SDK, Admin SDK, Studio, HTTP) call the Runtime API and Management API. Inside the Runtime: sessions, a store on Postgres, artifacts on RustFS, sandboxes (virtual, or pods on Kubernetes), durable execution on Restate and durable streams on S2. Calls to model providers, MCP servers, HTTP tools and the web leave through the gateway, which holds the keys." src="./.github/assets/how-it-works-light.png" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.svg">
+    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and sessions run in workspaces (files, secrets, a /workspace disk and one sandbox pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="./.github/assets/how-it-works-light.svg" width="720">
   </picture>
 </p>
 
-Nylorun is an open-source runtime for AI agents.
+## Why Nylorun
 
-- **Agents are declarative.** Write one as a folder of Markdown and JSON
-  (`npx nylorun init agents/hello`: its instructions,
-  [tools](https://docs.nylorun.com/docs/build/tools),
-  [MCP servers](https://docs.nylorun.com/docs/build/mcp), skills and triggers,
-  or a flow of agents), or define it in TypeScript with the
-  [Agents SDK](https://docs.nylorun.com/docs/build) and compose in one line:
-  `.pipe(researcher, analyst)`. Save it with `npx nylorun apply` and start a
-  session with the Runtime ([the CLI](./cli/nylorun/README.md#agent-manifests-apply)).
-- **The Runtime is a Docker Compose stack**: `runtime`, `gateway`, `harness`,
-  `studio`, `postgres`, `restate`, `s2-lite` and `rustfs`. Start it with
-  `npx nylorun up`; use it from Studio, the CLI, the SDKs or HTTP.
+- **Agents are files.** An agent is a folder of Markdown and JSON (instructions, tools,
+  MCP servers, skills) or a TypeScript definition. Review it in a PR, then `apply` it.
+- **Durable sessions.** Turns run on durable execution (Restate) and durable streams (S2),
+  with sessions stored in Postgres.
+- **Your infrastructure, your keys.** One Docker Compose stack on a laptop or a VM, or a Helm
+  chart on Kubernetes. Model and tool keys stay in the gateway. Your identity provider signs
+  people in.
+- **Open protocols.** MCP for tools, AG-UI and A2A for apps and other agents, and an open
+  [Harness API](./docs/reference/harness-api.md) to run turns in any language.
 
-One installation is one **Tenant**, with its own database, Studio and data.
-See [Concepts](https://docs.nylorun.com/docs/concepts) for the vocabulary.
+## Quickstart
+
+You need Node.js 24 and Docker Compose v2 (on Windows, use WSL2). `npx nylorun doctor` checks both.
+
+```sh
+# 1. Start a Runtime and Studio on this machine (the first run pulls about 3 GB of images)
+npx nylorun up
+
+# 2. Pick a model provider; the key is stored in the Tenant's vault
+npx nylorun tenant models set
+
+# 3. Write an agent, check it offline, publish it
+npx nylorun init agents/hello
+npx nylorun check agents/hello
+npx nylorun apply agents/hello
+
+# 4. Talk to it
+npx nylorun chat hello
+```
+
+`npx nylorun studio` signs your browser in to Studio, where you can chat and inspect sessions.
+`npx nylorun down` stops the stack. Your data stays in Docker volumes.
+
+## Define an agent
+
+An agent folder needs one file, `AGENT.md`:
+
+<!-- doc-test: folder hello AGENT.md -->
+```md
+---
+name: hello
+description: "Answers questions about orders."
+---
+You are hello. Answer briefly, and ask for the order id when you need it.
+```
+
+MCP servers (`mcp.json`), skills (`skills/`) and a sandbox (`runtime.json`) go next to it.
+`npx nylorun init agents/hello --example` also writes an `mcp.json`. The same agent in TypeScript, with the tools of a remote MCP server, using
+the [Agents SDK](./docs/build/README.md):
+
+<!-- doc-test: typescript -->
+```ts
+import { Agent } from "@nylorun/agents";
+
+export const hello = Agent({ id: "hello" })
+  .instructions("Answer briefly. Use the orders tools for orders.")
+  .mcp({ orders: { type: "streamable-http", url: "https://orders.example.com/mcp" } });
+```
+
+Next: [Tools](./docs/build/tools.md) ·
+[MCP](./docs/build/mcp.md) ·
+[Flows](./docs/build/flows.md) ·
+[Serve your users](./docs/build/README.md#serve-your-users)
+
+## Self-host
+
+Everything in this repository runs without a Nylorun account.
+
+| You want to | Start here |
+| --- | --- |
+| Run on one machine or VM with Docker Compose | [Deploy on a VM](./docs/deploy/vm.md) · [Compose reference](./docs/self-hosting/docker-compose.md) |
+| Sign people in with your own identity provider | [Identity and access](./docs/self-hosting/identity.md) · [Keycloak example](./examples/self-host) |
+| Run on Kubernetes with pod sandboxes | [Kubernetes guide](./docs/deploy/kubernetes.md) · [Helm chart](./charts/nylorun-runtime) |
+| Choose or build the image a workspace's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
+| Collect metrics, traces and audit events | [Observability](./docs/self-hosting/observability.md) |
+| Upgrade between beta releases | [Compatibility](./docs/compatibility.md) · [Migration notes](./docs/upgrading/migration.md) |
 
 ## Documentation
 
-The guides live at **[docs.nylorun.com](https://docs.nylorun.com/docs)**.
+The docs live in [`docs/`](./docs/README.md), versioned with the code:
+[Quickstart](./docs/quickstart.md) ·
+[Concepts](./docs/concepts.md) ·
+[Build](./docs/build/README.md) ·
+[Run](./docs/run/README.md) ·
+[Deploy](./docs/deploy/vm.md) ·
+[Agents SDK](./docs/reference/agents-sdk.md) ·
+[Runtime API](./docs/reference/runtime-api.md) ·
+[Troubleshooting](./docs/troubleshooting.md).
 
-| Section | Start with |
+Using a coding agent? Point it at [`docs/`](./docs/README.md): every page is Markdown, and
+[Use with AI agents](./docs/ai-agents.md) lists the OpenAPI documents and JSON Schemas.
+
+Prefer not to run it yourself? [Nylorun Managed Agents](https://nylorun.com) runs Agents for your
+organization on the same Runtime, documented at [docs.nylorun.com](https://docs.nylorun.com).
+
+## Examples
+
+| Example | Shows |
 | --- | --- |
-| **Get started** | [Quickstart](https://docs.nylorun.com/docs) · [Concepts](https://docs.nylorun.com/docs/concepts) · [Your project](https://docs.nylorun.com/docs/project) |
-| **Build** | [Agent](https://docs.nylorun.com/docs/build/agent) · [Tools](https://docs.nylorun.com/docs/build/tools) · [MCP](https://docs.nylorun.com/docs/build/mcp) · [Flow agents](https://docs.nylorun.com/docs/build/flows) · [Serve your users](https://docs.nylorun.com/docs/build#serve-your-users) |
-| **Run** | [Sessions](https://docs.nylorun.com/docs/run/sessions) · [Models](https://docs.nylorun.com/docs/run/models) · [Sandboxes](https://docs.nylorun.com/docs/run/sandboxes) · [CLI](https://docs.nylorun.com/docs/run/cli) |
-| **Deploy** | [Docker Compose](https://docs.nylorun.com/docs/deploy/vm) · [Pod sandboxes on Kubernetes](https://docs.nylorun.com/docs/deploy/kubernetes) · [Nylorun Cloud](https://docs.nylorun.com/docs/deploy/cloud) |
-| **Reference** | [Runtime API](https://docs.nylorun.com/reference/runtime) · [Management API](https://docs.nylorun.com/reference/management) · OpenAPI: [runtime](https://docs.nylorun.com/openapi/runtime.json), [management](https://docs.nylorun.com/openapi/management.json) |
-| **More** | [Compatibility](https://docs.nylorun.com/docs/compatibility) · [Troubleshooting](https://docs.nylorun.com/docs/troubleshooting) · [Use with AI agents](https://docs.nylorun.com/docs/ai-agents) |
+| [`examples/agents/triage`](./examples/agents/triage) | An agent written as a folder of Markdown and JSON |
+| [`examples/agents/repo-brief`](./examples/agents/repo-brief) | An agent that calls a flow: switch, map, parallel, loop and remote MCP servers |
+| [`examples/self-host`](./examples/self-host) | Keycloak and oauth2-proxy in front of a Tenant, with an end-to-end smoke |
+| [`examples/harness-minimal`](./examples/harness-minimal) | Your own harness on the Harness API |
+| [`examples/observability`](./examples/observability) | OpenTelemetry metrics and traces from the Runtime |
 
-Using a coding agent? Point it at [`llms.txt`](https://docs.nylorun.com/llms.txt);
-every page is also available as Markdown by appending `.md` to its URL.
-
-## Packages
-
-| Package | Folder | Role |
-| --- | --- | --- |
-| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | [`sdks/agents`](./sdks/agents) | Agents SDK: define agents, save them, open sessions; AG-UI and A2A handlers |
-| [`@nylorun/admin`](https://www.npmjs.com/package/@nylorun/admin) | [`sdks/admin`](./sdks/admin) | Admin SDK for the Management API: models, credential coverage, MCP previews, signing keys, application keys |
-| [`nylorun`](https://www.npmjs.com/package/nylorun) | [`cli/nylorun`](./cli/nylorun) | Runs the local Runtime (`up`, `down`, `status`, `studio`), and writes, checks and saves agent folders and manages a Tenant (`init`, `check`, `apply`, `agents`, `sessions`, `tenant`, `local`) |
-| [`@nylorun/cli`](https://www.npmjs.com/package/@nylorun/cli) | [`cli/legacy`](./cli/legacy) | nylorun under another name: `npx @nylorun/cli <command>` runs `npx nylorun <command>` |
-| [`@nylorun/create-agent`](https://www.npmjs.com/package/@nylorun/create-agent) | [`cli/create-agent`](./cli/create-agent) | `npm create @nylorun/agent`: project scaffolding and compatibility pins |
-| [`@nylorun/runtime`](https://www.npmjs.com/package/@nylorun/runtime) | [`runtime/server`](./runtime/server) | The Runtime; also the `ghcr.io/nylorun/runtime` image |
-| [`@nylorun/harness`](https://www.npmjs.com/package/@nylorun/harness) | [`runtime/harness`](./runtime/harness) | Execution engine and checkpoints |
-| [`@nylorun/core`](https://www.npmjs.com/package/@nylorun/core) | [`core`](./core) | Shared definitions, contracts and manifest identity |
-| `ghcr.io/nylorun/studio` (image only) | [`studio`](./studio) | The dashboard |
-| `ghcr.io/nylorun/sandboxes` (image only) | [`sandboxes`](./sandboxes) | Go service that runs pod sandboxes on Kubernetes |
-| Not published | [`examples`](./examples) | Feature demos on the generated project shell |
-
-## Self-hosting
-
-Everything here runs without a Nylorun account. The Runtime verifies and
-enforces; it never signs people in. Your identity provider and secret store
-plug in.
-
-- [DEPLOYMENT.md](./guides/DEPLOYMENT.md): the Tenant's containers, reverse proxy and Postgres
-- [SELF_HOSTING.md](./guides/SELF_HOSTING.md): your own identity provider and secrets
-- [MIGRATION.md](./guides/MIGRATION.md): breaking changes between beta protocols
-- [HARNESS_API.md](./guides/HARNESS_API.md): run your own harness, in any language
+[All examples](./examples/README.md)
 
 ## Contributing
 
-Requires Node 24 and npm 11.
+This is a TypeScript monorepo (Runtime, Studio, CLI, SDKs) with a Go sandbox service.
+[`docs/reference/packages.md`](./docs/reference/packages.md) maps each folder to what it publishes.
+You need Node 24 and npm 11:
 
 ```sh
-git clone https://github.com/nylorun/agents.git
-cd agents
-npm run setup   # install both lockfiles and build the packages
-npm run dev     # build the Runtime and Studio images, run the examples' Tenant
+git clone https://github.com/nylorun/agents.git && cd agents
+npm run setup   # install and build the packages
+npm run dev     # run the examples' Tenant from source, rebuilding as you edit
 ```
 
-`npm run dev` rebuilds packages and images as you edit. The Tenant keeps running
-after you stop it, so sessions survive a source change; `npx nylorun down`
-stops it. Read [CONTRIBUTING.md](./CONTRIBUTING.md) for checks and workflow and
-[RELEASING.md](./guides/RELEASING.md) for publishing. The domain vocabulary is in
-[runtime/server/src/CONTEXT.md](./runtime/server/src/CONTEXT.md).
+Read [CONTRIBUTING.md](./CONTRIBUTING.md) for checks and pull requests.
 
 ## Community
 
-- [GitHub issues](https://github.com/nylorun/agents/issues) for bugs and requests
+- [Discussions](https://github.com/nylorun/agents/discussions) for questions and ideas
+- [Issues](https://github.com/nylorun/agents/issues) for bugs and feature requests
 - [SECURITY.md](./.github/SECURITY.md) to report a vulnerability privately
-- [CODE_OF_CONDUCT.md](./.github/CODE_OF_CONDUCT.md)
+- [Code of Conduct](./.github/CODE_OF_CONDUCT.md)
 
 ## License
 

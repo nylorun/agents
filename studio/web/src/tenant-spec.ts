@@ -208,7 +208,7 @@ export const LIMIT_GROUPS: readonly { title: string; limits: Readonly<Record<str
     title: "Tools",
     limits: {
       toolAttempts: "How many times a tool call is sent before it fails",
-      httpToolTimeoutMs: "The longest timeout an HTTP tool may ask for",
+      httpToolTimeoutMs: "No longer used: HTTP tools are no longer supported",
       mcpSnapshotBytes: "The most JSON a session pins of its MCP servers",
       mcpPreviewMs: "How long an MCP preview may take",
       mcpMetadataBytes: "The largest protected-resource metadata a preview reads",
@@ -246,6 +246,7 @@ export const LIMIT_GROUPS: readonly { title: string; limits: Readonly<Record<str
     title: "Sessions and flows",
     limits: {
       sessionQueuedMessages: "The most messages queued behind a running turn",
+      queuedStartMs: "How long queued messages wait for an Agent that refuses their turn",
       flowConcurrency: "The most effects one flow turn runs at once",
       flowMapItems: "The most items one map stage fans out to",
       flowLoopIterations: "The most iterations one loop stage runs",
@@ -408,7 +409,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
     {
       title: "Holds",
       rows: [
-        { label: "Agents", state: String(status.agents.length), tone: "idle", detail: "", tab: "manifests" },
+        { label: "Workspaces", state: String(status.workspaces.length), tone: "idle", detail: "" },
         {
           label: "Sessions",
           state: String(status.counts.sessions),
@@ -459,9 +460,10 @@ export function computeSections(
   skills?: SkillsView,
   agents?: number,
 ): ComputeSection[] {
-  const limits = sandbox.config.limits;
+  const effective = sandbox.effective;
+  const limits = effective.limits;
   const cluster = sandbox.cluster;
-  const placement = Object.entries(sandbox.config.placement ?? { "*": { hosts: ["harness-container", "sandbox"] } });
+  const placement = Object.entries(effective.placement ?? { "*": { hosts: ["harness-container", "sandbox"] } });
   return [
     {
       id: "sandbox",
@@ -480,7 +482,7 @@ export function computeSections(
               {
                 label: "Cluster",
                 value: `namespace ${cluster.namespace} · context ${cluster.context}`,
-                note: [cluster.ready ? "ready" : "not ready", cluster.controllerVersion && `controller ${cluster.controllerVersion}`]
+                note: [cluster.ready ? "ready" : "not ready", cluster.backend === "substrate" ? `Agent Substrate${cluster.atespace ? ` · atespace ${cluster.atespace}` : ""}` : cluster.controllerVersion && `controller ${cluster.controllerVersion}`]
                   .filter(Boolean)
                   .join(" · "),
                 tone: (cluster.ready ? "ok" : "warn") as Tone,
@@ -526,7 +528,7 @@ export function computeSections(
         { label: "Most resources", value: resourcesText(limits.resources) },
         { label: "Default resources", value: resourcesText(limits.defaultResources), note: "when it asks for none" },
         { label: "Idle", value: `Stops after ${limits.idle} without a turn` },
-        ...(sandbox.config.lifecycle ? [{ label: "Stop grace", value: sandbox.config.lifecycle.stopGrace }] : []),
+        ...(effective.lifecycle ? [{ label: "Stop grace", value: effective.lifecycle.stopGrace }] : []),
         ...(limits.environments !== undefined
           ? [
               {
@@ -571,6 +573,103 @@ export function computeSections(
         ]
       : []),
   ];
+}
+
+/** A size as the compute form shows it: `8GiB`, which the Runtime reads back. */
+export const sizeInput = (bytes: number) => bytesText(bytes).replaceAll(",", "").replace(" ", "");
+
+/** The Tenant's sandbox settings as stored: what `PUT /v1/tenant/sandbox` takes. */
+export type SandboxConfig = SandboxView["config"];
+/** The compute form's sandbox fields, as text. */
+export type SandboxForm = {
+  network: string;
+  cpus: string;
+  memory: string;
+  defaultCpus: string;
+  defaultMemory: string;
+  idle: string;
+  stopGrace: string;
+  environments: string;
+};
+
+/** The compute form's sandbox fields, filled with the configuration in force. */
+export function sandboxForm(sandbox: SandboxView): SandboxForm {
+  const { limits, lifecycle } = sandbox.effective;
+  return {
+    network: limits.network.join("\n"),
+    cpus: String(limits.resources.cpus),
+    memory: sizeInput(limits.resources.memoryMiB * MiB),
+    defaultCpus: String(limits.defaultResources.cpus),
+    defaultMemory: sizeInput(limits.defaultResources.memoryMiB * MiB),
+    idle: limits.idle,
+    stopGrace: lifecycle?.stopGrace ?? "",
+    environments: limits.environments === undefined ? "" : String(limits.environments),
+  };
+}
+
+/**
+ * The body that saves the compute form's sandbox fields: the Tenant's stored settings (`config`)
+ * with only the fields that changed set, so the rest (`placement`, any setting left to
+ * its default) stays as it was. A field cleared that has a default (idle, stop grace, most
+ * Agents) goes back to it. No body when nothing changed; an error when a changed field does not
+ * read.
+ */
+export function sandboxPut(
+  config: SandboxConfig,
+  initial: SandboxForm,
+  form: SandboxForm,
+): { put?: SandboxConfig; error?: string } {
+  const changed = (key: keyof SandboxForm) => form[key] !== initial[key];
+  if (!(Object.keys(initial) as (keyof SandboxForm)[]).some(changed)) return {};
+  const count = (text: string, what: string) => {
+    const value = parseLimit("count", text);
+    if (value === undefined) throw new Error(`${what} must be a whole number.`);
+    return value;
+  };
+  const memory = (text: string, what: string) => {
+    const value = parseLimit("sizeBytes", text);
+    if (value === undefined) throw new Error(`${what} must be a size such as 512MiB or 2GiB.`);
+    if (value % MiB !== 0) throw new Error(`${what} must be a whole number of MiB.`);
+    return `${value / MiB}MiB`;
+  };
+  try {
+    const limits = { ...config.limits };
+    if (changed("network")) limits.network = form.network.split(/[\s,]+/u).filter(Boolean);
+    for (const [key, cpus, size, what] of [
+      ["resources", "cpus", "memory", "Most"],
+      ["defaultResources", "defaultCpus", "defaultMemory", "Default"],
+    ] as const) {
+      if (!changed(cpus) && !changed(size)) continue;
+      limits[key] = {
+        ...limits[key],
+        ...(changed(cpus) ? { cpus: count(form[cpus], `${what} CPUs`) } : {}),
+        ...(changed(size) ? { memory: memory(form[size], `${what} memory`) } : {}),
+      };
+    }
+    if (changed("idle")) {
+      if (form.idle.trim()) limits.idle = form.idle.trim();
+      else delete limits.idle;
+    }
+    if (changed("environments")) {
+      if (form.environments.trim()) limits.environments = count(form.environments, "Most Agents");
+      else delete limits.environments;
+    }
+    const lifecycle = { ...config.lifecycle };
+    if (changed("stopGrace")) {
+      if (form.stopGrace.trim()) lifecycle.stopGrace = form.stopGrace.trim();
+      else delete lifecycle.stopGrace;
+    }
+    const { limits: _limits, lifecycle: _lifecycle, ...rest } = config;
+    return {
+      put: {
+        ...rest,
+        ...(Object.keys(limits).length > 0 ? { limits } : {}),
+        ...(Object.keys(lifecycle).length > 0 ? { lifecycle } : {}),
+      },
+    };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
 }
 
 // --- Tool policy --------------------------------------------------------------------------
@@ -630,14 +729,13 @@ export function globMatches(pattern: string, value: string): boolean {
 }
 
 /**
- * The rules that may decide a call of one tool of an Agent made from `manifest`: an MCP tool
- * (`server` and its own `tool` name), or an HTTP tool (`tool` alone). Strictest first. A rule
- * with `when` may match only some of its calls.
+ * The rules that may decide a call of one MCP tool of an Agent made from `manifest`: by `server`
+ * and its own `tool` name. Strictest first. A rule with `when` may match only some of its calls.
  */
 export function rulesFor(
   rules: readonly ToolRule[],
   manifest: string,
-  call: { tool?: string; server?: string; kind: "mcp" | "http" },
+  call: { tool?: string; server?: string; kind: "mcp" },
 ): ToolRule[] {
   return sortedRules(rules)
     .map(({ rule }) => rule)
@@ -657,8 +755,7 @@ export function ruleNote(rule: ToolRule): string {
 }
 
 /**
- * A manifest's spec with a note on each HTTP tool and MCP server that tool policy rules may
- * decide calls of: the strictest rule's note (or how many rules), toned by its effect. The rules
+ * A manifest's spec with a note on each MCP server that tool policy rules may decide calls of: the strictest rule's note (or how many rules), toned by its effect. The rules
  * are edited on the Tenant's page; here they are only read.
  */
 export function withPolicyNotes(
@@ -677,9 +774,7 @@ export function withPolicyNotes(
     ...section,
     rows: section.rows.map((row) => {
       let policy: { text: string; tone: Tone } | undefined;
-      if (section.id === "tools" && row.value.startsWith("HTTP"))
-        policy = note(rulesFor(rules, manifest, { tool: row.label, kind: "http" }), ruleNote);
-      else if (section.id === "mcp")
+      if (section.id === "mcp")
         policy = note(
           sortedRules(rules)
             .map(({ rule }) => rule)

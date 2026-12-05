@@ -1,5 +1,5 @@
 /**
- * Tool policy (R5 step 2). Every MCP and HTTP tool call of every harness is decided as core
+ * Tool policy. Every MCP tool call of every harness is decided as core
  * journals it (`harness-api/record.ts`), which each harness must do before it sends a call:
  * `deny` fails it to the model as `tool.denied`, unsent; `ask` holds the row until a person
  * approves it on the session; `allow` runs it. The Tool Gate sends only a call the journal holds
@@ -8,7 +8,7 @@
  * The rules are the Tenant's (`PUT /v1/tenant/tool-policy`, the `tool-policy` setting). A rule
  * matches a call when every selector it sets matches; the strictest matching rule decides
  * (`deny`, then `ask`, then `allow`), and a call no rule matches runs. A session pinned to a
- * manifest saved before R5 step 2 keeps its `approval: "always"` as an ask: no session loses
+ * manifest saved before the Tenant's tool policy keeps its `approval: "always"` as an ask: no session loses
  * the approval it was opened with. A policy that cannot be read refuses every call.
  *
  * A rule's `agent` matches the agent that calls: the session's root agent by its manifest's name,
@@ -16,8 +16,7 @@
  * for an agent covers the agents it uses as tools.
  *
  * A rule's `tool` matches the tool's identity (protocol 15): an MCP tool's own name on its
- * server (`server` names the server), an HTTP tool's declared name, a flow stage's key, an
- * operation the Runtime serves (`triggers`, `memory`, `schedule_wake`; D83), which only a rule of
+ * server (`server` names the server), a flow stage's key, an operation the Runtime serves (`triggers`, `memory`, `schedule_wake`), which only a rule of
  * `kind: "runtime"` matches. The name
  * a harness gave the model never matches. A stored rule whose `tool` has `__` in it (an MCP tool
  * named by its old model-facing `server__tool` name) makes the policy unreadable, so every call
@@ -32,17 +31,16 @@ import { canonical } from "../store/canonical.js";
 import type { Tx } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { turnManifestOf } from "../tenant/session.js";
-import { declaredHttpTool } from "./http-tool.js";
+import { runtimeOperationOf } from "@nylorun/core/engine";
 
 /** The `tenant_settings` key the policy is kept under. */
 export const TOOL_POLICY_SETTING = "tool-policy";
 
 /** A call as the policy reads it. */
 export interface PolicyCall {
-  readonly kind: "mcp" | "http" | "runtime";
+  readonly kind: "mcp" | "runtime";
   /**
-   * The tool's identity: an MCP tool's own name on its server, an HTTP tool's declared name, a
-   * flow stage's key.
+   * The tool's identity: an MCP tool's own name on its server, a flow stage's key.
    */
   readonly tool: string;
   /** The MCP server's name. */
@@ -91,14 +89,14 @@ export async function readToolPolicy(t: Pick<Tx, "getSetting">): Promise<ToolPol
 }
 
 /**
- * The decision for `request`, a session's MCP or HTTP tool call: the Tenant's rules and the
+ * The decision for `request`, a session's MCP tool call or a Runtime operation: the Tenant's rules and the
  * pinned manifest's `approval`. A policy that cannot be read refuses the call.
  */
 export async function toolCallDecision(
   t: Pick<Tx, "getSetting">,
   s: Session,
   request: HostEffect,
-  kind: "mcp" | "http" | "runtime",
+  kind: "mcp" | "runtime",
 ): Promise<PolicyDecision> {
   let rules: readonly ToolRule[];
   try {
@@ -122,17 +120,19 @@ export async function toolCallDecision(
  * session's Agent id (`s.agentId`), which protocol 16 made the Agent the session runs on
  * (`users/ada/desk` for the manifest `desk`).
  */
-export function policyCallOf(s: Pick<Session, "manifest">, request: HostEffect, kind: "mcp" | "http" | "runtime"): PolicyCall {
+export function policyCallOf(s: Pick<Session, "manifest">, request: HostEffect, kind: "mcp" | "runtime"): PolicyCall {
   const target = request.target;
+  // An operation the Runtime serves is read by its operation, however the harness named it.
+  const operation = kind === "runtime" ? runtimeOperationOf(target) : undefined;
   return {
     kind,
     tool:
-      target?.kind === "mcp" || target?.kind === "http"
-        ? target.tool
-        : target?.kind === "runtime"
-          ? target.operation
+      operation !== undefined
+        ? operation
+        : target?.kind === "mcp"
+          ? target.tool
           : (request.key ?? request.effectId),
-    ...(target?.kind === "mcp" ? { server: target.server } : {}),
+    ...(target?.kind === "mcp" && operation === undefined ? { server: target.server } : {}),
     agent: request.agent?.id ?? (s.manifest as { id: string }).id,
     ...(request.agent === undefined ? {} : { root: (s.manifest as { id: string }).id }),
     input: request.input,
@@ -140,7 +140,7 @@ export function policyCallOf(s: Pick<Session, "manifest">, request: HostEffect, 
   };
 }
 
-/** Decides `call` by `rules`; `pinnedAsk` adds the ask of a manifest saved before R5 step 2. */
+/** Decides `call` by `rules`; `pinnedAsk` adds the ask of a manifest saved before the Tenant's tool policy. */
 export function decide(rules: readonly ToolRule[], call: PolicyCall, pinnedAsk = false): PolicyDecision {
   let strictest: { effect: "allow" | "ask" | "deny"; reason?: string } | undefined = pinnedAsk
     ? {
@@ -158,22 +158,20 @@ export function decide(rules: readonly ToolRule[], call: PolicyCall, pinnedAsk =
 }
 
 /**
- * The pinned `approval: "always"` of the call's tool, in a manifest saved before R5 step 2: an
- * MCP tool's settings by its own name, an HTTP tool's declaration by its declared name.
+ * The pinned `approval: "always"` of the call's tool, in a manifest saved before the Tenant's tool policy: an
+ * MCP tool's settings by its own name.
  */
 export function pinnedApproval(manifest: AgentManifest, request: HostEffect): boolean {
   const target = request.target;
   if (target?.kind === "mcp")
     return mcpToolSettingsIn(manifest, request.agent?.id, target.server, target.tool).approval === "always";
-  if (target?.kind === "http")
-    return declaredHttpTool(manifest, request.agent?.id, target.tool)?.approval === "always";
   return false;
 }
 
 function matches(rule: ToolRule, call: PolicyCall): boolean {
   if (rule.kind !== undefined && rule.kind !== call.kind) return false;
-  // A runtime operation matches only a rule that names kind `runtime` (D83): rules written for
-  // MCP and HTTP tools keep their meaning.
+  // A runtime operation matches only a rule that names kind `runtime`: rules written for
+  // MCP tools keep their meaning.
   if (call.kind === "runtime" && rule.kind !== "runtime") return false;
   if (rule.tool !== undefined && !glob(rule.tool).test(call.tool)) return false;
   if (rule.server !== undefined && (call.server === undefined || !glob(rule.server).test(call.server))) return false;

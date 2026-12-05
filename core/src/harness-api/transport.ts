@@ -45,6 +45,11 @@ export const HostJoinRequestSchema = z.strictObject({
   podUid: z.string().regex(POD_UID_PATTERN),
   joinToken: z.string().min(1).max(JOIN_TOKEN_MAX),
   volumeId: z.string().regex(POD_UID_PATTERN).optional(),
+  /**
+   * The Tenant the pod's Agent is of (`NYLORUN_TENANT_ID`), for a Host serving several: sandbox
+   * ids are a Tenant's own. Absent, the Host's own Tenant.
+   */
+  tenantId: z.string().min(1).optional(),
 });
 export type HostJoinRequest = z.infer<typeof HostJoinRequestSchema>;
 

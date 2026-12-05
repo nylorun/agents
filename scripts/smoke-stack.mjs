@@ -16,7 +16,7 @@
 // `nylorun down` and `nylorun up` (the Compose files and the Tenant's data are kept),
 // checks that every file in the Host root belongs to this user (the bind
 // mount's UID/GID), and always ends with `nylorun local reset --yes`. The harness
-// (F6.2): it runs bash for an agent on a stub model, while the runtime container
+//: it runs bash for an agent on a stub model, while the runtime container
 // runs no child process. (Remote MCP through the gateway: scripts/smoke-failure.mjs.)
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -51,7 +51,7 @@ async function walk(dir) {
 
 /**
  * The history once it holds `n` events of `type`. `/items` reads the session's stream, which
- * the relay feeds from the record after commit (Durable Streams §7, §9.4), so it can trail the
+ * the relay feeds from the record after commit, so it can trail the
  * session view. The relay keeps a session's order: what the record holds before that event is
  * in the history too.
  */
@@ -67,7 +67,7 @@ const historyWith = (read, type, n = 1) =>
   );
 
 /**
- * The harness container (F6.2): status reports it remote and connected; it holds the harness
+ * The harness container: status reports it remote and connected; it holds the harness
  * token and nothing else; Restate's UI is not published. An agent with a sandbox runs its
  * tools in the harness: the runtime container runs only its own process.
  */
@@ -93,8 +93,8 @@ async function harnessChecks(stack, images, status) {
   for (const name of ["NYLORUN_GATES_TOKEN", "NYLORUN_OBJECT_STORE_SECRET_KEY", "NYLORUN_DATABASE_URL", "NYLORUN_KEYS_URL"])
     assert.equal(await printenv("harness", name), "", `the harness does not hold ${name}`);
 
-  // An agent with a sandbox: a session on an Agent made from a manifest with a virtual runtime
-  // (protocol 16).
+  // A session on an agent, in a workspace of its own: the harness runs its turn. Its sandbox,
+  // when it has one, is a pod on the Tenant's cluster; the pod suites (scripts/sandbox/) run those.
   const tenant = await stack.tenant();
   const stub = await startStubModel(stack, images.runtime);
   try {
@@ -110,14 +110,13 @@ async function harnessChecks(stack, images, status) {
       assert.ok(response.ok, `${method} ${path}: ${response.status} ${await response.text()}`);
     };
     await call("/v1/tenant/model", "PUT", { requestId: randomUUID(), idempotencyKey: randomUUID(), ...stub.model });
-    await call("/v1/agent-manifests/plugged", "PUT", {
+    await call("/v1/agents/plugged", "PUT", {
       requestId: randomUUID(),
       manifestSchemaVersion: 8,
       name: "plugged",
       harness: {},
-      runtime: { kind: "virtual" },
+      runtime: { kind: "none" },
     });
-    await call("/v1/agents/plugged", "PUT", { requestId: randomUUID(), manifest: "plugged" });
     await call("/v1/sessions/plugged", "PUT", {
       requestId: randomUUID(),
       agent: "plugged",
@@ -138,20 +137,12 @@ async function harnessChecks(stack, images, status) {
         { timeout: 120_000, interval: 500, message: `turn ${n} to settle` },
       );
     };
-    const bashed = await turn(1, 'call bash {"command":"echo from-the-harness > proof.txt && cat proof.txt"}');
-    assert.equal(bashed.status, "completed", JSON.stringify(bashed));
-    // The turn's `turn.completed`, which follows its `tool.completed` in the history.
-    const history = await historyWith(
-      () => runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/plugged/items"),
-      "turn.completed",
-    );
-    const results = history.items
-      .filter((item) => item.type === "tool.completed")
-      .map((item) => JSON.stringify(item.payload));
-    assert.ok(results.some((r) => r.includes("from-the-harness")), `bash ran: ${results}`);
+    const answered = await turn(1, "hello");
+    assert.equal(answered.status, "completed", JSON.stringify(answered));
+    await historyWith(() => runtimeGet(runtimeUrl, tenant.key, "/v1/sessions/plugged/items"), "turn.completed");
 
-    // Exit check (F6.2): the sandbox runs in the harness; the runtime container runs nothing
-    // but its own process. Compose's healthcheck (`node -e fetch(.../health)`) runs in the
+    // Exit check: the harness runs the turn; the runtime container runs nothing but its own
+    // process. Compose's healthcheck (`node -e fetch(.../health)`) runs in the
     // container too, every few seconds, so a process with its exact command does not count.
     const config = JSON.parse(await stack.compose(["config", "--format", "json"]));
     const [form, ...healthcheck] = config.services.runtime.healthcheck?.test ?? [];
@@ -161,15 +152,24 @@ async function harnessChecks(stack, images, status) {
         .trim()
         .split("\n")
         .slice(1);
-    const listed = await top("runtime");
-    const inRuntime = listed.filter((line) => line.trim().replace(/^\d+\s+/, "") !== healthcheck.join(" "));
+    // A healthcheck caught while it starts or exits has no command line yet (or any more) and is
+    // listed by its thread's name (`[MainThread]`), so one listing can count it. A process that
+    // runs beside the runtime is in every listing: sample until one shows the runtime alone.
+    const others = (lines) => lines.filter((line) => line.trim().replace(/^\d+\s+/, "") !== healthcheck.join(" "));
+    let listed = await top("runtime");
+    let inRuntime = others(listed);
+    for (let sample = 1; sample < 5 && inRuntime.length !== 1; sample += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      listed = await top("runtime");
+      inRuntime = others(listed);
+    }
     assert.equal(
       inRuntime.length,
       1,
       `the runtime container runs one process besides its healthcheck:\n${listed.join("\n")}`,
     );
     assert.match(inRuntime[0], /runtime\/server\/dist\/host\/main\.js/);
-    console.log("[stack] the harness runs bash; the runtime runs nothing but itself");
+    console.log("[stack] the harness runs the turn; the runtime runs nothing but itself");
   } finally {
     await stub.remove();
   }
@@ -216,7 +216,7 @@ try {
       await printenv("gateway", "NYLORUN_GATES_TOKEN"),
       "the runtime and the gateway share the gates token",
     );
-    // The Object store (F8.1): only the runtime and the gateway hold RustFS's credential.
+    // The Object store: only the runtime and the gateway hold RustFS's credential.
     const storeKey = await printenv("runtime", "NYLORUN_OBJECT_STORE_SECRET_KEY");
     assert.match(storeKey, /^[0-9a-f]{64}$/, "the runtime holds the Object store's secret key");
     assert.equal(await printenv("gateway", "NYLORUN_OBJECT_STORE_SECRET_KEY"), storeKey);
@@ -224,7 +224,7 @@ try {
     const mounted = (await stack.compose(["exec", "-T", "gateway", "ls", "-A", "/nylorun"])).trim();
     assert.equal(mounted, "keys\ntenant", "the gateway mounts only the Tenant directory and the vault key");
 
-    // Custody (F4.2): the vault key and the Host root's secrets are hidden from the runtime
+    // Custody: the vault key and the Host root's secrets are hidden from the runtime
     // container, and no file it can read holds the key.
     const vaultKey = (await readFile(join(home, "keys", "vault-kek"), "utf8")).trim();
     assert.equal(Buffer.from(vaultKey, "base64").length, 32, "nylorun start wrote the vault key");
@@ -263,7 +263,7 @@ console.log(JSON.stringify(found));
     assert.deepEqual(
       { postgres: readyBody.checks.postgres, restate: readyBody.checks.restate, s2: readyBody.checks.s2 },
       { postgres: true, restate: true, s2: undefined },
-      "/ready checks Postgres and Restate, never S2 (D48)",
+      "/ready checks Postgres and Restate, never S2",
     );
 
     // Restate loaded the key whose public half the Runtime was given.
@@ -289,7 +289,7 @@ console.log(JSON.stringify(found));
     const hello = await (await studio.get("/_studio/hello")).json();
     assert.equal(hello.tenant?.id, tenant.id, "Studio serves the Host's Tenant");
 
-    // Embedding (Studio §8): the origins set at start may frame the dashboard, and a
+    // Embedding: the origins set at start may frame the dashboard, and a
     // Tenant-limited token becomes a bearer session that reaches that Tenant only.
     assert.deepEqual(status.studio.embedOrigins, embedOrigins, "status lists the embed origins");
     const shell = await fetch(`${studio.origin}/tenants/${tenant.id}?embed=1`);

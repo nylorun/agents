@@ -1,12 +1,12 @@
 /**
  * Harness API v4 (the harness boundary, protocol 15): the messages between
  * core and a harness. A run is a lease on one session's segment; core records, the harness runs
- * the engine. Who executes what: the harness runs model, MCP, HTTP and sandbox calls and its own
+ * the engine. Who executes what: the harness runs model, MCP and sandbox calls and its own
  * tools (our engine's skill, artifact and deferred-tool tools among them, over the
  * `definition.file` and artifact seams), writes the model's instructions, names the session's MCP
  * tools and shapes tool results; core runs flow work, linked sessions, delegation journaling,
  * settle and takeover, and routes each tool call by its target (`EffectTarget`: its kind, and an
- * MCP or HTTP tool's identity). Each message's type is inferred from its schema (`schema.ts`),
+ * MCP tool's identity). Each message's type is inferred from its schema (`schema.ts`),
  * which a socket validates it with.
  */
 import type { z } from "zod";
@@ -53,7 +53,7 @@ export type ReleaseReason = z.infer<typeof ReleaseReasonSchema>;
  * outputs folder stores nothing (protocol 15), and `plan.updated` when the agent calls its
  * built-in `update_plan` tool, and `engine.diagnostic` when an agent's declarations leave it
  * something to say instead of choose, such as MCP tools past the deferral threshold of an agent
- * that does not declare tool search (ADR-100; both additive within v5).
+ * that does not declare tool search (both additive within v5).
  */
 export const HARNESS_CLAIMS = [
   "environment.state",

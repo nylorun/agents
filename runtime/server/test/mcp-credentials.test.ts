@@ -1,7 +1,7 @@
 /**
- * R2b C1 and C2, end to end over the Runtime API, with the credentials in Agents' vaults: header map credentials, gateway routing (`via`),
- * the identity header, and a `401` the model sees as `credential_rejected`, for remote MCP servers
- * and HTTP tools alike. With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes every call
+ * MCP credentials, end to end over the Runtime API, with the credentials in Agents' vaults: header map credentials, gateway routing (`via`),
+ * the identity header, and a `401` the model sees as `credential_rejected`, for remote MCP servers.
+ * With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes every call
  * (`gates/tool-gate-credentials.test.ts`); otherwise the Tenant does, in process.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { Agent, createClient, http, type AgentsClient } from "@nylorun/agents";
+import { Agent, createClient, type AgentsClient } from "@nylorun/agents";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, writeSecret, type AgentSource, type DeployOptions } from "./support/agents.js";
@@ -21,10 +21,8 @@ const API_KEY = "vendor-api-key-plaintext-1a2b3c4d";
 const APP_KEY = "vendor-app-key-plaintext-5e6f7a8b";
 const GATEWAY_KEY = "gateway-key-plaintext-9c0d1e2f";
 const REJECTED_TOKEN = "rejected-token-plaintext-3a4b5c6d";
-const BILLING_KEY = "billing-key-plaintext-7e8f9a0b";
 /** The URL the gateway manifest names; nothing listens there. */
 const VENDOR_URL = "https://vendor.test/mcp";
-const BILLING_URL = "https://billing.test/refunds";
 
 interface Seen {
   readonly method?: string;
@@ -60,20 +58,6 @@ async function mcpServer(options: { reject?: boolean } = {}) {
   });
   await listen(server);
   return { url: `${origin(server)}/mcp`, seen, calls: () => seen.filter((item) => item.method === "tools/call") };
-}
-
-/** An HTTP tool's service: `/refunds` answers, `/locked` answers `401`. */
-async function httpService() {
-  const seen: Seen[] = [];
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    for await (const _ of req) void _;
-    const path = new URL(req.url ?? "/", "http://x").pathname;
-    seen.push({ path, headers: req.headers });
-    if (path === "/locked") return void res.writeHead(401, { "content-type": "text/plain" }).end(`no ${req.headers["x-api-key"]}`);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ refundId: "r-1" }));
-  });
-  await listen(server);
-  return { url: origin(server), seen };
 }
 
 /**
@@ -184,30 +168,38 @@ let client: AgentsClient;
 let keyed: Awaited<ReturnType<typeof mcpServer>>;
 let rejecting: Awaited<ReturnType<typeof mcpServer>>;
 let gateway: Awaited<ReturnType<typeof mcpServer>>;
-let service: Awaited<ReturnType<typeof httpService>>;
 let revokedList: Awaited<ReturnType<typeof revokedGateway>>;
 let revokedCall: Awaited<ReturnType<typeof revokedGateway>>;
 let revokedText: Awaited<ReturnType<typeof revokedGateway>>;
 let prefixing: Awaited<ReturnType<typeof prefixingGateway>>;
 /** The URL the prefixed server's manifests name; the gateway reaches it. */
 const X_URL = "https://x.test/mcp";
-/** An HTTP tool's fixed name in a folder; nothing listens there. */
-const DELEGATE_URL = "https://tools.bot.nylorun/delegate";
 /** Ada's own Agent, guarded for her sessions. */
 const ADA = "users/ada";
 
 /** Saves `agent` as an agent manifest and makes an Agent of it, with `options`' secrets. */
 async function register(agent: AgentSource, options: DeployOptions = {}) {
-  await deploy(runtime.url, runtime.headers(), agent, options);
+  const made = await deploy(runtime.url, runtime.headers(), agent, options);
+  agentOf[made.id] = "manifest" in agent ? agent.manifest.id : agent.id;
 }
 
 let sessions = 0;
-/** Opens a session on Agent `agent` for `owner`, has the model call `tool`, and waits for the turn. */
-async function run(agent: string, tool: string, owner = "u:ada") {
+/** The agent each workspace `register` made runs, when the workspace has another id. */
+const agentOf: Record<string, string> = {};
+/**
+ * Opens a session in workspace `workspace` (on the agent `register` made it for) for `owner`, has
+ * the model call `tool`, and waits for the turn.
+ */
+async function run(workspace: string, tool: string, owner = "u:ada") {
   next = tool;
   seenByModel = undefined;
   sessions += 1;
-  const session = await client.createSession({ id: `cred-${sessions}`, agent, ownerUserId: owner });
+  const session = await client.createSession({
+    id: `cred-${sessions}`,
+    agent: agentOf[workspace] ?? workspace,
+    workspace,
+    ownerUserId: owner,
+  });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -228,12 +220,7 @@ async function run(agent: string, tool: string, owner = "u:ada") {
 }
 
 beforeAll(async () => {
-  [keyed, rejecting, gateway, service] = await Promise.all([
-    mcpServer(),
-    mcpServer({ reject: true }),
-    mcpServer(),
-    httpService(),
-  ]);
+  [keyed, rejecting, gateway] = await Promise.all([mcpServer(), mcpServer({ reject: true }), mcpServer()]);
   [revokedList, revokedCall, revokedText] = await Promise.all([
     revokedGateway({ list: "revoked" }),
     revokedGateway({ call: "meta" }),
@@ -242,8 +229,7 @@ beforeAll(async () => {
   prefixing = await prefixingGateway();
   runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-  const input = z.object({ orderId: z.string() });
-  // A manifest header with a credential header's name loses to the credential (R2b C2). The
+  // A manifest header with a credential header's name loses to the credential. The
   // MCP servers name no credential: the vault's secret for their URL is theirs.
   await register(
     Agent({ id: "keyed" }).mcp({
@@ -289,7 +275,9 @@ beforeAll(async () => {
     });
   }
   // Through a gateway that prefixes tool names (#494): an allowlist of the server's own names, with
-  // the prefix on the Agent's secret; and a manifest slot's via, whose value write adds the prefix.
+  // the prefix on the workspace's secret; and a manifest slot's via. Each workspace's secrets are
+  // written before a session opens in it, when it has no slots to fill: whole, as the slot and the
+  // value write would make them.
   await register(
     Agent({ id: "prefixed" }).mcp({ x: { type: "streamable-http", url: X_URL, tools: { "*": { enabled: false }, echo: { enabled: true } } } }).build(),
     {
@@ -300,13 +288,13 @@ beforeAll(async () => {
   );
   await register(Agent({ id: "prefixed-slot" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
     runtime: { kind: "none", secrets: { x: { type: "headers", url: X_URL, via: prefixing.url } } },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, toolPrefix: "x-" } as never },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
   // The folder names how the gateway lists tools (the slot's toolPrefix) and this installation
   // binds where requests go (the value write's via, `secret-routing`).
   await register(Agent({ id: "routed-folder" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
     runtime: { kind: "none", secrets: { x: { type: "headers", url: X_URL, toolPrefix: "x-" } } },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url } },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
   // The write's via wins over the slot's; the slot's prefix over the write's.
   await register(Agent({ id: "routed-override" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
@@ -314,50 +302,8 @@ beforeAll(async () => {
       kind: "none",
       secrets: { x: { type: "headers", url: X_URL, via: "https://unreachable.test/mcp/x", toolPrefix: "x-" } },
     },
-    secrets: { x: { headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "y-" } },
+    secrets: { x: { type: "headers", url: X_URL, headers: { "x-gateway-key": GATEWAY_KEY }, via: prefixing.url, toolPrefix: "x-" } },
   });
-  // An HTTP tool whose folder URL is a fixed name, routed to the real service by the write.
-  await register(
-    Agent({ id: "routed-http" })
-      .tools(
-        http({ name: "delegate", input, url: DELEGATE_URL, credential: "delegate" }),
-        http({ name: "order", input, url: "https://tools.bot.nylorun/orders/{orderId}", credential: "orders" }),
-      )
-      .build(),
-    {
-      runtime: {
-        kind: "none",
-        secrets: {
-          delegate: { type: "headers", url: DELEGATE_URL },
-          orders: { type: "bearer", url: "https://tools.bot.nylorun/orders/{orderId}" },
-        },
-      },
-      secrets: {
-        delegate: { headers: { "x-api-key": BILLING_KEY }, via: `${service.url}/refunds` },
-        orders: { value: BILLING_KEY, via: `${service.url}/refunds` },
-      },
-    },
-  );
-  // The HTTP tools name their credentials: slots of the manifest's runtime section, whose values
-  // the Agent's vault holds (protocol 16).
-  await register(
-    Agent({ id: "billing" })
-      .tools(
-        http({ name: "refund", input, url: BILLING_URL, credential: "billing" }),
-        http({ name: "locked", input, url: `${service.url}/locked`, credential: "locked" }),
-      )
-      .build(),
-    {
-      runtime: {
-        kind: "none",
-        secrets: {
-          billing: { type: "headers", url: BILLING_URL, via: `${service.url}/refunds`, identity: { header: "x-user-id" } },
-          locked: { type: "headers", url: `${service.url}/locked` },
-        },
-      },
-      secrets: { billing: { headers: { "x-api-key": BILLING_KEY } }, locked: { headers: { "x-api-key": BILLING_KEY } } },
-    },
-  );
 });
 
 afterAll(async () => {
@@ -411,21 +357,9 @@ describe("a credential with via (a gateway)", () => {
     }
   });
 
-  it("sends an HTTP tool's call to its via, with the identity header", async () => {
-    const before = service.seen.length;
-    const result = await run("billing", "refund");
-    expect(result.completed).toEqual([expect.objectContaining({ output: { refundId: "r-1" } })]);
-    const [request] = service.seen.slice(before);
-    expect(service.seen.length - before).toBe(1);
-    expect(request).toMatchObject({ path: "/refunds" });
-    expect(request!.headers["x-api-key"]).toBe(BILLING_KEY);
-    expect(request!.headers["x-user-id"]).toBe("u:ada");
-    expect(request!.headers["nylorun-session-id"]).toBeDefined();
-    expect(result.history).not.toContain(BILLING_KEY);
-  });
 });
 
-describe("a 401 (R2b C1)", () => {
+describe("a 401", () => {
   it("gives the model credential_rejected for an MCP tool call, once, with a diagnostic", async () => {
     const result = await run(ADA, "locked__echo", "u:ada");
     expect(result.status).toBe("completed");
@@ -443,25 +377,11 @@ describe("a 401 (R2b C1)", () => {
     expect(result.history).not.toContain(REJECTED_TOKEN);
   });
 
-  it("gives the model credential_rejected for an HTTP tool, once, without the answer's body", async () => {
-    const before = service.seen.length;
-    const result = await run("billing", "locked");
-    expect(result.status).toBe("completed");
-    expect(seenByModel).toMatchObject({ status: "failed", payload: { kind: "failed", code: "credential_rejected" } });
-    expect(result.completed).toEqual([
-      expect.objectContaining({
-        error: expect.objectContaining({ code: "credential_rejected", server: "locked" }),
-      }),
-    ]);
-    expect(result.completed[0]!.error).not.toHaveProperty("vault");
-    expect(service.seen.length - before).toBe(1);
-    expect(result.history).not.toContain(BILLING_KEY);
-  });
 });
 
 describe("the secret routes", () => {
   it("list a headers credential's names, via and identity header, never a value", async () => {
-    const listed = await fetch(`${runtime.url}/v1/agents/vendor/secrets`, {
+    const listed = await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, {
       headers: runtime.headers(),
     }).then((response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>);
     expect(listed.secrets).toContainEqual(
@@ -474,7 +394,7 @@ describe("the secret routes", () => {
         identity: { header: "x-user-id" },
       }),
     );
-    for (const secret of [API_KEY, APP_KEY, GATEWAY_KEY, BILLING_KEY])
+    for (const secret of [API_KEY, APP_KEY, GATEWAY_KEY])
       expect(JSON.stringify(listed)).not.toContain(secret);
   });
 
@@ -492,7 +412,7 @@ describe("the secret routes", () => {
       expect(refused.status, key).toBe(400);
     }
     expect(
-      ((await fetch(`${runtime.url}/v1/agents/vendor/secrets`, { headers: runtime.headers() }).then((response) =>
+      ((await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, { headers: runtime.headers() }).then((response) =>
         response.json(),
       )) as { secrets: { name: string }[] }).secrets.map((item) => item.name),
     ).toEqual(["vendor"]);
@@ -582,7 +502,7 @@ describe("a gateway's tool prefix (#494)", () => {
 
   it("shows the prefix on the secret, never on the Agent's manifest slot", async () => {
     const secrets = (agent: string) =>
-      fetch(`${runtime.url}/v1/agents/${agent}/secrets`, { headers: runtime.headers() }).then(
+      fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
         (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
       );
     for (const agent of ["prefixed", "prefixed-slot"])
@@ -590,9 +510,9 @@ describe("a gateway's tool prefix (#494)", () => {
         expect.objectContaining({ name: "x", via: prefixing.url, toolPrefix: "x-" }),
       );
     const view = await fetch(`${runtime.url}/v1/agents/prefixed-slot`, { headers: runtime.headers() }).then(
-      (response) => response.json() as Promise<{ runtime: { secrets: Record<string, Record<string, unknown>> } }>,
+      (response) => response.json() as Promise<{ manifest: { runtime: { secrets: Record<string, Record<string, unknown>> } } }>,
     );
-    expect(view.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, via: prefixing.url });
+    expect(view.manifest.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, via: prefixing.url });
   });
 
   it("refuses a prefix without via", async () => {
@@ -608,7 +528,7 @@ describe("a gateway's tool prefix (#494)", () => {
 
 describe("routing the installation binds, naming the folder declares (secret-routing)", () => {
   const secrets = (agent: string) =>
-    fetch(`${runtime.url}/v1/agents/${agent}/secrets`, { headers: runtime.headers() }).then(
+    fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
     );
 
@@ -636,48 +556,18 @@ describe("routing the installation binds, naming the folder declares (secret-rou
     expect((await secrets("routed-override")).secrets).toEqual([
       expect.objectContaining({ name: "x", via: prefixing.url, toolPrefix: "x-" }),
     ]);
-    const one = await fetch(`${runtime.url}/v1/agents/routed-folder/secrets/x`, { headers: runtime.headers() }).then(
+    const one = await fetch(`${runtime.url}/v1/workspaces/routed-folder/secrets/x`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<Record<string, unknown>>,
     );
     expect(one).toMatchObject({ name: "x", type: "headers", binding: { url: X_URL }, via: prefixing.url, toolPrefix: "x-" });
     expect(JSON.stringify(one)).not.toContain(GATEWAY_KEY);
     const view = await fetch(`${runtime.url}/v1/agents/routed-folder`, { headers: runtime.headers() }).then(
-      (response) => response.json() as Promise<{ runtime: { secrets: Record<string, Record<string, unknown>> } }>,
+      (response) => response.json() as Promise<{ manifest: { runtime: { secrets: Record<string, Record<string, unknown>> } } }>,
     );
-    expect(view.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, toolPrefix: "x-" });
+    expect(view.manifest.runtime.secrets.x).toEqual({ type: "headers", url: X_URL, toolPrefix: "x-" });
   });
 
-  it("answers a write whose prefix differs from the slot's with the slot's", async () => {
-    const written = await writeSecret(runtime.url, runtime.headers(), "routed-override", "x", {
-      headers: { "x-gateway-key": GATEWAY_KEY },
-      via: prefixing.url,
-      toolPrefix: "z-",
-    });
-    expect(written.status).toBe(200);
-    expect(written.body).toMatchObject({ via: prefixing.url, toolPrefix: "x-" });
-  });
-
-  it("sends an HTTP tool's call to the write's via, the credential chosen by the folder's URL", async () => {
-    const before = service.seen.length;
-    const result = await run("routed-http", "delegate");
-    expect(result.completed).toEqual([expect.objectContaining({ output: { refundId: "r-1" } })]);
-    expect(service.seen.length - before).toBe(1);
-    const [request] = service.seen.slice(before);
-    expect(request).toMatchObject({ path: "/refunds" });
-    expect(request!.headers["x-api-key"]).toBe(BILLING_KEY);
-    expect(result.history).not.toContain(BILLING_KEY);
-  });
-
-  it("still refuses a via for an HTTP tool whose URL has path parameters", async () => {
-    const before = service.seen.length;
-    const result = await run("routed-http", "order");
-    expect(result.completed).toEqual([
-      expect.objectContaining({ error: expect.objectContaining({ code: "http.credential", message: expect.stringContaining("{field} URL parameters") }) }),
-    ]);
-    expect(service.seen.length).toBe(before);
-  });
-
-  it("refuses via on a shell slot, a prefix with no via anywhere, and a via the manifest's rules refuse", async () => {
+  it("refuses via on a shell secret, a prefix with no via, and a via the rules refuse", async () => {
     await register(Agent({ id: "routed-refusals" }).mcp({ x: { type: "streamable-http", url: X_URL } }).build(), {
       runtime: {
         kind: "none",
@@ -686,11 +576,13 @@ describe("routing the installation binds, naming the folder declares (secret-rou
     });
     const write = (name: string, body: Record<string, unknown>) =>
       writeSecret(runtime.url, runtime.headers(), "routed-refusals", name, body as never);
-    expect((await write("PLAIN", { value: "v", via: prefixing.url })).status).toBe(400);
-    expect((await write("x", { headers: { "x-k": "k" }, toolPrefix: "x-" })).status).toBe(400);
+    const headers = { type: "headers", url: X_URL, headers: { "x-k": "k" } };
+    expect((await write("PLAIN", { type: "environment_variable", value: "v", via: prefixing.url })).status).toBe(400);
+    expect((await write("x", { ...headers, toolPrefix: "x-" })).status).toBe(400);
     for (const via of ["https://gateway.test/mcp?user=ada", "https://u:p@gateway.test/mcp", "http://gateway.test/mcp"])
-      expect((await write("x", { headers: { "x-k": "k" }, via })).status, via).toBe(400);
+      expect((await write("x", { ...headers, via })).status, via).toBe(400);
     // The same body with a via is accepted.
-    expect((await write("x", { headers: { "x-k": "k" }, via: prefixing.url, toolPrefix: "x-" })).status).toBe(200);
+    expect((await write("x", { ...headers, via: prefixing.url, toolPrefix: "x-" })).status).toBe(200);
   });
+
 });

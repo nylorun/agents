@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runStackCommand } from "../../src/stack/commands.js";
 import { stackPaths } from "../../src/stack/paths.js";
-import { agentManifestsCommand } from "../../src/client/agent-manifests.js";
 import { agentsCommand } from "../../src/client/agents.js";
+import { workspacesCommand } from "../../src/client/workspaces.js";
 import {
   bearerIn,
   fakeDocker,
@@ -34,53 +34,40 @@ const psUp = {
 };
 
 const view = {
-  manifestHash: "h",
-  harness: "nylorun",
   attention: [],
   desired: "on",
   compute: { state: "ready" },
-  runtime: { harness: "nylorun", lifecycle: {} },
   limits: {
     artifacts: { fileBytes: 1, totalBytes: 1 },
     skills: { totalBytes: 1 },
     disk: { versionBytes: 1, versionEntries: 1 },
   },
-  slots: [],
-  forkedFrom: null,
+  sandbox: null,
+  deleteAt: null,
   lastUsedAt: "2026-10-03T00:00:00.000Z",
   createdAt: "2026-10-03T00:00:00.000Z",
   updatedAt: "2026-10-03T00:00:00.000Z",
 };
-const AGENTS = [
+const WORKSPACES = [
   {
     ...view,
     id: "team-a/proj-42",
-    manifest: "box",
-    resolvedVersion: 1,
-    tracking: "tracking",
-    targetVersion: null,
-    waitingFor: null,
-    failedVersion: null,
-    startCheck: null,
-    kind: "virtual",
+    keep: true,
+    kind: "pod",
+    sandboxAgent: { name: "box", version: 1 },
     owner: "alice",
-    labels: { project: "acme" },
+    metadata: { project: "acme" },
     state: "working",
     sessions: [{ id: "s1", ownerUserId: "alice", status: "running", activeTurnId: "t1" }],
   },
   {
     ...view,
-    id: "user-7",
-    manifest: "box@2",
-    resolvedVersion: 2,
-    tracking: "pinned",
-    targetVersion: 3,
-    waitingFor: "start",
-    failedVersion: null,
-    startCheck: null,
-    kind: "pod",
+    id: "ws_01",
+    keep: false,
+    kind: "none",
+    sandboxAgent: null,
     owner: null,
-    labels: {},
+    metadata: {},
     state: "sleeping",
     sessions: [],
   },
@@ -90,7 +77,7 @@ const MANIFESTS = [
     name: "box",
     version: 2,
     hash: "h2",
-    manifest: { manifestSchemaVersion: 8, name: "box", harness: { instructions: ["Help."] }, runtime: { kind: "virtual" } },
+    manifest: { manifestSchemaVersion: 8, name: "box", harness: { instructions: ["Help."] }, runtime: { kind: "pod" } },
     savedBy: { actor: "application" },
     createdAt: "2026-10-03T00:00:00.000Z",
     agents: 2,
@@ -106,8 +93,8 @@ const MANIFESTS = [
   },
 ];
 
-/** A running Tenant whose Runtime answers the Agent and agent manifest routes. */
-async function running(options: { up?: boolean } = {}) {
+/** A running Tenant whose Runtime answers the agent and workspace routes. */
+async function running(options: { up?: boolean; features?: readonly string[] } = {}) {
   const home = await temporaryHome();
   const keys: FakeKeys = new Map();
   const operate = fakeOperate(() => keys);
@@ -120,7 +107,7 @@ async function running(options: { up?: boolean } = {}) {
         status: "ok",
         version: "0.10.0-beta",
         hostId: hostId(home),
-        protocol: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION, features: [...PROTOCOL_FEATURES] },
+        protocol: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION, features: [...(options.features ?? PROTOCOL_FEATURES)] },
       });
     if (url.endsWith("/ready")) return readyResponse();
     if (url.endsWith("/_studio/login-tokens")) return json({ token: "t" }, 201);
@@ -129,51 +116,26 @@ async function running(options: { up?: boolean } = {}) {
       return bearerIn(keys.values(), init)
         ? json({ kind: "application" })
         : json({ status: "rejected", code: "not_found", message: "Not found" }, 404);
-    if (path === "/v1/agents") return json({ agents: AGENTS });
-    if (path === "/v1/agent-manifests") return json({ manifests: MANIFESTS });
-    if (path === "/v1/agent-manifests/box" && init?.method === "DELETE")
-      return json({ status: "rejected", code: "manifest_in_use", message: "Agents were made from it." }, 409);
-    if (path === "/v1/agent-manifests/gone" && init?.method === "DELETE") return json({ name: "gone", deleted: false });
-    if (path === "/v1/agent-manifests/box/versions/2") return json(MANIFESTS[0]);
-    if (path === "/v1/agents/team-a%2Fproj-42/fork") {
-      const body = JSON.parse(String(init!.body));
-      const plan = {
-        source: "team-a/proj-42",
-        id: body.id,
-        kind: "virtual",
-        manifest: { name: "box", version: 2 },
-        disk: body.dryRun ? "latest" : 4,
-        setup: false,
-        secrets: { copied: ["GH_TOKEN"], dropped: [], missing: ["PYPI"] },
-        changes: [],
-        sessions: 1,
-      };
-      return json(body.dryRun ? { dryRun: true, plan } : { agent: { ...AGENTS[0], id: body.id }, plan }, body.dryRun ? 200 : 201);
-    }
-    if (path === "/v1/agents/users%2Falice" && init?.method === "PUT") {
+    if (path === "/v1/workspaces" && (init?.method ?? "GET") === "GET") return json({ workspaces: WORKSPACES });
+    if (path === "/v1/workspaces" && init?.method === "POST") {
       const body = JSON.parse(String(init.body));
-      return json({ ...AGENTS[0], id: "users/alice", manifest: body.manifest, owner: body.owner ?? null, labels: body.labels ?? {} }, 201);
+      return json({ ...WORKSPACES[1], id: "ws_02", metadata: body.metadata ?? {}, keep: body.keep ?? true }, 201);
     }
-    if (path === "/v1/agents/team-a%2Fproj-42/secrets/GH_TOKEN") return json({ name: "GH_TOKEN" });
-    if (path.startsWith("/v1/agents/bot/secrets/")) return json({ name: path.split("/").at(-1) });
-    if (path === "/v1/agents/user-7" && init?.method === "GET") return json(AGENTS[1]);
-    if (path === "/v1/agents/user-7" && init?.method === "PUT") {
+    if (path === "/v1/agents") return json({ manifests: MANIFESTS });
+    if (path === "/v1/agents/box" && init?.method === "DELETE")
+      return json({ status: "rejected", code: "agent_in_use", message: "A session runs a version of it." }, 409);
+    if (path === "/v1/agents/gone" && init?.method === "DELETE") return json({ name: "gone", deleted: false });
+    if (path === "/v1/agents/box/versions/2") return json(MANIFESTS[0]);
+    if (path === "/v1/agents/box/source/diff") return json({ name: "box", from: 1, to: 2, added: [], removed: [], changed: [] });
+    if (path === "/v1/workspaces/users%2Falice" && init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
-      if (new URL(url).searchParams.get("dryRun") === "true")
-        return json({
-          dryRun: true,
-          plan: { agent: "user-7", manifest: body.manifest, from: 2, to: 3, tracking: "tracking", applies: "next_start", changes: [], missingSecrets: [], dormantSecrets: [], refusals: [], sessions: 0 },
-        });
-      const version = Number(/@(\d+)$/.exec(body.manifest)?.[1] ?? 3);
-      return json({ ...AGENTS[1], manifest: body.manifest, tracking: body.manifest.includes("@") ? "pinned" : "tracking", targetVersion: version === 2 ? null : version, waitingFor: version === 2 ? null : "start" });
+      return json({ ...WORKSPACES[0], id: "users/alice", owner: body.owner ?? null, metadata: body.metadata ?? {}, keep: body.keep ?? true }, 201);
     }
-    if (path === "/v1/agents/user-7/restart") {
-      const body = JSON.parse(String(init!.body));
-      return json({ ...AGENTS[1], resolvedVersion: body.retry ? 2 : 3, targetVersion: null, waitingFor: null });
-    }
-    if (path === "/v1/agents/team-a%2Fproj-42" && init?.method === "DELETE")
-      return json({ id: "team-a/proj-42", deleted: true });
-    if (path.startsWith("/v1/agents/") && init?.method === "DELETE") return json({ id: "x", deleted: false });
+    if (path === "/v1/workspaces/team-a%2Fproj-42/secrets/GH_TOKEN") return json({ name: "GH_TOKEN" });
+    if (path.startsWith("/v1/workspaces/bot/secrets/")) return json({ name: path.split("/").at(-1) });
+    if (path === "/v1/workspaces/team-a%2Fproj-42" && init?.method === "DELETE")
+      return json({ id: "team-a/proj-42", deleted: true, sessions: 1 });
+    if (path.startsWith("/v1/workspaces/") && init?.method === "DELETE") return json({ id: "x", deleted: false, sessions: 0 });
     return undefined;
   });
   const deps = testDeps(home, { docker, fetch });
@@ -184,22 +146,22 @@ async function running(options: { up?: boolean } = {}) {
   return { home, deps, fetch, docker, keys };
 }
 
-describe("nylorun agents", () => {
-  it("list prints the Tenant's Agents with the application key cli, put once and kept in the Host root", async () => {
+describe("nylorun workspaces", () => {
+  it("list prints the Tenant's workspaces with the application key cli, put once and kept in the Host root", async () => {
     const { home, deps, fetch, docker, keys } = await running();
-    expect(await agentsCommand(deps, ["list", "--label", "project=acme", "--state", "working", "--manifest", "box"])).toBe(0);
+    expect(await workspacesCommand(deps, ["list", "--metadata", "project=acme", "--state", "working", "--keep"])).toBe(0);
     expect(deps.lines).toEqual([
-      "ID              MANIFEST          KIND     STATE     SESSIONS  OWNER  LABELS",
-      "team-a/proj-42  box@1 tracks      virtual  working   1         alice  project=acme",
-      "user-7          box@2 → 3 pinned  pod      sleeping  0         -      -",
+      "ID              KEEP  KIND  SANDBOX  STATE     SESSIONS  OWNER  METADATA",
+      "team-a/proj-42  yes   pod   box@1    working   1         alice  project=acme",
+      "ws_01           no    none  -        sleeping  0         -      -",
     ]);
-    const request = fetch.requests.find((item) => item.url.includes("/v1/agents"))!;
+    const request = fetch.requests.find((item) => item.url.includes("/v1/workspaces"))!;
     // The SDK checks the Runtime's protocol once, before its first request.
     expect(fetch.requests.filter((item) => item.url.endsWith("/health")).length).toBeGreaterThan(0);
     const query = new URL(request.url).searchParams;
-    expect(query.getAll("label")).toEqual(["project=acme"]);
+    expect(query.get("metadata.project")).toBe("acme");
     expect(query.get("state")).toBe("working");
-    expect(query.get("manifest")).toBe("box");
+    expect(query.get("keep")).toBe("true");
     const headers = new Headers(request.init?.headers);
     expect(headers.get("authorization")).toBe(`Bearer ${keys.get("cli")!.key}`);
     expect(headers.get("nylorun-protocol")).toBe(String(PROTOCOL_VERSION));
@@ -213,99 +175,66 @@ describe("nylorun agents", () => {
     });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     // A later command reuses the kept keys: no second put.
-    expect(await agentsCommand(deps, ["list"])).toBe(0);
+    expect(await workspacesCommand(deps, ["list"])).toBe(0);
     expect(docker.calls.filter((args) => args.includes("keys"))).toHaveLength(2);
   });
 
-  it("list --json prints the Agents, and --outdated (or --behind) asks for those moving to another version", async () => {
+  it("list --json prints the workspaces, and --no-keep asks for those sessions made for themselves", async () => {
     const { deps, fetch } = await running();
-    expect(await agentsCommand(deps, ["list", "--json"])).toBe(0);
-    expect(JSON.parse(deps.lines.join("\n"))).toEqual(AGENTS);
-    for (const flag of ["--outdated", "--behind"]) {
-      fetch.requests.length = 0;
-      expect(await agentsCommand(deps, ["list", flag, "--json"])).toBe(0);
-      const request = fetch.requests.find((item) => new URL(item.url).pathname === "/v1/agents")!;
-      expect(new URL(request.url).searchParams.get("outdated")).toBe("true");
-    }
+    expect(await workspacesCommand(deps, ["list", "--json"])).toBe(0);
+    expect(JSON.parse(deps.lines.join("\n"))).toEqual(WORKSPACES);
+    fetch.requests.length = 0;
+    expect(await workspacesCommand(deps, ["list", "--no-keep", "--json"])).toBe(0);
+    const request = fetch.requests.find((item) => new URL(item.url).pathname === "/v1/workspaces")!;
+    expect(new URL(request.url).searchParams.get("keep")).toBe("false");
   });
 
-  it("pins, tracks, plans a move, and restarts an Agent on its pending version (track T3)", async () => {
-    const { deps, fetch } = await running();
-    expect(await agentsCommand(deps, ["pin", "user-7", "2"])).toBe(0);
-    const pinned = fetch.requests.filter((item) => item.init?.method === "PUT" && item.url.includes("/v1/agents/user-7")).at(-1)!;
-    expect(JSON.parse(String(pinned.init!.body))).toMatchObject({ manifest: "box@2" });
-    expect(deps.errors.at(-1)).toBe("Agent user-7 runs box@2 pinned on Tenant home-root.");
-    expect(await agentsCommand(deps, ["track", "user-7"])).toBe(0);
-    const tracked = fetch.requests.filter((item) => item.init?.method === "PUT" && item.url.includes("/v1/agents/user-7")).at(-1)!;
-    expect(JSON.parse(String(tracked.init!.body))).toMatchObject({ manifest: "box" });
-    expect(deps.errors.at(-1)).toBe(
-      "Agent user-7 runs box@2 → 3 tracks on Tenant home-root; version 3 applies at its pod's next start (nylorun agents restart user-7 applies it now).",
-    );
-    deps.lines.length = 0;
-    expect(await agentsCommand(deps, ["put", "user-7", "--manifest", "box", "--dry-run"])).toBe(0);
-    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ from: 2, to: 3, applies: "next_start" });
-    expect(await agentsCommand(deps, ["restart", "user-7"])).toBe(0);
-    expect(deps.errors.at(-1)).toBe("Agent user-7 runs box@3 pinned on Tenant home-root.");
-    expect(await agentsCommand(deps, ["restart", "user-7", "--retry"])).toBe(0);
-    const retried = fetch.requests.filter((item) => item.url.endsWith("/restart")).at(-1)!;
-    expect(JSON.parse(String(retried.init!.body))).toMatchObject({ retry: true });
-    await expect(agentsCommand(deps, ["pin", "user-7", "two"])).rejects.toMatchObject({ exitCode: 2 });
-  });
-
-  it("puts an Agent from a manifest, with its owner and labels", async () => {
-    const { deps, fetch } = await running();
-    expect(await agentsCommand(deps, ["put", "users/alice", "--manifest", "box@2", "--owner", "alice", "--label", "team=a"])).toBe(0);
-    const put = fetch.requests.find((item) => item.init?.method === "PUT" && item.url.includes("/v1/agents/"))!;
-    expect(new URL(put.url).pathname).toBe("/v1/agents/users%2Falice");
-    expect(JSON.parse(String(put.init!.body))).toEqual({
-      requestId: expect.any(String),
-      manifest: "box@2",
-      owner: "alice",
-      labels: { team: "a" },
-    });
-    expect(deps.errors).toEqual(["Agent users/alice runs box@1 tracks on Tenant home-root."]);
-    await expect(agentsCommand(deps, ["put", "a", "--manifest", "no/such"])).rejects.toMatchObject({ exitCode: 2 });
-  });
-
-  it("rm deletes an Agent by an id with slashes, and says when there is none", async () => {
-    const { deps, fetch } = await running();
-    expect(await agentsCommand(deps, ["rm", "team-a/proj-42"])).toBe(0);
-    expect(deps.lines).toEqual(["Deleted Agent team-a/proj-42: its sandbox, files and vault."]);
-    const request = fetch.requests.find((item) => item.init?.method === "DELETE")!;
-    expect(new URL(request.url).pathname).toBe("/v1/agents/team-a%2Fproj-42");
-    expect(await agentsCommand(deps, ["rm", "ghost"])).toBe(1);
-    expect(deps.errors).toEqual(["No Agent ghost on Tenant home-root."]);
-  });
-
-  it("forks an Agent, plans a fork, and says which slots to set", async () => {
+  it("puts a workspace with its owner, metadata and keep, and creates one with an id the Runtime makes", async () => {
     const { deps, fetch } = await running();
     expect(
-      await agentsCommand(deps, ["fork", "team-a/proj-42", "team-a/proj-43", "--manifest", "box@2", "--disk", "empty", "--secrets", "none", "--dry-run"]),
+      await workspacesCommand(deps, ["put", "users/alice", "--owner", "alice", "--metadata", "team=a", "--no-keep"]),
     ).toBe(0);
-    const planned = fetch.requests.find((item) => item.url.endsWith("/fork"))!;
-    expect(JSON.parse(String(planned.init!.body))).toEqual({
-      id: "team-a/proj-43",
-      manifest: "box@2",
-      disk: "empty",
-      secrets: "none",
-      dryRun: true,
+    const put = fetch.requests.find((item) => item.init?.method === "PUT" && item.url.includes("/v1/workspaces/"))!;
+    expect(new URL(put.url).pathname).toBe("/v1/workspaces/users%2Falice");
+    expect(JSON.parse(String(put.init!.body))).toEqual({
+      requestId: expect.any(String),
+      owner: "alice",
+      metadata: { team: "a" },
+      keep: false,
     });
-    expect(JSON.parse(deps.lines.join("\n")).secrets.missing).toEqual(["PYPI"]);
-    deps.lines.length = 0;
-    expect(await agentsCommand(deps, ["fork", "team-a/proj-42", "team-a/proj-43"])).toBe(0);
-    expect(deps.errors).toEqual([
-      "Forked Agent team-a/proj-42 into team-a/proj-43 on Tenant home-root: box@2, disk version 4, 1 secrets copied.",
-      "  set before use: PYPI (nylorun agents secrets put team-a/proj-43 <name>)",
-    ]);
-    await expect(agentsCommand(deps, ["fork", "team-a/proj-42", "x", "--disk", "soon"])).rejects.toMatchObject({ exitCode: 2 });
+    expect(deps.errors).toEqual(["Workspace users/alice on Tenant home-root."]);
+    deps.errors.length = 0;
+    expect(await workspacesCommand(deps, ["create", "--metadata", "team=b"])).toBe(0);
+    const created = fetch.requests.find((item) => item.init?.method === "POST" && item.url.endsWith("/v1/workspaces"))!;
+    expect(JSON.parse(String(created.init!.body))).toMatchObject({ metadata: { team: "b" } });
+    expect(deps.errors).toEqual(["Made workspace ws_02 on Tenant home-root."]);
+  });
+
+  it("rm deletes a workspace by an id with slashes, with its sessions, and says when there is none", async () => {
+    const { deps, fetch } = await running();
+    expect(await workspacesCommand(deps, ["rm", "team-a/proj-42"])).toBe(0);
+    expect(deps.lines).toEqual(["Deleted workspace team-a/proj-42: 1 session, its sandbox, files and vault."]);
+    const request = fetch.requests.find((item) => item.init?.method === "DELETE")!;
+    expect(new URL(request.url).pathname).toBe("/v1/workspaces/team-a%2Fproj-42");
+    expect(await workspacesCommand(deps, ["rm", "ghost"])).toBe(1);
+    expect(deps.errors).toEqual(["No workspace ghost on Tenant home-root."]);
+  });
+
+  it("refuses the verbs a workspace has no counterpart for", async () => {
+    const { deps } = await running();
+    for (const verb of ["pin", "track", "fork", "restart", "triggers", "runs", "memories"])
+      await expect(workspacesCommand(deps, [verb, "x"])).rejects.toMatchObject({
+        exitCode: 2,
+        message: expect.stringMatching(new RegExp(`^nylorun workspaces ${verb} was removed: `)),
+      });
   });
 
   it("writes a slot's value from standard input", async () => {
     const { deps, fetch } = await running();
     const piped = { ...deps, stdin: { isTTY: false, text: async () => "ghp_example\n" } };
-    expect(await agentsCommand(piped, ["secrets", "put", "team-a/proj-42", "GH_TOKEN"])).toBe(0);
+    expect(await workspacesCommand(piped, ["secrets", "put", "team-a/proj-42", "GH_TOKEN"])).toBe(0);
     const written = fetch.requests.find((item) => item.url.endsWith("/secrets/GH_TOKEN"))!;
-    expect(new URL(written.url).pathname).toBe("/v1/agents/team-a%2Fproj-42/secrets/GH_TOKEN");
+    expect(new URL(written.url).pathname).toBe("/v1/workspaces/team-a%2Fproj-42/secrets/GH_TOKEN");
     expect(JSON.parse(String(written.init!.body))).toMatchObject({ value: "ghp_example" });
   });
 
@@ -313,21 +242,70 @@ describe("nylorun agents", () => {
     const { deps, fetch } = await running();
     const piped = { ...deps, stdin: { isTTY: false, text: async () => "sk-example\n" } };
     expect(
-      await agentsCommand(piped, ["secrets", "put", "bot", "DELEGATE", "--via", "https://bot.example.com/delegate", "--tool-prefix", "x-"]),
+      await workspacesCommand(piped, ["secrets", "put", "bot", "DELEGATE", "--via", "https://bot.example.com/delegate", "--tool-prefix", "x-"]),
     ).toBe(0);
     const written = fetch.requests.find((item) => item.url.endsWith("/secrets/DELEGATE"))!;
     expect(JSON.parse(String(written.init!.body))).toMatchObject({ value: "sk-example", via: "https://bot.example.com/delegate", toolPrefix: "x-" });
     const file = join(mkdtempSync(join(tmpdir(), "nylorun-secret-")), "web.json");
     writeFileSync(file, JSON.stringify({ headers: { "x-litellm-api-key": "sk-x" } }));
-    expect(await agentsCommand(deps, ["secrets", "put", "bot", "WEB_KEY", file, "--via", "http://localhost:4100/mcp/web"])).toBe(0);
+    expect(await workspacesCommand(deps, ["secrets", "put", "bot", "WEB_KEY", file, "--via", "http://localhost:4100/mcp/web"])).toBe(0);
     const slot = fetch.requests.find((item) => item.url.endsWith("/secrets/WEB_KEY"))!;
     expect(JSON.parse(String(slot.init!.body))).toMatchObject({ headers: { "x-litellm-api-key": "sk-x" }, via: "http://localhost:4100/mcp/web" });
   });
 
   it("never starts a stopped Tenant", async () => {
     const { deps, docker } = await running({ up: false });
-    await expect(agentsCommand(deps, ["list"])).rejects.toMatchObject({ exitCode: 3 });
+    await expect(workspacesCommand(deps, ["list"])).rejects.toMatchObject({ exitCode: 3 });
     expect(docker.streamed).toEqual([]);
+  });
+
+  it("checks its arguments", async () => {
+    const { deps } = await running();
+    await expect(workspacesCommand(deps, [])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(workspacesCommand(deps, ["rm"])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(workspacesCommand(deps, ["list", "--metadata", "nokey"])).rejects.toMatchObject({ exitCode: 2 });
+  });
+});
+
+describe("nylorun agents", () => {
+  it("list prints each agent's latest version, kind, harness and sessions", async () => {
+    const { deps } = await running();
+    expect(await agentsCommand(deps, ["list"])).toBe(0);
+    expect(deps.lines).toEqual([
+      "NAME  VERSION  KIND  HARNESS         SESSIONS",
+      "box   2        pod   nylorun         2",
+      "desk  1        none  nylorun (flow)  0",
+    ]);
+  });
+
+  it("get reads a version by name@n, diff compares two, and rm says when an agent is in use or gone", async () => {
+    const { deps, fetch } = await running();
+    expect(await agentsCommand(deps, ["get", "box@2"])).toBe(0);
+    expect(fetch.requests.some((item) => item.url.endsWith("/v1/agents/box/versions/2"))).toBe(true);
+    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ name: "box", version: 2 });
+    deps.lines.length = 0;
+    expect(await agentsCommand(deps, ["diff", "box", "1", "2"])).toBe(0);
+    expect(fetch.requests.some((item) => item.url.endsWith("/v1/agents/box/source/diff?from=1&to=2"))).toBe(true);
+    await expect(agentsCommand(deps, ["diff", "box", "one", "2"])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(agentsCommand(deps, ["rm", "box"])).rejects.toThrow(/A session runs a version of it \(agent_in_use\)\. HTTP 409\./);
+    expect(await agentsCommand(deps, ["rm", "gone"])).toBe(1);
+    expect(deps.errors).toEqual(["No agent gone on Tenant home-root."]);
+  });
+
+  it("refuses the verbs of the Agents of protocol 16–18, naming nylorun workspaces", async () => {
+    const { deps, fetch } = await running();
+    const before = fetch.requests.length;
+    for (const verb of ["put", "stop", "reset", "snapshot", "restore", "secrets", "events", "delete-version"])
+      await expect(agentsCommand(deps, [verb, "x"])).rejects.toMatchObject({
+        exitCode: 2,
+        message: `Agents are definitions now; this is nylorun workspaces ${verb}.`,
+      });
+    for (const verb of ["pin", "track", "fork", "restart", "triggers", "runs", "memories"])
+      await expect(agentsCommand(deps, [verb, "x"])).rejects.toMatchObject({
+        exitCode: 2,
+        message: expect.stringMatching(new RegExp(`^nylorun agents ${verb} was removed: `)),
+      });
+    expect(fetch.requests.length).toBe(before);
   });
 
   it("checks its arguments", async () => {
@@ -335,28 +313,6 @@ describe("nylorun agents", () => {
     await expect(agentsCommand(deps, [])).rejects.toMatchObject({ exitCode: 2 });
     await expect(agentsCommand(deps, ["rm"])).rejects.toMatchObject({ exitCode: 2 });
     await expect(agentsCommand(deps, ["save", "agent.json"])).rejects.toMatchObject({ exitCode: 2 });
-    await expect(agentsCommand(deps, ["list", "--label", "nokey"])).rejects.toMatchObject({ exitCode: 2 });
-  });
-});
-
-describe("nylorun agent-manifests", () => {
-  it("list prints each manifest's latest version, kind, harness and Agents", async () => {
-    const { deps } = await running();
-    expect(await agentManifestsCommand(deps, ["list"])).toBe(0);
-    expect(deps.lines).toEqual([
-      "NAME  VERSION  KIND     HARNESS         AGENTS",
-      "box   2        virtual  nylorun         2",
-      "desk  1        none     nylorun (flow)  0",
-    ]);
-  });
-
-  it("get reads a version by name@n, and rm says when a manifest is in use or gone", async () => {
-    const { deps, fetch } = await running();
-    expect(await agentManifestsCommand(deps, ["get", "box@2"])).toBe(0);
-    expect(fetch.requests.some((item) => item.url.endsWith("/v1/agent-manifests/box/versions/2"))).toBe(true);
-    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ name: "box", version: 2 });
-    await expect(agentManifestsCommand(deps, ["rm", "box"])).rejects.toThrow(/Agents were made from it \(manifest_in_use\)\. HTTP 409\./);
-    expect(await agentManifestsCommand(deps, ["rm", "gone"])).toBe(1);
-    expect(deps.errors).toEqual(["No agent manifest gone on Tenant home-root."]);
+    await expect(agentsCommand(deps, ["get", "no/such"])).rejects.toMatchObject({ exitCode: 2 });
   });
 });

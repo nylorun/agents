@@ -68,7 +68,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agent-manifests": {
+  "GET /v1/agents": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -126,7 +126,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "PUT /v1/agent-manifests/bot": {
+  "PUT /v1/agents/bot": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -145,7 +145,7 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+      "message": "[\n  {\n    \"code\": \"invalid_type\",\n    \"expected\": \"object\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
     },
     "application-browser": {
       "status": 403,
@@ -157,16 +157,16 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+      "message": "[\n  {\n    \"code\": \"invalid_type\",\n    \"expected\": \"object\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
     },
     "subject-read": {
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -174,10 +174,10 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -185,10 +185,10 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -205,7 +205,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agent-manifests/bot": {
+  "GET /v1/agents/bot": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -263,7 +263,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agent-manifests/bot/versions": {
+  "GET /v1/agents/bot/versions": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -321,7 +321,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agent-manifests/bot/versions/1": {
+  "GET /v1/agents/bot/versions/1": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -379,7 +379,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agent-manifests/missing": {
+  "GET /v1/agents/missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -397,8 +397,8 @@
     "application": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "application-browser": {
       "status": 403,
@@ -409,14 +409,14 @@
     "subject": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "subject-read": {
       "status": 404,
       "contentType": "application/json",
-      "code": "manifest_not_found",
-      "message": "No agent manifest is named missing."
+      "code": "agent_not_found",
+      "message": "No agent is named missing."
     },
     "token": {
       "status": 403,
@@ -443,7 +443,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "DELETE /v1/agent-manifests/missing": {
+  "DELETE /v1/agents/missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -476,10 +476,10 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -487,10 +487,10 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -498,10 +498,10 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agent-manifests:write required",
+      "message": "Scope agents:publish required",
       "details": {
         "scopes": [
-          "agent-manifests:write"
+          "agents:publish"
         ]
       }
     },
@@ -813,12 +813,16 @@
       }
     },
     "token": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "management": {
       "status": 403,
@@ -902,7 +906,74 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/sessions/s1/items": {
+  "DELETE /v1/sessions/missing": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own required",
+      "details": {
+        "scopes": [
+          "sessions:own"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "DELETE /v1/sessions?metadata.matrix=none": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -963,6 +1034,71 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
+  "GET /v1/sessions/s1/items": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own required",
+      "details": {
+        "scopes": [
+          "sessions:own"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
   "GET /v1/sessions/s1/events": {
     "none": {
       "status": 401,
@@ -1004,12 +1140,16 @@
       }
     },
     "token": {
-      "status": 200,
-      "contentType": "text/event-stream"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "token-browser": {
-      "status": 200,
-      "contentType": "text/event-stream"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "management": {
       "status": 403,
@@ -1141,12 +1281,16 @@
       }
     },
     "token": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "management": {
       "status": 403,
@@ -1299,7 +1443,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents": {
+  "GET /v1/workspaces": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -1327,207 +1471,27 @@
     "subject": {
       "status": 200,
       "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/agents?label=project=acme": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/agents?limit=1": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "PUT /v1/agents/bot": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 400,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 400,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
     },
     "subject-read": {
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
         ]
       }
     },
     "token": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
+      "status": 200,
+      "contentType": "application/json"
     },
     "token-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
+      "status": 200,
+      "contentType": "application/json"
     },
     "management": {
       "status": 403,
@@ -1542,7 +1506,133 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "PUT /v1/agents/team%2Fagent-missing": {
+  "GET /v1/workspaces?metadata.project=acme": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "token-browser": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "GET /v1/workspaces?limit=1": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "token-browser": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "POST /v1/workspaces": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -1579,34 +1669,34 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -1623,368 +1713,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents/team%2Fagent-missing": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "subject-read": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "token": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "token-browser": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/agents/team%2Fagent-missing/events": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "POST /v1/agents/team%2Fagent-missing/stop": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "subject-read": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "POST /v1/agents/team%2Fagent-missing/reset": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "subject-read": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "POST /v1/agents/team%2Fagent-missing/snapshot": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
-    },
-    "subject-read": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "POST /v1/agents/team%2Fagent-missing/restore": {
+  "PUT /v1/workspaces/team%2Fagent-missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2021,34 +1750,34 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2065,7 +1794,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "POST /v1/agents/team%2Fagent-missing/fork": {
+  "PATCH /v1/workspaces/team%2Fagent-missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2102,34 +1831,34 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2146,7 +1875,145 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents/team%2Fagent-missing/versions": {
+  "GET /v1/workspaces/team%2Fagent-missing": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "workspace_not_found",
+      "message": "No workspace has the id team/agent-missing."
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "workspace_not_found",
+      "message": "No workspace has the id team/agent-missing."
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "workspace_not_found",
+      "message": "No workspace has the id team/agent-missing."
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "workspace_not_found",
+      "message": "No workspace has the id team/agent-missing."
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "GET /v1/workspaces/team%2Fagent-missing/events": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "POST /v1/workspaces/team%2Fagent-missing/stop": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2180,22 +2047,39 @@
       "message": "Agent not found"
     },
     "subject-read": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "token": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "token-browser": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Agent not found"
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "management": {
       "status": 403,
@@ -2210,7 +2094,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "DELETE /v1/agents/team%2Fagent-missing/versions/1": {
+  "POST /v1/workspaces/team%2Fagent-missing/reset": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2247,34 +2131,34 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2291,7 +2175,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "DELETE /v1/agents/team%2Fagent-missing": {
+  "POST /v1/workspaces/team%2Fagent-missing/snapshot": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2307,195 +2191,10 @@
       "message": "The credential is not valid here"
     },
     "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "token-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "scope_required",
-      "message": "Scope agents:write required",
-      "details": {
-        "scopes": [
-          "agents:write"
-        ]
-      }
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/agents/agent-1": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/agents/agent-1/events": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "POST /v1/agents/agent-1/stop": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 400,
+      "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Agent agent-1 is of kind none: only a pod Agent stops and resets"
+      "message": "Agent not found"
     },
     "application-browser": {
       "status": 403,
@@ -2504,43 +2203,43 @@
       "message": "Application keys are not accepted from browsers"
     },
     "subject": {
-      "status": 400,
+      "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Agent agent-1 is of kind none: only a pod Agent stops and resets"
+      "message": "Agent not found"
     },
     "subject-read": {
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2557,7 +2256,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "POST /v1/agents/agent-1/fork": {
+  "POST /v1/workspaces/team%2Fagent-missing/restore": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2594,34 +2293,34 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2638,7 +2337,159 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents/agent-1/versions": {
+  "GET /v1/workspaces/team%2Fagent-missing/versions": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "DELETE /v1/workspaces/team%2Fagent-missing/versions/1": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Agent not found"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
+    },
+    "token-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "DELETE /v1/workspaces/team%2Fagent-missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2668,16 +2519,39 @@
       "contentType": "application/json"
     },
     "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "token": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
     },
     "management": {
       "status": 403,
@@ -2692,7 +2566,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents/agent-1/secrets": {
+  "GET /v1/workspaces/agent-1": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2722,8 +2596,17 @@
       "contentType": "application/json"
     },
     "subject-read": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
     },
     "token": {
       "status": 200,
@@ -2746,7 +2629,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/agents/agent-1/secrets/missing": {
+  "GET /v1/workspaces/agent-1/events": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2762,10 +2645,8 @@
       "message": "The credential is not valid here"
     },
     "application": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Secret not found"
+      "status": 200,
+      "contentType": "application/json"
     },
     "application-browser": {
       "status": 403,
@@ -2774,28 +2655,29 @@
       "message": "Application keys are not accepted from browsers"
     },
     "subject": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Secret not found"
+      "status": 200,
+      "contentType": "application/json"
     },
     "subject-read": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Secret not found"
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
     },
     "token": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Secret not found"
+      "status": 200,
+      "contentType": "application/json"
     },
     "token-browser": {
-      "status": 404,
-      "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Secret not found"
+      "status": 200,
+      "contentType": "application/json"
     },
     "management": {
       "status": 403,
@@ -2810,7 +2692,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "PUT /v1/agents/agent-1/secrets/token": {
+  "POST /v1/workspaces/agent-1/stop": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2829,7 +2711,7 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "[\n  {\n    \"code\": \"invalid_type\",\n    \"expected\": \"object\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+      "message": "Workspace agent-1 is of kind none: only a pod workspace stops and resets"
     },
     "application-browser": {
       "status": 403,
@@ -2841,40 +2723,40 @@
       "status": 400,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "[\n  {\n    \"code\": \"invalid_type\",\n    \"expected\": \"object\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+      "message": "Workspace agent-1 is of kind none: only a pod workspace stops and resets"
     },
     "subject-read": {
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
@@ -2891,7 +2773,133 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "DELETE /v1/agents/agent-1/secrets/missing": {
+  "GET /v1/workspaces/agent-1/versions": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "token-browser": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "GET /v1/workspaces/agent-1/secrets": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
+      "details": {
+        "scopes": [
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "token-browser": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "GET /v1/workspaces/agent-1/secrets/missing": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2928,34 +2936,186 @@
       "status": 403,
       "contentType": "application/json",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope sessions:own or workspaces:read or workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "sessions:own",
+          "workspaces:read",
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Secret not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Secret not found"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "PUT /v1/workspaces/agent-1/secrets/token": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 400,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 400,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "[\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [],\n    \"message\": \"Invalid input: expected object, received array\"\n  }\n]"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
         ]
       }
     },
     "token": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
         ]
       }
     },
     "token-browser": {
       "status": 403,
       "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"agents:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
       "code": "scope_required",
-      "message": "Scope agents:write required",
+      "message": "Scope workspaces:write required",
       "details": {
         "scopes": [
-          "agents:write"
+          "workspaces:write"
+        ]
+      }
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "DELETE /v1/workspaces/agent-1/secrets/missing": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Secret not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Secret not found"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
+    },
+    "token": {
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
+        ]
+      }
+    },
+    "token-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"insufficient_scope\", scope=\"workspaces:write\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "scope_required",
+      "message": "Scope workspaces:write required",
+      "details": {
+        "scopes": [
+          "workspaces:write"
         ]
       }
     },
@@ -3212,12 +3372,16 @@
       }
     },
     "token": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Session not found"
     },
     "management": {
       "status": 403,
@@ -4811,6 +4975,74 @@
       "message": "A management key acts as itself, never for a subject"
     }
   },
+  "GET /v1/tenant/workspace-events": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "token": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "token-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "management": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
   "GET /v1/tenant/budgets": {
     "none": {
       "status": 401,
@@ -5528,6 +5760,144 @@
     "management": {
       "status": 200,
       "contentType": "application/json"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/tenant/audit": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "token": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "token-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "management": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "POST /v1/tenant/audit/studio-sign-in": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "This is the Management API: it takes a management key, not an application key"
+    },
+    "token": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "token-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "This route is not available when acting for a subject",
+      "details": {
+        "scopes": []
+      }
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Only Studio's key records a Studio sign-in"
     },
     "management-subject": {
       "status": 403,
@@ -9402,6 +9772,774 @@
     }
   },
   "POST /v1/access/signing-keys/rotate": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agent-manifests": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "PUT /v1/agent-manifests/bot": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "POST /v1/agents/bot/fork": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "POST /v1/agents/bot/restart": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agents/bot/events": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agents/bot/secrets": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agents/bot/triggers": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agents/bot/runs": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/agents/bot/memories": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/runs/stream": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "POST /v1/webhooks/ep-missing": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "subject-read": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "token-browser": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management": {
+      "status": 404,
+      "contentType": "application/json",
+      "code": "request_rejected",
+      "message": "Route not found"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "subject_invalid",
+      "message": "A management key acts as itself, never for a subject"
+    }
+  },
+  "GET /v1/tenant/agent-events": {
     "none": {
       "status": 401,
       "contentType": "application/json",

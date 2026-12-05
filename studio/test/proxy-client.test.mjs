@@ -59,9 +59,9 @@ test("createTenantClient strips the SDK bearer and targets the Tenant proxy", as
   const { calls, fetcher } = recorder((url) =>
     url.endsWith("/health")
       ? Response.json({
-          protocol: { min: 1, max: 99, features: ["admin-status", "studio-principal", "artifacts", "management-api", "resource-server", "model-inputs", "flat-manifest", "harness-boundary", "agents", "session-queue", "usage-by-kind"] },
+          protocol: { min: 1, max: 99, features: ["admin-status", "studio-principal", "artifacts", "management-api", "resource-server", "model-inputs", "flat-manifest", "harness-boundary", "workspaces", "session-pinned", "session-queue", "usage-by-kind"] },
         })
-      : Response.json({ agents: [] }),
+      : Response.json({ manifests: [] }),
   );
   const client = createTenantClient("tn_1", { origin: "http://localhost:4170", fetcher });
   await client.agents.list();

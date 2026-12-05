@@ -8,7 +8,7 @@
 #
 #   docker build -f runtime/Dockerfile -t nylorun-runtime:dev .
 #
-# The image keeps the repository layout under /app (runtime/server, runtime/harness,
+# The image keeps the repository layout under /app (runtime/server, harness,
 # core), so the workspace links in node_modules resolve.
 #
 # The image runs as a non-root user. Compose overrides it with
@@ -16,11 +16,11 @@
 # bind-mounted Host root belong to the developer. Node and npx stay in the
 # image for stdio MCP servers.
 #
-# tini is installed for sandbox pods (F7.2): they copy /usr/bin/tini-static, node
+# tini is installed for sandbox pods: they copy /usr/bin/tini-static, node
 # and /engine from this image into the pod and run the engine under it as PID 1
 # (`tini -g -- node /nylo/engine/harness.mjs --service harness`), so any glibc workload image can host it.
 # /engine is the pod's engine bundled into one script plus the one native addon it loads
-# (ADR-92 §5): 12 files instead of /app's ~30,000, which every pod start used to copy.
+#: 12 files instead of /app's ~30,000, which every pod start used to copy.
 
 ARG NODE_IMAGE=node:24-bookworm-slim
 
@@ -30,7 +30,7 @@ FROM scratch AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY core/package.json core/
-COPY runtime/harness/package.json runtime/harness/
+COPY harness/package.json harness/
 COPY sdks/agents/package.json sdks/agents/
 COPY sdks/admin/package.json sdks/admin/
 COPY runtime/server/package.json runtime/server/
@@ -46,31 +46,30 @@ WORKDIR /app
 COPY --from=manifests /app ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --ignore-scripts --no-audit --no-fund \
-      --workspace core --workspace runtime/harness --workspace runtime/server
+      --workspace core --workspace harness --workspace runtime/server
 COPY scripts/check-typescript-version.mjs scripts/
 COPY scripts/lib/repo.mjs scripts/lib/
 COPY core/tsconfig.json core/
 COPY core/src core/src
 COPY core/scripts core/scripts
-COPY runtime/harness/tsconfig.json runtime/harness/
-COPY runtime/harness/src runtime/harness/src
+COPY harness/tsconfig.json harness/
+COPY harness/src harness/src
 COPY runtime/server/tsconfig.json runtime/server/
 COPY runtime/server/scripts/build-openapi.mjs runtime/server/scripts/copy-migrations.mjs runtime/server/scripts/bundle-harness.mjs runtime/server/scripts/
 COPY runtime/server/src runtime/server/src
 RUN npm run build --workspace core \
- && npm run build --workspace runtime/harness \
+ && npm run build --workspace harness \
  && npm run build --workspace runtime/server \
  && node runtime/server/scripts/bundle-harness.mjs /engine
 
-# Install scripts run here: optional native addons (zstd, lzma for the virtual
-# shell) fetch prebuilt binaries. When one cannot, npm drops that optional
-# dependency and the shell reports the format as unsupported.
+# Install scripts run here: optional native addons fetch prebuilt binaries. When
+# one cannot, npm drops that optional dependency.
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY --from=manifests /app ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --omit=dev --no-audit --no-fund \
-      --workspace core --workspace runtime/harness --workspace runtime/server
+      --workspace core --workspace harness --workspace runtime/server
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production \
@@ -87,10 +86,10 @@ WORKDIR /app
 COPY --from=deps /app/package.json ./
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/core/package.json core/
-COPY --from=deps /app/runtime/harness/package.json runtime/harness/
+COPY --from=deps /app/harness/package.json harness/
 COPY --from=deps /app/runtime/server/package.json runtime/server/
 COPY --from=build /app/core/dist core/dist
-COPY --from=build /app/runtime/harness/dist runtime/harness/dist
+COPY --from=build /app/harness/dist harness/dist
 COPY --from=build /app/runtime/server/dist runtime/server/dist
 # The bundled pod engine and its zstd addon, built for this image's platform (the deps stage).
 # npm drops the optional addon where it can't build it; the engine then reports zstd unsupported.

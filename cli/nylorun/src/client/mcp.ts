@@ -1,42 +1,45 @@
 /**
- * `nylorun tenant mcp inspect <url>`: a remote MCP server's tools before an agent names it (R2b
- * C12), through the Management API (`POST /v1/tenant/mcp/preview`) of the installation
- * `target.ts` picks. It never starts a local Tenant, and the Runtime never calls a tool. `--agent <id>`
- * sends that Agent's credential for the URL (protocol 16; it replaced `--environment`, which
- * replaced `--vault`); an Agent's secrets are written on the Runtime API
- * (`client.agents.secrets.put` of `@nylorun/agents`). Its `connect` subcommand (MCP OAuth) was
+ * `nylorun tenant mcp inspect <url>`: a remote MCP server's tools before an agent names it,
+ * through the Management API (`POST /v1/tenant/mcp/preview`) of the installation
+ * `target.ts` picks. It never starts a local Tenant, and the Runtime never calls a tool.
+ * `--workspace <id>` sends that workspace's credential for the URL (protocol 19; it replaced
+ * `--agent`, `--environment` and `--vault`); a workspace's secrets are written on the Runtime API
+ * (`client.workspaces.secrets.put` of `@nylorun/agents`). Its `connect` subcommand (MCP OAuth) was
  * removed in protocol 10, and says so.
  */
+import { CLIENT_LABEL } from "../client-label.js";
 import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import type { McpPreview, McpPreviewTool } from "@nylorun/core/contracts";
 import { CliError, HelpRequest, isHelp } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
 import { connect } from "./target.js";
 
-export const mcpUsage = `  mcp inspect <url> [--server <name>] [--agent <id>] [--sse] [--tenant <name>] [--json]
-                                      list a remote MCP server's tools, with Agent <id>'s
+export const mcpUsage = `  mcp inspect <url> [--server <name>] [--workspace <id>] [--sse] [--tenant <name>] [--json]
+                                      list a remote MCP server's tools, with workspace <id>'s
                                       credential for <url> (none without it): model names, schema
                                       sizes, renames, or that it needs a person's sign-in (the
                                       Runtime calls no tool)`;
 
 const INSPECT_USAGE =
-  "nylorun tenant mcp inspect <url> [--server <name>] [--agent <id>] [--sse] [--tenant <name>] [--json]";
+  "nylorun tenant mcp inspect <url> [--server <name>] [--workspace <id>] [--sse] [--tenant <name>] [--json]";
 
-/** Where a credential for an MCP server goes since protocol 16. */
+/** Where a credential for an MCP server goes since protocol 19. */
 const SECRET_HINT =
-  "write it as a bearer or headers secret of an Agent (nylorun agents secrets put, client.agents.secrets.put of @nylorun/agents, or Studio)";
+  "write it as a bearer or headers secret of a workspace (nylorun workspaces secrets put, client.workspaces.secrets.put of @nylorun/agents, or Studio)";
 
 /** What `--vault` says since protocol 11. */
 export const MCP_VAULT_REMOVED =
-  "--vault was removed in protocol 11: a credential is a secret of an Agent, in its own vault. Pass --agent <id> to send that Agent's credential for the URL.";
+  "--vault was removed in protocol 11: a credential is a secret of a workspace, in its own vault. Pass --workspace <id> to send that workspace's credential for the URL.";
 
-/** What `--environment` says since protocol 16. */
+/** What `--environment` and `--agent` say since protocol 19. */
 export const MCP_ENVIRONMENT_REMOVED =
-  "--environment was removed in protocol 16: Environments are Agents. Pass --agent <id> to send that Agent's credential for the URL.";
+  "--environment was removed: a credential is a secret of a workspace. Pass --workspace <id> to send that workspace's credential for the URL.";
+export const MCP_AGENT_REMOVED =
+  "--agent is --workspace: the Agents of protocol 16–18 are workspaces, and a workspace's vault holds the credential. Pass --workspace <id>.";
 
 /** What the removed `connect` subcommand says since protocol 10. */
 export const MCP_CONNECT_REMOVED =
-  `The connect subcommand of nylorun mcp was removed with MCP OAuth (protocol 10): ${SECRET_HINT.replace("write it", "write the server's key")}, or reach a server that needs a person's sign-in through a gateway (a secret with via). See its tools with nylorun tenant mcp inspect <url> --agent <id>.`;
+  `The connect subcommand of nylorun mcp was removed with MCP OAuth (protocol 10): ${SECRET_HINT.replace("write it", "write the server's key")}, or reach a server that needs a person's sign-in through a gateway (a secret with via). See its tools with nylorun tenant mcp inspect <url> --workspace <id>.`;
 
 const DESCRIPTION_CHARS = 60;
 
@@ -47,15 +50,16 @@ async function inspect(deps: StackDeps, args: readonly string[]): Promise<number
     throw usageError(MCP_VAULT_REMOVED);
   if (args.some((arg) => arg === "--environment" || arg.startsWith("--environment=")))
     throw usageError(MCP_ENVIRONMENT_REMOVED);
+  if (args.some((arg) => arg === "--agent" || arg.startsWith("--agent="))) throw usageError(MCP_AGENT_REMOVED);
   const flags = parseStackFlags(
     args,
-    { booleans: ["--json", "--sse"], values: ["--server", "--agent", "--tenant"] },
+    { booleans: ["--json", "--sse"], values: ["--server", "--workspace", "--tenant"] },
     INSPECT_USAGE,
   );
   if (flags.rest.length !== 1) throw usageError(`Usage: ${INSPECT_USAGE}`);
   const url = flags.rest[0]!;
   const name = flags.values.get("--server");
-  const agentId = flags.values.get("--agent");
+  const workspace = flags.values.get("--workspace");
   const tenant = flags.values.get("--tenant");
   const api = await connect(deps, "management", tenant);
   if (!api.managementKey)
@@ -65,6 +69,7 @@ async function inspect(deps: StackDeps, args: readonly string[]): Promise<number
     headers: {
       authorization: `Bearer ${api.managementKey}`,
       [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      ...CLIENT_LABEL,
       accept: "application/json",
       "content-type": "application/json",
     },
@@ -72,7 +77,7 @@ async function inspect(deps: StackDeps, args: readonly string[]): Promise<number
       url,
       ...(flags.booleans.has("--sse") ? { type: "sse" } : {}),
       ...(name === undefined ? {} : { name }),
-      ...(agentId === undefined ? {} : { agentId }),
+      ...(workspace === undefined ? {} : { workspace }),
     }),
     // The Runtime bounds the preview (its Runtime limit mcpPreviewMs, each step); the CLI waits.
     redirect: "error",
@@ -98,17 +103,17 @@ async function inspect(deps: StackDeps, args: readonly string[]): Promise<number
     deps.out(JSON.stringify(preview, null, 2));
     return 0;
   }
-  for (const line of previewLines(preview, agentId)) deps.out(line);
+  for (const line of previewLines(preview, workspace)) deps.out(line);
   return 0;
 }
 
 /** A preview as a person reads it: the server, a table of tools, the renames, or the sign-in hint. */
-export function previewLines(preview: McpPreview, agentId?: string): string[] {
+export function previewLines(preview: McpPreview, workspace?: string): string[] {
   const credential = preview.credentialSent
-    ? `with Agent ${agentId ?? "(unnamed)"}'s credential`
-    : agentId === undefined
-      ? "with no credential (pass --agent <id> to send an Agent's)"
-      : `with no credential (Agent ${agentId} holds none for this URL)`;
+    ? `with workspace ${workspace ?? "(unnamed)"}'s credential`
+    : workspace === undefined
+      ? "with no credential (pass --workspace <id> to send a workspace's)"
+      : `with no credential (workspace ${workspace} holds none for this URL)`;
   if (preview.authRequired) {
     const metadata = preview.authRequired.resourceMetadata;
     const servers = Array.isArray(metadata?.authorization_servers)
@@ -116,13 +121,13 @@ export function previewLines(preview: McpPreview, agentId?: string): string[] {
       : [];
     return [
       preview.credentialSent
-        ? `The MCP server at ${preview.url} answered 401: it rejected Agent ${agentId ?? "(unnamed)"}'s credential.`
+        ? `The MCP server at ${preview.url} answered 401: it rejected workspace ${workspace ?? "(unnamed)"}'s credential.`
         : `The MCP server at ${preview.url} answered 401: it needs a credential.`,
       ...(servers.length > 0
         ? [`It signs people in with ${servers.join(", ")} (${preview.authRequired.resourceMetadataUrl}).`]
         : []),
       `Nylorun holds no OAuth client: ${SECRET_HINT.replace("write it", "write the server's API key")},`,
-      "and pass --agent <id>; or reach it through a gateway that keeps each person's sign-in",
+      "and pass --workspace <id>; or reach it through a gateway that keeps each person's sign-in",
       "(a secret with via and an identity header).",
     ];
   }

@@ -1,9 +1,10 @@
 /**
- * The Repo brief agent (track R2's exit), end to end against an in-process Runtime: one turn
- * runs a pipe, a switch, a map over remote MCP calls, a parallel review, a loop whose writer
- * runs a skill's script in the sandbox and calls an HTTP tool, and an HTTP stage that
- * publishes the brief. Nothing of the agent's runs in this process except the services it
- * calls over HTTP: the Tenant's model is a stub OpenAI-compatible server, set as the Tenant's
+ * The Repo brief agent, end to end against an in-process Runtime: one turn calls its subagent
+ * `brief`, a flow the Runtime runs in a linked session, which runs a pipe, a switch, a map over
+ * remote MCP calls, a parallel review, a loop whose writer runs a skill's script in the sandbox
+ * and calls a tool of the tools service's MCP server `clock`, and a publisher that publishes the
+ * brief through its MCP server `briefs`. Nothing of the agent's runs in this process except the
+ * services it calls over HTTP: the Tenant's model is a stub OpenAI-compatible server, set as the Tenant's
  * model like any provider, DeepWiki is a fake MCP server, and the tools service is the
  * examples' own.
  */
@@ -15,8 +16,9 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { Agent, PROTOCOL_VERSION, createClient } from "@nylorun/agents";
 import { toNodeListener } from "@nylorun/agents/ag-ui";
-import { codeToolRefusal, skillFolderOf, type AgentManifest } from "@nylorun/core/define";
+import { codeToolRefusal, flowDelegateManifest, skillFolderOf, type AgentManifest } from "@nylorun/core/define";
 import { startEphemeralRuntime, type EphemeralRuntime } from "@nylorun/runtime";
+import { localComputers, type LocalComputers } from "@nylorun/runtime/testing";
 import { REPO_BRIEF_SKILLS, createRepoBrief } from "../agents/repo-brief/agent.js";
 import { publishBriefCode, publishedBriefs } from "../agents/repo-brief/publish.js";
 import { tools as clock } from "../agents/shared/tools/catalog/now.js";
@@ -38,7 +40,7 @@ const BRIEF = [
 
 type Call = { name: string; args: Record<string, unknown> };
 
-/** The repo-brief skill's folder in the sandbox: one per version (D66). */
+/** The repo-brief skill's folder in the sandbox: one per version. */
 const SKILL_FOLDER = skillFolderOf(
   Agent({ id: "folder" }).skills(REPO_BRIEF_SKILLS).build().manifest.skills!["repo-brief"]!,
 );
@@ -50,6 +52,11 @@ type Answer = { calls: readonly Call[]; final: (said: readonly string[], asked: 
  * results it got and the last thing it was asked.
  */
 const script: Record<string, Answer> = {
+  // The agent: it passes the request to its flow, then says what came back.
+  "Pass the person's request to brief": {
+    calls: [{ name: "brief", args: {} }],
+    final: ([published]) => `Published: ${published}`,
+  },
   "Decide whether the request names": {
     calls: [],
     final: () => ({ route: "repo", repo: REPO, items: QUESTIONS }),
@@ -66,7 +73,7 @@ const script: Record<string, Answer> = {
   "Write the repo brief": {
     calls: [
       { name: "load_skill", args: { name: "repo-brief" } },
-      { name: "now", args: {} },
+      { name: "clock__now", args: {} },
       {
         name: "bash",
         args: {
@@ -77,6 +84,10 @@ const script: Record<string, Answer> = {
     final: () => ({ title: `${REPO} brief`, markdown: BRIEF }),
   },
   "You check a repo brief": { calls: [], final: () => ({ pass: true }) },
+  "Publish it with the publish_brief tool": {
+    calls: [{ name: "briefs__publish_brief", args: { title: `${REPO} brief`, markdown: BRIEF } }],
+    final: ([published]) => JSON.parse(published!),
+  },
 };
 
 type Message = { role: string; content?: unknown; tool_calls?: unknown };
@@ -122,7 +133,12 @@ function stubModel(): Server {
     const asked = text(body.messages[lastUser]?.content).trim().split("\n").at(-1)!.replace(/^"|"$/g, "");
     const next = answer.calls[said.length];
     if (next) {
-      const args = next.name === "deepwiki__ask_question" ? { ...next.args, question: asked } : next.args;
+      const args =
+        next.name === "deepwiki__ask_question"
+          ? { ...next.args, question: asked }
+          : next.name === "brief"
+            ? { task: asked }
+            : next.args;
       const call = { index: 0, id: `call_${calls}`, type: "function", function: { name: next.name, arguments: JSON.stringify(args) } };
       return stream(res, { tool_calls: [call] }, "tool_calls");
     }
@@ -171,6 +187,9 @@ function fakeDeepWiki(asked: { repoName: string; question: string }[]): Server {
 let hostRoot: string;
 let database: Awaited<ReturnType<typeof testDatabase>>;
 let runtime: EphemeralRuntime;
+/** The workspace's sandbox, a pod, in this process: no cluster in a unit test. */
+let computers: LocalComputers;
+let podsRoot: string;
 const servers: Server[] = [];
 const asked: { repoName: string; question: string }[] = [];
 let toolsUrl: string;
@@ -179,10 +198,13 @@ let mcpUrl: string;
 beforeAll(async () => {
   hostRoot = await mkdtemp(join(tmpdir(), "examples-repo-brief-"));
   database = await testDatabase();
-  runtime = await startEphemeralRuntime({ hostRoot, model: { kind: "vault" }, database: database.url });
+  // Outside the Host root, which the Runtime removes on close: a skill's files are read-only.
+  podsRoot = await mkdtemp(join(tmpdir(), "examples-repo-brief-pods-"));
+  computers = await localComputers({ root: podsRoot, env: { PATH: process.env.PATH } });
+  runtime = await startEphemeralRuntime({ hostRoot, model: { kind: "vault" }, database: database.url, pods: computers.pods });
   const model = stubModel();
   const deepwiki = fakeDeepWiki(asked);
-  const tools = createServer(toNodeListener({ fetch: toolsService([publishBriefCode, ...clock]) }));
+  const tools = createServer(toNodeListener({ fetch: toolsService({ briefs: [publishBriefCode], clock }) }));
   servers.push(model, deepwiki, tools);
   const modelUrl = await listen(model);
   mcpUrl = `${await listen(deepwiki)}/mcp`;
@@ -212,47 +234,69 @@ afterAll(async () => {
     await new Promise((resolve) => server.close(resolve));
   }
   await runtime?.close();
+  await computers?.close();
+  if (podsRoot) await rm(podsRoot, { recursive: true, force: true });
   await database?.drop();
   await rm(hostRoot, { recursive: true, force: true });
 });
 
 it("declares no code the Runtime would have to call", () => {
   const { manifest } = createRepoBrief();
-  expect(manifest.workflowSchemaVersion).toBe(3);
-  for (const agent of Object.values(manifest.agents ?? {}))
+  expect(codeToolRefusal(manifest)).toBeUndefined();
+  // Its subagent `brief` is the flow, with its agents embedded.
+  const flow = flowDelegateManifest(manifest, "brief")!;
+  expect(flow.workflowSchemaVersion).toBe(3);
+  for (const agent of Object.values(flow.agents ?? {}))
     if ((agent as { kind?: string }).kind !== "workflow")
       expect(codeToolRefusal(agent as AgentManifest)).toBeUndefined();
 });
 
 it("researches, writes, checks and publishes a brief in one turn", { timeout: 60_000 }, async () => {
   const client = createClient({ url: runtime.url, key: runtime.applicationKey });
-  // The writer's shell is the virtual runtime's; the flow's child sessions run on the same Agent.
-  await client.agentManifests.save({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "virtual" } });
-  await client.agents.put("users/ada/repo-brief", { manifest: "repo-brief", owner: "ada" });
-  const session = await client.createSession({ agent: "users/ada/repo-brief", ownerUserId: "ada" });
+  // The writer's shell is the workspace's pod; the flow's child sessions run in the same workspace.
+  await client.agents.publish({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "pod" } });
+  await client.workspaces.put("users/ada/repo-brief", { owner: "ada" });
+  const session = await client.createSession({ agent: "repo-brief", workspace: "users/ada/repo-brief", ownerUserId: "ada" });
+  const own: { type: string; payload: any }[] = [];
   const events: { type: string; sessionId: string; payload: any }[] = [];
   const done = (async () => {
+    // The agent's turn: it calls `brief`, whose linked session its `node.agent` names.
+    let flow: string | undefined;
     for await (const event of session.observe()) {
+      if (event.sessionId !== session.id) continue;
+      own.push({ type: event.type, payload: event.payload });
+      if (event.type === "node.agent") flow ??= (event.payload as { sessionId: string }).sessionId;
+      if (event.type === "turn.completed" || event.type === "turn.failed") break;
+    }
+    // The flow's own turn, in its session.
+    for await (const event of client.session(flow!).observe()) {
+      if (event.sessionId !== flow) continue;
       events.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
-      if (event.sessionId === session.id && (event.type === "turn.completed" || event.type === "turn.failed")) return;
+      if (event.type === "turn.completed" || event.type === "turn.failed") return;
     }
   })();
   await session.input(`Brief me on ${REPO}.`, { idempotencyKey: "m1" });
   await Promise.race([
     done,
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(events.map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n"))), 45_000),
+      setTimeout(
+        () => reject(new Error([...own, ...events].map((e) => `${e.type} ${JSON.stringify(e.payload)}`).join("\n"))),
+        45_000,
+      ),
     ),
   ]);
 
-  const last = events.findLast((e) => e.sessionId === session.id)!;
+  // The agent called its flow once, and answered with what came back.
+  expect(own.at(-1)?.type, JSON.stringify(own.at(-1)?.payload)).toBe("turn.completed");
+  expect(own.filter((e) => e.type === "node.agent").map((e) => e.payload.path)).toEqual(["repo-brief/brief"]);
+  const last = events.at(-1)!;
   expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
-  // The flow's output is the publish stage's answer.
+  // The flow's output is what the publisher published.
   expect(last.payload.output).toEqual({ id: expect.stringMatching(/^brief-/), title: `${REPO} brief`, words: 27 });
   expect(publishedBriefs.at(-1)).toMatchObject({ title: `${REPO} brief`, markdown: BRIEF });
 
   // The switch took the repo case; the map ran a researcher per question, the parallel both
-  // reviews, the loop one draft that passed, and the HTTP stage published it.
+  // reviews, the loop one draft that passed, and the publisher published it.
   const agents = events.filter((e) => e.type === "node.agent");
   expect(agents.map((e) => e.payload.path).sort()).toEqual(
     [
@@ -263,20 +307,17 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
       "research/risks",
       "research/writer",
       "research/editor",
+      "research/publisher",
     ].sort(),
   );
   expect(events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
     { path: "research/draft", n: 1, pass: true },
   ]);
-  expect(events.find((e) => e.type === "node.started")?.payload).toMatchObject({
-    path: "research/publish_brief",
-    kind: "http",
-  });
   // Each researcher asked DeepWiki its question, through the Runtime's MCP connection.
   expect(asked.map((call) => call.question).sort()).toEqual([...QUESTIONS].sort());
   expect(asked.every((call) => call.repoName === REPO)).toBe(true);
 
-  // The writer loaded the skill, dated the brief through the tools service, and ran the
+  // The writer loaded the skill, dated the brief through the tools service's MCP server, and ran the
   // skill's check script in the session's sandbox, where it passed.
   const writer = agents.find((e) => e.payload.path === "research/writer")!.payload.sessionId as string;
   const response = await fetch(`${runtime.url}/v1/sessions/${writer}/items`, {

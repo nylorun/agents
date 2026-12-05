@@ -1,5 +1,5 @@
 /**
- * The agent folder of a manifest (track T7, D80): `folderOfManifest` is `compileAgentFolder` run
+ * The agent folder of a manifest: `folderOfManifest` is `compileAgentFolder` run
  * backwards. It writes the folder that compiles back to the same agent manifest v8, for an agent
  * saved as JSON or from TypeScript (`nylorun export --folder`) and for the three-file format
  * (`nylorun migrate folder`). Like the compiler it is pure: no file system, clock or network.
@@ -12,15 +12,16 @@
  *   `output.schema.json`, named by `outputSchema`.
  * - `harness.instructions`: the first as `AGENT.md`'s body, each other as
  *   `instructions/NN-<slug>.md`, zero-padded so path order and natural order agree.
- * - HTTP tools: `tools/<name>.json`, their schemas inline.
+ * - HTTP tools, which are no longer supported, are left out with a note.
  * - Subagents (a tool with `agent`): `agents/<name>/`, an agent folder of the embedded agent
- *   manifest v7 (or a flow, workflow manifest v3), as the compiler reads one (design §3.3).
- * - Flows (`kind: "workflow"`, design §3.8): `AGENT.md` with no body and `inputSchema`
+ *   manifest v7 (or a flow, workflow manifest v3), as the compiler reads one.
+ * - Flows (`kind: "workflow"`): `AGENT.md` with no body and `inputSchema`
  *   (`input.schema.json`), `flow.json` with v3's node tree naming agents by id and tools by file
  *   name, and one flat `agents/<id>/` namespace at the flow root for every agent of the flow and
  *   of its sub-flows. A sub-flow is an `agents/<id>/` with its own `flow.json` over the same
- *   namespace. A tool stage, and an HTTP verifier (`{ http }`, `{ tool }` in a folder), is
- *   `tools/<name>.json` beside the `flow.json` that names it. Schemas are written inline or
+ *   namespace. A tool stage, and an HTTP verifier (`{ http }`), is written as `{ "tool": "<name>" }`
+ *   with a note and no tool file: the folder does not compile until it is an agent stage or a
+ *   verifier agent. Schemas are written inline or
  *   beside the agent that uses them: shared schema files are not recovered.
  * - MCP servers: `mcp.json` in Agent Plugins syntax; a server's `credential` is
  *   `Authorization: Bearer ${SLOT}` for a `bearer` slot, `<header>: ${SLOT}` for a `headers` one.
@@ -32,7 +33,7 @@
  *   (`options.files`), a last `/workspace` entry becomes `files/`.
  * - Skills: the manifest has their files by hash only. Given the bytes (`options.files`, by
  *   `sha256:<hex>`), each skill is written as its folder; a `SKILL.md` that still says `secrets`
- *   loses that key, which `AGENT.md`'s `skills` block holds now (D80), so its hash changes.
+ *   loses that key, which `AGENT.md`'s `skills` block holds now, so its hash changes.
  *   Without them, a placeholder `SKILL.md` stands in and a note lists the files to copy in.
  *
  * What a folder cannot say is left out or written another way, with a note: an embedded agent's
@@ -181,6 +182,7 @@ interface AgentFields {
   readonly memory?: unknown;
   readonly loop?: unknown;
   readonly model?: unknown;
+  readonly roles?: Readonly<Record<string, string>>;
   readonly engine?: HarnessEngine;
 }
 
@@ -340,7 +342,7 @@ function writeAgent(writer: Writer, place: Place, identity: Identity, harness: A
         files.set(file, moved);
         note(
           root
-            ? `skills/${key}/SKILL.md: secrets moved to AGENT.md's skills block (D80), so the file and its hash change.`
+            ? `skills/${key}/SKILL.md: secrets moved to AGENT.md's skills block, so the file and its hash change.`
             : `skills/${key}/SKILL.md: its secrets are left out, as only the root agent's skills get secrets, so the file and its hash change.`,
         );
       }
@@ -359,11 +361,12 @@ function writeAgent(writer: Writer, place: Place, identity: Identity, harness: A
 
   if (harness.memory !== undefined) front.memory = harness.memory;
   if (harness.model !== undefined) front.model = harness.model;
+  if (harness.roles !== undefined) front.roles = { ...harness.roles };
   if (harness.loop !== undefined) {
     if (isObject(harness.loop)) front.loop = harness.loop;
     else note("harness.loop is not a map, which AGENT.md needs: it is left out.");
   }
-  // agent-folder/2 (ADR-100): the declarations, each replaced wording a file under engine/. The
+  // agent-folder/2: the declarations, each replaced wording a file under engine/. The
   // blocks are the compiler's to list again.
   if (harness.engine !== undefined && !root && !writer.declares)
     note("The subagent declares its engine features and the manifest does not: an agent-folder/1 folder cannot say so, so it gets the defaults.");
@@ -389,7 +392,6 @@ function writeAgent(writer: Writer, place: Place, identity: Identity, harness: A
   // --- Tools and subagents -----------------------------------------------------------------
   const tools = harness.tools ?? [];
   const listed: string[] = [];
-  const http: string[] = [];
   const agents: string[] = [];
   for (const tool of tools) {
     const name = String(tool.name);
@@ -403,30 +405,16 @@ function writeAgent(writer: Writer, place: Place, identity: Identity, harness: A
       agents.push(name);
       continue;
     }
-    if (!isObject(tool.http)) {
-      note(`Tool ${name} is neither an HTTP tool nor a subagent, which a folder cannot write: it is left out.`);
-      continue;
-    }
-    const file: Record<string, unknown> = {};
-    if (tool.description !== undefined) file.description = tool.description;
-    file.inputSchema = tool.inputSchema;
-    if (tool.outputSchema !== undefined) file.outputSchema = tool.outputSchema;
-    file.http = tool.http;
-    if (tool.approval !== undefined)
-      note(`Tool ${name} has approval "${String(tool.approval)}", which a folder does not take: a person approves a call through the Tenant's tool policy (a rule with "effect": "ask"). It is left out.`);
-    files.set(`${at}tools/${name}.json`, json(file));
-    listed.push(name);
-    http.push(name);
-    if (typeof tool.http.credential === "string") useCredential(writer, tool.http.credential, { type: "bearer", url: String(tool.http.url) });
-  }
-  // The compiler lists tools/ by file name, then agents/ by folder name.
-  const order = [...[...http].sort((a, b) => compare(`tools/${a}.json`, `tools/${b}.json`)), ...[...agents].sort(compare)];
-  if (!same(order, listed))
     note(
-      agents.length === 0
-        ? `harness.tools are listed in file name order (${order.join(", ")}), as tools/ gives them.`
-        : `harness.tools are listed as a folder gives them (${order.join(", ")}): tools/ by file name, then agents/ by folder name.`,
+      isObject(tool.http)
+        ? `Tool ${name} is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.`
+        : `Tool ${name} is not a subagent, which a folder cannot write: it is left out.`,
     );
+  }
+  // The compiler lists agents/ by folder name.
+  const order = [...agents].sort(compare);
+  if (!same(order, listed))
+    note(`harness.tools are listed as a folder gives them (${order.join(", ")}): agents/ by folder name.`);
   if (harness.tools !== undefined && harness.tools.length === 0) note("harness.tools is an empty list: it is left out.");
 
   // --- Instructions ------------------------------------------------------------------------
@@ -479,7 +467,7 @@ function writeEmbedded(writer: Writer, place: Place, id: string, agent: AgentMan
   const note = (text: string) => noteAt(writer, place, text);
   if (agent.id !== id) note(`The embedded agent's id is ${agent.id}, and in a folder it is its folder's name, ${id}.`);
   if (agent.name !== undefined)
-    note(`The agent's display name "${agent.name}" is left out: in a folder an agent's name is its id (design §3.2).`);
+    note(`The agent's display name "${agent.name}" is left out: in a folder an agent's name is its id.`);
   const identity: Identity = { name: id, description: agent.description, metadata: agent.metadata };
   // Its `id` is the agent's, not the harness's: `AGENT.md`'s name holds it.
   if (isWorkflow(agent)) {
@@ -516,25 +504,14 @@ function writeFlow(writer: Writer, place: Place, identity: Identity, harness: Fl
     note(`harness.plugins (${harness.plugins.map((plugin) => plugin.name).join(", ")}) is left out: a flow takes no plugins.`);
   const names: Namespace = namespace ?? { dir: `${at}agents/`, members: new Map() };
 
-  // Tool files beside this flow.json: a stage's by its name, an HTTP verifier's by a new one.
+  // A tool stage or an HTTP verifier has no folder form now: its place in flow.json says where
+  // it was, and the note says what to write instead.
   const taken = new Set<string>();
   const collect = (node: WorkflowNode): void => {
     if ("tool" in node) taken.add(node.tool.name);
     for (const child of childrenOf(node)) collect(child);
   };
   collect(harness.root);
-  const tools = new Map<string, string>();
-  const writeTool = (name: string, file: Record<string, unknown>) => {
-    const known = tools.get(name);
-    if (known !== undefined) {
-      if (known !== canonical(file)) note(`Two tool stages are named ${name}, and tools/${name}.json holds one: the first is written for both.`);
-      return;
-    }
-    tools.set(name, canonical(file));
-    writer.files.set(`${at}tools/${name}.json`, json(file));
-    const http = file.http;
-    if (isObject(http) && typeof http.credential === "string") useCredential(writer, http.credential, { type: "bearer", url: String(http.url) });
-  };
   const verifierName = () => {
     let name = "verify";
     for (let index = 2; taken.has(name); index++) name = `verify_${index}`;
@@ -553,15 +530,10 @@ function writeFlow(writer: Writer, place: Place, identity: Identity, harness: Fl
       return withId(node, { agent: node.agent });
     }
     if ("tool" in node) {
-      const { name, ...stage } = node.tool;
-      const file: Record<string, unknown> = {};
-      if (stage.description !== undefined) file.description = stage.description;
-      if (stage.inputSchema === undefined) note(`Tool stage ${name} has no inputSchema, which tools/${name}.json needs: it is written as { "type": "object" }.`);
-      file.inputSchema = stage.inputSchema ?? { type: "object" };
-      if (stage.outputSchema !== undefined) file.outputSchema = stage.outputSchema;
-      if (stage.http === undefined) note(`Tool stage ${name} has no http, which a folder's tool needs: tools/${name}.json does not compile until it has one.`);
-      else file.http = stage.http;
-      writeTool(name, file);
+      const { name } = node.tool;
+      note(
+        `Tool stage ${name} ${node.tool.http === undefined ? "runs code" : "is an HTTP stage, which is no longer supported"}: flow.json names it, and the folder does not compile until the stage is an agent that calls the tool from a remote MCP server.`,
+      );
       return withId(node, { tool: name });
     }
     if ("chain" in node) return withId(node, { chain: node.chain.map(tree) });
@@ -579,7 +551,7 @@ function writeFlow(writer: Writer, place: Place, identity: Identity, harness: Fl
       verifier = { agent: verify.agent, ...(verify.id === undefined ? {} : { id: verify.id }) };
     } else {
       const name = verifierName();
-      writeTool(name, { description: "Judges each attempt of the loop.", inputSchema: { type: "object" }, http: verify.http });
+      note(`A Loop's HTTP verifier, which is no longer supported, is written as { "tool": "${name}" }: the folder does not compile until it is a verifier agent.`);
       verifier = { tool: name };
     }
     return withId(node, { loop: { run, verify: verifier, max } });

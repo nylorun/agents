@@ -4,6 +4,7 @@ import type {
   AgentRequirements,
   HarnessEngine,
   McpServerManifest,
+  PluginManifest,
   SkillManifest,
   ToolManifest,
 } from "../types/manifest.js";
@@ -11,8 +12,8 @@ import type { JsonObject } from "../types/shared.js";
 import type { ToolSchemaSource } from "../types/tool.js";
 import { bindOutputContract } from "./output-contract.js";
 import { normalizedSchemasFor } from "./schema.js";
+import { storedHttpTargetOf } from "./http-target.js";
 import { delegateOf } from "./delegate.js";
-import { httpToolOf } from "./http-tool.js";
 
 import { copyJsonObject, deepFreeze } from "../utils/immutable.js";
 
@@ -41,9 +42,11 @@ export function createManifest(input: {
   const tools = authored.flatMap((part) => (part.tools ?? []).map((tool) => projectTool(tool)));
   const skills: Record<string, SkillManifest> = {};
   const mcpServers: Record<string, McpServerManifest> = {};
+  const plugins = new Map<string, PluginManifest>();
   for (const part of authored) {
     Object.assign(skills, part.skills ?? {});
     Object.assign(mcpServers, part.mcpServers ?? {});
+    for (const plugin of part.plugins ?? []) plugins.set(plugin.name, plugin);
   }
   return deepFreeze({
     manifestSchemaVersion: 7,
@@ -65,6 +68,7 @@ export function createManifest(input: {
     ...(tools.length === 0 ? {} : { tools }),
     ...(Object.keys(skills).length === 0 ? {} : { skills }),
     ...(Object.keys(mcpServers).length === 0 ? {} : { mcpServers }),
+    ...(plugins.size === 0 ? {} : { plugins: [...plugins.values()].sort((a, b) => a.name.localeCompare(b.name)) }),
     ...(input.requires === undefined ? {} : { requires: copyRequirements(input.requires) }),
     ...(input.engine === undefined ? {} : { engine: JSON.parse(JSON.stringify(input.engine)) as HarnessEngine }),
   });
@@ -83,7 +87,8 @@ function projectTool(
 ): ToolManifest {
   const schemas = normalizedSchemasFor(tool);
   const delegate = delegateOf(tool);
-  const http = httpToolOf(tool);
+  // A tool of a manifest saved before keeps its HTTP target and approval: identity only.
+  const stored = storedHttpTargetOf(tool);
   return {
     name: tool.name,
     ...(tool.description === undefined
@@ -94,8 +99,9 @@ function projectTool(
       ? {}
       : { outputSchema: schemas.outputSchema.jsonSchema }),
     ...(delegate === undefined ? {} : { agent: delegate.manifest }),
-    ...(http === undefined ? {} : { http: { ...http.http } }),
-    // A pinned manifest's, from before R5 step 2: identity only.
-    ...(http?.approval === undefined ? {} : { approval: http.approval }),
+    ...(stored === undefined ? {} : { http: { ...stored.http } }),
+    ...(stored?.approval === undefined ? {} : { approval: stored.approval }),
+    // The Agent Plugin an agent used as a tool came from: identity only.
+    ...(delegate?.plugin === undefined ? {} : { plugin: delegate.plugin }),
   };
 }

@@ -153,24 +153,36 @@ services:
       NYLORUN_GATES_ALLOWED_HOSTS: gateway:4100
       NYLORUN_GATES_TOKEN: \${NYLORUN_GATES_TOKEN:?run nylorun start}
       NYLORUN_DATABASE_URL: postgres://nylorun:\${NYLORUN_POSTGRES_PASSWORD}@postgres:5432/nylorun
-      # The Object store, where model-gate will read file parts (F8.1).
+      # The Object store, where model-gate will read file parts.
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Host tuning (timings, retries, internal sizes; JSON): from the shell that runs \`nylorun start\`.
       NYLORUN_TUNING: \${NYLORUN_TUNING:-}
       # Providers whose models may call with this machine's own identity, such as google-vertex
-      # with Google's Application Default Credentials (ADR-71): from the shell that runs
+      # with Google's Application Default Credentials: from the shell that runs
       # \`nylorun start\`. Empty: none. Every Tenant on this Host may use it.
       NYLORUN_MODEL_HOST_IDENTITY: \${NYLORUN_MODEL_HOST_IDENTITY:-}
       # An outside credential provider egress-gate hands an Agent owner's connected hosts to, and
       # its bearer: from the shell that runs \`nylorun start\`. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
       NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+      # Telemetry: from the shell that runs \`nylorun start\`. Unset, metrics are served on /metrics
+      # (port 9464, on the Compose network) and nothing is exported. A collector on this machine
+      # is host.docker.internal.
+      OTEL_EXPORTER_OTLP_ENDPOINT: \${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: \${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_SERVICE_NAME: \${OTEL_SERVICE_NAME:-}
+      OTEL_RESOURCE_ATTRIBUTES: \${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_METRICS_EXPORTER: \${OTEL_METRICS_EXPORTER:-}
+      OTEL_TRACES_SAMPLER: \${OTEL_TRACES_SAMPLER:-}
+      OTEL_TRACES_SAMPLER_ARG: \${OTEL_TRACES_SAMPLER_ARG:-}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: \${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-}
     extra_hosts:
-      host.docker.internal: host-gateway # model servers, MCP servers and HTTP tools on this machine
+      host.docker.internal: host-gateway # model servers and MCP servers on this machine
     volumes:
       # The Tenant's homes and its vault key only, read-only.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/tenant:/nylorun/tenant:ro
@@ -200,7 +212,7 @@ services:
       NYLORUN_PACKING: combined
       # The Tenant the Runtime creates on its first start (later starts open it).
       NYLORUN_TENANT_NAME: \${NYLORUN_TENANT_NAME:?run nylorun start}
-      # Model calls, remote MCP calls and HTTP tool calls go through the gateway, and vault writes
+      # Model calls and remote MCP calls go through the gateway, and vault writes
       # and token signing through its keys service: this container never reads a credential
       # or the vault key.
       NYLORUN_GATES_URL: http://gateway:4100
@@ -231,7 +243,7 @@ services:
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Agent turns, MCP servers and workspaces run in the harness container, which connects to
       # this listener with NYLORUN_HARNESS_TOKEN. NYLORUN_HARNESS=in-process in .env rolls back.
@@ -239,13 +251,19 @@ services:
       NYLORUN_HARNESS_LISTEN_PORT: "4200"
       NYLORUN_HARNESS_ALLOWED_HOSTS: runtime:4200
       NYLORUN_HARNESS_TOKEN: \${NYLORUN_HARNESS_TOKEN:?run nylorun start}
-      # Traces: from the shell that runs \`nylorun start\`. Unset, they are
-      # empty and the Runtime exports nothing. A collector on this machine is host.docker.internal.
+      # Telemetry: from the shell that runs \`nylorun start\`. Unset, metrics are served on /metrics
+      # (port 9464, on the Compose network) and nothing is exported. A collector on this machine
+      # is host.docker.internal.
       OTEL_EXPORTER_OTLP_ENDPOINT: \${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: \${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: \${OTEL_SERVICE_NAME:-}
       OTEL_RESOURCE_ATTRIBUTES: \${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_METRICS_EXPORTER: \${OTEL_METRICS_EXPORTER:-}
+      OTEL_TRACES_SAMPLER: \${OTEL_TRACES_SAMPLER:-}
+      OTEL_TRACES_SAMPLER_ARG: \${OTEL_TRACES_SAMPLER_ARG:-}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: \${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-}
+      # Deprecated, read for one release: OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT replaces them.
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: \${OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT:-}
       NYLORUN_TRACE_CONTENT: \${NYLORUN_TRACE_CONTENT:-}
       # Host tuning (timings, retries, internal sizes; JSON): from the shell that runs \`nylorun start\`.
@@ -303,6 +321,8 @@ services:
       # Extra Host values Studio serves behind a sign-in proxy (studio.acme.dev),
       # comma-separated; from the environment of nylorun start.
       NYLORUN_STUDIO_ALLOWED_HOSTS: \${NYLORUN_STUDIO_ALLOWED_HOSTS:-}
+      # Tenant › Traffic reads the runtime's and the gateway's own metrics, live.
+      NYLORUN_STUDIO_METRICS_URLS: runtime=http://runtime:9464/metrics,gateway=http://gateway:9464/metrics
     volumes:
       - \${NYLORUN_HOST_ROOT}/host-credentials.json:/run/nylorun/host-credentials.json:ro
     networks: [default]

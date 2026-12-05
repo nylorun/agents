@@ -21,12 +21,14 @@ import { DEFAULT_SANDBOX_IMAGE } from "../policy.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../tenant-config.js";
 import { podSandboxSpecOf } from "../resolve.js";
 import { sha256Hex } from "../join.js";
-import { recoverLostVolume } from "../../artifacts/disk.js";
+import { recoverLostVolume, renewRefusedVolume } from "../../artifacts/disk.js";
 import type { PodStatus } from "./client.js";
 import { decide, type PodRow, type PodTimer, type PodTrigger } from "./lifecycle.js";
 import { podLifecycleConfig, podSpecOf } from "./spec.js";
+import { podKeysOf } from "./keys.js";
 import { hostTuning } from "../../tuning.js";
-import { idleMsOf, revertStart } from "../../tenant/agent-versions.js";
+import { idleMsOf } from "../../tenant/agent-versions.js";
+import { computerActivity, computerDiskBytes, measureDiskNow } from "../computer.js";
 
 /** What a reconcile asks of the `Sandbox` object next. */
 export interface SandboxReconcileResult {
@@ -64,24 +66,83 @@ export async function reconcileSandbox(
       return undefined;
     }
   };
-  // While a start would apply a new version (track T3), it idles at most `tenant.upgradeIdleMs`.
   const lifecycle = { ...podLifecycleConfig(config, row.recipe), idleMs: idleMsOf(config, row) };
-  const decision = decide({
+  const current = await status(row.pod.k8sName);
+  let decision = decide({
     row,
     image: row.applied.image ?? DEFAULT_SANDBOX_IMAGE,
     config: lifecycle,
-    status: await status(row.pod.k8sName),
+    status: current,
     ...(row.pod.retiring ? { retiring: await status(row.pod.retiring) } : {}),
     busy: read.busy,
     now: Date.now(),
     trigger,
   });
+  // A running computer (its sandbox ready) about to be suspended as idle is asked first whether a
+  // command still runs on it: a command that outlives its turn holds it until none has started or
+  // ended for the idle period, and a suspend never lands on one. Then its disk is measured, at most
+  // hourly, and the size recorded on `agent.suspended`. A measure that fails records none and
+  // holds nothing up; a turn or a use since the row was read decides again instead.
+  const idleSuspend = decision.events.find(
+    (item) => item.type === "agent.suspended" && (item.payload as { reason?: string }).reason === "idle",
+  );
+  if (pods.computer && idleSuspend && current?.ready) {
+    const activity = await computerActivity(ctx, row.pod.k8sName);
+    if (activity) {
+      const now = Date.now();
+      const due = activity.running > 0 ? now + lifecycle.idleMs : (activity.lastActivityAt ?? 0) + lifecycle.idleMs;
+      if (due > now) return { arm: [{ timer: "idle", at: due }] };
+    }
+    const measure = measureDiskNow(`${ctx.config.tenantId}/${row.pod.k8sName}`);
+    const diskBytes = measure ? await computerDiskBytes(ctx, row.pod.k8sName) : undefined;
+    if (diskBytes !== undefined)
+      decision = {
+        ...decision,
+        events: decision.events.map((item) =>
+          item === idleSuspend ? { ...item, payload: { ...item.payload, diskBytes } } : item,
+        ),
+      };
+    const since = await ctx.store.tx(async (t) => ({
+      row: await t.environment(sandboxId),
+      busy: (await t.sessionsOnEnvironment(sandboxId)).some(
+        (session) => (session as { activeTurnId?: string | null }).activeTurnId != null,
+      ),
+    }));
+    if (since.busy || since.row?.pod?.lastActiveAt !== row.pod.lastActiveAt) return { retryAfterMs: 0 };
+    ctx.config.logger.info("computer suspended", { agentId: sandboxId, ...(diskBytes === undefined ? {} : { diskBytes }) });
+  }
+  // Its Sandbox can't take the spec on its volume: a new volume, before any apply or patch. When
+  // none is made yet (an earlier volume still deleting) the rest of the decision goes on, so that
+  // deletion, which the decision carries, finishes.
+  if (decision.renew) {
+    const renewed = await renewRefusedVolume(ctx, sandboxId, row.pod.k8sName, decision.renew.reason);
+    if (renewed) return { retryAfterMs: 0 };
+  }
   let patch: SandboxPodPatch = { ...decision.patch };
   const unchanged = (current: PodRow["pod"] | undefined) =>
     current !== undefined &&
     current.rev === row.pod.rev &&
     current.k8sName === row.pod.k8sName &&
     current.desired === row.pod.desired;
+
+  let keys: Awaited<ReturnType<typeof podKeysOf>> | undefined;
+  if (decision.apply) {
+    // The keyed hosts are read at every apply: a host bound or connected later reaches
+    // the sandbox's rules on its next start, resume or reset.
+    try {
+      keys = await podKeysOf(ctx, {
+        sandboxId,
+        ...(row.ownerUserId === undefined ? {} : { owner: row.ownerUserId }),
+        ...(config.limits?.network === undefined ? {} : { ceiling: config.limits.network }),
+      });
+    } catch (error) {
+      ctx.config.logger.warn("sandbox keys unread", {
+        sandboxId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return { retryAfterMs: decision.retryAfterMs ?? hostTuning().pods.reconcileRetryMs };
+    }
+  }
 
   // A new join token is recorded before the service writes it to the Sandbox's Secret.
   let joinToken: string | undefined;
@@ -118,6 +179,7 @@ export async function reconcileSandbox(
   }
   if (decision.apply) {
     const spec = podSpecOf({
+      tenantId: ctx.config.tenantId,
       environmentId: sandboxId,
       spec: podSandboxSpecOf(row.applied, effectiveSandboxConfig(config).limits.idle),
       pod: { ...row.pod, rev },
@@ -126,6 +188,8 @@ export async function reconcileSandbox(
       harnessImage: pods.harnessImage,
       harness: row.applied.harness,
       ...(joinToken ? { joinToken } : {}),
+      keys,
+      ...(pods.computer ? { computer: true } : {}),
     });
     try {
       await pods.client.put(row.pod.k8sName, spec);
@@ -157,12 +221,6 @@ export async function reconcileSandbox(
       await t.updateEnvironmentPod(sandboxId, finalPatch, new Date().toISOString());
     for (const item of decision.events) await t.agentEvent(sandboxId, item.type, item.payload as never);
     if (epochMoved) await t.signal({ type: "host.revoked", sandboxId, epoch: finalPatch.hostEpoch! });
-    // A pod that failed to start on a new version goes back to the version it ran (track T3).
-    if (finalPatch.observed === "failed" && current.startCheck) {
-      const failed = (await t.environment(sandboxId, { lock: true }))!;
-      await revertStart(t, failed, finalPatch.reason ?? "The pod failed", new Date().toISOString());
-      return { kind: "changed" as const };
-    }
     return { kind: "written" as const };
   });
   if (written.kind === "changed") return { retryAfterMs: 0 };
@@ -170,7 +228,7 @@ export async function reconcileSandbox(
     await ctx.sandbox.removeSandbox(sandboxId).catch(() => undefined);
     return {};
   }
-  // A lost volume with a disk version starts again from the latest one (R2d step 3).
+  // A lost volume with a disk version starts again from the latest one.
   if (patch.observed === "lost" && (await recoverLostVolume(ctx, sandboxId).catch(() => false)))
     return { retryAfterMs: 0 };
   return {

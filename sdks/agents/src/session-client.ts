@@ -9,6 +9,11 @@ import { SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
 import {
   SessionManifestViewSchema,
   SessionModelViewSchema,
+  DeleteSessionResponseSchema,
+  DeleteSessionsResponseSchema,
+  ListSessionsResponseSchema,
+  type ListSessionsResponse,
+  type SessionAgent,
   type SessionModelChoice,
   type SessionModelRecord,
   SessionUsageTotalsSchema,
@@ -16,27 +21,26 @@ import {
   ToolCallsPageSchema,
   TurnTraceSchema,
   type SessionItemsResponse,
-  type SessionSummary,
   parseSessionEvent,
   parseSubjectHeaders,
   type SubjectScope,
   type CommandResponse,
   type MessageDelivery,
+  type MessageContextItem,
   type LiveEvent,
   type MessagePart,
   type SessionCommand,
 } from "@nylorun/core/contracts";
 import { SessionsReadClient } from "./reads.js";
 import { AccessClient } from "./access.js";
-import { AgentInstancesClient } from "./agents.js";
-import { AgentManifestsClient, type AgentSource } from "./agent-manifests.js";
+import { WorkspacesClient } from "./workspaces.js";
+import { AgentDefinitionsClient, type AgentSource } from "./agent-definitions.js";
 import { ArtifactsClient } from "./artifacts.js";
 import { FilesClient } from "./files.js";
-import { RunsClient } from "./runs.js";
 import { Transport, id, segment, type Destination } from "./http.js";
 import { observeSSE } from "./sse.js";
 
-/** Application-principal access to a session's sandbox built-ins (workflows.md §8). */
+/** Application-principal access to a session's sandbox built-ins. */
 export type SessionSandbox = {
   readonly [K in SandboxToolName]: (
     args: Record<string, unknown>,
@@ -70,14 +74,19 @@ function linkedSessionId(event: LiveEvent): string | undefined {
 }
 export interface SessionView {
   id: string;
-  agentId: string;
+  /** The agent version it pinned when it opened; `null` for a session closed before it could pin one. */
+  agent: SessionAgent | null;
+  /** The workspace it runs in. */
+  workspace: string;
+  metadata: Record<string, string>;
   ownerUserId: string;
   status: string;
   activeTurnId: string | null;
   waits?: unknown;
   /**
-   * The model the session's turns call and why: `source` `manifest` (its Agent's version's
-   * `harness.model`), `session` (its own, `setModel`) or `tenant`, with `reason` and `requested`
+   * The model the session's turns call and why: `source` `manifest` (its agent version's
+   * `harness.model`), `role` (the model `harness.roles` names for the role it was opened with,
+   * named in `role`), `session` (its own, `setModel`) or `tenant`, with `reason` and `requested`
    * when it falls back to the Tenant's. Null for a flow and while the Tenant has no model; absent
    * from an older Runtime. Each change is a `session.model` event.
    */
@@ -89,13 +98,45 @@ export interface CreateSessionOptions {
   /** The session's id, which the app chooses. Default: a new UUID. */
   id?: string;
   /**
-   * The Agent the session runs on (`client.agents`): its manifest version, its sandbox and its
-   * vault's credentials. Fixed once the session exists.
+   * The agent it runs (`client.agents`): `name`, its latest version now, or `name@n`. The
+   * session keeps that version for its life.
    */
   agent: string;
-  ownerUserId: string;
+  /**
+   * Where it runs (`client.workspaces`): a workspace id, or a session id meaning that session's
+   * workspace, with its sandbox and its vault's credentials. Default: a workspace of its own
+   * (`keep: false`), deleted with its last session. Fixed once the session exists.
+   */
+  workspace?: string;
+  metadata?: Record<string, string>;
+  /** Whose session it is. Required of a client acting for a person; an application key's default is `application`. */
+  ownerUserId?: string;
   info?: Record<string, unknown>;
+  /**
+   * The model role the session runs on (Host feature `model-roles`): the model its agent
+   * version names for it in `harness.roles` (`roles:` in `AGENT.md`), checked as `harness.model`
+   * is. A role the version does not declare is refused (`400 unknown_role`). Fixed once the
+   * session exists; without one, the session runs on the version's `harness.model`.
+   */
+  role?: string;
+  /** A first message: sent once the session exists, starting its first turn. */
+  message?: string;
   requestId?: string;
+}
+/** Which sessions `listSessions` answers: those of the agent, in the workspace, with the status and every metadata entry given. */
+export interface SessionFilter {
+  /** The agent's name. */
+  agent?: string;
+  workspace?: string;
+  status?: string;
+  metadata?: Readonly<Record<string, string>>;
+}
+function sessionQuery(filter: SessionFilter, query = new URLSearchParams()): URLSearchParams {
+  if (filter.agent !== undefined) query.set("agent", filter.agent);
+  if (filter.workspace !== undefined) query.set("workspace", filter.workspace);
+  if (filter.status !== undefined) query.set("status", filter.status);
+  for (const [key, value] of Object.entries(filter.metadata ?? {})) query.set(`metadata.${key}`, value);
+  return query;
 }
 export interface ActAsOptions {
   /** What the subject may do; the Runtime grants nothing else. Default `["sessions:own"]`. */
@@ -136,19 +177,19 @@ export class AgentsClient {
     return new AccessClient(this.transport);
   }
   /**
-   * Agent manifests (protocol 16): `save` a manifest's next version (a v8 document, what
-   * `composeManifest` read, or a built agent with its runtime section), `plan` a save, read
-   * their versions.
+   * Agents (protocol 19): `publish` an agent's next version (a v8 document, what
+   * `composeManifest` read, or a built agent with its runtime section), `plan` a publish, read
+   * their versions. Sessions run them.
    */
-  get agentManifests(): AgentManifestsClient {
-    return new AgentManifestsClient(this.transport);
+  get agents(): AgentDefinitionsClient {
+    return new AgentDefinitionsClient(this.transport);
   }
   /**
-   * Agents (protocol 16): `put` one by id from a saved manifest (create or find), write its
-   * `secrets`, `list` them, `stop`, `reset`, `fork` or `delete` one. Sessions run on them.
+   * Workspaces (protocol 19), where sessions run: `put` one by id (create or find), write its
+   * `secrets`, `list` them, `stop`, `reset` or `delete` one.
    */
-  get agents(): AgentInstancesClient {
-    return new AgentInstancesClient(this.transport);
+  get workspaces(): WorkspacesClient {
+    return new WorkspacesClient(this.transport);
   }
   /** File artifacts: upload, list, download with Range, capability links (protocol 6). */
   get artifacts(): ArtifactsClient {
@@ -158,10 +199,6 @@ export class AgentsClient {
   get files(): FilesClient {
     return new FilesClient(this.transport);
   }
-  /** The Tenant's runs (Host feature `agent-triggers`): `stream()` follows every Agent's trigger runs. */
-  get runs(): RunsClient {
-    return new RunsClient(this.transport);
-  }
   /** The Runtime's protocol features, including optional ones such as `transcript-events`. */
   hostFeatures(options: { signal?: AbortSignal } = {}): Promise<readonly string[]> {
     return this.transport.hostFeatures(options.signal);
@@ -169,28 +206,43 @@ export class AgentsClient {
   get sessions(): SessionsReadClient {
     return new SessionsReadClient(this.transport);
   }
-  listSessions(
-    options: { agentId?: string; signal?: AbortSignal } = {}
-  ): Promise<{ sessions: SessionSummary[] }> {
-    const query = options.agentId
-      ? `?agentId=${encodeURIComponent(options.agentId)}`
-      : "";
-    return this.transport.json(
-      `/v1/sessions${query}`,
-      "GET",
-      undefined,
-      options.signal
+  /** The sessions this client reaches, of the agent, in the workspace, with the status and metadata given. */
+  async listSessions(options: SessionFilter & { signal?: AbortSignal } = {}): Promise<ListSessionsResponse> {
+    const search = sessionQuery(options).toString();
+    return ListSessionsResponseSchema.parse(
+      await this.transport.json(`/v1/sessions${search ? `?${search}` : ""}`, "GET", undefined, options.signal),
     );
   }
+  /**
+   * Opens a session on an agent (`PUT /v1/sessions/{id}`): in `workspace`, or in a workspace of
+   * its own. With `message`, it then sends it, starting the session's first turn. Answers the
+   * session's client.
+   */
   async createSession(options: CreateSessionOptions): Promise<SessionClient> {
     const sessionId = options.id ?? id();
     await this.transport.json(`/v1/sessions/${segment(sessionId)}`, "PUT", {
       requestId: options.requestId ?? id(),
       agent: options.agent,
-      ownerUserId: options.ownerUserId,
+      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+      ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+      ...(options.ownerUserId === undefined ? {} : { ownerUserId: options.ownerUserId }),
       ...(options.info ? { info: options.info } : {}),
+      ...(options.role === undefined ? {} : { role: options.role }),
     });
-    return this.session(sessionId);
+    const session = this.session(sessionId);
+    if (options.message !== undefined) await session.input(options.message, { idempotencyKey: `${sessionId}:first` });
+    return session;
+  }
+  /**
+   * Deletes every session with all of `metadata` (`DELETE /v1/sessions?metadata.<key>=<value>`),
+   * with its history; a session whose turn runs is skipped. Answers the ids deleted.
+   */
+  async deleteSessions(options: { metadata: Readonly<Record<string, string>>; signal?: AbortSignal }) {
+    const query = sessionQuery({ metadata: options.metadata });
+    if (query.size === 0) throw new TypeError("deleteSessions: name at least one metadata entry");
+    return DeleteSessionsResponseSchema.parse(
+      await this.transport.json(`/v1/sessions?${query}`, "DELETE", undefined, options.signal),
+    );
   }
   session(sessionId: string): SessionClient {
     return new SessionClient(this.transport, sessionId);
@@ -204,13 +256,25 @@ export type CommandOptions = {
 /**
  * A message's options. `delivery` says what a message to a busy session does (protocol 17):
  * `queue` (the default) waits for the running turn to end, `reject` is refused with
- * `409 session_busy`. `removeTools` names the tools the message's turn may not use (Host feature
+ * `409 session_busy`, and `steer` (Host feature `steer`) joins the running turn before its next
+ * step; the queued answer's `delivery` says which applied. `removeTools` names the tools the message's turn may not use (Host feature
  * `remove-tools`): a declared tool or an agent used as a tool by its name (in the agent and in
  * the agents it uses as tools), an MCP server's tool as `<server>__<tool>`, a whole MCP server by
- * its name. It applies to the version the turn runs, so the session still moves to its Agent's
- * new versions; names that version does not have are ignored.
+ * its name. It applies to the version the session pinned; names that version does not have are ignored. `context` (Host feature
+ * `message-context`) holds facts for the message's own turn only: the model reads them
+ * after the history on every call of that turn, and later turns leave them out.
  */
-export type MessageOptions = CommandOptions & { delivery?: MessageDelivery; removeTools?: readonly string[] };
+export type MessageOptions = CommandOptions & {
+  delivery?: MessageDelivery;
+  removeTools?: readonly string[];
+  context?: readonly MessageContextItem[];
+  /**
+   * The skill a person starts with this message: one of the agent's skills, offered to the model
+   * for this turn even when only a person may start it. Needs the Host feature
+   * `person-started-skills`; an unknown name is `400 unknown_skill`.
+   */
+  skill?: string;
+};
 export class SessionClient {
   readonly sandbox: SessionSandbox;
   constructor(private readonly transport: Transport, readonly id: string) {
@@ -243,7 +307,7 @@ export class SessionClient {
   }
   /**
    * Start a turn. Strings become `message.content`; any other JSON value becomes
-   * `message.data` (workflows.md §5).
+   * `message.data`.
    */
   async input(value: string | JsonValue, options: MessageOptions) {
     const base = {
@@ -252,6 +316,8 @@ export class SessionClient {
       idempotencyKey: options.idempotencyKey,
       ...(options.delivery ? { delivery: options.delivery } : {}),
       ...(await this.removeToolsOf(options)),
+      ...(await this.contextOf(options)),
+      ...(await this.skillOf(options)),
     };
     return this.command(
       typeof value === "string"
@@ -274,6 +340,8 @@ export class SessionClient {
         parts: [...parts],
         ...(options.delivery ? { delivery: options.delivery } : {}),
         ...(await this.removeToolsOf(options)),
+        ...(await this.contextOf(options)),
+        ...(await this.skillOf(options)),
       },
       options.signal
     );
@@ -283,6 +351,18 @@ export class SessionClient {
     if (!options.removeTools?.length) return {};
     await this.transport.requireFeature("remove-tools", options.signal);
     return { removeTools: [...options.removeTools] };
+  }
+  /** A message's `context`, when it has any; a Runtime without `message-context` refuses it. */
+  private async contextOf(options: MessageOptions): Promise<{ context?: MessageContextItem[] }> {
+    if (!options.context?.length) return {};
+    await this.transport.requireFeature("message-context", options.signal);
+    return { context: options.context.map((item) => ({ ...item })) };
+  }
+  /** A message's `skill`, when it names one; a Runtime without `person-started-skills` refuses it. */
+  private async skillOf(options: MessageOptions): Promise<{ skill?: string }> {
+    if (options.skill === undefined) return {};
+    await this.transport.requireFeature("person-started-skills", options.signal);
+    return { skill: options.skill };
   }
   /** Approve (or deny) a held tool call. Without an idempotency key, a new one is made. */
   approve(interactionId: string, approved: boolean, options: Partial<CommandOptions> = {}) {
@@ -357,6 +437,17 @@ export class SessionClient {
     await this.transport.requireFeature("session-model", options.signal);
     return SessionModelViewSchema.parse(
       await this.transport.json(`${this.path}/model`, "DELETE", undefined, options.signal),
+    );
+  }
+  /**
+   * Deletes the session and its history (Host feature `session-delete`): its events and items,
+   * turns, queued messages and artifacts, and the sessions of flows it opened. Refused while a
+   * turn runs (`409 session_busy`). A session that is gone answers `deleted: false`.
+   */
+  async delete(options: { signal?: AbortSignal } = {}) {
+    await this.transport.requireFeature("session-delete", options.signal);
+    return DeleteSessionResponseSchema.parse(
+      await this.transport.json(this.path, "DELETE", undefined, options.signal),
     );
   }
   async usage(options: { turnId?: string; signal?: AbortSignal } = {}) {
@@ -463,6 +554,8 @@ export class SessionClient {
   /**
    * The session's events from `cursor` on, reconnecting from the last one when the connection
    * drops or sends nothing, keepalives included, for `idleTimeoutMs` (default 45 s; `0` never).
+   * When `maxEmptyConnections` connections in a row (default 5; `0` never) end with no event and
+   * no keepalive, it throws `SSEStreamClosedError` instead of reconnecting from the same cursor.
    */
   async *observe(
     options: {
@@ -470,6 +563,7 @@ export class SessionClient {
       signal?: AbortSignal;
       follow?: boolean;
       idleTimeoutMs?: number;
+      maxEmptyConnections?: number;
     } = {},
   ) {
     if (!options.follow) {
@@ -481,7 +575,12 @@ export class SessionClient {
 
   private async *observeOne(
     sessionId: string,
-    options: { cursor?: string; signal?: AbortSignal; idleTimeoutMs?: number },
+    options: {
+      cursor?: string;
+      signal?: AbortSignal;
+      idleTimeoutMs?: number;
+      maxEmptyConnections?: number;
+    },
   ) {
     for await (const frame of observeSSE(
       this.transport,
@@ -495,12 +594,13 @@ export class SessionClient {
 
   /**
    * Own session stream plus linked agent sessions announced in `node.agent`
-   * events, merged by `time` then arrival order (workflows.md §11).
+   * events, merged by `time` then arrival order.
    */
   private async *observeFollowing(options: {
     cursor?: string;
     signal?: AbortSignal;
     idleTimeoutMs?: number;
+    maxEmptyConnections?: number;
   }) {
     const signal = options.signal;
     const linked = new Set<string>();
@@ -530,6 +630,9 @@ export class SessionClient {
           cursor,
           signal,
           ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
+          ...(options.maxEmptyConnections !== undefined
+            ? { maxEmptyConnections: options.maxEmptyConnections }
+            : {}),
         })) {
           push(event);
           const link = linkedSessionId(event);
@@ -567,14 +670,20 @@ export class SessionClient {
 }
 
 export { RuntimeError, IncompatibleRuntimeError } from "./http.js";
+export { SSEIdleTimeoutError, SSEStreamClosedError, SSE_MAX_EMPTY_CONNECTIONS } from "./sse.js";
 export type { Destination, IncompatibleReason } from "./http.js";
 export type { LiveEvent } from "@nylorun/core/contracts";
 export { AccessClient } from "./access.js";
-export { RunsClient } from "./runs.js";
-export type { TenantRunEvent } from "./runs.js";
-export { AgentInstancesClient, AgentMemoriesClient, AgentSecretsClient, runtimeFiles } from "./agents.js";
-export type { AgentFilter, AgentInput, AgentSecretInput, AgentSecretRouting, RuntimeFileBytes } from "./agents.js";
-export { AgentManifestsClient, ManifestGapsError, agentManifest, requirementGaps } from "./agent-manifests.js";
+export { WorkspaceSecretsClient, WorkspacesClient, runtimeFiles } from "./workspaces.js";
+export type {
+  RuntimeFileBytes,
+  WorkspaceFilter,
+  WorkspaceInput,
+  WorkspacePatch,
+  WorkspaceSecretInput,
+  WorkspaceSecretRouting,
+} from "./workspaces.js";
+export { AgentDefinitionsClient, ManifestGapsError, agentManifest, requirementGaps } from "./agent-definitions.js";
 export { AGENT_FOLDER_FILE, FolderError, FolderInvalidError, diagnosticLine } from "./folder.js";
 export type { PackedFolder } from "./folder.js";
 export type {
@@ -585,4 +694,4 @@ export type {
   AgentSource,
   ComposedManifest,
   DefinitionFiles,
-} from "./agent-manifests.js";
+} from "./agent-definitions.js";

@@ -1,5 +1,5 @@
 /**
- * Session Store contract (architecture §12.2). Every `SessionStore`
+ * Session Store contract. Every `SessionStore`
  * implementation runs this suite; Postgres runs it in `store.test.ts`:
  *
  *   storeContract("postgres", async (options) => {
@@ -103,7 +103,8 @@ function environmentRow(id: string, fields: Record<string, unknown> = {}) {
   return {
     id,
     kind: "virtual" as const,
-    labels: {},
+    metadata: {},
+    keep: true,
     recipe,
     applied: recipe,
     version: 1,
@@ -111,10 +112,6 @@ function environmentRow(id: string, fields: Record<string, unknown> = {}) {
     lastUsedAt: at,
     createdAt: at,
     updatedAt: at,
-    manifestName: "bot",
-    manifestVersion: 1,
-    manifestRef: "tracking" as const,
-    manifestHash: "sha256:bot-1",
     desiredState: "on" as const,
     ...fields,
   };
@@ -868,6 +865,7 @@ export function storeContract(name: string, factory: StoreFactory): void {
           ...usage("u1"), duplicate: false, tokensReported: null, costKnown: null, txid: expect.any(String),
           startedAt: null, endedAt: null, firstTokenMs: null,
           costInputUsd: null, costCacheReadUsd: null, costCacheWriteUsd: null, costOutputUsd: null,
+          attempts: null, retries: null,
         });
         const again = await store.tx((t) =>
           t.recordModelUsage({ ...usage("u2"), effectKey: usage("u1").effectKey }),
@@ -880,12 +878,15 @@ export function storeContract(name: string, factory: StoreFactory): void {
         });
       });
 
-      it("reads a call's first row with the gate's timing, never a duplicate (R7.1)", async () => {
+      it("reads a call's first row with the gate's timing, never a duplicate", async () => {
         const store = await fresh();
         const timing = {
           startedAt: "2030-01-01T00:00:00.000Z",
           endedAt: "2030-01-01T00:00:02.000Z",
           firstTokenMs: 400,
+          // The gate's attempts and retries (migration 0047), the error verbatim.
+          attempts: 2,
+          retries: [{ attempt: 2, delayMs: 2000, error: "Upstream stream ended before terminal chunk \u0000 \ud800" }],
         };
         await store.tx(async (t) => {
           await t.recordModelUsage({ ...usage("u1"), ...timing });
@@ -1008,35 +1009,30 @@ export function storeContract(name: string, factory: StoreFactory): void {
       });
     });
 
-    describe("Agents", () => {
+    describe("workspaces", () => {
       const at = "2030-01-01T00:00:00.000Z";
       const recipe = { harness: "nylorun", lifecycle: {} };
       const environment = environmentRow;
 
-      it("creates an Agent once and within the limit, changes it, lists it by label", async () => {
+      it("creates a workspace once and within the limit, changes it, lists it by metadata", async () => {
         const store = await fresh();
-        expect(await store.tx((t) => t.createEnvironment(environment("b/one", { labels: { team: "b" } }), 2))).toBe("created");
+        expect(await store.tx((t) => t.createEnvironment(environment("b/one", { metadata: { team: "b" } }), 2))).toBe("created");
         expect(await store.tx((t) => t.createEnvironment(environment("b/one"), 2))).toBe("exists");
         expect(
-          await store.tx((t) => t.createEnvironment(environment("a/one", { labels: { team: "a", env: "dev" }, ownerUserId: "ada" }), 2)),
+          await store.tx((t) => t.createEnvironment(environment("a/one", { metadata: { team: "a", env: "dev" }, ownerUserId: "ada" }), 2)),
         ).toBe("created");
         expect(await store.tx((t) => t.createEnvironment(environment("c/one"), 2))).toBe("limit");
         await store.tx(async (t) => {
           expect((await t.listEnvironments()).map((row) => row.id)).toEqual(["a/one", "b/one"]);
-          expect((await t.listEnvironments({ labels: { team: "a" } })).map((row) => row.id)).toEqual(["a/one"]);
-          expect((await t.listEnvironments({ labels: { team: "a", env: "prod" } })).map((row) => row.id)).toEqual([]);
+          expect((await t.listEnvironments({ metadata: { team: "a" } })).map((row) => row.id)).toEqual(["a/one"]);
+          expect((await t.listEnvironments({ metadata: { team: "a", env: "prod" } })).map((row) => row.id)).toEqual([]);
           expect(await t.environment("a/one")).toMatchObject({
             kind: "virtual",
             ownerUserId: "ada",
             recipe,
             version: 1,
-            manifestName: "bot",
-            manifestVersion: 1,
-            manifestRef: "tracking",
-            manifestHash: "sha256:bot-1",
             desiredState: "on",
           });
-          expect((await t.agentsOfManifest("bot")).get(1)).toBe(2);
           expect((await t.environment("b/one"))!.ownerUserId).toBeUndefined();
           expect(await t.environment("c/one")).toBeUndefined();
         });
@@ -1045,7 +1041,7 @@ export function storeContract(name: string, factory: StoreFactory): void {
           await t.environment("a/one", { lock: true });
           await t.updateEnvironment(
             "a/one",
-            { recipe: changed, version: 2, labels: { team: "z" }, ownerUserId: null, lastUsedAt: "2030-01-02T00:00:00.000Z" },
+            { recipe: changed, version: 2, metadata: { team: "z" }, ownerUserId: null, lastUsedAt: "2030-01-02T00:00:00.000Z" },
             "2030-01-02T00:00:00.000Z",
           );
         });
@@ -1054,11 +1050,41 @@ export function storeContract(name: string, factory: StoreFactory): void {
           applied: recipe,
           version: 2,
           appliedVersion: 1,
-          labels: { team: "z" },
+          metadata: { team: "z" },
           updatedAt: "2030-01-02T00:00:00.000Z",
         });
         expect((await store.tx((t) => t.environment("a/one")))!.ownerUserId).toBeUndefined();
         expect(Date.parse((await store.tx((t) => t.environment("a/one")))!.lastUsedAt)).toBe(Date.parse("2030-01-02T00:00:00.000Z"));
+      });
+
+      it("keeps a workspace's keep flag and the agent version its sandbox runs, lists by keep and finds its sessions", async () => {
+        const store = await fresh();
+        const pin = { name: "bot", version: 1, hash: "sha256:bot-1" };
+        await store.tx(async (t) => {
+          await t.createEnvironment(environment("w/kept", { sandboxAgent: pin }), 10);
+          await t.createEnvironment(environment("w/own", { keep: false }), 10);
+          await t.put("sessions", "s2", session("s2", { workspaceId: "w/own" }));
+          await t.put("sessions", "s1", session("s1", { workspaceId: "w/own" }));
+          await t.put("sessions", "s3", session("s3", { workspaceId: "w/kept" }));
+        });
+        await store.tx(async (t) => {
+          expect(await t.environment("w/kept")).toMatchObject({ keep: true, sandboxAgent: pin });
+          expect(await t.environment("w/own")).toMatchObject({ keep: false });
+          expect((await t.environment("w/own"))!.sandboxAgent).toBeUndefined();
+          expect((await t.listEnvironments({ keep: false })).map((row) => row.id)).toEqual(["w/own"]);
+          expect((await t.listEnvironments({ keep: true })).map((row) => row.id)).toEqual(["w/kept"]);
+          expect((await t.sessionsInWorkspace("w/own")).map((row) => row.id)).toEqual(["s1", "s2"]);
+          expect((await t.sessionsInWorkspace("w/none")).map((row) => row.id)).toEqual([]);
+        });
+        // A repoint changes the version its sandbox runs; `keep` changes.
+        await store.tx(async (t) => {
+          await t.environment("w/kept", { lock: true });
+          await t.updateEnvironment("w/kept", { sandboxAgent: { name: "bot", version: 2, hash: "sha256:bot-2" }, keep: false }, at);
+        });
+        expect(await store.tx((t) => t.environment("w/kept"))).toMatchObject({
+          keep: false,
+          sandboxAgent: { name: "bot", version: 2, hash: "sha256:bot-2" },
+        });
       });
 
       it("keeps a pod's lifecycle columns, the sessions that name one and its lifecycle stream", async () => {
@@ -1195,6 +1221,50 @@ export function storeContract(name: string, factory: StoreFactory): void {
           expect(await t.getCredential("c1")).toBeUndefined();
           expect(await t.getVault("v1")).toBeUndefined();
           expect(await t.countCredentials()).toBe(1);
+        });
+      });
+
+      it("appends the Tenant's stream in order, newest first on read, and refuses a payload it does not know", async () => {
+        const store = await fresh();
+        const by = { principal: "ops", source: "api" } as const;
+        await store.tx(async (t) => {
+          await t.tenantEvent("key.created", { keyId: "a", role: "application", rotated: false }, by);
+          await t.tenantEvent("key.revoked", { keyId: "a", role: "application" }, by);
+        });
+        await store.tx((t) => t.tenantEvent("settings.changed", { key: "limits.config" }, { principal: "host", source: "runtime" }));
+        // A rolled-back change leaves no event.
+        await expect(
+          store.tx(async (t) => {
+            await t.tenantEvent("key.created", { keyId: "b", role: "application", rotated: false }, by);
+            throw new Error("rolled back");
+          }),
+        ).rejects.toThrow("rolled back");
+        // A payload with anything else, such as a secret, is refused.
+        await expect(
+          store.tx((t) =>
+            t.tenantEvent("key.created", { keyId: "c", role: "application", rotated: false, key: "secret" } as never, by),
+          ),
+        ).rejects.toThrow(/does not match the event catalog/);
+        await store.tx(async (t) => {
+          const all = await t.tenantEvents({ limit: 10 });
+          expect(all.map((event) => [event.seq, event.type, event.principal, event.source])).toEqual([
+            [2, "settings.changed", "host", "runtime"],
+            [1, "key.revoked", "ops", "api"],
+            [0, "key.created", "ops", "api"],
+          ]);
+          expect(all[0]).toEqual({
+            schema: "nylorun.tenant-event/1",
+            seq: 2,
+            time: expect.any(String),
+            type: "settings.changed",
+            source: "runtime",
+            principal: "host",
+            payload: { key: "limits.config" },
+          });
+          expect((await t.tenantEvents({ limit: 1, beforeSeq: 2 })).map((event) => event.seq)).toEqual([1]);
+          expect((await t.tenantEvents({ limit: 10, types: ["key.created"] })).map((event) => event.seq)).toEqual([0]);
+          expect(await t.tenantEvents({ limit: 10, since: "2999-01-01T00:00:00.000Z" })).toEqual([]);
+          expect((await t.tenantEvents({ limit: 10, until: "2999-01-01T00:00:00.000Z" })).length).toBe(3);
         });
       });
 

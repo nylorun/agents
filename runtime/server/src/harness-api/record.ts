@@ -1,12 +1,14 @@
 /**
- * The Record seam of the Harness API: core's journal for the effects of a run. `recordIntent`
+ * The Record seam of the Harness API: core's journal for the effects of a run, and of a workflow
+ * segment the Runtime runs itself (`flows/host.ts`), which journals through the same calls so a
+ * flow's effects are what they were when a harness ran it. `recordIntent`
  * journals an effect before anything runs it, and either answers it from the journal, hands it
- * to core's own executors (flow work, delegation), tells the harness to `execute` it (model calls;
- * a flow's HTTP stages and HTTP verifiers; an agent's tool call whose target the session has,
- * protocol 15: an `mcp` tool it discovered and the turn leaves enabled, by `{server, tool}`; an
- * `http` tool it declares; a `sandbox` operation when it has a sandbox; a `harness` tool), or
- * fails a tool call it cannot run (no target, as an author's code tool has, R2 M6, or one the
- * session lacks). A tool call is routed by its target, never by its name. `recordOutcome`
+ * to core's own executors (flow work, delegation), tells its caller to `execute` it (model calls;
+ * an agent's tool call whose target the session has, protocol 15: an `mcp` tool it discovered
+ * and the turn leaves enabled, by `{server, tool}`; a `sandbox` operation when it has a sandbox;
+ * a `harness` tool), or fails a tool call it cannot run (no target, as an author's code tool has;
+ * an `http` target, as an HTTP tool of a manifest saved before names, since HTTP tools are no
+ * longer supported; or one the session lacks). A tool call is routed by its target, never by its name. `recordOutcome`
  * records what the harness's call returned, as the harness reported it: one record entry, refused
  * past the Runtime limit `recordEntryBytes` (`limit_exceeded`), since the harness shapes tool
  * results, not core. Both run under the advance's lease: every write is epoch-checked
@@ -15,10 +17,10 @@
  * Rows store the request's hash (`requestHash`) and, for a model call, the request without its
  * prompt: drift is a hash compare. Rows written before carry their full request, hashed on read.
  *
- * Every row a run journals keeps when it was journaled (`startedAt`, R7.1), and a rejoin keeps
+ * Every row a run journals keeps when it was journaled (`startedAt`), and a rejoin keeps
  * it: an outcome's `durationMs` is the journal's window, from the intent to the outcome. A model
  * call's outcome event also carries what the meter recorded for it (`modelOutcomeFacts`). A tool
- * row keeps its span's context (`traceparent`, R7.4), which the `execute` answer carries to the
+ * row keeps its span's context (`traceparent`), which the `execute` answer carries to the
  * harness and the Tool Gate reads with the row.
  */
 import {
@@ -31,12 +33,11 @@ import {
   type RecordedOutcome,
 } from "@nylorun/core/harness-api";
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
-import { isSandboxToolName, type AgentManifest } from "@nylorun/core/define";
+import { isSandboxToolName } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import {
   isFlowEffect,
   isFlowToolEffect,
-  recordVerdict,
   settleAgentEffect,
   type FlowEffect,
 } from "../core/flow-host.js";
@@ -44,9 +45,10 @@ import { sessionSandboxSpec } from "../sandbox/share.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { checkEntry } from "../record/index.js";
 import { turnManifestOf } from "../tenant/session.js";
+import { takeSteeredMessages } from "../tenant/commands.js";
 import { isEnabledIn, manifestFor, mcpToolIn } from "../mcp/snapshot.js";
 import { findServer } from "../mcp/pool.js";
-import { isHttpToolCall } from "../gates/http-tool.js";
+import { httpToolRemoved } from "@nylorun/core/define";
 import { ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
 import {
   isGateToolEffect,
@@ -65,10 +67,7 @@ import { redactTokens } from "./redact.js";
 import { toolCallDecision } from "../gates/policy.js";
 import type { Tx } from "../store/types.js";
 import { traceKey } from "../traces/key.js";
-import { armTrigger, serveRuntimeTool } from "../tenant/triggers.js";
-import { serveTriggersTool, triggersRefusal } from "../tenant/agent-triggers.js";
 import { serveMemoryTool } from "../memory/tool.js";
-import type { AgentTriggerRow } from "../store/types.js";
 import { effectSpanOf, traceparentOf, turnTraceIdOf, type TraceKey } from "../traces/ids.js";
 import {
   firstSend,
@@ -77,6 +76,19 @@ import {
   toolKindOf,
   type ToolRow,
 } from "./tool-journal.js";
+import {
+  connectionOf,
+  invalidPlan,
+  isInteractionOperation,
+  isInvalidRequest,
+  isRuntimeServerTarget,
+  planAnswerOf,
+  planOf,
+  questionOf,
+  runtimeOperationOf,
+  runtimeServerFacts,
+} from "@nylorun/core/engine";
+import { runtimeServerTurnOf } from "./start.js";
 
 /** What a run's journal writes are scoped by: the advance's lease and its signal. */
 export interface RecordScope {
@@ -84,7 +96,7 @@ export interface RecordScope {
   readonly lease: Lease;
   readonly signal: AbortSignal;
   /**
-   * Who reported what this scope records (R4.9): the run's harness, so the events derived from
+   * Who reported what this scope records: the run's harness, so the events derived from
    * its intents and outcomes are its claim. Absent, core recorded what it saw itself.
    */
   readonly writer?: EventWriter;
@@ -124,35 +136,43 @@ export async function recordIntent(
   const request = effect as HostEffect;
   // Read before the transaction: the first read of the Tenant may create the key.
   const key = await traceKey(ctx.store);
-  /** Triggers a `triggers` call wrote (D83): armed once the transaction commits. */
-  const toArm: AgentTriggerRow[] = [];
   const answer = await ctx.store.tx(async (t): Promise<IntentAnswer | "flow"> => {
-    toArm.length = 0;
     const s = await ownedSession(t, lease, request.sessionId);
     if (s.status === "cancelled" || s.activeTurnId !== request.turnId) throw TURN_CANCELLED();
-    // A tool call's span context (R7.4), kept on its row.
+    // A tool call's span context, kept on its row.
     const traced = () => ({ traceparent: toolTraceparent(key, ctx.store.tenantId, s, request) });
     // An aborted advance starts no effect; the advance decides what the abort means.
     signal.throwIfAborted();
     const existing = await t.get<StoredEffect>("effects", request.effectId);
     if (existing) {
-      if (hashOf(existing) !== requestHash)
+      if (hashOf(existing) !== requestHash) {
+        // What changed between the journal and the replay, for the fix at its source: the effect
+        // and both hashes, never the request itself.
+        ctx.config.logger.warn("effect drift on replay", {
+          sessionId: request.sessionId,
+          turnId: request.turnId,
+          effectId: request.effectId,
+          kind: request.kind,
+          journaled: hashOf(existing),
+          replayed: requestHash,
+        });
         throw new HarnessApiError("effect_drift", "Effect identity request drift");
+      }
       if (existing.status === "completed") return { status: "completed", outcome: existing.outcome! };
       // A call its previous owner left running at the gate: re-send it, same key and request,
-      // to join it or collect its outcome (P1.2).
+      // to join it or collect its outcome.
       if (existing.status === "invoking" && request.kind === "model" && recoversModelCalls(ctx))
         return { status: "execute", rejoin: true };
-      // An operation the Runtime serves that a person approved while it was held (D83): served
+      // An operation the Runtime serves that a person approved while it was held: served
       // now, as the turn resumes, in this transaction; never resent.
       if (
         existing.status === "invoking" &&
         existing.request.kind === "tool" &&
-        (existing.request as HostEffect).target?.kind === "runtime" &&
+        runtimeOperationOf((existing.request as HostEffect).target) !== undefined &&
         existing.approval?.approved === true
       )
-        return { status: "completed", outcome: await serveRuntimeRow(t, s, existing, scope, toArm) };
-      // A tool call a crash, a shutdown or a lost gate hop interrupted (R5.3, R5.4).
+        return { status: "completed", outcome: await serveRuntimeRow(t, s, existing, scope) };
+      // A tool call a crash, a shutdown or a lost gate hop interrupted.
       if (existing.status === "invoking" && existing.request.kind === "tool")
         return resend(t, s, existing, recoversToolCalls(ctx));
       if (request.kind === "agent" && existing.status === "pending" && existing.agentSessionId) {
@@ -167,29 +187,26 @@ export async function recordIntent(
         status: existing.status === "uncertain" || existing.status === "invoking" ? "uncertain" : "pending",
       };
     }
-    // A flow's HTTP stages and HTTP verifiers cross the Tool Gate like an agent's HTTP tool.
-    const flowHttp = isFlowToolEffect(request) && isHttpToolCall(s.manifest, request);
-    if (request.kind === "agent" || (isFlowToolEffect(request) && !flowHttp)) return "flow";
+    if (request.kind === "agent" || isFlowToolEffect(request)) return "flow";
     if (request.kind !== "model" && effectRequestHash(request) !== requestHash)
       throw new HarnessApiError("invalid", "The request hash does not match the request");
-    if (flowHttp) {
-      const row: StoredEffect = { request, requestHash, status: "invoking", ...firstSend({ toolKind: "http" }), ...traced() };
-      await t.event(
-        s.id,
-        s.activeTurnId,
-        "node.started",
-        {
-          path: request.path!,
-          kind: "http",
-          key: request.key!,
-          ...(request.iterations !== undefined ? { iterations: request.iterations } : {}),
-        },
-        scope.writer
-      );
-      const decided = await bypolicy(t, s, row, "http");
-      if (decided) return decided;
-      await t.put("effects", request.effectId, row);
-      return { status: "execute", traceparent: row.traceparent! };
+    if (request.kind === "inputs") {
+      // The messages steered into the running turn, taken before a step: journaled with
+      // what was taken, empty or not, so a replay takes the same messages at the same step.
+      const step = Number((request.input as { step?: unknown } | null | undefined)?.step);
+      const events = await takeSteeredMessages(t, s, s.id, Number.isInteger(step) && step > 0 ? step : 1);
+      if (events.length > 0) await t.put("sessions", s.id, s);
+      const outcome = { value: { events } };
+      const at = new Date().toISOString();
+      await t.put("effects", request.effectId, {
+        request,
+        requestHash,
+        status: "completed",
+        outcome,
+        startedAt: at,
+        settledAt: at,
+      });
+      return { status: "completed", outcome };
     }
     if (request.kind === "delegation") {
       // Lifecycle points of an agent used as a tool: journaled once, so replays never re-emit.
@@ -220,27 +237,55 @@ export async function recordIntent(
     }
     const agentManifest = manifestFor(s.manifest, request.agent);
     if (!agentManifest) throw new Error(`Agent '${request.agent?.id ?? ""}' is not used as a tool`);
-    // An operation the Runtime serves itself (track T4): settled here, in the call's own
+    // An operation the Runtime serves itself: settled here, in the call's own
     // transaction, keyed by its effect id, so a replay finds it completed. The Tenant's tool
-    // policy decides it first (D83): a rule of kind `runtime` may deny it or hold it for a person.
-    if (request.kind === "tool" && request.target?.kind === "runtime") {
+    // policy decides it first: a rule of kind `runtime` may deny it or hold it for a person.
+    // A harness names it as a `runtime` operation, or calls it as a tool of the `nylorun`
+    // server the turn's facts list (`runtimeServerFacts`); both are the same call.
+    const operation = request.kind === "tool" ? runtimeOperationOf(request.target) : undefined;
+    if (request.kind === "tool" && (operation !== undefined || isRuntimeServerTarget(request.target))) {
       const row: StoredEffect = { request, requestHash, status: "invoking", ...firstSend(toolKindOf(s, agentManifest, request)) };
-      // Off means off (ADR-100): a call the session's agent cannot make is refused unasked.
-      const unavailable = request.target.operation === "triggers" ? await triggersRefusal(t, s, request) : undefined;
+      // A `nylorun` tool the Runtime didn't list for this agent and turn is unknown to it, and so
+      // are `update_plan`, `ask` and `request_connection` however they are named: the Runtime
+      // serves them only in a turn it lists them for.
+      const listed =
+        request.target?.kind === "mcp" ? request.target.tool : isInteractionOperation(operation) ? operation : undefined;
+      const unlisted =
+        listed !== undefined && !(await listsRuntimeTool(t, s, request.agent?.id, listed))
+          ? { kind: "failed", code: "tool.unknown", message: `The Runtime does not serve ${listed} to this agent` }
+          : undefined;
+      // Off means off: a call the session's agent cannot make is refused unasked.
+      const unavailable = unlisted;
       if (unavailable) {
         row.attempts = 0;
         return { status: "completed", outcome: await settleToolRow(t, s, row, unavailable, { writer: coreIn(scope) }) };
       }
+      // A question or an app to connect is the person's to answer, never the tool policy's: the
+      // row waits `held` with what to ask, the segment ends waiting, and the turn pauses on it
+      // (`heldCalls`) until `respond` settles it.
+      if (operation === "ask" || operation === "request_connection") {
+        const asked = operation === "ask" ? questionOf(request.input) : connectionOf(request.input);
+        if (isInvalidRequest(asked))
+          return { status: "completed", outcome: await settleToolRow(t, s, row, asked, { writer: coreIn(scope) }) };
+        row.status = "held";
+        row.hold = {
+          kind: operation === "ask" ? "question" : "connection",
+          prompt: asked.prompt,
+          metadata: { ...asked.metadata },
+          at: new Date().toISOString(),
+        };
+        await t.put("effects", request.effectId, row);
+        return { status: "pending" };
+      }
       const decided = await bypolicy(t, s, row, "runtime");
       if (decided) return decided;
-      return { status: "completed", outcome: await serveRuntimeRow(t, s, row, scope, toArm) };
+      return { status: "completed", outcome: await serveRuntimeRow(t, s, row, scope) };
     }
     const refused = request.kind === "tool" ? refusal(s, request) : undefined;
     if (refused) {
-      // A call with no target (an author's code tool, refused at save, so a backstop), or one
-      // whose target the session lacks: an MCP tool it never discovered or the turn disables, an
-      // HTTP tool its agent does not declare, a sandbox call without a sandbox. The model sees
-      // the failure; nothing runs.
+      // A call with no target (an author's code tool, refused at save, so a backstop), an HTTP
+      // tool's, or one whose target the session lacks: an MCP tool it never discovered or the turn
+      // disables, a sandbox call without a sandbox. The model sees the failure; nothing runs.
       const row: StoredEffect = {
         request,
         requestHash,
@@ -260,48 +305,65 @@ export async function recordIntent(
         ? { ...firstSend(toolKindOf(s, agentManifest, request)), ...traced() }
         : { startedAt: new Date().toISOString() }),
     };
-    // The Tenant's tool policy decides an MCP or HTTP tool call as it is journaled (R5 step 2).
-    if (row.toolKind === "mcp" || row.toolKind === "http") {
+    // The Tenant's tool policy decides an MCP tool call as it is journaled.
+    if (row.toolKind === "mcp") {
       const decided = await bypolicy(t, s, row, row.toolKind);
       if (decided) return decided;
     }
     await t.put("effects", request.effectId, row);
     return { status: "execute", ...(row.traceparent ? { traceparent: row.traceparent } : {}) };
   });
-  // No I/O in the transaction: the triggers it wrote are armed now; the sweep arms what this misses.
-  for (const row of toArm)
-    await armTrigger(ctx, row).catch((error: unknown) =>
-      ctx.config.logger.warn("trigger not armed after its call; the sweep arms it", {
-        triggerId: row.triggerId,
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
   if (answer !== "flow") return answer;
   if (!isFlowEffect(request)) return { status: "pending" };
   return resolveNewFlowEffect(ctx, request, signal, lease);
 }
 
 /**
- * Serves the `runtime` effect of tool row `row` in `t` and settles the row (track T4, D72, D83):
- * `memory`, `schedule_wake` or `triggers`. Rows a `triggers` call wrote go on `toArm`.
+ * Whether the turn's `nylorun` server lists `tool` for the agent `agentId` (the root agent when
+ * absent): what the Runtime told the harness it serves.
+ */
+async function listsRuntimeTool(t: Tx, s: Session, agentId: string | undefined, tool: string): Promise<boolean> {
+  const servers = runtimeServerFacts(turnManifestOf(s), await runtimeServerTurnOf(t, s));
+  return servers.some((server) => server.agentId === agentId && server.tools.some((item) => item.name === tool));
+}
+
+/**
+ * Serves the `runtime` effect of tool row `row` in `t` and settles the row: `memory` or
+ * `update_plan`. `schedule_wake` and `triggers` are not served: a version that declares them
+ * starts no turn (`builtin_unavailable`), so a call is a failure the model reads. (`ask` and
+ * `request_connection` wait for a person instead: `respond` settles them.)
  */
 async function serveRuntimeRow(
   t: Tx,
   s: Session,
   row: StoredEffect,
   scope: RecordScope,
-  toArm: AgentTriggerRow[],
 ): Promise<{ value: unknown }> {
   const request = row.request as HostEffect;
-  const operation = request.target?.kind === "runtime" ? request.target.operation : undefined;
+  const operation = runtimeOperationOf(request.target);
   let served: unknown;
   if (operation === "memory") served = await serveMemoryTool(t, s, request);
-  else if (operation === "triggers") {
-    const result = await serveTriggersTool(t, s, request);
-    toArm.push(...result.arm);
-    served = result.outcome;
-  } else served = await serveRuntimeTool(t, s, request);
+  else if (operation === "update_plan") served = await recordPlan(t, s, request, scope);
+  else
+    served = {
+      kind: "failed",
+      code: "tool.unavailable",
+      message: `This Runtime does not serve ${operation ?? "this tool"}: agent triggers and wakes are not available.`,
+    };
   return settleToolRow(t, s, row, served, { writer: coreIn(scope) });
+}
+
+/**
+ * A call of `update_plan`: the whole plan its input states, cut to the limits (`planOf`), recorded
+ * as `plan.updated` for the call's turn, which A2A shows as the task's progress. A malformed plan
+ * is a failure the model reads (`plan.invalid_input`), and records nothing.
+ */
+async function recordPlan(t: Tx, s: Session, request: HostEffect, scope: RecordScope) {
+  const plan = planOf(request.input);
+  if (typeof plan === "string") return invalidPlan(plan);
+  // As a harness's claim of it is: the model's words never carry the Runtime's own tokens.
+  await t.event(s.id, request.turnId, "plan.updated", redactTokens({ steps: plan.steps }), coreIn(scope));
+  return { kind: "completed", output: planAnswerOf(plan) } as const;
 }
 
 /**
@@ -309,14 +371,15 @@ async function serveRuntimeRow(
  * undefined when it can:
  *
  * - `mcp`: the tool `{server, tool}` of an MCP server its agent declares, as the session
- *   discovered it (`tool.unknown` otherwise), left enabled by the turn's manifest (R2b C9,
- *   `tool.disabled`);
- * - `http`: an HTTP tool its agent declares under that name in the turn's manifest (R2 M3), which
- *   crosses the Tool Gate;
+ *   discovered it (`tool.unknown` otherwise), left enabled by the turn's manifest
+ *   (`tool.disabled`);
+ * - `http`: an HTTP tool of a manifest saved before. HTTP tools are no longer supported: it
+ *   fails (`tool.unavailable`), saying to serve the tool from a remote MCP server;
  * - `sandbox`: one of the sandbox operations, in a session with a sandbox;
  * - `harness`: a tool the harness runs in its own process; its egress gate is its only control.
- * - `runtime`: served by `recordIntent` itself, before this (`schedule_wake`, track T4; `memory`,
- *   track T5; `triggers`, D83), after the Tenant's tool policy.
+ * - `runtime`: served by `recordIntent` itself, before this (`schedule_wake`, `memory`,
+ *   `triggers`, `update_plan`), after the Tenant's tool policy; `ask` and `request_connection`
+ *   wait for a person.
  *
  * No target, and anything else, runs nothing (`tool.unavailable`).
  */
@@ -340,8 +403,7 @@ function refusal(s: Session, request: HostEffect): ToolRefusal | undefined {
       return undefined;
     }
     case "http":
-      // Declared in the turn's manifest: a variant or `removeTools` may have removed it.
-      return isHttpToolCall(turnManifestOf(s), request) ? undefined : unrunnableTool(request);
+      return { kind: "failed", code: "tool.unavailable", message: httpToolRemoved(target.tool) };
     case "sandbox":
       return sessionSandboxSpec(s) !== undefined &&
         request.toolName !== undefined &&
@@ -361,18 +423,18 @@ interface ToolRefusal {
   readonly message: string;
 }
 
-/** Core's own write during the scope's run (R4.9): core saw it, in that run. */
+/** Core's own write during the scope's run: core saw it, in that run. */
 function coreIn(scope: RecordScope): EventWriter | undefined {
   const runId = scope.writer?.runId;
   return runId === undefined ? undefined : { source: { kind: "core", id: "runtime" }, runId };
 }
 
 /**
- * The answer to a tool row still `invoking` (R5.3, R5.4): a crash, a shutdown or a lost gate
- * hop interrupted its send. An MCP or HTTP call (it crosses the Tool Gate, which hands the tool
+ * The answer to a tool row still `invoking`: a crash, a shutdown or a lost gate
+ * hop interrupted its send. An MCP call (it crosses the Tool Gate, which hands the tool
  * its key) is sent again, one more attempt, until the Tenant's `toolAttempts`; then it fails to the
  * model. Any other call (sandbox, harness, core-served) has no key to dedupe on: it fails to the
- * model now, and is not run again (Q2).
+ * model now, and is not run again.
  */
 async function resend(t: Tx, s: Session, row: StoredEffect, rejoin: boolean): Promise<IntentAnswer> {
   if (!isGateToolEffect(s, row.request)) {
@@ -401,7 +463,7 @@ async function resend(t: Tx, s: Session, row: StoredEffect, rejoin: boolean): Pr
   return rejoin ? { status: "execute", rejoin: true, ...traced } : { status: "execute", ...traced };
 }
 
-/** The span context of tool call `request` (R7.4): its turn's trace, and its own span. */
+/** The span context of tool call `request`: its turn's trace, and its own span. */
 function toolTraceparent(
   key: TraceKey,
   tenantId: string,
@@ -413,7 +475,7 @@ function toolTraceparent(
 }
 
 /**
- * The Tenant's tool policy on a tool call being journaled (R5 step 2, `gates/policy.ts`), or
+ * The Tenant's tool policy on a tool call being journaled (`gates/policy.ts`), or
  * undefined when it runs. `deny`: the call fails to the model as `tool.denied`, unsent. `ask`:
  * the row waits as `held` and the effect is pending; the segment ends waiting, the turn pauses,
  * and `approve` answers it (`tenant/commands.ts`). The Tool Gate refuses a row not `invoking`, so
@@ -423,7 +485,7 @@ async function bypolicy(
   t: Tx,
   s: Session,
   row: StoredEffect,
-  kind: "mcp" | "http" | "runtime",
+  kind: "mcp" | "runtime",
 ): Promise<IntentAnswer | undefined> {
   const decision = await toolCallDecision(t, s, row.request as HostEffect, kind);
   if (decision.effect === "allow") return undefined;
@@ -465,13 +527,13 @@ function unrunnableTool(request: HostEffect): ToolRefusal {
   return {
     kind: "failed",
     code: "tool.unavailable",
-    message: `Tool '${request.toolName ?? ""}' runs your code, but the Runtime runs agents from their manifests alone. Make it an http() tool or serve it from a remote MCP server.`,
+    message: `Tool '${request.toolName ?? ""}' runs your code, but the Runtime runs agents from their manifests alone. Serve it from a remote MCP server.`,
   };
 }
 
 /**
  * Records the outcome of a call the harness ran: `value`, with its transcript events, or the
- * `error` that left it uncertain. Only a cancel discards an outcome in hand (§10.7): after any
+ * `error` that left it uncertain. Only a cancel discards an outcome in hand: after any
  * other abort (shutdown, deadline) it is recorded, so the next advance replays it.
  */
 export async function recordOutcome(
@@ -488,7 +550,7 @@ export async function recordOutcome(
       if (!effect) return { status: "uncertain" };
       const { request } = effect;
       const active = s && s.status !== "cancelled" && s.activeTurnId === request.turnId;
-      // A tool call whose fate the harness could not learn fails to the model (R5.3): it may
+      // A tool call whose fate the harness could not learn fails to the model: it may
       // have run, and nothing sends it again. A cancel already settled it.
       if (request.kind === "tool") {
         if (effect.status === "completed") return { status: "completed", outcome: effect.outcome! };
@@ -511,7 +573,7 @@ export async function recordOutcome(
       return { status: "uncertain" };
     });
   }
-  // What a harness reports never carries the Runtime's own tokens into the record (R4).
+  // What a harness reports never carries the Runtime's own tokens into the record.
   const value = redactTokens(result.value);
   return ctx.store.tx(async (t) => {
     const s = await t.assertEpoch<Session>(lease.sessionId, lease.epoch);
@@ -531,9 +593,8 @@ export async function recordOutcome(
     if (request.kind === "tool") {
       // Settled already: a re-send after a lost hop collected what the first send recorded.
       if (effect.status === "completed") return { status: "completed" as const, outcome: effect.outcome! };
-      // What the call returned is the harness's claim (R4.9).
+      // What the call returned is the harness's claim.
       const outcome = await settleToolRow(t, s, effect, value, { writer: scope.writer });
-      if (request.context?.role === "verify-http") await recordVerdict(t, request, value);
       return { status: "completed" as const, outcome };
     }
     effect.status = "completed";
@@ -543,12 +604,11 @@ export async function recordOutcome(
     const model = request.kind === "model";
     const failed = model ? modelFailed(request, value) : undefined;
     // A summary call is never an assistant message: the compaction's transcript edit names it,
-    // and `context.compacted` is written with that edit (Q4).
+    // and `context.compacted` is written with that edit.
     const summarizing = model && request.purpose === "summary";
     const transcript = failed || summarizing || !model ? undefined : assistantMessage(request, value);
-    if (request.context?.role === "verify-http") await recordVerdict(t, request, value);
     const writer = scope.writer;
-    // The call's span (R7.1): the journal's window, and the meter's row for it when a gate ran it.
+    // The call's span: the journal's window, and the meter's row for it when a gate ran it.
     const facts =
       failed || transcript
         ? modelOutcomeFacts(effectId, effect, await t.modelUsageOf(effectId))

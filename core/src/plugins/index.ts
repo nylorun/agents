@@ -1,13 +1,19 @@
 /**
- * The Runtime's own Agent Plugins (ADR-106, D84): six plugins, one per Runtime primitive, which an
+ * The Runtime's own Agent Plugins: six plugins, one per Runtime primitive, which an
  * `agent-folder/3` folder declares by name (`plugins:`) and which share one reserved server,
- * `nylorun`. Their files are in `core/plugins/`; `bundle.generated.ts` holds them as data, so the
+ * `nylorun`. Their folders, in the repository's `plugins/`, are plain Agent Plugins 1.0 packages
+ * (`plugin.json`, `mcp.json`, `skills/`), which `bundle.generated.ts` holds as data; their tools,
+ * requirements and instructions are code, in `builtins.ts`. `pluginOf` joins the two, so the
  * compiler, the engine's projection, the harness and the Runtime read the same bytes offline.
  *
  * A plugin's tools keep their effects: the model calls `nylorun__memory`, and the effect is the
  * `memory` operation the Runtime serves, as without plugins. Only the name the model reads, and
  * where the words come from, change.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { canonical } from "../utils/canonical.js";
+import { PLUGIN_BUILTINS } from "./builtins.js";
 import { PLUGIN_BUNDLE } from "./bundle.generated.js";
 
 /** The reserved server the Runtime's plugins share; no other plugin or `mcp.json` may name it. */
@@ -38,7 +44,7 @@ export interface RuntimePlugin {
   /** Its words, by section: `_` when any tool is on, `<tool>` when that tool is on. */
   readonly instructions: Readonly<Record<string, string>>;
   readonly skills: Readonly<Record<string, { readonly name: string; readonly description: string; readonly body: string; readonly text: string }>>;
-  /** `sha256:<hex>` of the plugin's files. */
+  /** `sha256:<hex>` of the plugin's files and of what `builtins.ts` gives it. */
   readonly sha256: string;
 }
 
@@ -46,9 +52,20 @@ export function isPluginName(value: unknown): value is PluginName {
   return typeof value === "string" && (PLUGIN_NAMES as readonly string[]).includes(value);
 }
 
-/** One of the Runtime's plugins. */
+const plugins = new Map<PluginName, RuntimePlugin>();
+
+/** One of the Runtime's plugins: its folder's bundle joined with its built-ins. */
 export function pluginOf(name: PluginName): RuntimePlugin {
-  return { name, ...(PLUGIN_BUNDLE[name] as unknown as Omit<RuntimePlugin, "name">) };
+  const known = plugins.get(name);
+  if (known !== undefined) return known;
+  const { description, skills, filesSha256 } = PLUGIN_BUNDLE[name];
+  const builtins = PLUGIN_BUILTINS[name];
+  // A manifest records the hash its version was compiled with: it covers the built-ins too, so a
+  // change to a plugin's tools or words, not only to its files, makes a new version.
+  const hash = bytesToHex(sha256(utf8ToBytes(`${filesSha256}\n${canonical(builtins)}`)));
+  const plugin: RuntimePlugin = { name, description, skills, ...builtins, sha256: `sha256:${hash}` };
+  plugins.set(name, plugin);
+  return plugin;
 }
 
 /** Every tool name of `name`, in its order. */
@@ -90,7 +107,7 @@ export interface DeclaredPlugin {
   readonly name: PluginName;
   /** The plugin's tools left on, in its order. */
   readonly tools: readonly string[];
-  /** `sha256:<hex>` of the plugin's files the version was compiled with. */
+  /** The plugin's `sha256` (`RuntimePlugin.sha256`) the version was compiled with. */
   readonly sha256: string;
   /** `nylorun-sandbox`: the hosts the runtime allows, from `runtime.json`. */
   readonly hosts?: readonly string[];

@@ -45,7 +45,7 @@ const calls = (deps: Awaited<ReturnType<typeof remote>>) =>
     .filter((request) => !request.url.endsWith("/health"))
     .map((request) => `${request.init?.method ?? "GET"} ${request.url.slice(URL_.length)}`);
 
-/** Triage as T6's TypeScript saved it: two instructions, a server with a credential, a pod-less runtime. */
+/** Triage as its TypeScript version saved it: two instructions, a server with a credential, a pod-less runtime. */
 const TRIAGE: AgentManifestV8 = {
   manifestSchemaVersion: 8,
   name: "triage",
@@ -66,7 +66,7 @@ const TRIAGE: AgentManifestV8 = {
     },
   },
   runtime: {
-    kind: "virtual",
+    kind: "pod",
     network: { allowedHosts: [] },
     secrets: { GITHUB_TOKEN: { type: "bearer", url: "https://api.githubcopilot.com/mcp/", description: "A GitHub token that may read issues" } },
   },
@@ -87,7 +87,7 @@ describe("nylorun export --folder", () => {
   it("writes the folder of a manifest saved as JSON, which compiles back to it, and writes over nothing", async () => {
     const dir = await temporaryDir();
     const deps = await remote(dir, (method, path) =>
-      method === "GET" && path === "/v1/agent-manifests/triage" ? json(view(TRIAGE, 4)) : undefined,
+      method === "GET" && path === "/v1/agents/triage" ? json(view(TRIAGE, 4)) : undefined,
     );
     expect(await exportCommand(deps, ["--folder", "triage"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 4 files to triage."]);
@@ -103,10 +103,10 @@ describe("nylorun export --folder", () => {
     await writeFile(join(dir, "triage", "AGENT.md"), "edited\n");
     await expect(exportCommand(deps, ["--folder", "triage"])).rejects.toMatchObject({ exitCode: 1, message: expect.stringContaining("triage/AGENT.md exists with other bytes") });
     expect(await readFile(join(dir, "triage", "AGENT.md"), "utf8")).toBe("edited\n");
-    expect(calls(deps)).toEqual(["GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage", "GET /v1/agent-manifests/triage"]);
+    expect(calls(deps)).toEqual(["GET /v1/agents/triage", "GET /v1/agents/triage", "GET /v1/agents/triage"]);
   });
 
-  it("reads one version into --out, says when it was saved from a folder, and notes what differs", async () => {
+  it("reads one version into --out, says when it was saved from a folder, and notes what it leaves out", async () => {
     const dir = await temporaryDir();
     const shop: AgentManifestV8 = {
       manifestSchemaVersion: 8,
@@ -120,19 +120,20 @@ describe("nylorun export --folder", () => {
       },
     };
     const deps = await remote(dir, (method, path) =>
-      path === "/v1/agent-manifests/shop/versions/2" ? json(view(shop, 2, { compiler: "agent-folder/1", files: 3, bytes: 90 })) : undefined,
+      path === "/v1/agents/shop/versions/2" ? json(view(shop, 2, { compiler: "agent-folder/1", files: 3, bytes: 90 })) : undefined,
     );
     expect(await exportCommand(deps, ["--folder", "shop@2", "--out", "out/shop"])).toBe(0);
-    expect(deps.lines).toEqual(["Wrote 3 files to out/shop."]);
+    expect(deps.lines).toEqual(["Wrote 1 file to out/shop."]);
     expect(deps.errors).toEqual([
-      "shop@2 was saved from a folder: nylorun pull shop@2 writes it as it was saved.",
-      "  note: harness.tools are listed in file name order (alpha, zeta), as tools/ gives them.",
+      "shop@2 was saved from a folder: nylorun pull shop@2 writes it was saved.",
+      "  note: Tool zeta is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
+      "  note: Tool alpha is an HTTP tool, which is no longer supported: it is left out. Serve it from a remote MCP server, declared in mcp.json.",
       "It compiles to a different manifest: see the notes, then check it with nylorun check out/shop.",
     ]);
-    expect(existsSync(join(dir, "out", "shop", "tools", "alpha.json"))).toBe(true);
+    expect(existsSync(join(dir, "out", "shop", "tools"))).toBe(false);
   });
 
-  it("writes a flow as flow.json and agents/, and refuses a call without --folder", async () => {
+  it("writes a flow.json and agents/, and refuses a call without --folder", async () => {
     const dir = await temporaryDir();
     const flow = {
       manifestSchemaVersion: 8,
@@ -147,11 +148,11 @@ describe("nylorun export --folder", () => {
         },
       },
     } as AgentManifestV8;
-    const deps = await remote(dir, (_, path) => (path === "/v1/agent-manifests/brief" ? json(view(flow)) : undefined));
+    const deps = await remote(dir, (_, path) => (path === "/v1/agents/brief" ? json(view(flow)) : undefined));
     expect(await exportCommand(deps, ["--folder", "brief"])).toBe(0);
     expect(deps.lines).toEqual(["Wrote 4 files to brief."]);
     expect(deps.errors).toEqual([
-      `  note: agents/b/: The agent's display name "Bee" is left out: in a folder an agent's name is its id (design §3.2).`,
+      `  note: agents/b/: The agent's display name "Bee" is left out: in a folder an agent's name is its id.`,
       "It compiles to a different manifest: see the notes, then check it with nylorun check brief.",
     ]);
     expect(JSON.parse(await readFile(join(dir, "brief", "flow.json"), "utf8"))).toEqual({ chain: [{ agent: "a" }, { agent: "b" }] });
@@ -175,18 +176,16 @@ async function threeFile(root: string, skill = SKILL): Promise<string> {
     },
     "agents/support/harness.manifest.json": {
       instructions: ["Answer questions about invoices.", "Be brief."],
-      tools: [{ name: "lookup", inputSchema: { type: "object" }, http: { url: "https://billing.example.com/lookup", method: "POST" } }],
       skills: "./skills",
       mcpServers: "./mcp.json",
-      credentials: { lookup: "BILLING", billing: "BILLING_MCP" },
+      credentials: { billing: "BILLING_MCP" },
     },
     "agents/support/mcp.json": { $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { billing: { type: "sse", url: "https://mcp.billing.example.com/sse" } } },
     "agents/support/skills/labels/SKILL.md": skill,
     "agents/support/skills/labels/labels.txt": "bug\nfeature\n",
     "agents/support/runtime.manifest.json": {
-      kind: "virtual",
+      kind: "pod",
       secrets: {
-        BILLING: { type: "bearer", url: "https://billing.example.com/lookup", required: true },
         BILLING_MCP: { type: "bearer", url: "https://mcp.billing.example.com/sse", description: "The billing MCP key" },
         LABELS_TOKEN: { type: "environment_secret", allowedHosts: ["labels.example.com"] },
       },
@@ -201,7 +200,7 @@ describe("nylorun migrate folder", () => {
     const source = await threeFile(dir);
     const deps = await remote(dir);
     expect(await migrateCommand(deps, ["folder", "agents/support", "--out", "folders/support"])).toBe(0);
-    expect(deps.lines).toEqual(["Wrote 7 files to folders/support."]);
+    expect(deps.lines).toEqual(["Wrote 6 files to folders/support."]);
     expect(deps.errors).toEqual([
       "It compiles back to the same manifest. Check it with nylorun check folders/support, and save it with nylorun apply folders/support.",
     ]);
@@ -210,7 +209,6 @@ describe("nylorun migrate folder", () => {
     expect(JSON.parse(await readFile(join(out, "mcp.json"), "utf8"))).toEqual({
       mcpServers: { billing: { type: "sse", url: "https://mcp.billing.example.com/sse", headers: { Authorization: "Bearer ${BILLING_MCP}" } } },
     });
-    // The lookup tool's slot is the one the compiler derives, so runtime.json leaves it out.
     expect(Object.keys(JSON.parse(await readFile(join(out, "runtime.json"), "utf8")).secrets)).toEqual(["BILLING_MCP", "LABELS_TOKEN"]);
     expect(await compiled(out)).toEqual((await composeManifest(source)).manifest);
     expect(deps.fetch.requests).toEqual([]);
@@ -223,7 +221,7 @@ describe("nylorun migrate folder", () => {
     await expect(migrateCommand(deps, ["folder", "support"])).rejects.toMatchObject({ exitCode: 2 });
     expect(await migrateCommand(deps, ["folder", "support", "--out", "../support-folder"])).toBe(0);
     expect(deps.errors).toEqual([
-      "  note: skills/labels/SKILL.md: secrets moved to AGENT.md's skills block (D80), so the file and its hash change.",
+      "  note: skills/labels/SKILL.md: secrets moved to AGENT.md's skills block, so the file and its hash change.",
       "It compiles to a different manifest: see the notes, then check it with nylorun check ../support-folder.",
     ]);
     const out = join(dir, "support-folder");
@@ -254,12 +252,12 @@ describe("nylorun pull", () => {
   };
   const bodies: Record<string, string> = { "AGENT.md": AGENT, "docs/README.md": README };
   const handler: Handler = (method, path) => {
-    if (path === "/v1/agent-manifests/support")
+    if (path === "/v1/agents/support")
       return json(view({ manifestSchemaVersion: 8, name: "support", harness: {} }, 3, { compiler: "agent-folder/1", files: 2, bytes: 1 }));
-    if (path === "/v1/agent-manifests/support/versions/3/source") return json(source);
-    const file = /^\/v1\/agent-manifests\/support\/versions\/3\/source\/files\/(.+)$/.exec(path)?.[1];
+    if (path === "/v1/agents/support/versions/3/source") return json(source);
+    const file = /^\/v1\/agents\/support\/versions\/3\/source\/files\/(.+)$/.exec(path)?.[1];
     if (method === "GET" && file !== undefined) return new Response(bodies[decodeURIComponent(file)]);
-    if (path === "/v1/agent-manifests/support/versions/2/source")
+    if (path === "/v1/agents/support/versions/2/source")
       return json({ code: "not_found", message: "Version 2 of agent manifest support was saved as JSON: it has no source." }, 404);
     return undefined;
   };
@@ -272,10 +270,10 @@ describe("nylorun pull", () => {
     expect(deps.errors).toEqual(["support@3, compiled by agent-folder/1. Check it with nylorun check support, and save an edit with nylorun apply support."]);
     expect(await readFile(join(dir, "support", "docs", "README.md"), "utf8")).toBe(README);
     expect(calls(deps)).toEqual([
-      "GET /v1/agent-manifests/support",
-      "GET /v1/agent-manifests/support/versions/3/source",
-      "GET /v1/agent-manifests/support/versions/3/source/files/AGENT.md",
-      "GET /v1/agent-manifests/support/versions/3/source/files/docs%2FREADME.md",
+      "GET /v1/agents/support",
+      "GET /v1/agents/support/versions/3/source",
+      "GET /v1/agents/support/versions/3/source/files/AGENT.md",
+      "GET /v1/agents/support/versions/3/source/files/docs%2FREADME.md",
     ]);
     // An edit, then a pull: the edited file is a conflict, and nothing is written.
     await writeFile(join(dir, "support", "AGENT.md"), `${AGENT}Be brief.\n`);

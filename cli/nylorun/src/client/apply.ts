@@ -1,21 +1,21 @@
 /**
- * `nylorun apply [dir…]`: saves the agent manifest each folder describes (protocol 16, track T2),
+ * `nylorun apply [dir…]`: publishes the agent each folder describes (protocol 19),
  * through the Runtime API. A folder's `agent.manifest.json` names its harness and runtime files;
  * `composeManifest` (`@nylorun/agents`) resolves them, hashes the skills, plugins and runtime
  * files they name and checks the harness file's `requires`. Each manifest is planned first
- * (a dry run: from → to, each change, warnings, errors), and saved under `If-Match` set to the
- * version the plan was made against, so a save that raced another fails (`412 manifest_changed`)
+ * (a dry run: from → to, each change, warnings, errors), and published under `If-Match` set to the
+ * version the plan was made against, so a publish that raced another fails (`412 manifest_changed`)
  * instead of overwriting it. A folder with neither an `AGENT.md` nor an `agent.manifest.json`
  * applies each subfolder that has one (`nylorun apply agents/`).
  *
- * An agent folder (a folder with `AGENT.md`, track T6) is compiled offline first, and one that does
+ * An agent folder (a folder with `AGENT.md`) is compiled offline first, and one that does
  * not compile sends nothing; otherwise its files go up by hash and the Runtime compiles it again
  * and keeps it as the version's source. Its plan adds the compiler's notes, and `--dry-run` prints
  * the compiled manifest.
  *
- * Track T7: a plan's change to the instructions prints their text diff (`plan-diff.ts`);
- * `--agent [<id>]` makes or moves the Agent after a save (`apply-agent.ts`); `--watch` checks and
- * plans again on each change, saving only with `--save` (`watch.ts`).
+ * A plan's change to the instructions prints their text diff (`plan-diff.ts`); `--watch` checks
+ * and plans again on each change, publishing only with `--save` (`watch.ts`). Apply opens no
+ * session: `nylorun chat <agent>` and `nylorun sessions create --agent <name>` do.
  */
 import { resolve } from "node:path";
 import {
@@ -33,43 +33,45 @@ import {
 } from "@nylorun/agents";
 import { CliError } from "../errors.js";
 import type { StackDeps } from "../stack/commands.js";
-import { putAgent, takeAgentFlag } from "./apply-agent.js";
 import { agentFolders, diagnosticLines, packed } from "./folder.js";
 import { changeDiffLines } from "./plan-diff.js";
 import { integerFlag, parseFlags, runtimeCall, runtimeClient, runtimeFlagsUsage, usageError } from "./runtime.js";
 
-export const applyUsage = `nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--agent [<id>]] [--watch [--save]]
+export const applyUsage = `nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]
 
-Saves the agent manifest each folder describes (default .), through the Runtime API with an
+Publishes the agent each folder describes (default .), through the Runtime API with an
 application key (or NYLORUN_TOKEN). An agent folder holds AGENT.md (nylorun init): it is checked
 offline as nylorun check does, sent by hash, and kept as the version's source. A folder may hold
 agent.manifest.json instead, which names its harness.manifest.json and runtime.manifest.json
 (paths relative to the file that names them). A folder with neither applies each subfolder that
 has one.
 
-Each manifest is planned first: the version it moves from and to, each change (section, path,
-op), warnings and errors. With no errors it is saved, its skills', plugins' and runtime files
-uploaded first, under If-Match set to the version planned against (0 for a new manifest).
-Errors, the gaps between its sections included, save nothing and exit 1.
+Each agent is planned first: the version it moves from and to, each change (section, path,
+op), warnings and errors. With no errors its next version is published, its skills', plugins'
+and runtime files uploaded first, under If-Match set to the version planned against (0 for a
+new agent). Errors, the gaps between its sections included, publish nothing and exit 1. New
+sessions run the version published; a session keeps the version it opened on. Run one with
+nylorun chat <name> or nylorun sessions create --agent <name>.
 
   --dry-run                           print the plans, and an agent folder's compiled manifest, and
-                                      save nothing
-  --if-match <n>                      save only over version n (one folder)
-  --agent [<id>]                      then make the Agent <id> (default the manifest's name) from
-                                      the manifest, or move it to the version saved, as nylorun
-                                      agents put does; --agent=<id> when <id> names a directory
+                                      publish nothing
+  --if-match <n>                      publish only over version n (one folder)
   --watch                             check and plan again on each change to the folders, until
-                                      interrupted; with --save, also save each change
+                                      interrupted; with --save, also publish each change
 
 ${runtimeFlagsUsage}`;
 
 /** How `--watch` runs an apply (`watch.ts`). */
 export interface ApplyOptions {
-  /** Plan, and save nothing. */
+  /** Plan, and publish nothing. */
   planOnly?: boolean;
   /** `nylorun check` printed each folder's diagnostics already. */
   checked?: boolean;
 }
+
+/** What `apply --agent` says now: apply publishes, and a session runs the agent. */
+export const APPLY_AGENT_REMOVED =
+  "apply --agent was removed: apply publishes the agent, and a session runs it in a workspace. Open one with nylorun chat <agent> or nylorun sessions create --agent <name>.";
 
 /** What a folder could not be composed for, as a person reads it. */
 function composeFailure(folder: string, error: unknown): never {
@@ -86,7 +88,7 @@ export function planLines(plan: AgentManifestPlan): string[] {
       ? `new, version ${plan.to}`
       : `version ${plan.from} → ${plan.to}`;
   return [
-    `${plan.name}: ${move}${plan.behind > 0 ? ` (${plan.behind} ${plan.behind === 1 ? "Agent" : "Agents"} on older versions)` : ""}`,
+    `${plan.name}: ${move}${plan.behind > 0 ? ` (${plan.behind} ${plan.behind === 1 ? "session" : "sessions"} on older versions)` : ""}`,
     ...plan.changes.flatMap((change) => [`  ${change.section} ${change.path} ${change.op}`, ...changeDiffLines(change)]),
     ...plan.warnings.map((warning) => `  warning: ${warning.message}`),
     ...plan.errors.map((error) => `  error: ${error}`),
@@ -96,25 +98,25 @@ export function planLines(plan: AgentManifestPlan): string[] {
 function reportSaved(deps: StackDeps, saved: SaveAgentManifestResponse, label: string): void {
   deps.err(
     saved.unchanged
-      ? `Agent manifest ${saved.manifest.name} is unchanged at version ${saved.manifest.version} on ${label}.`
-      : `Saved agent manifest ${saved.manifest.name} version ${saved.manifest.version} on ${label}.`,
+      ? `Agent ${saved.manifest.name} is unchanged at version ${saved.manifest.version} on ${label}.`
+      : `Published agent ${saved.manifest.name} version ${saved.manifest.version} on ${label}.`,
   );
   for (const warning of saved.warnings) deps.err(`  warning: ${warning.message}`);
 }
 
-/** `nylorun apply [dir…] [--dry-run] [--if-match <n>] [--agent [<id>]] [--watch [--save]]` */
+/** `nylorun apply [dir…] [--dry-run] [--if-match <n>] [--watch [--save]]` */
 export async function applyCommand(deps: StackDeps, given: readonly string[], options: ApplyOptions = {}): Promise<number> {
   if (given[0] === "--help" || given[0] === "-h") {
     deps.out(applyUsage);
     return 0;
   }
-  const usage = "nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--agent [<id>]] [--watch [--save]]";
+  const usage = "nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]";
   const cwd = deps.cwd ?? process.cwd();
-  const { args, agent } = takeAgentFlag(given, cwd);
-  const flags = parseFlags(args, { booleans: ["--dry-run", "--watch", "--save"], values: ["--if-match"] }, usage);
-  if (flags.booleans.has("--save") && !flags.booleans.has("--watch")) throw usageError("--save goes with --watch: apply saves anyway.");
+  if (given.some((arg) => arg === "--agent" || arg.startsWith("--agent="))) throw usageError(APPLY_AGENT_REMOVED);
+  const flags = parseFlags(given, { booleans: ["--dry-run", "--watch", "--save"], values: ["--if-match"] }, usage);
+  if (flags.booleans.has("--save") && !flags.booleans.has("--watch")) throw usageError("--save goes with --watch: apply publishes anyway.");
   if (flags.booleans.has("--watch")) {
-    if (flags.booleans.has("--dry-run")) throw usageError("--watch saves nothing unless --save: drop --dry-run.");
+    if (flags.booleans.has("--dry-run")) throw usageError("--watch publishes nothing unless --save: drop --dry-run.");
     const { watchApply } = await import("./watch.js");
     return watchApply(deps, {
       dirs: flags.rest,
@@ -137,8 +139,7 @@ export async function applyCommand(deps: StackDeps, given: readonly string[], op
     if (found.length === 0) throw usageError(`${dir} holds no AGENT.md or agent.manifest.json, and no subfolder does.`);
     folders.push(...found);
   }
-  if (ifMatch !== undefined && folders.length > 1) throw usageError("--if-match takes one manifest: name one folder.");
-  if (agent?.id !== undefined && folders.length > 1) throw usageError("--agent <id> takes one manifest: name one folder, or drop the id.");
+  if (ifMatch !== undefined && folders.length > 1) throw usageError("--if-match takes one agent: name one folder.");
   // Every folder composes, or compiles, before anything is sent: a broken file stops the whole apply.
   const work: ({ folder: string; manifest: ComposedManifest } | { folder: string; pack: PackedFolder })[] = [];
   let blocked = false;
@@ -159,14 +160,10 @@ export async function applyCommand(deps: StackDeps, given: readonly string[], op
   }
   const { client, connection } = await runtimeClient(deps, flags);
   const dryRun = flags.booleans.has("--dry-run") || options.planOnly === true;
-  // `--agent`: make or move the Agent once its manifest is saved, or found unchanged.
-  const agentFor = async (name: string) => {
-    if (agent && !dryRun) await putAgent(deps, client, connection.label, agent.id ?? name, name);
-  };
   for (const item of work) {
     const saveOptions = ifMatch === undefined ? {} : { ifMatch };
     if ("pack" in item) {
-      const plan = await runtimeCall(() => client.agentManifests.planFolder(item.pack, saveOptions));
+      const plan = await runtimeCall(() => client.agents.planFolder(item.pack, saveOptions));
       for (const line of planLines(plan)) deps.out(line);
       if (!options.checked)
         for (const line of diagnosticLines(item.folder, cwd, (plan.diagnostics ?? []).filter((d) => d.severity !== "error")))
@@ -178,14 +175,13 @@ export async function applyCommand(deps: StackDeps, given: readonly string[], op
       }
       if (dryRun) continue;
       if (!plan.unchanged)
-        reportSaved(deps, await runtimeCall(() => client.agentManifests.saveFolder(item.pack, { ifMatch: ifMatch ?? plan.from ?? 0 })), connection.label);
-      await agentFor(plan.name);
+        reportSaved(deps, await runtimeCall(() => client.agents.publishFolder(item.pack, { ifMatch: ifMatch ?? plan.from ?? 0 })), connection.label);
       continue;
     }
     const { manifest } = item;
     for (const warning of manifest.warnings) deps.err(`${manifest.manifest.name}: warning: ${warning}`);
     // The plan's errors include the gaps the composer found (its sections, the harness's requires).
-    const plan = await runtimeCall(() => client.agentManifests.plan(manifest, saveOptions));
+    const plan = await runtimeCall(() => client.agents.plan(manifest, saveOptions));
     for (const line of planLines(plan)) deps.out(line);
     if (plan.errors.length > 0) {
       blocked = true;
@@ -194,12 +190,11 @@ export async function applyCommand(deps: StackDeps, given: readonly string[], op
     if (dryRun) continue;
     if (!plan.unchanged) {
       const saved = await runtimeCall(() =>
-        client.agentManifests.save(manifest, { ifMatch: ifMatch ?? plan.from ?? 0 }),
+        client.agents.publish(manifest, { ifMatch: ifMatch ?? plan.from ?? 0 }),
       );
       reportSaved(deps, saved, connection.label);
     }
-    await agentFor(plan.name);
   }
-  if (blocked) deps.err("Nothing was saved for a manifest with errors.");
+  if (blocked) deps.err("Nothing was published for an agent with errors.");
   return blocked ? 1 : 0;
 }

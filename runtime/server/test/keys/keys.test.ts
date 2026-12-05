@@ -1,5 +1,5 @@
 /**
- * F4.2, the keys service: with it (`NYLORUN_TEST_MODEL_GATE=http`: a gates service on 127.0.0.1
+ * The keys service: with it (`NYLORUN_TEST_MODEL_GATE=http`: a gates service on 127.0.0.1
  * that also runs keys), the Tenant never reads the vault key. Vault writes, token signing and
  * signing-key rotation run in the gate, and the Tenant API answers exactly what it answered when
  * they ran in its own process: the same results, statuses, codes and details.
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
 import { newTenantId } from "@nylorun/core/compatibility";
-import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
+import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
 import { httpKeys } from "../../src/keys/client.js";
 import { KEYS_PATH } from "../../src/keys/contract.js";
 import { HttpError } from "../../src/tenant/http.js";
@@ -25,7 +25,7 @@ const APP = "keys-app-token-aaaaaaaaaaaaaaaaa";
 const headers = {
   authorization: `Bearer ${APP}`,
   "content-type": "application/json",
-  [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+  [PROTOCOL_HEADER]: "18",
 };
 const quiet = { info() {}, warn() {}, error() {} } as never;
 const token = "cd".repeat(32);
@@ -58,12 +58,12 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 describe("the Tenant API through the keys service", () => {
-  it("writes and replaces an Agent's secret, and keeps a vault error's status, code and details", async () => {
+  it("writes and replaces a workspace's secret, and keeps a vault error's status, code and details", async () => {
     const runtime = await boot();
-    // Agent ada, of kind none.
+    // Workspace ada, of kind none.
     expect((await deploy(runtime.url, headers, Agent({ id: "bot", name: "bot" }).build(), { id: "ada" })).kind).toBe("none");
     const url = "https://mcp.example.invalid/mcp";
-    const created = await call(runtime, "PUT", "/v1/agents/ada/secrets/token", {
+    const created = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/token", {
       type: "bearer",
       url,
       value: "first-secret-value",
@@ -71,7 +71,7 @@ describe("the Tenant API through the keys service", () => {
     expect(created.status).toBe(200);
     expect(created.body).toMatchObject({ name: "token", type: "bearer", binding: { url } });
     expect(JSON.stringify(created.body)).not.toContain("first-secret-value");
-    const rotated = await call(runtime, "PUT", "/v1/agents/ada/secrets/token", {
+    const rotated = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/token", {
       type: "bearer",
       url,
       value: "second-secret-value",
@@ -80,13 +80,13 @@ describe("the Tenant API through the keys service", () => {
     expect(rotated.body.rotatedAt).toEqual(expect.any(String));
     expect(JSON.stringify(rotated.body)).not.toContain("second-secret-value");
     // A vault error raised in the gateway keeps its status, code and details across the hop.
-    const missing = await call(runtime, "PUT", "/v1/agents/missing/secrets/token", {
+    const missing = await call(runtime, "PUT", "/v1/workspaces/missing/secrets/token", {
       type: "bearer",
       url,
       value: "x-secret-value",
     });
     expect(missing.status).toBe(404);
-    const conflict = await call(runtime, "PUT", "/v1/agents/ada/secrets/other", {
+    const conflict = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/other", {
       type: "bearer",
       url,
       value: "x-secret-value",
@@ -96,7 +96,7 @@ describe("the Tenant API through the keys service", () => {
       code: "credential_conflict",
       details: { url, existing: "token" },
     });
-    const invalid = await call(runtime, "PUT", "/v1/agents/ada/secrets/PATH", {
+    const invalid = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/PATH", {
       type: "environment_variable",
       value: "x",
     });

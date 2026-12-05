@@ -25,14 +25,12 @@ describe("parseSubjectHeaders", () => {
     });
   });
 
-  it("names agents:write in place of the renamed environments:write (protocol 16) and sandboxes:write", () => {
-    expect(SUBJECT_SCOPES).toContain("agents:write");
-    expect(SUBJECT_SCOPES).toContain("agent-manifests:write");
-    expect(SUBJECT_SCOPES).not.toContain("environments:write");
+  it("names workspaces:write in place of the renamed environments:write and sandboxes:write", () => {
+    expect(SUBJECT_SCOPES).toEqual(["agents:read", "agents:publish", "workspaces:read", "workspaces:write", "sessions:own"]);
     for (const old of ["sandboxes:write", "environments:write"]) {
       const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
       expect(parsed).toMatchObject({ ok: false });
-      expect(!parsed.ok && parsed.message).toMatch(/agents:write/);
+      expect(!parsed.ok && parsed.message).toMatch(/workspaces:write/);
     }
   });
 
@@ -42,6 +40,17 @@ describe("parseSubjectHeaders", () => {
     expect(parseSubjectHeaders("app:42", "sessions:all").ok).toBe(false);
     for (const scope of SUBJECT_SCOPES)
       expect(parseSubjectHeaders("app:42", scope).ok).toBe(true);
+  });
+
+  it("names the scopes protocol 19 renamed", () => {
+    for (const [old, renamed] of [
+      ["agents:write", "workspaces:write"],
+      ["agent-manifests:write", "agents:publish"],
+    ]) {
+      const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
+      expect(parsed).toMatchObject({ ok: false });
+      expect(!parsed.ok && parsed.message).toContain(renamed);
+    }
   });
 
   it("accepts 1-200 visible ASCII characters and reserves host and installation", () => {

@@ -3,6 +3,10 @@ import { CliError } from "../errors.js";
 import type { StackDeps } from "../stack/commands.js";
 import { connect, managementClient } from "./target.js";
 
+type EffectiveLimits = {
+  limits?: { network?: readonly string[]; idle?: string; environments?: number };
+};
+
 export type SandboxReport = {
   preference: string;
   backend: string | null;
@@ -16,10 +20,21 @@ export type SandboxReport = {
     version?: string;
   }[];
   defaultImage?: string;
-  /** The Tenant's settings for Agents' environments in force (`environments.config`). */
-  config?: {
-    limits?: { network?: readonly string[]; idle?: string; environments?: number };
-  };
+  /**
+   * The Tenant's settings for Agents' environments in force (`environments.config` with the
+   * defaults). A Runtime before #588 sends them as `config`, which now holds the stored settings.
+   */
+  effective?: EffectiveLimits;
+  config?: EffectiveLimits;
+  /** The Tenant's cluster for pod Agents (`nylorun local sandbox enable`), when it has one. */
+  cluster?: {
+    namespace: string;
+    context: string;
+    ready: boolean;
+    backend?: "agent-sandbox" | "substrate";
+    atespace?: string;
+    controllerVersion?: string;
+  } | null;
 };
 
 function platformLine(): string {
@@ -34,7 +49,7 @@ function platformLine(): string {
 
 /**
  * `nylorun doctor sandbox`: the Tenant's sandbox report (`GET /v1/tenant/sandbox`, Management API)
- * of the installation `target.ts` picks (F2-4).
+ * of the installation `target.ts` picks.
  */
 export async function doctorSandbox(
   deps: StackDeps,
@@ -67,16 +82,10 @@ export async function doctorSandbox(
       `${probe.available ? "✓" : "✗"} ${probe.reason ?? ""}${probe.version ? ` · ${probe.version}` : ""}`,
     ]);
   rows.push([
-    "preference",
-    report.preference === "auto"
-      ? "auto (npx nylorun start seeds the Tenant's sandbox.backend from .env NYLORUN_SANDBOX)"
-      : report.preference,
-  ]);
-  rows.push([
     "sessions",
-    "run on an Agent, with the sandbox its manifest's runtime.kind gives (createSession({ agent }))",
+    "run an agent in a workspace, with the sandbox its runtime.kind gives (createSession({ agent, workspace }))",
   ]);
-  const limits = report.config?.limits;
+  const limits = (report.effective ?? report.config)?.limits;
   if (limits)
     rows.push([
       "limits",
@@ -88,6 +97,20 @@ export async function doctorSandbox(
         .filter((item) => item !== undefined)
         .join(", ") || "-",
     ]);
+  const cluster = report.cluster;
+  if (!cluster)
+    rows.push(["pods", "none: every sandbox is a pod; run nylorun local sandbox enable to give this Tenant a cluster"]);
+  else
+    rows.push([
+      "pods",
+      [
+        cluster.backend === "substrate"
+          ? `Agent Substrate (preview), atespace ${cluster.atespace ?? "?"}`
+          : `agent-sandbox${cluster.controllerVersion ? ` ${cluster.controllerVersion}` : ""}`,
+        `on ${cluster.context}, namespace ${cluster.namespace}`,
+        cluster.ready ? "ready" : "not ready",
+      ].join(", "),
+    ]);
   rows.push([
     "selected",
     report.backend
@@ -97,8 +120,4 @@ export async function doctorSandbox(
   const width = Math.max(...rows.map(([key]) => key.length)) + 2;
   for (const [key, value] of rows)
     log(`  ${key.padEnd(width)}${value}`);
-  if (report.backend === "virtual")
-    log(
-      "\n  The virtual shell emulates bash in the Runtime process; it is not a VM boundary.",
-    );
 }

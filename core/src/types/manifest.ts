@@ -15,21 +15,33 @@ export interface PluginLabel {
 }
 
 /**
+ * An Agent Plugin an agent was composed with. `files` is set when the plugin holds files beyond the
+ * parts the manifest carries (its skills, servers and subagent files): then every file of the
+ * plugin but secret-shaped ones, by path, as `sha256:<hex>`, mounted read-only in the sandbox at
+ * `/plugins/<name>@<hash>/` (`pluginFolderOf`).
+ */
+export interface PluginManifest extends PluginLabel {
+  readonly files?: Readonly<Record<string, string>>;
+}
+
+/**
  * Whether each call waits for a person's approval, in a manifest saved before the Tenant's tool
  * policy (the Tool Gate holds such a call). New definitions use the Tenant's tool policy instead.
  */
 export type ApprovalMode = "never" | "always";
 
 /**
- * The methods an HTTP tool may use. `POST`, `PUT` and `PATCH` send the tool input as a JSON body;
- * `GET` and `DELETE` send no body and put it in the query string.
+ * The methods an HTTP tool used. `POST`, `PUT` and `PATCH` sent the tool input as a JSON body;
+ * `GET` and `DELETE` sent no body and put it in the query string.
  */
 export type HttpToolMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
- * A tool the Runtime runs as one HTTP request through its Tool Gate: the input's path parameters
- * in the URL, the rest as a JSON body (or, for `GET` and `DELETE`, as the query string), the
- * answer as the output. A sibling of `agent`; `fn` and `command` are reserved for later kinds.
+ * An HTTP tool's request, in a manifest saved before HTTP tools were removed: the input's path
+ * parameters in the URL, the rest as a JSON body (or, for `GET` and `DELETE`, as the query
+ * string), the answer as the output. HTTP tools are no longer supported: a manifest with one is
+ * refused at save (`httpToolRefusal`), and one saved before still reads, but its calls fail.
+ * Serve the tool from a remote MCP server instead.
  */
 export interface HttpToolTarget {
   /**
@@ -67,7 +79,15 @@ export interface ToolManifest {
    * agent (workflow manifest v3) runs in its own linked session on the Runtime.
    */
   readonly agent?: AgentManifest | WorkflowManifest;
-  /** Present when the Runtime runs this tool as an HTTP request. Never with `agent`. */
+  /**
+   * The Agent Plugin an agent used as a tool came from, as a plugin's skills and MCP servers are
+   * labelled: only with `agent`. Shown by `nylorun check` and Studio; the run ignores it.
+   */
+  readonly plugin?: PluginLabel;
+  /**
+   * An HTTP tool's request, read from a manifest saved before HTTP tools were removed; no longer
+   * accepted at save (`httpToolRefusal`). Never with `agent`.
+   */
   readonly http?: HttpToolTarget;
   /**
    * @deprecated Removed with the Tenant's tool policy: the Runtime refuses a definition that sets it, and tool
@@ -80,6 +100,12 @@ export interface ToolManifest {
 export interface SkillManifest {
   readonly name: string;
   readonly description: string;
+  /**
+   * Only a person starts this skill (`SKILL.md`'s `disable-model-invocation: true`): the model's
+   * catalog and `load_skill` leave it out unless the turn's message names it (`skill`), and an
+   * agent used as a tool never gets it. Absent means the model may load it.
+   */
+  readonly disableModelInvocation?: true;
   /**
    * Every file of the skill's folder, by its path in the folder (`/`-separated, e.g.
    * `SKILL.md`, `scripts/run.py`, `assets/logo.png`), as `sha256:<hex>`: the definition files
@@ -167,10 +193,12 @@ export interface AgentManifest {
   readonly tools?: readonly ToolManifest[];
   readonly skills?: Readonly<Record<string, SkillManifest>>;
   readonly mcpServers?: Readonly<Record<string, McpServerManifest>>;
+  /** The Agent Plugins whose files are mounted in the sandbox: each with its `files`. */
+  readonly plugins?: readonly PluginManifest[];
   /** What the agent needs of its session's Environment, checked when a session opens. */
   readonly requires?: AgentRequirements;
   /**
-   * The engine features the agent declares (ADR-100, `agent-folder/2`): with it, our engine adds
+   * The engine features the agent declares (`agent-folder/2`): with it, our engine adds
    * only what it names; without it, every default of `agent-folder/1`.
    */
   readonly engine?: HarnessEngine;
@@ -180,7 +208,7 @@ export interface AgentManifest {
 export type EngineSandboxTool = "bash" | "read" | "write" | "edit" | "grep" | "glob";
 
 /**
- * The engine features an agent declares (ADR-100): `harness.engine` of an agent manifest v8,
+ * The engine features an agent declares: `harness.engine` of an agent manifest v8,
  * `engine` of the loop manifest the harness runs. Its presence turns the defaults off: an agent
  * with it gets no engine tool and no engine text it does not name. Memory, skills, `loop` and
  * `runtime.selfWake` stay declared by their own keys.
@@ -194,14 +222,14 @@ export interface HarnessEngine {
   readonly outputs?: boolean;
   /** MCP tools deferred behind `tool_search` when their schemas pass the threshold. */
   readonly toolSearch?: boolean;
-  /** The `triggers` tool and its text (D83): the root agent sets up its own triggers. */
+  /** The `triggers` tool and its text: the root agent sets up its own triggers. */
   readonly triggers?: boolean;
   /** A block's wording replaced by the folder's text, by block name. */
   readonly instructions?: Readonly<Partial<Record<EngineBlockName, string>>>;
   /** The engine text blocks the agent gets, each with its version and the hash of its text. */
   readonly blocks?: readonly EngineBlockRef[];
   /**
-   * The Runtime's plugins the agent declares (`agent-folder/3`, ADR-106), each with the tools left
+   * The Runtime's plugins the agent declares (`agent-folder/3`), each with the tools left
    * on and the hash of its files. With it, the engine presents its tools as the server `nylorun`.
    */
   readonly plugins?: readonly HarnessEnginePlugin[];
@@ -227,7 +255,7 @@ export interface EngineBlockRef {
 
 /** What an agent needs of the Environment its session opens on (protocol 14). */
 export interface AgentRequirements {
-  /** `any`: kind `virtual` or `pod`; `pod`: kind `pod`; `none`: nothing. */
+  /** `any` and `pod`: kind `pod`; `none`: nothing. */
   readonly sandbox?: "none" | "any" | "pod";
   /** Secret names (environment variables) its skills' scripts read, which the vault must hold. */
   readonly secrets?: readonly string[];
@@ -271,8 +299,11 @@ export interface AgentHarnessSection {
   readonly tools?: readonly ToolManifest[];
   readonly skills?: Readonly<Record<string, HarnessSkill>>;
   readonly mcpServers?: Readonly<Record<string, HarnessMcpServer>>;
-  /** The Agent Plugins folded into it when it was composed, so a version records what built it. */
-  readonly plugins?: readonly PluginLabel[];
+  /**
+   * The Agent Plugins folded into it when it was composed, so a version records what built it; one
+   * with `files` is mounted in the sandbox.
+   */
+  readonly plugins?: readonly PluginManifest[];
   readonly outputSchema?: JsonObject;
   /** The harness's own settings: passed to it in `turn.start`, never read by the Runtime. */
   readonly loop?: JsonObject;
@@ -283,7 +314,12 @@ export interface AgentHarnessSection {
    * is connected and lists it (Host feature `agent-model`).
    */
   readonly model?: string;
-  /** The engine features the agent declares (ADR-100), for itself; its subagents declare their own. */
+  /**
+   * The model of each role a session may be opened with, `<role>: <provider>/<model>` (Host
+   * feature `model-roles`): a session opened with `role` runs on that role's model.
+   */
+  readonly roles?: Readonly<Record<string, string>>;
+  /** The engine features the agent declares, for itself; its subagents declare their own. */
   readonly engine?: HarnessEngine;
 }
 

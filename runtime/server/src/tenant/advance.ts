@@ -1,31 +1,36 @@
 /**
- * The advance (architecture §10.5): the Tenant's `WorkerHandlers.advance`. It takes ownership
- * of the session, runs one segment of its turn with the engine its definition asks for
- * (`runDurable` for agents, `runFlowDurable` for workflows) and settles the result — status,
- * checkpoint, `turn.*` events, linked-workflow wakes and fail-fast sibling cancels — then
- * releases ownership.
+ * The advance: the Tenant's `WorkerHandlers.advance`. It takes ownership
+ * of the session, runs one segment of its turn (an agent's in a harness, a workflow's in this
+ * process with the Runtime's own flow engine) and settles the result — status, checkpoint,
+ * `turn.*` events, linked-workflow wakes and fail-fast sibling cancels — then releases ownership.
  *
- * Ownership (§10.6):
+ * Ownership:
  * - **Take.** One transaction takes the lease (`Tx.takeOwnership`). A live lease held by
  *   another advance returns `busy` with the time left on it; the execution re-wakes later.
  * - **Take over.** A previous owner whose lease expired without release died mid-advance:
  *   its `invoking` effects become `uncertain` with `effect.uncertain` events, in the same
- *   transaction (§11.4). This replaces the old startup recovery.
+ *   transaction. This replaces the old startup recovery.
  * - **Epoch-checked writes.** Every transaction of the advance and of the engine host
  *   (`effects.ts`) runs through `ownedTx`/`ownedSession`, which checks the epoch first. A
  *   mismatch throws `ownership.lost` with no write; the advance stops and returns `done`.
  * - **Heartbeat.** While the segment runs the lease is renewed (a column update): by the
  *   harness that holds the run (`lease.renew`), and by core until one takes it. A failed
  *   renewal aborts the segment.
- * - **Run token** (F5). Right after taking the lease the advance mints the run token its
+ * - **Run token**. Right after taking the lease the advance mints the run token its
  *   gate calls present (`run-grants.ts`); each renewal re-mints it before it expires, and it
  *   is dropped when the lease is lost or released. A harness gets it with its run.
  * - **Release** when the advance ends, whatever the outcome.
  *
- * The segment runs in a harness (Harness API v1, `harness-api/`): the advance offers it with
- * its `turn.start`, the in-process harness (or one attached to the Tenant) readies the
+ * An agent's segment runs in a harness (Harness API v1, `harness-api/`): the advance offers it
+ * with its `turn.start`, the in-process harness (or one attached to the Tenant) readies the
  * session's MCP servers, runs the engine and reports how it ended, and the advance settles
  * that exactly as it settled the engine's result.
+ *
+ * A workflow session's segment never goes to a harness: a flow is something an agent calls, and
+ * the Runtime runs it (`runFlowSegment`). The flow engine (`flows/`) resolves its effects through
+ * the same journal a harness's run reaches (`flows/host.ts`), so its effect ids, request hashes,
+ * rows and events are the ones a turn journaled while our harness ran flows, and core renews the
+ * lease for the whole segment.
  *
  * Session outcomes never throw out of `advance`: a segment that throws is settled as a
  * failed turn. Only infrastructure errors (the Session Store is unreachable) throw, and the
@@ -39,13 +44,18 @@
  * ownership and returns `busy`, so the next advance resumes the segment with the outcomes
  * already recorded; an `ownership.lost` leaves the session to the advance that owns it.
  */
+import { runDurable, type DurableCheckpoint } from "@nylorun/harness/run";
 import {
-  runDurable,
+  DEFAULT_FLOW_VALUE_CHARS,
   runFlowDurable,
-  type DurableCheckpoint,
-} from "@nylorun/harness/run";
+  type FlowCheckpoint,
+} from "../flows/index.js";
+import { flowHost } from "../flows/host.js";
+import { flowLimitsOf } from "../core/limits.js";
+import { readRuntimeLimits } from "./runtime-limits.js";
+import { bulkOutcomes } from "../harness-api/record.js";
 import type { JsonValue } from "@nylorun/core/define";
-import type { EventWriter, LiveEvent } from "@nylorun/core/contracts";
+import type { EventWriter } from "@nylorun/core/contracts";
 import { redactTokens } from "../harness-api/redact.js";
 import {
   aggregateWaits,
@@ -58,7 +68,7 @@ import type { TurnOutput } from "@nylorun/core/harness-api";
 import { isOwnershipLost, ownedTx } from "../store/ownership.js";
 import { endAdvance } from "./scheduler.js";
 import type { EffectDoc, Tx } from "../store/types.js";
-import type { ToolRowFacts } from "../harness-api/tool-journal.js";
+import { personHoldOf, type ToolRowFacts } from "../harness-api/tool-journal.js";
 import { harnessOf, type Lease, type Session, type TenantContext } from "./context.js";
 import { HARNESS_ID } from "../sandbox/placement.js";
 import { recoversModelCalls } from "./effects.js";
@@ -79,12 +89,7 @@ import type { RunEnd } from "../harness-api/server.js";
 import { touchAgent } from "./agents.js";
 import { endTurn, pauseTurn } from "./turn-timing.js";
 import { hostTuning } from "../tuning.js";
-import {
-  AdvanceAbort,
-  AdvanceDeadlineError,
-  abortKind,
-  type AdvanceAbortKind,
-} from "./worker.js";
+import { AdvanceDeadlineError, abortKind, type AdvanceAbortKind } from "./worker.js";
 
 /**
  * A segment stopped by a `shutdown` or `ownership.lost` abort before it settled. Never
@@ -101,7 +106,7 @@ class SegmentStopped extends Error {
  * The harness holding the run went away without giving it back (`connection.lost`): an effect
  * it was running may still be running, or may have died with it. Like a Worker that died, the
  * advance keeps the lease, which lapses, so the next advance takes the session over and marks
- * what was `invoking` `uncertain` (§11.4). Never leaves `advance`.
+ * what was `invoking` `uncertain`. Never leaves `advance`.
  */
 class RunLost extends Error {
   override readonly name = "RunLost";
@@ -175,7 +180,10 @@ export async function advance(
   const placed: Placed = {};
   try {
     await grantRun(ctx, lease, run);
-    await runRemoteSegment(ctx, lease, taken.session, controller, run, () => heartbeat.stop(), placed);
+    if (isWorkflowManifest(taken.session.manifest))
+      await runFlowSegment(ctx, lease, taken.session, controller, placed);
+    else
+      await runRemoteSegment(ctx, lease, taken.session, controller, run, () => heartbeat.stop(), placed);
   } catch (error) {
     if (error instanceof RunLost) {
       ctx.config.logger.warn("advance lost its harness; the lease lapses and the session is taken over", {
@@ -218,7 +226,7 @@ export async function advance(
           message: error instanceof Error ? error.message : String(error),
         })
       );
-    // The Environment was used: `deleteAfter`, and a pod's idle time (D34), count from the end
+    // The Environment was used: `deleteAfter`, and a pod's idle time, count from the end
     // of each segment.
     if (placed.environment !== undefined) await touchAgent(ctx, placed.environment);
   }
@@ -236,9 +244,9 @@ function podUnusable(ctx: TenantContext, segment: SegmentStart): string | undefi
   if (!pod) return undefined;
   if (!ctx.pods) return `Environment ${pod.id} is a pod Environment, and this Runtime has no sandbox pods`;
   const state = pod.pod;
-  if (state.desired === "deleted") return `Agent ${pod.id} was deleted`;
-  if (state.observed === "lost") return `Agent ${pod.id} was lost: ${state.reason ?? "its volume is gone"}`;
-  if (state.observed === "failed") return `Agent ${pod.id} failed to start: ${state.reason ?? "its pod was not ready"}`;
+  if (state.desired === "deleted") return `Workspace ${pod.id} was deleted`;
+  if (state.observed === "lost") return `Workspace ${pod.id} was lost: ${state.reason ?? "its volume is gone"}`;
+  if (state.observed === "failed") return `Workspace ${pod.id} failed to start: ${state.reason ?? "its pod was not ready"}`;
   return undefined;
 }
 
@@ -279,10 +287,10 @@ async function takeOwnership(ctx: TenantContext, id: string): Promise<Taken> {
 }
 
 /**
- * Takeover (§10.5 step 2, §11.4), inside the transaction that took ownership: the dead
+ * Takeover, inside the transaction that took ownership: the dead
  * owner's `invoking` effects become `uncertain` and are never invoked again, except model
- * calls when the gate recovers them (P1.2) and every tool call (R5.3): those stay `invoking`,
- * and the replay decides. It re-sends a model call, and an MCP or HTTP tool call with the same
+ * calls when the gate recovers them and every tool call: those stay `invoking`,
+ * and the replay decides. It re-sends a model call, and an MCP tool call with the same
  * key; a sandbox or core-served tool call fails to the model as `tool.interrupted`
  * (`harness-api/tool-journal.ts`). When an effect marked `uncertain` belongs to the active
  * turn, the session becomes `uncertain` too, with an `effect.uncertain` event. Mutates and
@@ -297,7 +305,7 @@ export async function takeOver(
   for (const effect of await t.invokingEffects<
     EffectDoc & { error?: string }
   >(s.id)) {
-    // Still running at the gate, or finished there: the replay re-sends it (P1.2).
+    // Still running at the gate, or finished there: the replay re-sends it.
     if (options.recoversModelCalls && effect.request.kind === "model") continue;
     if (effect.request.kind === "tool") continue;
     effect.status = "uncertain";
@@ -332,15 +340,15 @@ async function runRemoteSegment(
   let end: RunEnd | undefined;
   try {
     const segment = await startSegment(ctx, lease, { harness: true });
-    // A pod Environment's segment runs in its pod (F7.2), or fails when the pod cannot run it.
+    // A pod Environment's segment runs in its pod, or fails when the pod cannot run it.
     const unusable = podUnusable(ctx, segment);
     if (unusable) throw new Error(unusable);
-    // A new volume being seeded from a disk version takes no turn until it holds it (R2d step 3).
-    if (segment.pod?.seeding) throw new HarnessUnavailable();
-    // A pod starting on a new version takes no turn until its harness joins (track T3): a start
-    // that fails goes back to the version it ran, and the turn's first segment re-pins to it.
-    if (segment.pod?.starting) throw new HarnessUnavailable();
-    const pod = segment.pod?.id;
+    // A computer's run goes to the harness container; `computer.open` waits for its
+    // seed and runs its setup.
+    const computer = ctx.pods?.computer !== undefined;
+    // A new volume being seeded from a disk version takes no turn until it holds it.
+    if (!computer && segment.pod?.seeding) throw new HarnessUnavailable();
+    const pod = computer ? undefined : segment.pod?.id;
     if (started.environmentId !== undefined) placed.environment = started.environmentId;
     end = await ctx.harness.offer({
       lease,
@@ -349,7 +357,7 @@ async function runRemoteSegment(
       transcript: segment.transcript,
       run,
       onTaken,
-      // Only a connection of the session's harness takes its runs (R4.1).
+      // Only a connection of the session's harness takes its runs.
       harness: harnessOf(segment.current),
       // A pod that is starting, or resuming, takes longer than a harness already connected.
       ...(pod === undefined ? {} : { pod, waitMs: hostTuning().harnessApi.podOfferWaitMs }),
@@ -366,7 +374,7 @@ async function runRemoteSegment(
     stopIfLeaving(signal);
     if (end.kind === "released")
       throw new SegmentStopped(end.reason === "ownership.lost" ? "ownership.lost" : "shutdown");
-    // A harness's output never carries the Runtime's own tokens into the record (R4).
+    // A harness's output never carries the Runtime's own tokens into the record.
     const output = redactTokens(end.output);
     if (output.thrown) throw thrownError(output.thrown);
     const result = resultOf(output, segment);
@@ -386,7 +394,7 @@ async function runRemoteSegment(
         result,
         recorded ? output.transcript ?? [] : [],
         segment.cursor,
-        // The turn's end and its transcript are what the harness reported (R4.9).
+        // The turn's end and its transcript are what the harness reported.
         { source: { kind: "harness", id: harnessOf(started) }, evidence: "claimed", runId: output.runId }
       );
     }
@@ -400,6 +408,53 @@ async function runRemoteSegment(
       error instanceof RunLost
     )
       throw error;
+    stopIfLeaving(signal);
+    // A segment stopped by its deadline fails with the deadline, not the abort it caused.
+    const deadline = signal.aborted && signal.reason instanceof AdvanceDeadlineError;
+    await settleFailure(ctx, lease, started, deadline ? signal.reason : error);
+  }
+}
+
+/**
+ * Runs one segment of a workflow session in this process and settles it as a harness's run is
+ * settled: the flow engine over the Runtime's journal (`flows/host.ts`), held to the Tenant's
+ * Runtime limits `flowMapItems` and `flowLoopIterations`. No harness takes it, so core renews the
+ * lease throughout. Throws only `ownership.lost`, `SegmentStopped` and infrastructure errors.
+ */
+async function runFlowSegment(
+  ctx: TenantContext,
+  lease: Lease,
+  started: Session,
+  controller: AbortController,
+  placed: Placed
+): Promise<void> {
+  const { signal } = controller;
+  if (started.environmentId !== undefined) placed.environment = started.environmentId;
+  try {
+    const segment = await ownedTx(ctx.store, lease.sessionId, lease.epoch, async (t, current: Session) => ({
+      current,
+      limits: await readRuntimeLimits(t),
+      // The segment's settled effects, which it replays without asking the journal again.
+      outcomes: current.checkpoint ? await bulkOutcomes(t, current, current.checkpoint) : [],
+    }));
+    const { current } = segment;
+    const result = await runFlowDurable({
+      manifest: current.manifest,
+      checkpoint: current.checkpoint as FlowCheckpoint,
+      host: flowHost({ ctx, lease, signal }, segment.outcomes),
+      signal,
+      limits: flowLimitsOf(segment.limits),
+      valueChars: hostTuning().engine.flowValueChars ?? DEFAULT_FLOW_VALUE_CHARS,
+    });
+    stopIfLeaving(signal);
+    if (
+      signal.reason instanceof AdvanceDeadlineError &&
+      (result.status === "cancelled" || result.status === "failed")
+    )
+      await settleFailure(ctx, lease, started, signal.reason);
+    else await settle(ctx, lease, started, result);
+  } catch (error) {
+    if (isOwnershipLost(error) || error instanceof SegmentStopped) throw error;
     stopIfLeaving(signal);
     // A segment stopped by its deadline fails with the deadline, not the abort it caused.
     const deadline = signal.aborted && signal.reason instanceof AdvanceDeadlineError;
@@ -431,7 +486,7 @@ function resultOf(output: TurnOutput, segment: SegmentStart): SegmentResult {
       effectIds: output.effectIds ?? [],
     };
   let state = output.state;
-  // Our engine's transcript shadow (tests); another harness's state is stored as sent (R4.2).
+  // Our engine's transcript shadow (tests); another harness's state is stored as sent.
   if (state !== undefined && transcriptShadow() && ours(current))
     state = withTranscript(state, applyUpdates(segment.transcript, output.transcript ?? []));
   const checkpoint =
@@ -498,7 +553,7 @@ async function settle(
   result: SegmentResult,
   updates: readonly TranscriptUpdate[] = [],
   cursor?: number,
-  /** Who reported the result (R4.9): the run's harness. */
+  /** Who reported the result: the run's harness. */
   writer?: EventWriter
 ): Promise<number | undefined> {
   const id = lease.sessionId;
@@ -517,7 +572,7 @@ async function settle(
       // A result can arrive during concurrent action persistence. Preserve the runnable marker.
       const resumeRequested = current.status === "runnable";
       if (result.status === "waiting" || result.status === "uncertain") {
-        // Tool calls the Tool Gate held for approval (R5 step 2): the turn pauses for a person.
+        // Tool calls the Tool Gate held for approval: the turn pauses for a person.
         const held = resumeRequested ? [] : await heldCalls(t, result.effectIds);
         if (held.length > 0) {
           current.status = "paused";
@@ -608,7 +663,7 @@ async function settle(
         });
         siblings.push(...cancelResult.agentSessionIds);
       }
-      // The turn's span (R7.1): a pause starts its wait; an end, its duration and totals.
+      // The turn's span: a pause starts its wait; an end, its duration and totals.
       const ended = result.status === "paused" ? undefined : await endTurn(t, current, s.activeTurnId);
       if (result.status === "paused") pauseTurn(current);
       else {
@@ -683,7 +738,7 @@ async function settle(
 }
 
 /**
- * The approvals a waiting segment's held tool calls ask for (R5 step 2), as `turn.paused`
+ * The approvals a waiting segment's held tool calls ask for, as `turn.paused`
  * interactions: each one's id is the call's effect id, which `approve` answers.
  */
 async function heldCalls(t: Tx, effectIds: readonly string[]) {
@@ -694,11 +749,25 @@ async function heldCalls(t: Tx, effectIds: readonly string[]) {
     const request = row.request;
     const context = (request.context ?? {}) as { callId?: unknown; invocationId?: unknown };
     const toolName = request.toolName ?? request.key ?? effectId;
+    const asks = personHoldOf(row);
+    if (asks !== undefined) {
+      // A call that asks a person itself (`ask`, `request_connection`): the interaction our
+      // harness would pause on, so every reader of a paused turn shows it alike; `respond`
+      // answers it by the call's effect id.
+      held.push({
+        invocationId: typeof context.invocationId === "string" ? context.invocationId : effectId,
+        ...(typeof context.callId === "string" ? { callId: context.callId } : {}),
+        interaction: { id: effectId, kind: "response", prompt: asks.prompt, metadata: asks.metadata },
+        status: "interaction",
+        toolName,
+      });
+      continue;
+    }
     // A person approves the tool by its identity (protocol 15): an MCP tool by server and tool.
     const what = row.server !== undefined && row.tool !== undefined && row.toolKind === "mcp"
       ? `${row.server} / ${row.tool}`
       : (row.tool ?? toolName);
-    const reason = row.hold?.reason ?? "The Tenant's tool policy asks a person about this call";
+    const reason = (row.hold as { reason?: string } | undefined)?.reason ?? "The Tenant's tool policy asks a person about this call";
     held.push({
       invocationId: typeof context.invocationId === "string" ? context.invocationId : effectId,
       ...(typeof context.callId === "string" ? { callId: context.callId } : {}),
@@ -710,7 +779,7 @@ async function heldCalls(t: Tx, effectIds: readonly string[]) {
         ...(row.server === undefined ? {} : { server: row.server }),
         ...(row.tool === undefined ? {} : { tool: row.tool }),
         input: request.input ?? null,
-        // What a client renders the approval from (D83): the tool's identity and the call's input.
+        // What a client renders the approval from: the tool's identity and the call's input.
         metadata: {
           tool: row.tool ?? toolName,
           ...(row.toolKind === undefined ? {} : { kind: row.toolKind }),
@@ -761,12 +830,12 @@ async function settleFailure(
 }
 
 
-/** Whether the session runs our harness, whose state core may store lean (R4.2). */
+/** Whether the session runs our harness, whose state core may store lean. */
 const ours = (session: Session) => harnessOf(session) === HARNESS_ID;
 
 /**
  * `state` as the session row stores it: our engine's without its transcript (`history.ts`);
- * another harness's as it sent it, never read (R4.2).
+ * another harness's as it sent it, never read.
  */
 function leanOf<T>(session: Session, state: T): T {
   return ours(session) ? leanState(state) : state;
@@ -781,7 +850,7 @@ function leanCheckpoint<T extends object | undefined>(session: Session, checkpoi
 
 /**
  * Appends a segment's transcript edits; a snapshot moves `history.snapshot`. An edit the harness
- * marks as a compaction (`kind: "compaction"`, Q4) also writes `context.compacted`, from its facts
+ * marks as a compaction (`kind: "compaction"`) also writes `context.compacted`, from its facts
  * and the summary calls it names. Returns the seq of the last edit, if any.
  */
 async function recordTranscript(

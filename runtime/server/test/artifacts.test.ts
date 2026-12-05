@@ -1,5 +1,5 @@
 /**
- * F8.1 file artifacts (protocol 6): one streamed upload, list, Range downloads, capability links,
+ * File artifacts (protocol 6): one streamed upload, list, Range downloads, capability links,
  * limits, `artifact.*` events, delete, a subject's reach, and an image named by a message part
  * reaching the model. Every test runs on the `fs` BlobStore; the S3 path is the conformance
  * suite's (`test/blob/`).
@@ -41,7 +41,6 @@ type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promise<Runtime> {
   const runtime = await startTestTenant({
     applicationKey: APP,
-    sandbox: { backend: "virtual" },
     ...options,
   });
   closers.push(() => runtime.close());
@@ -49,7 +48,7 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promis
 }
 
 /**
- * Opens session `id` for `owner`: on Agent `agent` (a sandbox's, of kind virtual unless `section`
+ * Opens session `id` for `owner`: on Agent `agent` (a sandbox's, of kind pod unless `section`
  * says otherwise, made from manifest `agent`), or on Agent `bot`, of kind none.
  */
 async function openSession(
@@ -57,7 +56,7 @@ async function openSession(
   id: string,
   owner = "ada",
   agent?: string,
-  section: RuntimeSection = { kind: "virtual" },
+  section: RuntimeSection = { kind: "pod" },
 ): Promise<void> {
   const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
   await deploy(runtime.url, json, bot, agent === undefined ? {} : { name: agent, runtime: section });
@@ -271,11 +270,11 @@ it("refuses a body past the per-file cap mid-stream and stores nothing; then the
   expect(view.usedBytes).toBe(1000);
 });
 
-it("holds an Agent's artifacts to its manifest's limits, within the Tenant's", async () => {
+it("holds a workspace's artifacts to its version's limits, within the Tenant's", async () => {
   const runtime = await boot();
   const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
   const save = (name: string, limits: RuntimeSection["limits"]) =>
-    writeManifest(runtime.url, json, manifestOf(bot, { name, runtime: { kind: "virtual", limits } }));
+    writeManifest(runtime.url, json, manifestOf(bot, { name, runtime: { kind: "pod", limits } }));
   // Above the Tenant's own limit (100 MiB per file by default): refused when it is saved.
   const above = await save("big", { artifacts: { fileBytes: 200 * 1024 * 1024 } });
   expect(above.status).toBe(400);
@@ -283,7 +282,10 @@ it("holds an Agent's artifacts to its manifest's limits, within the Tenant's", a
     "limits.artifacts.fileBytes asks for 209715200 bytes; this Tenant allows at most 104857600.",
   );
   expect((await save("small", { artifacts: { fileBytes: 600, totalBytes: 1000 } })).status).toBe(200);
-  const small = await putAgent(runtime.url, json, "small", { manifest: "small" });
+  await putAgent(runtime.url, json, "small", {} as never);
+  // The workspace takes the limits of the version a session in it runs.
+  expect((await open(runtime.url, json, "s1", { agent: "small", ownerUserId: "ada" })).ok).toBe(true);
+  const small = (await (await fetch(`${runtime.url}/v1/workspaces/small`, { headers: json })).json()) as { limits: unknown };
   expect(small.limits).toEqual({
     artifacts: { fileBytes: 600, totalBytes: 1000 },
     skills: { totalBytes: 2 * 1024 ** 3 },
@@ -292,11 +294,10 @@ it("holds an Agent's artifacts to its manifest's limits, within the Tenant's", a
       versionEntries: RUNTIME_LIMIT_DEFAULTS.diskVersionEntries,
     },
   });
-  expect((await open(runtime.url, json, "s1", { agent: "small", ownerUserId: "ada" })).ok).toBe(true);
   await openSession(runtime, "s2", "ada", "plain");
   await openSession(runtime, "s3");
 
-  // Past the Agent's file limit, then its total: 600 and 400 fit, one more byte does not.
+  // Past the workspace's file limit, then its total: 600 and 400 fit, one more byte does not.
   const big = await upload(runtime, "name=a.bin&sessionId=s1", new Uint8Array(601));
   expect(big.status).toBe(413);
   expect(await big.json()).toMatchObject({ code: "limit_exceeded", details: { limitBytes: 600 } });
@@ -305,29 +306,27 @@ it("holds an Agent's artifacts to its manifest's limits, within the Tenant's", a
   const full = await upload(runtime, "name=c.bin&sessionId=s1", new Uint8Array(1));
   expect(full.status).toBe(413);
   expect(await full.json()).toMatchObject({
-    message: "Agent small's artifacts hold 1000 of 1000 bytes; delete some first",
+    message: "Workspace small's artifacts hold 1000 of 1000 bytes; delete some first",
     details: { limitBytes: 1000 },
   });
 
-  // Another Agent, one of kind none and the Tenant's own artifacts: the Tenant's limits.
+  // Another workspace, one of kind none and the Tenant's own artifacts: the Tenant's limits.
   await uploaded(await upload(runtime, "name=d.bin&sessionId=s2", new Uint8Array(601)));
   await uploaded(await upload(runtime, "name=e.bin&sessionId=s3", new Uint8Array(601)));
   await uploaded(await upload(runtime, "name=f.bin", new Uint8Array(601)));
 
-  // A Tenant that lowers its limit lowers it for every Agent, whatever its manifest says.
+  // A Tenant that lowers its limit lowers it for every workspace, whatever its version says.
   await fetch(`${runtime.url}/v1/tenant/artifacts`, {
     method: "PUT",
     headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
     body: JSON.stringify({ limits: { fileBytes: 100 } }),
   });
-  const viewed = (await (await fetch(`${runtime.url}/v1/agents/small`, { headers: auth })).json()) as {
+  const viewed = (await (await fetch(`${runtime.url}/v1/workspaces/small`, { headers: auth })).json()) as {
     limits: unknown;
-    runtime: { limits?: unknown };
+    sandbox: { limits?: unknown };
   };
   expect(viewed.limits).toMatchObject({ artifacts: { fileBytes: 100, totalBytes: 1000 }, skills: { totalBytes: 2 * 1024 ** 3 } });
-  expect(viewed.runtime.limits).toEqual({ artifacts: { fileBytes: 600, totalBytes: 1000 } });
-  // Get-or-create still finds it, though its manifest now asks for more than the Tenant allows.
-  expect((await putAgent(runtime.url, json, "small", { manifest: "small" })).id).toBe("small");
+  expect(viewed.sandbox.limits).toEqual({ artifacts: { fileBytes: 600, totalBytes: 1000 } });
   expect((await upload(runtime, "name=g.bin&sessionId=s2", new Uint8Array(101))).status).toBe(413);
 });
 
@@ -482,9 +481,11 @@ for (const gate of ["in-process", "http"] as const)
   });
 
 it("works through the @nylorun/agents client: upload, list, Range, link, delete", async () => {
+  // The client speaks protocol 19: an agent `bot`, and a session in its own workspace.
   const runtime = await boot();
-  await openSession(runtime, "s1");
   const client = createClient({ url: runtime.url, key: APP });
+  await client.agents.publish({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build() });
+  await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
   const ada = client.as("ada");
   const { artifact } = await ada.artifacts.upload(new Blob(["from a client"], { type: "text/plain" }), {
     name: "client.txt",
@@ -601,8 +602,8 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
   const runtime = await boot({
     modelProvider: scripted(
       [
-        // The virtual shell writes text (UTF-8), so the bytes stay below 0x80.
-        { name: "bash", args: { command: "printf 'PNG\\x00\\x01\\x7f' > /workspace/chart.png" } },
+        // Octal escapes, which every sh's printf reads; 0xff is no UTF-8: the bytes stay as written.
+        { name: "bash", args: { command: "printf 'PNG\\000\\001\\177\\377' > /workspace/chart.png" } },
         { name: "save_artifact", args: { path: "chart.png" } },
         { name: "save_artifact", args: { content: "# Report", name: "report.md" } },
         { name: "save_artifact", args: { path: "missing.txt" } },
@@ -630,7 +631,7 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
     `${runtime.url}/v1/artifacts/${listed.artifacts[0]!.artifactId}/versions/1/content`,
     { headers: auth },
   );
-  expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f]);
+  expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f, 0xff]);
 
   const history = await items(runtime, "s1");
   const created = history.filter((item) => item.type === "artifact.created");

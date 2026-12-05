@@ -74,8 +74,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -84,9 +84,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -113,7 +114,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -163,8 +175,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -173,9 +185,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -202,7 +215,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -252,8 +276,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -262,9 +286,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -291,7 +316,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -341,8 +377,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -351,9 +387,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -380,7 +417,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -430,8 +478,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -440,9 +488,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -469,7 +518,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -519,8 +579,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -529,9 +589,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -558,7 +619,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -608,8 +680,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -618,9 +690,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -647,7 +720,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -697,8 +781,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -707,9 +791,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -736,7 +821,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -786,8 +882,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -796,9 +892,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -825,7 +922,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -875,8 +983,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -885,9 +993,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -914,7 +1023,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -964,8 +1084,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -974,9 +1094,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1003,7 +1124,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1053,8 +1185,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1063,9 +1195,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1092,7 +1225,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1175,8 +1319,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1185,9 +1329,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1214,7 +1359,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1264,8 +1420,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1274,9 +1430,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1303,7 +1460,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1353,8 +1521,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1363,9 +1531,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1392,7 +1561,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1442,8 +1622,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1452,9 +1632,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1481,7 +1662,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1531,8 +1723,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1541,9 +1733,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1570,7 +1763,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1620,8 +1824,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1630,9 +1834,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1659,7 +1864,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },
@@ -1709,8 +1925,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 16,
-        "max": 18,
+        "min": 19,
+        "max": 19,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1719,9 +1935,10 @@
           "model-inputs",
           "flat-manifest",
           "harness-boundary",
-          "agents",
           "session-queue",
           "usage-by-kind",
+          "workspaces",
+          "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
           "subject-headers",
@@ -1748,7 +1965,18 @@
           "agent-model",
           "secret-routing",
           "remove-tools",
-          "agent-triggers"
+          "message-context",
+          "tenant-audit",
+          "steer",
+          "queue-recovery",
+          "a2a-steer",
+          "model-roles",
+          "plugin-subagents",
+          "plugin-files",
+          "person-started-skills",
+          "agent-manifest-v9",
+          "flows-as-tools",
+          "session-delete"
         ]
       }
     },

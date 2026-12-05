@@ -1,21 +1,21 @@
 /**
- * `nylorun migrate v8 <agent.json>`: a one-off for protocol 16 (track T2). It writes the three
+ * `nylorun migrate v8 <agent.json>`: a one-off for protocol 16. It writes the three
  * authoring files `nylorun apply` reads from an agent manifest v7 (or a workflow manifest v3), as
- * `agents save` took it, and the environment manifest v1 its sessions ran in, if any:
+ * older releases saved it, and the environment manifest v1 its sessions ran in, if any:
  *
  * - `agent.manifest.json`: the name (the v7 id), description and metadata, naming the two files;
  * - `harness.manifest.json`: the loop (`harnessSectionOf`: instructions, tools, skills, MCP
  *   servers, output schema, the plugins they came from), the environment manifest's `harness` as
  *   `id`, and v7's `requires`, which the composer checks against the runtime;
- * - `runtime.manifest.json`: the environment manifest's fields without its identity; with none,
- *   kind `pod` when the agent requires one, `virtual` when it has skills or requires a sandbox,
- *   else `none`.
+ * - `runtime.manifest.json`: the environment manifest's fields without its identity (its kind
+ *   `virtual`, or none, which meant `virtual`, becomes `pod`: every sandbox is one); with none,
+ *   kind `pod` when the agent has skills or requires a sandbox, else `none`.
  *
  * It writes nothing over an existing file, reads nothing from a Runtime, and prints the gaps
  * `nylorun apply` would refuse, to fix in the files first.
  *
- * `nylorun migrate folder <dir>` (`convert.ts`, track T7) writes the agent folder of a three-file
- * folder.
+ * `nylorun migrate folder <dir>` (`convert.ts`) writes the agent folder of a three-file
+ * folder, and `nylorun migrate pod` (`migrate-pod.ts`) rewrites kind `virtual` to `pod`.
  */
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -30,19 +30,20 @@ import {
   type RuntimeSection,
   type WorkflowManifest,
 } from "@nylorun/core/contracts";
-import { harnessSectionOf, sectionGaps } from "@nylorun/core/define";
+import { harnessSectionOf, httpToolRefusal, sectionGaps } from "@nylorun/core/define";
 import { CliError } from "../errors.js";
 import { parseStackFlags, type StackDeps } from "../stack/commands.js";
 import { migrateFolderCommand, migrateFolderUsage } from "./convert.js";
 import { migrateFormatCommand, migrateFormatUsage } from "./migrate-format.js";
+import { migratePodCommand, migratePodUsage } from "./migrate-pod.js";
 import { isHelp } from "../errors.js";
 import { readJson, usageError } from "./runtime.js";
 
 export const migrateUsage = `nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]
 
 Writes agent.manifest.json, harness.manifest.json and runtime.manifest.json (in --out, default
-.) from an agent manifest v7 or a workflow manifest v3, as nylorun agents save took it, and the
-environment manifest v1 its sessions ran in. Then save it with nylorun apply <dir>.
+.) from an agent manifest v7 or a workflow manifest v3, as older releases saved it, and the
+environment manifest v1 its sessions ran in. Then publish it with nylorun apply <dir>.
 
   --runtime <file>                    the environment manifest: its fields become the runtime
                                       section, its harness the harness file's id
@@ -83,11 +84,18 @@ function hasSkills(loop: AgentManifest | WorkflowManifest): boolean {
 export async function migrateCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
   const [version, ...rest] = args;
   if (version === "--help" || version === "-h") {
-    deps.out(`${migrateUsage}\n\n${migrateFolderUsage}\n\n${migrateFormatUsage}`);
+    deps.out(`${migrateUsage}\n\n${migrateFolderUsage}\n\n${migrateFormatUsage}\n\n${migratePodUsage}`);
     return 0;
   }
+  if (version === "pod") {
+    if (rest.some(isHelp)) {
+      deps.out(migratePodUsage);
+      return 0;
+    }
+    return migratePodCommand(deps, rest);
+  }
   if (version === "folder") {
-    // `--to 2` or `--to 3`: an agent folder made agent-folder/2 (ADR-100) or agent-folder/3 (ADR-106) in place.
+    // `--to 2`, `3`, `4` or `plugin`: an agent folder made that format in place.
     const to = rest.indexOf("--to");
     if (to < 0) return migrateFolderCommand(deps, rest);
     const value = rest[to + 1];
@@ -101,7 +109,7 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     return migrateFormatCommand(deps, resolve(deps.cwd ?? process.cwd(), others[0]!), value);
   }
   if (version !== "v8")
-    throw usageError(version === undefined ? migrateUsage : `nylorun migrate knows v8 and folder only.\n${migrateUsage}\n\n${migrateFolderUsage}`);
+    throw usageError(version === undefined ? migrateUsage : `nylorun migrate knows v8, folder and pod only.\n${migrateUsage}\n\n${migrateFolderUsage}\n\n${migratePodUsage}`);
   const flags = parseStackFlags(rest, { values: ["--runtime", "--name", "--out"] }, migrateUsage);
   if (flags.rest.length !== 1) throw usageError(`Usage: ${migrateUsage.split("\n")[0]}`);
   const cwd = deps.cwd ?? process.cwd();
@@ -120,14 +128,13 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     const environment = await readJson(resolve(cwd, runtimePath), "The environment manifest");
     if (typeof environment.harness === "string") harnessId = environment.harness;
     const fields = Object.fromEntries(Object.entries(environment).filter(([key]) => !ENVIRONMENT_IDENTITY.includes(key)));
-    // Environment manifest v1 made kind `virtual` when it named none.
-    const parsed = RuntimeManifestFileSchema.safeParse({ kind: "virtual", ...fields });
+    // Environment manifest v1 made kind `virtual` when it named none; every sandbox is a pod now.
+    const parsed = RuntimeManifestFileSchema.safeParse({ ...fields, kind: fields.kind === "none" ? "none" : "pod" });
     if (!parsed.success) throw usageError(`${runtimePath} does not make a runtime section:\n${issuesOf(parsed.error)}`);
     const { $schema: _, ...section } = parsed.data;
     runtime = section as RuntimeSection;
   } else {
-    const kind =
-      requires?.sandbox === "pod" ? "pod" : hasSkills(loop) || requires?.sandbox === "any" ? "virtual" : "none";
+    const kind = requires?.sandbox === "pod" || requires?.sandbox === "any" || hasSkills(loop) ? "pod" : "none";
     runtime = { kind };
   }
   const harness = harnessSectionOf(loop, harnessId === undefined ? {} : { harness: harnessId });
@@ -158,7 +165,9 @@ export async function migrateCommand(deps: StackDeps, args: readonly string[]): 
     await writeFile(join(out, file), `${JSON.stringify(body, null, 2)}\n`);
   const where = relative(cwd, out) || ".";
   deps.out(`Wrote ${Object.keys(files).map((file) => join(where, file)).join(", ")}.`);
+  const http = httpToolRefusal(loop);
   const gaps = [
+    ...(http === undefined ? [] : [http]),
     ...requirementGaps(requires, runtime).map((gap) => `harness.${gap}`),
     ...sectionGaps({ harness, runtime }),
   ];

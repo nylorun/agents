@@ -11,7 +11,7 @@ export type {
   HarnessErrorDetails,
   HarnessErrorOptions,
 } from "./errors.js";
-export type { AgentTool, BuiltAgent } from "./types/agent.js";
+export type { AgentTool, BuiltAgent, FlowTool } from "./types/agent.js";
 export {
   DELEGATE_INPUT_SCHEMA,
   delegateManifest,
@@ -25,21 +25,14 @@ export {
 export type { Delegate } from "./definition/delegate.js";
 export { tool } from "./definition/helpers.js";
 export {
-  APPROVAL_MODES,
-  HTTP_TOOL_DEFAULT_TIMEOUT_MS,
-  HTTP_TOOL_METHODS,
-  HTTP_BODY_METHODS,
-  http,
-  httpPathParameters,
-  httpToolOf,
-  httpToolRequest,
-  isHttpTarget,
-  withHttpTarget,
-  type HttpTarget,
-  type HttpTool,
-  type HttpToolOptions,
-  type HttpToolRequest,
-} from "./definition/http-tool.js";
+  storedHttpTargetOf,
+  withStoredHttpTarget,
+  type StoredHttpTool,
+  httpToolRefusal,
+  httpToolRemoved,
+  httpToolsOf,
+  type HttpToolUse,
+} from "./definition/http-target.js";
 export { SESSION_PART_ID } from "./definition/manifest.js";
 export {
   READ_ARTIFACT_TOOL,
@@ -52,9 +45,21 @@ export {
   normalizeMcpServers,
   stdioMcpRefusal,
 } from "./definition/mcp.js";
+export {
+  AGENT_PLUGIN_MANIFEST_KEYS,
+  AGENT_PLUGINS_MCP_SCHEMA,
+  AGENT_PLUGINS_PLUGIN_SCHEMA,
+  checkAgentPluginManifest,
+  checkAgentPluginMcp,
+  checkAgentPluginMcpServer,
+  isAgentPluginName,
+  type AgentPluginIdentity,
+  type AgentPluginIssue,
+  type AgentPluginIssueCode,
+} from "./definition/agent-plugins.js";
 export { codeToolRefusal, codeToolsOf } from "./definition/code-tools.js";
 export { pluginOf, type ToolCallTrace } from "./definition/trace.js";
-export { approvalRefusal, approvalsOf } from "./definition/approval.js";
+export { APPROVAL_MODES, approvalRefusal, approvalsOf } from "./definition/approval.js";
 export type { CodeTool } from "./definition/code-tools.js";
 export {
   flow,
@@ -63,7 +68,6 @@ export {
   ROOT_POSITION,
   childPosition,
   embeddedAgent,
-  flowHttpTarget,
   forEachFlowNode,
   indexSuffix,
   isLeafNode,
@@ -82,7 +86,6 @@ export type {
   StageOptions,
   FlowNodeVisit,
   FlowVisitNode,
-  FlowHttpTarget,
   FlowImplementations,
 } from "./definition/flow/index.js";
 export type {
@@ -108,7 +111,12 @@ export {
   SKILL_TOTAL_BYTES_DEFAULT,
   SKILL_FILE_PATH_MAX,
   SKILLS_MOUNT,
+  PLUGINS_MOUNT,
+  PLUGIN_FILE_PATH_MAX,
   definitionFilesOf,
+  mountedPluginsOf,
+  pluginFolderOf,
+  pluginFilesIssue,
   skillsOf,
   skillFolderOf,
   isDefinitionFileHash,
@@ -126,6 +134,7 @@ export type {
   McpServerManifest,
   McpToolSettings,
   PluginLabel,
+  PluginManifest,
   SandboxManifest,
   SandboxNetworkPreset,
   SkillManifest,
@@ -253,14 +262,20 @@ export {
   harnessIdOf,
   harnessSectionOf,
   isWorkflowHarness,
+  BUILTIN_UNAVAILABLE,
   kindMeets,
   loopManifestOf,
+  lowerManifestV9,
+  lowerManifestV9Checked,
   normalizeCredentialUrl,
   pluginsOf,
+  removedBuiltinRefusal,
   runtimeOf,
   sandboxNeedOf,
   sectionGaps,
   sectionGapsAt,
+  type ManifestV9Issue,
+  type RemovedBuiltinRefusal,
   type SandboxNeed,
   type SectionGap,
 } from "./definition/sections.js";

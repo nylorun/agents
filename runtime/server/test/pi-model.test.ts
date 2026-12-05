@@ -166,7 +166,7 @@ it("preserves context, assistant tool calls, tool results and model controls thr
   expect(body.temperature).toBe(0.2);
   expect(body.max_tokens ?? body.max_completion_tokens).toBe(80);
 });
-describe("an image a tool returned (R2b C11, Q23)", () => {
+describe("an image a tool returned", () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const reference = { artifactId: "af_screenshot", version: 1, name: "files__screenshot-result-2.png" };
   const screenshot: RuntimeModelCall = {
@@ -335,7 +335,7 @@ describe("files a message names (protocol 12, 15)", () => {
     expect(result).toMatchObject({ code: "unsupported_input", message: expect.stringContaining('File "a.png" (application/zip)') });
   });
 });
-describe("native blocks: PDFs, Office documents, audio and video (multimodal messages M4)", () => {
+describe("native blocks: PDFs, Office documents, audio and video (multimodal messages)", () => {
   const PDF = new TextEncoder().encode("%PDF-1.7 bytes");
   const pdf = Buffer.from(PDF).toString("base64");
   const media = (name: string, mediaType: string) => ({
@@ -697,7 +697,7 @@ it("streams one code path and maps every usage counter", async () => {
     evidence: {
       extras: {
         producer: { provider: "custom", api: "openai-completions", model: "test-model" },
-        // The first stream event's time from the call (R7.1).
+        // The first stream event's time from the call.
         firstTokenMs: expect.any(Number),
       },
     },
@@ -786,6 +786,24 @@ it("replays another model's history with its own producer, without its signature
   expect(text).toContain('"tool_calls"');
 });
 
+it("keeps the provider's key out of a retried attempt's error", async () => {
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls++;
+      if (calls === 1)
+        return new Response(JSON.stringify({ error: { message: "Overloaded for key test-provider-secret" } }), { status: 503 });
+      return response({ role: "assistant", content: "ok" });
+    }),
+  );
+  const result = (await piModel({ ...host(), settings: { retryBaseDelayMs: 1, providerRetries: 0 } })(call, {
+    signal: signal(),
+  })) as { evidence: { extras: { retries: { error: string }[] } } };
+  expect(result.evidence.extras.retries).toHaveLength(1);
+  expect(result.evidence.extras.retries[0]!.error).not.toContain("test-provider-secret");
+});
+
 it("retries a rate-limited call and returns the answer", async () => {
   let calls = 0;
   vi.stubGlobal(
@@ -805,6 +823,89 @@ it("retries a rate-limited call and returns the answer", async () => {
   });
   expect(result).toMatchObject({ output: [{ type: "text", text: "after retry" }] });
   expect(calls).toBe(3);
+});
+
+// Vercel AI Gateway, when the provider behind it fails after the stream began: a first chunk, then
+// an error chunk and no finish_reason (beta, 13 Nov: Token Pass's 503 as finish_reason
+// stream_terminated).
+function cutStream() {
+  return new Response(
+    `data: ${JSON.stringify({ id: "test", choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }] })}\n\n` +
+      `data: ${JSON.stringify({ error: { message: "Upstream stream ended before terminal chunk", type: "server_error" } })}\n\n`,
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+it("retries a stream cut before its terminal chunk and returns the answer", async () => {
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls++;
+      return calls === 1 ? cutStream() : response({ role: "assistant", content: "after the cut" });
+    }),
+  );
+  const retries: unknown[] = [];
+  const result = await piModel({
+    ...host(),
+    settings: { retryBaseDelayMs: 1 },
+    onRetry: (retry) => retries.push(retry),
+  })(call, { signal: signal() });
+  expect(result).toMatchObject({
+    output: [{ type: "text", text: "after the cut" }],
+    evidence: {
+      extras: {
+        attempts: 2,
+        retries: [{ attempt: 2, delayMs: 1, error: expect.stringContaining("Upstream stream ended before terminal chunk") }],
+      },
+    },
+  });
+  expect(calls).toBe(2);
+  expect(retries).toEqual([
+    { attempt: 2, maxAttempts: 3, delayMs: 1, errorMessage: expect.stringContaining("Upstream stream ended before terminal chunk") },
+  ]);
+});
+
+it("reports a stream cut on every attempt as a transient failure", async () => {
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls++;
+      return cutStream();
+    }),
+  );
+  expect(
+    await piModel({ ...host(), settings: { retryBaseDelayMs: 1, attempts: 2 } })(call, { signal: signal() }),
+  ).toMatchObject({
+    kind: "failed",
+    code: "transient",
+    retryable: true,
+    message: expect.stringContaining("Upstream stream ended before terminal chunk"),
+    attempts: 2,
+    retries: [{ attempt: 2, delayMs: 1, error: expect.stringContaining("Upstream stream ended") }],
+  });
+  expect(calls).toBe(2);
+});
+
+it("stops retrying when the call is cancelled during the delay", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      calls++;
+      return cutStream();
+    }),
+  );
+  await expect(
+    piModel({
+      ...host(),
+      settings: { retryBaseDelayMs: 60_000 },
+      onRetry: () => queueMicrotask(() => controller.abort(new Error("cancelled"))),
+    })(call, { signal: controller.signal }),
+  ).rejects.toThrow();
+  expect(calls).toBe(1);
 });
 
 it.each([

@@ -1,5 +1,5 @@
 /**
- * A pod Environment's lifecycle as a pure decision (F7.2, D34, protocol 11): create, ready,
+ * A pod Environment's lifecycle as a pure decision (protocol 11): create, ready,
  * failed, idle, lost, delete and reset's retiring Sandbox. No TTL: an unused Environment is
  * deleted by the Tenant sweep (`lifecycle.deleteAfter`), not here.
  */
@@ -9,6 +9,7 @@ import { decide, imageDigestOf, opIdOf, type PodFacts, type PodRow } from "../..
 import { hostTuning } from "../../src/tuning.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import { podLifecycleConfig, podSpecOf } from "../../src/sandbox/pods/spec.js";
+import { DEV_PRESET_HOSTS } from "../../src/sandbox/policy.js";
 
 const T0 = Date.parse("2026-10-03T10:00:00Z");
 const NAME = "sbx-aaaaaaaaaaaaaaaa-g0";
@@ -84,6 +85,20 @@ describe("pod lifecycle", () => {
     expect(ready.patch).toMatchObject({ observed: "running" });
   });
 
+  it("starts each stretch of awake time with agent.resumed, once", () => {
+    // Its first start, and a resume after an idle suspend.
+    expect(decide(facts({})).events).toEqual([{ type: "agent.resumed", payload: { cause: "use" } }]);
+    const resumed = row({ observed: "suspended", rev: 3, podUid: "uid-1", lastActiveAt: new Date(T0).toISOString() });
+    const ready = decide(facts({ row: resumed, status: status({ opId: `${NAME}.r3` }) }));
+    expect(ready.patch).toMatchObject({ observed: "running" });
+    expect(ready.events).toEqual([{ type: "agent.resumed", payload: { cause: "use" } }]);
+    // Already running: nothing new on a reconcile.
+    const running = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(T0).toISOString() });
+    expect(decide(facts({ row: running })).events).toEqual([]);
+    // Not ready yet: no event.
+    expect(decide(facts({ status: status({ ready: false }) })).events).toEqual([]);
+  });
+
   it("applies again when the Sandbox carries another revision, without a new token", () => {
     const decision = decide(facts({ row: row({ rev: 2, observed: "running" }) }));
     expect(decision.apply).toEqual({ mode: "Running", rotateJoin: false });
@@ -110,6 +125,40 @@ describe("pod lifecycle", () => {
     expect(decide(facts({ row: base, trigger: "idle", now: T0 + 61_000, busy: true })).patch.desired).toBeUndefined();
   });
 
+  it("arms the idle timer of every running, ready pod it reconciles, whatever woke it", () => {
+    // A wake with no turn end (a disk copy, commands through the sandbox route) arms nothing
+    // elsewhere: the reconcile that sees the pod ready arms it.
+    // Becoming ready counts as activity: the timer runs from the reconcile that sees it ready.
+    const woken = row({ observed: "creating", lastActiveAt: new Date(T0).toISOString() });
+    expect(decide(facts({ row: woken })).arm).toEqual([{ timer: "idle", at: T0 + 1_000 + 60_000 }]);
+    // A pod running long past its idle limit with no timer: due at once, so the timer suspends it.
+    const stuck = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(T0).toISOString() });
+    const later = decide(facts({ row: stuck, now: T0 + 3 * 86_400_000 }));
+    expect(later.arm).toEqual([{ timer: "idle", at: T0 + 60_000 }]);
+    expect(decide(facts({ row: stuck, trigger: "idle", now: T0 + 3 * 86_400_000 })).patch.desired).toBe("suspended");
+    // Not while it starts or is suspended.
+    expect(decide(facts({ row: woken, status: status({ ready: false }) })).arm).toEqual([]);
+  });
+
+  it("runs the idle period from when a slow start became ready, not from the ask", () => {
+    // A 56 s start on a cold node was once suspended as idle 3.6 s after it ran.
+    const asked = row({ observed: "creating", lastActiveAt: new Date(T0).toISOString() });
+    const ready = decide(facts({ row: asked, now: T0 + 56_000 }));
+    expect(ready.patch).toMatchObject({ observed: "running", lastActiveAt: new Date(T0 + 56_000).toISOString() });
+    expect(ready.arm).toEqual([{ timer: "idle", at: T0 + 56_000 + 60_000 }]);
+    const running = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(T0 + 56_000).toISOString() });
+    expect(decide(facts({ row: running, trigger: "idle", now: T0 + 60_000 })).patch.desired).toBeUndefined();
+    // A pod already running keeps its last activity: a reconcile is no activity.
+    expect(decide(facts({ row: running, now: T0 + 90_000 })).patch.lastActiveAt).toBeUndefined();
+  });
+
+  it("looks again one idle period later when the timer fires during a turn", () => {
+    const base = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(T0).toISOString() });
+    const busy = decide(facts({ row: base, trigger: "idle", now: T0 + 61_000, busy: true }));
+    expect(busy.patch.desired).toBeUndefined();
+    expect(busy.arm).toEqual([{ timer: "idle", at: T0 + 61_000 + 60_000 }]);
+  });
+
   it("is suspended once the pod is gone", () => {
     const suspended = decide(
       facts({
@@ -118,6 +167,84 @@ describe("pod lifecycle", () => {
       }),
     );
     expect(suspended.patch).toMatchObject({ observed: "suspended" });
+  });
+
+  it("fails a running pod at once when its sandbox crashed, saying what it lost", () => {
+    const running = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(T0).toISOString() });
+    const crashed = status({ ready: false, podPhase: undefined, reason: "Crashed", message: "worker pod went away while hosting the actor" });
+    const decision = decide(facts({ row: running, status: crashed, now: T0 + 2_000 }));
+    expect(decision.patch).toMatchObject({ observed: "failed" });
+    expect(decision.patch.reason).toMatch(/^Crashed: worker pod went away while hosting the actor\. .*last suspend/);
+    expect(decision.events).toEqual([{ type: "agent.failed", payload: { reason: decision.patch.reason } }]);
+    expect(decision.apply).toBeUndefined();
+  });
+
+  it("doesn't suspend as idle a pod that has just become ready: it runs, and idle starts now", () => {
+    // The idle timer and the ready poll fire together: the pod is ready, not yet seen running.
+    const starting = row({ observed: "creating", lastActiveAt: new Date(T0).toISOString() });
+    const decision = decide(facts({ row: starting, trigger: "idle", now: T0 + 61_000 }));
+    expect(decision.apply).toBeUndefined();
+    expect(decision.patch).toMatchObject({ observed: "running", lastActiveAt: new Date(T0 + 61_000).toISOString() });
+    expect(decision.patch.desired).toBeUndefined();
+    expect(decision.events).toEqual([{ type: "agent.resumed", payload: { cause: "use" } }]);
+    expect(decision.arm).toContainEqual({ timer: "idle", at: T0 + 61_000 + 60_000 });
+  });
+
+  it("records a drain once, and waits for a moving pod instead of failing it (suspend before drain)", () => {
+    const drainedAt = "2026-10-03T12:00:00.5Z";
+    // Long past the ready deadline: a pod that has run for days.
+    const later = T0 + 3 * 24 * 3600_000;
+    const running = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(later).toISOString() });
+    const moving = status({ ready: false, podPhase: undefined, reason: "Moving", message: "suspended because its worker stopped", drainedAt });
+    const first = decide(facts({ row: running, status: moving, now: later }));
+    expect(first.patch).toEqual({ drainedAt });
+    // The move keeps its awake time going: suspended and resumed together.
+    expect(first.events).toEqual([
+      { type: "agent.suspended", payload: { reason: "drain" } },
+      { type: "agent.resumed", payload: { cause: "drain" } },
+    ]);
+    expect(first.retryAfterMs).toBeDefined();
+    expect(first.apply).toBeUndefined();
+    // Recorded: no second event while it moves, and none once it runs again.
+    const recorded = row({ observed: "running", podUid: "uid-1", lastActiveAt: new Date(later).toISOString(), drainedAt });
+    const again = decide(facts({ row: recorded, status: moving, now: later + 1_000 }));
+    expect(again.events).toEqual([]);
+    expect(again.patch.observed).toBeUndefined();
+    const back = decide(facts({ row: recorded, status: status({ drainedAt }), now: later + 2_000 }));
+    expect(back.events).toEqual([]);
+    expect(back.patch.observed).toBeUndefined();
+  });
+
+  it("leaves a crash during a wake to the wake, which reverts the sandbox", () => {
+    const waking = row({ observed: "creating", rev: 2, podUid: undefined, startedAt: new Date(T0).toISOString() });
+    const crashed = status({ opId: `${NAME}.r2`, ready: false, podPhase: undefined, reason: "Crashed", message: "x" });
+    const decision = decide(facts({ row: waking, status: crashed, now: T0 + 2_000 }));
+    expect(decision.events).toEqual([]);
+    expect(decision.patch.observed).toBeUndefined();
+    expect(decision.retryAfterMs).toBeDefined();
+  });
+
+  it("renews the volume of a start its Sandbox refuses, at once; an older refusal is the old op's", () => {
+    const waking = row({ observed: "creating", rev: 2, podUid: undefined, startedAt: new Date(T0).toISOString() });
+    const refused = status({ opId: `${NAME}.r2`, ready: false, podPhase: undefined, reason: "RepointRefused", message: "its volumes would change (adds skills)" });
+    const decision = decide(facts({ row: waking, status: refused, now: T0 + 2_000 }));
+    expect(decision.renew).toEqual({ reason: "RepointRefused: its volumes would change (adds skills)" });
+    expect(decision.events).toEqual([]);
+    expect(decision.patch.observed).toBeUndefined();
+    // The refusal of an earlier op: this one is applied first.
+    expect(decide(facts({ row: waking, status: { ...refused, opId: `${NAME}.r1` }, now: T0 + 2_000 })).renew).toBeUndefined();
+    // A failed pod waits for its next start.
+    expect(decide(facts({ row: row({ observed: "failed", rev: 2 }), status: refused, now: T0 + 2_000 })).renew).toBeUndefined();
+  });
+
+  it("records a crash an idle suspend finds, once", () => {
+    const suspending = row({ desired: "suspended", rev: 2, observed: "running", podUid: "uid-1" });
+    const crashed = status({ opId: `${NAME}.r2`, mode: "Suspended", ready: false, podPhase: undefined, reason: "Crashed", message: "worker pod went away while hosting the actor" });
+    const first = decide(facts({ row: suspending, status: crashed }));
+    expect(first.patch).toMatchObject({ observed: "suspended" });
+    expect(first.events.map((e) => e.type)).toEqual(["agent.failed"]);
+    const recorded = row({ desired: "suspended", rev: 2, observed: "suspended", podUid: "uid-1", reason: first.patch.reason ?? undefined });
+    expect(decide(facts({ row: recorded, status: crashed })).events).toEqual([]);
   });
 
   it("never expires: a running pod past any age arms only its idle timer", () => {
@@ -188,7 +315,7 @@ describe("pod lifecycle", () => {
     expect(decision.retryAfterMs).toBeGreaterThan(0);
   });
 
-  it("pins the image the first ready pod runs by digest, and runs that digest from then on (Q14)", () => {
+  it("pins the image the first ready pod runs by digest, and runs that digest from then on", () => {
     const pulled = `docker.io/library/python@sha256:${"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`;
     expect(imageDigestOf(pulled, "python:3.13-slim")).toBe(pulled);
     expect(imageDigestOf(`docker-pullable://${pulled}`, "python:3.13-slim")).toBe(pulled);
@@ -208,28 +335,41 @@ describe("pod lifecycle", () => {
       harnessImage: "ghcr.io/nylorun/runtime:0.15",
     });
     expect(spec.image).toBe(pulled);
+    // The resolved network rides along for the Substrate backend.
+    expect(spec.network).toMatchObject({ preset: "dev", suffixes: [] });
+    expect(spec.network?.hosts).toContain("pypi.org");
+    const open = podSpecOf({
+      environmentId: "team/a",
+      spec: { image: "python:3.13-slim", network: { preset: "open", allow: ["*.example.com", "api.acme.dev"] } } as never,
+      pod: pinned.pod,
+      config: {},
+      mode: "Running",
+      harnessImage: "ghcr.io/nylorun/runtime:0.15",
+    });
+    expect(open.network).toEqual({ preset: "open", hosts: ["api.acme.dev"], suffixes: [".example.com"] });
   });
 
-  it("runs the engine an image the Tenant lists carries, and copies it in otherwise (ADR-99)", () => {
+  it("copies the engine into every image, and a custom harness keeps its own entrypoint", () => {
     const repo = "ghcr.io/nylorun/bot-worker";
     const digest = `${repo}@sha256:${"c".repeat(64)}`;
     const input = {
       environmentId: "team/a",
       spec: { image: `${repo}:0.38.0-beta` } as never,
-      config: { engine: { images: [repo] } },
+      config: {},
       mode: "Running" as const,
       harnessImage: "ghcr.io/nylorun/runtime:0.38.0-beta",
     };
     const first = podSpecOf({ ...input, pod: row().pod });
-    expect(first.entrypoint).toBe("builtin");
-    expect(first).not.toHaveProperty("harnessImage");
-    // An engine of another Runtime version, seen on this digest: copied in instead.
-    const older = podSpecOf({ ...input, pod: row({ imageDigest: digest, engineImage: { version: "0.0.1-old", digest } }).pod });
-    expect(older).toMatchObject({ image: digest, harnessImage: "ghcr.io/nylorun/runtime:0.38.0-beta" });
-    expect(older).not.toHaveProperty("entrypoint");
-    // Not listed: copied, as for any image. A custom harness keeps its own entrypoint.
-    expect(podSpecOf({ ...input, config: {}, pod: row().pod })).not.toHaveProperty("entrypoint");
+    expect(first).toMatchObject({ harnessImage: "ghcr.io/nylorun/runtime:0.38.0-beta" });
+    expect(first).not.toHaveProperty("entrypoint");
+    const pinned = podSpecOf({ ...input, pod: row({ imageDigest: digest }).pod });
+    expect(pinned).toMatchObject({ image: digest, harnessImage: "ghcr.io/nylorun/runtime:0.38.0-beta" });
+    expect(pinned).not.toHaveProperty("entrypoint");
     expect(podSpecOf({ ...input, harness: "acme", pod: row().pod }).entrypoint).toBe("image");
+    // A computer runs our engine whatever harness drives it: the harness runs outside.
+    const computer = podSpecOf({ ...input, config: {}, harness: "acme", computer: true, pod: row().pod });
+    expect(computer).not.toHaveProperty("entrypoint");
+    expect(computer).toMatchObject({ harnessImage: "ghcr.io/nylorun/runtime:0.38.0-beta" });
   });
 
   it("renders the service's PUT body with the Tenant's lifecycle settings", () => {
@@ -254,6 +394,7 @@ describe("pod lifecycle", () => {
       shutdownPolicy: "Retain",
       env: { NYLORUN_SANDBOX_ID: "team/a", NYLORUN_HARNESS_ROOT: "/harness" },
       joinToken: "secret",
+      network: { preset: "dev", hosts: [...DEV_PRESET_HOSTS].sort(), suffixes: [] },
     });
   });
 });

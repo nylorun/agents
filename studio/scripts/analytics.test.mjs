@@ -8,6 +8,8 @@ test("a page view carries the route's shape: ids become :id", () => {
   assert.equal(pagePath("/tenants/t_9f2/vault"), "/tenants/:id/vault");
   assert.equal(pagePath("/tenants/t_9f2/agent-manifests"), "/tenants/:id/agent-manifests");
   assert.equal(pagePath("/tenants/t_9f2/settings"), "/tenants/:id/settings");
+  assert.equal(pagePath("/tenants/t_9f2/workspaces/ws_1"), "/tenants/:id/workspaces/:id");
+  assert.equal(pagePath("/tenants/t_9f2/tenant"), "/tenants/:id/tenant");
   assert.equal(pagePath("/tenants/t_9f2/agents/sessions"), "/tenants/:id/agents/sessions");
   assert.equal(pagePath("/"), "/");
 });

@@ -1,5 +1,5 @@
 /**
- * The Tenant's own harness (D37): `@nylorun/harness/api` in this process, attached to the
+ * The Tenant's own harness: `@nylorun/harness/api` in this process, attached to the
  * Tenant's Harness API server over a memory channel, with the Tenant's model gate, MCP pool
  * and SandboxManager as its executors. It uses the same seams and gates as a remote one
  * (protocol 15): every model call goes through the Model Gate, every MCP server opens through
@@ -13,7 +13,7 @@
 import { randomBytes } from "node:crypto";
 import { DEFAULT_HARNESS, memoryChannels, type MemoryPortsOptions } from "@nylorun/core/harness-api";
 import { sandboxToolLimitsOf } from "@nylorun/harness";
-import { createHarness } from "@nylorun/harness/api";
+import { createHarness, type HarnessRun } from "@nylorun/harness/api";
 import type { ModelRoute } from "../harness/calls.js";
 import { harnessExecutors } from "../harness/executors.js";
 import { engineOptionsOf, startHarnessService } from "../harness/service.js";
@@ -39,7 +39,12 @@ export interface InProcessHarness {
 
 export async function startInProcessHarness(
   ctx: TenantContext,
-  tools: { mcp: McpPool; sandbox: SandboxManager },
+  tools: {
+    mcp: McpPool;
+    sandbox: SandboxManager;
+    /** The manager of a computer's run (`routing.sandbox.computer`), on a Runtime whose pods are computers. */
+    computer?: (environmentId: string) => SandboxManager;
+  },
   options: MemoryPortsOptions = {}
 ): Promise<InProcessHarness> {
   const channels = memoryChannels(options);
@@ -56,11 +61,20 @@ export async function startInProcessHarness(
       toolGate: ctx.toolGate,
       mcp: tools.mcp,
       sandbox: () => tools.sandbox,
+      ...(tools.computer
+        ? {
+            computer: (run: HarnessRun) => {
+              const environmentId = run.start.routing.sandbox?.environmentId;
+              if (environmentId === undefined) throw new Error("A computer's run names its Environment");
+              return tools.computer!(environmentId);
+            },
+          }
+        : {}),
       sandboxTools,
     }),
     sandboxTools,
     logger: ctx.config.logger,
-    // Our harness: its hello names our harness id (R4.1).
+    // Our harness: its hello names our harness id.
     name: DEFAULT_HARNESS,
   });
   await harness.start();

@@ -14,7 +14,7 @@
  * `INPUT_REQUIRED` for a question (the index's `waitingFor`). A queued message no turn took yet
  * (`SUBMITTED`) is not a turn, so it is not listed.
  */
-import type { LiveEvent, TurnStatus } from "@nylorun/core/contracts";
+import { parseAgentRef, type LiveEvent, type TurnStatus } from "@nylorun/core/contracts";
 import type { TurnState } from "../../store/postgres/turns.js";
 import { encodeCursor } from "../../record/index.js";
 import { historyCursor, readCursor } from "../../reads/cursor.js";
@@ -31,7 +31,7 @@ export const LIST_PAGE_DEFAULT = 50;
 export const LIST_PAGE_MAX = 100;
 
 /**
- * The turn index states each A2A state is (profile v2 §1): a paused turn by what its first open
+ * The turn index states each A2A state is (profile v2): a paused turn by what its first open
  * interaction asks for. `SUBMITTED` (a queued message), `REJECTED` and anything else: none.
  */
 const TURN_STATES: Readonly<Partial<Record<TaskState, readonly TurnState[]>>> = {
@@ -162,6 +162,7 @@ export async function turnEventsOf(
 export interface ListCaller {
   readonly ctx: TenantContext;
   readonly access: SessionAccess;
+  /** The agent (`name` or `name@n`), whose sessions run in many workspaces. */
   readonly agentId: string;
 }
 
@@ -200,7 +201,7 @@ export async function listTasks(
   const { turns, total } = await ctx.store.tx((t) =>
     t.listTurns({
       ownerUserId: owner,
-      agentId,
+      agentName: parseAgentRef(agentId)?.name ?? agentId,
       a2a: true,
       ...(params.contextId === undefined
         ? {}

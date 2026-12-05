@@ -1,5 +1,5 @@
 /**
- * The meter (`gates/meter.ts`, P1.3): what a call records in the usage ledger, and that the
+ * The meter (`gates/meter.ts`): what a call records in the usage ledger, and that the
  * ledger never fails the call.
  */
 import { describe, expect, it } from "vitest";
@@ -55,7 +55,7 @@ describe("usageRow", () => {
     });
   });
 
-  it("keeps the gate's start and end of the call and the first token's time (R7.1)", () => {
+  it("keeps the gate's start and end of the call and the first token's time", () => {
     const timed = { ...answered, evidence: { ...answered.evidence, extras: { ...answered.evidence!.extras, firstTokenMs: 312.4 } } };
     const startedAt = new Date("2030-05-17T13:44:58.000Z");
     expect(usageRow(request, timed, at, { startedAt, endedAt: at })).toMatchObject({
@@ -66,6 +66,34 @@ describe("usageRow", () => {
     const untimed = usageRow(request, answered, at)!;
     expect(untimed).not.toHaveProperty("startedAt");
     expect(untimed).not.toHaveProperty("firstTokenMs");
+  });
+
+  it("keeps the adapter's attempts and retries, well-formed retries only", () => {
+    const extras = (more: Record<string, unknown>) => ({
+      ...answered,
+      evidence: { ...answered.evidence, extras: { ...answered.evidence!.extras, ...more } },
+    });
+    expect(usageRow(request, extras({ attempts: 1 }), at)).toMatchObject({ attempts: 1 });
+    expect(usageRow(request, extras({ attempts: 1 }), at)).not.toHaveProperty("retries");
+    const retried = usageRow(
+      request,
+      extras({
+        attempts: 2,
+        retries: [
+          { attempt: 2, delayMs: 2000, error: "Upstream stream ended before terminal chunk" },
+          { attempt: 1, delayMs: 0, error: "not a retry" },
+          "junk",
+        ],
+      }),
+      at,
+    );
+    expect(retried).toMatchObject({
+      attempts: 2,
+      retries: [{ attempt: 2, delayMs: 2000, error: "Upstream stream ended before terminal chunk" }],
+    });
+    // An adapter that reports none (a Runtime before 0.50) leaves both unset.
+    expect(usageRow(request, answered, at)).not.toHaveProperty("attempts");
+    expect(usageRow(request, extras({ attempts: 0 }), at)).not.toHaveProperty("attempts");
   });
 
   it("keeps the adapter's cost by token kind, only when all four parts are costs", () => {
@@ -119,7 +147,7 @@ describe("createMeter", () => {
       tokens: 15,
       costUsd: 0.002,
     });
-    // The gate's timing of the call (R7.1): now() before and after it.
+    // The gate's timing of the call: now() before and after it.
     expect(await store.tx((t) => t.modelUsageOf(request.effectId))).toMatchObject({
       startedAt: at.toISOString(),
       endedAt: at.toISOString(),

@@ -20,6 +20,8 @@ export type TenantMode = "shared" | "ephemeral" | "test";
  * its database; this holds what stays on the Host: the vault key, logs, and the private home
  * and sandbox directories.
  */
+import type { HostedTenants } from "./hosted.js";
+
 export interface TenantPaths {
   // all absolute; derived by tenantPaths()
   root: string;
@@ -35,34 +37,48 @@ export interface TenantPaths {
 export type TenantModelConfig =
   | { kind: "vault" } // shared default: Tenant vault selection, served by the Model Gate
   | { kind: "fixture" }
-  | { kind: "scripted"; output?: string }; // ephemeral/test only (D10)
+  | { kind: "scripted"; output?: string }; // ephemeral/test only
 
 export interface TenantConfig {
   // internal read model, never client-supplied
   tenantId: string;
   mode: TenantMode;
   paths: TenantPaths;
-  sandbox: {
-    backend: "auto" | "virtual";
+  /**
+   * The Host's hosted Tenants, which this Tenant's management key administers (`/v1/tenants`):
+   * set for the Host's own Tenant when the Host allows Tenants to be created
+   * (`NYLORUN_TENANT_CREATION=on`), and never for a hosted one.
+   */
+  tenants?: HostedTenants;
+  /**
+   * The hosted Tenants open on the Host, for the Host's own Tenant: our harness asks for them
+   * (`tenants`) and connects to each.
+   */
+  hostedTenantIds?: () => readonly string[];
+  /**
+   * Tests only: backends this process runs sandboxes on itself. A Runtime runs none: every
+   * sandbox is a pod (`TenantOpenHooks.pods`).
+   */
+  sandbox?: {
     backends?: readonly SandboxBackend[];
   };
   model: TenantModelConfig;
   /**
-   * Segment rollover (Model Calls §10): a turn ends its segment at a step boundary after this
+   * Segment rollover: a turn ends its segment at a step boundary after this
    * many steps or milliseconds and continues in a new one, so no advance reaches its
    * deadline. Default the Host tuning's `harnessApi.rolloverSteps` and `rolloverMs` (50 steps,
    * 20 minutes).
    */
   rollover?: { steps?: number; ms?: number };
   /**
-   * How the Runtime may call MCP servers and HTTP tools (Host settings). Default: http and
+   * How the Runtime may call MCP servers (Host settings). Default: http and
    * private addresses allowed.
    */
   delivery?: OutboundPolicy;
   /** Bounds the default Tenant sweep interval (`sweepIntervalMs`). Default: no bound. */
   leaseMs?: number;
   /**
-   * Ownership lease of an advance (§10.6); renewed every third while it runs. Default the Host
+   * Ownership lease of an advance; renewed every third while it runs. Default the Host
    * tuning's `tenant.ownerLeaseMs` (30 s).
    */
   ownerLeaseMs?: number;
@@ -120,7 +136,7 @@ export interface TenantSummary {
   ready: boolean;
   runningSessions: number;
   uncertainEffects: number;
-  /** The Tenant's harnesses (F6.2). */
+  /** The Tenant's harnesses. */
   harness?: HarnessStatus;
 }
 
@@ -149,11 +165,11 @@ export interface TenantHandle {
   close(): Promise<void>; // ends every stream this Tenant holds
   /** Serves a harness's Harness API channel until it closes. Returns a function that detaches it. */
   attachHarness?(channel: HarnessChannel, peer: HarnessPeer): () => void;
-  /** The Tenant's side of a sandbox pod's join (F7.2); absent without sandbox pods. */
+  /** The Tenant's side of a sandbox pod's join; absent without sandbox pods. */
   hostAuthority?(): HostAuthority | undefined;
-  /** The custom harness a per-harness token is for (R4.1), or undefined. */
+  /** The custom harness a per-harness token is for, or undefined. */
   harnessOfToken?(token: string): Promise<string | undefined>;
-  /** The Tenant's harnesses (F6.2), for `/ready`. */
+  /** The Tenant's harnesses, for `/ready`. */
   harnessStatus?(): HarnessStatus;
 }
 
@@ -167,14 +183,15 @@ export type TenantResolution =
   | { kind: "unavailable"; cause?: TenantCause };
 
 /**
- * The deep module (§8): the one Tenant a Host serves (tenancy.md §5). HTTP, the Worker and
- * tests use only this.
+ * The deep module: the Tenants a Host serves, its own and the hosted ones of its database
+ * (`hosted.ts`). HTTP, the Worker and tests use only this.
  *
- * `start` opens the Tenant; the Host has it open from readiness to shutdown. There is no
- * Tenant list, no opening on demand of other Tenants and no quarantine cache: when opening
- * fails for a reason in the Tenant (a `TenantCause`), the Host fails readiness and reports
- * the cause until it is restarted. A failure outside the Tenant (`TenantUnavailableError`:
- * Postgres unreachable) is retried in the background and by the next request.
+ * `start` opens the Host's own Tenant; the Host has it open from readiness to shutdown, and
+ * then opens every hosted Tenant. When opening its own fails for a reason in the Tenant (a
+ * `TenantCause`), the Host fails readiness and reports the cause until it is restarted. A
+ * failure outside the Tenant (`TenantUnavailableError`: Postgres unreachable) is retried in the
+ * background and by the next request. A hosted Tenant is opened on first use as well; none is
+ * reached while the Host's own Tenant is not open.
  */
 export interface TenantModule {
   /** Opens the Tenant. Never rejects: a failure is recorded and reported by `tenant()`. */
@@ -182,12 +199,15 @@ export interface TenantModule {
   /** The Tenant is open (`/ready`). */
   readonly ready: boolean;
   /**
-   * The open Tenant, waiting for an open in progress. Rejects with `TenantUnavailableError`
-   * when it cannot be reached for a reason outside it.
+   * The Host's own Tenant, or with `tenantId` that Tenant (its own or a hosted one), waiting
+   * for an open in progress. Rejects with `TenantUnavailableError` when it cannot be reached
+   * for a reason outside it.
    */
-  resolve(): Promise<TenantResolution>;
+  resolve(tenantId?: string): Promise<TenantResolution>;
+  /** The ids of the hosted Tenants open now. */
+  hostedTenants(): readonly string[];
   /**
-   * The Tenant's Worker handlers when `id` is the open Tenant's, for `TenantWorkers.resolve`.
+   * Tenant `id`'s Worker handlers, its own or a hosted one's, for `TenantWorkers.resolve`.
    * Undefined otherwise, or once the module is closed.
    */
   worker(id: string): Promise<TenantWorker | undefined>;

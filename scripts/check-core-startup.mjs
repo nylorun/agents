@@ -28,21 +28,21 @@ try {
     key: runtime.applicationKey,
     tenant: runtime.tenantId,
   });
-  // Saves an agent manifest (the Runtime runs no code of the app's), makes its Agent and reads
-  // both back.
-  await client.agentManifests.save({ agent }, { requestId: "startup-only" });
-  await client.agents.put(agent.id, { manifest: agent.id });
+  // Publishes an agent (the Runtime runs no code of the app's), makes a workspace and reads both
+  // back.
+  await client.agents.publish({ agent }, { requestId: "startup-only" });
+  await client.workspaces.put(agent.id);
   assert.ok(
-    (await client.agentManifests.list()).some((saved) => saved.name === agent.id),
-    "the saved manifest is listed",
+    (await client.agents.list()).some((published) => published.name === agent.id),
+    "the published agent is listed",
   );
   assert.ok(
-    (await client.agents.list()).some((made) => made.id === agent.id && made.kind === "none"),
-    "the Agent is listed",
+    (await client.workspaces.list()).some((made) => made.id === agent.id && made.kind === "none"),
+    "the workspace is listed",
   );
-  console.log("/v1/agent-manifests saved and /v1/agents made and listed", agent.id);
+  console.log("/v1/agents published and /v1/workspaces made and listed", agent.id);
 } finally {
   await runtime?.close();
   await rm(hostRoot, { recursive: true, force: true });
 }
-console.log("Agent manifest saved, Agent made and ephemeral Runtime shut down cleanly. No functionality checks run.");
+console.log("Agent published, workspace made and ephemeral Runtime shut down cleanly. No functionality checks run.");

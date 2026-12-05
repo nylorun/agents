@@ -1,6 +1,17 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 19: agents, sessions and workspaces, a fresh start. An agent is a named, versioned
+ * definition at `/v1/agents/{name}` (the agent manifest of protocol 16–18; publishing is the
+ * `PUT`). A workspace (`/v1/workspaces/{id}`) is where sessions run: an id, `metadata`, a vault,
+ * a sandbox with its `/workspace` disk, and `keep`; it names no agent, and the Agents of protocol
+ * 16–18 are workspaces. A session names an agent and a version (`name` or `name@n`) and a
+ * workspace, or gets a workspace of its own (`keep: false`); it pins the version when it opens
+ * and never moves to another. Sessions running at once in one workspace need the same sandbox
+ * settings (`409 workspace_sandbox_mismatch`); with none running, the workspace's sandbox
+ * follows the session. Sessions and workspaces can be deleted. Scopes, identity-file grants,
+ * events and error codes say workspace where they meant an Agent. The memory and triggers
+ * built-ins, fork and restart are not served. The Host serves protocol 19 only.
  * Protocol 18: session usage by token kind. A model call read (`/v1/sessions/{id}/calls/model`,
  * `/v1/tenant/calls/model`) carries the gate's timing (`startedAt`, `endedAt`) and its cost by
  * token kind (`usage.costSplit`), and a session's usage (`/v1/sessions/{id}/usage`) adds
@@ -108,8 +119,8 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 18;
-/** What a client of this protocol requires of a Host. */
+export const PROTOCOL_VERSION = 19;
+/** What a client of this protocol (19) requires of a Host. */
 export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
@@ -143,15 +154,6 @@ export const PROTOCOL_FEATURES = [
    */
   "harness-boundary",
   /**
-   * Protocol 16: agent manifests (`/v1/agent-manifests/{name}`, v8, with a harness and a runtime
-   * section checked against each other at save) and Agents (`/v1/agents/{id}`, kinds `virtual`,
-   * `pod` and `none`, each with one vault), made from one manifest version, with a derived
-   * `state`; every session runs on an Agent; token callers carry Agent grants checked at every
-   * turn start, and `agents:write` lets a subject create, change and delete the Agents it is
-   * granted.
-   */
-  "agents",
-  /**
    * Protocol 17: a queue per session. A message to a busy session is queued unless it asks
    * `delivery: "reject"`, and the busy refusal is `409 session_busy`.
    */
@@ -161,8 +163,17 @@ export const PROTOCOL_FEATURES = [
    * session's usage the cost by kind and the model time.
    */
   "usage-by-kind",
+  /**
+   * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
+   * agents are definitions at `/v1/agents/{name}`.
+   */
+  "workspaces",
+  /**
+   * Protocol 19: a session names its agent and version and pins that version when it opens; no
+   * turn moves it to another.
+   */
+  "session-pinned",
 ] as const;
-export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
  * Host features no client requires: a client that uses one checks the Host's `/health`
  * for it first. `tenant-fixture-model`: `PUT /v1/tenant/config/seed` accepts
@@ -264,7 +275,7 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * Secret routing bound by the installation, naming by the folder: a manifest's `bearer` or
    * `headers` secret slot may name the gateway's `toolPrefix` (with or without a `via`), and a
-   * slot's value write (`PUT /v1/agents/{id}/secrets/{name}` with `{ value }` or `{ headers }`)
+   * slot's value write (`PUT /v1/workspaces/{id}/secrets/{name}` with `{ value }` or `{ headers }`)
    * may name `via`, where the credential's requests go. At each request the secret's `via` wins
    * over the slot's, the slot's `toolPrefix` over the secret's, and the credential is still
    * chosen by the slot's `url`. Secret reads show the `via` and `toolPrefix` in force.
@@ -273,18 +284,103 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * A message's `removeTools`: the tools its turn may not use, by name (declared tools, agents
    * used as tools and their tools, `<server>__<tool>` and `<server>` for MCP), applied to the
-   * version the turn runs after its first segment re-pins it to the Agent's, so a session that
-   * always sends it still moves to new versions.
+   * version the session pinned when it opened.
    */
   "remove-tools",
   /**
-   * The triggers capability (D83): an agent whose version declares `harness.engine.triggers` sets
-   * up its own triggers with the `triggers` tool, kept by the Agent (`origin: agent` in
-   * `GET /v1/agents/{id}/triggers`); `DELETE /v1/agents/{id}/triggers/{triggerId}` deletes one;
-   * a tool rule of `kind: "runtime"` decides the operations the Runtime serves; the manifest's
-   * `runtime.limits.triggers`; and `GET /v1/runs/stream`, the Tenant's runs as server-sent events.
+   * A message's `context`: up to 16 items `{type?, value}` for its own turn. Our engine puts
+   * them in the `<runtime-context>` block of every model call of that turn, after the history, and
+   * later turns leave them out; `command.message` keeps them. Our harness also reads
+   * `harness.loop.compaction` (`threshold`, `keepTokens`, per role), with the session's role in
+   * `turn.start`.
    */
-  "agent-triggers",
+  "message-context",
+  /**
+   * The Tenant's stream: `GET /v1/tenant/audit` (the Management API) pages, newest first,
+   * the keys put and deleted, signing keys rotated and revoked, tool policy and settings changes,
+   * vault credentials written and used, and Studio sign-ins, each with who did it and no secret.
+   */
+  "tenant-audit",
+  /**
+   * A message's `delivery: "steer"`: to a busy agent session it waits in the session queue
+   * marked `steer`, and our engine takes it into the running turn before its next step (the
+   * `inputs` effect, Harness API 5.4). The answer and `message.queued` say which delivery applied;
+   * a steer the turn doesn't take starts the next turn, as a queued message does.
+   */
+  "steer",
+  /**
+   * Queued messages never wait for good: when the Agent refuses their turn's start (its disk being
+   * copied, its pod lost, the Agent deleted) the start is tried again, at every Tenant sweep and
+   * when a disk copy ends, and past the Runtime limit `queuedStartMs` they fail (`queue.failed`);
+   * a start no retry can make (a turn request the version no longer resolves, another harness)
+   * fails at once. The A2A endpoint's `CancelTask` removes a queued task from its context's
+   * queue (`queue.cancelled`), and a failed or cancelled queued task answers, and pushes,
+   * `FAILED` or `CANCELED`.
+   */
+  "queue-recovery",
+  /**
+   * The A2A endpoint's `message.metadata.delivery: "steer"`: a session message's steer
+   * (`steer`). To a busy context the message waits marked `steer` and the running turn takes
+   * it before its next step, its task then that turn's; to an idle context, a workflow's, or a
+   * turn past its last step it is an ordinary queued message. The task `SendMessage` answers
+   * carries `metadata.delivery`: `steered` or `queued`.
+   */
+  "a2a-steer",
+  /**
+   * Model roles: an agent manifest's `harness.roles` (`roles:` in `AGENT.md`) maps a
+   * role's name to a model, and a session opened with `role` (`PUT /v1/sessions/{id}`, or an A2A
+   * message's `metadata.role`) runs on that role's model, checked as `harness.model` is; its model
+   * record says `source: "role"` and the role. A role the version does not declare is
+   * `400 unknown_role`.
+   */
+  "model-roles",
+  /**
+   * An Agent Plugin's subagents: a `harness.tools` entry that embeds an agent may carry
+   * `plugin: { name, version }`, the plugin it came from, as a plugin's skills and MCP servers do.
+   * The label changes nothing about the run. A Runtime without this feature refuses the field.
+   */
+  "plugin-subagents",
+  /**
+   * An Agent Plugin mounted whole: an agent manifest's `harness.plugins` entry, and the loop
+   * manifest's `plugins`, may carry `files` (by path, as `sha256:<hex>`) for a plugin holding files
+   * beyond its skills, servers and subagent files. They are definition files, checked at save, and
+   * the harness mounts them read-only at `/plugins/<name>@<hash>/`; `load_skill` answers a plugin
+   * skill's `pluginPath`. A Runtime without this feature refuses the field.
+   */
+  "plugin-files",
+  /**
+   * Skills only a person starts: a skill may carry `disableModelInvocation: true`
+   * (`SKILL.md`'s `disable-model-invocation`), which keeps it from the model's catalog and
+   * `load_skill`, and from agents used as tools. A message's `skill` (an A2A message's
+   * `metadata.skill`) names one of the root agent's skills for its turn: the model is offered it
+   * and told the person started it. An unknown name is `400 unknown_skill`.
+   */
+  "person-started-skills",
+  /**
+   * Agent manifest v9: `PUT /v1/agent-manifests/{name}` also takes an agent as an Agent Plugin
+   * (`manifestSchemaVersion: 9`, `plugin` and the Runtime Configuration `runtime`), and an agent
+   * plugin folder (a folder with `plugin.json` at its root). The Runtime lowers it to the agent
+   * manifest v8 it runs, which a version's `manifest` holds; the version keeps the v9 document
+   * as saved (`document`), and its `hash` is that document's. A tracking Agent moves between v8
+   * and v9 versions as between two v8 versions.
+   */
+  "agent-manifest-v9",
+  /**
+   * Flows only as an agent's tool: the Runtime runs a flow (workflow manifest v3) itself, as a
+   * subagent whose body is the flow, in a linked workflow session; no harness runs one. It
+   * refuses a flow as an Agent's own manifest: saving a new version whose harness section is a
+   * flow (`kind: "workflow"`, or a folder with `flow.json` at its root) is `400 manifest_is_flow`;
+   * opening a session on an Agent whose version is one, and a message to such a session, are
+   * `409 agent_is_flow`; and a trigger run on such an Agent is skipped (`agent_is_flow`). Stored
+   * versions stay readable, and a turn already running on such an Agent runs to its end.
+   */
+  "flows-as-tools",
+  /**
+   * `DELETE /v1/sessions/{id}`: deletes the session and its history (its events, items, turns,
+   * queued messages and artifacts); the usage ledger keeps its calls. Refused while a turn runs
+   * (`409 session_busy`). A session of a flow is deleted with the session that opened it.
+   */
+  "session-delete",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {
@@ -292,16 +388,14 @@ export interface ProtocolRange {
   max: number;
   features: readonly string[];
 }
+export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
- * What this Host serves: protocol 16, 17 and 18. Protocol 16 replaced agent definitions and
- * Environments with agent manifests and Agents, so an older client is answered `426` naming the
- * protocol it needs rather than routes it cannot use. Protocol 17 is additive: a protocol 16
- * client's messages default to `delivery: "reject"`. Protocol 18 is additive: a protocol 16 or 17
- * client's usage reads leave out the fields it added.
+ * What this Host serves: protocol 19. Protocol 19 is not additive: a protocol 16–18 client is
+ * answered `426`.
  */
 export const HOST_PROTOCOL: ProtocolRange = {
-  min: 16,
-  max: 18,
+  min: 19,
+  max: 19,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;
@@ -316,7 +410,11 @@ export const PROTOCOL_HEADER = "Nylorun-Protocol";
 export const SUBJECT_HEADER = "Nylorun-Subject";
 /** The space-separated scopes of that subject; required with `Nylorun-Subject`. */
 export const SCOPES_HEADER = "Nylorun-Scopes";
-/** The session, turn and agent of a call the Runtime makes to an HTTP tool's URL. */
+/**
+ * The session, turn and agent of a call the Runtime made to an HTTP tool's URL. HTTP tools are no
+ * longer supported, so the Runtime sends these on no request; the names stay for readers of
+ * requests made before.
+ */
 export const SESSION_ID_HEADER = "Nylorun-Session-Id";
 export const TURN_ID_HEADER = "Nylorun-Turn-Id";
 export const AGENT_ID_HEADER = "Nylorun-Agent-Id";
@@ -352,8 +450,6 @@ export const ERROR_CODES = [
   "invalid_request",
   /** A route that acts for a person was called without one (`Nylorun-Subject`). */
   "subject_required",
-  /** A token caller's Agent grants do not reach the Agent. */
-  "agent_not_granted",
   /**
    * A message to a session whose turn runs, or that waits on an approval, an answer or an
    * uncertain call, sent with `delivery: "reject"` (protocol 17): `409`. Without it the message is
@@ -366,30 +462,14 @@ export const ERROR_CODES = [
    */
   "queue_full",
   /**
-   * `POST /v1/agents/{id}/triggers/{triggerId}/resume` on an `at` trigger whose time has passed:
-   * `409`. Save a manifest version with a new time.
+   * Kind `virtual` was removed: every sandbox runs as a pod on Kubernetes. `400` when a manifest
+   * that names it is saved (set `runtime.kind` to `pod` or `none`); `409` when an Agent saved with
+   * it is made, forked or opens a session or a turn (move it to a `pod` version with
+   * `PUT /v1/agents/{id}`).
    */
-  "trigger_expired",
-  /** A signed delivery to a paused webhook trigger: `409`; nothing runs. */
-  "trigger_paused",
-  /**
-   * A memory write whose `content_sha256` precondition no longer holds, or a path a folder or
-   * another memory already holds: `409`. Read the memory again and write on top.
-   */
-  "memory_conflict",
-  /** Disk work (snapshot, restore, stop, reset) while a turn runs, or a turn while a disk copy runs. */
-  "agent_busy",
-  /** The Agent is gone, or its kind cannot run on this Runtime. */
-  "agent_unavailable",
+  "virtual_sandbox_removed",
   /** The Tenant's placement keeps this session's harness off the host its Agent needs. */
   "placement_refused",
-  /** A pod Agent's volume or node is gone: only `POST /v1/agents/{id}/reset` brings it back. */
-  "agent_lost",
-  /**
-   * The Agent names an owner (`owner`) other than the session's owner: `403` to an
-   * application key; a caller acting for a person gets the opaque `404`.
-   */
-  "agent_owner_mismatch",
   /**
    * The session's Agent runs another harness than the one the session pinned when it opened: an
    * Agent's harness is fixed for its life, so its id was deleted and made again from a manifest
@@ -412,8 +492,8 @@ export const ERROR_CODES = [
    */
   "definition_files_missing",
   /**
-   * Not an HTTP answer: the code of a tool error the model sees when an MCP server or HTTP tool
-   * answered `401`. The vault's credential (or none) was rejected; the call is not retried.
+   * Not an HTTP answer: the code of a tool error the model sees when an MCP server answered
+   * `401`. The vault's credential (or none) was rejected; the call is not retried.
    */
   "credential_rejected",
   /**
@@ -430,14 +510,9 @@ export const ERROR_CODES = [
    */
   "credential_conflict",
   /**
-   * A move of an existing Agent (`PUT /v1/agents/{id}`) would change what is fixed for
-   * its life: its manifest's name, its kind, its harness or its storage. `409`, with each in
-   * `details.fields`. Fork it into a new Agent (`POST /v1/agents/{id}/fork`) instead.
-   */
-  "agent_fixed_field",
-  /**
-   * A secret write named a secret the Agent's manifest does not declare: `409`. Add the
-   * slot to the manifest's runtime section and move the Agent to the new version.
+   * A secret write named a secret the agent version its workspace follows does not declare:
+   * `409`. Add the slot to the version's runtime section, publish it, and open a session on the
+   * new version in the workspace.
    */
   "secret_not_in_manifest",
   /**
@@ -446,21 +521,62 @@ export const ERROR_CODES = [
    * credential that is no declared slot of the right type, a sandbox the runtime does not give.
    */
   "manifest_inconsistent",
-  /** No agent manifest has this name, or no version with this number. */
-  "manifest_not_found",
-  /** An agent manifest some Agent was made from cannot be deleted: `409`. */
-  "manifest_in_use",
   /**
    * `If-Match` named a version that is no longer the latest: `412`. Read the manifest
    * again, or save without `If-Match` (the CLI's `--if-match`, the SDK's `ifMatch`).
    */
   "manifest_changed",
   /**
-   * An agent folder that does not compile (track T6): `422` when it is saved or planned.
+   * An agent folder that does not compile: `422` when it is saved or planned.
    * `details.diagnostics` names every problem, each with its file and, for parse and schema
    * errors, its line and column.
    */
   "folder_invalid",
+  /**
+   * A session opened with a `role` its Agent's version does not declare in `harness.roles`
+   * (Host feature `model-roles`): `400`. `details.roles` lists the roles it declares.
+   */
+  "unknown_role",
+  /**
+   * A message whose `skill` names none of its session's agent's skills (Host feature
+   * `person-started-skills`): `400`. `details.skills` lists the skills the agent has.
+   */
+  "unknown_skill",
+  /**
+   * A session opened in a workspace where other sessions are running on a version with other
+   * sandbox settings (protocol 19): `409`. `details` names both versions; `fix` says how to wait
+   * for them, or to open the session in another workspace.
+   */
+  "workspace_sandbox_mismatch",
+  /**
+   * Disk work (snapshot, restore, stop, reset) or a delete while a turn runs in the workspace,
+   * or a turn while a disk copy runs (protocol 19).
+   */
+  "workspace_busy",
+  /** A workspace's volume or node is gone (protocol 19): only a reset brings it back. */
+  "workspace_lost",
+  /** The workspace is gone, or its sandbox cannot run on this Runtime (protocol 19). */
+  "workspace_unavailable",
+  /**
+   * The workspace names an owner other than the session's owner (protocol 19): `403` to an
+   * application key; a caller acting for a person gets the opaque `404`.
+   */
+  "workspace_owner_mismatch",
+  /** A token caller's workspace grants do not reach the workspace (protocol 19). */
+  "workspace_not_granted",
+  /** No workspace has this id, nor does the session named in its place (protocol 19). */
+  "workspace_not_found",
+  /** No agent has this name (protocol 19). */
+  "agent_not_found",
+  /** The agent has no version with this number (protocol 19). */
+  "agent_version_not_found",
+  /** An agent a session pins one of whose versions cannot be deleted (protocol 19): `409`. */
+  "agent_in_use",
+  /**
+   * A definition that uses a built-in this Runtime does not serve, such as memory or triggers:
+   * `400` when it is saved. `fix` names what to remove.
+   */
+  "builtin_unavailable",
   "internal_error",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -535,7 +651,7 @@ let lastTime = -1;
 let lastRandom = "";
 
 function newPrefixedId(
-  prefix: "tn_" | "pr_" | "sk_" | "af_",
+  prefix: "tn_" | "pr_" | "sk_" | "af_" | "ws_",
   now?: number,
 ): string {
   const ms = now ?? Date.now();
@@ -575,6 +691,18 @@ export function newArtifactId(now?: number): string {
 
 export function isArtifactId(value: unknown): value is string {
   return typeof value === "string" && ARTIFACT_ID_PATTERN.test(value);
+}
+
+/**
+ * The prefix of the workspace ids the Runtime makes (protocol 19). A session's `workspace` that
+ * starts with it names a workspace; any other value names a session, meaning that session's
+ * workspace.
+ */
+export const WORKSPACE_ID_PREFIX = "ws_";
+
+/** A workspace id the Runtime makes: `ws_` + lowercase Crockford ULID. */
+export function newWorkspaceId(now?: number): string {
+  return newPrefixedId(WORKSPACE_ID_PREFIX, now);
 }
 
 type SemVerParts = {

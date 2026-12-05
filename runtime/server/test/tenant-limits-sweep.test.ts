@@ -1,8 +1,8 @@
 /**
- * The last limits B15 made Tenant settings (B15c): their defaults equal the values they replace,
+ * The last limits made Tenant settings: their defaults equal the values they replace,
  * and a lowered limit takes effect in each area: a message's parts, a page, labels, a manifest's
  * description, setup command and secret slots, a secret write, the tool policy, the budgets, and
- * an Agent's events.
+ * a workspace's events.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RUNTIME_LIMIT_CEILINGS, RUNTIME_LIMIT_DEFAULTS, type RuntimeLimits } from "@nylorun/core/contracts";
@@ -12,8 +12,8 @@ import { deploy, manifestOf, writeManifest } from "./support/agents.js";
 
 let runtime: Started;
 beforeAll(async () => {
-  runtime = await boot({ sandbox: { backend: "virtual" } });
-  // Agent manifest `bot` (and Agent `bot`), which the Agents here are made from.
+  runtime = await boot({});
+  // Agent `bot` and workspace `bot`.
   await deploy(runtime.url, server, plain);
 });
 afterAll(async () => {
@@ -40,7 +40,7 @@ async function lowered(limits: Partial<RuntimeLimits>, body: () => Promise<void>
   }
 }
 
-describe("the B15c limits", () => {
+describe("the request, upload, token and sandbox limits", () => {
   it("default to the values they replace, each within its ceiling", () => {
     expect(RUNTIME_LIMIT_DEFAULTS).toMatchObject({
       messageParts: 32,
@@ -89,14 +89,14 @@ describe("the B15c limits", () => {
 
   it("hold a page to pageItems: a larger limit gets that many, a page with none the lower of its default and the limit", async () => {
     for (const id of ["p1", "p2", "p3"])
-      expect((await call("PUT", `/v1/agents/${id}`, { requestId: id, manifest: "bot" })).status).toBe(200);
+      expect((await call("PUT", `/v1/workspaces/${id}`, { requestId: id })).status).toBe(200);
     await lowered({ pageItems: 2 }, async () => {
-      const page = await call("GET", "/v1/agents?limit=50");
+      const page = await call("GET", "/v1/workspaces?limit=50");
       expect(page.status).toBe(200);
-      expect(page.body.agents).toHaveLength(2);
+      expect(page.body.workspaces).toHaveLength(2);
       expect(page.body.nextCursor).toEqual(expect.any(String));
     });
-    expect((await call("GET", "/v1/agents?limit=250")).status).toBe(200);
+    expect((await call("GET", "/v1/workspaces?limit=250")).status).toBe(200);
   });
 
   it("hold an artifact's labels to artifactLabels, labelKeyChars and labelValueChars", async () => {
@@ -118,9 +118,9 @@ describe("the B15c limits", () => {
     });
   });
 
-  it("hold an Agent's label keys and values to labelKeyChars and labelValueChars", async () => {
+  it("hold a workspace's metadata keys and values to labelKeyChars and labelValueChars", async () => {
     await lowered({ labelKeyChars: 2, labelValueChars: 2 }, async () => {
-      const refused = await call("PUT", "/v1/agents/labels", { requestId: "l1", manifest: "bot", labels: { abc: "1", a: "123" } });
+      const refused = await call("PUT", "/v1/workspaces/labels", { requestId: "l1", metadata: { abc: "1", a: "123" } });
       expect(refused.status).toBe(400);
       expect(refused.body.message).toContain("labelKeyChars allows at most 2");
       expect(refused.body.message).toContain("labelValueChars allows at most 2");
@@ -128,7 +128,7 @@ describe("the B15c limits", () => {
     // Past the old schema's 63 characters, now within the limit when the Tenant raises it.
     await lowered({ labelKeyChars: 100 }, async () => {
       expect(
-        (await call("PUT", "/v1/agents/labels", { requestId: "l2", manifest: "bot", labels: { ["k".repeat(80)]: "v" } })).status,
+        (await call("PUT", "/v1/workspaces/labels", { requestId: "l2", metadata: { ["k".repeat(80)]: "v" } })).status,
       ).toBe(200);
     });
   });
@@ -162,12 +162,12 @@ describe("the B15c limits", () => {
   });
 
   it("hold a secret's value to secretValueChars when it is written", async () => {
-    expect((await call("PUT", "/v1/agents/vaulted", { requestId: "v1", manifest: "bot" })).status).toBe(200);
+    expect((await call("PUT", "/v1/workspaces/vaulted", { requestId: "v1" })).status).toBe(200);
     await lowered({ secretValueChars: 4 }, async () => {
-      const refused = await call("PUT", "/v1/agents/vaulted/secrets/MODE", { type: "environment_variable", value: "12345" });
+      const refused = await call("PUT", "/v1/workspaces/vaulted/secrets/MODE", { type: "environment_variable", value: "12345" });
       expect(refused.status).toBe(400);
       expect(refused.body.message).toContain("secretValueChars allows at most 4");
-      expect((await call("PUT", "/v1/agents/vaulted/secrets/MODE", { type: "environment_variable", value: "1234" })).status).toBe(200);
+      expect((await call("PUT", "/v1/workspaces/vaulted/secrets/MODE", { type: "environment_variable", value: "1234" })).status).toBe(200);
     });
   });
 
@@ -193,23 +193,23 @@ describe("the B15c limits", () => {
     });
   });
 
-  it("hold one read of an Agent's events to environmentEventItems; from reads on", async () => {
-    // Agent bot's stream: created, and an attachment for each session on it.
+  it("hold one read of a workspace's events to environmentEventItems; from reads on", async () => {
+    // Workspace bot's stream: created, and an attachment for each session in it.
     await openSession(runtime, "evented-a", false);
-    const all = (await call("GET", "/v1/agents/bot/events")).body.events as { seq: number }[];
+    const all = (await call("GET", "/v1/workspaces/bot/events")).body.events as { seq: number }[];
     expect(all.length).toBeGreaterThan(0);
     await lowered({ environmentEventItems: 1 }, async () => {
-      const first = (await call("GET", "/v1/agents/bot/events")).body.events as { seq: number }[];
+      const first = (await call("GET", "/v1/workspaces/bot/events")).body.events as { seq: number }[];
       expect(first).toHaveLength(1);
       if (all.length > 1) {
-        const next = (await call("GET", `/v1/agents/bot/events?from=${first[0]!.seq + 1}`)).body.events;
+        const next = (await call("GET", `/v1/workspaces/bot/events?from=${first[0]!.seq + 1}`)).body.events;
         expect(next).toHaveLength(1);
       }
     });
   });
 });
 
-describe("the B15c checks", () => {
+describe("the request, upload, token and sandbox checks", () => {
   const limits = { ...RUNTIME_LIMIT_DEFAULTS, environmentSecretSlots: 1, secretValueChars: 3, secretHosts: 1 };
   it("name each limit a request passes", () => {
     expect(secretRequestIssues({ type: "environment_secret", value: "abcd", allowedHosts: ["a.b", "c.d"] }, limits)).toHaveLength(2);

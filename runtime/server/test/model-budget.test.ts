@@ -1,5 +1,5 @@
 /**
- * Hard caps (blueprint P1.3): a runaway loop stops at its cap. The provider always answers with
+ * Hard caps: a runaway loop stops at its cap. The provider always answers with
  * a tool call, and the agent's one HTTP tool always succeeds, so only the turn's token cap ends the
  * turn: it fails with `model.budget_exhausted`, having overspent by at most one call. Runs
  * through both Model Gates.
@@ -16,7 +16,7 @@ const PROVIDER = "https://models.budget.invalid/v1";
 const realFetch = globalThis.fetch;
 const PER_CALL = 120;
 
-/** A provider that calls the first tool it is offered, every time. */
+/** A provider that calls the agent's `again` (its MCP server's), every time. */
 function runaway() {
   let calls = 0;
   vi.stubGlobal(
@@ -26,7 +26,7 @@ function runaway() {
       if (!url.startsWith(PROVIDER)) return realFetch(input, init);
       calls += 1;
       const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: { function: { name: string } }[] };
-      const name = body.tools?.[0]?.function.name ?? "missing";
+      const name = body.tools?.find((tool) => tool.function.name === "tools__again")?.function.name ?? "missing";
       const chunk = (delta: unknown, finish: string | null, usage?: unknown) =>
         `data: ${JSON.stringify({ id: "r", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
       return new Response(
@@ -71,7 +71,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
 
   it("stops a runaway loop at the turn's token cap", { timeout: 30_000 }, async () => {
     const provider = runaway();
-    const runtime = await startTestTenant({
+    const runtime = await startTestTenant({ 
       applicationKey: APP,
       useHostModel: true,
       modelCall: { retryBaseDelayMs: 1 },
@@ -98,11 +98,11 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     closers.push(() => service.close());
     const agent = Agent({ id: "looper", name: "Looper" })
       .instructions("Keep going.")
-      .tools(service.tool("again", { input: z.object({}), output: z.object({ ok: z.literal(true) }) }))
+      .mcp(service.mcp({ again: { input: z.object({}), output: z.object({ ok: z.literal(true) }) } }))
       .build();
     await deploy(runtime.url, runtime.headers(), agent);
 
-    const session = await client.createSession({ id: "s1", agent: "looper", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "looper", workspace: "looper", ownerUserId: "ada" });
     await session.input("go", { idempotencyKey: "m1" });
     const view = await settle(session);
     expect(view.status).toBe("failed");

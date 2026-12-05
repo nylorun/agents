@@ -1,8 +1,9 @@
 /**
- * Shared fixtures for WS-G security suites (hostile Host). A Host serves one Tenant, the one
+ * Shared fixtures for the security suites (hostile Host). A Host serves one Tenant, the one
  * Tenant of a database of the Host's own on the test stack; a suite that needs a second
  * Tenant starts a second Host (installation).
  */
+import { localComputers } from "../../src/testing/local-computers.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -153,7 +154,7 @@ export const HOSTILE_ENV_KEYS = [
 ] as const;
 
 /**
- * Apply the §23 hostile environment onto `process.env`.
+ * Apply the hostile environment onto `process.env`.
  * Returns a restore function.
  */
 export function applyHostileEnv(evilJsPath: string): () => void {
@@ -213,7 +214,8 @@ export async function writeFakeCloudHome(home: string): Promise<void> {
 export async function startSecurityHost(options?: {
   tenantName?: string;
   model?: TenantModelConfig;
-  sandboxBackend?: "auto" | "virtual";
+  /** `false`: no sandbox pods. Default: pod Agents run as computers in this process. */
+  computers?: false;
   modelProvider?: ModelProvider;
   retainRoot?: boolean;
 }): Promise<SecurityHost> {
@@ -252,7 +254,7 @@ export async function startSecurityHost(options?: {
 
   const model: TenantModelConfig =
     options?.model ?? ({ kind: "scripted", output: "ok" } as const);
-  const sandboxBackend = options?.sandboxBackend ?? "virtual";
+  const computers = options?.computers === false ? undefined : await localComputers({ root: join(hostRoot, "pods"), env: { PATH: process.env.PATH } });
 
   const configFor = (tenantId: string): TenantConfig => {
     const tenant = tenantPaths(hostRoot);
@@ -260,7 +262,6 @@ export async function startSecurityHost(options?: {
       tenantId,
       mode: "test",
       paths: tenant,
-      sandbox: { backend: sandboxBackend },
       model,
       logger: createTenantLogger({
         tenantId,
@@ -271,6 +272,7 @@ export async function startSecurityHost(options?: {
 
   const openHooks: Omit<TenantOpenHooks, "store" | "envelope"> = {
     createKekIfMissing: true,
+    ...(computers ? { pods: computers.pods } : {}),
     ...(options?.modelProvider
       ? { modelProvider: options.modelProvider }
       : {}),
@@ -349,6 +351,7 @@ export async function startSecurityHost(options?: {
     async close() {
       await host.close();
       await module.close();
+      await computers?.close();
       await database.drop();
       if (!options?.retainRoot) {
         await rm(hostRoot, { recursive: true, force: true });

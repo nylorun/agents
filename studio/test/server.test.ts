@@ -19,6 +19,7 @@ import { deriveStudioToken } from "@nylorun/admin";
 import {
   EMBED_SESSION_TTL_MS,
   LOGIN_TOKEN_TTL_MS,
+  LOOPBACK_SIGN_IN_INTERVAL_MS,
   DEFAULT_SESSION_COOKIE as SESSION_COOKIE,
   SESSION_TTL_MS,
   parseAllowedHosts,
@@ -46,15 +47,24 @@ type FakeTenant = {
 /**
  * Fake Runtime: /health, `GET /v1/tenant` for Studio's key (the opaque 404
  * while the Tenant is unavailable), `GET /v1/me` for the bearers in `me` (any
- * other is 401), and an echoing Tenant API.
+ * other is 401), the sign-ins Studio records (`signIns`, answered with
+ * `signIn.status`, never in `seen`), and an echoing Tenant API.
  */
 async function startFakeRuntime() {
   const seen: Seen[] = [];
+  const signIns: { authorization: string | undefined; body: unknown }[] = [];
+  const signIn = { status: 201 };
   const tenant: FakeTenant = { id: TENANT_A, name: "orders", state: "open" };
   const me = new Map<string, { status: number; body: unknown }>();
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
+    if (req.method === "POST" && req.url === "/v1/tenant/audit/studio-sign-in") {
+      signIns.push({ authorization: req.headers.authorization, body: JSON.parse(body) });
+      res.statusCode = signIn.status;
+      res.end("{}");
+      return;
+    }
     seen.push({ method: req.method ?? "GET", path: req.url ?? "", headers: req.headers, body });
     res.setHeader("content-type", "application/json");
     if (req.url === "/health") {
@@ -105,6 +115,8 @@ async function startFakeRuntime() {
   return {
     url: `http://127.0.0.1:${address.port}`,
     seen,
+    signIns,
+    signIn,
     tenant,
     me,
     close: async () => {
@@ -171,6 +183,7 @@ async function withStudio(
     frameAncestors?: readonly string[];
     analyticsId?: string;
     log?: (entry: Readonly<Record<string, unknown>>) => void;
+    metricsSources?: readonly { name: string; url: string }[];
   } = {},
 ) {
   const runtime = await startFakeRuntime();
@@ -393,7 +406,7 @@ test("Studio on loopback needs no sign-in: the whole Tenant, no subject (AP19)",
       send(port, {
         method: "PUT",
         path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-        body: JSON.stringify({ agentId: "a" }),
+        body: JSON.stringify({ agent: "a" }),
         headers: { "content-type": "application/json", ...headers },
       });
     assert.equal((await write({})).status, 403);
@@ -605,7 +618,7 @@ test("the proxy uses the Tenant's derived Studio key, names no Tenant, and never
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-      body: JSON.stringify({ agentId: "a", ownerUserId: "someone-else" }),
+      body: JSON.stringify({ agent: "a", ownerUserId: "someone-else" }),
       headers: { cookie, origin: `http://localhost:${port}`, "content-type": "application/json" },
     });
     assert.equal(put.status, 200);
@@ -762,7 +775,7 @@ test("configuration helpers validate the Runtime URL and admin key file", async 
   }
 });
 
-// --- Embedding (Studio §8) -------------------------------------------------------------------
+// --- Embedding -------------------------------------------------------------------
 
 const EMBEDDERS = ["nylorun://localhost", "http://nylorun.localhost"] as const;
 
@@ -978,7 +991,7 @@ test("state changes from an embedded session are logged with the subject", async
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1?x=secret`,
-      body: JSON.stringify({ agentId: "a" }),
+      body: JSON.stringify({ agent: "a" }),
       headers: {
         authorization: `Bearer ${sessionToken}`,
         origin: `http://localhost:${port}`,
@@ -1072,7 +1085,7 @@ test("the container entry refuses invalid configuration, naming the variable", a
   }
 });
 
-// --- forwarded sign-in (F9 S1) and allowed hosts ---------------------------------------------
+// --- forwarded sign-in and allowed hosts ---------------------------------------------
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 /** A JWT-shaped token; the fake Runtime's `me` map decides whether it is valid. */
@@ -1119,7 +1132,7 @@ test("a forwarded bearer with the studio scope signs in with Studio's cookie, fo
     const put = await send(port, {
       method: "PUT",
       path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
-      body: JSON.stringify({ agentId: "a" }),
+      body: JSON.stringify({ agent: "a" }),
       headers: { cookie, origin: `http://localhost:${port}`, "content-type": "application/json" },
     });
     assert.equal(put.status, 200, put.body);
@@ -1240,7 +1253,7 @@ test("NYLORUN_STUDIO_ALLOWED_HOSTS adds Host values; others are still refused", 
         method: "PUT",
         path: `/_studio/tenants/${TENANT_A}/runtime/v1/sessions/s1`,
         host,
-        body: JSON.stringify({ agentId: "a" }),
+        body: JSON.stringify({ agent: "a" }),
         headers: { cookie, origin, "content-type": "application/json" },
       });
       assert.equal(put.status, 200, `${origin} ${put.body}`);
@@ -1284,4 +1297,142 @@ test("parseAllowedHosts accepts host names with optional ports and refuses anyth
   ]);
   for (const bad of ["https://studio.acme.dev", "studio.acme.dev/path", "*.acme.dev", "studio acme", "studio.acme.dev:99999", "-x.dev"])
     assert.throws(() => parseAllowedHosts(bad), /is not a Host value/, bad);
+});
+
+test("Tenant › Traffic reads the Runtime's /metrics live, for this Tenant only", async () => {
+  const metrics = createServer((req, res) => {
+    res.setHeader("content-type", "text/plain");
+    res.end(
+      req.url === "/metrics"
+        ? 'http_server_request_duration_count{http_route="/v1/sessions",nylorun_client="sdk"} 3\nprocess_cpu_seconds_total 1\n'
+        : "",
+    );
+  });
+  metrics.listen(0, "127.0.0.1");
+  await once(metrics, "listening");
+  const address = metrics.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    await withStudio(
+      async ({ port }) => {
+        const cookie = await session(port);
+        const read = await send(port, { path: `/_studio/tenants/${TENANT_A}/metrics`, headers: { cookie } });
+        assert.equal(read.status, 200);
+        assert.equal(read.headers["cache-control"], "no-store");
+        const body = JSON.parse(read.body);
+        assert.equal(body.sources[0].name, "runtime");
+        assert.equal(body.sources[0].ok, true);
+        // Only the Runtime's families, never the process's own.
+        assert.deepEqual(body.sources[0].samples, [
+          { name: "http_server_request_duration_count", labels: { http_route: "/v1/sessions", nylorun_client: "sdk" }, value: 3 },
+        ]);
+        assert.equal(body.sources[1].name, "gateway");
+        assert.equal(body.sources[1].ok, false);
+        assertNoKeys(read);
+        assert.equal((await send(port, { path: "/_studio/tenants/other/metrics", headers: { cookie } })).status, 404);
+        const write = await send(port, {
+          method: "POST",
+          path: `/_studio/tenants/${TENANT_A}/metrics`,
+          headers: { cookie, origin: `http://localhost:${port}` },
+        });
+        assert.equal(write.status, 405);
+      },
+      {
+        metricsSources: [
+          { name: "runtime", url: `http://127.0.0.1:${address.port}/metrics` },
+          { name: "gateway", url: "http://127.0.0.1:1/metrics" },
+        ],
+      },
+    );
+    // No sources: Traffic is off, and says so with an empty list.
+    await withStudio(async ({ port }) => {
+      const cookie = await session(port);
+      const read = await send(port, { path: `/_studio/tenants/${TENANT_A}/metrics`, headers: { cookie } });
+      assert.equal(read.status, 200);
+      assert.deepEqual(JSON.parse(read.body).sources, []);
+    });
+  } finally {
+    metrics.close();
+    await once(metrics, "close");
+  }
+});
+
+// --- sign-ins on the Tenant's stream ---------------------------------------------------
+
+/** Waits for the sign-ins Studio records in the background. */
+async function signInsOf(runtime: { signIns: { authorization: string | undefined; body: unknown }[] }, count: number) {
+  for (let attempt = 0; attempt < 200 && runtime.signIns.length < count; attempt += 1)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  return runtime.signIns.map((entry) => {
+    assert.equal(entry.authorization, `Bearer ${deriveStudioToken(ADMIN_KEY)}`);
+    return entry.body;
+  });
+}
+
+test("each sign-in is recorded on the Tenant's stream with Studio's key", async () => {
+  await withStudio(async ({ port, runtime, clock }) => {
+    // A login token at /login, and one exchanged for an embedded session with its subject.
+    await session(port);
+    assert.deepEqual(await signInsOf(runtime, 1), [{ method: "token" }]);
+    const minted = await send(port, {
+      method: "POST",
+      path: "/_studio/login-tokens",
+      headers: { authorization: `Bearer ${ADMIN_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ subject: "app:ann" }),
+    });
+    const exchanged = await send(port, {
+      method: "POST",
+      path: "/_studio/sessions",
+      headers: { origin: `http://localhost:${port}`, "content-type": "application/json" },
+      body: JSON.stringify({ token: JSON.parse(minted.body).token }),
+    });
+    assert.equal(exchanged.status, 201, exchanged.body);
+    assert.deepEqual((await signInsOf(runtime, 2))[1], { method: "token", subject: "app:ann" });
+
+    // The loopback address's own session: once when the dashboard says hello, then hourly.
+    assert.equal((await send(port, { path: "/_studio/hello" })).status, 200);
+    assert.equal((await send(port, { path: "/_studio/hello" })).status, 200);
+    assert.deepEqual((await signInsOf(runtime, 3))[2], { method: "loopback" });
+    clock.now += LOOPBACK_SIGN_IN_INTERVAL_MS;
+    assert.equal((await send(port, { path: "/_studio/hello" })).status, 200);
+    assert.deepEqual(await signInsOf(runtime, 4), [
+      { method: "token" },
+      { method: "token", subject: "app:ann" },
+      { method: "loopback" },
+      { method: "loopback" },
+    ]);
+    // A used token records nothing more.
+    assert.equal(runtime.signIns.length, 4);
+  });
+});
+
+test("a forwarded sign-in is recorded with its subject", async () => {
+  await withStudio(
+    async ({ port, runtime }) => {
+      const token = jwt({ sub: "dana", exp: 9_999_999_999 });
+      runtime.me.set(token, scoped("u:dana", ["studio"]));
+      const hello = await send(port, { path: "/_studio/hello", host: PROXIED, headers: { "x-forwarded-access-token": token } });
+      assert.equal(hello.status, 200, hello.body);
+      assert.deepEqual(await signInsOf(runtime, 1), [{ method: "forwarded", subject: "u:dana" }]);
+    },
+    { allowedHosts: [PROXIED] },
+  );
+});
+
+test("a sign-in the Runtime does not record is logged, and still signs in", async () => {
+  const logged: Readonly<Record<string, unknown>>[] = [];
+  await withStudio(
+    async ({ port, runtime }) => {
+      runtime.signIn.status = 500;
+      const { token } = await mint(port);
+      const reply = await send(port, { path: `/login?token=${token}` });
+      assert.equal(reply.status, 303);
+      assert.ok(String(reply.headers["set-cookie"]?.[0]).startsWith(`${SESSION_COOKIE}=`));
+      await signInsOf(runtime, 1);
+      for (let attempt = 0; attempt < 200 && logged.length === 0; attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.deepEqual(logged, [{ msg: "studio sign-in not recorded", method: "token", status: 500 }]);
+    },
+    { log: (entry) => logged.push(entry) },
+  );
 });

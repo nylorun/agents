@@ -1,6 +1,6 @@
 /**
  * The Host's Durable Session Execution on a real Restate server (the Docker test stack), with
- * real Tenant runtimes on the test store (architecture §10.5–10.7, §11.4, §12.3, §14.8, §17).
+ * real Tenant runtimes on the test store.
  *
  * Worker endpoints are served on the host and advertised to Restate, which runs in Docker, as
  * `http://host.docker.internal:<port>`. Every Host execution uses a service prefix unique to
@@ -95,6 +95,8 @@ function recording(
     sweeps: 0,
     wake: (...args) => wake(inner, ...args),
     timer: (...args) => inner.timer(...args),
+    // A pod Agent's computer is made by its reconcile, which runs only when this is passed on.
+    ...(inner.sandbox ? { sandbox: inner.sandbox.bind(inner) } : {}),
     armSweep: (tenantId) => inner.armSweep(tenantId),
     disarmSweep: (tenantId) => inner.disarmSweep(tenantId),
     stop: () => inner.stop(),
@@ -175,13 +177,12 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     expect((await stored(runtime)).session.owner).toBeNull();
   });
 
-  it("rolls a long turn over into new segments through Restate (Model Calls §10)", async () => {
+  it("rolls a long turn over into new segments through Restate", async () => {
     const { host, execution } = hostExecution({ offset: 10, prefix: "rollover" });
     await host.start();
     let calls = 0;
     const runtime = await tenant({
       execution: host.tenantExecution,
-      sandbox: { backend: "virtual" },
       rollover: { steps: 2 },
       modelProvider: async (effect) => {
         const step = calls++;
@@ -200,7 +201,7 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     });
     await openSession(runtime, "s1", true);
     // A second session on an Agent with a sandbox, so the model's writes run in the Runtime.
-    await deploy(runtime.url, server, plain, { name: "long", runtime: { kind: "virtual" } });
+    await deploy(runtime.url, server, plain, { name: "long", runtime: { kind: "pod" } });
     const opened = await fetch(`${runtime.url}/v1/sessions/long`, {
       method: "PUT",
       headers: server,

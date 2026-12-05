@@ -1,5 +1,5 @@
 /**
- * The tables of a Tenant database (session-store.md §2–§3): the source drizzle-kit generates
+ * The tables of a Tenant database: the source drizzle-kit generates
  * the migrations from (`drizzle/`, `CONTRIBUTING.md` "Adding a migration") and the query
  * builder's view of them. Column names are the camelCase keys in snake_case (`casing:
  * "snake_case"`, here, in `db.ts` and in `drizzle.config.ts`).
@@ -7,10 +7,11 @@
  * - `nylorun` holds the Tenant's state: the one `tenant` row, the document tables,
  *   principals, vaults and credentials, signing keys, settings, the model usage
  *   ledger, the model budgets, the Tool Gate's crossings, file artifacts with their versions,
- *   the agents and their manifests, the definition files those manifests name, the control
- *   bus's signals, the wake outbox, and A2A push configs with their outbox.
- * - `nylorun_streams` holds the record (Durable Streams §6): `session_events`,
- *   `session_log_heads` and the relay's `relay_slots`. The relay's publication is custom SQL
+ *   the workspaces and agent manifests, the definition files those manifests name, the control
+ *   bus's signals, the wake and deletion outboxes, and A2A push configs with their outbox.
+ * - `nylorun_streams` holds the record: `session_events`,
+ *   `session_log_heads`, the workspaces' `workspace_events`, the Tenant's `tenant_events` and the relay's
+ *   `relay_slots`. The relay's publication is custom SQL
  *   (`drizzle/0002_stream_relay.sql`).
  *
  * What the columns keep:
@@ -37,7 +38,7 @@
  * migrations and one created by the hand-written migrations they replaced dump the same.
  */
 import type { KeyRole } from "@nylorun/core/compatibility";
-import { sql } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -97,14 +98,35 @@ export const textC = customType<{ data: string; driverData: string }>({
 /** A generated column reading `path` of the body through `nylorun.doc(body)`. */
 const field = (path: string) => text().generatedAlwaysAs(sql.raw(`nylorun.doc(body)${path}`));
 
+/**
+ * The Tenant a row is of: every table but `tenant` and `relay_slots` has it, last in its primary
+ * key and its unique indexes, so ids are a Tenant's own. An insert takes it from the transaction's
+ * Tenant (`nylorun.tenant_id`, set by `scopeTo` in `db.ts`); row-level security keeps every
+ * statement to that Tenant's rows (`drizzle/0052_tenant_rows.sql`).
+ */
+const tenantIdColumn = () => textC().notNull().default(sql`current_setting('nylorun.tenant_id')`);
+
 /** A table of JSON documents keyed by `id`. */
 const documents = (name: string) =>
-  nylorun.table(name, { id: textC().primaryKey(), body: jsonText().notNull() });
+  nylorun.table(
+    name,
+    {
+      id: textC().notNull(),
+      body: jsonText().notNull(),
+      /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+      tenantId: tenantIdColumn(),
+    },
+    (t) => [primaryKey({ name: `${name}_pkey`, columns: [t.id, t.tenantId] })],
+  );
 
 // ---------------------------------------------------------------------------
 // nylorun: the Tenant's state
 
-/** The Tenant envelope: one row (`singleton`). */
+/**
+ * The Tenants of the database, one row each: its envelope. The first is the Host's own Tenant
+ * (`primary`), created on the first start; others are hosted Tenants, created through the
+ * Management API when the Host allows it (`NYLORUN_TENANT_CREATION`).
+ */
 export const tenant = nylorun.table(
   "tenant",
   {
@@ -114,13 +136,17 @@ export const tenant = nylorun.table(
     updatedAt: text().notNull(),
     /** The number of migrations applied when the row was last migrated (`migrate.ts`). */
     schemaVersion: integer().notNull(),
-    singleton: boolean().notNull().default(true).unique("tenant_singleton_key"),
-    /** The basin generation session streams go to (Durable Streams §8.1). */
+    /** The basin generation session streams go to. */
     basinGeneration: integer().notNull().default(0),
     /** Earlier generations whose basins are still to be deleted. */
     retiredGenerations: integer().array().notNull().default(sql`'{}'`),
+    /** The Host's own Tenant: exactly one row. */
+    primary: boolean().notNull().default(false),
   },
-  () => [check("tenant_singleton_check", sql`singleton`)],
+  (t) => [
+    uniqueIndex("tenant_one_primary").on(t.primary).where(sql`"primary"`),
+    check("tenant_id_check", sql`${t.id} NOT IN ('', '*')`),
+  ],
 );
 
 const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
@@ -128,7 +154,7 @@ const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 export const sessions = nylorun.table(
   "sessions",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     status: field("->>'status'"),
     agentId: field("->>'agentId'"),
@@ -142,8 +168,12 @@ export const sessions = nylorun.table(
     ownerUserId: field("->>'ownerUserId'"),
     /** The Agent's environment the session runs on: its Agent's id (protocol 16). */
     environmentId: field("->>'environmentId'"),
+    /** The workspace the session runs in (its Agent's id in protocol 16–18). */
+    workspaceId: field("->>'workspaceId'"),
     /** The agent manifest the session pinned a version of (protocol 16). */
     manifestName: field("->'definition'->>'name'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("sessions_created").on(t.createdAt.desc().nullsLast(), t.id.desc().nullsFirst()),
@@ -152,6 +182,10 @@ export const sessions = nylorun.table(
     index("sessions_owner_user").on(t.ownerUserId),
     index("sessions_environment").on(t.environmentId),
     index("sessions_manifest").on(t.manifestName),
+    index("sessions_workspace").on(t.workspaceId),
+    /** `metadata.<key>=<value>` filters: containment on the body's `metadata`. */
+    index("sessions_metadata").using("gin", sql`(nylorun.doc(body) -> 'metadata') jsonb_path_ops`),
+    primaryKey({ name: "sessions_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -160,16 +194,19 @@ export const commands = documents("commands");
 export const effects = nylorun.table(
   "effects",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     sessionId: field("->'request'->>'sessionId'"),
     turnId: field("->'request'->>'turnId'"),
     kind: field("->'request'->>'kind'"),
     status: field("->>'status'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("effects_session").on(t.sessionId, t.turnId, t.status),
     index("effects_status").on(t.status, t.kind),
+    primaryKey({ name: "effects_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -178,11 +215,15 @@ export const sandboxes = documents("sandboxes");
 export const links = nylorun.table(
   "links",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     body: jsonText().notNull(),
     workflowSessionId: field("->>'workflowSessionId'"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("links_workflow").on(t.workflowSessionId)],
+  (t) => [index("links_workflow").on(t.workflowSessionId),
+    primaryKey({ name: "links_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
@@ -190,29 +231,40 @@ export const links = nylorun.table(
  * `application` the Runtime API, `management` the Management API, `studio` both.
  */
 export const principals = nylorun.table("principals", {
-  id: textC().primaryKey(),
+  id: textC().notNull(),
   role: text().$type<KeyRole>().notNull(),
   tokenHash: text().notNull().unique("principals_token_hash_key"),
   idempotencyKey: text(),
   createdAt: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "principals_pkey", columns: [t.id, t.tenantId] }),
+  ],
+);
 
 /**
- * An Agent (protocol 16; an Environment from protocol 11): the live instance of one version of an
- * agent manifest, with its id, kind, labels, the recipe its environment runs (its manifest
- * version's runtime section resolved, `recipe`, and what the current compute runs, `applied`),
- * the owner guard, and when it was last used. Kind `pod` adds the pod's lifecycle columns.
- * Sessions name it by id (the session body's `agentId`, and `environmentId` for its environment).
- * Not the `sandboxes` document table, which holds the virtual backend's compute records, keyed by
- * workspace key.
+ * A workspace (protocol 19; an Agent in protocol 16–18, an Environment from protocol 11): where
+ * sessions run, with its id, kind, metadata, `keep`, the recipe its sandbox runs (`recipe`, and
+ * what the current compute runs, `applied`), the owner guard, and when it was last used. Kind
+ * `pod` adds the pod's lifecycle columns. Sessions name it by id (the session body's
+ * `workspaceId`; in protocol 16–18 also `agentId` and `environmentId`). An Agent of protocol
+ * 16–18 is a workspace made from an agent manifest: the `manifest_*` columns name it, and are null
+ * for a workspace made with none. Not the `sandboxes` document table, which holds workspace
+ * compute records, keyed by workspace key. Kind `virtual` stays a value of the column: Agents
+ * saved before it was removed keep it until they move to a pod.
  */
-export const agents = nylorun.table(
-  "agents",
+export const workspaces = nylorun.table(
+  "workspaces",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     kind: text({ enum: ["virtual", "pod", "none"] }).notNull(),
-    /** `{ key: value }`, filtered through `nylorun.doc(labels)`. */
-    labels: jsonText().notNull(),
+    /**
+     * The developer's `{ key: value }` pairs (an Agent's labels in protocol 16–18), filtered
+     * through `nylorun.doc(metadata)`.
+     */
+    metadata: jsonText().notNull(),
     /** What the app asked for (`EnvironmentRecipe`), resolved against the Tenant's limits. */
     recipe: jsonText().notNull(),
     /** The recipe the current pod or workspace runs. */
@@ -225,7 +277,7 @@ export const agents = nylorun.table(
     lastUsedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
     createdAt: textC().notNull(),
     updatedAt: textC().notNull(),
-    // Kind `pod` (F7.2, D34): null otherwise. `tenant/environments.ts` and the `Sandbox`
+    // Kind `pod`: null otherwise. `tenant/environments.ts` and the `Sandbox`
     // object's reconcile (`sandbox/pods/reconcile.ts`) are the only writers.
     /** The agent-sandbox Sandbox's name, `sbx-<16 base32>-g<volume_gen>` (`podName`). */
     k8sName: textC(),
@@ -259,59 +311,49 @@ export const agents = nylorun.table(
      * a join with another one means the volume was replaced (its files are gone), so `lost`.
      */
     volumeId: text(),
-    /** The workload image by digest, from the first ready pod on (Q14): later pods run it. */
+    /** The workload image by digest, from the first ready pod on: later pods run it. */
     imageDigest: textC(),
-    /** The engine the image carries (ADR-99): `{ version, digest? }`, from a join of its engine. */
+    /** Unused (no image carries the engine); was the engine image's `{ version, digest? }`. */
     engineImage: jsonText(),
+    /** When its Agent Substrate worker last stopped under it (the sandboxes service's `drainedAt`). */
+    drainedAt: text(),
     /**
-     * The disk lease (R2d step 3): `{ kind, version?, startedAt, until }` while a snapshot, a
+     * The disk lease: `{ kind, version?, startedAt, until }` while a snapshot, a
      * restore or a seed copies the disk; turns are refused until it ends or `until` passes.
      */
     diskOp: jsonText(),
     /**
-     * The disk version the next volume starts from: `{ artifactId, version }` (R2d step 3). A
-     * fork onto other setup adds `setup: true` (Q17): once the version is written (`written`),
+     * The disk version the next volume starts from: `{ artifactId, version }`. A
+     * fork onto other setup adds `setup: true`: once the version is written (`written`),
      * the seed stays until the engine reports the setup done, and turns wait for both.
      */
     diskSeed: jsonText(),
     /**
-     * The agent manifest it was made from and the version of it that it runs (track T3 moves it:
-     * `PUT /v1/agents/{id}`, and a save of the manifest for a tracking one).
+     * Whether it stays until it is deleted. `false` for a workspace a session made for itself:
+     * the Tenant's retention deletes it once it has gone unused that long.
      */
-    manifestName: textC().notNull(),
-    manifestVersion: integer().notNull(),
-    /** How it names the manifest: `tracking` (`name`) or `pinned` (`name@n`). */
-    manifestRef: text({ enum: ["tracking", "pinned"] }).notNull(),
-    /** The hash of the manifest version it runs. */
-    manifestHash: textC().notNull(),
-    /** `on`, or `off` once paused (track T6); nothing sets `off` yet. */
+    keep: boolean().notNull().default(true),
+    /**
+     * The agent version its sandbox was last pointed at, `{ name, version, hash }`. Null before
+     * any session with a sandbox ran in it.
+     */
+    sandboxAgent: jsonText(),
+    /** `on`, or `off` once paused; nothing sets `off` yet. */
     desiredState: text({ enum: ["on", "off"] }).notNull().default("on"),
-    /** The Agent it was forked from: `{ agent, disk }` (Q15). Never changed. */
-    forkedFrom: jsonText(),
-    /**
-     * The manifest version it is moving to while it is outdated (track T3, D73): it waits for its
-     * required secrets, or for its pod's next start. `manifestVersion` stays the one it runs.
-     */
-    targetVersion: integer(),
-    /** A version that failed to start (T3): a tracking Agent does not move to it again on its own. */
-    failedVersion: integer(),
-    /**
-     * While a pod starts on a new version (T3): `{ from, startedAt }`, what it ran before, which a
-     * failed start reverts to. Cleared when the new pod's harness joins.
-     */
-    startCheck: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    check("agents_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
-    index("agents_manifest").on(t.manifestName, t.manifestVersion),
+    check("workspaces_kind_check", sql`${t.kind} IN ('virtual', 'pod', 'none')`),
+    primaryKey({ name: "workspaces_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
 /**
- * An Agent's triggers (track T4, D74): what its manifest's `runtime.triggers` declares is the
+ * An Agent's triggers: what its manifest's `runtime.triggers` declares is the
  * manifest's; whether each one is on and when it fires next is the Agent's, here. A booked wake
- * (D77) is a row of kind `wake` with id `wake:<sessionId>`. A trigger an agent made with the
- * `triggers` tool (D83) is a row of origin `agent`, its definition (a `Trigger`, as a manifest
+ * is a row of kind `wake` with id `wake:<sessionId>`. A trigger an agent made with the
+ * `triggers` tool is a row of origin `agent`, its definition (a `Trigger`, as a manifest
  * entry holds it) and title on the row, with the session and turn that made it. Postgres holds
  * the truth: one durable timer per active trigger is armed from `nextFireAt`, and the sweep
  * re-arms an overdue one, so the execution's timers can be rebuilt from these rows.
@@ -334,7 +376,7 @@ export const agentTriggers = nylorun.table(
     endpointId: textC(),
     /**
      * A webhook trigger's signing secret, sealed with the Tenant's vault key: only the keys service
-     * opens it, to verify a delivery (D75).
+     * opens it, to verify a delivery.
      */
     sealedSecret: jsonText(),
     /** A booked wake's session, its note and the effect that booked it. */
@@ -342,29 +384,34 @@ export const agentTriggers = nylorun.table(
     note: text(),
     effectId: text(),
     /**
-     * Where its definition comes from (D83): `manifest` (the version's `runtime.triggers`),
-     * `agent` (`definition`, made with the `triggers` tool) or `wake` (a booked wake).
+     * Where its definition comes from: `manifest` (the version's `runtime.triggers`),
+     * `agent` (`definition`, made with the `triggers` tool), `api` (`definition`, put by a client
+     * over the API) or `wake` (a booked wake).
      */
-    origin: text({ enum: ["manifest", "agent", "wake"] }).notNull().default("manifest"),
-    /** An agent-made trigger's title, its definition, and the session and turn that made it. */
+    origin: text({ enum: ["manifest", "agent", "api", "wake"] }).notNull().default("manifest"),
+    /** Who put an `api` trigger: the caller's principal. */
+    principal: text(),
+    /** An agent-made or put trigger's title, its definition, and the session and turn that made it. */
     title: text(),
     definition: jsonText(),
     createdSessionId: textC(),
     createdTurnId: textC(),
     createdAt: textC().notNull(),
     updatedAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    check("agent_triggers_origin_check", sql`${t.origin} IN ('manifest', 'agent', 'wake')`),
-    primaryKey({ name: "agent_triggers_pkey", columns: [t.agentId, t.triggerId] }),
+    check("agent_triggers_origin_check", sql`${t.origin} IN ('manifest', 'agent', 'api', 'wake')`),
+    primaryKey({ name: "agent_triggers_pkey", columns: [t.agentId, t.triggerId, t.tenantId] }),
     index("agent_triggers_created_session").on(t.agentId, t.createdSessionId).where(sql`created_session_id IS NOT NULL`),
     index("agent_triggers_due").on(t.status, t.nextFireAt),
-    uniqueIndex("agent_triggers_endpoint").on(t.endpointId).where(sql`endpoint_id IS NOT NULL`),
+    uniqueIndex("agent_triggers_endpoint").on(t.endpointId, t.tenantId).where(sql`endpoint_id IS NOT NULL`),
   ],
 );
 
 /**
- * An Agent's memories (track T5, D72): one row per Markdown file under `/memories`, its content
+ * An Agent's memories: one row per Markdown file under `/memories`, its content
  * inline (the Runtime limit `memoryBytes`, 100 KiB by default, bounds it). `version` counts the
  * changes to this path; `description` is its frontmatter's, for the pinned index. A write locks the
  * one row it changes, so writes to different memories never wait on each other.
@@ -380,12 +427,14 @@ export const memories = nylorun.table(
     description: text(),
     version: integer().notNull(),
     updatedAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "memories_pkey", columns: [t.agentId, t.path] })],
+  (t) => [primaryKey({ name: "memories_pkey", columns: [t.agentId, t.path, t.tenantId] })],
 );
 
 /**
- * One row per change to an Agent's memories (D72): what changed it, the content it left (`null`
+ * One row per change to an Agent's memories: what changed it, the content it left (`null`
  * for a delete), and who made it, with the session, turn and trigger run of a turn's write.
  * Versions belong to the Agent, so they outlive a deleted memory; they go with the Agent. Ids
  * increase with time (`newMemoryVersionId`), so they page newest first.
@@ -393,7 +442,7 @@ export const memories = nylorun.table(
 export const memoryVersions = nylorun.table(
   "memory_versions",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     agentId: textC().notNull(),
     path: textC().notNull(),
     /** A rename's old path. */
@@ -407,21 +456,25 @@ export const memoryVersions = nylorun.table(
     turnId: textC(),
     triggerRunId: textC(),
     createdAt: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("memory_versions_agent").on(t.agentId, t.id), index("memory_versions_path").on(t.agentId, t.path, t.id)],
+  (t) => [index("memory_versions_agent").on(t.agentId, t.id), index("memory_versions_path").on(t.agentId, t.path, t.id),
+    primaryKey({ name: "memory_versions_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
- * Each run of an Agent's triggers (D74): one per fire, delivery or run by hand, keyed by what
+ * Each run of an Agent's triggers: one per fire, delivery or run by hand, keyed by what
  * caused it (`runKey`: `fire:<trigger>:<due ms>`, `webhook:<trigger>:<delivery id>`,
  * `manual:<trigger>:<idempotency key>`), so a repeated cause makes no second run. Kept for the
- * Runtime limit `triggerRunRetentionMs`. `streamedAt` is the Tenant runs stream's outbox (D83):
+ * Runtime limit `triggerRunRetentionMs`. `streamedAt` is the Tenant runs stream's outbox:
  * set once the run is in the `runs` stream; the sweep appends a run still unset.
  */
 export const triggerRuns = nylorun.table(
   "trigger_runs",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     agentId: textC().notNull(),
     triggerId: textC().notNull(),
     kind: text({ enum: ["schedule", "at", "webhook", "wake"] }).notNull(),
@@ -434,17 +487,20 @@ export const triggerRuns = nylorun.table(
     sessionId: textC(),
     turnId: textC(),
     queuedMessageId: textC(),
-    /** Its trigger's origin and title when it ran (D83), for the runs stream after the trigger is gone. */
-    origin: text({ enum: ["manifest", "agent", "wake"] }).notNull().default("manifest"),
+    /** Its trigger's origin and title when it ran, for the runs stream after the trigger is gone. */
+    origin: text({ enum: ["manifest", "agent", "api", "wake"] }).notNull().default("manifest"),
     title: text(),
     /** When it was appended to the Tenant's `runs` stream (ISO), or null until then. */
     streamedAt: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    uniqueIndex("trigger_runs_key").on(t.agentId, t.runKey),
+    uniqueIndex("trigger_runs_key").on(t.agentId, t.runKey, t.tenantId),
     index("trigger_runs_agent").on(t.agentId, t.id),
     index("trigger_runs_fired").on(t.firedAt),
     index("trigger_runs_unstreamed").on(t.firedAt).where(sql`streamed_at IS NULL`),
+    primaryKey({ name: "trigger_runs_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -465,38 +521,49 @@ export const agentManifests = nylorun.table(
     savedBy: jsonText().notNull(),
     createdAt: textC().notNull(),
     /**
-     * The agent folder the version was compiled from (track T6): `{ compiler, files, bytes,
+     * The agent folder the version was compiled from: `{ compiler, files, bytes,
      * entries }`, each entry `{ path, size, sha256 }` of a definition file. Null for a version
      * saved as JSON.
      */
     source: jsonText(),
+    /**
+     * The manifest as it was saved, when that was agent manifest v9 (`AgentManifestV9`): `body` is
+     * then the agent manifest v8 it lowered to, which the Runtime runs, and `hash` is this
+     * document's. Null for a version saved as v8.
+     */
+    document: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "agent_manifests_pkey", columns: [t.name, t.version] })],
+  (t) => [primaryKey({ name: "agent_manifests_pkey", columns: [t.name, t.version, t.tenantId] })],
 );
 
 /**
- * A vault (D56): the host model's (`id = 'host'`), or one Environment's, created and deleted with
+ * A vault: the host model's (`id = 'host'`), or one Environment's, created and deleted with
  * it (`environment_id`, unique, deleted with the Environment's row). No other vault exists.
  */
 export const vaults = nylorun.table(
   "vaults",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     name: text().notNull(),
     /** JSON text, or null. */
     metadataJson: text(),
     createdAt: textC().notNull(),
     /** The Agent the vault belongs to; null only for the host vault. */
     environmentId: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    uniqueIndex("vaults_environment").on(t.environmentId),
+    uniqueIndex("vaults_environment").on(t.environmentId, t.tenantId),
     foreignKey({
       name: "vaults_environment_id_fkey",
-      columns: [t.environmentId],
-      foreignColumns: [agents.id],
+      columns: [t.environmentId, t.tenantId],
+      foreignColumns: [workspaces.id, workspaces.tenantId],
     }).onDelete("cascade"),
     check("vaults_owner_check", sql`(${t.id} = 'host') = (${t.environmentId} IS NULL)`),
+    primaryKey({ name: "vaults_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -504,7 +571,7 @@ export const vaults = nylorun.table(
 export const vaultCredentials = nylorun.table(
   "vault_credentials",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     vaultId: text().notNull(),
     name: text().notNull(),
     type: text({ enum: ["bearer", "headers", "workload", "environment_secret", "environment_variable", "model"] }).notNull(),
@@ -517,15 +584,18 @@ export const vaultCredentials = nylorun.table(
     nonce: bytes().notNull(),
     ciphertext: bytes().notNull(),
     wrappedDek: bytes().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     foreignKey({
       name: "vault_credentials_vault_id_fkey",
-      columns: [t.vaultId],
-      foreignColumns: [vaults.id],
+      columns: [t.vaultId, t.tenantId],
+      foreignColumns: [vaults.id, vaults.tenantId],
     }).onDelete("cascade"),
     index("vault_credentials_vault").on(t.vaultId, t.createdAt, t.id),
-    uniqueIndex("vault_credentials_name").on(t.vaultId, t.name),
+    uniqueIndex("vault_credentials_name").on(t.vaultId, t.name, t.tenantId),
+    primaryKey({ name: "vault_credentials_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -533,7 +603,7 @@ export const vaultAudit = nylorun.table(
   "vault_audit",
   {
     ord: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    id: text().notNull().unique("vault_audit_id_key"),
+    id: text().notNull(),
     at: text().notNull(),
     actor: text().notNull(),
     action: text().notNull(),
@@ -542,21 +612,37 @@ export const vaultAudit = nylorun.table(
     sessionId: text(),
     target: text(),
     outcome: text().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("vault_audit_vault").on(t.vaultId, t.ord)],
+  (t) => [index("vault_audit_vault").on(t.vaultId, t.ord),
+    uniqueIndex("vault_audit_id_key").on(t.id, t.tenantId),
+  ],
 );
 
 export const vaultIdempotency = nylorun.table("vault_idempotency", {
-  id: text().primaryKey(),
+  id: text().notNull(),
   bodyHash: text().notNull(),
   /** JSON text of the original response. */
   response: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "vault_idempotency_pkey", columns: [t.id, t.tenantId] }),
+  ],
+);
 
 export const tenantSettings = nylorun.table("tenant_settings", {
-  key: text().primaryKey(),
+  key: text().notNull(),
   value: text().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "tenant_settings_pkey", columns: [t.key, t.tenantId] }),
+  ],
+);
 
 /**
  * The Tenant's signing keys (capability links, run and host tokens): the
@@ -565,7 +651,7 @@ export const tenantSettings = nylorun.table("tenant_settings", {
 export const signingKeys = nylorun.table(
   "signing_keys",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     state: text({ enum: ["standby", "current", "previous", "revoked"] }).notNull(),
     alg: text({ enum: ["ES256"] }).notNull(),
     /** JSON text of the public JWK. */
@@ -578,6 +664,8 @@ export const signingKeys = nylorun.table(
     activatedAt: text(),
     retiredAt: text(),
     revokedAt: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     check(
@@ -585,25 +673,28 @@ export const signingKeys = nylorun.table(
       sql`state IN ('standby', 'current', 'previous', 'revoked')`,
     ),
     check("signing_keys_alg_check", sql`alg = 'ES256'`),
-    uniqueIndex("signing_keys_one_standby").on(t.state).where(sql`state = 'standby'`),
-    uniqueIndex("signing_keys_one_current").on(t.state).where(sql`state = 'current'`),
-    uniqueIndex("signing_keys_one_previous").on(t.state).where(sql`state = 'previous'`),
+    uniqueIndex("signing_keys_one_standby").on(t.state, t.tenantId).where(sql`state = 'standby'`),
+    uniqueIndex("signing_keys_one_current").on(t.state, t.tenantId).where(sql`state = 'current'`),
+    uniqueIndex("signing_keys_one_previous").on(t.state, t.tenantId).where(sql`state = 'previous'`),
+    primaryKey({ name: "signing_keys_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
 /**
- * The model usage ledger (P1.3): one row per model call a gate served, written after the call.
+ * The model usage ledger: one row per model call a gate served, written after the call.
  * A second row for the same effect (a call the gate ran again after a gateway restart) is
  * flagged `duplicate`; both were billed. Budgets read their spend from it. Token counts are 0
  * when the provider sent none. `startedAt`, `endedAt` and `firstTokenMs` are the gate's own
- * timing of the call (R7.1, migration 0022); null on rows written before, and `firstTokenMs`
+ * timing of the call (migration 0022); null on rows written before, and `firstTokenMs`
  * when the provider streamed nothing. The `cost*Usd` columns split `costUsd` by token kind, at the
- * prices the adapter applied (migration 0037); null on rows written before.
+ * prices the adapter applied (migration 0037); null on rows written before. `attempts` and
+ * `retries` say how many times the gate called the provider for the answer, and why again
+ * (migration 0047).
  */
 export const modelUsage = nylorun.table(
   "model_usage",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     /** The model effect's id; unique per Tenant, since it carries the turn id. */
     effectKey: textC().notNull(),
     tokensReported: boolean(),
@@ -642,6 +733,15 @@ export const modelUsage = nylorun.table(
     costCacheWriteUsd: doublePrecision(),
     /** What the output cost. */
     costOutputUsd: doublePrecision(),
+    /**
+     * The provider calls the gate made for this answer, the first included (migration 0047);
+     * null on rows written before.
+     */
+    attempts: integer(),
+    /** Each retry before the answer: `{ attempt, delayMs, error }` (migration 0047); null when none. */
+    retries: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("model_usage_session").on(t.sessionId, t.createdAt, t.id),
@@ -650,11 +750,12 @@ export const modelUsage = nylorun.table(
     index("model_usage_manifest").on(t.manifestName, t.createdAt),
     index("model_usage_turn").on(t.turnId),
     index("model_usage_created").on(t.createdAt),
+    primaryKey({ name: "model_usage_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
 /**
- * Model budgets (P1.3): hard caps the model gate checks before each call, at least one limit
+ * Model budgets: hard caps the model gate checks before each call, at least one limit
  * set. One row per scope: `turn` and `tenant` use `*`, `manifest` the agent manifest's name. `period` is the
  * UTC `day` or `month` the spend is counted over, or null for `turn`.
  */
@@ -667,12 +768,14 @@ export const modelBudgets = nylorun.table(
     limitUsd: doublePrecision(),
     limitTokens: bigint({ mode: "number" }),
     updatedAt: text().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "model_budgets_pkey", columns: [t.scope, t.scopeId] })],
+  (t) => [primaryKey({ name: "model_budgets_pkey", columns: [t.scope, t.scopeId, t.tenantId] })],
 );
 
 /**
- * The turn index (A2A design §9, Host feature `turns`): one row per turn, written by `Tx.event`
+ * The turn index (Host feature `turns`): one row per turn, written by `Tx.event`
  * in the transaction of each event that changes the turn (`store/postgres/turns.ts`), so it
  * agrees with the session's log. The session's Agent, owner and A2A context are copied in when
  * the turn starts. `txid` is the transaction that last changed the row: the change feed reads
@@ -706,9 +809,11 @@ export const turns = nylorun.table(
     firstSeq: bigint({ mode: "number" }).notNull(),
     lastSeq: bigint({ mode: "number" }).notNull(),
     txid: xid8().notNull().default(sql`pg_current_xact_id()`),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "turns_pkey", columns: [t.sessionId, t.turnId] }),
+    primaryKey({ name: "turns_pkey", columns: [t.sessionId, t.turnId, t.tenantId] }),
     index("turns_turn").on(t.turnId),
     index("turns_changes").on(t.txid, t.sessionId, t.turnId),
     index("turns_owner_changes").on(t.ownerUserId, t.txid),
@@ -717,14 +822,15 @@ export const turns = nylorun.table(
 );
 
 /**
- * Each session's queue (protocol 17, D76): messages that arrived while its turn ran or waited, in
- * order (`seq`), until a turn takes them. A row holds the command as sent, the turn input its
+ * Each session's queue (protocol 17): messages that arrived while its turn ran or waited, in
+ * order (`seq`), until a turn takes them: the next turn, or the running one before a step for a
+ * steered message. A row holds the command as sent, the turn input its
  * message gives the engine (file parts pinned when it was queued), and who sent it.
  */
 export const sessionQueue = nylorun.table(
   "session_queue",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
     /** The `message` command as sent (`command.message`'s payload when a turn takes it). */
@@ -737,15 +843,26 @@ export const sessionQueue = nylorun.table(
     writer: jsonText().notNull(),
     /** The W3C trace context it was sent with. */
     trace: jsonText(),
-    /** What sent it when not a client (track T4): a trigger's run, or the session's own wake. */
+    /** What sent it when not a client: a trigger's run, or the session's own wake. */
     cause: jsonText(),
     createdAt: textC().notNull(),
+    /**
+     * `steer`: the running turn may take it before a step (the `inputs` effect); `queue`:
+     * it waits for the turn to end. Either starts the next turn if the running one didn't take it.
+     */
+    delivery: text({ enum: ["queue", "steer"] }).notNull().default("queue"),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [uniqueIndex("session_queue_order").on(t.sessionId, t.seq)],
+  (t) => [
+    uniqueIndex("session_queue_order").on(t.sessionId, t.seq, t.tenantId),
+    check("session_queue_delivery_check", sql`${t.delivery} IN ('queue', 'steer')`),
+    primaryKey({ name: "session_queue_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
- * The Tool Gate's keyed MCP calls (F4.1 G3): one row per call, written by the gates service
+ * The Tool Gate's keyed MCP calls: one row per call, written by the gates service
  * before it calls the server and given the answer after. A re-send whose row has an answer
  * gets it; one whose row has none, and that the gateway no longer runs, was lost with an
  * earlier gateway and answers `uncertain`, so a call is never run twice. Rows are deleted a
@@ -755,19 +872,23 @@ export const toolCrossings = nylorun.table(
   "tool_crossings",
   {
     /** The call's effect id (`Idempotency-Key`). */
-    key: textC().primaryKey(),
+    key: textC().notNull(),
     /** SHA-256 of the canonical request: a re-send with another request is refused. */
     hash: text().notNull(),
     startedAt: textC().notNull(),
     settledAt: textC(),
     /** The gate's answer (`McpAnswer`), once the call ended; null while it runs or once lost. */
     answer: jsonText(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("tool_crossings_settled").on(t.settledAt)],
+  (t) => [index("tool_crossings_settled").on(t.settledAt),
+    primaryKey({ name: "tool_crossings_pkey", columns: [t.key, t.tenantId] }),
+  ],
 );
 
 /**
- * Artifacts (blueprint D35, F8.1 and F8.2): an id, a name and numbered versions. The bytes are in
+ * Artifacts: an id, a name and numbered versions. The bytes are in
  * the Object store under each version's `blobKey` (a folder's: its manifest); a blob counts only
  * once its version row commits. `sessionId` is the session the artifact belongs to, or null for
  * a Tenant-wide one an application made. `latestVersion` is the newest version's number.
@@ -775,7 +896,7 @@ export const toolCrossings = nylorun.table(
 export const artifacts = nylorun.table(
   "artifacts",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     kind: text({ enum: ["file", "folder"] }).notNull(),
     name: text().notNull(),
     contentType: text().notNull(),
@@ -785,14 +906,25 @@ export const artifacts = nylorun.table(
     labelsJson: text(),
     createdAt: textC().notNull(),
     updatedAt: text().notNull(),
-    /** The Agent whose disk versions this folder holds (R2d step 3); one per Agent. */
+    /** The Agent whose disk versions this folder holds; one per Agent. */
     environmentId: textC(),
+    /** The workspace an upload or a session's output is in; null for a disk folder. */
+    workspaceId: textC(),
+    /**
+     * `model`: our engine stored it only for its model to see; null for an output.
+     * Such an artifact is readable by id and never listed.
+     */
+    audience: text({ enum: ["model"] }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("artifacts_session").on(t.sessionId, t.createdAt, t.id),
-    uniqueIndex("artifacts_environment_disk").on(t.environmentId).where(sql`environment_id IS NOT NULL`),
+    uniqueIndex("artifacts_environment_disk").on(t.environmentId, t.tenantId).where(sql`environment_id IS NOT NULL`),
     index("artifacts_creation_order").on(t.createdAt, t.id),
+    index("artifacts_workspace").on(t.workspaceId, t.createdAt, t.id),
     check("artifacts_kind_check", sql`kind IN ('file', 'folder')`),
+    primaryKey({ name: "artifacts_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -815,20 +947,22 @@ export const artifactVersions = nylorun.table(
      * this version. Null for every other write.
      */
     writeKey: textC(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "artifact_versions_pkey", columns: [t.artifactId, t.version] }),
-    uniqueIndex("artifact_versions_write_key").on(t.writeKey).where(sql`write_key IS NOT NULL`),
+    primaryKey({ name: "artifact_versions_pkey", columns: [t.artifactId, t.version, t.tenantId] }),
+    uniqueIndex("artifact_versions_write_key").on(t.writeKey, t.tenantId).where(sql`write_key IS NOT NULL`),
     foreignKey({
       name: "artifact_versions_artifact_id_fkey",
-      columns: [t.artifactId],
-      foreignColumns: [artifacts.id],
+      columns: [t.artifactId, t.tenantId],
+      foreignColumns: [artifacts.id, artifacts.tenantId],
     }).onDelete("cascade"),
   ],
 );
 
 /**
- * The content-addressed files each folder version references (F8.2), one row per distinct
+ * The content-addressed files each folder version references, one row per distinct
  * SHA-256: the index that says which `blobs/sha256/<hex>` objects are still in use, so deleting
  * a folder removes only the files no other version names, and the Tenant total counts each file
  * once. The manifest itself stays the source of truth for paths.
@@ -840,32 +974,40 @@ export const artifactContent = nylorun.table(
     version: integer().notNull(),
     sha256: textC().notNull(),
     size: bigint({ mode: "number" }).notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "artifact_content_pkey", columns: [t.artifactId, t.version, t.sha256] }),
+    primaryKey({ name: "artifact_content_pkey", columns: [t.artifactId, t.version, t.sha256, t.tenantId] }),
     foreignKey({
       name: "artifact_content_version_fkey",
-      columns: [t.artifactId, t.version],
-      foreignColumns: [artifactVersions.artifactId, artifactVersions.version],
+      columns: [t.artifactId, t.version, t.tenantId],
+      foreignColumns: [artifactVersions.artifactId, artifactVersions.version, artifactVersions.tenantId],
     }).onDelete("cascade"),
     index("artifact_content_sha256").on(t.sha256),
   ],
 );
 
 /**
- * The definition files the Tenant holds (track R2 M4): files a definition names by the SHA-256
+ * The definition files the Tenant holds: files a definition names by the SHA-256
  * of their bytes (a skill's folder), uploaded with `PUT /v1/files/sha256:<hex>`. The bytes are
  * in the Object store at `definitions/sha256/<hex>`; a row counts them only once they are
  * stored. `sha256` is `sha256:<hex>`.
  */
 export const definitionFiles = nylorun.table("definition_files", {
-  sha256: textC().primaryKey(),
+  sha256: textC().notNull(),
   /** What the file is part of: `skill` for now. */
   kind: text().notNull(),
   size: bigint({ mode: "number" }).notNull(),
   contentType: text(),
   createdAt: textC().notNull(),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "definition_files_pkey", columns: [t.sha256, t.tenantId] }),
+  ],
+);
 
 /**
  * Which agent manifest version names which definition file: one row per owner
@@ -878,15 +1020,17 @@ export const definitionFileUses = nylorun.table(
     agentId: textC().notNull(),
     manifestHash: textC().notNull(),
     sha256: textC().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "definition_file_uses_pkey", columns: [t.agentId, t.manifestHash, t.sha256] }),
+    primaryKey({ name: "definition_file_uses_pkey", columns: [t.agentId, t.manifestHash, t.sha256, t.tenantId] }),
     index("definition_file_uses_sha256").on(t.sha256),
   ],
 );
 
 /**
- * The control bus (D21, D48): signals between the processes that have the Tenant open,
+ * The control bus: signals between the processes that have the Tenant open,
  * written in the transaction that commits what they announce and notified on
  * `nylorun_control` at commit (`control.ts`). A row outlives its notification so a process
  * whose listener was down catches up; the Tenant sweep deletes old ones. `created_at` is the
@@ -906,6 +1050,8 @@ export const controlSignals = nylorun.table(
       .default(sql`clock_timestamp()`),
     sandboxId: textC(),
     epoch: integer(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("control_signals_created_at").on(t.createdAt),
@@ -917,7 +1063,7 @@ export const controlSignals = nylorun.table(
 );
 
 /**
- * The wake outbox (architecture §12.3): one row per wake a committed transaction asked for
+ * The wake outbox: one row per wake a committed transaction asked for
  * (`Tx.wake`), written in that transaction, so a commit never loses its wake. The row is
  * deleted once Durable Session Execution has accepted the wake; until then the Tenant sweep
  * delivers it again, with the same idempotency key (`dedupe_key`, or `wake:<id>` without
@@ -928,7 +1074,7 @@ export const controlSignals = nylorun.table(
 export const wakes = nylorun.table(
   "wakes",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     reason: text().notNull(),
     dedupeKey: text(),
@@ -938,12 +1084,44 @@ export const wakes = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("wakes_created_at").on(t.createdAt)],
+  (t) => [index("wakes_created_at").on(t.createdAt),
+    primaryKey({ name: "wakes_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 /**
- * The sandbox signal outbox (F7.2): one row per pod sandbox reconcile or timer a committed
+ * The deletion outbox: what a committed transaction deleted outside Postgres, to delete after
+ * it commits (`Tx.queueDeletions`). Kind `blob` is an Object store key; kind `stream` is a
+ * session's stream in a basin generation (`<generation>/<sessionId>`), deleted once the stream
+ * relay has confirmed past `after_lsn`, the WAL position when it was queued, so no record row
+ * committed before reaches the stream after it. A row goes once its delete succeeds; a failed one
+ * is tried again at `due_at`, with `attempts` and `last_error`.
+ */
+export const deletions = nylorun.table(
+  "deletions",
+  {
+    kind: text({ enum: ["blob", "stream"] }).notNull(),
+    key: textC().notNull(),
+    /** A `pg_lsn` as text; null for a blob. */
+    afterLsn: text(),
+    dueAt: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [
+    index("deletions_due").on(t.dueAt),
+    check("deletions_kind_check", sql`${t.kind} IN ('blob', 'stream')`),
+    primaryKey({ name: "deletions_pkey", columns: [t.kind, t.key, t.tenantId] }),
+  ],
+);
+
+/**
+ * The sandbox signal outbox: one row per pod sandbox reconcile or timer a committed
  * transaction asked for (`Tx.signalSandbox`), kept and delivered as the wake outbox's rows are
  * (`attempts`, `retry_at`, `parked_at`). A reconcile is sent with the idempotency key
  * `signal:<id>`; a timer (`kind` `arm`) is its `timer` at `at` (ms since the epoch). Not in
@@ -952,7 +1130,7 @@ export const wakes = nylorun.table(
 export const sandboxSignals = nylorun.table(
   "sandbox_signals",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sandboxId: textC().notNull(),
     kind: text().notNull(),
     timer: text(),
@@ -963,10 +1141,13 @@ export const sandboxSignals = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
     index("sandbox_signals_created_at").on(t.createdAt),
     check("sandbox_signals_kind_check", sql`${t.kind} IN ('reconcile', 'arm')`),
+    primaryKey({ name: "sandbox_signals_pkey", columns: [t.id, t.tenantId] }),
   ],
 );
 
@@ -999,9 +1180,11 @@ export const a2aPushConfigs = nylorun.table(
       .notNull()
       .default(sql`clock_timestamp()`),
     doneAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
   (t) => [
-    primaryKey({ name: "a2a_push_configs_pkey", columns: [t.sessionId, t.taskId, t.configId] }),
+    primaryKey({ name: "a2a_push_configs_pkey", columns: [t.sessionId, t.taskId, t.configId, t.tenantId] }),
     index("a2a_push_configs_done_at").on(t.doneAt),
   ],
 );
@@ -1017,7 +1200,7 @@ export const a2aPushConfigs = nylorun.table(
 export const a2aPushes = nylorun.table(
   "a2a_pushes",
   {
-    id: textC().primaryKey(),
+    id: textC().notNull(),
     sessionId: textC().notNull(),
     taskId: textC().notNull(),
     configId: textC().notNull(),
@@ -1028,35 +1211,77 @@ export const a2aPushes = nylorun.table(
     attempts: integer().notNull().default(0),
     retryAt: timestamp({ withTimezone: true, mode: "date" }),
     parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [index("a2a_pushes_created_at").on(t.createdAt)],
+  (t) => [index("a2a_pushes_created_at").on(t.createdAt),
+    primaryKey({ name: "a2a_pushes_pkey", columns: [t.id, t.tenantId] }),
+  ],
 );
 
 // ---------------------------------------------------------------------------
 // nylorun_streams: the record
 
 /**
- * Each Agent's lifecycle stream (`nylorun.agent-event/1`), numbered from 0 per Agent id. Written
- * only by the record module; not published to the stream relay.
+ * Each workspace's lifecycle stream (an Agent's `nylorun.agent-event/1` in protocol 16–18),
+ * numbered from 0 per workspace id. Written only by the record module; not published to the
+ * stream relay. `txid` orders every workspace's events for `GET /v1/tenant/agent-events`
+ * (migration 0051): rows written before share the migration's.
  */
-export const agentEvents = nylorunStreams.table(
-  "agent_events",
+export const workspaceEvents = nylorunStreams.table(
+  "workspace_events",
   {
-    agentId: textC().notNull(),
+    workspaceId: textC().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
     type: text().notNull(),
     body: jsonText().notNull(),
     committedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    txid: xid8().notNull().default(sql`pg_current_xact_id()`),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "agent_events_pkey", columns: [t.agentId, t.seq] })],
+  (t) => [
+    primaryKey({ name: "workspace_events_pkey", columns: [t.workspaceId, t.seq, t.tenantId] }),
+    index("workspace_events_export").on(t.txid, t.workspaceId, t.seq),
+  ],
+);
+
+/**
+ * The Tenant's stream (`nylorun.tenant-event/1`): keys, signing keys, tool policy,
+ * settings, vault credentials written and used, and Studio sign-ins, numbered from 0. Written only
+ * by the record module, under the stream's append lock; not published to the stream relay. `at`
+ * is the event's time; `payload` never holds a secret value (`TENANT_EVENT_PAYLOADS`). A reset
+ * keeps it, as it keeps `vault_audit`.
+ */
+export const tenantEvents = nylorunStreams.table(
+  "tenant_events",
+  {
+    seq: bigint({ mode: "number" }).notNull(),
+    type: text().notNull(),
+    at: timestamp({ withTimezone: true, mode: "string" }).notNull(),
+    source: text().notNull(),
+    principal: text().notNull(),
+    payload: jsonText().notNull(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [index("tenant_events_at").on(t.at),
+    primaryKey({ name: "tenant_events_pkey", columns: [t.seq, t.tenantId] }),
+  ],
 );
 
 /** Each session's log head: the next seq and the basin generation its events go to. */
 export const sessionLogHeads = nylorunStreams.table("session_log_heads", {
-  sessionId: textC().primaryKey(),
+  sessionId: textC().notNull(),
   generation: integer().notNull(),
   head: bigint({ mode: "number" }).notNull().default(0),
-});
+  /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+  tenantId: tenantIdColumn(),
+},
+  (t) => [
+    primaryKey({ name: "session_log_heads_pkey", columns: [t.sessionId, t.tenantId] }),
+  ],
+);
 
 /** The record of every session event, the `nylorun.event/2` envelope as written. */
 export const sessionEvents = nylorunStreams.table(
@@ -1068,8 +1293,10 @@ export const sessionEvents = nylorunStreams.table(
     type: text().notNull(),
     body: jsonText().notNull(),
     committedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq] })],
+  (t) => [primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq, t.tenantId] })],
 );
 
 /**
@@ -1083,29 +1310,34 @@ export const relaySlots = nylorunStreams.table("relay_slots", {
 });
 
 // ---------------------------------------------------------------------------
-// Rows the Session Store hands out (`store/types.ts` re-exports them)
+// Rows the Session Store hands out (`store/types.ts` re-exports them). None carries `tenant_id`:
+// a store is one Tenant's, and its transactions fill and filter the column themselves.
 
-export type PrincipalRow = typeof principals.$inferSelect;
-export type VaultRow = typeof vaults.$inferSelect;
-export type VaultCredentialRow = typeof vaultCredentials.$inferSelect;
-export type VaultAuditRow = Omit<typeof vaultAudit.$inferSelect, "ord">;
-export type VaultIdempotencyRow = typeof vaultIdempotency.$inferSelect;
-export type SigningKeyRow = typeof signingKeys.$inferSelect;
-export type ModelUsageRow = typeof modelUsage.$inferSelect;
-export type ModelBudgetRow = typeof modelBudgets.$inferSelect;
-export type ToolCrossingRow = typeof toolCrossings.$inferSelect;
-export type QueuedMessageRow = typeof sessionQueue.$inferSelect;
-export type TurnRow = typeof turns.$inferSelect;
-export type A2aPushConfigRow = typeof a2aPushConfigs.$inferSelect;
-export type A2aPushRow = typeof a2aPushes.$inferSelect;
-export type AgentTriggerRow = typeof agentTriggers.$inferSelect;
-export type TriggerRunRow = typeof triggerRuns.$inferSelect;
-export type MemoryRow = typeof memories.$inferSelect;
-export type MemoryVersionRow = typeof memoryVersions.$inferSelect;
-export type EnvironmentRowColumns = typeof agents.$inferSelect;
-export type ArtifactRow = typeof artifacts.$inferSelect;
-export type ArtifactVersionRow = typeof artifactVersions.$inferSelect;
-export type DefinitionFileRow = typeof definitionFiles.$inferSelect;
+/** A table's row without its `tenant_id`. */
+type TenantRow<T> = Omit<T, "tenantId">;
+
+export type PrincipalRow = TenantRow<typeof principals.$inferSelect>;
+export type VaultRow = TenantRow<typeof vaults.$inferSelect>;
+export type VaultCredentialRow = TenantRow<typeof vaultCredentials.$inferSelect>;
+export type VaultAuditRow = Omit<typeof vaultAudit.$inferSelect, "ord" | "tenantId">;
+export type VaultIdempotencyRow = TenantRow<typeof vaultIdempotency.$inferSelect>;
+export type SigningKeyRow = TenantRow<typeof signingKeys.$inferSelect>;
+export type ModelUsageRow = TenantRow<typeof modelUsage.$inferSelect>;
+export type ModelBudgetRow = TenantRow<typeof modelBudgets.$inferSelect>;
+export type ToolCrossingRow = TenantRow<typeof toolCrossings.$inferSelect>;
+export type QueuedMessageRow = TenantRow<typeof sessionQueue.$inferSelect>;
+export type TurnRow = TenantRow<typeof turns.$inferSelect>;
+export type A2aPushConfigRow = TenantRow<typeof a2aPushConfigs.$inferSelect>;
+export type A2aPushRow = TenantRow<typeof a2aPushes.$inferSelect>;
+export type AgentTriggerRow = TenantRow<typeof agentTriggers.$inferSelect>;
+export type TriggerRunRow = TenantRow<typeof triggerRuns.$inferSelect>;
+export type MemoryRow = TenantRow<typeof memories.$inferSelect>;
+export type MemoryVersionRow = TenantRow<typeof memoryVersions.$inferSelect>;
+export type EnvironmentRowColumns = TenantRow<typeof workspaces.$inferSelect>;
+export type ArtifactRow = TenantRow<typeof artifacts.$inferSelect>;
+export type ArtifactVersionRow = TenantRow<typeof artifactVersions.$inferSelect>;
+export type DefinitionFileRow = TenantRow<typeof definitionFiles.$inferSelect>;
+export type DeletionRow = TenantRow<typeof deletions.$inferSelect>;
 
 export type ModelUsageWrite = Omit<
   ModelUsageRow,
@@ -1120,6 +1352,8 @@ export type ModelUsageWrite = Omit<
   | "costCacheReadUsd"
   | "costCacheWriteUsd"
   | "costOutputUsd"
+  | "attempts"
+  | "retries"
 > & {
   tokensReported?: boolean | null;
   costKnown?: boolean | null;
@@ -1130,4 +1364,62 @@ export type ModelUsageWrite = Omit<
   costCacheReadUsd?: number | null;
   costCacheWriteUsd?: number | null;
   costOutputUsd?: number | null;
+  attempts?: number | null;
+  retries?: unknown;
 };
+
+/**
+ * Every table that holds a Tenant's rows (`tenant_id`), children before the tables their foreign
+ * keys name: deleting a Tenant empties them in this order.
+ */
+export const TENANT_TABLES = [
+  deletions,
+  sessionEvents,
+  sessionLogHeads,
+  tenantEvents,
+  workspaceEvents,
+  a2aPushes,
+  a2aPushConfigs,
+  sandboxSignals,
+  wakes,
+  controlSignals,
+  definitionFileUses,
+  definitionFiles,
+  artifactContent,
+  artifactVersions,
+  artifacts,
+  toolCrossings,
+  sessionQueue,
+  turns,
+  modelBudgets,
+  modelUsage,
+  signingKeys,
+  tenantSettings,
+  vaultIdempotency,
+  vaultAudit,
+  vaultCredentials,
+  vaults,
+  agentManifests,
+  triggerRuns,
+  memoryVersions,
+  memories,
+  agentTriggers,
+  workspaces,
+  principals,
+  links,
+  sandboxes,
+  effects,
+  commands,
+  sessions,
+] as const;
+
+/**
+ * A table's columns but `tenant_id`, to select or return whole rows: a store is one Tenant's, and
+ * the rows it hands out do not carry the column (`TenantRow`).
+ */
+export function rowOf<T extends { tenantId: unknown } & Parameters<typeof getTableColumns>[0]>(
+  table: T,
+): Omit<ReturnType<typeof getTableColumns<T>>, "tenantId"> {
+  const { tenantId: _tenantId, ...columns } = getTableColumns(table);
+  return columns;
+}

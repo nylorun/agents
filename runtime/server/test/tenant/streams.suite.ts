@@ -1,5 +1,5 @@
 /**
- * The Tenant's Durable Streams seam end to end (architecture §12.4, §11.1, §11.5, §17): history,
+ * The Tenant's Durable Streams seam end to end: history,
  * session SSE, tool calls and cancel, read from streams. Runs on the in-memory streams
  * (`streams.test.ts`) and on s2-lite (`streams.integration.test.ts`).
  *
@@ -625,7 +625,7 @@ export function tenantStreamsSuite(
           return { output: [{ type: "text", text: "done" }] };
         return {
           output: [
-            { type: "tool-call", id: "call-1", name: "save", args: { note: "hi" } },
+            { type: "tool-call", id: "call-1", name: "tools__save", args: { note: "hi" } },
           ],
         };
       };
@@ -635,10 +635,12 @@ export function tenantStreamsSuite(
       cleanups.push(() => service.close());
 
       const agent = Agent({ id: "issue", name: "Issue" })
-        .tools(
-          service.tool("save", {
-            input: z.object({ note: z.string() }),
-            output: z.object({ saved: z.literal(true) }),
+        .mcp(
+          service.mcp({
+            save: {
+              input: z.object({ note: z.string() }),
+              output: z.object({ saved: z.literal(true) }),
+            },
           })
         )
         .build();

@@ -5,6 +5,7 @@
  * artifact updates (push), push configs, the card. Field names are the spec's ProtoJSON
  * (camelCase, enum values such as `TASK_STATE_WORKING`). No Tenant state is read here.
  */
+import { AGENT_ROLE_PATTERN } from "@nylorun/core/contracts";
 import { A2A_EXTENSIONS } from "./extensions.js";
 
 /** The A2A version this endpoint speaks (`A2A-Version`, Major.Minor). */
@@ -117,7 +118,7 @@ export interface TaskPushNotificationConfig {
   authentication?: PushAuthentication;
 }
 
-/** The standard JSON-RPC codes and the A2A codes (spec §5.4, §9.5). */
+/** The standard JSON-RPC codes and the A2A codes. */
 export const A2A_ERRORS = {
   parse: { code: -32700, reason: "INVALID_JSON" },
   invalidRequest: { code: -32600, reason: "INVALID_REQUEST" },
@@ -247,7 +248,7 @@ function protoJsonKeys(value: unknown): unknown {
   return out;
 }
 
-/** `A2A-Version` as Major.Minor; empty means 0.3 (spec §3.6.2). */
+/** `A2A-Version` as Major.Minor; empty means 0.3. */
 export function checkVersion(value: string | null | undefined): void {
   const trimmed = (value ?? "").trim();
   const [major, minor] = trimmed === "" ? ["0", "3"] : trimmed.split(".");
@@ -260,7 +261,7 @@ export function checkVersion(value: string | null | undefined): void {
 }
 
 /**
- * At most 200 characters: an identifier's grammar is the protocol's (B15), the same in every
+ * At most 200 characters: an identifier's grammar is the protocol's, the same in every
  * installation, so its length is a constant, not a setting.
  */
 const MAX_ID = 200;
@@ -303,8 +304,12 @@ export type MessageInput =
   | { data: unknown }
   | { files: readonly ({ text: string } | RawFile | UrlFile)[] };
 
-/** What a message to a busy context does (profile v2 §1): queued, or refused with `CONTEXT_BUSY`. */
-export type Delivery = "queue" | "reject";
+/**
+ * What a message to a busy context does (profile v2): queued, refused with `CONTEXT_BUSY`, or
+ * steered into the running turn before its next step (Host feature `a2a-steer`), as a
+ * session message's `delivery: "steer"`.
+ */
+export type Delivery = "queue" | "reject" | "steer";
 
 /** A caller's answer to an open interaction (`interactions/v1` on the reply message). */
 export type InteractionAnswer =
@@ -328,6 +333,23 @@ export interface SendParams {
    * interaction of a turn already running.
    */
   removeTools?: readonly string[];
+  /**
+   * `metadata.skill` (Host feature `person-started-skills`): the skill a person starts with a new
+   * message, as a session message's `skill`.
+   */
+  skill?: string;
+  /**
+   * `metadata.role` (Host feature `model-roles`): the model role the context's session is opened
+   * with when this message opens it, as `PUT /v1/sessions/{id}`'s `role`. A context already open
+   * keeps the role it was opened with.
+   */
+  role?: string;
+  /**
+   * `metadata.workspace` (protocol 19): the workspace the context's session runs in when this
+   * message opens it (a workspace id, or a session id meaning its workspace), as
+   * `PUT /v1/sessions/{id}`'s `workspace`. Absent: a workspace of its own.
+   */
+  workspace?: string;
   /** The answer the message carries under `interactions/v1`. */
   answer?: InteractionAnswer;
 }
@@ -339,7 +361,7 @@ export function parseHistoryLength(value: unknown, field: string): number | unde
   return value;
 }
 
-/** The input of one part: exactly one of `text`, `raw`, `url`, `data` (spec §4.1.6). */
+/** The input of one part: exactly one of `text`, `raw`, `url`, `data`. */
 function partKind(part: unknown, field: string): "text" | "data" | "raw" | "url" {
   if (!isObject(part)) return a2aFail("invalidParams", `${field} must be an object`, {}, field);
   const kinds = (["text", "raw", "url", "data"] as const).filter((k) => part[k] !== undefined);
@@ -435,12 +457,49 @@ function parseRemoveTools(metadata: Record<string, unknown>): readonly string[] 
   return value as string[];
 }
 
-/** `metadata.delivery`: `queue` (the default) or `reject`. */
+/** `metadata.skill`: a skill's name, 1 to 64 characters (a session message's `skill`). */
+function parseSkill(metadata: Record<string, unknown>): string | undefined {
+  const value = metadata.skill;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.length < 1 || value.length > 64)
+    return a2aFail("invalidParams", "message.metadata.skill must be a skill's name of 1 to 64 characters", {}, "message.metadata.skill");
+  return value;
+}
+
+/** `metadata.role`: a model role's name (`AGENT_ROLE_PATTERN`), as a session's `role`. */
+function parseRole(metadata: Record<string, unknown>): string | undefined {
+  const value = metadata.role;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || !AGENT_ROLE_PATTERN.test(value))
+    return a2aFail(
+      "invalidParams",
+      "message.metadata.role must be a role's name: a lowercase letter, then up to 31 lowercase letters, digits and '-'",
+      {},
+      "message.metadata.role"
+    );
+  return value;
+}
+
+/** `metadata.workspace`: a workspace id, or a session id (protocol 19). */
+function parseWorkspace(metadata: Record<string, unknown>): string | undefined {
+  const value = metadata.workspace;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.length < 1 || value.length > 200)
+    return a2aFail("invalidParams", "message.metadata.workspace must be a workspace id or a session id", {}, "message.metadata.workspace");
+  return value;
+}
+
+/** `metadata.delivery`: `queue` (the default), `reject` or `steer`. */
 function parseDelivery(metadata: Record<string, unknown>): Delivery {
   const delivery = metadata.delivery;
   if (delivery === undefined || delivery === null) return "queue";
-  if (delivery !== "queue" && delivery !== "reject")
-    return a2aFail("invalidParams", 'message.metadata.delivery must be "queue" or "reject"', {}, "message.metadata.delivery");
+  if (delivery !== "queue" && delivery !== "reject" && delivery !== "steer")
+    return a2aFail(
+      "invalidParams",
+      'message.metadata.delivery must be "queue", "reject" or "steer"',
+      {},
+      "message.metadata.delivery"
+    );
   return delivery;
 }
 
@@ -463,7 +522,7 @@ function parseAnswer(metadata: Record<string, unknown>): InteractionAnswer | und
   return { interactionId, value: raw.value };
 }
 
-/** `SendMessage` params (spec §3.2.1), checked in the order a client can fix them. */
+/** `SendMessage` params, checked in the order a client can fix them. */
 export function parseSendParams(params: Record<string, unknown>): SendParams {
   const message = params.message;
   if (!isObject(message))
@@ -487,6 +546,11 @@ export function parseSendParams(params: Record<string, unknown>): SendParams {
   const answer = parseAnswer(metadata);
   const removeTools = parseRemoveTools(
     metadata.removeTools === undefined && isObject(params.metadata) ? params.metadata : metadata
+  );
+  const role = parseRole(metadata.role === undefined && isObject(params.metadata) ? params.metadata : metadata);
+  const skill = parseSkill(metadata.skill === undefined && isObject(params.metadata) ? params.metadata : metadata);
+  const workspace = parseWorkspace(
+    metadata.workspace === undefined && isObject(params.metadata) ? params.metadata : metadata
   );
   const configuration = params.configuration;
   if (configuration !== undefined && configuration !== null && !isObject(configuration))
@@ -541,6 +605,9 @@ export function parseSendParams(params: Record<string, unknown>): SendParams {
     ...(push ? { push } : {}),
     delivery,
     ...(removeTools ? { removeTools } : {}),
+    ...(skill !== undefined ? { skill } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
+    ...(role !== undefined ? { role } : {}),
     ...(answer ? { answer } : {}),
   };
 }

@@ -70,7 +70,24 @@ describe("Transport headers and compatibility", () => {
       expect(call.headers.get("authorization")).toBe("Bearer secret");
       expect(call.headers.get(TENANT_HEADER)).toBeNull();
       expect(call.headers.get(PROTOCOL_HEADER)).toBe(String(PROTOCOL_VERSION));
+      // The Runtime's telemetry labels the request by client.
+      expect(call.headers.get("nylorun-client")).toBe("sdk");
     }
+  });
+
+  it("lets a caller label its requests as another client", async () => {
+    const seen: Headers[] = [];
+    const transport = new Transport({
+      url: "http://127.0.0.1:8787",
+      key: "secret",
+      fetch: async (url, init) => {
+        if (String(url).endsWith("/health")) return healthOk();
+        seen.push(new Headers(init?.headers));
+        return Response.json({ ok: true });
+      },
+    }).withHeaders({ "Nylorun-Client": "cli" });
+    await transport.json("/v1/agents");
+    expect(seen.map((headers) => headers.get("nylorun-client"))).toEqual(["cli"]);
   });
 
   it("never takes a Tenant header from a request body or query", async () => {
@@ -141,8 +158,8 @@ describe("Transport headers and compatibility", () => {
               ? {}
               : {
                   protocol: {
-                    min: 19,
-                    max: 19,
+                    min: 20,
+                    max: 20,
                     features: [...PROTOCOL_FEATURES],
                   },
                 },
@@ -154,7 +171,7 @@ describe("Transport headers and compatibility", () => {
             JSON.stringify({
               status: "rejected",
               code: "protocol_unsupported",
-              protocol: { min: 19, max: 19, features: [...PROTOCOL_FEATURES] },
+              protocol: { min: 20, max: 20, features: [...PROTOCOL_FEATURES] },
             }),
             { status: 426, headers: { "content-type": "application/json" } },
           );
@@ -233,7 +250,7 @@ describe("createClient({ url, key })", () => {
       key: "k",
       fetch: async (url) => {
         if (String(url).endsWith("/health")) return healthOk();
-        return Response.json({ agents: [] });
+        return Response.json({ manifests: [] });
       },
     });
     await expect(client.agents.list()).resolves.toEqual([]);

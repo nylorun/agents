@@ -1,20 +1,25 @@
 /**
- * The meter (blueprint §15, P1.3). Every model call a gate serves is recorded once in the
+ * The meter. Every model call a gate serves is recorded once in the
  * Tenant's usage ledger (`model_usage`), by the gate itself: the gates service for the stack,
  * the in-process gate otherwise. A failed ledger write is logged and never fails the call.
  *
  * Before the call the meter checks the Tenant's budgets (hard caps). There is no reservation
- * (M7): a cap is reached when the scope's recorded spend, plus this gate's calls in flight in
+ *: a cap is reached when the scope's recorded spend, plus this gate's calls in flight in
  * the scope at the scope's average cost per call, reaches its limit. Calls in a turn run one
  * at a time, so a scope overspends by at most one call per concurrent call. The refusal is a
  * `budget_exhausted` failure, which the turn does not retry.
  *
- * The row also keeps the gate's own timing of the call (R7.1): `now()` before the call and
+ * The row also keeps the gate's own timing of the call: `now()` before the call and
  * after it, and the adapter's `firstTokenMs` (`evidence.extras`), so a model call's span is
- * what the gate measured.
+ * what the gate measured; and the adapter's `attempts` and `retries`, so the call's event says
+ * how many times the provider was called for it, and why again.
+ *
+ * Each call it runs is also measured for operators (`recordModelCall`): the meter is the
+ * one place every gate's calls pass, in the gates service and in process alike.
  */
 import { randomUUID } from "node:crypto";
 import { failure } from "../model/classify.js";
+import { attemptFacts } from "../model/retry.js";
 import type {
   ModelBudgetRow,
   ModelUsageQuery,
@@ -24,6 +29,7 @@ import type {
 } from "../store/types.js";
 import type { Logger } from "../tenant/types.js";
 import type { ModelGateOutcome, ModelGateRequest } from "./model-gate.js";
+import { defined, instruments } from "../telemetry/telemetry.js";
 
 export interface Meter {
   /**
@@ -91,9 +97,17 @@ export function createMeter(options: MeterOptions): Meter {
       if (refusal) return refusal;
       // A call counts as in flight until its usage is recorded, so the check never misses it.
       for (const key of keys) inflight.set(key, (inflight.get(key) ?? 0) + 1);
+      const clock = performance.now();
       try {
         const startedAt = now();
-        const outcome = await call();
+        let outcome: ModelGateOutcome;
+        try {
+          outcome = await call();
+        } catch (error) {
+          recordModelCall(request, undefined, (performance.now() - clock) / 1000);
+          throw error;
+        }
+        recordModelCall(request, outcome, (performance.now() - clock) / 1000);
         await record(store, request, outcome, { startedAt, endedAt: now() });
         return outcome;
       } finally {
@@ -131,7 +145,45 @@ export function createMeter(options: MeterOptions): Meter {
   }
 }
 
-/** When the gate sent a call and when its answer was complete (R7.1). */
+/**
+ * A model call's metrics: `gen_ai.client.inference.duration`, the usage counters
+ * `gen_ai.client.inference.usage.input_tokens` and `output_tokens`, and
+ * `gen_ai.client.inference.time_to_first_chunk` when the adapter measured it, with
+ * `gen_ai.operation.name` `chat`, `gen_ai.provider.name`, `gen_ai.request.model` and, for a
+ * failure, `error.type` (its code; `aborted` for a call that threw). `outcome` is undefined when
+ * the call threw.
+ */
+export function recordModelCall(request: ModelGateRequest, outcome: ModelGateOutcome | undefined, seconds: number): void {
+  const requested = request.call.model?.id;
+  const candidate = typeof outcome === "object" && outcome !== null && !("kind" in outcome) ? outcome : undefined;
+  const failure = typeof outcome === "object" && outcome !== null && "kind" in outcome ? outcome : undefined;
+  const provider = (candidate ? producerOf(candidate).provider : undefined) ?? providerOfModel(requested);
+  const attributes = defined({
+    "gen_ai.operation.name": "chat",
+    "gen_ai.provider.name": provider,
+    "gen_ai.request.model": requested,
+    "error.type": outcome === undefined ? "aborted" : failure ? String(failure.code ?? "failed") : undefined,
+  });
+  const meters = instruments();
+  meters.inferenceDuration.record(seconds, attributes);
+  if (!candidate) return;
+  const usage = candidate.usage;
+  if (usage) {
+    meters.inputTokens.add(count(usage.inputTokens), attributes);
+    meters.outputTokens.add(count(usage.outputTokens), attributes);
+  }
+  const firstTokenMs = candidate.evidence?.extras?.firstTokenMs;
+  if (typeof firstTokenMs === "number" && Number.isFinite(firstTokenMs) && firstTokenMs >= 0)
+    meters.timeToFirstChunk.record(firstTokenMs / 1000, attributes);
+}
+
+/** The provider a `provider/model` id names, when it names one. */
+function providerOfModel(id: string | undefined): string | undefined {
+  const slash = id?.indexOf("/") ?? -1;
+  return id !== undefined && slash > 0 ? id.slice(0, slash) : undefined;
+}
+
+/** When the gate sent a call and when its answer was complete. */
 export interface CallTiming {
   readonly startedAt: Date;
   readonly endedAt: Date;
@@ -185,8 +237,13 @@ export function usageRow(
       ? { firstTokenMs: Math.round(firstTokenMs) }
       : {}),
     ...costSplitColumns(outcome.evidence?.extras?.costSplit),
+    // How many times the gate called the provider for this answer, and why again.
+    ...attemptFacts(outcome.evidence?.extras?.attempts, outcome.evidence?.extras?.retries),
   };
 }
+
+
+
 
 /** The ledger's cost-by-kind columns from the adapter's `costSplit`; none unless all four are costs. */
 function costSplitColumns(split: unknown) {

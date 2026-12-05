@@ -1,5 +1,5 @@
 /**
- * The R5 step 2 exit: tool policy. An approval can wait a day and still run the exact input it
+ * Tool policy, end to end. An approval can wait a day and still run the exact input it
  * was shown, whichever harness sent the call: nothing holds a process while it waits, so it
  * survives a restart. A deny rule refuses a matching call before it reaches the tool. A session
  * pinned to a manifest that set `approval` keeps it, and an agent manifest that sets `approval`
@@ -8,8 +8,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/agents";
+import { Agent } from "@nylorun/agents";
 import { hashManifest } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
 import { deploy, manifestOf, writeManifest, type Loop } from "./support/agents.js";
@@ -29,21 +28,42 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close().catch(() => undefined);
 });
 
-/** A refund service that records each request it gets. */
+/** A refund service, a remote MCP server whose `refund` records each call it gets. */
 async function refundService() {
   const requests: unknown[] = [];
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    requests.push(JSON.parse(Buffer.concat(chunks).toString() || "null"));
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ refunded: true }));
+    if (req.method !== "POST") return void res.writeHead(405).end();
+    const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method: string; params?: any };
+    if (message.id === undefined) return void res.writeHead(202).end();
+    const reply = (result: unknown) =>
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    if (message.method === "initialize")
+      return reply({ protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "billing", version: "0.0.0" } });
+    if (message.method === "tools/list")
+      return reply({
+        tools: [
+          {
+            name: "refund",
+            inputSchema: {
+              type: "object",
+              properties: { charge: { type: "string" }, amount: { type: "number" } },
+              required: ["charge", "amount"],
+            },
+          },
+        ],
+      });
+    if (message.method !== "tools/call") return reply({});
+    requests.push(message.params?.arguments);
+    reply({ content: [{ type: "text", text: '{"refunded":true}' }], structuredContent: { refunded: true } });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   open.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/refunds`, requests: () => [...requests] };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, requests: () => [...requests] };
 }
 
-/** Calls `refund` once with `args`, then answers with the tool result it read. */
+/** Calls `billing__refund` once with `args`, then answers with the tool result it read. */
 function refunder(args: Record<string, unknown>, seen: unknown[]): ModelProvider {
   return async (effect) => {
     const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
@@ -52,14 +72,13 @@ function refunder(args: Record<string, unknown>, seen: unknown[]): ModelProvider
       seen.push(result);
       return { output: [{ type: "text", text: "done" }] };
     }
-    return { output: [{ type: "tool-call", id: "call-1", name: "refund", args }] };
+    return { output: [{ type: "tool-call", id: "call-1", name: "billing__refund", args }] };
   };
 }
 
+/** The bot, whose `refund` is a tool of the refund service, its MCP server `billing`. */
 const refundAgent = (url: string) =>
-  Agent({ id: "bot", name: "Bot" })
-    .tools(http({ name: "refund", input: z.object({ charge: z.string(), amount: z.number() }), url }))
-    .build();
+  Agent({ id: "bot", name: "Bot" }).mcp({ billing: { type: "streamable-http", url } }).build();
 
 async function boot(model: ModelProvider, options: { hostRoot?: string; tenantId?: string } = {}) {
   const runtime = await startTestTenant({ applicationKey: APP, modelProvider: model, retainRoot: true, ...options });
@@ -108,7 +127,7 @@ async function items(runtime: Started) {
   return body.items;
 }
 
-describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
+describe("tool policy, end to end", { timeout: 60_000 }, () => {
   it("refuses a call a deny rule matches before it reaches the tool; the model sees why", async () => {
     const service = await refundService();
     const seen: unknown[] = [];
@@ -127,7 +146,7 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
         status: "failed",
         attempts: 0,
         error: expect.objectContaining({ code: "tool.denied", message: "Refunds over 10000 are refused" }),
-        // What the policy did (R7.1); never sent, so no gate times.
+        // What the policy did; never sent, so no gate times.
         policy: { decision: "deny", reason: "Refunds over 10000 are refused" },
       }),
     ]);
@@ -151,7 +170,7 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
     }[];
     expect(interaction).toMatchObject({
       callId: "call-1",
-      toolName: "refund",
+      toolName: "billing__refund",
       interaction: { kind: "approval", reason: "Refunds need a person", input: { charge: "ch_2", amount: 3000 } },
     });
     expect(service.requests()).toEqual([]);
@@ -186,7 +205,7 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
     const service = await refundService();
     const seen: unknown[] = [];
     const runtime = await boot(refunder({ charge: "ch_3", amount: 3000 }, seen));
-    await setPolicy(runtime, [{ effect: "ask", kind: "http" }]);
+    await setPolicy(runtime, [{ effect: "ask", kind: "mcp" }]);
     await start(runtime, refundAgent(service.url).manifest);
     await say(runtime);
     expect((await settled(runtime)).status).toBe("paused");
@@ -197,7 +216,7 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
     expect((await settled(runtime)).status).toBe("completed");
     expect(service.requests()).toEqual([]);
     expect(JSON.stringify(seen)).toContain("tool.denied");
-    // Held, then denied by a person (R7.1): the policy asked, and nobody approved.
+    // Held, then denied by a person: the policy asked, and nobody approved.
     const completed = (await items(runtime)).find((item) => item.type === "tool.completed")!;
     expect(completed.payload.policy).toEqual({ decision: "ask", reason: expect.any(String) });
   });
@@ -206,13 +225,13 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
     const service = await refundService();
     const runtime = await boot(refunder({ charge: "ch_4", amount: 10 }, []));
     await start(runtime, refundAgent(service.url).manifest);
-    // As saved before R5 step 2: the pinned HTTP tool asks for approval.
+    // As saved before the Tenant's tool policy: the pinned MCP tool's settings ask for approval.
     const store = await openTestSessionStore(runtime);
     try {
       await store.tx(async (t) => {
         const session = await t.get<Record<string, any>>("sessions", "s1");
         const manifest = structuredClone(session!.manifest);
-        for (const tool of manifest.tools ?? []) if (tool.name === "refund") tool.approval = "always";
+        manifest.mcpServers.billing.tools = { refund: { approval: "always" } };
         await t.put("sessions", "s1", { ...session, manifest, manifestHash: hashManifest(manifest) });
       });
     } finally {
@@ -226,32 +245,11 @@ describe("the R5 step 2 exit", { timeout: 60_000 }, () => {
     expect(service.requests()).toEqual([]);
   });
 
-  it("holds a flow's HTTP stage as it holds an agent's HTTP tool call", async () => {
-    const service = await refundService();
-    const runtime = await boot(refunder({ charge: "unused", amount: 0 }, []));
-    await setPolicy(runtime, [{ effect: "ask", kind: "http", tool: "refund" }]);
-    const flow = Agent({ id: "bot" })
-      .pipe(http({ name: "refund", input: z.object({ charge: z.string(), amount: z.number() }), url: service.url }))
-      .build();
-    await start(runtime, flow.manifest);
-    expect(
-      (await command(runtime, { type: "message", requestId: "m1", idempotencyKey: "m1", data: { charge: "ch_6", amount: 5 } })).ok,
-    ).toBe(true);
-    const view = await settled(runtime);
-    expect(view.status, JSON.stringify(view)).toBe("paused");
-    expect(service.requests()).toEqual([]);
-    const pause = (await items(runtime)).find((item) => item.type === "turn.paused")!;
-    const id = (pause.payload.interactions as { interaction: { id: string } }[])[0]!.interaction.id;
-    expect((await command(runtime, { type: "approve", requestId: "a1", idempotencyKey: "a1", interactionId: id, approved: true })).ok).toBe(true);
-    expect((await settled(runtime)).status).toBe("completed");
-    expect(service.requests()).toEqual([{ charge: "ch_6", amount: 5 }]);
-  });
-
   it("refuses an agent manifest that sets approval, and reads and replaces the policy", async () => {
     const service = await refundService();
     const runtime = await boot(refunder({ charge: "ch_5", amount: 1 }, []));
     const manifest = structuredClone(manifestOf(refundAgent(service.url))) as any;
-    manifest.harness.tools[0].approval = "always";
+    manifest.harness.mcpServers.billing.tools = { refund: { approval: "always" } };
     const refused = await writeManifest(runtime.url, headers, manifest);
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toContain("approval was removed from the manifest");

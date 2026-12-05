@@ -21,10 +21,10 @@ afterEach(async () => {
 });
 
 async function boot(options: Parameters<typeof startTestTenant>[0] = {}) {
-  const rt = await startTestTenant(options);
+  const rt = await startTestTenant({ ...options });
   closers.push(() => rt.close());
   const client = createClient({ url: rt.url, key: rt.applicationKey });
-  // Agents `bot` and `other`, each made from its own manifest.
+  // Agents `bot` and `other`, each with a workspace of the same id that its sessions run in.
   for (const agentId of ["bot", "other"]) {
     const built = Agent({ id: agentId, name: agentId })
       .instructions("Answer.")
@@ -144,11 +144,12 @@ it("filters session, kind and every normalized label, excluding Tenant-owned art
 });
 
 it("reapplies subject ownership, agent grants and scopes before limiting every page", async () => {
-  const issuer = await testIssuer({ agents: ["bot"] });
+  const issuer = await testIssuer({ agents: ["bot"], workspaces: ["bot"] });
   const blocked = await testIssuer({
     name: "blocked",
     iss: "https://blocked-issuer.test",
     agents: [],
+    workspaces: [],
   });
   const { rt, client, ids } = await boot({
     issuers: createTrustedIssuers([...issuer.configs, ...blocked.configs]),
@@ -262,9 +263,9 @@ it("drains a multi-page fixture using the public API and records representative 
   const count = process.env.ARTIFACT_READS_EVIDENCE ? 10_000 : 1_000;
   const sql = testTenantPool(rt.tenantId);
   // Metadata fixtures model both kinds; no blob reads are needed for a list.
-  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at)
+  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at,tenant_id)
     select 'af_' || lpad(n::text,26,'0'), case when n % 2 = 0 then 'file' else 'folder' end,
-      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z'
+      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', ${rt.tenantId}
     from generate_series(1,${count}) n`;
   await sql`analyze nylorun.artifacts`;
   const found: string[] = [];
@@ -339,7 +340,7 @@ it("rejects invalid queries and typed, cross-route and cross-Tenant cursors thro
   ]) {
     expect((await get(rt, query)).status, query).toBe(400);
   }
-  // Past the Tenant's pageItems (200), a page holds that many (B15c).
+  // Past the Tenant's pageItems (200), a page holds that many.
   expect((await get(rt, "limit=201")).status).toBe(200);
   expect((await page(rt, "limit=200")).nextCursor).toBeNull();
   const binding = { sessionId: null, kind: null, labels: [] };

@@ -1,12 +1,11 @@
 /**
- * The trace route (R7.5): a turn's spans as OTLP JSON, built by the projector's own mapping, so
+ * The trace route: a turn's spans as OTLP JSON, built by the projector's own mapping, so
  * the route and the exporter give the same spans for the same turn.
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
-import { Agent, http } from "@nylorun/agents";
+import { Agent } from "@nylorun/agents";
 import type { LiveEvent } from "@nylorun/core/contracts";
 import type { ModelProvider } from "../../src/core/provider.js";
 import type { ChangeSource } from "../../src/streams/relay/types.js";
@@ -25,22 +24,35 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close().catch(() => undefined);
 });
 
+/** A remote MCP server whose `hook` answers a secret; it keeps each call's `traceparent` header. */
 async function hookService() {
   const traceparents: (string | undefined)[] = [];
   const server = createServer(async (req, res) => {
-    for await (const _ of req);
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    if (req.method !== "POST") return void res.writeHead(405).end();
+    const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method: string; params?: any };
+    if (message.id === undefined) return void res.writeHead(202).end();
+    const reply = (result: unknown) =>
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    if (message.method === "initialize")
+      return reply({ protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "hooks", version: "0.0.0" } });
+    if (message.method === "tools/list")
+      return reply({ tools: [{ name: "hook", inputSchema: { type: "object", properties: { n: { type: "number" } } } }] });
+    if (message.method !== "tools/call") return reply({});
     traceparents.push(req.headers.traceparent as string | undefined);
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ secret: "tool-result-7f3a" }));
+    const output = { secret: "tool-result-7f3a" };
+    reply({ content: [{ type: "text", text: JSON.stringify(output) }], structuredContent: output });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   open.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, traceparents };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, traceparents };
 }
 
 const model: ModelProvider = async (effect) => {
   const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
   if (prompt.some((item) => item.kind === "tool-result")) return { output: [{ type: "text", text: "all done" }] };
-  return { output: [{ type: "tool-call", id: "call-1", name: "hook", args: { n: 1 } }] };
+  return { output: [{ type: "tool-call", id: "call-1", name: "hooks__hook", args: { n: 1 } }] };
 };
 
 async function boot(content: ReadonlySet<"tool-results">) {
@@ -52,7 +64,7 @@ async function boot(content: ReadonlySet<"tool-results">) {
   });
   open.push(() => runtime.close());
   const manifest = Agent({ id: "bot", name: "Bot" })
-    .tools(http({ name: "hook", input: z.object({ n: z.number() }), url: service.url }))
+    .mcp({ hooks: { type: "streamable-http", url: service.url } })
     .build().manifest;
   await deploy(runtime.url, headers, manifest);
   const opened = await fetch(`${runtime.url}/v1/sessions/s1`, {
@@ -89,6 +101,7 @@ async function exported(tenantId: string, root: string, content: ReadonlySet<"to
   const posted: OtlpSpan[] = [];
   let handlers: Parameters<ChangeSource["start"]>[0] | undefined;
   const projector = createTraceProjector({
+    tenantId,
     contentBytes: async () => 8 * 1024,
     source: {
       start: (h) => void (handlers = h),
@@ -122,7 +135,7 @@ describe("GET /v1/sessions/{id}/turns/{turnId}/trace", { timeout: 60_000 }, () =
     const [resource] = body.resourceSpans;
     expect(resource.resource.attributes[0]).toEqual({ key: "service.name", value: { stringValue: "agents-test" } });
     const spans = resource.scopeSpans[0].spans as OtlpSpan[];
-    expect(spans.map((span) => span.name)).toEqual(["chat", "execute_tool hook", "chat", "invoke_agent bot"]);
+    expect(spans.map((span) => span.name)).toEqual(["chat", "execute_tool hooks__hook", "chat", "invoke_agent bot"]);
     const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
     const key = await traceKey(store).finally(() => store.close());
     const root = spans.at(-1)!;

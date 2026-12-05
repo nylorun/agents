@@ -1,5 +1,5 @@
 /**
- * Folder artifacts (blueprint D35, F8.2). A folder version is a **manifest**: JSON
+ * Folder artifacts. A folder version is a **manifest**: JSON
  * `{ format, entries: [{ path, size, sha256, contentType }] }`, sorted by path, stored in the
  * Object store under the version's `blobKey` like a file's bytes. Each file's bytes are stored
  * once, content-addressed, at `blobs/sha256/<hex>`: a file that did not change between versions,
@@ -29,7 +29,8 @@ import type { ArtifactRow, ArtifactVersionRow, Tx } from "../store/types.js";
 import { newArtifactId } from "@nylorun/core/compatibility";
 import { lockedSession, type TenantContext } from "../tenant/context.js";
 import { fail } from "../tenant/http.js";
-import { totalSubject, type ArtifactQuota } from "./quota.js";
+import { discardBlobs } from "../tenant/deletions.js";
+import { workspaceOfSession, totalSubject, type ArtifactQuota } from "./quota.js";
 
 const CONTENT_EPOCH_SETTING = "artifacts.content_epoch";
 
@@ -49,7 +50,7 @@ export function sortEntries(entries: readonly FolderEntry[]): FolderEntry[] {
 
 /**
  * The manifest's bytes, as stored: deterministic for the same entries. A v1 manifest keeps each
- * file's path, size, hash and type; a v2 one (a disk version, R2d step 3) every field.
+ * file's path, size, hash and type; a v2 one (a disk version) every field.
  */
 export function encodeManifest(
   entries: readonly FolderEntry[],
@@ -196,6 +197,7 @@ export async function commitFolderVersion(
     return await ctx.store.tx(async (t) => {
       // The session first, then the quota, then the artifact (the module's lock order).
       await lockedSession(t, input.sessionId);
+      const workspaceId = await workspaceOfSession(t, input.sessionId);
       await t.lockArtifactQuota();
       const shas = [...files.keys()];
       const referenced = await t.referencedArtifactContent(shas);
@@ -251,6 +253,8 @@ export async function commitFolderVersion(
           createdAt,
           updatedAt: createdAt,
           environmentId: null,
+          workspaceId,
+          audience: null,
         };
         await t.insertArtifact(row, version);
       }
@@ -280,7 +284,7 @@ export async function commitFolderVersion(
     });
   } catch (error) {
     // Nothing references the manifest: it was garbage from the start.
-    await ctx.blobs.delete(key).catch(() => undefined);
+    await discardBlobs(ctx, [key]);
     throw error;
   }
 }

@@ -49,13 +49,14 @@ describe("starter template", () => {
     ]);
     expect(files[".env/auth.json"]).toBeUndefined();
     expect(files["src/index.ts"]).toBeUndefined();
-    expect(files["src/main.ts"]).toContain("client.agentManifests.save({ agent, runtime })");
-    expect(files["src/main.ts"]).toContain("client.agents.put(agent.id, { manifest: agent.id })");
-    expect(files["src/main.ts"]).not.toMatch(/saveAgent|environments/);
+    expect(files["src/main.ts"]).toContain("client.agents.publish({ agent, runtime })");
+    expect(files["src/main.ts"]).toContain('client.createSession({ agent: agents[0]!.id, message: "Say hello." })');
+    expect(files["src/main.ts"]).not.toMatch(/saveAgent|environments|agentManifests|agents\.put/);
     expect(files["src/main.ts"]).not.toMatch(/createActionHandler|createServer|NYLORUN_ACTIONS_URL/);
-    // No tools: a code tool would be refused on save, and an HTTP tool needs a service.
-    expect(files["agents/assistant/agent.ts"]).not.toMatch(/^[^/\n]*\.tools\(/m);
-    expect(files["agents/assistant/agent.ts"]).toContain("http({");
+    // No tools: a code tool would be refused on save, and a remote MCP server needs a service.
+    expect(files["agents/assistant/agent.ts"]).not.toMatch(/^[^/\n]*\.(tools|mcp)\(/m);
+    expect(files["agents/assistant/agent.ts"]).toContain(".mcp({");
+    expect(files["agents/assistant/agent.ts"]).not.toContain("http(");
     expect(files["agents/assistant/agent.ts"]).toContain("@nylorun/agents");
     expect(files["agents/assistant/agent.ts"]).not.toMatch(/\bmodel\s*:/);
     expect(files["README.md"]).toContain("8787");

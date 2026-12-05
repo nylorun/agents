@@ -1,6 +1,7 @@
 import type { AgentTool } from "./agent.js";
 import type {
   McpServerManifest,
+  PluginManifest,
   SkillManifest,
 } from "./manifest.js";
 import type { ToolDefinition } from "./tool.js";
@@ -14,8 +15,8 @@ export interface SkillFileSource {
   readonly size: number;
   read(): Promise<Uint8Array>;
   /**
-   * The bytes as a stream, for a file too large to hold in memory (an org's skill of a gigabyte,
-   * ADR-93). When present, the client's upload sends it instead of `read()`'s bytes. Each call
+   * The bytes as a stream, for a file too large to hold in memory (an org's skill of a gigabyte).
+   * When present, the client's upload sends it instead of `read()`'s bytes. Each call
    * opens a new stream.
    */
   stream?(): ReadableStream<Uint8Array>;
@@ -38,4 +39,6 @@ export interface PartDeclaration<Info = unknown> {
    */
   readonly skillSecrets?: Readonly<Record<string, readonly string[]>>;
   readonly mcpServers?: Readonly<Record<string, McpServerManifest>>;
+  /** Agent Plugins mounted whole, with their `files`; the files' bytes are in `skillFiles`. */
+  readonly plugins?: readonly PluginManifest[];
 }

@@ -63,7 +63,7 @@ async function tenant(settings: Record<string, unknown>) {
       await deploy(runtime.url, runtime.headers(), Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build(), { id, labels });
       const before = seen.length;
       sessions += 1;
-      const session = await client.createSession({ id: `s${sessions}`, agent: id, ownerUserId: owner });
+      const session = await client.createSession({ id: `s${sessions}`, agent: "bot", workspace: id, ownerUserId: owner });
       await session.input("hi", { idempotencyKey: `m${sessions}` });
       for (let attempt = 0; attempt < 400; attempt += 1) {
         const view = await session.inspect();

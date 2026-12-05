@@ -1,9 +1,10 @@
 /**
- * Opening sessions in the dashboard, in Chromium (protocol 16): a session an
- * application created on an Agent (another owner, info) opens and shows its
- * history, and a flow's child session, which runs on the flow's Agent with the
- * embedded agent's loop, opens from the Workflow tree. Only "New session"
- * creates a session, on the Agent picked.
+ * Opening sessions in the dashboard, in Chromium (protocol 19): a session an
+ * application created (another owner, info) opens at `/sessions/<id>` and shows
+ * its history, and a flow's child session, which runs the flow's version in the
+ * flow's workspace with the embedded agent's loop, opens from the Workflow tree.
+ * Only Studio's New session creates a session: the agent and version picked, in
+ * a workspace of its own, an existing one or an earlier session's.
  *
  * Run with `npm run test:e2e` (builds first). Not part of `npm run check`:
  * it needs Playwright's Chromium (`npx playwright install chromium`).
@@ -22,12 +23,17 @@ const ADMIN_KEY = "e".repeat(64);
 const TENANT = "tn_00000000000000000000000001";
 const WEB_ROOT = fileURLToPath(new URL("../dist/web", import.meta.url));
 
-/** Agents: `orders` (made from manifest `orders` v1, which has a v2), `shipping` (a flow). */
+/**
+ * Agents (definitions): `orders` (v1 and v2, its latest) and `shipping` (a flow). Workspaces:
+ * `ws-orders` and `ws-flow`, whose sandboxes run `orders@1` and `shipping@1`, and `ws-guarded`,
+ * guarded for another owner: Studio's sessions may not run in it.
+ */
 const AGENT = "orders";
 const FLOW = "shipping";
-/** An Agent guarded for another owner: Studio's sessions may not run on it. */
-const GUARDED = "bob-orders";
-/** The agent a flow embeds: its child session runs on the flow's Agent. */
+const WORKSPACE = "ws-orders";
+const FLOW_WORKSPACE = "ws-flow";
+const GUARDED = "ws-guarded";
+/** The agent a flow embeds: its child session runs the flow's version, in the flow's workspace. */
 const CHILD_AGENT = "logistics-planner";
 const ALICE_SESSION = "s-alice";
 const FLOW_SESSION = "s-flow";
@@ -88,7 +94,7 @@ const manifestView = (name: string, version: number, harness: object) => ({
   name,
   version,
   hash: `${name}-${version}`,
-  manifest: { manifestSchemaVersion: 8, name, harness, runtime: { kind: "virtual" } },
+  manifest: { manifestSchemaVersion: 8, name, harness, runtime: { kind: "none" } },
   savedBy: { actor: "application" },
   createdAt: time,
   agents: 1,
@@ -97,35 +103,35 @@ const MANIFESTS: Record<string, Record<number, ReturnType<typeof manifestView>>>
   orders: { 1: manifestView("orders", 1, ordersLoop), 2: manifestView("orders", 2, ordersLoop) },
   shipping: { 1: manifestView("shipping", 1, flowLoop) },
 };
-const agentView = (id: string, manifest: string, fields: Record<string, unknown> = {}) => ({
-  id,
-  manifest,
-  resolvedVersion: 1,
-  manifestHash: "h",
-  tracking: manifest.includes("@") ? "pinned" : "tracking",
-  kind: "virtual",
-  harness: "nylorun",
-  owner: null,
-  labels: {},
-  state: "sleeping",
-  attention: [],
-  desired: "on",
-  compute: { state: "ready" },
-  runtime: { resources: { cpus: 1, memory: "1024MiB" }, network: { allowedHosts: [] }, harness: "nylorun", lifecycle: {} },
-  limits: {
-    artifacts: { fileBytes: 1, totalBytes: 1 },
-    skills: { totalBytes: 1 },
-    disk: { versionBytes: 1, versionEntries: 1 },
-  },
-  sessions: [],
-  slots: [],
-  disk: { latestVersion: null, operation: null },
-  forkedFrom: null,
-  lastUsedAt: time,
-  createdAt: time,
-  updatedAt: time,
-  ...fields,
-});
+/** A workspace as `GET /v1/workspaces/{id}` answers it, its sandbox last pointed at `pin` (`name@n`). */
+const workspaceView = (id: string, pin: string | null, fields: Record<string, unknown> = {}) => {
+  const [name, version] = pin ? pin.split("@") : [];
+  return {
+    id,
+    owner: null,
+    state: "sleeping",
+    attention: [],
+    desired: "on",
+    compute: { state: "ready" },
+    limits: {
+      artifacts: { fileBytes: 1, totalBytes: 1 },
+      skills: { totalBytes: 1 },
+      disk: { versionBytes: 1, versionEntries: 1 },
+    },
+    sessions: [] as unknown[],
+    disk: null,
+    lastUsedAt: time,
+    createdAt: time,
+    updatedAt: time,
+    keep: true,
+    metadata: {},
+    kind: "none",
+    sandbox: null,
+    sandboxAgent: name ? { name, version: Number(version) } : null,
+    deleteAt: null,
+    ...fields,
+  };
+};
 
 /** Session creation identity as the Runtime compares it (no requestId). */
 function identity(creation: Creation): string {
@@ -160,7 +166,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     [
       ALICE_SESSION,
       {
-        creation: { agent: AGENT, ownerUserId: "app:alice", info: { tier: "gold" } },
+        creation: { agent: "orders@1", workspace: WORKSPACE, ownerUserId: "app:alice", info: { tier: "gold" } },
         items: [
           event(ALICE_SESSION, "command.message", { type: "message", content: "Where is order 42?" }),
           // The model call the Usage tab lists as eff_1.
@@ -169,6 +175,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
             text: "Order 42 ships today.",
             toolCalls: [],
             effectId: "eff_1",
+            usage: { inputTokens: 1234, cachedTokens: 200, cacheWriteTokens: 0, outputTokens: 567 },
           }),
           event(ALICE_SESSION, "turn.completed", { output: "Order 42 ships today." }),
         ],
@@ -177,7 +184,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     [
       FLOW_SESSION,
       {
-        creation: { agent: FLOW, ownerUserId: "app:alice" },
+        creation: { agent: "shipping@1", workspace: FLOW_WORKSPACE, ownerUserId: "app:alice" },
         items: [
           event(FLOW_SESSION, "node.started", { path: CHILD_AGENT, kind: "agent", key: CHILD_AGENT }),
           event(FLOW_SESSION, "node.agent", { path: CHILD_AGENT, sessionId: CHILD_SESSION, turnId: "t1" }),
@@ -187,15 +194,15 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     [
       CHILD_SESSION,
       {
-        // A flow's child session runs on the flow's Agent.
-        creation: { agent: FLOW, ownerUserId: "app:alice" },
+        // A flow's child session runs the flow's version, in the flow's workspace.
+        creation: { agent: "shipping@1", workspace: FLOW_WORKSPACE, ownerUserId: "app:alice" },
         items: [event(CHILD_SESSION, "turn.completed", { output: "Route via Rotterdam." })],
       },
     ],
     [
       FILES_SESSION,
       {
-        creation: { agent: AGENT, ownerUserId: "app:alice" },
+        creation: { agent: "orders@1", workspace: WORKSPACE, ownerUserId: "app:alice" },
         items: [
           event(FILES_SESSION, "command.message", {
             type: "message",
@@ -235,16 +242,27 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       ? { configured: true, source: "session", ...choice, choice }
       : { configured: true, source: "tenant", provider: "openai", model: "gpt-test" };
   };
-  const agentOf = (id: string) => String(sessions.get(id)!.creation.agent);
-  const manifestOf = (agentId: string) => (agentId === FLOW ? "shipping" : "orders");
+  /** The agent version a session pinned: the one it names, else that agent's latest. */
+  const pinOf = (id: string) => {
+    const [name, version] = String(sessions.get(id)!.creation.agent).split("@");
+    const latest = Math.max(...Object.keys(MANIFESTS[name!] ?? { 1: 0 }).map(Number));
+    const n = Number(version ?? latest);
+    return { name: name!, version: n, hash: `${name}-${n}` };
+  };
+  /** The workspace a session runs in: the one it names (a session id names that session's), else its own. */
+  const workspaceOf = (id: string): string => {
+    const named = sessions.get(id)!.creation.workspace;
+    if (typeof named !== "string") return `ws_${id.slice(0, 8)}`;
+    return sessions.has(named) ? workspaceOf(named) : named;
+  };
   const view = (id: string) => {
     const creation = sessions.get(id)!.creation;
     return {
       id,
-      agentId: creation.agent,
+      agent: pinOf(id),
+      workspace: workspaceOf(id),
+      metadata: creation.metadata ?? {},
       ownerUserId: creation.ownerUserId,
-      manifest: { name: manifestOf(agentOf(id)), version: 1 },
-      manifestHash: "h",
       harness: "nylorun",
       status: "idle",
       activeTurnId: null,
@@ -253,17 +271,27 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       uncertainEffects: [],
     };
   };
-  const agents = () =>
-    [
-      agentView(AGENT, "orders"),
-      agentView(FLOW, "shipping"),
-      agentView(GUARDED, "orders@1", { owner: "app:bob" }),
-    ].map((agent) => ({
-      ...agent,
-      sessions: [...sessions]
-        .filter(([, s]) => s.creation.agent === agent.id)
-        .map(([id, s]) => ({ id, ownerUserId: s.creation.ownerUserId, status: "idle", activeTurnId: null })),
-    }));
+  /** A session as `GET /v1/sessions` lists it: its summary only (the SDK parses it strictly). */
+  const summary = (id: string) => {
+    const { id: _, agent, workspace, metadata, ownerUserId, status, activeTurnId } = view(id);
+    return { id, agent, workspace, metadata, ownerUserId, status, activeTurnId };
+  };
+  const workspaces = () => {
+    const sessionsIn = (workspace: string) =>
+      [...sessions.keys()]
+        .filter((id) => workspaceOf(id) === workspace)
+        .map((id) => ({ id, ownerUserId: sessions.get(id)!.creation.ownerUserId, status: "idle", activeTurnId: null }));
+    const own = [...sessions.keys()]
+      .map(workspaceOf)
+      .filter((id, index, all) => id.startsWith("ws_") && all.indexOf(id) === index)
+      .map((id) => workspaceView(id, null, { keep: false, deleteAt: "2027-01-01T00:00:00.000Z" }));
+    return [
+      workspaceView(WORKSPACE, "orders@1", { metadata: { team: "support" } }),
+      workspaceView(FLOW_WORKSPACE, "shipping@1"),
+      workspaceView(GUARDED, "orders@1", { owner: "app:bob" }),
+      ...own,
+    ].map((workspace) => ({ ...workspace, sessions: sessionsIn(workspace.id) }));
+  };
   const protocol = {
     min: PROTOCOL_VERSION,
     max: PROTOCOL_VERSION,
@@ -285,15 +313,28 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     };
     if (path === "/health") return send(200, { status: "ok", protocol });
     if (path === "/v1/tenant") return send(200, { tenant: { id: TENANT, name: "orders" } });
-    if (path === "/v1/agents") return send(200, { agents: agents() });
-    const agentMatch = /^\/v1\/agents\/([^/]+)$/u.exec(path);
-    if (agentMatch) {
-      const found = agents().find((agent) => agent.id === decodeURIComponent(agentMatch[1]!));
-      return found ? send(200, found) : send(404, { code: "not_found", message: "Agent not found" });
+    if (path === "/v1/workspaces") return send(200, { workspaces: workspaces() });
+    const workspaceMatch = /^\/v1\/workspaces\/([^/]+)$/u.exec(path);
+    if (workspaceMatch) {
+      const found = workspaces().find((workspace) => workspace.id === decodeURIComponent(workspaceMatch[1]!));
+      return found ? send(200, found) : send(404, { code: "not_found", message: "Workspace not found" });
     }
-    if (path === "/v1/agent-manifests")
+    if (path === "/v1/agents")
       return send(200, { manifests: [MANIFESTS.orders![2], MANIFESTS.shipping![1]] });
-    const manifestMatch = /^\/v1\/agent-manifests\/([^/]+)(?:\/versions\/(\d+))?$/u.exec(path);
+    const versionsMatch = /^\/v1\/agents\/([^/]+)\/versions$/u.exec(path);
+    if (versionsMatch) {
+      const versions = MANIFESTS[versionsMatch[1]!]!;
+      const numbers = Object.keys(versions).map(Number).sort((a, b) => b - a);
+      return send(200, {
+        name: versionsMatch[1],
+        latest: numbers[0],
+        versions: numbers.map((n) => {
+          const { manifest: _, name: __, ...rest } = versions[n]!;
+          return rest;
+        }),
+      });
+    }
+    const manifestMatch = /^\/v1\/agents\/([^/]+)(?:\/versions\/(\d+))?$/u.exec(path);
     if (manifestMatch) {
       const versions = MANIFESTS[manifestMatch[1]!]!;
       return send(200, versions[Number(manifestMatch[2] ?? Math.max(...Object.keys(versions).map(Number)))]);
@@ -301,12 +342,8 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
     if (path === "/v1/sessions" && sessionReads) {
       assert.match(query, /(?:^|&)limit=200(?:&|$)/u);
       return send(200, {
-        sessions: [...sessions].map(([id, s]) => ({
-          id,
-          agentId: s.creation.agent,
-          ownerUserId: s.creation.ownerUserId,
-          status: "idle",
-          activeTurnId: null,
+        sessions: [...sessions.keys()].map((id) => ({
+          ...summary(id),
           lastTurnId: null,
           createdAt: SESSION_TIMES[id]?.createdAt ?? time,
           lastEventAt: SESSION_TIMES[id]?.lastEventAt ?? null,
@@ -319,18 +356,18 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       const id = decodeURIComponent(usageMatch[1]!);
       const asOf = "2026-10-15T11:00:00.000Z";
       if (usageMatch[2] === "manifest") {
-        const agentId = agentOf(id);
+        const pin = pinOf(id);
         // The loop each session pinned: a flow's child runs its embedded agent's.
         const manifest =
           id === CHILD_SESSION
             ? flowLoop.agents[CHILD_AGENT]
-            : agentId === FLOW
+            : pin.name === FLOW
               ? { id: "shipping", ...flowLoop }
               : { manifestSchemaVersion: 7, id: "orders", ...ordersLoop };
         return send(200, {
           sessionId: id,
-          agentId,
-          definition: { name: manifestOf(agentId), version: 1 },
+          agentId: workspaceOf(id),
+          definition: { name: pin.name, version: pin.version },
           manifestHash: "h",
           manifest,
         });
@@ -378,16 +415,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
         ],
       });
     }
-    if (path === "/v1/sessions")
-      return send(200, {
-        sessions: [...sessions].map(([id, s]) => ({
-          id,
-          agentId: s.creation.agent,
-          ownerUserId: s.creation.ownerUserId,
-          status: "idle",
-          activeTurnId: null,
-        })),
-      });
+    if (path === "/v1/sessions") return send(200, { sessions: [...sessions.keys()].map(summary) });
     if (req.method === "POST" && path === "/v1/artifacts") {
       const params = new URLSearchParams(query);
       const contentType = req.headers["content-type"] ?? "";
@@ -440,6 +468,15 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
         puts.push({ id, body });
         if (session && identity(session.creation) !== identity(body))
           return send(409, { code: "request_rejected", message: "Session already exists with different creation parameters" });
+        // The flow's workspace runs a turn of the flow's version: another version waits.
+        const named = typeof body.workspace === "string" && sessions.has(body.workspace) ? workspaceOf(body.workspace) : body.workspace;
+        if (!session && named === FLOW_WORKSPACE && !String(body.agent).startsWith(FLOW))
+          return send(409, {
+            status: "rejected",
+            code: "workspace_sandbox_mismatch",
+            message: `Workspace ${FLOW_WORKSPACE}'s sandbox runs shipping@1 for session ${FLOW_SESSION}, and ${body.agent} needs other sandbox settings (harness).`,
+            fix: "Wait for those turns to end, or cancel them, then send again; or open this session in another workspace.",
+          });
         if (!session) sessions.set(id, { creation: body, items: [] });
         return send(200, view(id));
       }
@@ -452,10 +489,12 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       return send(200, view(id));
     }
     if (path === "/v1/tenant/credential-coverage") {
-      const { agentId } = JSON.parse(raw) as { agentId: string };
-      coverage.push(agentId);
+      const { agent, workspace } = JSON.parse(raw) as { agent: string; workspace: string };
+      coverage.push(`${agent} in ${workspace}`);
+      const [name, version] = agent.split("@");
       return send(200, {
-        agentId,
+        agent: { name, version: Number(version ?? 1) },
+        workspace,
         complete: false,
         entries: [
           {
@@ -535,8 +574,8 @@ async function withStudio(
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(url);
-    // The Tenant's root opens its Agents.
-    await page.waitForURL(new RegExp(`/tenants/${TENANT}(?:/agents)?$`, "u"));
+    // The Tenant's root opens its sessions.
+    await page.waitForURL(new RegExp(`/tenants/${TENANT}/sessions$`, "u"));
     await run({
       page,
       studioUrl: studio.url,
@@ -554,26 +593,35 @@ async function withStudio(
   }
 }
 
-test("a session an application created for another owner, on an Agent and with info, opens with its history", async () => {
+test("a session an application created for another owner, in a workspace and with info, opens with its history", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Where is order 42?" }).waitFor();
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
-    await page.getByRole("link", { name: `Agent: ${AGENT}`, exact: true }).waitFor();
+    await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
     assert.equal(await page.getByText("Runtime HTTP 409").count(), 0);
     assert.deepEqual(puts, [], "opening an existing session never PUTs it");
   });
 });
 
+test("a session's page under its workspace, from before, opens its own page", async () => {
+  await withStudio(async ({ page, studioUrl, puts }) => {
+    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${WORKSPACE}/sessions/${ALICE_SESSION}?inspector=usage`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}?inspector=usage`);
+    await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
+    assert.deepEqual(puts, []);
+  });
+});
+
 test("a session id nobody created is not found, and is not created", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/s-missing`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/s-missing`);
     await page.getByRole("heading", { name: "Session not found" }).waitFor();
     assert.deepEqual(puts, []);
   });
 });
 
-test("an agent or session segment that does not decode is not found, and the next route opens", async () => {
+test("an agent, workspace or session segment that does not decode is not found, and the next route opens", async () => {
   await withStudio(async ({ page, puts }) => {
     // The server answers 400 for an undecodable path, so only in-app
     // navigation (a link, an embedder's `navigate`) reaches one.
@@ -584,50 +632,86 @@ test("an agent or session segment that does not decode is not found, and the nex
       }, `/tenants/${TENANT}${path}`);
     await visit("/agents/%E0");
     await page.getByRole("heading", { name: "Agent not found" }).waitFor();
-    await visit(`/agents/${AGENT}/sessions/%E0`);
-    await page.getByRole("heading", { name: "Session not found" }).waitFor();
+    await visit("/workspaces/%E0");
+    await page.getByRole("heading", { name: "Workspace not found" }).waitFor();
     await visit("/sessions/%E0%A4%A");
     await page.getByText("This Tenant has no session %E0%A4%A.").waitFor();
     assert.equal(await page.getByText("Something went wrong in this view").count(), 0);
-    await visit(`/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await visit(`/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     assert.deepEqual(puts, []);
   });
 });
 
-test("Studio opens on its Agents; each opens its page, which lists its sessions", async () => {
+test("Studio opens on its sessions; the sidebar opens sessions and agents, and a session's workspace filters the list", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions`);
+    // Every session, with the version it pinned and its workspace.
+    const main = page.getByRole("main");
+    const row = main.locator("tbody tr", { hasText: ALICE_SESSION });
+    await row.getByRole("link", { name: "orders@1", exact: true }).waitFor();
+    await row.getByRole("link", { name: WORKSPACE, exact: true }).waitFor();
     const sidebar = page.locator("[data-sidebar=sidebar]");
-    // A flow's child session runs on the flow's Agent.
-    await sidebar.locator(`a[href$="/agents/${FLOW}"]`).click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}`);
+    // Recent sessions; agents with their latest version; no workspaces.
+    await sidebar.locator(`a[href$="/sessions/${ALICE_SESSION}"]`).waitFor();
+    await sidebar.locator(`a[href$="/agents/${AGENT}"]`, { hasText: "v2" }).waitFor();
+    assert.equal(await sidebar.locator(`a[href*="workspace"]`).count(), 0);
+    // A flow's child session runs in the flow's workspace.
+    await main.locator("tbody tr", { hasText: FLOW_SESSION }).getByRole("link", { name: FLOW_WORKSPACE, exact: true }).first().click();
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
     await page.getByRole("tab", { name: "Sessions", exact: true, selected: true }).waitFor();
     await page.getByRole("link", { name: FLOW_SESSION, exact: true }).waitFor();
     await page.getByRole("link", { name: CHILD_SESSION, exact: true }).waitFor();
-    // An Agent's page lists the sessions on it; none is special.
-    await sidebar.locator(`a[href$="/agents/${AGENT}"]`).click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}`);
-    await page.getByRole("heading", { name: AGENT, exact: true }).waitFor();
+    // One workspace's header, above the sessions in it; none is special.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/workspaces/${WORKSPACE}`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
+    await page.getByRole("heading", { name: WORKSPACE, exact: true }).waitFor();
     await page.getByRole("link", { name: FILES_SESSION, exact: true }).waitFor();
     await page.getByRole("link", { name: ALICE_SESSION, exact: true }).click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
+    // The agent's page lists the sessions on each version.
+    await sidebar.locator(`a[href$="/agents/${AGENT}"]`).click();
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}`);
+    await page.getByRole("tab", { name: "Sessions", exact: true }).click();
+    await page.waitForURL(/view=sessions/u);
+    // v2 is shown, its latest: no session runs it; on any version, the two on v1.
+    await page.getByText("No session runs v2.").waitFor();
+    await page.getByRole("tabpanel", { name: "Sessions" }).getByRole("button", { name: "Filter by version" }).click();
+    await page.getByRole("menuitemradio", { name: "Any" }).click();
+    await page.getByRole("complementary").getByRole("link", { name: ALICE_SESSION, exact: true }).waitFor();
   });
 });
 
-test("an Agent's sessions show each one's last activity, newest first", async () => {
+test("the sessions list filters by agent, workspace and status from its query", async () => {
+  await withStudio(async ({ page, studioUrl }) => {
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?agent=${FLOW}`);
+    const rows = page.getByRole("main").locator("tbody tr");
+    await rows.filter({ has: page.getByRole("link", { name: FLOW_SESSION, exact: true }) }).waitFor();
+    assert.equal(await rows.count(), 2);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
+    await rows.filter({ hasText: FILES_SESSION }).waitFor();
+    assert.deepEqual((await rows.locator("td:first-child").allTextContents()).sort(), [ALICE_SESSION, FILES_SESSION]);
+    // The kept workspaces' sessions: a session's own workspace is not kept.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspaces=kept&agent=${FLOW}`);
+    await rows.filter({ has: page.getByRole("link", { name: FLOW_SESSION, exact: true }) }).waitFor();
+    assert.equal(await rows.count(), 2);
+    assert.equal(await page.getByRole("tablist", { name: "Workspace tabs" }).count(), 0);
+  });
+});
+
+test("a workspace's sessions show each one's last activity, newest first", async () => {
   await withStudio(
     async ({ page, studioUrl }) => {
-      await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}`);
+      await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
       const order = () =>
-        page.$$eval("tbody tr", (rows) => rows.map((row) => row.querySelector("td")?.textContent ?? ""));
+        page.$$eval("main tbody tr", (rows) => rows.map((row) => row.querySelector("td")?.textContent ?? ""));
       await page.getByRole("link", { name: ALICE_SESSION, exact: true }).waitFor();
-      await page.locator("tbody tr", { hasText: FILES_SESSION }).locator("time").waitFor();
+      await page.locator("main tbody tr", { hasText: FILES_SESSION }).locator("time").waitFor();
       assert.deepEqual(await order(), [ALICE_SESSION, FILES_SESSION]);
       // A session with no events counts from when it opened.
       assert.equal(
-        await page.locator("tbody tr", { hasText: FILES_SESSION }).locator("time").getAttribute("datetime"),
+        await page.locator("main tbody tr", { hasText: FILES_SESSION }).locator("time").getAttribute("datetime"),
         SESSION_TIMES[FILES_SESSION]!.createdAt,
       );
     },
@@ -637,16 +721,16 @@ test("an Agent's sessions show each one's last activity, newest first", async ()
 
 test("a Runtime without session reads shows sessions with no times", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
     await page.getByRole("link", { name: ALICE_SESSION, exact: true }).waitFor();
     await page.getByRole("columnheader", { name: /Last activity/u }).waitFor();
-    assert.equal(await page.locator("tbody time").count(), 0);
+    assert.equal(await page.locator("main tbody time").count(), 0);
   });
 });
 
 test("a session's inspector hides and shows, and stays as it was left", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.getByRole("tab", { name: "Events", exact: true }).waitFor();
     await page.getByRole("button", { name: "Hide inspector" }).click();
     await page.getByRole("button", { name: "Show inspector" }).waitFor();
@@ -662,8 +746,10 @@ test("a session's inspector hides and shows, and stays as it was left", async ()
 
 test("the Events tab exports the events its filters show, as JSON or CSV, named for the session", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}?inspector=events`);
-    await page.getByText("3 total", { exact: true }).waitFor();
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}?inspector=events`);
+    // Every layer's events: the person's, the agent's and the Runtime's.
+    await page.getByRole("radio", { name: "All", exact: true }).click();
+    await page.getByText("3 of 3", { exact: true }).waitFor();
     const shown = await page.locator("tbody tr").count();
     assert.equal(shown, 3);
 
@@ -692,7 +778,7 @@ test("the Events tab exports the events its filters show, as JSON or CSV, named 
 test("a chat message's ⋯ menu shows on hover, copies its text and opens its event", async () => {
   await withStudio(async ({ page, studioUrl }) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: studioUrl });
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     const message = page.locator("article", { hasText: "Order 42 ships today." });
     const menu = message.getByRole("button", { name: "Assistant message options" });
     await menu.waitFor();
@@ -721,7 +807,7 @@ test("a chat message's ⋯ menu shows on hover, copies its text and opens its ev
 
 test("a chat message shows its time only while it is hovered", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     const message = page.locator("article", { hasText: "Where is order 42?" });
     const stamp = message.locator("time");
     await stamp.waitFor({ state: "attached" });
@@ -739,19 +825,24 @@ test("a chat message shows its time only while it is hovered", async () => {
   });
 });
 
-test("a session's Usage tab is one ledger of the session, its turns and each model call", async () => {
+test("a session's Usage tab sets the context at the last call beside what the session sent, then each call", async () => {
   await withStudio(
     async ({ page, studioUrl }) => {
-      await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
-      await page.getByRole("tab", { name: "Usage", exact: true }).click();
+      await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
+      // The header's chip: the context the agent sent at its last call, from its events; it opens Usage.
+      await page.getByRole("button", { name: /1\.4k in context/u }).click();
       await page.waitForURL(/inspector=usage/u);
       const panel = page.getByRole("tabpanel");
-      // The session: tokens and cost by kind, adding up to the total.
+      // The session: the context at the last call beside what the session sent.
       const session = panel.getByRole("region", { name: "Session" });
-      await session.getByText("1 model call · 4.2s model time · 1 turn").waitFor();
-      const rows = session.locator("tbody tr");
+      await session.getByText("Context at last call").waitFor();
+      assert.match((await session.textContent()) ?? "", /Context at last call1,434 tokens.*Call #1 · gpt-test · peak 1\.4k at #1/u);
+      assert.match((await session.textContent()) ?? "", /Sent this session\$0\.0123 · 2,001 tokens/u);
+      await session.getByText("1 call · 1 turn · 4.2s model time").waitFor();
+      // Tokens and cost by kind, adding up to the total.
+      const kinds = panel.getByRole("region", { name: "By token kind" });
       assert.deepEqual(
-        (await rows.allTextContents()).map((text) => text.replace(/\s+/gu, " ").trim()),
+        (await kinds.locator("tbody tr").allTextContents()).map((text) => text.replace(/\s+/gu, " ").trim()),
         [
           "Cached input20010%$0.00022%",
           "Uncached input1,23462%$0.008166%",
@@ -759,12 +850,17 @@ test("a session's Usage tab is one ledger of the session, its turns and each mod
           "Total2,001$0.0123",
         ],
       );
-      await session.getByText("Output includes 50 reasoning tokens.").waitFor();
-      // The turn, then its call, with the same columns.
-      const calls = panel.getByRole("region", { name: "Model calls" }).locator("tbody tr");
+      await kinds.getByText("Output includes 50 reasoning tokens.").waitFor();
+      // One bar per call, in tokens or, with the $ switch, in cost.
+      const chart = panel.getByRole("region", { name: "Model calls chart" });
+      await chart.getByRole("img", { name: /Tokens of each of 1 model calls; the largest is call 1, 2\.0k/u }).waitFor();
+      await chart.getByRole("radio", { name: "Show cost" }).click();
+      await chart.getByRole("img", { name: /Cost of each of 1 model calls; the largest is call 1, \$0\.0123/u }).waitFor();
+      // The turn, then its call, with the context each sent.
+      const calls = panel.getByRole("region", { name: "Calls by turn" }).locator("tbody tr");
       assert.equal(await calls.count(), 2);
-      assert.match((await calls.nth(0).textContent()) ?? "", /Turn 1.*gpt-test.*1 call.*200.*1,234.*567.*2,001.*4\.2s.*\$0\.0123/u);
-      assert.match((await calls.nth(1).textContent()) ?? "", /#1.*gpt-test.*200.*1,234.*567.*2,001.*4\.2s.*\$0\.0123/u);
+      assert.match((await calls.nth(0).textContent()) ?? "", /Turn 1.*1 call.*gpt-test.*peak 1\.4k.*200.*1,234.*567.*4\.2s.*\$0\.0123/u);
+      assert.match((await calls.nth(1).textContent()) ?? "", /#1.*gpt-test.*1,434.*200.*1,234.*567.*4\.2s.*\$0\.0123/u);
       // The call's model in its own column, with its provider on hover.
       assert.equal(await calls.nth(1).getByRole("cell", { name: "gpt-test" }).getAttribute("title"), "openai · gpt-test");
       // Its menu opens the call's event in the Events tab.
@@ -782,7 +878,7 @@ test("a session's Usage tab is one ledger of the session, its turns and each mod
 test("the composer's model picker sets the model of this session only, never the Tenant's", async () => {
   await withStudio(
     async ({ page, studioUrl, modelWrites }) => {
-      await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+      await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
       const trigger = page.getByRole("button", { name: "This session's model" });
       await trigger.getByText("Tenant model").waitFor();
       assert.match((await trigger.textContent()) ?? "", /GPT Test.*OpenAI/u);
@@ -814,7 +910,7 @@ test("the composer's model picker sets the model of this session only, never the
 
 test("a Runtime without session-model shows no model picker", async () => {
   await withStudio(async ({ page, studioUrl, modelWrites }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.getByRole("textbox").first().waitFor();
     await page.getByRole("button", { name: "Send" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "This session's model" }).count(), 0);
@@ -822,67 +918,184 @@ test("a Runtime without session-model shows no model picker", async () => {
   });
 });
 
-test("a sidebar Agent's + opens a session on it, for the local developer, and none on one guarded for another owner", async () => {
-  await withStudio(async ({ page, puts, coverage }) => {
-    const sidebar = page.locator("[data-sidebar=sidebar]");
-    // A session always runs on one Agent: it starts from its Agent, never from a menu of them.
-    assert.equal(await sidebar.getByRole("button", { name: "New session", exact: true }).count(), 0);
-    await sidebar.getByRole("button", { name: `New session on ${GUARDED}` }).waitFor({ state: "attached" });
-    assert.equal(await sidebar.getByRole("button", { name: `New session on ${GUARDED}` }).isDisabled(), true);
-    await sidebar.locator(`a[href$="/agents/${AGENT}"]`).hover();
-    await sidebar.getByRole("button", { name: `New session on ${AGENT}`, exact: true }).click();
+test("a workspace's New session here opens a session in it, for the local developer, and none in one guarded for another owner", async () => {
+  await withStudio(async ({ page, studioUrl, puts, coverage }) => {
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${GUARDED}`);
+    const here = page.getByRole("button", { name: "New session here", exact: true });
+    await here.waitFor();
+    assert.equal(await here.isDisabled(), true);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${WORKSPACE}`);
+    await here.click();
+    // The picker, on the workspace and the agent its sandbox was last pointed at: Advanced
+    // options open on their own, so the workspace picked shows.
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    assert.equal(await sheet.getByRole("button", { name: /^Advanced options/u }).getAttribute("aria-expanded"), "true");
+    assert.equal(await sheet.getByRole("combobox", { name: "Workspace" }).inputValue(), WORKSPACE);
+    assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), AGENT);
+    await sheet.getByRole("button", { name: "Start" }).click();
     await page.getByRole("textbox", { name: "Message" }).waitFor();
-    await page.waitForURL(new RegExp(`/agents/${AGENT}/sessions/[0-9a-f-]{36}$`, "u"));
+    await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
     assert.equal(puts.length, 1);
     const { requestId: _id, ...body } = puts[0]!.body;
-    assert.deepEqual(body, { agent: AGENT, ownerUserId: "local-developer" });
-    // Its Manifest tab, under Deployed: where it runs, and what its tools get from the Agent's vault.
-    await page.getByRole("link", { name: `Agent: ${AGENT}`, exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Manifest", exact: true }).click();
-    await page.getByRole("tab", { name: "Deployed", exact: true }).click();
-    await page.waitForURL(/inspector=manifest&view=deployed/u);
-    const panel = page.getByRole("tabpanel", { name: "Deployed" });
-    await panel.getByText("orders v1", { exact: true }).waitFor();
+    // The agent its sandbox was last pointed at, at its latest version.
+    assert.deepEqual(body, { agent: AGENT, workspace: WORKSPACE, ownerUserId: "local-developer" });
+    // Its Agent tab's Workspace view: where it runs, and what its tools get from the workspace's vault.
+    await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Agent", exact: true }).click();
+    await page.getByRole("tab", { name: "Workspace", exact: true }).click();
+    await page.waitForURL(/inspector=agent&view=workspace/u);
+    const panel = page.getByRole("tabpanel", { name: "Workspace" });
+    await panel.getByText("orders v2", { exact: true }).waitFor();
     await panel.getByText("MCP server tickets", { exact: true }).waitFor();
     await panel.getByText("No credential", { exact: true }).waitFor();
-    assert.ok(coverage.includes(AGENT));
-    // Its manifest is older than the latest: the Agent moves by a fork.
-    await page.getByRole("tab", { name: "Declared", exact: true }).click();
-    await page.getByText("v2 is the latest", { exact: false }).waitFor();
+    assert.ok(coverage.includes(`orders@2 in ${WORKSPACE}`));
+    // It pinned the latest version when it opened, and keeps it.
+    await page.getByRole("tab", { name: "Version", exact: true }).click();
+    await page.getByRole("heading", { name: "Harness", exact: true }).waitFor();
   }, true);
 });
 
-test("an Agent's page starts a session on it", async () => {
-  await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}`);
-    await page.getByRole("main").getByRole("button", { name: "New session" }).click();
-    await page.getByRole("textbox", { name: "Message" }).waitFor();
-    await page.waitForURL(new RegExp(`/agents/${AGENT}/sessions/[0-9a-f-]{36}$`, "u"));
-    assert.equal(puts[0]!.body.agent, AGENT);
+test("New session asks the agent and the first message, and keeps the rest in Advanced options", async () => {
+  await withStudio(async ({ page, studioUrl, puts, uploads, commands }) => {
+    const sidebar = page.locator("[data-sidebar=sidebar]");
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    const advanced = sheet.getByRole("button", { name: /^Advanced options/u });
+    const open = async () => {
+      await page.goto(`${studioUrl}/tenants/${TENANT}/sessions`);
+      await sidebar.getByRole("button", { name: "New session", exact: true }).click();
+      await sheet.waitFor();
+    };
+    const body = (n: number) => {
+      const { requestId: _id, ...rest } = puts[n]!.body;
+      return rest;
+    };
+    const opened = () => decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+    // The default: the first agent's latest version in a workspace of its own, with the first
+    // message and a file. Advanced options are folded, and say so.
+    await open();
+    assert.equal(await advanced.getAttribute("aria-expanded"), "false");
+    await advanced.getByText("Its own workspace · Latest version", { exact: true }).waitFor();
+    assert.equal(await sheet.getByRole("combobox", { name: "Version" }).count(), 0);
+    await sheet.getByText("⌘/Ctrl+Enter starts the session.", { exact: true }).waitFor();
+    await sheet.locator('input[type="file"]').setInputFiles([
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("ship by Friday") },
+    ]);
+    await sheet.locator('[data-slot="attachment"]', { hasText: "notes.txt" }).getByText("14 B").waitFor();
+    await sheet.getByRole("textbox", { name: "Message" }).fill("Where is order 42?");
+    // ⌘/Ctrl+Enter starts it.
+    await sheet.getByRole("textbox", { name: "Message" }).press("ControlOrMeta+Enter");
+    await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
+    assert.deepEqual(body(0), { agent: AGENT, ownerUserId: "local-developer" });
+    assert.deepEqual(
+      uploads.map(({ query }) => query),
+      [`name=notes.txt&sessionId=${opened()}`],
+    );
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0]!.sessionId, opened());
+    assert.deepEqual(commands[0]!.body.parts, [
+      { type: "text", text: "Where is order 42?" },
+      { type: "file", artifactId: "art_1", version: 1 },
+    ]);
+    await page.getByRole("link", { name: /^Workspace: ws_/u }).waitFor();
+    // An earlier version, in an existing workspace found by its metadata, with the session's own;
+    // with no message, the session opens waiting for one.
+    await open();
+    await advanced.click();
+    await sheet.getByRole("combobox", { name: "Version" }).locator("option", { hasText: "Latest (v2)" }).waitFor({ state: "attached" });
+    await sheet.getByRole("combobox", { name: "Version" }).selectOption("1");
+    await sheet.getByRole("radio", { name: /An existing workspace/u }).check();
+    await sheet.getByRole("textbox", { name: "Find a workspace" }).fill("team=support");
+    await sheet.getByRole("combobox", { name: "Workspace" }).selectOption(WORKSPACE);
+    await sheet.getByText("Its sandbox runs orders@1", { exact: false }).waitFor();
+    await sheet.getByText("kept until deleted", { exact: false }).waitFor();
+    await sheet.getByRole("textbox", { name: "Metadata" }).fill("ticket=42");
+    // Folded again, the header names each choice that is not a default.
+    await advanced.click();
+    await advanced.getByText(`Workspace ${WORKSPACE} · v1 · 1 metadata key`, { exact: true }).waitFor();
+    await sheet.getByRole("button", { name: "Start" }).click();
+    await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
+    assert.deepEqual(body(1), { agent: "orders@1", workspace: WORKSPACE, metadata: { ticket: "42" }, ownerUserId: "local-developer" });
+    assert.equal(commands.length, 1);
+    await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
+    // An earlier session's workspace: named by that session's id.
+    await open();
+    await advanced.click();
+    await sheet.getByRole("radio", { name: /An earlier session's workspace/u }).check();
+    await sheet.getByRole("combobox", { name: "Session" }).selectOption(ALICE_SESSION);
+    await sheet.getByText(`Runs in ${WORKSPACE}`).waitFor();
+    await sheet.getByRole("button", { name: "Start" }).click();
+    await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
+    assert.deepEqual(body(2), { agent: AGENT, workspace: ALICE_SESSION, ownerUserId: "local-developer" });
+    await page.getByRole("link", { name: `Workspace: ${WORKSPACE}`, exact: true }).waitFor();
   });
 });
 
-test("a flow node in the Workflow tree opens its child session, which runs on the flow's Agent", async () => {
+test("New session with no agent yet says how to publish one, and asks nothing else", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}/sessions/${FLOW_SESSION}`);
+    await page.route(/\/v1\/agents$/u, (route) => route.fulfill({ json: { manifests: [] } }));
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions`);
+    await page.locator("[data-sidebar=sidebar]").getByRole("button", { name: "New session", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    const agent = sheet.getByRole("group", { name: "Agent" });
+    await agent.getByText("No agents yet", { exact: true }).waitFor();
+    await agent.getByText("nylorun apply", { exact: true }).waitFor();
+    for (const name of ["Message", "Metadata"])
+      assert.equal(await sheet.getByRole("textbox", { name }).count(), 0, name);
+    assert.equal(await sheet.getByRole("button", { name: /^Advanced options/u }).count(), 0);
+    assert.equal(await sheet.getByRole("button", { name: "Start" }).count(), 0);
+    // Create an agent opens Agents, where Upload folder publishes one.
+    await agent.getByRole("link", { name: "Create an agent" }).click();
+    await page.waitForURL((url) => url.pathname === `/tenants/${TENANT}/agents`);
+    await sheet.waitFor({ state: "detached" });
+    assert.deepEqual(puts, []);
+  });
+});
+
+test("a session refused for its workspace's sandbox shows the Runtime's fix, and opens nothing", async () => {
+  await withStudio(async ({ page, studioUrl, puts }) => {
+    // A workspace's New session here opens the picker on it, and on the agent its sandbox runs.
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
+    await page.getByRole("main").getByRole("button", { name: "New session here" }).click();
+    const sheet = page.getByRole("dialog", { name: "New session" });
+    assert.equal(await sheet.getByRole("combobox", { name: "Workspace" }).inputValue(), FLOW_WORKSPACE);
+    assert.equal(await sheet.getByRole("combobox", { name: "Agent" }).inputValue(), FLOW);
+    // Another agent while the flow's turn runs in it: refused, with what to do.
+    await sheet.getByRole("combobox", { name: "Agent" }).selectOption(AGENT);
+    await sheet.getByRole("button", { name: "Start" }).click();
+    const alert = sheet.getByRole("alert");
+    await alert.getByText(`Workspace ${FLOW_WORKSPACE}'s sandbox runs shipping@1`, { exact: false }).waitFor();
+    await alert.getByText("or open this session in another workspace", { exact: false }).waitFor();
+    assert.equal(puts.length, 1);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions?workspace=${FLOW_WORKSPACE}`);
+    // A workspace of its own instead.
+    await sheet.getByRole("radio", { name: /^Its own/u }).check();
+    await sheet.getByRole("button", { name: "Start" }).click();
+    await page.waitForURL(new RegExp(`/sessions/[0-9a-f-]{36}$`, "u"));
+    assert.equal(puts.length, 2);
+  });
+});
+
+test("a flow node in the Workflow tree opens its child session, which runs in the flow's workspace", async () => {
+  await withStudio(async ({ page, studioUrl, puts }) => {
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${FLOW_SESSION}`);
     // A workflow session opens on its Events tab's Progress view, the tree.
     await page.getByRole("tab", { name: "Events", exact: true, selected: true }).waitFor();
     await page.getByRole("tab", { name: "Progress", exact: true, selected: true }).waitFor();
     await page.getByRole("main").getByRole("link", { name: new RegExp(CHILD_AGENT, "u") }).first().click();
-    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}/sessions/${CHILD_SESSION}`);
+    await page.waitForURL(`${studioUrl}/tenants/${TENANT}/sessions/${CHILD_SESSION}`);
     await page.locator("article", { hasText: "Route via Rotterdam." }).waitFor();
     // Back to the flow from the child.
     await page.getByRole("link", { name: FLOW_SESSION, exact: true }).waitFor();
     // It runs the embedded agent's loop.
-    await page.getByRole("tab", { name: "Manifest", exact: true }).click();
+    await page.getByRole("tab", { name: "Agent", exact: true }).click();
     await page.getByRole("heading", { name: "Logistics planner" }).waitFor();
     assert.deepEqual(puts, []);
   }, true);
 });
 
-test("a flow agent's Manifest tab draws its stages as a diagram, with a legend and its Mermaid", async () => {
+test("a flow session's Agent tab draws its stages as a diagram, with a legend and its Mermaid", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}/sessions/${FLOW_SESSION}?inspector=manifest`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${FLOW_SESSION}?inspector=agent`);
     const flow = page.getByRole("region", { name: "Flow" });
     const diagram = flow.getByRole("img", { name: "The flow's stages as a diagram" });
     await diagram.waitFor();
@@ -891,7 +1104,7 @@ test("a flow agent's Manifest tab draws its stages as a diagram, with a legend a
     assert.equal(await diagram.locator("svg").count(), 1);
     assert.deepEqual(
       await flow.getByRole("list", { name: "Legend" }).getByRole("listitem").allTextContents(),
-      ["Agent", "Tool or HTTP stage", "Switch: one case", "Parallel: every branch", "For each item", "Retry"],
+      ["Subagent", "Tool or HTTP stage", "Switch: one case", "Parallel: every branch", "For each item", "Retry"],
     );
     await flow.getByText("1 agent stage and 0 tool stages", { exact: false }).waitFor();
     await flow.getByRole("button", { name: "Copy Mermaid" }).waitFor();
@@ -899,25 +1112,22 @@ test("a flow agent's Manifest tab draws its stages as a diagram, with a legend a
   }, true);
 });
 
-test("a flow agent's Agent page shows its stages as a diagram atop its Manifest tab's harness", async () => {
+test("a flow agent's page shows its stages as a diagram atop its harness", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}?tab=manifest`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${FLOW}`);
     const flow = page.getByRole("region", { name: "Flow", exact: true });
     const diagram = flow.getByRole("img", { name: "The flow's stages as a diagram" });
     await diagram.waitFor();
     for (const label of ["Start", CHILD_AGENT, "End"]) await diagram.getByText(label, { exact: true }).waitFor();
     await flow.getByText("Its stages, top to bottom, as v1 declares them", { exact: true }).waitFor();
     await flow.getByRole("button", { name: "Copy Mermaid" }).waitFor();
-    // The section nav leads to it, above the flow's agents.
-    const nav = page.getByRole("navigation", { name: "Manifest sections" });
-    assert.deepEqual((await nav.getByRole("link").allTextContents()).slice(0, 2), ["Flow", "Flow agents"]);
     assert.deepEqual(puts, []);
   });
 });
 
-test("a session's Declared view lays out its pinned manifest as the Agent page does: harness rows that open their JSON", async () => {
+test("a session's Version view lays out its pinned manifest as the agent's page does: harness rows that open their JSON", async () => {
   await withStudio(async ({ page, studioUrl, puts }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}?inspector=manifest`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}?inspector=agent`);
     await page.getByRole("heading", { name: "Harness", exact: true }).waitFor();
     const instructions = page.getByRole("region", { name: "Instructions", exact: true });
     const row = instructions.getByRole("button", { name: /Answer about orders\./u });
@@ -925,15 +1135,17 @@ test("a session's Declared view lays out its pinned manifest as the Agent page d
     await row.click();
     assert.equal(await row.getAttribute("aria-expanded"), "true");
     await instructions.locator("pre", { hasText: "Answer about orders." }).waitFor();
-    // A session's manifest is its harness: where it runs is the Deployed view's.
+    // A session's manifest is its harness: where it runs is the Workspace view's.
     assert.equal(await page.getByRole("heading", { name: "Runtime", exact: true }).count(), 0);
+    // It keeps v1, and says a newer one is out: a new session takes it.
+    await page.getByText("v2 is the latest", { exact: false }).waitFor();
     assert.deepEqual(puts, []);
   }, true);
 });
 
 test("files attached to a message are uploaded into the session, then sent as its file parts", async () => {
   await withStudio(async ({ page, studioUrl, uploads, commands }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     const picker = page.locator('input[type="file"]');
     // Any file goes, whatever the model reads (protocol 15).
@@ -974,7 +1186,7 @@ test("files attached to a message are uploaded into the session, then sent as it
 
 test("the message box keeps focus while a turn runs, so a paste into the focused field lands", async () => {
   await withStudio(async ({ page, studioUrl, commands }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     const message = page.getByRole("textbox", { name: "Message" });
     await message.fill("Where is order 42?");
@@ -1000,7 +1212,7 @@ test("the message box keeps focus while a turn runs, so a paste into the focused
 
 test("the message box inserts the text a paste carries, not what the clipboard holds after", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     const message = page.getByRole("textbox", { name: "Message" });
     await message.fill("Where is ");
@@ -1022,7 +1234,7 @@ test("the message box inserts the text a paste carries, not what the clipboard h
 
 test("a file the model does not read is sent like any other: the harness tells the model (protocol 15)", async () => {
   await withStudio(async ({ page, studioUrl, uploads, commands }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     const picker = page.locator('input[type="file"]');
     await picker.setInputFiles([
@@ -1046,20 +1258,20 @@ test("a file the model does not read is sent like any other: the harness tells t
 
 test("a message's files show their name, type and an image's thumbnail, and open the artifact", async () => {
   await withStudio(async ({ page, studioUrl }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${FILES_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${FILES_SESSION}`);
     const article = page.locator("article", { hasText: "What does this diagram show?" });
     const preview = article.locator('[data-slot="attachment-preview"]');
     await preview.getByText("diagram.png").waitFor();
     await preview.getByText("image/png · 70 B").waitFor();
     await preview.getByRole("img", { name: "diagram.png" }).waitFor();
     await preview.click();
-    await page.waitForURL(/inspector=record&artifact=art_seed&artifactVersion=1/u);
+    await page.waitForURL(/inspector=files&view=workspace&artifact=art_seed&artifactVersion=1/u);
   });
 });
 
 test("a file dropped on the message card or pasted into it is attached", async () => {
   await withStudio(async ({ page, studioUrl, uploads }) => {
-    await page.goto(`${studioUrl}/tenants/${TENANT}/agents/${AGENT}/sessions/${ALICE_SESSION}`);
+    await page.goto(`${studioUrl}/tenants/${TENANT}/sessions/${ALICE_SESSION}`);
     await page.locator("article", { hasText: "Order 42 ships today." }).waitFor();
     const card = page.locator('[data-slot="composer-card"]');
     const transfer = await page.evaluateHandle(() => {

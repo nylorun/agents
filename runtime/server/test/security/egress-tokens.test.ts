@@ -1,5 +1,5 @@
 /**
- * Egress tokens (F7.2, `sandbox/egress-token.ts`): what a pod's harness receives at join and
+ * Egress tokens (`sandbox/egress-token.ts`): what a pod's harness receives at join and
  * egress-gate accepts as its proxy credential. Everything else is refused: another family's
  * token (run, host, subject, capability link), another Tenant's or audience's, an expired one, one
  * signed by a revoked key, an oversized one, and a header that could name another key.
@@ -139,10 +139,10 @@ describe("egress tokens", () => {
   it("refuses a token whose key was revoked, and verifies under a rotated key at once", async () => {
     const before = await signed();
     expect(await verify(before)).toMatchObject({ ok: true });
-    await runs.keys.rotateSigningKeys({ maxTtlSeconds: 60, force: true });
+    await runs.keys.rotateSigningKeys({ maxTtlSeconds: 60, force: true, by: { principal: "test-management", source: "api" } });
     expect(await verify(before)).toMatchObject({ ok: true });
     expect(await verify(await signed())).toMatchObject({ ok: true });
-    await runs.keys.rotateSigningKeys({ maxTtlSeconds: 60, force: true });
+    await runs.keys.rotateSigningKeys({ maxTtlSeconds: 60, force: true, by: { principal: "test-management", source: "api" } });
     expect(await verify(before)).toEqual({ ok: false, reason: "egress_token_key_revoked" });
   });
 });

@@ -1,12 +1,12 @@
 /**
- * The keys seam (blueprint §14, F4.2): everything that needs the vault key. Vault writes that
+ * The keys seam: everything that needs the vault key. Vault writes that
  * touch a secret (writing an Environment's secret, setting and selecting the host model;
  * rotation and selection decrypt the old secret first; sealing a fork's copies of its source's
  * secrets, which the fork's transaction then inserts) and all token signing (capability
  * links, run and host tokens, signing-key rotation) run here, whole, so the process that calls them never
  * holds the key or a private signing key.
  *
- * A tool preview (R2b C12, `previewMcp`) runs here too: it sends an Environment's credential to
+ * A tool preview (`previewMcp`) runs here too: it sends an Environment's credential to
  * the server it lists, so the process that reads the plaintext makes the request.
  *
  * Two implementations: `inProcessKeys` (embedding, the ephemeral Runtime, tests, and the gates
@@ -17,6 +17,7 @@ import { EgressAuthority } from "./egress-ca.js";
 import { SignJWT } from "jose";
 import type {
   AgentSecretView,
+  HostModelTest,
   HostModelView,
   McpPreview,
   McpPreviewRequest,
@@ -26,11 +27,12 @@ import type {
   SigningKeyView,
 } from "@nylorun/core/contracts";
 import { previewMcpServer } from "../mcp/preview.js";
+import { testHostModel } from "../gates/model-test.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
-import type { SessionStore } from "../store/types.js";
+import type { SessionStore, TenantEventActor } from "../store/types.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import { signingKeyView, type SigningKeys } from "../tenant/signing-keys.js";
-import type { SealedSecretCopies, SecretWriteOptions, VaultService } from "../vault/service.js";
+import type { SealedSecretCopies, SecretWriteOptions, VaultActor, VaultService } from "../vault/service.js";
 
 /** One JWT to sign: its `typ` and every claim, `iss`, `aud`, `sub`, `iat`, `exp` and `jti` included. */
 export interface SignRequest {
@@ -56,14 +58,16 @@ export interface Keys {
     environmentId: string,
     name: string,
     body: PutAgentSecretRequest,
-    actor: string,
+    actor: VaultActor,
     options?: SecretWriteOptions | null,
   ): Promise<AgentSecretView>;
-  putHostModel(body: PutHostModelRequest): Promise<HostModelView>;
-  selectHostModel(body: SelectHostModelRequest): Promise<HostModelView>;
+  /** `PUT /v1/tenant/model`, as `actor` (the vault's audit and the Tenant's stream). */
+  putHostModel(body: PutHostModelRequest, actor: VaultActor): Promise<HostModelView>;
+  /** `PUT /v1/tenant/model/selection`, as `actor`. */
+  selectHostModel(body: SelectHostModelRequest, actor: VaultActor): Promise<HostModelView>;
   /**
    * Environment `from`'s secrets sealed again for a fork's new vault `vaultId`, limited to
-   * `slots` when given (`VaultService.sealEnvironmentSecretCopies`, Q15). Writes nothing: the
+   * `slots` when given (`VaultService.sealEnvironmentSecretCopies`). Writes nothing: the
    * fork's transaction inserts the copies; call it before that transaction opens. `null`, not
    * `undefined`, crosses the wire.
    */
@@ -72,26 +76,40 @@ export interface Keys {
     vaultId: string,
     slots: Readonly<Record<string, Record<string, unknown>>> | null,
   ): Promise<SealedSecretCopies>;
+  /**
+   * Moves Environment `environmentId`'s plain variables into the secret slots of the version it
+   * runs, sealed (`VaultService.fillEnvironmentSecretSlots`): a `{ value }` written before its
+   * first session. Returns the names it moved.
+   */
+  fillEnvironmentSecretSlots(environmentId: string, actor: VaultActor): Promise<string[]>;
   /** Signs with the current key, creating the Tenant's keys if it has none. */
   sign(request: SignRequest): Promise<Signed>;
-  /** Rotates the signing keys (`SigningKeys.rotate`); 409 while the previous key may verify live tokens. */
-  rotateSigningKeys(request: { maxTtlSeconds: number; force: boolean }): Promise<SigningKeyView[]>;
+  /**
+   * Rotates the signing keys (`SigningKeys.rotate`); 409 while the previous key may verify live
+   * tokens. Records `signing_key.rotated` as `by` in the same transaction.
+   */
+  rotateSigningKeys(request: { maxTtlSeconds: number; force: boolean; by: TenantEventActor }): Promise<SigningKeyView[]>;
   /** Creates the current and standby keys when the Tenant has none. */
   ensureSigningKeys(): Promise<void>;
   /**
    * Lists a remote MCP server's tools with the Environment's credential for its URL
-   * (R2b C12, `mcp/preview.ts`); never calls a tool.
+   * (`mcp/preview.ts`); never calls a tool.
    */
   previewMcp(body: McpPreviewRequest): Promise<McpPreview>;
-  /** The egress CA's certificate (PEM), creating the CA when the Tenant has none (R2c, D50). */
+  /**
+   * Tests `provider`'s stored key with one short call to its model (`gates/model-test.ts`): here,
+   * where the credential is read. 404 when the provider isn't connected.
+   */
+  testHostModel(provider: string): Promise<HostModelTest>;
+  /** The egress CA's certificate (PEM), creating the CA when the Tenant has none. */
   egressCa(): Promise<string>;
   /**
    * A short-lived leaf for `host` and the caller's P-256 public key (SPKI PEM), signed by the
-   * egress CA (R2c). The leaf's private key never reaches keys; the CA's never leaves it.
+   * egress CA. The leaf's private key never reaches keys; the CA's never leaves it.
    */
   signEgressLeaf(host: string, publicKey: string): Promise<string>;
   /**
-   * A new Standard Webhooks secret for Agent `agentId`'s trigger `triggerId` (track T4, D75), and
+   * A new Standard Webhooks secret for Agent `agentId`'s trigger `triggerId`, and
    * the same sealed with the vault key for the trigger's row. The secret leaves keys this once.
    */
   makeWebhookSecret(agentId: string, triggerId: string): Promise<{ secret: string; sealed: SealedWebhookSecret }>;
@@ -105,10 +123,12 @@ export const KEYS_OPERATIONS = [
   "putHostModel",
   "selectHostModel",
   "sealEnvironmentSecretCopies",
+  "fillEnvironmentSecretSlots",
   "sign",
   "rotateSigningKeys",
   "ensureSigningKeys",
   "previewMcp",
+  "testHostModel",
   "egressCa",
   "signEgressLeaf",
   "makeWebhookSecret",
@@ -134,9 +154,10 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
   return {
     putEnvironmentSecret: (environmentId, name, body, actor, options) =>
       vault.putEnvironmentSecret(environmentId, name, body, actor, options),
-    putHostModel: (body) => vault.putHostModel(body),
-    selectHostModel: (body) => vault.selectHostModel(body),
+    putHostModel: (body, actor) => vault.putHostModel(body, actor),
+    selectHostModel: (body, actor) => vault.selectHostModel(body, actor),
     sealEnvironmentSecretCopies: (from, vaultId, slots) => vault.sealEnvironmentSecretCopies(from, vaultId, slots),
+    fillEnvironmentSecretSlots: (environmentId, actor) => vault.fillEnvironmentSecretSlots(environmentId, actor),
     async sign(request) {
       const key = kek();
       const row = await store.tx((t) => signingKeys.ensure(t, key));
@@ -148,9 +169,26 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
     },
     async rotateSigningKeys(request) {
       const key = kek();
-      const rows = await store.tx((t) =>
-        signingKeys.rotate(t, key, request.maxTtlSeconds, request.force),
-      );
+      const rows = await store.tx(async (t) => {
+        // The lock `rotate` takes too, so the previous key read here is the one it revokes.
+        await t.lockSigningKeys();
+        const [revoked] = await t.signingKeys(["previous"]);
+        const after = await signingKeys.rotate(t, key, request.maxTtlSeconds, request.force);
+        const id = (state: string) => after.find((row) => row.state === state)?.id;
+        const previous = id("previous");
+        await t.tenantEvent(
+          "signing_key.rotated",
+          {
+            current: id("current")!,
+            standby: id("standby")!,
+            ...(previous === undefined ? {} : { previous }),
+            ...(revoked === undefined ? {} : { revoked: revoked.id }),
+            force: request.force,
+          },
+          request.by,
+        );
+        return after;
+      });
       return rows.map(signingKeyView);
     },
     async ensureSigningKeys() {
@@ -163,6 +201,7 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
         policy: options.policy ?? {},
         limits: await store.tx((t) => readRuntimeLimits(t)),
       }),
+    testHostModel: (provider) => testHostModel({ store, kek }, provider),
     egressCa: () => egress.certificate(),
     signEgressLeaf: (host, publicKey) => egress.signLeaf(host, publicKey),
     makeWebhookSecret: async (agentId, triggerId) => makeWebhookSecret(kek(), agentId, triggerId),

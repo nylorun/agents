@@ -1,5 +1,5 @@
 /**
- * G3 — `.env` change after seeding leaves Tenant configuration unchanged.
+ * `.env` change after seeding leaves Tenant configuration unchanged.
  */
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
@@ -16,11 +16,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-it("G3: ambient/env changes after seed do not overwrite Tenant config", async () => {
+it("ambient/env changes after seed do not overwrite Tenant config", async () => {
   const scratch = await mkdtemp(join(tmpdir(), "sec-g3-"));
   const evil = await writeEvilJs(scratch);
   const host = await startSecurityHost({
-    sandboxBackend: "virtual",
     model: { kind: "scripted", output: "ok" },
   });
 
@@ -31,7 +30,6 @@ it("G3: ambient/env changes after seed do not overwrite Tenant config", async ()
       headers: a.managementHeaders(),
       body: JSON.stringify({
         requestId: randomUUID(),
-        sandbox: { backend: "virtual" },
         model: {
           provider: "openai",
           model: "gpt-4o-mini",
@@ -41,7 +39,7 @@ it("G3: ambient/env changes after seed do not overwrite Tenant config", async ()
     });
     expect(seed.status).toBe(200);
     expect(seed.body).toMatchObject({
-      applied: expect.arrayContaining(["model", "sandbox.backend"]),
+      applied: ["model"],
     });
 
     const beforeModel = await getJson(`${host.url}/v1/tenant/model`, {
@@ -76,7 +74,7 @@ it("G3: ambient/env changes after seed do not overwrite Tenant config", async ()
       expect(again.status).toBe(200);
       expect(again.body).toMatchObject({
         applied: [],
-        kept: expect.arrayContaining(["model", "sandbox.backend"]),
+        kept: ["model"],
       });
 
       const afterModel = await getJson(`${host.url}/v1/tenant/model`, {

@@ -25,9 +25,9 @@ export interface WorkflowAgentNode extends WorkflowNodeOptions {
 }
 
 /**
- * Tool leaf: name and schemas. With `http` it is an HTTP stage, one request the Runtime makes
- * through its Tool Gate as for an agent's HTTP tool. Without, it runs your code: the Runtime
- * refuses it at save, and only the local engine (`@nylorun/harness/run`) runs its `run`.
+ * Tool leaf: name and schemas. It runs your code: the Runtime refuses it at save, and only the
+ * local engine (`@nylorun/harness/run`) runs its `run`. With `http` it is an HTTP stage, read from
+ * a manifest saved before HTTP tools were removed and refused at save (`httpToolRefusal`).
  */
 export interface WorkflowToolNode extends WorkflowNodeOptions {
   readonly tool: {
@@ -65,14 +65,14 @@ export interface WorkflowMapNode extends WorkflowNodeOptions {
 }
 
 /**
- * An HTTP verifier: the Runtime POSTs `{ input, output, iteration }` to it through its Tool Gate
- * and reads a verdict from the answer. Its stage key is its position (`@0.verify`).
+ * An HTTP verifier, read from a manifest saved before HTTP tools were removed and refused at
+ * save (`httpToolRefusal`). Its stage key is its position (`@0.verify`).
  */
 export interface WorkflowHttpVerify {
   readonly http: HttpToolTarget;
 }
 
-/** What judges a Loop attempt: a verifier agent, or an HTTP verifier. */
+/** What judges a Loop attempt: a verifier agent (or, read from before, an HTTP verifier). */
 export type WorkflowLoopVerify = WorkflowAgentNode | WorkflowHttpVerify;
 
 /**

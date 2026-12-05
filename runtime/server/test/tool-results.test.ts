@@ -1,9 +1,9 @@
 /**
- * R2b C11 end to end over the Tenant API: MCP and HTTP tool results that fit. A result too large
+ * Tool results, end to end over the Tenant API: MCP tool results that fit. A result too large
  * to show becomes an artifact of the session and the model gets a preview, which it reads on with
  * `read_artifact`; an image becomes an artifact and goes to the model as a file; each part of a
  * mixed result is shaped alone; an answer past 8 MiB (the Tenant's `toolAnswerBytes`) is
- * `mcp.too-large`, as one past a lowered limit is, or `http.too-large`; and no event of the
+ * `mcp.too-large`, as one past a lowered limit is; and no event of the
  * session's record passes 64 KiB. With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes
  * every call; otherwise the Tenant does, in process.
  */
@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { Agent, createClient, http, type AgentsClient } from "@nylorun/agents";
+import { Agent, createClient, type AgentsClient } from "@nylorun/agents";
 import { RUNTIME_LIMIT_DEFAULTS, type LiveEvent } from "@nylorun/core/contracts";
 import { hashManifest, loopManifestOf, type ModelCall, type PromptContentPart } from "@nylorun/core/define";
 import type { ModelProvider } from "../src/core/provider.js";
@@ -33,7 +33,6 @@ const PDF = Buffer.from("%PDF-1.4 not really a pdf").toString("base64");
 const RECORDS = Array.from({ length: 1_500 }, (_, id) => ({ id, note: `record ${id} ${"n".repeat(50)}` }));
 /** 30 KiB of text, its own for each `n`: under the inline cap alone, too much forty at a time. */
 const chunk = (n: number) => `chunk ${n} `.padEnd(30 * 1024, String.fromCharCode(97 + (n % 26)));
-const REPORT = { rows: Array.from({ length: 1_500 }, (_, id) => ({ id, value: "v".repeat(60) })) };
 
 /** A remote MCP server whose tools answer as their names say. */
 async function mcpServer() {
@@ -90,16 +89,6 @@ async function mcpServer() {
   });
   await listen(server);
   return { url: `${origin(server)}/mcp` };
-}
-
-/** An HTTP tool's service answering a report of about 100 KiB. */
-async function reportService() {
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    for await (const _ of req) void _;
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(REPORT));
-  });
-  await listen(server);
-  return { url: origin(server) };
 }
 
 const servers: Server[] = [];
@@ -181,7 +170,7 @@ let sessions = 0;
 async function run(agent = "reader") {
   sessions += 1;
   const id = `results-${sessions}`;
-  const session = await client.createSession({ id, agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id, agent, workspace: agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
@@ -210,7 +199,7 @@ async function run(agent = "reader") {
 
 /**
  * The largest entry of a session's record, in bytes: a transcript edit's largest entry (an edit
- * fills its event up to the record entry limit, B15), else the event.
+ * fills its event up to the record entry limit), else the event.
  */
 const largest = (recorded: readonly LiveEvent[]) =>
   Math.max(
@@ -241,12 +230,11 @@ function once(name: string): Seen[] {
 }
 
 beforeAll(async () => {
-  const [files, report] = await Promise.all([mcpServer(), reportService()]);
+  const files = await mcpServer();
   runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   reader = Agent({ id: "reader" })
     .mcp({ files: { type: "streamable-http", url: files.url } })
-    .tools(http({ name: "report", input: z.object({}), url: `${report.url}/report` }))
     .build();
   await deploy(runtime.url, runtime.headers(), reader);
   await deploy(runtime.url, runtime.headers(), Agent({ id: "plain" }).instructions("Answer.").build());
@@ -257,7 +245,7 @@ afterAll(async () => {
   for (const server of servers) await new Promise((resolve) => server.close(resolve));
 });
 
-describe("a result too large to show (Q22)", () => {
+describe("a result too large to show", () => {
   it("stores 200 KiB of text as an artifact, previews it, and read_artifact pages through it", async () => {
     const pages: string[] = [];
     const seen: Seen[] = [];
@@ -320,17 +308,9 @@ describe("a result too large to show (Q22)", () => {
     expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
   });
 
-  it("shapes an HTTP tool's answer the same way", async () => {
-    const seen = once("report");
-    const result = await run();
-    expect(seen[0]!.payload).toMatchObject({ truncated: true, contentType: "application/json" });
-    expect(JSON.parse((await download(seen[0]!.payload.artifactId)).toString("utf8"))).toEqual(REPORT);
-    expect(result.completed[0]).toMatchObject({ toolName: "report", output: { truncated: true } });
-    expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
-  });
 });
 
-describe("images and other files (Q23)", () => {
+describe("images and other files", () => {
   it("stores a PNG as an artifact and gives it to the model as a file", async () => {
     const seen = once("files__screenshot");
     const result = await run();
@@ -402,7 +382,7 @@ describe("the gate's cap", () => {
     expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
   });
 
-  it("holds MCP and HTTP answers to the Tenant's toolAnswerBytes once it lowers it", async () => {
+  it("holds MCP answers to the Tenant's toolAnswerBytes once it lowers it", async () => {
     const limits = (body: unknown) =>
       fetch(`${runtime.url}/v1/tenant/limits`, {
         method: "PUT",
@@ -418,20 +398,13 @@ describe("the gate's cap", () => {
         code: "mcp.too-large",
         message: expect.stringContaining(`more than ${64 * KiB} bytes`),
       });
-      const report = once("report");
-      await run();
-      expect(report[0]!.payload).toMatchObject({
-        kind: "failed",
-        code: "http.too-large",
-        message: expect.stringContaining(`larger than ${64 * KiB} bytes`),
-      });
     } finally {
       expect((await limits({})).status).toBe(200);
     }
   });
 });
 
-describe("read_artifact (Q24)", () => {
+describe("read_artifact", () => {
   it("is offered to every agent (protocol 12)", async () => {
     once("files__screenshot");
     await run();
@@ -511,14 +484,14 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   it("reads a Tenant-wide artifact the session's messages named, at a version", async () => {
     const notes = await upload("/v1/artifacts?name=notes.txt", "first", "text/plain");
     await upload(`/v1/artifacts/${notes}/versions`, "second", "text/plain");
-    await client.createSession({ id: "named-1", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-1", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-1", [notes], { artifactId: notes, version: 1 })).payload).toMatchObject({
       artifactId: notes,
       version: 1,
       content: "first",
     });
     // A session whose messages did not name it does not reach it.
-    await client.createSession({ id: "named-2", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-2", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-2", [], { artifactId: notes })).payload).toMatchObject({
       kind: "failed",
       code: "artifact.not_found",
@@ -526,7 +499,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   });
 
   it("refuses a file of a type the turn's model does not read (protocol 15)", async () => {
-    await client.createSession({ id: "named-3", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-3", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     const pdf = await upload("/v1/artifacts?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
     // Our engine decides by the model descriptor: none here, so text and images only.
     expect((await turn("named-3", [], { artifactId: pdf })).payload).toEqual({
@@ -538,7 +511,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
 
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
     const notes = await upload("/v1/artifacts?name=brief.md", "# Brief", "text/markdown");
-    await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
+    await client.createSession({ id: "named-4", agent: "plain", workspace: "plain", ownerUserId: "u:ada" });
     // The model reads it once more with read_artifact; the turn's calls carry it inlined.
     expect((await turn("named-4", [notes], { artifactId: notes })).payload).toMatchObject({ content: "# Brief" });
     expect(JSON.stringify(filesMessage(lastPrompt!))).toContain(
@@ -599,7 +572,7 @@ describe("one step's results share a budget", () => {
     expect((await download(last.artifactId)).toString("utf8")).toBe(chunk(n));
 
     // No entry near 1 MiB; only the entry holding the step's results passes 64 KiB, and every
-    // event fits the record entry limit (a transcript edit fills events up to it, B15).
+    // event fits the record entry limit (a transcript edit fills events up to it).
     const entries = result.recorded.flatMap((event) =>
       event.type === "transcript.updated" ? (event.payload as { entries: unknown[] }).entries : [event],
     );
@@ -612,10 +585,10 @@ describe("one step's results share a budget", () => {
 });
 
 describe("the session view", () => {
-  it("names the manifest version a session was opened from beside its pinned loop manifest's hash", async () => {
-    const session = await client.createSession({ id: "results-view", agent: "reader", ownerUserId: "u:ada" });
+  it("names the agent version a session pinned beside its pinned loop manifest's hash", async () => {
+    const session = await client.createSession({ id: "results-view", agent: "reader", workspace: "reader", ownerUserId: "u:ada" });
     const view = await session.inspect();
-    expect(view).toMatchObject({ agentId: "reader", manifest: { name: "reader", version: 1 } });
+    expect(view).toMatchObject({ workspace: "reader", agent: { name: "reader", version: 1 } });
     expect(view).not.toHaveProperty("definitionHash");
     // The loop manifest the version's harness section makes (protocol 16).
     expect(view.manifestHash).toBe(hashManifest(loopManifestOf(manifestOf(reader)) as never));

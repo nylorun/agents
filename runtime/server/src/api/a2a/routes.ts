@@ -18,7 +18,13 @@
  * - A message to a busy context is **queued** (`delivery: "queue"`, protocol 17) and answered
  *   with the task that will take it: `SUBMITTED`, its id the queued message's own until a turn
  *   takes it, then that turn's state. `metadata.delivery: "reject"` keeps v1's
- *   `UnsupportedOperationError` (reason `CONTEXT_BUSY`).
+ *   `UnsupportedOperationError` (reason `CONTEXT_BUSY`). `metadata.delivery: "steer"` (Host
+ *   feature `a2a-steer`) is a session message's steer: the running turn takes the
+ *   message before its next step, and its task is then that turn's; the task's `metadata.delivery`
+ *   answers `steered`, or `queued` when it started a turn or waits as a queued message. A queued
+ *   task never waits for good (Host feature `queue-recovery`): one whose turn the Agent refused to
+ *   start for longer than the Runtime limit `queuedStartMs`, or for good, is `FAILED`;
+ *   `CancelTask` takes one out of the queue as `CANCELED`. Both are pushed.
  * - An open interaction shows on the status message under `interactions/v1`; the caller answers
  *   on the same task with `{ interactionId, approved }` (the Runtime's `approve`, recorded with
  *   the caller as `approvedBy`) or `{ interactionId, value }` (`respond`). Text never approves.
@@ -32,6 +38,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import {
+  parseAgentRef,
   SessionCommandSchema,
   type LiveEvent,
   type SessionCommand,
@@ -82,6 +89,8 @@ import {
   buildTask,
   callerTraceId,
   contextSessionId,
+  droppedTask,
+  endsQueued,
   newContextId,
   parseTaskId,
   pendingInteraction,
@@ -91,22 +100,20 @@ import {
   type PendingInteraction,
 } from "./tasks.js";
 import { currentModelDescriptor } from "../../model/descriptor.js";
-import { decodeCursor } from "../../record/cursor.js";
-import { accessOf } from "../../tenant/auth.js";
-import { command } from "../../tenant/commands.js";
+import { decodeCursor, encodeCursor } from "../../record/cursor.js";
+import { accessOf, mayUseAgent } from "../../tenant/auth.js";
+import { putSession } from "../../tenant/session-open.js";
+import { cancelQueuedMessage, command } from "../../tenant/commands.js";
 import {
   loadSession,
-  reachesAgent,
   type AuthScope,
   type Session,
   type SessionAccess,
   type TenantContext,
 } from "../../tenant/context.js";
-import { agentGrantsOf, liveEnvironment } from "../../tenant/agents.js";
 import { HttpError, fail } from "../../tenant/http.js";
 import { observeSession, readHistory } from "../../tenant/session-streams.js";
-import { putSession } from "../../tenant/sessions.js";
-import type { TurnRow } from "../../store/types.js";
+import type { QueuedMessageRow, TurnRow } from "../../store/types.js";
 import { readRuntimeLimits } from "../../tenant/runtime-limits.js";
 import { traceKey } from "../../traces/key.js";
 import { parseTraceparent, traceIdOf, type TraceContext } from "../../traces/ids.js";
@@ -116,8 +123,9 @@ interface Caller {
   readonly ctx: TenantContext;
   readonly scope: AuthScope;
   readonly access: SessionAccess;
+  /** The path's agent: an agent's name (or `name@n`); a context opens a session on it. */
   readonly agentId: string;
-  /** The request's trace context (R7.4): a message's turn joins the caller's trace. */
+  /** The request's trace context: a message's turn joins the caller's trace. */
   readonly trace?: TraceContext;
   /** The profile extensions the request activated (`A2A-Extensions`). */
   readonly extensions: ReadonlySet<string>;
@@ -135,8 +143,13 @@ interface OwnedTask {
   readonly turnId: string;
   /** The task's events, in stream order. */
   readonly events: readonly LiveEvent[];
-  /** Set while the task is a queued message no turn took yet. */
-  readonly queued?: LiveEvent;
+  /**
+   * Set while the task is a queued message no turn took yet: its `message.queued`, or its queue
+   * row while the session's stream has not caught up with the record.
+   */
+  readonly queued?: LiveEvent | QueuedMessageRow;
+  /** Set when the task was a queued message that failed or was cancelled before a turn took it. */
+  readonly dropped?: LiveEvent;
 }
 
 /** The A2A endpoint's route for a published agent, from the Runtime's base URL. */
@@ -156,7 +169,7 @@ export async function a2aCard(
   agentId: string,
   baseUrl: string
 ): Promise<unknown> {
-  const definition = await definitionFor(ctx, agentId, accessOf(scope));
+  const definition = await definitionFor(ctx, agentId, scope);
   // The files the Tenant's model reads now.
   return agentCard(agentId, definition, inputModesFor((await currentModelDescriptor(ctx))?.inputs), {
     url: agentEndpoint(baseUrl, agentId),
@@ -189,7 +202,7 @@ export async function a2aCall(
     return fail(400, "Acting for a subject is required: send Nylorun-Subject and Nylorun-Scopes", {
       code: "subject_required",
     });
-  await definitionFor(ctx, agentId, access);
+  await definitionFor(ctx, agentId, scope);
   const envelope = parseEnvelope(await input.body());
   if (!envelope.ok) return jsonRpcError(envelope.id, envelope.error);
   // A blocking call stops waiting when the caller hangs up; the task keeps running.
@@ -262,22 +275,22 @@ async function operation(
 }
 
 /**
- * What the card of Agent `agentId` says (the manifest version it runs), or a `404` when it is
- * missing or the caller may not use it. Every caller's session runs on that Agent, with its disk
- * and vault (D66, D70): an app that serves several audiences makes an Agent for each.
+ * What the card of agent `agentId` says (`name`, its latest version, or `name@n`), or a `404`
+ * when it is missing or the caller may not use it. Each context runs in a workspace of its own
+ * unless its first message names one.
  */
 async function definitionFor(
   ctx: TenantContext,
   agentId: string,
-  access: SessionAccess | undefined
+  scope: AuthScope
 ): Promise<CardDefinition> {
-  if (!reachesAgent(access, agentId)) return fail(404, "Agent not found");
+  const ref = parseAgentRef(agentId) ?? fail(404, "Agent not found");
+  if (!mayUseAgent(scope, ref.name)) return fail(404, "Agent not found");
   return ctx.store.tx(async (t) => {
-    const agent = (await liveEnvironment(t, agentId)) ?? fail(404, "Agent not found");
-    const version = await t.agentManifest(agent.manifestName, agent.manifestVersion);
+    const version = (await t.agentManifest(ref.name, ref.version)) ?? fail(404, "Agent not found");
     return {
-      manifest: { id: agentId, ...(version?.body.description === undefined ? {} : { description: version.body.description }) },
-      version: `${agent.manifestName}@${agent.manifestVersion}`,
+      manifest: { id: agentId, ...(version.body.description === undefined ? {} : { description: version.body.description }) },
+      version: `${version.name}@${version.version}`,
     };
   });
 }
@@ -347,7 +360,10 @@ async function indexedTask(
  * The caller's task `taskId`, found through the turn index. Its last part is a turn, or a queued
  * message's id: while the message waits the task is `SUBMITTED`, and once a turn took it (the
  * index keeps the queued messages each turn took) the task is that turn's, under the id the
- * caller knows. Only a message still in the queue is looked for in the session's history.
+ * caller knows. A queued message that failed or was cancelled before a turn took it (Host feature
+ * `queue-recovery`) is `FAILED` or `CANCELED`, from the event that ended it. Only a message still
+ * in the queue, or no longer in it and taken by no turn, is looked for in the session's history;
+ * one still in the queue is `SUBMITTED` from its row while the stream lags behind the record.
  */
 async function ownedTask(
   caller: Caller,
@@ -361,24 +377,24 @@ async function ownedTask(
     const turn = await t.turn(sessionId, ids.turnId);
     if (turn) return { turn };
     // Still queued, or taken: the queue is read first, so a message taken meanwhile is found.
-    if ((await t.queuedMessages(sessionId)).some((row) => row.id === ids.turnId)) return { queued: true };
+    const row = (await t.queuedMessages(sessionId)).find((row) => row.id === ids.turnId);
+    if (row) return { row };
     const taken = await t.turnOfQueuedMessage(sessionId, ids.turnId);
     return taken ? { turn: taken } : {};
   });
-  if (found.queued) {
-    const queued = (await sessionEvents(caller.ctx, sessionId)).find(
+  if (found.turn === undefined) {
+    // Queued, or a queued message that failed or was cancelled: its history says which.
+    const events = await sessionEvents(caller.ctx, sessionId);
+    const queued = events.find(
       (event) => event.type === "message.queued" && payloadOf(event).queuedMessageId === ids.turnId
     );
-    if (queued)
-      return {
-        task: submittedTask(ids.contextId, taskId, queued),
-        session,
-        sessionId,
-        contextId: ids.contextId,
-        turnId: ids.turnId,
-        events: [],
-        queued,
-      };
+    const dropped = queued ? events.find((event) => endsQueued(event, ids.turnId)) : undefined;
+    const owned = { session, sessionId, contextId: ids.contextId, turnId: ids.turnId, events: [] };
+    if (dropped) return { ...owned, task: droppedTask(ids.contextId, taskId, dropped), dropped };
+    if (found.row) {
+      const since = queued?.time ?? found.row.createdAt;
+      return { ...owned, task: submittedTask(ids.contextId, taskId, since), queued: queued ?? found.row };
+    }
   }
   const row = found.turn ?? taskNotFound(taskId);
   const built =
@@ -396,10 +412,13 @@ async function ownedTask(
   };
 }
 
-/** What a session command answered: a turn that took it, or the queue it waits in. */
+/**
+ * What a session command answered: a turn that took it, or the queue it waits in, with the
+ * delivery that applied there: `steer` when the running turn may take it before a step.
+ */
 type Accepted =
-  | { turnId: string; cursor: string; queuedMessageId?: undefined }
-  | { queuedMessageId: string; cursor: string; turnId?: undefined };
+  | { turnId: string; cursor: string; queuedMessageId?: undefined; delivery?: undefined }
+  | { queuedMessageId: string; cursor: string; turnId?: undefined; delivery?: "queue" | "steer" };
 
 /** Runs a session command as the caller, mapping the Runtime's refusals to A2A errors. */
 async function run(
@@ -408,8 +427,11 @@ async function run(
   input: SessionCommand,
   /** The error for a `409` conflict: the session is busy or no longer waiting. */
   conflict: () => Promise<A2aError>,
-  /** What a message to a busy session does: queued (profile v2), or `409`. */
-  delivery: "queue" | "reject" = "reject"
+  /**
+   * What a message to a busy session does: queued (profile v2), steered into its running turn
+   * (`a2a-steer`; queued when no turn may take it), or `409`.
+   */
+  delivery: "queue" | "reject" | "steer" = "reject"
 ): Promise<Accepted> {
   try {
     const accepted = (await command(
@@ -418,9 +440,19 @@ async function run(
       SessionCommandSchema.parse(input),
       caller.scope,
       { ...(caller.trace ? { trace: caller.trace } : {}), delivery }
-    )) as { status: string; turnId?: string | null; queuedMessageId?: string; cursor: string };
+    )) as {
+      status: string;
+      turnId?: string | null;
+      queuedMessageId?: string;
+      cursor: string;
+      delivery?: "queue" | "steer";
+    };
     return accepted.status === "queued"
-      ? { queuedMessageId: accepted.queuedMessageId!, cursor: accepted.cursor }
+      ? {
+          queuedMessageId: accepted.queuedMessageId!,
+          cursor: accepted.cursor,
+          ...(accepted.delivery ? { delivery: accepted.delivery } : {}),
+        }
       : { turnId: accepted.turnId!, cursor: accepted.cursor };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
@@ -440,9 +472,17 @@ async function run(
  * Opens the caller's session for a context: created when missing, with `info.a2a` naming the
  * context and the subject, so the turn index can list its tasks (`ListTasks`); the session id
  * stays the one-way `contextSessionId`. A context opened before `info.a2a` gets it now, for the
- * turns it starts from here on. Nothing else changes after.
+ * turns it starts from here on. Nothing else changes after: a `role` (`metadata.role`, Host
+ * feature `model-roles`) applies only when the message opens the context, and one its Agent's
+ * version does not declare is `InvalidParams`.
  */
-async function openContext(caller: Caller, sessionId: string, contextId: string): Promise<Session> {
+async function openContext(
+  caller: Caller,
+  sessionId: string,
+  contextId: string,
+  role?: string,
+  workspace?: string
+): Promise<Session> {
   const a2a = { contextId, subject: caller.access.owner };
   const existing = await contextSession(caller, sessionId);
   if (existing) {
@@ -456,18 +496,32 @@ async function openContext(caller: Caller, sessionId: string, contextId: string)
       return session;
     });
   }
-  return putSession(
-    caller.ctx,
-    sessionId,
-    {
-      requestId: randomUUID(),
-      agent: caller.agentId,
-      ownerUserId: caller.access.owner,
-      info: { a2a },
-    },
-    caller.access,
-    agentGrantsOf(caller.scope) === undefined ? {} : { agentGrants: agentGrantsOf(caller.scope)! }
-  );
+  try {
+    return await putSession(
+      caller.ctx,
+      sessionId,
+      {
+        requestId: randomUUID(),
+        agent: caller.agentId,
+        ownerUserId: caller.access.owner,
+        info: { a2a },
+        ...(role === undefined ? {} : { role }),
+        ...(workspace === undefined ? {} : { workspace }),
+      },
+      caller.scope,
+      { createOnly: true }
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.rejection.code === "unknown_role")
+      return a2aFail("invalidParams", error.message, {}, "message.metadata.role");
+    // The workspace the message names cannot take the context's session.
+    if (
+      error instanceof HttpError &&
+      ["workspace_not_found", "workspace_owner_mismatch", "workspace_sandbox_mismatch"].includes(error.rejection.code ?? "")
+    )
+      return a2aFail("invalidParams", error.message, {}, "message.metadata.workspace");
+    throw error;
+  }
 }
 
 async function sendMessage(
@@ -499,7 +553,7 @@ async function sendMessage(
     contextId =
       send.contextId ?? newContextId(caller.access.owner, caller.agentId, send.messageId);
     sessionId = contextSessionId(caller.access.owner, caller.agentId, contextId);
-    await openContext(caller, sessionId, contextId);
+    await openContext(caller, sessionId, contextId, send.role, send.workspace);
     const context = contextId;
     const { body, stored } = await messageBody(caller, sessionId, idempotencyKey, send.input);
     accepted = await run(
@@ -511,6 +565,7 @@ async function sendMessage(
         idempotencyKey,
         ...body,
         ...(send.removeTools ? { removeTools: [...send.removeTools] } : {}),
+        ...(send.skill !== undefined ? { skill: send.skill } : {}),
       } as SessionCommand,
       async () => {
         const active = (await contextSession(caller, sessionId))?.activeTurnId;
@@ -548,9 +603,21 @@ async function sendMessage(
       nextSeq: decodeCursor(sessionId, accepted.cursor),
       ...(accepted.turnId !== undefined ? { traceId: await sendTraceId(caller, sessionId, accepted.turnId) } : {}),
     });
-  if (!send.returnImmediately)
-    await settled(caller.ctx, sessionId, accepted, signal);
+  // The task is read from the stream: it must hold the message this request wrote.
+  if (send.returnImmediately) await caughtUp(caller.ctx, sessionId, accepted.cursor, signal);
+  else await settled(caller.ctx, sessionId, accepted, signal);
   const { task } = await ownedTask(caller, taskId, send.historyLength);
+  // A new message that asked to steer (`a2a-steer`) is told what applied: `steered`
+  // when it waited marked `steer` behind a running turn, which takes it before its next step
+  //; `queued` when it started a turn, or waits as an ordinary queued message (a workflow).
+  // A steer the turn doesn't take after all (past its last step) starts the next turn.
+  if (send.delivery === "steer" && send.taskId === undefined)
+    return {
+      task: {
+        ...task,
+        metadata: { ...task.metadata, delivery: accepted.delivery === "steer" ? "steered" : "queued" },
+      },
+    };
   return { task };
 }
 
@@ -741,7 +808,7 @@ async function messageBody(
 
 /**
  * The question a text or data reply answers: the task must be active and paused on one. An
- * approval takes only an `interactions/v1` answer: text never approves (profile v2 §1).
+ * approval takes only an `interactions/v1` answer: text never approves (profile v2).
  */
 function replyTarget(owned: OwnedTask): string {
   const { session } = owned;
@@ -763,13 +830,40 @@ function replyTarget(owned: OwnedTask): string {
   return pending.id;
 }
 
-async function cancelTask(caller: Caller, taskId: string): Promise<Task> {
+/**
+ * `CancelTask`. A queued task (`SUBMITTED`) leaves its context's queue and is `CANCELED`
+ * (`queue.cancelled`, pushed), whether a task runs in the context or not (Host feature
+ * `queue-recovery`); one a turn took meanwhile is cancelled as that turn. The answer waits for
+ * the stream to hold the `queue.cancelled` it wrote (`caughtUp`). A running or waiting task's turn
+ * is cancelled. An ended task is not cancelable, unless it is `CANCELED` already.
+ */
+async function cancelTask(caller: Caller, taskId: string, again = true): Promise<Task> {
   const owned = await ownedTask(caller, taskId);
-  if (owned.queued)
-    return a2aFail("taskNotCancelable", "The task is queued and starts when the context's running task ends; cancel it then", {
-      taskId,
-      state: owned.task.status.state,
+  if (owned.queued) {
+    const cancelled = await cancelQueuedMessage(
+      caller.ctx,
+      owned.sessionId,
+      owned.turnId,
+      caller.scope,
+      "Canceled by the A2A client"
+    );
+    // Gone from the queue meanwhile: a turn took it, or it failed. Answer as the task is now.
+    if (!cancelled) return again ? cancelTask(caller, taskId, false) : (await ownedTask(caller, taskId)).task;
+    await caughtUp(caller.ctx, owned.sessionId, cancelled.cursor);
+    const after = await ownedTask(caller, taskId).catch((error: unknown) => {
+      if (error instanceof A2aError && error.kind === "taskNotFound") return undefined;
+      throw error;
     });
+    // The stream still lags behind `queue.cancelled`: the cancel committed, so it is CANCELED.
+    return (
+      after?.task ?? {
+        id: taskId,
+        contextId: owned.contextId,
+        status: { state: "TASK_STATE_CANCELED", timestamp: new Date().toISOString() },
+        history: [],
+      }
+    );
+  }
   if (owned.session.activeTurnId !== owned.turnId) {
     if (owned.task.status.state === "TASK_STATE_CANCELED") return owned.task;
     return a2aFail("taskNotCancelable", "The task has already finished and cannot be canceled", {
@@ -851,8 +945,10 @@ async function createPushConfig(
   requirePush(caller);
   const { taskId, config } = parseCreatePushParams(params);
   const owned = await ownedTask(caller, taskId);
-  const last = owned.queued ?? owned.events.at(-1);
-  const ended = owned.events.some((event) => ENDED.has(event.type));
+  // A queued task the stream has not caught up with is followed from the session's start.
+  const queued = owned.queued && "type" in owned.queued ? owned.queued : undefined;
+  const last = owned.dropped ?? queued ?? owned.events.at(-1);
+  const ended = owned.dropped !== undefined || owned.events.some((event) => ENDED.has(event.type));
   const configId =
     config.id ?? createHash("sha256").update(`${config.url}\u0000${config.token ?? ""}`).digest("hex").slice(0, 16);
   return registerPush(
@@ -864,7 +960,7 @@ async function createPushConfig(
       taskId: owned.task.id,
       turnId: owned.turnId,
       nextSeq: last ? last.seq + 1 : 0,
-      ...(owned.queued ? {} : { traceId: await turnTraceId(caller.ctx, owned.sessionId, owned.turnId, owned.events) }),
+      ...(owned.queued || owned.dropped ? {} : { traceId: await turnTraceId(caller.ctx, owned.sessionId, owned.turnId, owned.events) }),
       done: ended,
     }
   );
@@ -913,11 +1009,48 @@ async function deletePushConfig(caller: Caller, params: Record<string, unknown>)
   return {};
 }
 
+/** How long a reply waits for the session's stream to hold the request's own write. */
+const OWN_WRITE_WAIT_MS = 5_000;
+
+/**
+ * Waits until the session's stream holds the event at `cursor`, which this request wrote: the
+ * relay copies it from the record a little after the commit, and replies are read from the
+ * stream. Ends after `OWN_WRITE_WAIT_MS`, when the caller hangs up, or when the feed ends; the
+ * reply then says what the stream and the store say.
+ */
+async function caughtUp(
+  ctx: TenantContext,
+  sessionId: string,
+  cursor: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const seq = decodeCursor(sessionId, cursor);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), OWN_WRITE_WAIT_MS);
+  timer.unref();
+  const hangup = () => stop.abort();
+  signal?.addEventListener("abort", hangup, { once: true });
+  if (signal?.aborted) stop.abort();
+  try {
+    // The feed yields what follows a cursor: start from the event before.
+    const before = seq > 0 ? encodeCursor(sessionId, seq - 1) : undefined;
+    for await (const event of observeSession(ctx, sessionId, before, { signal: stop.signal }))
+      if (event.seq >= seq) return;
+  } catch (error) {
+    // A session or streams gone: the reply says so.
+    if (!(error instanceof HttpError)) throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", hangup);
+  }
+}
+
 /**
  * Waits until the task's turn ends, pauses or has an uncertain effect, the caller hangs up, or
  * the Tenant's Runtime limit `a2aWaitMs` passes: after it, the task is returned as it is
  * (`WORKING`, or `SUBMITTED` while queued) and keeps running, and the caller polls `GetTask` or
- * waits for pushes. A queued message's task is followed to the turn that takes it. Follows the
+ * waits for pushes. A queued message's task is followed to the turn that takes it, or to its
+ * `queue.failed` or `queue.cancelled`. Follows the
  * session's shared stream from the command's cursor, so the events the task is built from are
  * there when it returns. A feed that ends (reset, deleted, closing) ends the wait: the task says
  * what the session says then.
@@ -947,6 +1080,7 @@ async function settled(
         payloadOf(event).queuedMessageId === accepted.queuedMessageId
       )
         turnId = event.turnId;
+      if (turnId === undefined && endsQueued(event, accepted.queuedMessageId!)) return;
       if (turnId !== undefined && event.turnId === turnId && SETTLED_EVENTS.has(event.type)) return;
     }
   } finally {

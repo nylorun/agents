@@ -1,9 +1,9 @@
 /**
- * An Agent's lifecycle stream (blueprint D39, F7.1; an Environment's before protocol 16):
+ * An Agent's lifecycle stream (an Environment's before protocol 16):
  * `agent.created`, `agent.attached`, `agent.detached` and `agent.deleted` (and the rest of
- * `AGENT_EVENT_TYPES`, egress-gate's `agent.egress` for every connection among them, D67), on
+ * `AGENT_EVENT_TYPES`, egress-gate's `agent.egress` for every connection among them), on
  * the `nylorun.agent-event/1` envelope, numbered from 0 per Agent id in
- * `nylorun_streams.agent_events`. The record module is its only writer, as for session events;
+ * `nylorun_streams.workspace_events`. The record module is its only writer, as for session events;
  * the store runs the two statements through `AgentRecordWriter` in the caller's transaction, under
  * the Agent row's lock (or, for an Agent being created, its new row).
  *
@@ -19,6 +19,7 @@ import {
   type AgentEvent,
   type AgentEventPayload,
   type AgentEventType,
+  type WorkspaceEvent,
 } from "@nylorun/core/contracts";
 import { InvalidEventError } from "./envelope.js";
 import { checkEntry } from "./append.js";
@@ -27,7 +28,8 @@ import { checkEntry } from "./append.js";
 export interface AgentRecordWriter {
   /** The seq the Agent's next event takes: one past its last, or 0. */
   nextSeq(agentId: string): Promise<number>;
-  insert(row: { agentId: string; seq: number; type: string; body: AgentEvent }): Promise<void>;
+  /** One event: an Agent's, or (protocol 19) a workspace's own (`workspace.ts`). */
+  insert(row: { agentId: string; seq: number; type: string; body: AgentEvent | WorkspaceEvent }): Promise<void>;
 }
 
 export interface AgentAppendInput<T extends AgentEventType> {

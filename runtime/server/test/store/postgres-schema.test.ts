@@ -86,6 +86,9 @@ describe("Postgres migrations", () => {
   });
 });
 
+/** The Tenant the column tests' rows are of: they write outside a store, naming it. */
+const TENANT = "t_column_types";
+
 describe("Postgres column types", () => {
   it("jsonText keeps the exact text JSON.stringify wrote, and reads it back parsed", async () => {
     const db = database(testPool());
@@ -99,7 +102,7 @@ describe("Postgres column types", () => {
       emoji: String.fromCodePoint(0x1f600),
       empty: [],
     };
-    await db.insert(commands).values({ id: "d1", body });
+    await db.insert(commands).values({ id: "d1", body, tenantId: TENANT });
     const [raw] = await db.execute<{ text: string }>(
       fragment`SELECT body::text AS text FROM ${commands} WHERE ${commands.id} = 'd1'`,
     );
@@ -112,6 +115,7 @@ describe("Postgres column types", () => {
   it("generated columns read the body through doc(), which those escapes cannot break", async () => {
     const db = database(testPool());
     await db.insert(sessions).values({
+      tenantId: TENANT,
       id: "s1",
       body: { id: "s1", status: `idle${NUL}`, agentId: `a${LONE}`, ownerUserId: "u1" },
     });
@@ -128,6 +132,7 @@ describe("Postgres column types", () => {
     // A view into a larger buffer: only its bytes are stored.
     const ciphertext = new Uint8Array(new Uint8Array([9, 9, 7, 8, 9, 9]).buffer, 2, 2);
     await db.insert(signingKeys).values({
+      tenantId: TENANT,
       id: "k1",
       state: "standby",
       alg: "ES256",
@@ -157,7 +162,7 @@ describe("Postgres column types", () => {
   it('orders ids by code point (COLLATE "C"), whatever the database collation', async () => {
     const db = database(testPool());
     for (const id of ["b", "B", "a", "_", "A"])
-      await db.insert(commands).values({ id: `order-${id}`, body: {} });
+      await db.insert(commands).values({ id: `order-${id}`, body: {}, tenantId: TENANT });
     const rows = await db
       .select({ id: commands.id })
       .from(commands)

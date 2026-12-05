@@ -8,7 +8,6 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   PROTOCOL_HEADER,
-  PROTOCOL_VERSION,
   HOST_PROTOCOL,
   newTenantId,
 } from "@nylorun/core/compatibility";
@@ -38,6 +37,9 @@ import { createFsBlobStore, type BlobStore } from "../../src/blob/index.js";
 import type { TenantConfig, TenantHandle } from "../../src/tenant/types.js";
 import type { SessionStore } from "../../src/store/types.js";
 import { MemoryStreams } from "../../src/streams/memory.js";
+import { localComputers, type LocalComputers } from "../../src/testing/local-computers.js";
+import { MemoryExecution } from "../../src/execution/memory.js";
+import { TenantWorkers } from "../../src/tenant/worker.js";
 import type { DurableStreams } from "../../src/streams/types.js";
 import { dropTestTenant, openTestTenant, withTestSessionStore, testTenantPool } from "./store.js";
 import { modelCallLimits, setLimits } from "./limits.js";
@@ -74,6 +76,13 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
   execution?: TenantOpenHooks["execution"];
   workerId?: string;
   /**
+   * Record the Tenant's durable timers (`DurableExecution.timer`; only triggers arm them) in
+   * `timers` instead of arming them, so a trigger fires only when the test calls
+   * `handle.worker.fire`. A live `* * * * *` schedule would otherwise fire mid-test whenever a
+   * minute turns. Wakes and sweeps run as they do without it. Not with `execution`.
+   */
+  holdTimers?: boolean;
+  /**
    * Durable Streams shared with other instances (or restarts); the caller closes them.
    * Default: `MemoryStreams` for this Tenant, kept for a restart on the same Host root while
    * the root is retained, and closed by the `close()` that removes the root.
@@ -87,11 +96,16 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
    */
   harness?: TenantOpenHooks["harness"];
   harnessTap?: TenantOpenHooks["harnessTap"];
-  /** Sandbox pods (F7.2): the sandboxes service, e.g. `test/support/fake-sandboxes.ts`. */
+  /**
+   * Sandbox pods: the sandboxes service, e.g. `src/testing/fake-sandboxes.ts`. Default: pod
+   * Agents run as computers in this process (`localComputers`), unless `computers` is false.
+   */
   pods?: TenantOpenHooks["pods"];
-  /** The outside credential provider (`TenantOpenHooks.credentialProvider`, CP-E). */
+  /** `false`: a Tenant with no sandbox pods, so kind `pod` is `409 workspace_unavailable`. */
+  computers?: false;
+  /** The outside credential provider (`TenantOpenHooks.credentialProvider`). */
   credentialProvider?: TenantOpenHooks["credentialProvider"];
-  /** How the trace route makes spans (`TenantOpenHooks.traces`, R7.5). */
+  /** How the trace route makes spans (`TenantOpenHooks.traces`). */
   traces?: TenantOpenHooks["traces"];
   /** Wraps the Tenant's `fs` Object store (to watch what it is asked to store). */
   wrapBlobs?: (blobs: BlobStore) => BlobStore;
@@ -100,7 +114,7 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
 /**
  * The harness mode of the suite, `NYLORUN_TEST_HARNESS`: `memory` (default) and `json` run the
  * Tenant's harness in process over a memory channel; `ws` runs a harness service over a loopback
- * WebSocket, with its own MCP pool and sandboxes and no store (F6.2).
+ * WebSocket, with its own MCP pool and sandboxes and no store.
  */
 export function testHarnessMode(): "memory" | "json" | "ws" {
   const mode = process.env.NYLORUN_TEST_HARNESS ?? "memory";
@@ -115,6 +129,8 @@ export function testHarnessMode(): "memory" | "json" | "ws" {
  * in S2, which outlives the Runtime.
  */
 const retainedStreams = new Map<string, MemoryStreams>();
+/** The default pods of Tenants whose Host root outlives `close()`, as `retainedStreams`. */
+const retainedComputers = new Map<string, LocalComputers>();
 
 /**
  * Rewrites fields of a stored session of a closed Tenant (restart tests). `root` is the
@@ -136,7 +152,7 @@ export async function patchStoredSession(
 }
 
 /**
- * Minimal in-process HTTP shim over \`openTenantRuntime\` for runtime tests (§5.5). The
+ * Minimal in-process HTTP shim over \`openTenantRuntime\` for runtime tests. The
  * Tenant is the one Tenant of a database of its own (`./store.ts`), created on first start
  * and found again by a restart with the same `tenantId`. `close()` drops the database unless
  * the root is retained.
@@ -158,6 +174,8 @@ export async function startTestTenant(
   handle: TenantHandle;
   /** The gates service, with `NYLORUN_TEST_MODEL_GATE=http`. */
   gate?: TestGate;
+  /** With `holdTimers`: each timer key and the time it was last armed for. */
+  timers?: ReadonlyMap<string, Date>;
   close(): Promise<void>;
 }> {
   const hostRoot =
@@ -217,7 +235,7 @@ export async function startTestTenant(
     tenantId,
     mode,
     paths,
-    sandbox: options.sandbox ?? { backend: "virtual" },
+    ...(options.sandbox ? { sandbox: options.sandbox } : {}),
     model,
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
     ...(options.ownerLeaseMs === undefined
@@ -233,18 +251,30 @@ export async function startTestTenant(
     logger,
   };
 
+  if (options.holdTimers && options.execution)
+    throw new Error("holdTimers runs its own execution: pass one or the other");
+  const held = options.holdTimers
+    ? heldTimersExecution(config.sweepIntervalMs, logger)
+    : undefined;
+
   const streamsKey = `${hostRoot}\u0000${tenantId}`;
   const defaultStreams = retainedStreams.get(streamsKey) ?? new MemoryStreams();
+  // Pod Agents as computers in this process, their disks under the Host root.
+  const computers =
+    options.pods || options.computers === false
+      ? undefined
+      : (retainedComputers.get(streamsKey) ?? (await localComputers({ root: join(hostRoot, "pods"), env: { PATH: process.env.PATH } })));
   const hooks: TenantOpenHooks = {
     ...opened,
     ...(options.modelProvider ? { modelProvider: options.modelProvider } : {}),
     ...(options.execution ? { execution: options.execution } : {}),
+    ...(held ? { execution: held } : {}),
     ...(options.workerId ? { workerId: options.workerId } : {}),
     streams: options.streams ?? defaultStreams,
     ...(options.retireGraceMs !== undefined ? { retireGraceMs: options.retireGraceMs } : {}),
     harness: options.harness ?? testHarnessMode(),
     ...(options.harnessTap ? { harnessTap: options.harnessTap } : {}),
-    ...(options.pods ? { pods: options.pods } : {}),
+    ...(options.pods ? { pods: options.pods } : computers ? { pods: computers.pods } : {}),
     ...(options.credentialProvider ? { credentialProvider: options.credentialProvider } : {}),
     ...(options.traces ? { traces: options.traces } : {}),
     ...(options.wrapBlobs
@@ -306,14 +336,16 @@ export async function startTestTenant(
   else if (options.useHostModel && gate) hooks.modelGate = gate.modelGate;
   if (options.toolGate) hooks.toolGate = options.toolGate;
   else if (gate) hooks.toolGate = gate.toolGate;
-  // The keys service (F4.2): the Tenant never reads the vault key; the gate does. Its
-  // advances mint their run tokens through it into the clients' grants (F5).
+  // The keys service: the Tenant never reads the vault key; the gate does. Its
+  // advances mint their run tokens through it into the clients' grants.
   if (gate) {
     hooks.keys = gate.keys;
     hooks.runGrants = gate.runGrants;
   }
 
   const handle = await openTenantRuntime(config, hooks);
+  // The runtime starts only the execution it makes itself; this one is the test's to start.
+  if (held) await held.execution.start(held.workers.handlers);
   const tenant = getRequestListener((request, node) => handle.fetch(request, node), {
     overrideGlobalObjects: false,
   });
@@ -326,11 +358,7 @@ export async function startTestTenant(
           status: "ok",
           service: "nylorun-runtime",
           version: "test",
-          protocol: {
-            min: PROTOCOL_VERSION,
-            max: PROTOCOL_VERSION,
-            features: [...HOST_PROTOCOL.features],
-          },
+          protocol: { min: HOST_PROTOCOL.min, max: HOST_PROTOCOL.max, features: [...HOST_PROTOCOL.features] },
           coreVersion: "test",
           hostId: "host_test",
           pid: process.pid,
@@ -351,7 +379,7 @@ export async function startTestTenant(
 
   const headers = (key?: string): Record<string, string> => ({
     authorization: `Bearer ${key ?? applicationKey}`,
-    [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+    [PROTOCOL_HEADER]: String(HOST_PROTOCOL.max),
     "content-type": "application/json",
   });
 
@@ -369,9 +397,19 @@ export async function startTestTenant(
     root: hostRoot,
     handle,
     ...(gate ? { gate } : {}),
+    ...(held ? { timers: held.execution.held } : {}),
     async close() {
       await handle.close();
+      // After the Tenant unregistered, as its own execution stops (`detach`).
+      await held?.execution.stop();
       await gate?.close();
+      if (computers) {
+        if (retainRoot) retainedComputers.set(streamsKey, computers);
+        else {
+          retainedComputers.delete(streamsKey);
+          await computers.close();
+        }
+      }
       if (!options.streams) {
         if (retainRoot) retainedStreams.set(streamsKey, defaultStreams);
         else {
@@ -402,7 +440,7 @@ export type TestGate = GatesServer & {
   /** Core's credential (`NYLORUN_GATES_TOKEN`). */
   token: string;
   /**
-   * The gateway's vault authorization of a session's remote MCP server (F4.1): what
+   * The gateway's vault authorization of a session's remote MCP server: what
    * `TenantHandle.authorize` does in process, with the vault key only the gateway holds.
    */
   authorizeMcp(
@@ -484,4 +522,30 @@ export async function startTestGate(options: {
     token,
     authorizeMcp,
   });
+}
+
+/** `MemoryExecution` whose timers are recorded in `held`, never armed (`holdTimers`). */
+class HeldTimersExecution extends MemoryExecution {
+  readonly held = new Map<string, Date>();
+
+  override async timer(_tenantId: string, key: string, at: Date): Promise<void> {
+    this.held.set(key, at);
+  }
+}
+
+/** The execution the Tenant would make for itself (`openTenantRuntime`), holding its timers. */
+function heldTimersExecution(
+  sweepIntervalMs: number | undefined,
+  logger: TenantConfig["logger"]
+): { execution: HeldTimersExecution; workers: TenantWorkers } {
+  const workers = new TenantWorkers();
+  const execution = new HeldTimersExecution({
+    ...(sweepIntervalMs === undefined ? {} : { sweepIntervalMs }),
+    stopGraceMs: workers.graceMs,
+    onError: (error) =>
+      logger.error("tenant execution failed", {
+        message: error instanceof Error ? error.message : String(error),
+      }),
+  });
+  return { execution, workers };
 }

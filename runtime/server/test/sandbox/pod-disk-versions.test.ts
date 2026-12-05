@@ -1,10 +1,9 @@
 /**
- * Disk versions of a pod Agent (R2d step 3) against an in-memory sandboxes service: a
- * snapshot copies the volume through the pod's engine (`/workspace` and `/harness`, not the
- * engine's own files); a restore gives the pod a new volume, seeded from the version once its
- * engine connects, and turns wait for it; a lost volume with a version is recovered from the
- * latest one instead of refusing turns. A fork onto a newer manifest version with other setup runs
- * it on the copied disk before the first turn.
+ * Disk versions of a pod workspace against an in-memory sandboxes service: a snapshot copies the
+ * volume through the pod's engine (`/workspace` and `/harness`, not the engine's own files); a
+ * restore gives the pod a new volume, seeded from the version once its engine connects, and turns
+ * wait for it; a lost volume with a version is recovered from the latest one instead of refusing
+ * turns.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -20,7 +19,7 @@ import { podHost } from "../../src/harness/pod.js";
 import { startHarnessService, type HarnessService } from "../../src/harness/service.js";
 import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
-import { fakeSandboxes, type FakeSandboxes } from "../support/fake-sandboxes.js";
+import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
 import { manifestOf, saveManifest } from "../support/agents.js";
 
@@ -62,10 +61,10 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/agents/${encodeURIComponent(id)}`;
+const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work in the sandbox.").build();
-/** Saves agent manifest `name`, bot's loop on `section`: its version. */
+/** Publishes agent `name`, bot's loop on `section`: its version. */
 const save = (name: string, section: RuntimeSection) =>
   saveManifest(runtime.url, headers, manifestOf(bot, { name, runtime: section }));
 
@@ -93,21 +92,31 @@ async function message(sessionId: string) {
     content: "go",
   });
 }
-async function open(id: string, agent: string) {
-  return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent, ownerUserId: "app:ada" });
+/** The agent each workspace's sessions run. */
+const agentOf = new Map<string, string>();
+/** Opens session `id` in workspace `workspace`, on its agent. */
+async function open(id: string, workspace: string) {
+  return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent: agentOf.get(workspace), workspace, ownerUserId: "app:ada" });
 }
 async function settled(sessionId: string): Promise<any> {
   return until("session settles", async () => (await call("GET", `/v1/sessions/${sessionId}`)).body, (body) =>
     ["completed", "failed", "cancelled"].includes(body.status), 60_000);
 }
 
-/** Makes pod Agent `id` from manifest `manifest` and waits until the fake runs its pod. */
+/**
+ * Makes workspace `id`, opens a session on pod agent `manifest` in it (which gives it its pod) and
+ * waits until the fake runs the pod.
+ */
 async function createPod(id: string, manifest: string) {
-  const created = await until("created", () => call("PUT", path(id), { manifest }), (reply) => reply.status !== 409);
+  agentOf.set(id, manifest);
+  const created = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
   expect(created.status, JSON.stringify(created.body)).toBe(200);
-  const name = podName(tenantId, id, created.body.compute.pod.volumeGeneration);
+  const opened = await open(`open-${manifest}`, id);
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+  const pointed = await view(id);
+  const name = podName(tenantId, id, pointed.compute.pod.volumeGeneration);
   await until("the pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
-  return { name, view: created.body };
+  return { name, view: pointed };
 }
 
 async function joinAs(id: string, name: string, podUid = fake.podUid(name)!) {
@@ -120,7 +129,6 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: coreModel,
-    sandbox: { backend: "virtual" },
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -182,7 +190,7 @@ async function engine(id: string, name: string) {
   };
 }
 
-describe("disk versions of a pod Agent", { timeout: 90_000 }, () => {
+describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
   it("snapshots through the engine, restores on a new seeded volume, and recovers a lost volume", async () => {
     await save("disk-pod", { kind: "pod" });
     const { name } = await createPod("disk/pod", "disk-pod");
@@ -244,59 +252,6 @@ describe("disk versions of a pod Agent", { timeout: 90_000 }, () => {
     } finally {
       await second?.stop();
       await third?.stop();
-    }
-  });
-});
-
-describe("a pod fork onto other setup (Q17)", { timeout: 90_000 }, () => {
-  it("copies the disk through the source's engine, then holds turns until the new setup has run on it", async () => {
-    const podbox = (setup: string): RuntimeSection => ({ kind: "pod", setup: [{ command: setup }] });
-    expect(await save("podbox", podbox("echo v1"))).toBe(1);
-    const { name: sourceName } = await createPod("forkpod/v1", "podbox");
-    const source = await engine("forkpod/v1", sourceName);
-    let fork: Awaited<ReturnType<typeof engine>> | undefined;
-    try {
-      await writeFile(join(source.workspace, "notes.txt"), "carried\n");
-      expect(await save("podbox", podbox("echo v2"))).toBe(2);
-
-      const forked = await call("POST", `${path("forkpod/v1")}/fork`, { id: "forkpod/v2" });
-      expect(forked.status, JSON.stringify(forked.body)).toBe(201);
-      expect(forked.body.plan).toMatchObject({
-        source: "forkpod/v1",
-        id: "forkpod/v2",
-        kind: "pod",
-        manifest: { name: "podbox", version: 2 },
-        disk: 1,
-        setup: true,
-      });
-      expect(forked.body.agent).toMatchObject({ resolvedVersion: 2, forkedFrom: { agent: "forkpod/v1", disk: 1 } });
-      expect((await events("forkpod/v1")).at(-1)).toBe("agent.forked");
-
-      const name = podName(tenantId, "forkpod/v2", 0);
-      await until("the fork's pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
-      fork = await engine("forkpod/v2", name);
-      expect(fork.host.seeded).toBe(true);
-      expect(fork.host.afterSeed).toBe(true);
-      // Core writes the version through the fork's engine, then hands over the setup to run on it.
-      await until("seeded", () => view("forkpod/v2"), (body) => body.disk.operation === null);
-      expect(await readFile(join(fork.workspace, "notes.txt"), "utf8")).toBe("carried\n");
-      const state = await fork.host.setupState();
-      expect(state.retry).toBe(true);
-      expect(state.setup?.commands.map((command) => command.command)).toEqual(["echo v2"]);
-
-      // Its turns wait for the setup.
-      expect((await open("forkpod-s1", "forkpod/v2")).status).toBe(200);
-      expect((await message("forkpod-s1")).status).toBe(200);
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      expect((await call("GET", "/v1/sessions/forkpod-s1")).body.status).not.toBe("completed");
-      await fork.host.reportSetup({ status: "ok" });
-      expect((await settled("forkpod-s1")).status).toBe("completed");
-      // The source runs v1 still, on its own disk.
-      expect((await view("forkpod/v1")).resolvedVersion).toBe(1);
-      expect(await readFile(join(source.workspace, "notes.txt"), "utf8")).toBe("carried\n");
-    } finally {
-      await fork?.stop();
-      await source.stop();
     }
   });
 });

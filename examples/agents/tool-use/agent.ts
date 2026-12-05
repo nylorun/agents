@@ -1,12 +1,15 @@
 import { Agent } from "@nylorun/agents/define";
-import { tools } from "../shared/tools/index.js";
+import { toolsServer } from "../shared/tools/service.js";
 import {
   exampleInstructions,
   type AgentDependencies,
   type ExampleAgent,
 } from "../shared/types.js";
 
-/** A tool loop over the catalog's HTTP tools, with no policy or human approval. */
+/**
+ * A tool loop over the tools catalog, served by the examples' tools service as the remote MCP
+ * server `catalog`, with no policy or human approval.
+ */
 export async function createToolUse(
   deps: AgentDependencies,
 ): Promise<ExampleAgent> {
@@ -16,7 +19,7 @@ export async function createToolUse(
     description: "Calculates, reports the current time, and converts units with tools. Returns the result.",
   })
     .instructions(exampleInstructions)
-    .tools(...(await tools()))
+    .mcp({ catalog: toolsServer("catalog") })
     .build();
   return agent;
 }

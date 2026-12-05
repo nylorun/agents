@@ -3,8 +3,8 @@
  * generated from the zod schemas the Runtime and the composer validate with, so an editor checks
  * a manifest file from its `$schema` and a client in another language validates what core
  * enforces. The build writes them to `dist/schemas/`: `@nylorun/core/schemas/agent-manifest.json`
- * (`agent.manifest.json`, whose sections may be paths), `harness-manifest.json` and
- * `runtime-manifest.json`. Each allows a top-level `$schema`, which the composer drops before it
+ * (`agent.manifest.json`, whose sections may be paths), `harness-manifest.json`,
+ * `runtime-manifest.json` and `agent-manifest-v9.json` (agent manifest v9, as the API takes it). Each allows a top-level `$schema`, which the composer drops before it
  * saves: the Runtime's own schemas stay strict. A runtime file's `files` also allow `{ path,
  * from }`, a folder beside the file the composer hashes into `{ path, files }`. A published `$id`
  * keeps its content but for descriptions: a change takes a new version (`published-schemas.test.ts`).
@@ -12,7 +12,9 @@
 import { z } from "zod";
 import {
   AGENT_MANIFEST_V8_SCHEMA_VERSION,
+  AGENT_MANIFEST_V9_SCHEMA_VERSION,
   AgentManifestFileSchema,
+  AgentManifestV9Schema,
   HARNESS_MANIFEST_FILE_SCHEMA_VERSION,
   HarnessManifestFileSchema,
   RUNTIME_MANIFEST_FILE_SCHEMA_VERSION,
@@ -23,14 +25,18 @@ import {
  * The revision of a document whose version kept its number while it gained an optional field (a
  * published `$id` names one document for good): agent manifest v8 and the harness file v1 took
  * `harness.model` (Host feature `agent-model`), published as `v8.1` and `v1.1`, then
- * `harness.engine` and `harness.memory.index` (ADR-100) and a secret slot's `toolPrefix` (Host
+ * `harness.engine` and `harness.memory.index` and a secret slot's `toolPrefix` (Host
  * feature `secret-routing`), published as agent manifest `v8.2`, harness file `v1.2` and runtime
- * file `v1.1`, then `harness.engine.triggers` and `runtime.limits.triggers` (D83), published as
+ * file `v1.1`, then `harness.engine.triggers` and `runtime.limits.triggers`, published as
  * agent manifest `v8.3`, harness file `v1.3` and runtime file `v1.2`, then `harness.engine.plugins`
- * (ADR-106), published as agent manifest `v8.4` and harness file `v1.4`.
+ *, published as agent manifest `v8.4` and harness file `v1.4`, then `harness.roles`
+ *, published as agent manifest `v8.5` and harness file `v1.5`, then a tool's `plugin` label (Host
+ * feature `plugin-subagents`), published as agent manifest `v8.6` and harness file `v1.6`, then a
+ * plugin's mounted `files` (Host feature `plugin-files`) and a skill's `disableModelInvocation`
+ * (Host feature `person-started-skills`), published as agent manifest `v8.7` and harness file `v1.7`.
  */
-const AGENT_MANIFEST_REVISION = 4;
-const HARNESS_MANIFEST_FILE_REVISION = 4;
+const AGENT_MANIFEST_REVISION = 7;
+const HARNESS_MANIFEST_FILE_REVISION = 7;
 const RUNTIME_MANIFEST_FILE_REVISION = 2;
 
 function document(schema: z.ZodType, id: string, title: string): Record<string, unknown> {
@@ -62,6 +68,14 @@ export function agentManifestJsonSchema(): Record<string, unknown> {
     `agent-manifest/v${AGENT_MANIFEST_V8_SCHEMA_VERSION}.${AGENT_MANIFEST_REVISION}`,
     `Nylorun agent manifest ${AGENT_MANIFEST_V8_SCHEMA_VERSION}`,
   );
+}
+
+/**
+ * Agent manifest v9's JSON Schema document: an agent as an Agent Plugin (`plugin`) with its
+ * Runtime Configuration (`runtime`), as `PUT /v1/agent-manifests/{name}` takes it.
+ */
+export function agentManifestV9JsonSchema(): Record<string, unknown> {
+  return document(AgentManifestV9Schema, `agent-manifest/v${AGENT_MANIFEST_V9_SCHEMA_VERSION}`, `Nylorun agent manifest ${AGENT_MANIFEST_V9_SCHEMA_VERSION}`);
 }
 
 /** `harness.manifest.json`'s JSON Schema document: the harness section as an authoring file. */

@@ -14,9 +14,9 @@ function walKeepSize(): string {
 }
 
 /**
- * A local Tenant's Compose file (Runtime Architecture §14.3), written to
+ * A local Tenant's Compose file, written to
  * `<Host root>/docker/compose.yaml` by `nylorun start`. Each local Tenant is one installation
- * (tenancy.md §6): its own Compose project (`nylorun-<name>`, the file's `name`), volumes,
+ *: its own Compose project (`nylorun-<name>`, the file's `name`), volumes,
  * network and ports. Container, network and volume names are global on the Docker engine, so
  * every one is `<project>-<role>` (`nylorun-shop-studio`, network `nylorun-shop`, volume
  * `nylorun-shop-postgres`), labelled `dev.nylorun.tenant: <name>`; they are written here, from
@@ -34,29 +34,29 @@ function walKeepSize(): string {
  * `docker/restate-identity.pem`, mounted read-only; the Runtime gets the public
  * key as NYLORUN_RESTATE_IDENTITY_KEY.
  *
- * The combined packing (blueprint D12): the `runtime` container runs the core
+ * The combined packing: the `runtime` container runs the core
  * and loop services, and the `gateway` container runs gates: the Model Gate,
- * which alone reads model credentials, and the Tool Gate (F4.1), which alone
- * holds remote MCP connections and their credentials and makes every HTTP tool
- * request. Every model call, remote MCP call and HTTP tool call of the loop crosses it
+ * which alone reads model credentials, and the Tool Gate, which alone
+ * holds remote MCP connections and their credentials. Every model call and remote MCP call
+ * of the loop crosses it
  * (NYLORUN_GATES_URL, with NYLORUN_GATES_TOKEN from `.env`, or a run's token from the
- * harness). The gateway also runs keys (F4.2): the only
+ * harness). The gateway also runs keys: the only
  * holder of the vault key, it runs every vault write that touches a secret and signs
  * every token (NYLORUN_KEYS_URL). The gateway mounts only the Host's Tenant directory
  * (`tenant/`) and its keys directory (`keys/`, the vault key), read-only: never
  * host-credentials.json. The runtime mounts the Host root with `keys/` and `docker/`
  * covered by empty read-only mounts, so it can read neither the vault key nor
  * Restate's private key and `.env`. The runtime does not wait for the gateway: while
- * it is down, model, MCP and HTTP tool calls fail, vault writes and
+ * it is down, model and MCP calls fail, vault writes and
  * token minting answer 503, and the session takes the next message.
  *
- * The Object store (blueprint D35) is RustFS, single node and single drive, pinned by digest,
+ * The Object store is RustFS, single node and single drive, pinned by digest,
  * on the `rustfs` volume; it is not published. Its credential is the access key `nylorun` and
  * the secret key NYLORUN_OBJECT_STORE_SECRET_KEY from `.env`, and only the runtime and the
  * gateway receive it (NYLORUN_OBJECT_STORE_*). The runtime creates the bucket at boot and
  * reaches the store through its `s3` BlobStore.
  *
- * With `sandboxes` (after `nylorun local sandbox enable`, F7.2) the `sandboxes` service runs the
+ * With `sandboxes` (after `nylorun local sandbox enable`) the `sandboxes` service runs the
  * agent-sandbox driver: the only container holding the cluster credentials
  * (`<Host root>/sandboxes`, read-only), not published, reached by the runtime alone with
  * NYLORUN_SANDBOXES_TOKEN. The runtime gets an empty read-only mount over that directory.
@@ -68,7 +68,7 @@ function walKeepSize(): string {
  * CONNECT with the egress token, to the hosts the sandbox spec allows). The two HTTP listeners
  * accept that address as a Host.
  *
- * The harness (F6.2, `harness: "remote"`, the default) runs every agent turn and workspace in
+ * The harness (`harness: "remote"`, the default) runs every agent turn and workspace in
  * its own container: the runtime image with `--service harness`, connected to core's Harness
  * API (`ws://runtime:4200/nylorun/harness/v1`) with NYLORUN_HARNESS_TOKEN, its only
  * credential, and calling models and remote MCP servers through the gateway with each run's
@@ -92,6 +92,10 @@ export function renderComposeFile(
   name: string,
   options: {
     sandboxes?: true;
+    /** The sandboxes container serves the edge (backend substrate). */
+    sandboxEdge?: true;
+    /** The edge also serves the keys provider's port. */
+    sandboxKeys?: true;
     harness?: "remote" | "in-process";
     restateUi?: true;
     identity?: true;
@@ -187,24 +191,25 @@ ${healthcheck("rustfs")}    restart: unless-stopped
       NYLORUN_GATES_ALLOWED_HOSTS: gateway:4100${sandboxes ? SANDBOXES_GATES_HOST : ""}
       NYLORUN_GATES_TOKEN: \${NYLORUN_GATES_TOKEN:?run nylorun start}
       NYLORUN_DATABASE_URL: postgres://nylorun:\${NYLORUN_POSTGRES_PASSWORD}@postgres:5432/nylorun
-      # The Object store, where model-gate will read file parts (F8.1).
+      # The Object store, where model-gate will read file parts.
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Host tuning (timings, retries, internal sizes; JSON): from the shell that runs \`nylorun start\`.
       NYLORUN_TUNING: \${NYLORUN_TUNING:-}
       # Providers whose models may call with this machine's own identity, such as google-vertex
-      # with Google's Application Default Credentials (ADR-71): from the shell that runs
+      # with Google's Application Default Credentials: from the shell that runs
       # \`nylorun start\`. Empty: none. Every Tenant on this Host may use it.
       NYLORUN_MODEL_HOST_IDENTITY: \${NYLORUN_MODEL_HOST_IDENTITY:-}
       # An outside credential provider egress-gate hands an Agent owner's connected hosts to, and
       # its bearer: from the shell that runs \`nylorun start\`. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
-      NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}${sandboxes ? SANDBOXES_GATEWAY_ENV : ""}
+      NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+${TELEMETRY_ENV}${sandboxes ? SANDBOXES_GATEWAY_ENV : ""}
     extra_hosts:
-      host.docker.internal: host-gateway # model servers, MCP servers and HTTP tools on this machine
+      host.docker.internal: host-gateway # model servers and MCP servers on this machine
     volumes:
       # The Tenant's homes and its vault key only, read-only.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/tenant:/nylorun/tenant:ro
@@ -231,7 +236,7 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_PACKING: combined
       # The Tenant the Runtime creates on its first start (later starts open it).
       NYLORUN_TENANT_NAME: \${NYLORUN_TENANT_NAME:?run nylorun start}
-      # Model calls, remote MCP calls and HTTP tool calls go through the gateway, and vault writes
+      # Model calls and remote MCP calls go through the gateway, and vault writes
       # and token signing through its keys service: this container never reads a credential
       # or the vault key.
       NYLORUN_GATES_URL: http://gateway:4100
@@ -262,7 +267,7 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_OBJECT_STORE_ENDPOINT: http://rustfs:9000
       NYLORUN_OBJECT_STORE_ACCESS_KEY: nylorun
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
-      # MCP servers and HTTP tools on this machine: \`localhost\` in their URLs means the Docker host.
+      # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
       # Agent turns, MCP servers and workspaces run in the harness container, which connects to
       # this listener with NYLORUN_HARNESS_TOKEN. NYLORUN_HARNESS=in-process in .env rolls back.
@@ -270,13 +275,8 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_HARNESS_LISTEN_PORT: "4200"
       NYLORUN_HARNESS_ALLOWED_HOSTS: runtime:4200${sandboxes ? SANDBOXES_HARNESS_HOST : ""}
       NYLORUN_HARNESS_TOKEN: \${NYLORUN_HARNESS_TOKEN:?run nylorun start}
-      # Traces: from the shell that runs \`nylorun start\`. Unset, they are
-      # empty and the Runtime exports nothing. A collector on this machine is host.docker.internal.
-      OTEL_EXPORTER_OTLP_ENDPOINT: \${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
-      OTEL_EXPORTER_OTLP_HEADERS: \${OTEL_EXPORTER_OTLP_HEADERS:-}
-      OTEL_SERVICE_NAME: \${OTEL_SERVICE_NAME:-}
-      OTEL_RESOURCE_ATTRIBUTES: \${OTEL_RESOURCE_ATTRIBUTES:-}
+${TELEMETRY_ENV}
+      # Deprecated, read for one release: OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT replaces them.
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: \${OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT:-}
       NYLORUN_TRACE_CONTENT: \${NYLORUN_TRACE_CONTENT:-}
       # Host tuning (timings, retries, internal sizes; JSON): from the shell that runs \`nylorun start\`.
@@ -331,6 +331,8 @@ ${healthcheck("runtime")}    restart: unless-stopped
       # Extra Host values Studio serves behind a sign-in proxy (studio.acme.dev),
       # comma-separated; from the environment of nylorun start.
       NYLORUN_STUDIO_ALLOWED_HOSTS: \${NYLORUN_STUDIO_ALLOWED_HOSTS:-}
+      # Tenant › Traffic reads the runtime's and the gateway's own metrics, live.
+      NYLORUN_STUDIO_METRICS_URLS: runtime=http://runtime:9464/metrics,gateway=http://gateway:9464/metrics
     volumes:
       - \${NYLORUN_HOST_ROOT}/host-credentials.json:/run/nylorun/host-credentials.json:ro
     networks: [default]
@@ -339,7 +341,7 @@ ${healthcheck("runtime")}    restart: unless-stopped
     healthcheck: # /healthz needs no session; Host studio:3000 is accepted
       test: ["CMD", "node", "-e", "require('http').get({port:3000,path:'/healthz',headers:{host:'studio:3000'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
 ${healthcheck("studio")}    restart: unless-stopped
-${remote ? harnessService(project) : ""}${sandboxes ? sandboxesService(project) : ""}
+${remote ? harnessService(project) : ""}${sandboxes ? sandboxesService(project, options.sandboxEdge === true, options.sandboxKeys === true) : ""}
 networks:
   default:
     name: ${project}
@@ -361,6 +363,24 @@ volumes:
 `;
 }
 
+/**
+ * Telemetry, for the runtime and the gateway: from the shell that runs
+ * \`nylorun start\`. Unset, each container serves its metrics on \`/metrics\` (port 9464, on the
+ * Compose network only) and exports nothing; with an OTLP endpoint, metrics and spans go there too.
+ */
+const TELEMETRY_ENV = `      # Telemetry: from the shell that runs \`nylorun start\`. Unset, metrics are served on /metrics
+      # (port 9464, on the Compose network) and nothing is exported. A collector on this machine
+      # is host.docker.internal.
+      OTEL_EXPORTER_OTLP_ENDPOINT: \${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: \${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_SERVICE_NAME: \${OTEL_SERVICE_NAME:-}
+      OTEL_RESOURCE_ATTRIBUTES: \${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_METRICS_EXPORTER: \${OTEL_METRICS_EXPORTER:-}
+      OTEL_TRACES_SAMPLER: \${OTEL_TRACES_SAMPLER:-}
+      OTEL_TRACES_SAMPLER_ARG: \${OTEL_TRACES_SAMPLER_ARG:-}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: \${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-}`;
+
 /** Restate on the stores' network only: its admin port (the UI) is not published. */
 const RESTATE_CLOSED = `    networks: [store] # admin and UI not published: nylorun start --restate-ui
 `;
@@ -372,7 +392,7 @@ const RESTATE_UI = `    networks: [store, default]
 `;
 
 /**
- * The harness service (F6.2): agent turns and workspaces, apart from core.
+ * The harness service: agent turns and workspaces, apart from core.
  * It holds the harness token only; models and remote MCP servers are reached through the
  * gateway with each run's token. Healthy once connected to core's Harness API.
  */
@@ -405,7 +425,7 @@ ${healthcheck("harness")}    restart: unless-stopped
 
 /**
  * The runtime reaches the sandboxes service on the Compose network with its token, and serves
- * the Harness API to sandbox pods (F7.2) on the Docker host's address.
+ * the Harness API to sandbox pods on the Docker host's address.
  */
 /** The identity file (`<Host root>/identity.yaml`): the trusted issuers, read at boot. */
 const IDENTITY_RUNTIME_ENV = `
@@ -436,10 +456,30 @@ const SANDBOXES_GATES_PORT = `    ports:
       - "\${NYLORUN_SANDBOX_BIND:?run nylorun local sandbox enable}:\${NYLORUN_SANDBOX_EGRESS_PORT:?run nylorun local sandbox enable}:4200" # egress-gate, for sandbox pods (egress tokens)
 `;
 
-/** egress-gate (F7.2): pods' CONNECT proxy in the gateway. */
+/**
+ * The edge (backend substrate): Substrate actors reach the Harness API and the gates
+ * over TLS that Substrate passes through; the sandboxes container terminates it and forwards to
+ * runtime:4200 and gateway:4100 on \`default\`.
+ */
+const SANDBOXES_EDGE_PORTS = `
+    ports:
+      - "\${NYLORUN_SANDBOX_BIND:?run nylorun local sandbox enable}:\${NYLORUN_SANDBOX_EDGE_HARNESS_PORT:?run nylorun local sandbox enable}:8443" # the edge: the Harness API, for actors
+      - "\${NYLORUN_SANDBOX_BIND:?run nylorun local sandbox enable}:\${NYLORUN_SANDBOX_EDGE_GATES_PORT:?run nylorun local sandbox enable}:8444" # the edge: the gates, for actors`;
+
+/**
+ * The edge's keys port: Substrate's keys provider reaches egress-gate's decide route on
+ * gateway:4200 through it. No actor's egress policy allows it.
+ */
+const SANDBOXES_EDGE_KEYS_PORT = `
+      - "\${NYLORUN_SANDBOX_BIND:?run nylorun local sandbox enable}:\${NYLORUN_SANDBOX_EDGE_KEYS_PORT:?run nylorun local sandbox enable}:8445" # the edge: egress-gate's decide route, for the keys provider`;
+
+/** egress-gate: pods' CONNECT proxy in the gateway. */
 const SANDBOXES_GATEWAY_ENV = `
       # egress-gate: the only way out of a sandbox pod, to the hosts its spec allows.
-      NYLORUN_EGRESS_LISTEN_PORT: "4200"`;
+      NYLORUN_EGRESS_LISTEN_PORT: "4200"
+      # On Agent Substrate, the keys provider's token for egress-gate's decide route.
+      # Empty: the route is off.
+      NYLORUN_EGRESS_KEYS_TOKEN: \${NYLORUN_EGRESS_KEYS_TOKEN:-}`;
 
 /** Empty and read-only over the cluster credentials: only the sandboxes service reads them. */
 const SANDBOXES_RUNTIME_MOUNT = `
@@ -453,9 +493,9 @@ const SANDBOXES_RUNTIME_MOUNT = `
  * (NYLORUN_SANDBOX_*_PORT in .env), the Harness API's, the gates' and egress-gate's, are
  * published by the runtime and the gateway (above).
  */
-function sandboxesService(project: string): string {
+function sandboxesService(project: string, edge: boolean, keys: boolean): string {
   return `
-  sandboxes: # agent-sandbox driver; the only holder of the cluster credentials; not published
+  sandboxes: # the sandboxes driver; the only holder of the cluster credentials; not published${edge ? ", but for its edge" : ""}
     image: \${NYLORUN_SANDBOXES_IMAGE:?run nylorun local sandbox enable}
     container_name: ${project}-sandboxes
     labels: *tenant
@@ -469,7 +509,7 @@ function sandboxesService(project: string): string {
     volumes:
       # cluster.json (API server, CA, namespace) and the ServiceAccount token, read-only.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/sandboxes:/run/nylorun/sandboxes:ro
-    networks: [default] # the cluster's API server, through host.docker.internal
+    networks: [default] # the cluster's API server, through host.docker.internal${edge ? SANDBOXES_EDGE_PORTS : ""}${edge && keys ? SANDBOXES_EDGE_KEYS_PORT : ""}
     healthcheck: # /ready: informers synced and the API server answers
       test: ["CMD", "/sandboxes", "healthcheck"]
 ${healthcheck("sandboxes")}    restart: unless-stopped

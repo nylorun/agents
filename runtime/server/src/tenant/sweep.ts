@@ -1,5 +1,5 @@
 /**
- * The Tenant sweep (architecture §12.3, "Timers"): one self-re-arming pass per Tenant, armed
+ * The Tenant sweep ("Timers"): one self-re-arming pass per Tenant, armed
  * with `DurableExecution.armSweep` when the Tenant opens. It replaces every in-process timer
  * and startup scan the Tenant runtime used to keep. It reconciles the Session Store with what
  * Durable Session Execution was asked to do; it never decides when a session advances:
@@ -22,20 +22,20 @@
  *    `sweep.orphanScanMs`: `running` or `runnable` sessions with no owner, or an owner whose lease
  *    expired, are woken with reason `recover`, page by page within `sweep.drainBudgetMs`; a scan
  *    the budget cut short goes on at the next pass. Neither a lost wake (step 1) nor a Worker
- *    that died mid-advance (the execution retries that advance, which takes over, §11.4)
+ *    that died mid-advance (the execution retries that advance, which takes over)
  *    needs it: it is the backstop for what the execution itself lost or ended without an
  *    advance, such as an in-process execution's queue when its process stopped, an advance
  *    for a Tenant not open on its Worker, an invocation an operator killed, Restate's state
- *    wiped (§17.11), or a parked outbox row.
+ *    wiped, or a parked outbox row.
  * 4. **Sandboxes.** Idle sandboxes are stopped, records of compute no longer held are marked
  *    stopped, and sandboxes whose session or Environment is gone are removed, by the
  *    workspace feature (`harness-api/workspace.ts`: here, or in the harness that serves
  *    workspaces). Idle MCP connections of the in-process harness are closed. As often as the
  *    orphan scan, pod Environments whose change stalled get a reconcile (`reconcileStalePods`).
- *    Environments unused for their `lifecycle.deleteAfter` are deleted
- *    (`sweepUnusedAgents`).
- *    Triggers (track T4, `triggers.ts`): on this process's first pass every active trigger's
- *    timer is armed, later overdue ones only, and runs past `triggerRunRetentionMs` are deleted.
+ *    Workspaces with `keep: false` unused for the Tenant's `lifecycle.deleteAfter` are deleted
+ *    with their sessions (`sweepUnusedAgents`).
+ *    Object store keys and session streams that deletes queued (`deletions.ts`) and whose delete
+ *    after the commit failed, or has not run, are deleted.
  * 5. **Control signals.** Signals on the control bus older than `sweep.signalRetentionMs` are
  *    deleted: followers read back only the last two minutes (`store/postgres/control.ts`).
  * 6. **A2A pushes** (`api/a2a/push.ts`): every session with a push config still following its
@@ -43,7 +43,11 @@
  *    the delivery after commit, sends), and configs of tasks long finished are deleted. A push
  *    row that fails is retried with the Host tuning's `a2a.pushRetry` and dropped once it is
  *    `a2a.pushMaxAgeMs` old, never parked: the change feed covers what it said.
- * 7. **Hooks.** Callbacks registered with `ctx.onSweep`.
+ * 7. **Queued messages** (Host feature `queue-recovery`): at most every `sweep.queueRetryMs`, the
+ *    turn start of every session queue an Agent's refusal left waiting is tried again
+ *    (`retryQueuedStarts`); a message past the Runtime limit `queuedStartMs` fails
+ *    (`queue.failed`). The end of a disk copy tries its Agent's sessions at once.
+ * 8. **Hooks.** Callbacks registered with `ctx.onSweep`.
  *
  * Every step runs one transaction per session it changes (a linked agent and its workflow
  * share one, child first), so the sweep follows the lock order in `store/types.ts`. A failing
@@ -51,17 +55,18 @@
  * reports it.
  */
 import { sweepUnusedAgents } from "./agents.js";
-import { reconcileTriggers } from "./triggers.js";
-import { streamMissedRuns } from "./runs-stream.js";
+import { drainDeletions } from "./deletions.js";
+import { retryQueuedStarts } from "./commands.js";
 import { sweepPendingSeeds } from "../artifacts/disk.js";
 import {
   pendingAgentEffects,
   reconcilePendingAgentEffect,
 } from "../core/flow-host.js";
-import type { PendingRequest } from "../store/types.js";
+import type { PendingRequest, SandboxPodState } from "../store/types.js";
 import type { TenantContext } from "./context.js";
 import { hostTuning } from "../tuning.js";
-import { sweepStartChecks } from "./agent-versions.js";
+import { idleMsOf } from "./agent-versions.js";
+import { readSandboxConfig } from "../sandbox/tenant-config.js";
 import { pumpPushes, pushRetry } from "../api/a2a/push.js";
 import type { OutboxRequest } from "../store/types.js";
 
@@ -76,6 +81,7 @@ import type { OutboxRequest } from "../store/types.js";
  * - `drainBudgetMs`: how long one pass may spend draining the outbox, and paging through
  *   orphaned sessions. A backlog is worked off over several passes rather than holding one (and
  *   with it the Tenant's sweep object in the execution) for long.
+ * - `queueRetryMs`: how often the queues an Agent's refusal left waiting are tried again.
  * - `batchSize`, `signalRetentionMs`, `outboxAttempts`, `outboxRetry`, `stalePodMs`.
  */
 
@@ -86,7 +92,7 @@ import type { OutboxRequest } from "../store/types.js";
  */
 const passes = new WeakMap<
   TenantContext,
-  { orphansAt?: number; orphansAfter?: string; podsAt?: number }
+  { orphansAt?: number; orphansAfter?: string; podsAt?: number; queuesAt?: number }
 >();
 
 type Step = [name: string, run: () => Promise<unknown>];
@@ -102,6 +108,7 @@ export async function sweep(ctx: TenantContext): Promise<void> {
     pass.orphansAfter !== undefined ||
     now.getTime() - pass.orphansAt >= hostTuning().sweep.orphanScanMs;
   const checkPods = pass.podsAt === undefined || now.getTime() - pass.podsAt >= hostTuning().sweep.orphanScanMs;
+  const retryQueues = pass.queuesAt === undefined || now.getTime() - pass.queuesAt >= hostTuning().sweep.queueRetryMs;
   const steps: Step[] = [
     ["outbox", () => deliverOutbox(ctx, first ? 0 : hostTuning().sweep.outboxGraceMs)],
     ["linked", () => reconcileLinkedAgents(ctx)],
@@ -139,16 +146,11 @@ export async function sweep(ctx: TenantContext): Promise<void> {
           ] satisfies Step,
         ]
       : []),
-    // Environments unused for their `lifecycle.deleteAfter`: one query when none is due.
+    // Workspaces with `keep: false` unused for the Tenant's `lifecycle.deleteAfter`.
     ["agents", () => sweepUnusedAgents(ctx, now.getTime())],
-    // Pods slower than `tenant.upgradeStartMs` to start on a new version go back (track T3).
-    ["starts", () => sweepStartChecks(ctx, now.getTime())],
-    // Triggers (track T4): every active one armed on this process's first pass, overdue ones after;
-    // runs past their retention deleted.
-    ["triggers", () => reconcileTriggers(ctx, first)],
-    // The Tenant runs stream's outbox (D83): runs not appended after their commit.
-    ["runs-stream", () => streamMissedRuns(ctx)],
-    // Seeds of new volumes whose engine is connected and no process copies (R2d step 3).
+    // What deletes left in the Object store and in streams (`deletions.ts`).
+    ["deletions", () => drainDeletions(ctx)],
+    // Seeds of new volumes whose engine is connected and no process copies.
     ["seeds", () => sweepPendingSeeds(ctx)],
     // A harness elsewhere closes its own idle MCP connections.
     ["mcp", async () => ctx.mcp?.sweep()],
@@ -159,6 +161,17 @@ export async function sweep(ctx: TenantContext): Promise<void> {
       () =>
         ctx.store.tx((t) => t.pruneSignals(new Date(now.getTime() - hostTuning().sweep.signalRetentionMs))),
     ],
+    ...(retryQueues
+      ? [
+          [
+            "queues",
+            async () => {
+              pass.queuesAt = now.getTime();
+              await retryQueuedStarts(ctx, { now, batchSize: hostTuning().sweep.batchSize });
+            },
+          ] satisfies Step,
+        ]
+      : []),
     ...[...ctx.sweepHooks].map((hook): Step => ["hook", hook]),
   ];
   let failure: { error: unknown } | undefined;
@@ -312,8 +325,9 @@ export async function wakeOrphanedSessions(
 }
 
 /**
- * Pod sandboxes (F7.2) whose change has not finished (creating, deleting, an old volume still
- * to delete, an expiry not yet recorded), or that should run but whose engine is not connected,
+ * Pod sandboxes whose change has not finished (creating, deleting, an old volume still
+ * to delete, an expiry not yet recorded), that should run but whose engine is not connected, or
+ * that run past their idle limit (a wake that armed no idle timer: the reconcile arms it),
  * and whose row has not moved for `sweep.stalePodMs` (a minute), get a reconcile: a pod or volume deleted outside
  * the Runtime is found, and a change goes on whose reconcile the execution itself lost (its
  * retry timer, an invocation an operator killed, Restate's state wiped) or whose outbox row
@@ -321,20 +335,50 @@ export async function wakeOrphanedSessions(
  */
 async function reconcileStalePods(ctx: TenantContext, now: Date): Promise<void> {
   if (!ctx.pods) return;
-  const stale = await ctx.store.tx(async (t) =>
-    (await t.listEnvironments()).filter((row) => {
-      const pod = row.pod;
-      if (!pod || now.getTime() - Date.parse(row.updatedAt) < hostTuning().sweep.stalePodMs) return false;
-      return (
-        pod.desired === "deleted" ||
-        pod.retiring !== undefined ||
-        pod.observed === "creating" ||
-        pod.observed === "deleting" ||
-        (pod.desired === "suspended" && pod.observed !== "suspended") ||
-        // Running, but its engine is not connected: the pod may be gone, or its volume.
-        (pod.desired === "running" && pod.observed === "running" && !ctx.harness.hosting(row.id))
-      );
-    }),
-  );
+  const computer = ctx.pods.computer !== undefined;
+  const stale = await ctx.store.tx(async (t) => {
+    const config = await readSandboxConfig(t);
+    return (await t.listEnvironments()).filter((row) =>
+      podWantsReconcile(row, {
+        now: now.getTime(),
+        staleMs: hostTuning().sweep.stalePodMs,
+        idleMs: idleMsOf(config, row),
+        computer,
+        hosting: ctx.harness.hosting(row.id),
+      }),
+    );
+  });
   for (const row of stale) await ctx.sandboxSignal(row.id, { kind: "reconcile" });
+}
+
+/**
+ * Whether the sweep asks for a reconcile of `row`'s pod (`reconcileStalePods`): its row has not
+ * moved for `staleMs`, and its change is unfinished, its engine is not connected, or it runs
+ * past its idle limit. A computer the Runtime wants running qualifies on every pass,
+ * whatever its row says: nothing else looks at it while a harness holds a ticket (its row's
+ * `observed` doesn't follow a resume), so the sweep is what finds it drained to another worker
+ * (`drainedAt`, recorded once) or deleted outside the Runtime.
+ */
+export function podWantsReconcile(
+  row: { readonly updatedAt: string; readonly createdAt: string; readonly pod?: SandboxPodState },
+  facts: { now: number; staleMs: number; idleMs: number; computer: boolean; hosting: boolean },
+): boolean {
+  const pod = row.pod;
+  if (!pod) return false;
+  if (facts.computer && pod.desired === "running") return true;
+  if (facts.now - Date.parse(row.updatedAt) < facts.staleMs) return false;
+  const running = pod.desired === "running" && pod.observed === "running";
+  return (
+    pod.desired === "deleted" ||
+    pod.retiring !== undefined ||
+    pod.observed === "creating" ||
+    pod.observed === "deleting" ||
+    (pod.desired === "suspended" && pod.observed !== "suspended") ||
+    // Running, but its engine is not connected: the pod may be gone, or its volume. A computer
+    // has no engine connection: look at it every time.
+    (running && (facts.computer || !facts.hosting)) ||
+    // Running past its idle limit: its idle timer is missing (or a turn holds it, which the
+    // reconcile leaves alone).
+    (running && facts.now - Date.parse(pod.lastActiveAt ?? row.createdAt) > facts.idleMs + facts.staleMs)
+  );
 }

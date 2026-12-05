@@ -7,6 +7,7 @@
   "roles": {
     "realm": [
       { "name": "agents:read", "description": "Nylorun scope: list the Tenant's agents" },
+      { "name": "workspaces:read", "description": "Nylorun scope: read the workspaces the token's grants reach" },
       { "name": "sessions:own", "description": "Nylorun scope: the person's own sessions" },
       { "name": "studio", "description": "Nylorun scope: sign in to Studio through the proxy" }
     ]
@@ -20,7 +21,7 @@
       "lastName": "Operator",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "ada", "temporary": false }],
-      "realmRoles": ["agents:read", "sessions:own", "studio"]
+      "realmRoles": ["agents:read", "workspaces:read", "sessions:own", "studio"]
     },
     {
       "username": "ben",
@@ -30,7 +31,7 @@
       "lastName": "Member",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "ben", "temporary": false }],
-      "realmRoles": ["agents:read", "sessions:own"]
+      "realmRoles": ["agents:read", "workspaces:read", "sessions:own"]
     }
   ],
   "clients": [

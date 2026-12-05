@@ -6,19 +6,32 @@
  */
 import { z } from "zod";
 import {
+  PutSessionRequestSchema,
+  SessionViewSchema,
+  ListSessionsResponseSchema,
+  SessionPageSchema,
+  DeleteSessionsResponseSchema,
+  PutWorkspaceRequestSchema,
+  PatchWorkspaceRequestSchema,
+  WorkspaceViewSchema,
+  ListWorkspacesResponseSchema,
+  WorkspacePageSchema,
+  DeleteWorkspaceResponseSchema,
+  MeResponseSchema,
+  ResetTenantRequestSchema,
+  CredentialCoverageRequestSchema,
+  CredentialCoverageSchema,
+  ListWorkspaceEventsResponseSchema,
+  WorkspaceEventsExportSchema,
+  TenantStatusSchema,
+  McpPreviewRequestSchema,
   PutSessionModelRequestSchema,
   SessionModelViewSchema,
   QueuedResponseSchema,
-  TriggerListSchema,
-  MemoryListSchema,
-  MemorySchema,
-  PutMemoryRequestSchema,
-  MemoryVersionPageSchema,
   MemoryVersionDetailSchema,
-  TriggerRunPageSchema,
-  RunTriggerResponseSchema,
-  WebhookSecretResponseSchema,
-  WebhookAcceptedResponseSchema,
+  TenantAuditPageSchema,
+  TenantEventSchema,
+  StudioSignInRequestSchema,
   AgentManifestV8Schema,
   EnvironmentSecretSlotsSchema,
   DeleteAgentManifestResponseSchema,
@@ -34,13 +47,12 @@ import {
   SaveAgentManifestResponseSchema,
   SessionListItemSchema,
   ModelCallSchema,
-  SessionPageSchema,
   SessionManifestViewSchema,
   HistoryPageSchema,
   SessionUsageTotalsSchema,
   ModelCallsPageSchema,
   ModelCallExportPageSchema,
-  AgentPageSchema,
+  AgentEventExportPageSchema,
   ToolCallSchema,
   ToolCallsPageSchema,
   TurnTraceSchema,
@@ -51,9 +63,6 @@ import {
   SigningKeyViewSchema,
   RotateSigningKeysRequestSchema,
   RevokeSigningKeyRequestSchema,
-  MeResponseSchema,
-  TenantStatusSchema,
-  ResetTenantRequestSchema,
   ResetTenantResponseSchema,
   SeedTenantConfigRequestSchema,
   SeedTenantConfigResponseSchema,
@@ -67,6 +76,7 @@ import {
   PutModelInputsRequestSchema,
   ModelInputsViewSchema,
   PutTenantEnvironmentsRequestSchema,
+  HostModelTestSchema,
   ListProvidersResponseSchema,
   HostModelViewSchema,
   PutHostModelRequestSchema,
@@ -74,35 +84,18 @@ import {
   PutAgentSecretRequestSchema,
   AgentSecretViewSchema,
   ListAgentSecretsResponseSchema,
-  McpPreviewRequestSchema,
   McpPreviewSchema,
-  CredentialCoverageRequestSchema,
-  CredentialCoverageSchema,
   DeletedResponseSchema,
-  TenantRunEventSchema,
-  TenantRunSchema,
-  ListSessionsResponseSchema,
   LiveEventSchema,
-  PutAgentRequestSchema,
-  PutSessionRequestSchema,
   SessionItemsResponseSchema,
-  SessionViewSchema,
   StreamClosedFrameSchema,
   AcceptedResponseSchema,
   SandboxToolOutcomeSchema,
-  AgentViewSchema,
   AgentSnapshotSchema,
   RestoreAgentRequestSchema,
-  ForkAgentRequestSchema,
-  AgentForkPlanSchema,
-  ForkAgentResponseSchema,
-  PutAgentDryRunResponseSchema,
-  RestartAgentRequestSchema,
   AgentRestoreSchema,
   AgentDiskVersionsSchema,
-  ListAgentsResponseSchema,
-  DeleteAgentResponseSchema,
-  ListAgentEventsResponseSchema,
+  DeleteSessionResponseSchema,
   ArtifactViewSchema,
   ArtifactListItemSchema,
   ArtifactPageSchema,
@@ -151,8 +144,6 @@ export const DeleteOperatorKeyResponse = named(
 );
 
 export const SandboxToolOutcome = named("SandboxToolOutcome", SandboxToolOutcomeSchema);
-export const PutAgentRequest = named("PutAgentRequest", PutAgentRequestSchema);
-export const AgentView = named("AgentView", AgentViewSchema);
 export const EnvironmentSecretSlots = named("EnvironmentSecretSlots", EnvironmentSecretSlotsSchema);
 export const AgentManifest = named("AgentManifest", AgentManifestV8Schema);
 export const PutAgentManifestRequest = named("PutAgentManifestRequest", PutAgentManifestRequestSchema);
@@ -169,15 +160,9 @@ export const PutAgentSecretValueRequest = named("PutAgentSecretValueRequest", Pu
 export const AgentSnapshot = named("AgentSnapshot", AgentSnapshotSchema);
 export const RestoreAgentRequest = named("RestoreAgentRequest", RestoreAgentRequestSchema);
 export const AgentRestore = named("AgentRestore", AgentRestoreSchema);
-export const ForkAgentRequest = named("ForkAgentRequest", ForkAgentRequestSchema);
-export const AgentForkPlan = named("AgentForkPlan", AgentForkPlanSchema);
-export const ForkAgentResponse = named("ForkAgentResponse", ForkAgentResponseSchema);
-export const PutAgentDryRunResponse = named("PutAgentDryRunResponse", PutAgentDryRunResponseSchema);
-export const RestartAgentRequest = named("RestartAgentRequest", RestartAgentRequestSchema);
 export const AgentDiskVersions = named("AgentDiskVersions", AgentDiskVersionsSchema);
-export const ListAgentsResponse = named("ListAgentsResponse", ListAgentsResponseSchema);
-export const DeleteAgentResponse = named("DeleteAgentResponse", DeleteAgentResponseSchema);
-export const ListAgentEventsResponse = named("ListAgentEventsResponse", ListAgentEventsResponseSchema);
+export const DeleteSessionResponse = named("DeleteSessionResponse", DeleteSessionResponseSchema);
+export const AgentEventExportPage = named("AgentEventExportPage", AgentEventExportPageSchema);
 export const ArtifactVersionView = named("ArtifactVersionView", ArtifactVersionViewSchema);
 export const ArtifactView = named("ArtifactView", ArtifactViewSchema);
 export const ArtifactListItem = named("ArtifactListItem", ArtifactListItemSchema);
@@ -208,22 +193,7 @@ export const ArtifactDiff = named("ArtifactDiff", ArtifactDiffSchema);
 export const SessionCommand = named("SessionCommand", SessionCommandSchema);
 export const AcceptedResponse = named("AcceptedResponse", AcceptedResponseSchema);
 export const QueuedResponse = named("QueuedResponse", QueuedResponseSchema);
-export const TriggerList = named("TriggerList", TriggerListSchema);
-export const MemoryList = named("MemoryList", MemoryListSchema);
-export const MemoryView = named("Memory", MemorySchema);
-export const PutMemoryRequest = named("PutMemoryRequest", PutMemoryRequestSchema);
-export const MemoryVersionPage = named("MemoryVersionPage", MemoryVersionPageSchema);
 export const MemoryVersionDetail = named("MemoryVersionDetail", MemoryVersionDetailSchema);
-export const TriggerRunPage = named("TriggerRunPage", TriggerRunPageSchema);
-export const TenantRun = named("TenantRun", TenantRunSchema);
-export const TenantRunEvent = named("TenantRunEvent", TenantRunEventSchema);
-export const RunTriggerResponse = named("RunTriggerResponse", RunTriggerResponseSchema);
-export const WebhookSecretResponse = named("WebhookSecretResponse", WebhookSecretResponseSchema);
-export const WebhookAcceptedResponse = named("WebhookAcceptedResponse", WebhookAcceptedResponseSchema);
-
-export const ListSessionsResponse = named("ListSessionsResponse", ListSessionsResponseSchema);
-export const PutSessionRequest = named("PutSessionRequest", PutSessionRequestSchema);
-export const SessionView = named("SessionView", SessionViewSchema);
 export const PutSessionModelRequest = named("PutSessionModelRequest", PutSessionModelRequestSchema);
 export const SessionModelView = named("SessionModelView", SessionModelViewSchema);
 export const LiveEvent = named("LiveEvent", LiveEventSchema);
@@ -252,8 +222,6 @@ export const SessionItemsResponse = named(
 );
 export const StreamClosedFrame = named("StreamClosedFrame", StreamClosedFrameSchema);
 
-export const TenantStatus = named("TenantStatus", TenantStatusSchema);
-export const ResetTenantRequest = named("ResetTenantRequest", ResetTenantRequestSchema);
 export const ResetTenantResponse = named("ResetTenantResponse", ResetTenantResponseSchema);
 export const SeedTenantConfigRequest = named("SeedTenantConfigRequest", SeedTenantConfigRequestSchema);
 export const SeedTenantConfigResponse = named("SeedTenantConfigResponse", SeedTenantConfigResponseSchema);
@@ -268,6 +236,7 @@ export const PutModelInputsRequest = named("PutModelInputsRequest", PutModelInpu
 export const ModelInputsView = named("ModelInputsView", ModelInputsViewSchema);
 export const PutTenantEnvironmentsRequest = named("PutTenantEnvironmentsRequest", PutTenantEnvironmentsRequestSchema);
 export const ListProvidersResponse = named("ListProvidersResponse", ListProvidersResponseSchema);
+export const HostModelTest = named("HostModelTest", HostModelTestSchema);
 export const HostModelView = named("HostModelView", HostModelViewSchema);
 export const PutHostModelRequest = named("PutHostModelRequest", PutHostModelRequestSchema);
 export const SelectHostModelRequest = named("SelectHostModelRequest", SelectHostModelRequestSchema);
@@ -278,31 +247,19 @@ export const ListAgentSecretsResponse = named(
   ListAgentSecretsResponseSchema,
 );
 export const DeletedResponse = named("DeletedResponse", DeletedResponseSchema);
-export const McpPreviewRequest = named("McpPreviewRequest", McpPreviewRequestSchema);
 export const McpPreview = named("McpPreview", McpPreviewSchema);
-export const CredentialCoverageRequest = named(
-  "CredentialCoverageRequest",
-  CredentialCoverageRequestSchema,
-);
-export const CredentialCoverage = named("CredentialCoverage", CredentialCoverageSchema);
 
 export const Jwks = named("Jwks", JwksSchema);
 export const SigningKeyList = named("SigningKeyList", SigningKeyListSchema);
 export const SigningKeyView = named("SigningKeyView", SigningKeyViewSchema);
 export const RotateSigningKeysRequest = named("RotateSigningKeysRequest", RotateSigningKeysRequestSchema);
 export const RevokeSigningKeyRequest = named("RevokeSigningKeyRequest", RevokeSigningKeyRequestSchema);
-export const SessionListItem = named("SessionListItem", SessionListItemSchema);
 export const ModelCall = named("ModelCall", ModelCallSchema);
-export const SessionPage = named("SessionPage", SessionPageSchema.extend({ sessions: z.array(SessionListItem) }));
 export const SessionManifestView = named("SessionManifestView", SessionManifestViewSchema);
 export const HistoryPage = named("HistoryPage", HistoryPageSchema.extend({ items: z.array(SessionEvent) }));
 export const SessionUsageTotals = named("SessionUsageTotals", SessionUsageTotalsSchema);
 export const ModelCallsPage = named("ModelCallsPage", ModelCallsPageSchema.extend({ calls: z.array(ModelCall) }));
 export const ModelCallExportPage = named("ModelCallExportPage", ModelCallExportPageSchema.extend({ calls: z.array(ModelCall) }));
-export const AgentPage = named(
-  "AgentPage",
-  AgentPageSchema.extend({ environments: z.array(AgentView) }),
-);
 export const ToolCall = named("ToolCall", ToolCallSchema);
 export const ToolCallsPage = named("ToolCallsPage", ToolCallsPageSchema.extend({ calls: z.array(ToolCall) }));
 export const TurnTrace = named("TurnTrace", TurnTraceSchema);
@@ -311,4 +268,70 @@ export const TurnChangesPage = named(
   "TurnChangesPage",
   TurnChangesPageSchema.extend({ turns: z.array(TurnSummary) }),
 );
+export const TenantEvent = named("TenantEvent", TenantEventSchema);
+export const TenantAuditPage = named("TenantAuditPage", TenantAuditPageSchema.extend({ events: z.array(TenantEvent) }));
+export const StudioSignInRequest = named("StudioSignInRequest", StudioSignInRequestSchema);
+
+// Hosted Tenants (`/v1/tenants`)
+const HostedTenantSchema = z
+  .object({
+    id: z.string().meta({ description: "The Tenant's id: `tn_` and 26 Crockford characters" }),
+    name: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    schemaVersion: z.number().int(),
+  })
+  .strict();
+export const HostedTenant = named("HostedTenant", HostedTenantSchema);
+export const ListTenantsResponse = named(
+  "ListTenantsResponse",
+  z.object({ tenants: z.array(HostedTenant) }).strict(),
+);
+export const CreateTenantRequest = named(
+  "CreateTenantRequest",
+  z
+    .object({
+      id: z.string().optional().meta({ description: "The new Tenant's id. Default: a new one" }),
+      name: z.string().min(1).max(200),
+    })
+    .strict(),
+);
+export const CreateTenantResponse = named(
+  "CreateTenantResponse",
+  z
+    .object({
+      tenant: HostedTenant,
+      keys: z
+        .object({
+          management: z.string().meta({ description: "Its management key (`owner`), shown this once" }),
+          application: z.string().meta({ description: "Its application key (`backend`), shown this once" }),
+        })
+        .strict(),
+    })
+    .strict(),
+);
+export const DeleteTenantResponse = named(
+  "DeleteTenantResponse",
+  z.object({ id: z.string(), deleted: z.literal(true) }).strict(),
+);
+
+// --- Protocol 19: agents as definitions, workspaces, sessions pinned to a version ----------
+export const PutSessionRequest = named("PutSessionRequest", PutSessionRequestSchema);
+export const SessionView = named("SessionView", SessionViewSchema);
+export const ListSessionsResponse = named("ListSessionsResponse", ListSessionsResponseSchema);
+export const SessionPage = named("SessionPage", SessionPageSchema);
+export const DeleteSessionsResponse = named("DeleteSessionsResponse", DeleteSessionsResponseSchema);
+export const PutWorkspaceRequest = named("PutWorkspaceRequest", PutWorkspaceRequestSchema);
+export const PatchWorkspaceRequest = named("PatchWorkspaceRequest", PatchWorkspaceRequestSchema);
+export const WorkspaceView = named("WorkspaceView", WorkspaceViewSchema);
+export const ListWorkspacesResponse = named("ListWorkspacesResponse", ListWorkspacesResponseSchema);
+export const WorkspacePage = named("WorkspacePage", WorkspacePageSchema);
+export const DeleteWorkspaceResponse = named("DeleteWorkspaceResponse", DeleteWorkspaceResponseSchema);
 export const MeResponse = named("MeResponse", MeResponseSchema);
+export const ResetTenantRequest = named("ResetTenantRequest", ResetTenantRequestSchema);
+export const CredentialCoverageRequest = named("CredentialCoverageRequest", CredentialCoverageRequestSchema);
+export const CredentialCoverage = named("CredentialCoverage", CredentialCoverageSchema);
+export const ListWorkspaceEventsResponse = named("ListWorkspaceEventsResponse", ListWorkspaceEventsResponseSchema);
+export const WorkspaceEventsExport = named("WorkspaceEventsExport", WorkspaceEventsExportSchema);
+export const TenantStatus = named("TenantStatus", TenantStatusSchema);
+export const McpPreviewRequest = named("McpPreviewRequest", McpPreviewRequestSchema);

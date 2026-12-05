@@ -13,7 +13,7 @@
  *   `HttpOnly`, `SameSite=Strict` session cookie for `SESSION_TTL_MS`. The
  *   cookie is signed with a key derived from the admin key, so it survives
  *   Studio restarts and ends when the admin key changes (`nylorun local reset`).
- * - An embedder (Studio §8) mints a login token limited to one Tenant and one
+ * - An embedder mints a login token limited to one Tenant and one
  *   subject, passes it to the framed dashboard, which exchanges it at
  *   `POST /_studio/sessions` for a one-hour bearer session kept in memory. A
  *   session limited to a Tenant reaches only that Tenant.
@@ -36,9 +36,16 @@
  *   refused. Runtime calls use Studio's key (principal `studio`), derived
  *   from the admin key in memory (`deriveStudioToken`). No key ever reaches
  *   the browser.
+ * - Each sign-in is recorded on the Tenant's stream (`studio.signed_in`)
+ *   with Studio's key: a login token used (`token`, by `/login` or
+ *   `POST /_studio/sessions`), a forwarded token admitted (`forwarded`), and
+ *   the loopback address's own session when the dashboard says hello
+ *   (`loopback`, at most once an hour). It is sent in the background: a
+ *   Runtime that does not record it never holds up or refuses a sign-in.
  *
  * This module does not read the environment; `server-main.ts` does.
  */
+import { readMetrics, type MetricsSource } from "./metrics.js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -56,7 +63,7 @@ import {
 } from "@nylorun/agents/studio-embed";
 import { PROTOCOL_HEADER, PROTOCOL_VERSION } from "@nylorun/agents";
 import { packagedWebRoot, serveDashboard } from "./static.js";
-import { proxyRuntime } from "./proxy.js";
+import { CLIENT_HEADER, proxyRuntime } from "./proxy.js";
 import {
   STUDIO_VERSION,
   probeRuntimeCompatibility,
@@ -75,7 +82,7 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_VERSION = "v1";
 /** Sessions issued this far in the future (clock skew) are still accepted. */
 const SESSION_SKEW_MS = 60 * 1000;
-/** How long an embedded Studio's bearer session lasts: one hour (Studio §8.4). */
+/** How long an embedded Studio's bearer session lasts: one hour. */
 export const EMBED_SESSION_TTL_MS = 60 * 60 * 1000;
 const EMBED_SESSION_VERSION = "v2";
 const EMBED_AUDIENCE = "studio";
@@ -88,6 +95,10 @@ export const STUDIO_SCOPE = "studio";
 const MAX_FORWARDED_TOKEN = maxHeaderSize;
 const FORWARDED_TOKEN_HEADER = "x-forwarded-access-token";
 const RUNTIME_TIMEOUT_MS = 10_000;
+/** The loopback address signs in on every request: its sign-in is recorded at most this often. */
+export const LOOPBACK_SIGN_IN_INTERVAL_MS = 60 * 60 * 1000;
+/** The longest subject `studio.signed_in` names; a longer one is left out. */
+const SIGN_IN_SUBJECT_MAX = 200;
 
 export type StudioServerOptions = Readonly<{
   /** Runtime base URL, e.g. `http://runtime:4000`. Non-loopback is allowed. */
@@ -130,6 +141,12 @@ export type StudioServerOptions = Readonly<{
    * Default: none of Studio's own; the Runtime holds it to the Tenant's artifact limits.
    */
   maxUploadBytes?: number;
+  /**
+   * The Runtime's `/metrics` sources Tenant › Traffic reads live (`NYLORUN_STUDIO_METRICS_URLS`,
+   * validated with `parseMetricsSources`): the runtime's and the gateway's. Default: none, and
+   * Traffic says where to turn it on. Studio stores none of it.
+   */
+  metricsSources?: readonly MetricsSource[];
   /** Where Studio logs state changes made by an embedded session. Default: stdout. */
   log?: (entry: Readonly<Record<string, unknown>>) => void;
   /** Clock for login-token and session expiry (tests). */
@@ -164,6 +181,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD"]);
 const MAX_JSON_BODY = 4096;
 const TENANT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const TENANT_RUNTIME = /^\/_studio\/tenants\/([^/]+)\/runtime(\/.*)$/;
+/** Tenant › Traffic's read of the Runtime's own metrics. */
+const TENANT_METRICS = /^\/_studio\/tenants\/([^/]+)\/metrics$/;
 
 const ANALYTICS_ID = /^G-[A-Z0-9]{4,20}$/;
 
@@ -328,7 +347,7 @@ function verifiedClaims(
   return claims && typeof claims === "object" ? (claims as Record<string, unknown>) : undefined;
 }
 
-/** A bearer session: `v2.<base64url(claims)>.<signature>` (Studio §8.4). */
+/** A bearer session: `v2.<base64url(claims)>.<signature>`. */
 function issueEmbedSession(key: Buffer, claims: EmbedClaims): string {
   return issueClaims(key, EMBED_SESSION_VERSION, claims);
 }
@@ -555,7 +574,7 @@ function escapeHtml(value: string): string {
 
 /**
  * Adds the frame allowlist to `index.html`, so the embed bridge knows its
- * parents (§8.8), and the analytics measurement id when there is one.
+ * parents, and the analytics measurement id when there is one.
  */
 function injectIndexMeta(
   html: string,
@@ -609,6 +628,34 @@ export async function startStudioServer(
    * asks the Runtime again.
    */
   let knownTenantId: string | undefined;
+  /** When the loopback address's sign-in was last recorded. */
+  let loopbackRecordedAt = -Infinity;
+
+  /**
+   * Records a sign-in on the Tenant's stream with Studio's key, in the
+   * background: a failure is logged, and never blocks or refuses the sign-in.
+   */
+  const recordSignIn = (method: "loopback" | "token" | "forwarded", subject: string | null): void => {
+    const named = subject !== null && subject.length <= SIGN_IN_SUBJECT_MAX ? { subject } : {};
+    void fetch(`${runtimeUrl}/v1/tenant/audit/studio-sign-in`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(RUNTIME_TIMEOUT_MS),
+      headers: {
+        authorization: `Bearer ${studioKey}`,
+        [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+        [CLIENT_HEADER]: "studio",
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({ method, ...named }),
+    })
+      .then(async (reply) => {
+        await reply.body?.cancel().catch(() => {});
+        if (!reply.ok) log({ msg: "studio sign-in not recorded", method, status: reply.status });
+      })
+      .catch(() => log({ msg: "studio sign-in not recorded", method, status: null }));
+  };
 
   let boundPort = 0;
   let publicPort = 0;
@@ -634,6 +681,7 @@ export async function startStudioServer(
         headers: {
           authorization: `Bearer ${studioKey}`,
           [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+          [CLIENT_HEADER]: "studio",
           accept: "application/json",
         },
       });
@@ -690,7 +738,7 @@ export async function startStudioServer(
       );
       return;
     }
-    // Framed like the dashboard it leads to (Studio §8.9).
+    // Framed like the dashboard it leads to.
     response.removeHeader("x-frame-options");
     response.writeHead(302, {
       location: `/tenants/${encodeURIComponent(tenant.id)}${url.search}`,
@@ -754,6 +802,7 @@ export async function startStudioServer(
         headers: {
           authorization: `Bearer ${token}`,
           [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+          [CLIENT_HEADER]: "studio",
           accept: "application/json",
         },
       });
@@ -804,6 +853,7 @@ export async function startStudioServer(
     });
     const maxAge = Math.max(1, Math.ceil((exp - at) / 1000));
     response.setHeader("set-cookie", sessionCookieHeader(value, maxAge, secure));
+    recordSignIn("forwarded", sub);
     return { kind: "cookie", tenant: null, subject: sub };
   };
 
@@ -879,7 +929,7 @@ export async function startStudioServer(
     json(response, 201, reply);
   };
 
-  /** `POST /_studio/sessions`: a login token becomes a bearer session (Studio §8.4). */
+  /** `POST /_studio/sessions`: a login token becomes a bearer session. */
   const createSession = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -910,6 +960,7 @@ export async function startStudioServer(
       subject: entry.subject,
       expiresAt: new Date(exp).toISOString(),
     };
+    recordSignIn("token", entry.subject);
     json(response, 201, reply);
   };
 
@@ -927,6 +978,7 @@ export async function startStudioServer(
       return;
     }
     const session = issueSession(signingKey, at);
+    recordSignIn("token", entry.subject);
     response.writeHead(303, {
       location: safeNextPath(url.searchParams.get("next")),
       "set-cookie": sessionCookieHeader(session, SESSION_TTL_MS / 1000, secure),
@@ -1087,12 +1139,40 @@ export async function startStudioServer(
       request.resume();
       if (!SAFE_METHODS.has(method))
         return fail(response, 405, "Method not allowed");
+      // The loopback address's own session: recorded when the dashboard opens, at most hourly.
+      if (session === LOCAL_SESSION && now() - loopbackRecordedAt >= LOOPBACK_SIGN_IN_INTERVAL_MS) {
+        loopbackRecordedAt = now();
+        recordSignIn("loopback", null);
+      }
       const [runtime, tenant] = await Promise.all([
         probeRuntimeCompatibility(runtimeUrl),
         hostTenant(),
       ]);
       const hello: StudioServerHello = { version: STUDIO_VERSION, runtime, tenant };
       return json(response, 200, hello, method);
+    }
+
+    const metricsRoute = TENANT_METRICS.exec(pathname);
+    if (metricsRoute) {
+      request.resume();
+      if (!SAFE_METHODS.has(method)) return fail(response, 405, "Method not allowed");
+      let tenantId = "";
+      try {
+        tenantId = decodeURIComponent(metricsRoute[1]!);
+      } catch {
+        tenantId = "";
+      }
+      const host = await tenantIdOrCause();
+      if (host.id === null) return fail(response, 503, host.message);
+      if (
+        !TENANT_ID.test(tenantId) ||
+        tenantId !== host.id ||
+        (session.tenant !== null && session.tenant !== tenantId)
+      )
+        return fail(response, 404, "Unknown Tenant");
+      const sources = options.metricsSources ?? [];
+      if (sources.length === 0) return json(response, 200, { at: new Date().toISOString(), sources: [] }, method);
+      return json(response, 200, await readMetrics(sources), method);
     }
 
     const tenantRoute = TENANT_RUNTIME.exec(pathname);

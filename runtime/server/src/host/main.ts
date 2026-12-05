@@ -9,21 +9,25 @@
  * Execution and Durable Streams from the endpoints; `createHostExecution`
  * builds the process's execution; the Host serves the one Tenant its Postgres
  * database holds (`NYLORUN_DATABASE_URL`, required), and creates it there on
- * first start (`NYLORUN_TENANT_ID`, `NYLORUN_TENANT_NAME`; tenancy.md §4), trusting the issuers of the identity file
+ * first start (`NYLORUN_TENANT_ID`, `NYLORUN_TENANT_NAME`), trusting the issuers of the identity file
  * `NYLORUN_IDENTITY_FILE` names (Host feature `trusted-issuers`); with S2, a process running core
  * runs the stream relay, which feeds the Tenant's streams from the record over
  * logical replication (one process at a time holds the slot); with `OTEL_EXPORTER_OTLP_ENDPOINT`
  * it also runs the trace projector, which posts the record's spans over OTLP from a slot of its
- * own (R7.2); `/ready` reports
+ * own; `/ready` reports
  * the Tenant and the infrastructure checks. With an Object store
  * (`NYLORUN_OBJECT_STORE_*`) the Tenant's blobs go to it through the `s3` BlobStore, and a
  * process running core creates its bucket; without one they stay on disk (`fs`). A process
  * running the gates service (the local stack's `gateway` container) starts only the gate, and egress-gate with `egress` (`runGates`): it needs
- * neither host.json nor host-credentials.json, and reads the files a prompt names from the Object store. A process running the harness service (`--service harness`, F6.2)
+ * neither host.json nor host-credentials.json, and reads the files a prompt names from the Object store. A process running the harness service (`--service harness`)
  * starts only the harness (`harness/main.ts`), which connects to core's Harness API. With `NYLORUN_HARNESS=remote`
  * the Tenant runs no harness of its own: core starts the Harness API listener (`NYLORUN_HARNESS_LISTEN_*`) and
  * harnesses that present `NYLORUN_HARNESS_TOKEN` run its segments and hold its workspaces. See the startup order
  * in `main()`. Tests compose a Host without this entry, with `createHost` and an injected Tenant module.
+ *
+ * Live telemetry starts here and only here, for a process running core, loop or the
+ * gateway's services (`startProcessTelemetry`): its metrics on `/metrics` (port 9464 by default)
+ * and over OTLP, its spans over OTLP when an endpoint is set. A test Host binds no such port.
  */
 import { readFileSync, mkdirSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -47,6 +51,8 @@ import { traceKey } from "../traces/key.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import type { HostConfigFile, HostCredentialsFile } from "./config.js";
 import { configForFactory } from "./config-for.js";
+import { createHostedTenants } from "../tenant/hosted.js";
+import { hostedBlobPrefix, prefixedBlobStore } from "../blob/prefixed.js";
 import { createHost, type CreateHostOptions } from "./create-host.js";
 import { createHostExecution } from "./execution.js";
 import { baselineEnvironment } from "./environment.js";
@@ -56,7 +62,7 @@ import {
   EXIT_NON_LOOPBACK,
 } from "./http.js";
 import { createHostLogger } from "./logger.js";
-import type { Logger } from "../tenant/types.js";
+import type { Logger, OpenTenantRuntime } from "../tenant/types.js";
 import {
   describeEndpoints,
   describeServices,
@@ -72,6 +78,8 @@ import type { ObjectStoreConfig, StackConfig } from "./stack-config.js";
 import { createS3BlobStore, type S3BlobStore } from "../blob/index.js";
 import { createRunGrants } from "../tenant/run-grants.js";
 import { runHarness } from "../harness/main.js";
+import { runComputer } from "../harness/computer.js";
+import { loadTicketKey, TICKET_TTL_MS } from "../sandbox/computer.js";
 import { startHarnessListener, type HarnessListener } from "../harness-api/ws-server.js";
 import { httpSandboxesClient } from "../sandbox/pods/client.js";
 import { createCredentialProvider } from "../gates/credential-provider.js";
@@ -79,6 +87,7 @@ import { retry } from "../retry.js";
 import { hostTuning, useHostTuning } from "../tuning.js";
 import { useHostIdentity } from "../vault/host-identity.js";
 import { useWorkloadToken } from "../vault/workload-token.js";
+import { startTelemetry, type StartedTelemetry } from "../telemetry/setup.js";
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -141,7 +150,7 @@ function resolveHostRoot(): string {
   return resolve(root);
 }
 
-/** The Object store's `s3` BlobStore (D35), from `StackConfig.objectStore`. */
+/** The Object store's `s3` BlobStore, from `StackConfig.objectStore`. */
 function objectStore(config: ObjectStoreConfig): S3BlobStore {
   return createS3BlobStore({
     endpoint: config.endpoint,
@@ -188,6 +197,27 @@ function warnRemovedSettings(stack: StackConfig, logger: Logger): void {
 }
 
 /**
+ * Starts the process's telemetry (`telemetry/setup.ts`) after logging, once, each setting read
+ * with a warning. Never stops the start: `/metrics` that cannot listen is logged.
+ */
+async function startProcessTelemetry(stack: StackConfig, logger: Logger): Promise<StartedTelemetry | undefined> {
+  for (const warning of stack.warnings ?? [])
+    logger.warn(warning.event, { variable: warning.variable, message: warning.message });
+  if (!stack.telemetry) return undefined;
+  const started = await startTelemetry(stack.telemetry, { logger });
+  logger.info("telemetry_config", {
+    serviceName: stack.telemetry.resource.serviceName,
+    metrics: [
+      ...(stack.telemetry.metrics.prometheus ? ["prometheus"] : []),
+      ...(stack.telemetry.metrics.otlp ? ["otlp"] : []),
+    ],
+    spans: stack.telemetry.traces ? "otlp" : "off",
+    ...(stack.telemetry.traces ? { sampler: stack.telemetry.traces.sampler.name } : {}),
+  });
+  return started;
+}
+
+/**
  * The gateway's services: the Model Gate's listener (gates, keys) and egress-gate's (egress), over
  * the Postgres pool and the Host's tenant directory. Writes nothing to the Host root (the local
  * stack mounts it read-only).
@@ -206,6 +236,7 @@ async function runGates(stack: StackConfig): Promise<void> {
     ...(stack.credentialProvider ? { credentialProvider: stack.credentialProvider.url } : {}),
   });
   warnRemovedSettings(stack, logger);
+  const telemetry = await startProcessTelemetry(stack, logger);
   const database = createDatabase(stack);
   const servers: { close(): Promise<void> }[] = [];
   try {
@@ -237,6 +268,7 @@ async function runGates(stack: StackConfig): Promise<void> {
   } catch (error) {
     await Promise.all(servers.map((server) => server.close()));
     await database.end({ timeout: hostTuning().postgres.closeTimeoutSeconds });
+    await telemetry?.shutdown();
     if (error instanceof HostListenError) {
       logger.error("listen_failed", { message: error.message, exitCode: error.exitCode });
       process.exitCode = error.exitCode;
@@ -251,6 +283,7 @@ async function runGates(stack: StackConfig): Promise<void> {
       stopping = true;
       void Promise.all(servers.map((server) => server.close()))
         .then(() => database.end({ timeout: hostTuning().postgres.closeTimeoutSeconds }))
+        .then(() => telemetry?.shutdown())
         .finally(() => process.exit(0));
     });
 }
@@ -264,6 +297,7 @@ export async function main(): Promise<void> {
   if (stack.services.has("gates") || stack.services.has("keys") || stack.services.has("egress"))
     return runGates(stack);
   if (stack.services.has("harness")) return runHarness(stack, baselineEnvironment(process.env));
+  if (stack.computer) return runComputer(stack.computer, baselineEnvironment(process.env));
   const hostRoot = resolveHostRoot();
   const paths = hostPaths(hostRoot);
   mkdirSync(paths.home, { recursive: true });
@@ -304,6 +338,7 @@ export async function main(): Promise<void> {
       issuers: issuers.issuers.map((issuer) => issuer.config.name),
     });
   warnRemovedSettings(stack, logger);
+  const telemetry = await startProcessTelemetry(stack, logger);
   if (stack.deprecatedRole)
     logger.warn("deprecated_flag", {
       flag: "--role",
@@ -328,14 +363,14 @@ export async function main(): Promise<void> {
 
   // A Tenant that should answer with the fixture model carries the Tenant
   // setting (`tenant/model-setting.ts`); the Host has no fixture mode.
-  const configFor = configForFactory({
+  const configOptions = {
     hostRoot,
     logger,
     ...(stack.delivery ? { delivery: stack.delivery } : {}),
     ...(issuers ? { issuers } : {}),
     ...(stack.publicUrl ? { publicUrl: stack.publicUrl } : {}),
     ...(stack.a2a ? { a2a: stack.a2a } : {}),
-  });
+  };
 
   // The process's Durable Session Execution: Restate when its endpoints are set, else the
   // in-process memory execution. An invocation that arrives while the Tenant opens waits for it.
@@ -353,7 +388,7 @@ export async function main(): Promise<void> {
   // running core runs one, once the Tenant is open (the relay reads its id); the replication
   // slot lets exactly one be active. Without S2, the Tenant relays its own commits.
   let relay: StreamRelay | undefined;
-  // With an OTLP endpoint (R7.2, Q5), the trace projector reads the record on its own slot: one
+  // With an OTLP endpoint, the trace projector reads the record on its own slot: one
   // process running core at a time, as for the relay. Without one there is no slot.
   const traceExport = stack.services.has("core") ? stack.traces?.export : undefined;
   let projector: TraceProjector | undefined;
@@ -367,7 +402,8 @@ export async function main(): Promise<void> {
     });
     relay = createStreamRelay({
       source,
-      record: createPostgresRecordReader(database, { tenantId }),
+      // Every Tenant's record: the relay feeds each Tenant's streams from one slot.
+      record: createPostgresRecordReader(database),
       streams,
       log: (message, fields) => logger.info(message, fields),
     });
@@ -377,6 +413,7 @@ export async function main(): Promise<void> {
     if (!traceExport || projector) return;
     const store = createPostgresSessionStore({ sql: database, tenantId });
     const log = (message: string, fields?: Record<string, unknown>) => logger.info(message, fields);
+    const turnMessages = createPostgresTurnMessages(database);
     projector = createTraceProjector({
       source: createPgoutputSource({
         connectionString: stack.endpoints.databaseUrl!,
@@ -393,7 +430,8 @@ export async function main(): Promise<void> {
       }),
       key: () => traceKey(store),
       contentBytes: async () => (await store.tx((t) => readRuntimeLimits(t))).traceContentBytes,
-      turnMessage: createPostgresTurnMessages(database),
+      tenantId,
+      turnMessage: (sessionId, turnId) => turnMessages(tenantId, sessionId, turnId),
       content: new Set(stack.traces!.content),
       log,
     });
@@ -401,7 +439,7 @@ export async function main(): Promise<void> {
   };
   // With the gates service the Tenant's vault-backed model calls, remote MCP calls and HTTP
   // tool calls cross it, and this process never reads a model or MCP credential.
-  // Their credentials (F5): each advance's run token for its session's model and tool calls,
+  // Their credentials: each advance's run token for its session's model and tool calls,
   // core's credential (NYLORUN_GATES_TOKEN) for MCP requests outside a run.
   const runGrants = stack.modelGate ? createRunGrants() : undefined;
   const modelGate =
@@ -413,26 +451,72 @@ export async function main(): Promise<void> {
       ? httpToolGate({ url: stack.modelGate.url, token: stack.modelGate.token, runTokens: runGrants })
       : undefined;
   // With the keys service, vault writes and token signing cross it, and this process never
-  // reads the vault key (F4.2).
-  const keys = stack.keys ? httpKeys({ url: stack.keys.url, token: stack.keys.token }) : undefined;
-  // The Object store (D35): the stack's S3 server through the BlobStore seam, handed to the
+  // reads the vault key.
+  // A hosted Tenant names itself to the keys service, which then uses that Tenant's keys and vault.
+  const keysFor = (tenantId?: string) =>
+    stack.keys
+      ? httpKeys({ url: stack.keys.url, token: stack.keys.token, ...(tenantId === undefined ? {} : { tenantId }) })
+      : undefined;
+  const keys = keysFor();
+  // The Object store: the stack's S3 server through the BlobStore seam, handed to the
   // Tenant (`TenantContext.blobs`). Without one the Tenant keeps blobs on disk. core creates
   // the bucket.
   const blobs = stack.objectStore ? objectStore(stack.objectStore) : undefined;
   if (blobs && stack.services.has("core"))
     void ensureBucket(blobs, stack.objectStore!.bucket, logger);
-  // Sandbox pods (F7.2): the sandboxes service, which alone holds the cluster's credentials.
+  // Sandbox pods: the sandboxes service, which alone holds the cluster's credentials.
   const pods = stack.sandboxes
     ? {
         client: httpSandboxesClient({ url: stack.sandboxes.url, token: stack.sandboxes.token }),
         harnessImage: stack.sandboxes.harnessImage,
+        ...(stack.sandboxes.computer
+          ? {
+              computer: {
+                gatewayUrl: stack.sandboxes.computer.gatewayUrl,
+                ticketKey: loadTicketKey(stack.sandboxes.computer.ticketKeyFile),
+                ttlMs: TICKET_TTL_MS,
+              },
+            }
+          : {}),
       }
     : undefined;
-  // The outside credential provider: each pod Agent segment's variables it names (CP-E).
+  // The outside credential provider: each pod Agent segment's variables it names.
   const credentialProvider = stack.credentialProvider
     ? createCredentialProvider(stack.credentialProvider, { logger })
     : undefined;
   const tenantSettings = stack.tenant ?? { name: "default" };
+  const openRuntime = (hosted: boolean): OpenTenantRuntime => (tenantConfig, opened) =>
+    openTenantRuntime(tenantConfig, {
+      execution: hostExecution.tenantExecution,
+      ...(modelGate ? { modelGate } : {}),
+      ...(toolGate ? { toolGate } : {}),
+      ...(runGrants ? { runGrants } : {}),
+      ...(keys ? { keys: hosted ? keysFor(tenantConfig.tenantId)! : keys } : {}),
+      ...(streams ? { streams, hostRelay: true } : {}),
+      // A hosted Tenant's objects are under its own prefix of the Host's Object store.
+      ...(blobs ? { blobs: hosted ? prefixedBlobStore(blobs, hostedBlobPrefix(tenantConfig.tenantId)) : blobs } : {}),
+      ...(stack.harnessMode === "remote" ? { harness: "remote" as const } : {}),
+      ...(pods ? { pods } : {}),
+      ...(credentialProvider ? { credentialProvider } : {}),
+      // The operator's collector receives the Host's own Tenant's turns only.
+      ...(stack.traces && !hosted
+        ? { traces: { resource: stack.traces.resource, content: new Set(stack.traces.content) } }
+        : {}),
+      ...opened,
+    });
+  // The database's other Tenants: served whether or not new ones may be created.
+  const hosted = createHostedTenants({
+    hostRoot,
+    sql: database,
+    openRuntime: openRuntime(true),
+    configFor: configForFactory({ ...configOptions, hosted: true }),
+    logger,
+  });
+  const configFor = configForFactory({
+    ...configOptions,
+    ...(tenantSettings.creation ? { tenants: hosted } : {}),
+    hostedTenantIds: () => hosted.open(),
+  });
   const module = createTenantModule({
     open: createPostgresTenantOpener({
       hostRoot,
@@ -449,24 +533,9 @@ export async function main(): Promise<void> {
       },
       configFor,
       logger,
-      openRuntime: (tenantConfig, opened) =>
-        openTenantRuntime(tenantConfig, {
-          execution: hostExecution.tenantExecution,
-          ...(modelGate ? { modelGate } : {}),
-          ...(toolGate ? { toolGate } : {}),
-          ...(runGrants ? { runGrants } : {}),
-          ...(keys ? { keys } : {}),
-          ...(streams ? { streams, hostRelay: true } : {}),
-          ...(blobs ? { blobs } : {}),
-          ...(stack.harnessMode === "remote" ? { harness: "remote" as const } : {}),
-          ...(pods ? { pods } : {}),
-          ...(credentialProvider ? { credentialProvider } : {}),
-          ...(stack.traces
-            ? { traces: { resource: stack.traces.resource, content: new Set(stack.traces.content) } }
-            : {}),
-          ...opened,
-        }),
+      openRuntime: openRuntime(false),
     }),
+    hosted,
     logger,
     onOpen: (handle) => {
       startRelay(handle.envelope.id);
@@ -497,6 +566,8 @@ export async function main(): Promise<void> {
       afterTenants: async () => {
         await harnessListener?.close();
         await infra.close();
+        // Last, so what the shutdown measured is flushed.
+        await telemetry?.shutdown();
       },
     },
   };
@@ -510,7 +581,7 @@ export async function main(): Promise<void> {
   // mode runs one `--service core,loop` process, which registers here. Then the
   // listener starts and opens the Tenant (migrating its database, creating it on
   // first start); opening arms its sweep, which recovers wakes lost with
-  // Restate's state (§14.8), and starts the stream relay. A Tenant that cannot
+  // Restate's state, and starts the stream relay. A Tenant that cannot
   // be opened leaves the Host listening but not ready; `nylorun-operate status` names the
   // cause.
   // The Harness API listener (NYLORUN_HARNESS=remote): only harnesses connect here, with the
@@ -522,23 +593,23 @@ export async function main(): Promise<void> {
       harnessListener = await startHarnessListener({
         ...stack.harnessListener.listen,
         ...(stack.harnessListener.token ? { token: stack.harnessListener.token } : {}),
-        // Sandbox pods join here and connect with host tokens (F7.2).
+        // Sandbox pods join here and connect with host tokens.
         ...(pods
           ? {
-              hosts: async () => {
-                const resolved = await module.resolve();
+              hosts: async (tenantId) => {
+                const resolved = await module.resolve(tenantId);
                 return resolved.kind === "open" ? resolved.handle.hostAuthority?.() : undefined;
               },
             }
           : {}),
-        attach: async () => {
-          const resolved = await module.resolve();
+        attach: async (tenantId) => {
+          const resolved = await module.resolve(tenantId);
           const handle = resolved.kind === "open" ? resolved.handle : undefined;
           return handle?.attachHarness ? (channel, peer) => handle.attachHarness!(channel, peer) : undefined;
         },
-        // Custom harnesses connect with their own tokens (R4.1).
-        harnessOfToken: async (token) => {
-          const resolved = await module.resolve();
+        // Custom harnesses connect with their own tokens, which are their Tenant's.
+        harnessOfToken: async (token, tenantId) => {
+          const resolved = await module.resolve(tenantId);
           return resolved.kind === "open" ? resolved.handle.harnessOfToken?.(token) : undefined;
         },
         logger,
@@ -550,6 +621,7 @@ export async function main(): Promise<void> {
     await module.close().catch(() => undefined);
     await relay?.stop().catch(() => undefined);
     await infra.close();
+    await telemetry?.shutdown();
     if (error instanceof HostListenError) {
       logger.error("listen_failed", {
         message: error.message,

@@ -1,13 +1,13 @@
 /**
  * Core's side of effects: `resolveNewFlowEffect` journals and dispatches new workflow effects
- * (linked agent sessions; a tool node without `http` fails, as it would run the developer's
- * code); the takeover helpers say which calls their gate recovers. Also vault authorization
- * for MCP servers and HTTP tools. The journal of a run's effects is `harness-api/record.ts`; a
+ * (linked agent sessions; a tool node fails, as it would run the developer's code); the
+ * takeover helpers say which calls their gate recovers. Also vault authorization for MCP
+ * servers. The journal of a run's effects is `harness-api/record.ts`; a
  * harness readies the session's MCP servers itself (`session.mcp`).
  *
  * Every journal write runs in a transaction that locks the effect's session first and checks
  * the advance's ownership epoch (`ownedSession`): after another Worker takes over, the next
- * write throws `ownership.lost` and nothing is written. The model, MCP, HTTP, sandbox and vault
+ * write throws `ownership.lost` and nothing is written. The model, MCP, sandbox and vault
  * calls run between transactions, never inside one.
  */
 import type { EffectOutcome, SessionCommand } from "@nylorun/core/contracts";
@@ -36,7 +36,6 @@ import type { Tx } from "../store/types.js";
 import type { AuthorizeResult } from "../vault/service.js";
 import { sessionCredentials, type McpCredentialRequest } from "../vault/sources.js";
 import { isRemoteMcpCall } from "../harness/calls.js";
-import { isHttpToolCall } from "../gates/http-tool.js";
 import {
   loadSession,
   ownedSession,
@@ -75,25 +74,22 @@ export async function linkedOutcome(
 }
 
 /**
- * True when this Tenant's remote MCP and HTTP tool calls outlive the process that sent them
- * (the gates service, F4.1 G3): after a takeover or a shutdown, the journaled call is re-sent
+ * True when this Tenant's remote MCP calls outlive the process that sent them
+ * (the gates service): after a takeover or a shutdown, the journaled call is re-sent
  * and joins the running call or gets its answer, instead of becoming `uncertain`.
  */
 export function recoversToolCalls(ctx: TenantContext): boolean {
   return ctx.toolGate.recovers === true;
 }
 
-/** True when `request` calls a tool of a declared MCP server (every one is remote) or an HTTP tool. */
+/** True when `request` calls a tool of a declared MCP server (every one is remote). */
 export function isGateToolEffect(s: Session, request: HostEffect): boolean {
-  return (
-    isRemoteMcpCall({ rootManifest: s.manifest }, request) ||
-    isHttpToolCall(s.manifest, request)
-  );
+  return isRemoteMcpCall({ rootManifest: s.manifest }, request);
 }
 
 /**
  * True when this Tenant's vault-backed model calls outlive the process that sent them (the
- * gates service, P1.2): after a takeover or a shutdown, the journaled call is re-sent and joins
+ * gates service): after a takeover or a shutdown, the journaled call is re-sent and joins
  * the running call or gets its outcome, instead of becoming `uncertain`.
  */
 export function recoversModelCalls(ctx: TenantContext): boolean {
@@ -144,7 +140,7 @@ export async function resolveNewFlowEffect(
       request.sessionId,
       request.turnId
     );
-    // When the run journaled the effect (R7.1); a queued effect keeps it once dispatched.
+    // When the run journaled the effect; a queued effect keeps it once dispatched.
     const startedAt = (existing?.startedAt as string | undefined) ?? new Date().toISOString();
     if (!mayDispatchMore(active, await readRuntimeLimits(t))) {
       if (!existing || existing.status !== "queued")
@@ -157,9 +153,8 @@ export async function resolveNewFlowEffect(
     }
 
     if (isFlowToolEffect(request)) {
-      // A tool stage without `http` would run the developer's code: refused at save, so this
-      // is a backstop (HTTP stages are executed by the harness, `harness-api/record.ts`). The
-      // stage fails; nothing runs.
+      // A tool stage would run the developer's code: refused at save, so this is a backstop.
+      // The stage fails; nothing runs.
       const outcome = {
         value: {
           kind: "failed",
@@ -181,7 +176,7 @@ export async function resolveNewFlowEffect(
         ...(request.iterations !== undefined ? { iterations: request.iterations } : {}),
       };
       await t.event(workflow.id, workflow.activeTurnId, "node.started", node);
-      // Nothing ran (R7.1): the stage's outcome row says so.
+      // Nothing ran: the stage's outcome row says so.
       await t.event(workflow.id, workflow.activeTurnId, "node.completed", {
         ...node,
         effectId: request.effectId,
@@ -198,7 +193,7 @@ export async function resolveNewFlowEffect(
   const body = request.input as {
     agentId: string;
     input: JsonValue;
-    /** The flow agent's input, when the stage's input differs from it (D12). */
+    /** The flow agent's input, when the stage's input differs from it. */
     flowInput?: JsonValue;
     path: string;
     /** The nested flow agents, outermost first, whose `agents` hold this leaf. */
@@ -235,7 +230,7 @@ export async function resolveNewFlowEffect(
     await ownedSession(t, lease, workflow.id);
     if (exists) return;
     const definition = leafDefinition(workflow, body, request);
-    // The flow's Agent (Q6) reaches every agent in the tree: its sandbox and its vault. Each leaf
+    // The flow's Agent reaches every agent in the tree: its sandbox and its vault. Each leaf
     // session runs on it, with the flow's manifest version, and its leaf agent's loop manifest.
     const sandbox = workflow.sandbox;
     const created: Session = {
@@ -256,6 +251,7 @@ export async function resolveNewFlowEffect(
       ...(workflow.environmentId === undefined
         ? {}
         : {
+            workspaceId: workflow.environmentId,
             environmentId: workflow.environmentId,
             ...(workflow.environmentVersion === undefined
               ? {}
@@ -326,7 +322,7 @@ export async function resolveNewFlowEffect(
 }
 
 /**
- * The credential of an MCP server or HTTP tool request made on behalf of a session: from its
+ * The credential of an MCP server request made on behalf of a session: from its
  * Environment's vault (`vault/sources.ts`).
  */
 export async function authorize(
@@ -353,7 +349,7 @@ function leafDefinition(
   // A flow agent used as a tool: its manifest is inlined in the parent's pinned tool.
   if (request.context.role === "delegate" && !isWorkflowManifest(workflow.manifest)) {
     const flow = flowDelegateManifest(turnManifestOf(workflow), body.agentId);
-    if (!flow) return fail(404, `Agent '${body.agentId}' is not a flow agent used as a tool`);
+    if (!flow) return fail(404, `'${body.agentId}' is not a subagent driven by a flow, used as a tool`);
     return { manifest: flow, manifestHash: hashManifest(flow) };
   }
   const leaf = isWorkflowManifest(workflow.manifest)

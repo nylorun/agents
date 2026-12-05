@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The sandboxes service on a real cluster (F7.2 8a), driven directly, with busybox pods:
+// The sandboxes service on a real cluster, driven directly, with busybox pods:
 //
 //   npm run test:sandboxes:service -- --context kind-nylorun --host-address 172.17.0.1
 //   npm run test:sandboxes:service -- --context docker-desktop
@@ -20,7 +20,7 @@
 // - no container of the Tenant and no pod mounts docker.sock or a host path;
 // - `nylorun sandbox disable --delete-namespace`, then `nylorun reset`.
 //
-// Needs kubectl, a context that runs agent-sandbox v1.0.5 or none, and the workspace builds
+// Needs kubectl, a context that runs agent-sandbox v1.0.10 or none, and the workspace builds
 // (`npm run build`). Images: NYLORUN_RUNTIME_IMAGE and NYLORUN_SANDBOXES_IMAGE when set
 // (CI), else built from this checkout. Only the named context is touched; the namespaces
 // this suite creates are deleted.

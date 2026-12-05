@@ -1,8 +1,8 @@
 /**
- * Agent folders (track T6, D79) on the command line, offline: `nylorun check [dir…]` compiles each
+ * Agent folders on the command line, offline: `nylorun check [dir…]` compiles each
  * agent folder with the compiler the Runtime runs (`@nylorun/core/folder`) and prints every
  * diagnostic by file, line and column (`--json` for CI), and `--fix` makes the edits the fixable
- * ones carry (track T7); `nylorun init <path>` (`init.ts`) writes a new folder. Neither reads a
+ * ones carry; `nylorun init <path>` (`init.ts`) writes a new folder. Neither reads a
  * Runtime. `nylorun apply` saves a folder (`apply.ts`).
  */
 import { createHash } from "node:crypto";
@@ -28,7 +28,7 @@ export { initCommand, initUsage } from "./init.js";
 export const checkUsage = `nylorun check [<dir>...] [--fix] [--explain] [--json]
 
 Compiles each agent folder (default .) offline, with the compiler the Runtime runs, and prints
-every problem by file, line and column. A folder holds AGENT.md; a folder without one checks each
+every problem by file, line and column, then what each Agent Plugin under plugins/ brings. A folder holds AGENT.md; a folder without one checks each
 subfolder that has one. Exits 1 when a folder does not compile. Reads no Runtime.
 
 A problem one edit fixes says (fixable with --fix): an unknown key with one did-you-mean, CRLF
@@ -134,6 +134,42 @@ async function fixFolder(pack: PackedFolder, diagnostics: readonly AgentFolderDi
   return { fixed: result.changes, unfixed };
 }
 
+/**
+ * `check`'s lines for the Agent Plugins a compiled manifest holds: one per plugin, with the
+ * skills and MCP servers it brings, as each is labelled in the manifest, and how many
+ * of its files are mounted in the sandbox when it is mounted whole.
+ */
+export function pluginLines(manifest: unknown): string[] {
+  const harness = (manifest as { harness?: Record<string, unknown> } | undefined)?.harness ?? {};
+  type Label = { name: string; version?: string };
+  const plugins = new Map<string, { skills: string[]; servers: string[] }>();
+  const add = (label: unknown, part: "skills" | "servers", name: string) => {
+    if (typeof label !== "object" || label === null || typeof (label as Label).name !== "string") return;
+    const { name: plugin, version } = label as Label;
+    const key = typeof version === "string" ? `${plugin} ${version}` : plugin;
+    const parts = plugins.get(key) ?? { skills: [], servers: [] };
+    parts[part].push(name);
+    plugins.set(key, parts);
+  };
+  for (const [name, skill] of Object.entries((harness.skills ?? {}) as Record<string, { plugin?: unknown }>)) add(skill?.plugin, "skills", name);
+  for (const [name, server] of Object.entries((harness.mcpServers ?? {}) as Record<string, { plugin?: unknown }>)) add(server?.plugin, "servers", name);
+  const mounted = new Map<string, number>();
+  for (const plugin of Array.isArray(harness.plugins) ? (harness.plugins as { name?: unknown; version?: unknown; files?: Record<string, unknown> }[]) : [])
+    if (typeof plugin.name === "string" && plugin.files) {
+      const key = typeof plugin.version === "string" ? `${plugin.name} ${plugin.version}` : plugin.name;
+      mounted.set(key, Object.keys(plugin.files).length);
+      if (!plugins.has(key)) plugins.set(key, { skills: [], servers: [] });
+    }
+  return [...plugins.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([plugin, parts]) => {
+      const listed = (["skills", "servers"] as const).filter((part) => parts[part].length > 0).map((part) => `${part} ${parts[part].sort().join(", ")}`);
+      const files = mounted.get(plugin);
+      if (files !== undefined) listed.push(`${files} ${files === 1 ? "file" : "files"} mounted at /plugins/`);
+      return `  plugin ${plugin}: ${listed.join("; ")}`;
+    });
+}
+
 /** `check --explain`'s lines for one folder: each agent, then each feature, on or off. */
 export function explainLines(agents: readonly ExplainedAgent[]): string[] {
   const lines: string[] = [];
@@ -219,6 +255,7 @@ export async function checkCommand(deps: StackDeps, args: readonly string[]): Pr
     const files = `${pack.entries.length} ${pack.entries.length === 1 ? "file" : "files"}`;
     if (compiled.manifest) {
       deps.out(`${label}: ok, agent manifest ${compiled.manifest.name} (${files}, ${compiled.compiler})`);
+      for (const line of pluginLines(compiled.manifest)) deps.out(line);
       if (explain) for (const line of explainLines(explainEngine(compiled.manifest))) deps.out(line);
     } else {
       const errors = compiled.diagnostics.filter((item) => item.severity === "error").length;

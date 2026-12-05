@@ -2,6 +2,7 @@ import type { HarnessStatus, HostTenant, TenantEnvelope } from "@nylorun/core/co
 import { openError, TenantOpenError, type TenantCause } from "./cause.js";
 import { TimeoutError, withTimeout } from "./pool.js";
 import { hostTuning } from "../tuning.js";
+import type { HostedTenants } from "./hosted.js";
 import {
   TenantUnavailableError,
   type Logger,
@@ -25,6 +26,11 @@ export interface CreateTenantModuleOptions {
    * Tenant's id (its stream relay). A failure is logged; the Tenant stays open.
    */
   onOpen?: (handle: TenantHandle) => void | Promise<void>;
+  /**
+   * The database's hosted Tenants (`hosted.ts`): opened, all of them, once the Host's own is,
+   * and each on first use.
+   */
+  hosted?: HostedTenants;
 }
 
 type State =
@@ -37,7 +43,7 @@ type State =
   | { kind: "closed" };
 
 /**
- * Deep Tenant module (§8): the Host's one Tenant over an injected opener (tenancy.md §5).
+ * Deep Tenant module: the Host's own Tenant over an injected opener, and its hosted Tenants.
  *
  * `start` opens it once, even when requests or Worker calls ask at the same time. An open that
  * fails for a reason in the Tenant (a `TenantOpenError`, or a timeout) is kept as the Tenant's
@@ -104,6 +110,10 @@ export function createTenantModule(options: CreateTenantModuleOptions): TenantMo
     state = { kind: "open", handle };
     nextDelayMs = firstRetryMs;
     logger.info("tenant opened", { tenantId: handle.envelope.id });
+    // Their sweeps and timers run without a request.
+    void options.hosted?.openAll().catch((error: unknown) =>
+      logger.warn("hosted tenants not opened", { message: error instanceof Error ? error.message : String(error) }),
+    );
     try {
       await options.onOpen?.(handle);
     } catch (error) {
@@ -147,12 +157,18 @@ export function createTenantModule(options: CreateTenantModuleOptions): TenantMo
       await load();
     },
 
-    async resolve(): Promise<TenantResolution> {
+    async resolve(tenantId?: string): Promise<TenantResolution> {
       await load();
       const now = current();
       switch (now.kind) {
-        case "open":
-          return { kind: "open", handle: now.handle };
+        case "open": {
+          if (tenantId === undefined || tenantId === now.handle.envelope.id)
+            return { kind: "open", handle: now.handle };
+          const hosted = await options.hosted?.resolve(tenantId).catch((error: unknown) => {
+            throw error instanceof TenantUnavailableError ? error : new TenantUnavailableError({ cause: error });
+          });
+          return hosted ? { kind: "open", handle: hosted } : { kind: "unavailable" };
+        }
         case "failed":
           return { kind: "unavailable", cause: now.cause };
         case "unavailable":
@@ -165,9 +181,13 @@ export function createTenantModule(options: CreateTenantModuleOptions): TenantMo
     async worker(id) {
       await load();
       const now = current();
-      return now.kind === "open" && now.handle.envelope.id === id
-        ? now.handle.worker
-        : undefined;
+      if (now.kind !== "open") return undefined;
+      if (now.handle.envelope.id === id) return now.handle.worker;
+      return (await options.hosted?.resolve(id).catch(() => undefined))?.worker;
+    },
+
+    hostedTenants() {
+      return current().kind === "open" ? (options.hosted?.open() ?? []) : [];
     },
 
     tenant(): HostTenant {
@@ -202,6 +222,7 @@ export function createTenantModule(options: CreateTenantModuleOptions): TenantMo
       retry = undefined;
       // An open in progress sees `closed` and closes what it opened.
       await opening?.catch(() => undefined);
+      await options.hosted?.close().catch(() => undefined);
       if (previous.kind === "open") await previous.handle.close().catch(() => undefined);
     },
   };

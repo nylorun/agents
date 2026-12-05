@@ -1,6 +1,6 @@
 /**
- * Fixtures for the subject suites (Host feature `subject-headers`): a Tenant with one agent,
- * and a `call` that sends the application key as itself or acting for a subject with
+ * Fixtures for the subject suites (Host feature `subject-headers`): a Tenant with one agent and
+ * one workspace, and a `call` that sends the application key as itself or acting for a subject with
  * `Nylorun-Subject` and `Nylorun-Scopes`.
  */
 import { SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
@@ -31,7 +31,7 @@ export interface Reply {
 }
 
 /** Every scope a subject can hold. */
-export const ALL_SCOPES: readonly SubjectScope[] = SUBJECT_SCOPES;
+export const ALL_SCOPES: readonly SubjectScope[] = SUBJECT_SCOPES as readonly SubjectScope[];
 
 export function subjectHeaders(as: As): Record<string, string> {
   return {
@@ -78,18 +78,18 @@ export async function startSubjectTenant(
     return { status: response.status, body, text };
   }
   const agent = Agent({ id: "bot", name: "Bot" }).build();
-  // The manifest `bot`, and its Agent `bot`, which no owner guard holds.
-  const saved = await call("PUT", "/v1/agent-manifests/bot", { body: manifestOf(agent) });
+  // The agent `bot`, and workspace `bot`, which no owner guard holds.
+  const saved = await call("PUT", "/v1/agents/bot", { body: manifestOf(agent) });
   if (saved.status !== 200)
-    throw new Error(`saving the agent manifest failed: ${saved.status} ${saved.text}`);
-  const made = await call("PUT", "/v1/agents/bot", { body: { manifest: "bot" } });
-  if (made.status !== 200) throw new Error(`making the Agent failed: ${made.status} ${made.text}`);
+    throw new Error(`publishing the agent failed: ${saved.status} ${saved.text}`);
+  const made = await call("PUT", "/v1/workspaces/bot", { body: {} });
+  if (made.status !== 200) throw new Error(`making the workspace failed: ${made.status} ${made.text}`);
   return { runtime, call, close: () => runtime.close() };
 }
 
 export type SubjectTenant = Awaited<ReturnType<typeof startSubjectTenant>>;
 
-/** A session owned by `as.subject`, created while acting for it. */
+/** A session owned by `as.subject`, created while acting for it: agent `bot` in workspace `bot` unless `extra` names others. */
 export async function createSession(
   tenant: SubjectTenant,
   id: string,
@@ -101,6 +101,7 @@ export async function createSession(
     body: {
       requestId: `put-${id}`,
       agent: "bot",
+      workspace: "bot",
       ownerUserId: as.subject,
       ...extra,
     },
@@ -108,37 +109,36 @@ export async function createSession(
 }
 
 /**
- * An Agent guarded for `as.subject` (`owner`), made from the manifest `bot` (of kind `none`) or
- * `bot-virtual` (kind `virtual`), with one bearer credential in its vault, created with the
- * application key alone: only `as.subject`'s sessions may run on it. Its id is `env-<subject>`,
- * unless `id` names another.
+ * A workspace guarded for `as.subject` (`owner`), with one bearer credential in its vault,
+ * created with the application key alone: only `as.subject`'s sessions may run in it. Its id is
+ * `env-<subject>`, unless `id` names another. `agent` is the agent its sessions open on: `bot`
+ * (of kind `none`), or `bot-pod` (kind `pod`), published here.
  */
 export async function createEnvironment(
   tenant: SubjectTenant,
   as: As,
-  options: { id?: string; url?: string; kind?: "virtual" | "none" } = {}
-): Promise<{ environmentId: string; secretName: string }> {
+  options: { id?: string; url?: string; kind?: "pod" | "none" } = {}
+): Promise<{ environmentId: string; secretName: string; agent: string }> {
   const environmentId = options.id ?? `env-${as.subject.replace(/[^A-Za-z0-9._-]/g, "-")}`;
-  const path = `/v1/agents/${encodeURIComponent(environmentId)}`;
+  const path = `/v1/workspaces/${encodeURIComponent(environmentId)}`;
   let manifest = "bot";
-  if (options.kind === "virtual") {
-    manifest = "bot-virtual";
+  if (options.kind === "pod") {
+    manifest = "bot-pod";
     const agent = Agent({ id: "bot", name: "Bot" }).build();
-    const saved = await tenant.call("PUT", `/v1/agent-manifests/${manifest}`, {
-      body: manifestOf(agent, { name: manifest, runtime: { kind: "virtual" } }),
+    const saved = await tenant.call("PUT", `/v1/agents/${manifest}`, {
+      body: manifestOf(agent, { name: manifest, runtime: { kind: "pod" } }),
     });
-    if (saved.status !== 200) throw new Error(`saving the agent manifest failed: ${saved.status} ${saved.text}`);
+    if (saved.status !== 200) throw new Error(`publishing the agent failed: ${saved.status} ${saved.text}`);
   }
   const environment = await tenant.call("PUT", path, {
     body: {
       requestId: `env-${environmentId}`,
-      manifest,
       owner: as.subject,
     },
   });
   if (environment.status !== 200)
     throw new Error(
-      `creating an Agent failed: ${environment.status} ${environment.text}`
+      `creating a workspace failed: ${environment.status} ${environment.text}`
     );
   const secret = await tenant.call(
     "PUT",
@@ -154,7 +154,7 @@ export async function createEnvironment(
   );
   if (secret.status !== 200)
     throw new Error(`creating a secret failed: ${secret.status} ${secret.text}`);
-  return { environmentId, secretName: "token" };
+  return { environmentId, secretName: "token", agent: manifest };
 }
 
 /** Waits until the session reaches one of `statuses`, read with the application key. */
