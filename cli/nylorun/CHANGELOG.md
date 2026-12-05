@@ -1,5 +1,14 @@
 # nylorun
 
+## 0.37.2-beta
+
+### Patch Changes
+
+- Pin agents to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [152c188]
+  - @nylorun/agents@0.45.2-beta
+
 ## 0.37.1-beta
 
 ### Patch Changes
