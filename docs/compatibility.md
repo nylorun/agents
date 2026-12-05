@@ -10,15 +10,15 @@ Which package versions work together, and what an upgrade to this release needs.
 
 | Package or image | Version |
 | --- | --- |
-| `nylorun` (CLI) | `0.37.1-beta` |
-| `@nylorun/cli` (nylorun under another name) | `0.17.66-beta` |
-| `@nylorun/create-agent` | `0.17.1-beta` |
-| `@nylorun/agents` | `0.45.1-beta` |
+| `nylorun` (CLI) | `0.37.2-beta` |
+| `@nylorun/cli` (nylorun under another name) | `0.17.67-beta` |
+| `@nylorun/create-agent` | `0.17.2-beta` |
+| `@nylorun/agents` | `0.45.2-beta` |
 | `@nylorun/admin` | `0.24.1-beta` |
 | `@nylorun/core` | `0.58.1-beta` |
 | `@nylorun/harness` | `0.39.2-beta` |
 | `@nylorun/runtime`, `ghcr.io/nylorun/runtime`, Helm chart `nylorun-runtime` | `0.62.1-beta` |
-| `ghcr.io/nylorun/studio` | `0.39.12-beta` |
+| `ghcr.io/nylorun/studio` | `0.39.13-beta` |
 
 Studio ships only as the image `nylorun` pins.
 
