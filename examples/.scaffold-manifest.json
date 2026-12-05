@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "creatorVersion": "0.17.2-beta",
+  "creatorVersion": "0.17.3-beta",
   "compatibility": {
     "harness": "0.39.2-beta",
     "runtime": "0.62.1-beta",
