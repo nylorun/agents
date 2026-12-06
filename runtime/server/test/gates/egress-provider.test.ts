@@ -14,8 +14,9 @@ import { createServer as createHttpServer, type IncomingHttpHeaders, type Server
 import { Agent, createServer as createHttpsServer, request, type Server as HttpsServer } from "node:https";
 import { connect, createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { EgressCredentialRelease, EgressCredentials } from "../../src/gates/egress-credentials.js";
+import type { EgressRequestFacts } from "../../src/gates/egress-request.js";
 import { createCredentialProvider, PROVIDER_HEADERS } from "../../src/gates/credential-provider.js";
 import {
   isEgressBlocked,
@@ -78,7 +79,7 @@ type Live = NonNullable<Awaited<ReturnType<EgressSandboxes["live"]>>>;
 const gates: EgressGate[] = [];
 async function gate(
   sandbox: Partial<Live> = {},
-  options: { url?: string; written?: EgressConnection[] } = {},
+  options: { url?: string; written?: EgressConnection[]; credentials?: Partial<EgressCredentials> } = {},
 ): Promise<EgressGate> {
   const keys: EgressTokenKeyCache = new Map();
   const started = await startEgressGate({
@@ -90,7 +91,7 @@ async function gate(
     lookup: async () => [{ address: "127.0.0.1", family: 4 }],
     blocked: (address) => address !== "127.0.0.1" && isEgressBlocked(address),
     dial: (address) => connect({ host: address, port: echoPort }),
-    credentials: credentials(),
+    credentials: { ...credentials(), ...options.credentials },
     provider: createCredentialProvider({ url: options.url ?? providerUrl, token: TOKEN }, { logger }),
     ...(options.written
       ? { record: { runningTurns: async () => [], write: async (connection) => void options.written!.push(connection) } }
@@ -374,11 +375,13 @@ describe("egress-gate and the credential provider", () => {
   it("refuses as before when the provider is down, logs it once, and keeps serving", async () => {
     // Every failure is asked again at once, so each CONNECT calls the dead provider.
     useHostTuning(hostTuningOf({ credentialProvider: { retryMs: 0, timeoutMs: 500 } }));
-    const dead = createTcpServer();
+    // A provider that hangs up on every connection. It keeps its port: a closed port can be taken
+    // by another test's server meanwhile, which answers with an HTTP status instead.
+    const dead = createTcpServer((socket) => socket.destroy());
     dead.listen(0, "127.0.0.1");
     await once(dead, "listening");
+    onTestFinished(() => void dead.close());
     const port = (dead.address() as { port: number }).port;
-    dead.close();
     const proxy = await gate({}, { url: `http://127.0.0.1:${port}/edge/provider` });
     expect((await connectThrough(proxy, "api.vercel.test:443")).status).toBe(403);
     expect((await connectThrough(proxy, "api.vercel.test:443")).status).toBe(403);
@@ -472,5 +475,58 @@ describe("egress-gate and the credential provider", () => {
       { name: "VERCEL_TOKEN", value: "nylorun_managed" },
       { name: "GH_TOKEN", value: "nylorun_managed" },
     ]);
+  });
+
+  it("lets a host a running session's provider variable names through, sets its value, and records the request", async () => {
+    const reports: { sandboxId: string; sessionId: string | undefined; facts: EgressRequestFacts }[] = [];
+    const keyed = new Set(["api.vercel.test"]);
+    const proxy = await gate(
+      { ceiling: ["api.vercel.test", "outside.test", "plain.test"] },
+      {
+        credentials: {
+          keyed: async (_sandboxId, host) => keyed.has(host) || host === "outside.test" || host === "not-ceiling.test",
+          release: async (_sandboxId, host) =>
+            keyed.has(host)
+              ? {
+                  status: "released",
+                  header: "Authorization",
+                  value: "Bearer from-provider",
+                  credentialId: "provider:GH_TOKEN",
+                  name: "GH_TOKEN",
+                  source: "provider",
+                  sessionId: "ses_1",
+                }
+              : { status: "none" },
+          report: (sandboxId, sessionId, facts) => void reports.push({ sandboxId, sessionId, facts }),
+        },
+      },
+    );
+    // Not in network.allow, and no v2 host: let through because a session's variable names it.
+    const { status, socket } = await connectThrough(proxy, "api.vercel.test:443");
+    expect(status).toBe(200);
+    const secure = await tlsThrough(socket, "api.vercel.test");
+    const sent = await send(secure, "api.vercel.test", "/user", { authorization: "Bearer nylorun_managed" });
+    expect(sent.body).toBe("from upstream");
+    expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer from-provider");
+    secure.destroy();
+    expect(reports).toEqual([
+      {
+        sandboxId: "sbx_1",
+        sessionId: "ses_1",
+        facts: {
+          kind: "shell",
+          host: "api.vercel.test",
+          method: "GET",
+          status: 200,
+          durationMs: expect.any(Number),
+          credential: { source: "provider", name: "GH_TOKEN" },
+          // The group is reported only where Node names the key exchange (not every Node 24 does for TLS 1.3).
+          tls: expect.objectContaining({ version: expect.stringMatching(/^TLSv1\.[23]$/), cipher: expect.any(String) }),
+        },
+      },
+    ]);
+    // Never outside the Tenant's egress ceiling, and never on port 80.
+    expect((await connectThrough(proxy, "not-ceiling.test:443")).status).toBe(403);
+    expect((await connectThrough(proxy, "api.vercel.test:80")).status).toBe(403);
   });
 });

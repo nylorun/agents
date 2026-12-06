@@ -259,6 +259,8 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       header: "Authorization",
       value: `Bearer ${SECRET}`,
       credentialId,
+      name: "GH_TOKEN",
+      source: "workspace",
     });
     expect(await gateway((v) => v.environmentSecretBound(ENV, "github.com"))).toBe(true);
     expect(await gateway((v) => v.environmentSecretBound(ENV, "gist.github.com"))).toBe(false);
@@ -273,6 +275,8 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       header: "Authorization",
       value: `Bearer ${ROTATED}`,
       credentialId,
+      name: "GH_TOKEN",
+      source: "workspace",
     });
 
     // Another owner's session cannot open on the Agent that serves Ada's secrets.

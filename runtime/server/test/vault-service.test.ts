@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PutAgentSecretRequest } from "@nylorun/core/contracts";
 import type { Environment, SessionStore, Tx } from "../src/store/types.js";
 import { VaultError } from "../src/vault/error.js";
-import { HostModelVault } from "../src/vault/host-model.js";
+import { HostModelVault, ModelCredentialUnavailable } from "../src/vault/host-model.js";
+import { useSessionCredentials } from "../src/vault/session-credentials.js";
+import type { SessionCredential, SessionCredentialTarget } from "../src/gates/credential-provider.js";
 import { routingOf, VaultService } from "../src/vault/service.js";
 import { sessionCredentials } from "../src/vault/sources.js";
 import { hostModelCatalog } from "../src/model/catalog.js";
@@ -407,6 +409,8 @@ describe("VaultService authorize", () => {
       status: "authorized",
       url: URL,
       headers: { authorization: `Bearer ${ADA_TOKEN}` },
+      source: "workspace",
+      name: "token",
     });
     const uses = (await read((t) => t.vaultAudit())).filter((row) => row.action === "use");
     expect(uses.map((row) => [row.outcome, row.credentialId, row.sessionId])).toEqual([
@@ -498,6 +502,8 @@ describe("VaultService header and gateway credentials", () => {
       headers: { "dd-api-key": DD_API, "dd-application-key": DD_APP },
       via: GATEWAY,
       identity: { header: "x-user-id" },
+      source: "workspace",
+      name: "datadog",
     });
   });
 
@@ -533,6 +539,8 @@ describe("VaultService header and gateway credentials", () => {
       status: "authorized",
       url: URL,
       headers: { "x-api-key": "rotated-api-key-9999" },
+      source: "workspace",
+      name: "datadog",
     });
   });
 
@@ -688,6 +696,75 @@ describe("sessionCredentials identity header", () => {
       url: URL,
       headers: {},
     });
+  });
+});
+
+describe("VaultService host model from the credential provider", () => {
+  afterEach(() => useSessionCredentials(false));
+  const body = {
+    requestId: "provider-1",
+    idempotencyKey: "provider-model",
+    provider: "custom",
+    model: "fixture",
+    baseUrl: "https://models.example.test/v1",
+    auth: { type: "provider" as const },
+  };
+
+  it("takes auth provider only on a Host that asks the provider for sessions' credentials, and stores no key", async () => {
+    const { vault } = await setup();
+    const refused = await rejection(vault.putHostModel(body));
+    expect(refused.status).toBe(400);
+    expect(refused.message).toMatch(/NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on/);
+    useSessionCredentials(true);
+    expect(await vault.putHostModel({ ...body, requestId: "provider-2" })).toEqual({
+      configured: true,
+      provider: "custom",
+      model: "fixture",
+      authType: "provider",
+      baseUrl: "https://models.example.test/v1",
+    });
+  });
+
+  it("reads the key per session from the provider, and refuses when it has none or does not answer", async () => {
+    const { vault, store } = await setup();
+    useSessionCredentials(true);
+    await vault.putHostModel(body);
+    const asked: { tenantId: string; sessionId: string; target: SessionCredentialTarget }[] = [];
+    const dropped: SessionCredentialTarget[] = [];
+    let next: SessionCredential = { status: "found", apiKey: "sk-from-provider" };
+    const hostModel = new HostModelVault({
+      store,
+      kek: () => KEK,
+      provider: {
+        sessionCredential: async (tenantId, sessionId, target) => {
+          asked.push({ tenantId, sessionId, target });
+          return next;
+        },
+        dropSessionCredential: (_tenantId, _sessionId, target) => void dropped.push(target),
+      },
+    });
+    expect(await hostModel.readHostModel("ses_1")).toEqual({
+      provider: "custom",
+      model: "fixture",
+      baseUrl: "https://models.example.test/v1",
+      addedInputs: {},
+      authType: "provider",
+      credential: { type: "api_key", key: "sk-from-provider" },
+    });
+    expect(asked).toEqual([{ tenantId: store.tenantId, sessionId: "ses_1", target: { kind: "model", provider: "custom" } }]);
+    hostModel.dropProviderKey("ses_1", "custom");
+    expect(dropped).toEqual([{ kind: "model", provider: "custom" }]);
+
+    next = { status: "none" };
+    const none = await hostModel.readHostModel("ses_1").catch((error: unknown) => error);
+    expect(none).toBeInstanceOf(ModelCredentialUnavailable);
+    expect(none).toMatchObject({ retryable: false, message: expect.stringMatching(/^credential_unavailable: /) });
+    next = { status: "unavailable", reason: "timeout" };
+    expect(await hostModel.readHostModel("ses_1").catch((error: unknown) => error)).toMatchObject({ retryable: true });
+    // A call for no session, or a Runtime that doesn't ask the provider, has no key to read.
+    expect(await hostModel.readHostModel().catch((error: unknown) => error)).toBeInstanceOf(ModelCredentialUnavailable);
+    const without = new HostModelVault({ store, kek: () => KEK });
+    expect(await without.readHostModel("ses_1").catch((error: unknown) => error)).toBeInstanceOf(ModelCredentialUnavailable);
   });
 });
 

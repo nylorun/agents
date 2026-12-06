@@ -8,10 +8,11 @@
  * A pod Agent's sandbox variables are its vault's, then, with an outside credential
  * provider (`gates/credential-provider.ts`) and an owner on the Agent, each variable the provider
  * names for that owner, set to the value it gives (the stand-in `nylorun_managed`, a stand-in of
- * its own or a plain value) and never over a vault variable.
+ * its own or a plain value) and never over a vault variable; then, when the provider answers
+ * sessions' credentials, each variable it names for the session, set to `nylorun_managed`.
  * The provider is asked after the transaction, and one that fails adds nothing.
  */
-import { harnessLimitsOf, type LiveEvent } from "@nylorun/core/contracts";
+import { ENVIRONMENT_SECRET_SENTINEL, harnessLimitsOf, type LiveEvent } from "@nylorun/core/contracts";
 import type {
   ModelDescriptor,
   RecordedOutcome,
@@ -185,7 +186,11 @@ export async function startSegment(
     options.harness && !isWorkflowManifest(opened.current.manifest)
       ? await currentModelDescriptor(ctx, opened.current.model)
       : undefined;
-  const provided = await withProviderVariables(ctx, opened, providerAsk);
+  const provided = await withSessionVariables(
+    ctx,
+    await withProviderVariables(ctx, opened, providerAsk),
+    options.harness ? id : undefined,
+  );
   const started = model ? { ...provided, model } : provided;
   // One history: the engine resumes from the transcript folded from the record.
   const { current } = started;
@@ -218,6 +223,30 @@ async function withProviderVariables<T extends Pick<SegmentStart, "sandbox">>(
   const added = variables.filter(({ name }) => !Object.hasOwn(vault, name));
   if (added.length === 0) return opened;
   const environment = { ...Object.fromEntries(added.map(({ name, value }) => [name, value])), ...vault };
+  return { ...opened, sandbox: { ...opened.sandbox, environment } };
+}
+
+/**
+ * `opened` with the variables the credential provider names for session `sessionId` (when it
+ * answers sessions') added to its sandbox's environment, each set to the stand-in
+ * `nylorun_managed`, under the ones already set (the vault's own, then the Agent owner's); egress-gate
+ * sets their values on the hosts the provider names. `opened` itself when there are none.
+ */
+async function withSessionVariables<T extends Pick<SegmentStart, "sandbox">>(
+  ctx: TenantContext,
+  opened: T,
+  sessionId: string | undefined,
+): Promise<T> {
+  const ask = ctx.credentialProvider?.sessionVariables;
+  if (sessionId === undefined || !ask) return opened;
+  const variables = await ask(ctx.store.tenantId, sessionId);
+  const set = opened.sandbox.environment ?? {};
+  const added = variables.filter(({ name }) => !Object.hasOwn(set, name));
+  if (added.length === 0) return opened;
+  const environment = {
+    ...Object.fromEntries(added.map(({ name }) => [name, ENVIRONMENT_SECRET_SENTINEL])),
+    ...set,
+  };
   return { ...opened, sandbox: { ...opened.sandbox, environment } };
 }
 

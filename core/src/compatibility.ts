@@ -228,6 +228,14 @@ export const PROTOCOL_FEATURES = [
  * owner's keys: the hosts it lists (exact, or `*.suffix`) pass the allowlist on 443, and each
  * segment's sandbox sees the variables it names, as `nylorun_managed`, a stand-in it names or a
  * plain value. No route changes.
+ * `session-credentials`: with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`, the Runtime also asks the
+ * credential provider for each session's credentials (`POST <url>/v1/session/variables` and
+ * `/v1/session/credential`), whoever owns its workspace: an MCP server's headers when the
+ * workspace's vault has no credential for its URL, a model's key when the model's auth is
+ * `provider` (`PUT /v1/tenant/model` takes `auth: { type: "provider" }`), and the variables the
+ * session's sandbox sees (as `nylorun_managed`), whose values egress-gate sets on the hosts the
+ * provider names. The workspace's vault wins wherever both have one. Each model call, and each
+ * request carrying a credential, is an `egress.request` event on the session.
  */
 export const OPTIONAL_HOST_FEATURES = [
   "tenant-fixture-model",
@@ -259,6 +267,7 @@ export const OPTIONAL_HOST_FEATURES = [
   "session-model",
   "model-host-identity",
   "credential-provider",
+  "session-credentials",
   /**
    * The turn index: `GET /v1/turns` pages the turns a caller may see in the order they changed
    * (`changedAfter`, the cursor it returned), or one session's (`sessionId`), each with its

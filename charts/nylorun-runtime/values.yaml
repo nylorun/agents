@@ -177,7 +177,7 @@ serviceAccount:
 
 # More environment for each engine container, as Kubernetes env entries (a value, or valueFrom a
 # Secret): the Runtime's settings the chart doesn't set (SELF_HOSTING.md's table), such as
-# NYLORUN_MODEL_HOST_IDENTITY, NYLORUN_CREDENTIAL_PROVIDER_URL and _TOKEN (gateway and runtime),
+# NYLORUN_MODEL_HOST_IDENTITY, NYLORUN_CREDENTIAL_PROVIDER_URL, _TOKEN and _SESSIONS (gateway and runtime),
 # NYLORUN_A2A_PUSH_SECRET and _ALLOW_HOSTS, or NYLORUN_TUNING. Don't repeat a name the chart
 # sets. Telemetry (docs/self-hosting/observability.md) is the standard OTEL_* variables, in runtime and
 # gateway alike: OTEL_EXPORTER_OTLP_ENDPOINT (with OTEL_EXPORTER_OTLP_HEADERS from a Secret) to
@@ -187,6 +187,12 @@ extraEnv:
   runtime: []
   gateway: []
   harness: []
+
+# More CA certificates (one or more PEM blocks) the runtime and gateway trust beside the public
+# roots, such as the private CA that signs the credential provider's certificate
+# (NYLORUN_CREDENTIAL_PROVIDER_URL). Set: a ConfigMap holds them, mounted read-only into both
+# containers, and NODE_EXTRA_CA_CERTS names the file. Empty: none.
+extraCaCerts: ""
 
 # Metrics: the runtime and the gateway serve Prometheus /metrics on port 9464, the port
 # named `metrics` on the <name>-runtime-internal and <name>-gateway Services (never the public

@@ -47,6 +47,7 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: gatesToken } }
             - { name: NYLORUN_EGRESS_LISTEN_HOST, value: 0.0.0.0 }
             - { name: NYLORUN_EGRESS_LISTEN_PORT, value: "4200" }
+            {{- include "nylorun.extraCa.env" . | nindent 12 }}
             {{- with .Values.extraEnv.gateway }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -64,8 +65,10 @@ spec:
           volumeMounts:
             - { name: home, mountPath: /nylorun }
             - { name: kek, mountPath: /nylorun/keys, readOnly: true }
+            {{- include "nylorun.extraCa.mount" . | nindent 12 }}
       volumes:
         - { name: home, emptyDir: {} }
+        {{- include "nylorun.extraCa.volume" . | nindent 8 }}
         - name: kek
           secret:
             secretName: {{ $secret }}

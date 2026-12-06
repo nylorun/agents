@@ -12,8 +12,8 @@
  *    else 407;
  * 3. the port is 443 or 80, the target is a host name and no IP literal, and it matches the spec's
  *    `network.allow` exactly or by `*.suffix`, or (443 only) the outside credential provider lists
- *    it for the Agent's owner, exactly or by `*.suffix` likewise, and the Tenant's egress ceiling
- *    holds it, else 403;
+ *    it for the Agent's owner, or for a running session's variable, exactly or by `*.suffix`
+ *    likewise, and the Tenant's egress ceiling holds it, else 403;
  * 4. the sandbox has fewer than `maxPerSandbox` tunnels open, else 429;
  * 5. the name resolves, and to at least one address that is not private, loopback, link-local
  *    (cloud metadata included), multicast or reserved, else 502 or 403;
@@ -29,6 +29,10 @@
  * only to the checked address. Second, port 443 of a host the credential provider lists
  * (`credential-provider.ts`) and no secret binds: terminated the same way, its requests are handed
  * to the provider's forward route, which adds the key; the vault's binding wins where both apply.
+ * Third, port 443 of a host a running session's variable from the provider lists
+ * (`/v1/session/variables`): terminated like a bound secret, the gate sets the variable's header
+ * with the value the provider gives for that session and host. Each request that carries a
+ * credential is also an `egress.request` event on its session (`egress-request.ts`).
  * Every other host gets the tunnel. Any other request (an absolute-form plain HTTP request
  * included) is answered 405. Refusals are logged; the token
  * never is. Tunnels close after `idleMs` without traffic in either direction.
@@ -406,6 +410,21 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
     // An exact name or a `*.suffix` pattern, matched as `network.allow`'s are.
     return egressAllows(host, await provider.hosts(sandboxId, sandbox.owner));
   }
+  /**
+   * Whether a session running on the sandbox has a variable from the credential provider whose
+   * value may be set on `host`, inside the Tenant's ceiling: only on 443, where the gate terminates
+   * TLS. The workspace's own secret for the host still wins when the request is released.
+   */
+  async function sessionKeyed(
+    sandboxId: string,
+    sandbox: { readonly ceiling?: readonly string[] },
+    host: string,
+    port: number,
+  ): Promise<boolean> {
+    if (!terminator || port !== 443 || !options.credentials?.keyed) return false;
+    if (sandbox.ceiling && !withinCeiling(host, sandbox.ceiling)) return false;
+    return options.credentials.keyed(sandboxId, host);
+  }
   const open = new Map<string, Set<Duplex>>();
   const tunnels = new Set<Duplex>();
   /** Each connection's record, once its Environment and target are known. */
@@ -450,7 +469,9 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
       return refuse(403, "not_a_host_name", { sandboxId }, `${host} is not a host name; IP literals are refused`);
     // A host the provider lists goes to it, even one the spec allows, unless the vault binds it.
     const provided = await providerLists(sandboxId, sandbox, host, port);
-    if (!provided && !egressAllows(host, sandbox.allow))
+    // A host a running session's provider variable may be set on: let through and keyed.
+    const keyed = await sessionKeyed(sandboxId, sandbox, host, port);
+    if (!provided && !keyed && !egressAllows(host, sandbox.allow))
       return refuse(403, "host_not_allowed", { sandboxId }, `${host} is not in this sandbox's network.allow`);
     // The turns running on the Environment as the connection opens: the read starts as the
     // name resolves, and the 200 does not wait for it.
@@ -478,7 +499,7 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
     if (allowed.length === 0)
       return refuse(403, "address_refused", { sandboxId }, `${host} resolves only to addresses tunnels may not reach`);
     if (client.destroyed) return;
-    if (terminator && port === 443 && (await options.credentials!.bound(sandboxId, host))) {
+    if (terminator && port === 443 && (keyed || (await options.credentials!.bound(sandboxId, host)))) {
       record.credentialBound = true;
       // A client that spoke before the 200 is not one this path serves.
       if (head.length > 0) return refuse(403, "early_data", { sandboxId }, "wait for the CONNECT answer before sending");

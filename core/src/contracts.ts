@@ -3101,11 +3101,14 @@ export type CustomModelSettings = z.infer<typeof CustomModelSettingsSchema>;
 /**
  * How the Runtime authenticates to the model: a stored key, a stored OAuth grant, (a custom
  * endpoint only) the Runtime's workload token, read from `NYLORUN_WORKLOAD_TOKEN_FILE` on every
- * call and never stored (#496), or (`google-vertex` only, Host feature `model-host-identity`) the
+ * call and never stored (#496), (`google-vertex` only, Host feature `model-host-identity`) the
  * Host's own identity: Google's Application Default Credentials, found at each call and never
- * stored, on a Host whose operator lends it with `NYLORUN_MODEL_HOST_IDENTITY`.
+ * stored, on a Host whose operator lends it with `NYLORUN_MODEL_HOST_IDENTITY`, or (Host feature
+ * `session-credentials`) `provider`: a key asked of the Host's credential provider for the
+ * session at each call and never stored, on a Host that asks it for sessions' credentials
+ * (`NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`).
  */
-export const HOST_MODEL_AUTH_TYPES = ["api_key", "oauth", "workload", "host_identity"] as const;
+export const HOST_MODEL_AUTH_TYPES = ["api_key", "oauth", "workload", "host_identity", "provider"] as const;
 export type HostModelAuthType = (typeof HOST_MODEL_AUTH_TYPES)[number];
 export const PutHostModelRequestSchema = z
   .object({
@@ -3140,6 +3143,7 @@ export const PutHostModelRequestSchema = z
           location: z.string().regex(/^[a-z][a-z0-9-]*$/, "a Google Cloud location"),
         })
         .strict(),
+      z.object({ type: z.literal("provider") }).strict(),
     ]),
   })
   .strict();
@@ -4122,6 +4126,33 @@ export const EnvironmentStatePayloadSchema = z
 export const AgentAttachedPayloadSchema = z
   .object({ agentId: z.string() })
   .passthrough();
+/**
+ * `egress.request` (Host feature `session-credentials`): one request the Runtime sent for the
+ * session to a host outside it, written by the gate that sent it. Every model call (`model`, from
+ * the Model Gate), and each request that carried a credential: to an MCP server (`mcp`, from the
+ * Tool Gate) or set by egress-gate on a sandbox's request (`shell`). `credential.source` says
+ * whether the credential came from the workspace's vault or the Host's credential provider, and
+ * `name` is the credential's or the variable's name when it has one. `tls` is what the request's
+ * connection negotiated, when the gate could read it: the version, the key exchange group (such
+ * as `X25519MLKEM768`) and the cipher suite. It never carries a header value, a path or a body.
+ */
+export const EgressRequestPayloadSchema = z
+  .object({
+    kind: z.enum(["model", "mcp", "shell"]),
+    host: z.string(),
+    method: z.string().optional(),
+    status: z.number().int().optional(),
+    durationMs: z.number().nonnegative().optional(),
+    credential: z
+      .object({ source: z.enum(["workspace", "provider"]), name: z.string().optional() })
+      .passthrough()
+      .optional(),
+    tls: z
+      .object({ version: z.string(), group: z.string().optional(), cipher: z.string().optional() })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
 /** `environment.exec`: one sandbox tool call finished. */
 export const EnvironmentExecPayloadSchema = z
   .object({
@@ -4448,6 +4479,7 @@ export const EVENT_CATALOG = {
   "engine.diagnostic": { payload: EngineDiagnosticPayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "environment.state": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "environment.exec": { payload: EnvironmentExecPayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "egress.request": { payload: EgressRequestPayloadSchema, source: "egress-gate", version: 1, layer: "runtime" },
   "agent.attached": { payload: AgentAttachedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "node.started": { payload: NodeStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "node.completed": { payload: NodeCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },

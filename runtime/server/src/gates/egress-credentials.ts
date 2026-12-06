@@ -31,11 +31,23 @@ import type { Logger } from "../tenant/types.js";
 import { hostTuning } from "../tuning.js";
 import { HOP_BY_HOP_HEADERS } from "../vault/headers.js";
 import { PROVIDER_HEADER_PREFIX, type CredentialProvider } from "./credential-provider.js";
+import { tlsFactsOf, type EgressRequestFacts } from "./egress-request.js";
 
 /** What the vault answers for one request to a host a credential may be bound to. */
 export type EgressCredentialRelease =
   | { readonly status: "none" }
-  | { readonly status: "released"; readonly header: string; readonly value: string; readonly credentialId: string }
+  | {
+      readonly status: "released";
+      readonly header: string;
+      readonly value: string;
+      readonly credentialId: string;
+      /** The secret's or the variable's name, for the request's `egress.request` event. */
+      readonly name?: string;
+      /** Where the value came from: the workspace's vault (the default) or the credential provider. */
+      readonly source?: "workspace" | "provider";
+      /** The session whose variable it is, for a value from the credential provider. */
+      readonly sessionId?: string;
+    }
   | { readonly status: "refused"; readonly reason: string };
 
 export interface EgressCredentials {
@@ -43,6 +55,14 @@ export interface EgressCredentials {
   bound(sandboxId: string, host: string): Promise<boolean>;
   /** The header to set on one request, read from the vault each time. */
   release(sandboxId: string, host: string): Promise<EgressCredentialRelease>;
+  /**
+   * Whether a session running on the sandbox has a variable from the credential provider whose
+   * value may be set on `host` (on 443, inside the Tenant's egress ceiling): the gate lets it
+   * through, terminates TLS for it and sets the value as for a bound secret. Absent: never.
+   */
+  keyed?(sandboxId: string, host: string): Promise<boolean>;
+  /** Records one request that carried a credential (`egress.request`), never waited for. */
+  report?(sandboxId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
   /** A fresh leaf for `host`: its key, made here, and its certificate, signed by keys. */
   leaf(host: string): Promise<{ readonly key: string; readonly cert: string }>;
   /** Tests: the CA upstream servers are verified against, instead of the public roots. */
@@ -159,6 +179,7 @@ export function credentialTerminator(options: {
       return;
     }
     const { sandboxId, host } = at;
+    const started = Date.now();
     at.tally.requests += 1;
     if (at.provider && provider) return handOn(req, res, at, at.provider, provider);
     const release = await credentials.release(sandboxId, host);
@@ -183,6 +204,18 @@ export function credentialTerminator(options: {
       agent: at.agent,
     });
     upstream.on("response", (response) => {
+      if (release.status === "released" && credentials.report) {
+        const tls = tlsFactsOf(response.socket);
+        credentials.report(sandboxId, release.sessionId, {
+          kind: "shell",
+          host,
+          ...(req.method ? { method: req.method } : {}),
+          ...(response.statusCode === undefined ? {} : { status: response.statusCode }),
+          durationMs: Date.now() - started,
+          credential: { source: release.source ?? "workspace", ...(release.name ? { name: release.name } : {}) },
+          ...(tls ? { tls } : {}),
+        });
+      }
       res.writeHead(response.statusCode ?? 502, response.statusMessage, forwardable(response.rawHeaders));
       response.pipe(res);
       response.on("error", () => res.destroy());

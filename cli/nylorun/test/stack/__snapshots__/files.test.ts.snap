@@ -169,6 +169,7 @@ services:
       # its bearer: from the shell that runs \`nylorun start\`. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
       NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+      NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: \${NYLORUN_CREDENTIAL_PROVIDER_SESSIONS:-}
       # Telemetry: from the shell that runs \`nylorun start\`. Unset, metrics are served on /metrics
       # (port 9464, on the Compose network) and nothing is exported. A collector on this machine
       # is host.docker.internal.
@@ -273,6 +274,7 @@ services:
       # nylorun_managed: from the shell that runs \`nylorun start\`, as for the gateway. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
       NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+      NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: \${NYLORUN_CREDENTIAL_PROVIDER_SESSIONS:-}
     extra_hosts:
       host.docker.internal: host-gateway # the Docker host, also on Linux Docker Engine
     volumes:

@@ -20,7 +20,17 @@ import { hostedTenantPaths, tenantPaths } from "../tenant/paths.js";
 import { readVaultKek } from "../vault/kek.js";
 import { HostModelVault } from "../vault/host-model.js";
 import { VaultService, type AuthorizeResult, type HostModelSecret } from "../vault/service.js";
-import { sessionCredentials, type McpCredentialRequest } from "../vault/sources.js";
+import {
+  CREDENTIAL_UNAVAILABLE,
+  sessionCredentials,
+  type McpCredentialRequest,
+  type SessionCredentialSource,
+} from "../vault/sources.js";
+import type { CredentialProvider, SessionVariable } from "./credential-provider.js";
+import type { EgressCredentialRelease } from "./egress-credentials.js";
+import { egressAllows } from "./egress.js";
+import { sessionEgressRecorder, type EgressRequestFacts } from "./egress-request.js";
+import type { Logger } from "../tenant/types.js";
 import type { SessionStore } from "../store/types.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import type { Session } from "../tenant/context.js";
@@ -51,8 +61,24 @@ export interface TenantVault {
   keys(): Keys;
   /** Whether the Environment's vault has an `environment_secret` bound to `host`. */
   environmentSecretBound(environmentId: string, host: string): Promise<boolean>;
-  /** The header an `environment_secret` sets on one request to `host`. */
-  releaseEnvironmentSecret(environmentId: string, host: string): ReturnType<VaultService["releaseEnvironmentSecret"]>;
+  /**
+   * The header set on one request to `host`: an `environment_secret` of the workspace's vault
+   * bound to it, else the variable of a session running there whose value the credential provider
+   * may set on `host` (when it answers sessions').
+   */
+  releaseEnvironmentSecret(environmentId: string, host: string): Promise<EgressCredentialRelease>;
+  /**
+   * Whether a session running in the workspace has a variable from the credential provider whose
+   * value may be set on `host`: egress-gate lets it through on 443 and sets it. False without one.
+   */
+  sessionKeyed?(environmentId: string, host: string): Promise<boolean>;
+  /** Forgets the credential provider's kept model key of a session: the model provider refused it. */
+  dropProviderKey?(sessionId: string, provider: string): void;
+  /**
+   * Records one credentialed request egress-gate sent for the workspace as `egress.request`: on
+   * `sessionId`'s record, else on the one session running in the workspace (none when several are).
+   */
+  reportEgress?(environmentId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
 }
 
 export interface TenantVaults {
@@ -79,6 +105,10 @@ export interface TenantVaultsOptions {
   readonly hostRoot: string;
   /** How the keys service's tool preview reaches a server (`NYLORUN_ENDPOINT_*`). */
   readonly delivery?: OutboundPolicy;
+  /** The outside credential provider: sessions' credentials, when it answers them. */
+  readonly provider?: CredentialProvider;
+  /** Where a failed `egress.request` write is logged. */
+  readonly logger?: Logger;
 }
 
 export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
@@ -101,8 +131,19 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
         );
       return kek;
     };
-    const vault = new HostModelVault({ store, kek: readKek });
+    const sessions = options.provider?.sessionCredential ? options.provider : undefined;
+    const vault = new HostModelVault({ store, kek: readKek, ...(sessions ? { provider: sessions } : {}) });
     const credentials = new VaultService({ store, kek: readKek });
+    const source: SessionCredentialSource | undefined = sessions ? { tenantId, provider: sessions } : undefined;
+    const recorder = options.logger ? sessionEgressRecorder(store, options.logger, "egress-gate") : undefined;
+    /** The sessions running in the workspace now, by id: at most 16, as `agent.egress` names them. */
+    const running = async (environmentId: string) =>
+      (await store.tx((t) => t.sessionsOnEnvironment<Session>(environmentId)))
+        .filter((session) => typeof session.activeTurnId === "string")
+        .map((session) => session.id)
+        .sort()
+        .slice(0, 16);
+
     const keys = inProcessKeys({
       store,
       vault: credentials,
@@ -121,10 +162,33 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
       writeHostCredential: (credential, provider) => vault.updateHostCredential(credential, provider),
       session,
       authorizeMcp: (sessionId, request) =>
-        authorizeSessionMcp(credentials, session, sessionId, request),
+        authorizeSessionMcp(credentials, session, sessionId, request, source),
       keys: () => keys,
       environmentSecretBound: (environmentId, host) => credentials.environmentSecretBound(environmentId, host),
-      releaseEnvironmentSecret: (environmentId, host) => credentials.releaseEnvironmentSecret({ environmentId, host }),
+      async releaseEnvironmentSecret(environmentId, host) {
+        const own = await credentials.releaseEnvironmentSecret({ environmentId, host });
+        if (own.status !== "none" || !sessions) return own;
+        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host);
+      },
+      ...(sessions
+        ? {
+            sessionKeyed: async (environmentId: string, host: string) =>
+              (await sessionVariableFor(sessions, tenantId, await running(environmentId), host)) !== undefined,
+          }
+        : {}),
+      dropProviderKey: (sessionId, provider) => vault.dropProviderKey(sessionId, provider),
+      ...(recorder
+        ? {
+            reportEgress(environmentId: string, sessionId: string | undefined, facts: EgressRequestFacts) {
+              if (sessionId !== undefined) return recorder(sessionId, facts);
+              void running(environmentId)
+                .then((ids) => {
+                  if (ids.length === 1) recorder(ids[0]!, facts);
+                })
+                .catch(() => undefined);
+            },
+          }
+        : {}),
     };
   }
 
@@ -188,17 +252,67 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
 }
 
 /**
- * A request to a session's remote MCP server, authorized from its Environment's vault: what the
- * loop does in its own process (`tenant/effects.ts` `authorize`). The Environment comes from the
- * session row.
+ * The first of `sessionIds` (the sessions running in a workspace, by id) with a variable from the
+ * credential provider that may be set on `host`: one whose hosts hold it, exactly or by
+ * `*.suffix`. A variable with no hosts is never released.
+ */
+export async function sessionVariableFor(
+  provider: Pick<CredentialProvider, "sessionVariables">,
+  tenantId: string,
+  sessionIds: readonly string[],
+  host: string,
+): Promise<{ readonly sessionId: string; readonly variable: SessionVariable } | undefined> {
+  if (!provider.sessionVariables) return undefined;
+  for (const sessionId of sessionIds) {
+    const variable = (await provider.sessionVariables(tenantId, sessionId)).find(
+      (entry) => entry.hosts.length > 0 && egressAllows(host, entry.hosts),
+    );
+    if (variable) return { sessionId, variable };
+  }
+  return undefined;
+}
+
+/**
+ * The header egress-gate sets on a request to `host` from a provider variable of one of
+ * `sessionIds` (`sessionVariableFor`): its whole value, asked of the provider for that session,
+ * name and host, in the header the provider named. `none` when no session's variable may be set
+ * on `host`; refused (`credential_unavailable`) when the provider has no value or does not answer.
+ */
+export async function releaseSessionVariable(
+  provider: Pick<CredentialProvider, "sessionVariables" | "sessionCredential">,
+  tenantId: string,
+  sessionIds: readonly string[],
+  host: string,
+): Promise<EgressCredentialRelease> {
+  const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
+  if (!found) return { status: "none" };
+  const { sessionId, variable } = found;
+  const answer = await provider.sessionCredential!(tenantId, sessionId, { kind: "variable", name: variable.name, host });
+  if (answer.status !== "found" || answer.value === undefined) return { status: "refused", reason: CREDENTIAL_UNAVAILABLE };
+  return {
+    status: "released",
+    header: variable.header,
+    value: answer.value,
+    credentialId: `provider:${variable.name}`,
+    name: variable.name,
+    source: "provider",
+    sessionId,
+  };
+}
+
+/**
+ * A request to a session's remote MCP server, authorized from its workspace's vault, else the
+ * credential provider (`source`): what the loop does in its own process (`tenant/effects.ts`
+ * `authorize`). The workspace comes from the session row.
  */
 export async function authorizeSessionMcp(
   vault: Pick<VaultService, "authorize">,
   session: (sessionId: string) => Promise<Session | undefined>,
   sessionId: string,
   request: McpCredentialRequest,
+  source?: SessionCredentialSource,
 ): Promise<AuthorizeResult> {
   const found = await session(sessionId);
   if (!found) throw new Error(`Session ${sessionId} not found`);
-  return sessionCredentials(vault, { ...found, id: sessionId }, request);
+  return sessionCredentials(vault, { ...found, id: sessionId }, request, source);
 }

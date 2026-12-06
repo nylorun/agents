@@ -61,6 +61,7 @@ and reopened from the last event's id. From a terminal,
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
 | `session.model`, `engine.diagnostic`                      | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `agent.attached`, `environment.state`, `environment.exec` | The session's workspace: the session opened in it, its sandbox's state, and each sandbox tool run. See [Sandbox payloads](#sandbox-payloads).                                                        |
+| `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
 | `artifact.*`                                              | File uploads, exports, and tool results the harness stored.                                                                                                                                           |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
@@ -218,6 +219,26 @@ A tool result our harness stores as an artifact raises `artifact.created` with
 | `agent.attached`    | `agentId`: the id of the workspace the session opened in.                                                   |
 | `environment.state` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
 | `environment.exec`  | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
+
+## Egress payloads
+
+`egress.request` is a `runtime` event, one per model call and one per outbound request that
+carried a credential: an MCP server's, or one egress-gate set on a sandbox command's request. It
+never holds a header value, a path, or a body. `source.kind` is the gate that sent it
+(`model-gate`, `tool-gate`, or `egress-gate`).
+
+| Field        | Value                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `kind`       | `model`, `mcp`, or `shell`.                                                                                                          |
+| `host`       | The host the request went to.                                                                                                        |
+| `method`     | The HTTP method, when known.                                                                                                         |
+| `status`     | The answer's HTTP status, when there was one.                                                                                        |
+| `durationMs` | How long the request took.                                                                                                           |
+| `credential` | `source` (`workspace` for the workspace's vault or the Tenant's model key, `provider` for the outside credential provider) and the credential's `name`, when one was sent. |
+| `tls`        | `version` (`TLSv1.3`), and, when the gate could read them, the key exchange `group` (`X25519MLKEM768`) and the `cipher`.             |
+
+A Host operator's credential provider is in
+[Self-hosting](../self-hosting/docker-compose.md#a-sessions-credentials).
 
 ## Workspace events
 

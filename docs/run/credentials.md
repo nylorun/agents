@@ -180,6 +180,15 @@ workspace holds at most one `bearer` or `headers` credential per URL; a second o
 `409 credential_conflict` at the write. With no match, the server is called without a
 credential; one that needs a key answers `401`.
 
+On a Host whose operator runs a credential provider for sessions (Host feature
+`session-credentials`), a server with no match in the workspace's vault gets the headers the
+provider gives for the session, and a shell variable the provider lists for the session is
+released only to the hosts it names. The workspace's own secret still wins. When the provider
+fails, the call is refused with `credential_unavailable`; a `401` or `403` on a credential it gave
+asks it again and retries once. Each credentialed request is an
+[`egress.request`](events.md#egress-payloads) event. See
+[A session's credentials](../self-hosting/docker-compose.md#a-sessions-credentials).
+
 A `401` from the server, or from the gateway named by `via`, reaches the model as
 `credential_rejected` and is not retried. So does a gateway's report that the server behind it
 answered `401`, such as LiteLLM's `auth_required` for a token the provider revoked, even when

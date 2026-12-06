@@ -74,6 +74,7 @@ import {
   type TenantWorker,
 } from "./worker.js";
 import { authorize } from "./effects.js";
+import { sessionEgressRecorder } from "../gates/egress-request.js";
 import { inProcessToolGate, openMcpThrough, type ToolGate } from "../gates/tool-gate.js";
 import { providerModelGate } from "../gates/provider-gate.js";
 import { inProcessKeys, type Keys } from "../keys/keys.js";
@@ -284,6 +285,7 @@ export class TenantRuntime implements TenantHandle {
           authorize: (sessionId, request) => authorize(ctx, sessionId, request),
           limits: () => opened.tx((t) => readRuntimeLimits(t)),
           logger: config.logger,
+          report: sessionEgressRecorder(opened, config.logger, "tool-gate"),
         });
       const signingKeys = new SigningKeys({ tenantId: config.tenantId, kek: ensureKek });
       const keys =
@@ -384,6 +386,7 @@ export class TenantRuntime implements TenantHandle {
             root: paths.home,
             logger: config.logger,
             blobs,
+            ...(hooks.credentialProvider?.sessionCredential ? { provider: hooks.credentialProvider } : {}),
           }));
 
       const sessionStreams = createSessionStreams();

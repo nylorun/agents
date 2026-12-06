@@ -26,6 +26,9 @@ export async function testHostModel(options: ModelTestOptions, provider: string)
   const vault = new HostModelVault({ store: options.store, kek: options.kek });
   const secret = await vault.readProviderModel(provider);
   if (!secret) throw new VaultError(404, "Model provider is not configured");
+  // Its key is asked of the credential provider per session: there is none to test here.
+  if (secret.authType === "provider")
+    throw new VaultError(409, "This model provider's key is kept by the credential provider; test it there");
   const timeoutMs = options.timeoutMs ?? 20_000;
   // One attempt and no provider retries: a test answers quickly, and a rejected key isn't retried.
   // The provider's own timeouts stay inside the test's, so a hanging provider fails the test.

@@ -11,9 +11,11 @@ import {
   guardedFetch,
   OutboundFailed,
   OutboundRefused,
+  socketOf,
   type OutboundPolicy,
 } from "../tenant/outbound.js";
 import { credentialSecrets } from "../vault/headers.js";
+import { tlsFactsOf, type EgressRequestFacts } from "../gates/egress-request.js";
 import type { AuthorizeResult } from "../vault/service.js";
 import { gatewayAuthFailure } from "./gateway-outcomes.js";
 import type { McpDiagnostic, McpToolRecord } from "./snapshot.js";
@@ -434,6 +436,8 @@ export async function openMcpServer(input: {
    * when the connection opens; a call may pass the one in force then.
    */
   errorExcerptChars: number;
+  /** Records each request that carried a credential (`egress.request` on the session). */
+  report?: (facts: EgressRequestFacts) => void;
 }): Promise<LiveConnection> {
   const errorChars = input.errorExcerptChars;
   const authorize = input.authorize;
@@ -447,7 +451,7 @@ export async function openMcpServer(input: {
   // A credential with `via` sends the server's requests there; the manifest's URL still
   // names the server for its credential, its tools and its diagnostics.
   const url = new URL(endpointOf(input.server, initial));
-  const fetchImpl = authorizedFetch(input.server, url, authorize, input.policy ?? {}, errorChars);
+  const fetchImpl = authorizedFetch(input.server, url, authorize, input.policy ?? {}, errorChars, input.report);
   const transport =
     input.server.type === "sse"
       ? new SSEClientTransport(url, { fetch: fetchImpl })
@@ -689,6 +693,7 @@ function authorizedFetch(
   authorize: (url: string) => Promise<AuthorizeResult>,
   policy: OutboundPolicy,
   errorChars: number,
+  report?: (facts: EgressRequestFacts) => void,
 ): (url: string | URL, init?: RequestInit) => Promise<Response> {
   const send = guardedFetch(policy, { stream: true });
   return async (url, init) => {
@@ -697,38 +702,69 @@ function authorizedFetch(
       throw new Error("MCP request origin does not match the declared server");
     // Never asked for: no credential read, no audit, nothing sent. The SDK reads 405 as "no stream".
     if (optionalEventStream(server, init)) return new Response(null, { status: 405 });
-    const result = await authorize(server.url);
-    if (result.status === "refused") {
-      const error = new Error(`MCP authorization refused: ${result.reason}`);
-      (error as Error & { credentialIds?: readonly string[] }).credentialIds =
-        result.credentialIds;
-      throw error;
-    }
-    // A credential whose `via` changed since the connection opened: never send it elsewhere.
-    if (!sameOrigin(endpointOf(server, result), endpoint.href))
-      throw new McpConnectionStale(server.name, "is now reached at another address (its credential's via changed)");
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(server.headers ?? {}))
-      headers.set(key, value);
-    new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
-    // Credential headers, the identity header included, replace manifest headers of the same name.
-    if (result.status === "authorized")
-      for (const [key, value] of Object.entries(result.headers)) headers.set(key, value);
     const tracker = tracking.getStore();
-    // The tool call's span: per request, so a pooled connection carries each call's own.
-    if (tracker?.traceparent) headers.set("traceparent", tracker.traceparent);
-    if (tracker && result.status === "authorized")
-      for (const secret of credentialSecrets(result.headers, result.identity)) tracker.secrets.add(secret);
     const post = (init?.method ?? "GET").toUpperCase() === "POST";
-    let response: Response;
-    try {
-      // No redirects, and the address checked on what is connected to (`tenant/outbound.ts`).
-      response = await send(target, { ...init, headers });
-    } catch (error) {
-      if (tracker && post && error instanceof OutboundFailed && error.sent) tracker.sent = true;
-      throw error;
+    /** Reads the credential now and sends the request with it. */
+    const attempt = async (): Promise<{ result: AuthorizeResult; response: Response }> => {
+      const result = await authorize(server.url);
+      if (result.status === "refused") {
+        const error = new Error(`MCP authorization refused: ${result.reason}`);
+        (error as Error & { credentialIds?: readonly string[] }).credentialIds =
+          result.credentialIds;
+        throw error;
+      }
+      // A credential whose `via` changed since the connection opened: never send it elsewhere.
+      if (!sameOrigin(endpointOf(server, result), endpoint.href))
+        throw new McpConnectionStale(server.name, "is now reached at another address (its credential's via changed)");
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(server.headers ?? {}))
+        headers.set(key, value);
+      new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+      // Credential headers, the identity header included, replace manifest headers of the same name.
+      if (result.status === "authorized")
+        for (const [key, value] of Object.entries(result.headers)) headers.set(key, value);
+      // The tool call's span: per request, so a pooled connection carries each call's own.
+      if (tracker?.traceparent) headers.set("traceparent", tracker.traceparent);
+      if (tracker && result.status === "authorized")
+        for (const secret of credentialSecrets(result.headers, result.identity)) tracker.secrets.add(secret);
+      const started = Date.now();
+      let response: Response;
+      try {
+        // No redirects, and the address checked on what is connected to (`tenant/outbound.ts`).
+        response = await send(target, { ...init, headers });
+      } catch (error) {
+        if (tracker && post && error instanceof OutboundFailed && error.sent) tracker.sent = true;
+        throw error;
+      }
+      if (tracker && post) tracker.sent = true;
+      if (report && result.status === "authorized" && (Object.keys(result.headers).length > 0 || result.workload)) {
+        const tls = tlsFactsOf(socketOf(response));
+        report({
+          kind: "mcp",
+          host: new URL(target).hostname.toLowerCase(),
+          method: (init?.method ?? "GET").toUpperCase(),
+          status: response.status,
+          durationMs: Date.now() - started,
+          credential: { source: result.source ?? "workspace", ...(result.name ? { name: result.name } : {}) },
+          ...(tls ? { tls } : {}),
+        });
+      }
+      return { result, response };
+    };
+    let { result, response } = await attempt();
+    // The credential provider's credential, refused by the server: asked again and sent once
+    // more, when the request's body can be sent again.
+    if (
+      (response.status === 401 || response.status === 403) &&
+      result.status === "authorized" &&
+      result.source === "provider" &&
+      result.reject &&
+      replayable(init?.body)
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      result.reject();
+      ({ result, response } = await attempt());
     }
-    if (tracker && post) tracker.sent = true;
     if (response.status === 401) {
       await response.body?.cancel().catch(() => undefined);
       throw new CredentialRejected(
@@ -739,7 +775,7 @@ function authorizedFetch(
       );
     }
     // The server ended the connection's session: the tool never saw the request.
-    if (post && response.status === 404 && headers.has("mcp-session-id")) {
+    if (post && response.status === 404 && new Headers(init?.headers).has("mcp-session-id")) {
       await response.body?.cancel().catch(() => undefined);
       throw new McpConnectionStale(server.name, "ended the connection's session (HTTP 404)");
     }
@@ -766,6 +802,18 @@ export function optionalEventStream(server: Pick<McpServerManifest, "type">, ini
   if (server.type === "sse") return false;
   if ((init?.method ?? "GET").toUpperCase() !== "GET") return false;
   return !new Headers(init?.headers).has("last-event-id");
+}
+
+/** Whether a request's body can be sent again: none, text or bytes, never a stream. */
+function replayable(body: RequestInit["body"]): boolean {
+  return (
+    body === undefined ||
+    body === null ||
+    typeof body === "string" ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof URLSearchParams
+  );
 }
 
 /** Error statuses after which the same request may work. */

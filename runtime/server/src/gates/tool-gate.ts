@@ -17,6 +17,7 @@ import type { OutboundPolicy } from "../tenant/outbound.js";
 import type { Logger } from "../tenant/types.js";
 import type { AuthorizeResult } from "../vault/service.js";
 import type { McpCredentialRequest } from "../vault/sources.js";
+import type { EgressRequestFacts, EgressRequestReport } from "./egress-request.js";
 
 /**
  * What the in-process gate reads of the Tenant: a session's pinned manifest, its credentials, and
@@ -52,7 +53,12 @@ export interface ToolGate {
  */
 export function inProcessToolGate(
   policy: OutboundPolicy = {},
-  tenant?: ToolGateTenant & { readonly logger?: Logger; readonly open?: typeof openMcpServer },
+  tenant?: ToolGateTenant & {
+    readonly logger?: Logger;
+    readonly open?: typeof openMcpServer;
+    /** Records each request that carried a credential as `egress.request` on its session. */
+    readonly report?: EgressRequestReport;
+  },
 ): ToolGate {
   if (!tenant) return {};
   const open = tenant.open ?? openMcpServer;
@@ -66,6 +72,7 @@ export function inProcessToolGate(
         server: declared.server,
         policy,
         errorExcerptChars: (await tenant.limits()).errorExcerptChars,
+        ...(tenant.report ? { report: (facts: EgressRequestFacts) => tenant.report!(server.sessionId, facts) } : {}),
         authorize: (url) =>
           tenant.authorize(server.sessionId, {
             url,

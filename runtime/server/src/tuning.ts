@@ -421,11 +421,16 @@ export const HostTuningSchema = z
     credentialProvider: group({
       /** How long an Agent's answer (hosts, or variables) is reused. */
       cacheMs: ms(15_000, 0),
+      /**
+       * How long a session's answer (its variables, or one credential) is reused, at most: a
+       * credential whose `expiresAt` comes first is kept until then.
+       */
+      sessionCacheMs: ms(30_000, 0),
       /** How long a failed answer (nothing) is reused before the provider is asked again. */
       retryMs: ms(5_000, 0),
-      /** How long one `hosts` or `environment` call may take. */
+      /** How long one call may take. */
       timeoutMs: ms(3_000),
-      /** How many Agents' answers are kept. */
+      /** How many Agents' answers are kept, and how many sessions' answers. */
       cacheEntries: count(4_096),
     }),
     /** Sandbox pods through the sandboxes service. */
