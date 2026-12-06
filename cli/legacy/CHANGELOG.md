@@ -1,5 +1,18 @@
 # @nylorun/cli
 
+## 0.17.69-beta
+
+### Patch Changes
+
+- Pin nylorun to the tested release.
+- Updated dependencies [fd80dbc]
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - nylorun@0.38.0-beta
+
 ## 0.17.68-beta
 
 ### Patch Changes
