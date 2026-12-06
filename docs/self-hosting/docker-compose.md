@@ -1236,9 +1236,10 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `egress.credentialsHeadersTimeoutMs` | 60 s | The header timeout of a tunnel whose TLS the gate terminates for a bound secret |
 | `egress.credentialsMaxSockets` | 8 | The upstream sockets one such tunnel opens at once |
 | `credentialProvider.cacheMs` | 15 s | How long a workspace's answer from the [credential provider](#an-outside-credential-provider) (its hosts, or its variables) is reused (0 allowed) |
+| `credentialProvider.sessionCacheMs` | 30 s | How long a session's answer from the provider (its variables, or one credential) is reused at most; a credential whose `expiresAt` comes first is kept until then (0 allowed) |
 | `credentialProvider.retryMs` | 5 s | How long a failed answer (nothing) is reused before the provider is asked again (0 allowed) |
-| `credentialProvider.timeoutMs` | 3 s | How long one `hosts` or `environment` call to the provider may take |
-| `credentialProvider.cacheEntries` | 4096 | How many workspaces' answers are kept |
+| `credentialProvider.timeoutMs` | 3 s | How long one call to the provider may take |
+| `credentialProvider.cacheEntries` | 4096 | How many workspaces' answers are kept, and how many sessions' answers |
 
 ### Sandbox pods, harnesses and traces
 
@@ -1901,6 +1902,59 @@ characters with no control character or line break; an entry with anything else,
 can't set, is dropped, and the first entry for a name wins. A `value` is set as it is, for a
 setting beside a key (a team or a site), never a secret: the sandbox sees it. A names-only answer
 from an older provider still works.
+
+#### A session's credentials
+
+With `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` as well (Host feature `session-credentials`), the
+Runtime also asks the provider for each session's own credentials: its MCP servers' headers, its
+model key, and the variables its shell's CLIs read. `nylorun start` passes the setting to the
+`gateway` and `runtime` containers; with the Helm chart, set it in `extraEnv`. It needs the URL and
+the token, or the Host refuses to start. Each call is a `POST` with `Authorization: Bearer <token>`
+and has `credentialProvider.timeoutMs` to answer:
+
+| Call | Body | Answer |
+| --- | --- | --- |
+| `POST <url>/v1/session/variables` | `{ "tenantId", "sessionId" }` | `{ "variables": [{ "name", "hosts", "header"? }] }`: each variable the session's commands see, the hosts its value may go to (exact names or `*.<suffix>` patterns) and the header it goes in (`Authorization` when not named) |
+| `POST <url>/v1/session/credential` | `{ "tenantId", "sessionId", "target" }` | For `{ "kind": "mcp", "url" }`, `{ "headers": { ... } }`; for `{ "kind": "model", "provider" }`, `{ "apiKey" }`; for `{ "kind": "variable", "name", "host" }`, `{ "value" }`, the whole header value. Each may add `"expiresAt"`, an ISO time. `404 { "code": "not_found" }` when there is none |
+
+- **MCP servers.** A remote MCP server that no secret of the workspace's vault matches by URL is
+  asked about with `{ "kind": "mcp", "url" }`, and its requests carry the headers. With none, the
+  server is called without a credential, and its `401` is a tool error naming the server.
+- **The shell.** Each variable is set to the stand-in `nylorun_managed` in the session's commands.
+  Its hosts pass the sandbox's allowlist on port 443, inside the Tenant's egress ceiling, and
+  egress-gate terminates TLS for them as for a bound secret: a request to one of them gets the
+  variable's header with the value `{ "kind": "variable" }` answers. A variable with no hosts is
+  never sent anywhere. When several sessions run in a workspace at once, the first (by id) whose
+  variable lists the host is asked.
+- **The model.** `PUT /v1/tenant/model` with `auth: { "type": "provider" }` (only on a Host with
+  the feature, else `400`) keeps no key: each model call asks for `{ "kind": "model", "provider" }`
+  for the session it belongs to. A provider test (`POST /v1/tenant/providers/{provider}/test`) is `409`, since there
+  is no session to ask for.
+- **Precedence.** A secret of the workspace's own vault, matched by URL or bound to the host, wins
+  over the provider, and the provider is never asked.
+- **Refusals.** Any other answer, a malformed one, or none within the timeout refuses the request
+  with `credential_unavailable`: an MCP call fails with it, a model call fails as `auth` with a
+  message that starts `credential_unavailable:` (retryable), and a shell request is a `502` with
+  `egress_credential_refused` in the gateway's log. A model or variable credential the provider
+  doesn't have (`404`) is refused the same way, not retryable for the model.
+- **Cache.** Answers are kept in memory, per process, by tenant, session and target, for
+  `credentialProvider.sessionCacheMs` or until `expiresAt` when that comes first; never after.
+  Concurrent asks for the same one share a request, a failure is kept `credentialProvider.retryMs`,
+  and at most `credentialProvider.cacheEntries` are kept. A `401` or `403` from an MCP server or a
+  model provider on a credential the provider gave drops it, asks again and retries once.
+
+Every model call, and every request that carries a credential (an MCP server's, or one egress-gate
+set on a sandbox's request), is an [`egress.request`](../run/events.md#egress-payloads) event on the
+session's record: the host, the method, the status, how long it took, where the credential came
+from (`workspace` or `provider`, and its name) and the TLS version, key exchange group and cipher,
+never a value, a path or a body. A credentialed request whose key exchange is not post-quantum
+(an ML-KEM group such as `X25519MLKEM768`) logs `egress.classical_key_exchange` once per host and
+group.
+
+When the provider's certificate is signed by a private CA, give the runtime and gateway containers
+that CA with `NODE_EXTRA_CA_CERTS` (a PEM file mounted into both). With the Helm chart, set
+`extraCaCerts` to the PEM (`--set-file extraCaCerts=ca.pem`): the chart keeps it in a ConfigMap,
+mounts it read-only into the runtime and the gateway and sets `NODE_EXTRA_CA_CERTS`.
 
 ## The harness: agent turns, MCP servers and workspaces
 

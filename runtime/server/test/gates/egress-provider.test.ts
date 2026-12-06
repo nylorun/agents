@@ -16,6 +16,7 @@ import { connect, createServer as createTcpServer, type Server as TcpServer, typ
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EgressCredentialRelease, EgressCredentials } from "../../src/gates/egress-credentials.js";
+import type { EgressRequestFacts } from "../../src/gates/egress-request.js";
 import { createCredentialProvider, PROVIDER_HEADERS } from "../../src/gates/credential-provider.js";
 import {
   isEgressBlocked,
@@ -78,7 +79,7 @@ type Live = NonNullable<Awaited<ReturnType<EgressSandboxes["live"]>>>;
 const gates: EgressGate[] = [];
 async function gate(
   sandbox: Partial<Live> = {},
-  options: { url?: string; written?: EgressConnection[] } = {},
+  options: { url?: string; written?: EgressConnection[]; credentials?: Partial<EgressCredentials> } = {},
 ): Promise<EgressGate> {
   const keys: EgressTokenKeyCache = new Map();
   const started = await startEgressGate({
@@ -90,7 +91,7 @@ async function gate(
     lookup: async () => [{ address: "127.0.0.1", family: 4 }],
     blocked: (address) => address !== "127.0.0.1" && isEgressBlocked(address),
     dial: (address) => connect({ host: address, port: echoPort }),
-    credentials: credentials(),
+    credentials: { ...credentials(), ...options.credentials },
     provider: createCredentialProvider({ url: options.url ?? providerUrl, token: TOKEN }, { logger }),
     ...(options.written
       ? { record: { runningTurns: async () => [], write: async (connection) => void options.written!.push(connection) } }
@@ -472,5 +473,57 @@ describe("egress-gate and the credential provider", () => {
       { name: "VERCEL_TOKEN", value: "nylorun_managed" },
       { name: "GH_TOKEN", value: "nylorun_managed" },
     ]);
+  });
+
+  it("lets a host a running session's provider variable names through, sets its value, and records the request", async () => {
+    const reports: { sandboxId: string; sessionId: string | undefined; facts: EgressRequestFacts }[] = [];
+    const keyed = new Set(["api.vercel.test"]);
+    const proxy = await gate(
+      { ceiling: ["api.vercel.test", "outside.test", "plain.test"] },
+      {
+        credentials: {
+          keyed: async (_sandboxId, host) => keyed.has(host) || host === "outside.test" || host === "not-ceiling.test",
+          release: async (_sandboxId, host) =>
+            keyed.has(host)
+              ? {
+                  status: "released",
+                  header: "Authorization",
+                  value: "Bearer from-provider",
+                  credentialId: "provider:GH_TOKEN",
+                  name: "GH_TOKEN",
+                  source: "provider",
+                  sessionId: "ses_1",
+                }
+              : { status: "none" },
+          report: (sandboxId, sessionId, facts) => void reports.push({ sandboxId, sessionId, facts }),
+        },
+      },
+    );
+    // Not in network.allow, and no v2 host: let through because a session's variable names it.
+    const { status, socket } = await connectThrough(proxy, "api.vercel.test:443");
+    expect(status).toBe(200);
+    const secure = await tlsThrough(socket, "api.vercel.test");
+    const sent = await send(secure, "api.vercel.test", "/user", { authorization: "Bearer nylorun_managed" });
+    expect(sent.body).toBe("from upstream");
+    expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer from-provider");
+    secure.destroy();
+    expect(reports).toEqual([
+      {
+        sandboxId: "sbx_1",
+        sessionId: "ses_1",
+        facts: {
+          kind: "shell",
+          host: "api.vercel.test",
+          method: "GET",
+          status: 200,
+          durationMs: expect.any(Number),
+          credential: { source: "provider", name: "GH_TOKEN" },
+          tls: { version: expect.stringMatching(/^TLSv1\.[23]$/), group: expect.any(String), cipher: expect.any(String) },
+        },
+      },
+    ]);
+    // Never outside the Tenant's egress ceiling, and never on port 80.
+    expect((await connectThrough(proxy, "not-ceiling.test:443")).status).toBe(403);
+    expect((await connectThrough(proxy, "api.vercel.test:80")).status).toBe(403);
   });
 });

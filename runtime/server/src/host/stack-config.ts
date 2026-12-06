@@ -275,10 +275,12 @@ export interface StackConfig {
   modelHostIdentity?: string[];
   /**
    * `NYLORUN_CREDENTIAL_PROVIDER_URL` and `NYLORUN_CREDENTIAL_PROVIDER_TOKEN`, for a process running
-   * egress, core or loop (Host feature `credential-provider`): the outside service egress-gate
-   * hands an Agent owner's connected hosts to, and core asks for their variables. Absent: none.
+   * gates, keys, egress, core or loop (Host feature `credential-provider`): the outside service egress-gate
+   * hands an Agent owner's connected hosts to, and core asks for their variables. `sessions`:
+   * `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` (Host feature `session-credentials`), each session's
+   * MCP, model and variable credentials are asked of it too. Absent: none.
    */
-  credentialProvider?: { url: string; token: string };
+  credentialProvider?: { url: string; token: string; sessions?: boolean };
   /** Present when the process runs gates. */
   gates?: GatesConfig;
   /** Present when the process runs egress. */
@@ -749,7 +751,10 @@ export function parseStackConfig(
   const tenant = servesApi ? parseTenant(env) : undefined;
   const workloadToken = parseWorkloadToken(env);
   const modelHostIdentity = parseModelHostIdentity(env);
-  const credentialProvider = servesApi || services.has("egress") ? parseCredentialProvider(env) : undefined;
+  const credentialProvider =
+    servesApi || services.has("egress") || services.has("gates") || services.has("keys")
+      ? parseCredentialProvider(env)
+      : undefined;
   const objectStore = parseObjectStore(env);
   const warnings: SettingWarning[] = [];
   const traces = services.has("core") ? parseTraces(env, warnings) : undefined;
@@ -1102,12 +1107,22 @@ function parseModelHostIdentity(env: EnvSnapshot): StackConfig["modelHostIdentit
 /**
  * `StackConfig.credentialProvider`: the provider's `http` or `https` base URL (no credentials,
  * query or fragment; `http` is for a provider on the Docker bridge or the machine itself) and its
- * token, each required with the other.
+ * token, each required with the other, and whether sessions' credentials are asked of it
+ * (`NYLORUN_CREDENTIAL_PROVIDER_SESSIONS`, `on` or `off`; off by default, and only with a URL).
  */
 function parseCredentialProvider(env: EnvSnapshot): StackConfig["credentialProvider"] {
   const raw = read(env, "NYLORUN_CREDENTIAL_PROVIDER_URL");
   const token = read(env, "NYLORUN_CREDENTIAL_PROVIDER_TOKEN");
-  if (raw === undefined && token === undefined) return undefined;
+  const sessions = read(env, "NYLORUN_CREDENTIAL_PROVIDER_SESSIONS");
+  if (sessions !== undefined && sessions !== "on" && sessions !== "off")
+    throw new StackConfigError(`NYLORUN_CREDENTIAL_PROVIDER_SESSIONS must be on or off, not ${sessions}`);
+  if (raw === undefined && token === undefined) {
+    if (sessions === "on")
+      throw new StackConfigError(
+        "NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on needs NYLORUN_CREDENTIAL_PROVIDER_URL and NYLORUN_CREDENTIAL_PROVIDER_TOKEN: the provider sessions' credentials are asked of",
+      );
+    return undefined;
+  }
   if (raw === undefined)
     throw new StackConfigError(
       "NYLORUN_CREDENTIAL_PROVIDER_TOKEN is set without NYLORUN_CREDENTIAL_PROVIDER_URL: set the provider's base URL, such as http://172.17.0.1:18793/edge/provider",
@@ -1130,7 +1145,7 @@ function parseCredentialProvider(env: EnvSnapshot): StackConfig["credentialProvi
     throw new StackConfigError(
       "NYLORUN_CREDENTIAL_PROVIDER_TOKEN must be at least 16 printable characters with no spaces",
     );
-  return { url: `${url.origin}${url.pathname}`.replace(/\/+$/, ""), token };
+  return { url: `${url.origin}${url.pathname}`.replace(/\/+$/, ""), token, ...(sessions === "on" ? { sessions: true } : {}) };
 }
 
 /** `NYLORUN_WORKLOAD_TOKEN_ORIGINS`: each an `https` origin (`http` only to a loopback host). */

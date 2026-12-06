@@ -207,6 +207,7 @@ ${healthcheck("rustfs")}    restart: unless-stopped
       # its bearer: from the shell that runs \`nylorun start\`. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
       NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+      NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: \${NYLORUN_CREDENTIAL_PROVIDER_SESSIONS:-}
 ${TELEMETRY_ENV}${sandboxes ? SANDBOXES_GATEWAY_ENV : ""}
     extra_hosts:
       host.docker.internal: host-gateway # model servers and MCP servers on this machine
@@ -285,7 +286,8 @@ ${TELEMETRY_ENV}
       # The outside credential provider, which names the variables a pod Agent's sessions see as
       # nylorun_managed: from the shell that runs \`nylorun start\`, as for the gateway. Empty: none.
       NYLORUN_CREDENTIAL_PROVIDER_URL: \${NYLORUN_CREDENTIAL_PROVIDER_URL:-}
-      NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}${sandboxes ? SANDBOXES_RUNTIME_ENV : ""}${identity ? IDENTITY_RUNTIME_ENV : ""}
+      NYLORUN_CREDENTIAL_PROVIDER_TOKEN: \${NYLORUN_CREDENTIAL_PROVIDER_TOKEN:-}
+      NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: \${NYLORUN_CREDENTIAL_PROVIDER_SESSIONS:-}${sandboxes ? SANDBOXES_RUNTIME_ENV : ""}${identity ? IDENTITY_RUNTIME_ENV : ""}
     extra_hosts:
       host.docker.internal: host-gateway # the Docker host, also on Linux Docker Engine
     volumes:

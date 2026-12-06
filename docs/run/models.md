@@ -72,8 +72,15 @@ await admin.models.select({
 ```
 
 `auth` is one of `api_key` (`key`), `oauth` (what the provider's sign-in returns), `workload`
-(see [The workload token](#the-workload-token)) or `host_identity`. The answer and
+(see [The workload token](#the-workload-token)), `host_identity`, or `provider`. The answer and
 `GET /v1/tenant/model` name the `authType`, never the secret.
+
+`auth: { type: "provider" }` keeps no key: on a Host whose operator runs a credential provider
+for sessions (Host feature `session-credentials`, else `400`), each model call asks it for the
+key of the session the call belongs to. A call it has no key for, or that it fails to answer,
+fails as `auth` with a message that starts `credential_unavailable:`. A provider test of such a
+model is `409`. See
+[A session's credentials](../self-hosting/docker-compose.md#a-sessions-credentials).
 
 ### Test or remove a provider
 

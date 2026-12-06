@@ -1,13 +1,17 @@
 /**
- * Where a session's MCP credential comes from: the vault of the Environment the
- * session names, and nothing else. OSS holds no OAuth client and asks no credential
- * resolver (protocol 10): a person's own keys live in the Environment the app maps to them.
+ * Where a session's MCP credential comes from: the vault of the workspace the session runs in,
+ * and, for a URL that vault has no credential for, the outside credential provider when the Host
+ * asks it for sessions' credentials (`NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`, Host feature
+ * `session-credentials`). The workspace's own credential always wins. The provider's `none` sends
+ * the request without one; a provider that fails refuses it (`credential_unavailable`). OSS holds
+ * no OAuth client: a person's own keys live in a workspace's vault or with the provider.
  *
  * Both authorize sites call this: the gateway (`gates/tenant-vaults.ts`, remote MCP servers in
  * the gates service) and the Tenant (`tenant/effects.ts`, the in-process MCP pool
  * and Tool Gate). The session comes from its row, never from the harness.
  */
 import { isSubject } from "@nylorun/core/contracts";
+import type { CredentialProvider } from "../gates/credential-provider.js";
 import type { AuthorizeResult, VaultService } from "./service.js";
 import { workloadOriginRefused, workloadToken, WorkloadTokenUnavailable } from "./workload-token.js";
 
@@ -25,23 +29,37 @@ export interface McpCredentialRequest {
   readonly serverName?: string;
 }
 
+/** The outside credential provider a session's credentials are asked of, and the Tenant asking. */
+export interface SessionCredentialSource {
+  readonly tenantId: string;
+  readonly provider: Pick<CredentialProvider, "sessionCredential" | "dropSessionCredential">;
+}
+
+/** Why a request is refused when the provider did not answer its credential. */
+export const CREDENTIAL_UNAVAILABLE = "credential_unavailable";
+
 /**
- * The credential of one request made for `session`: the answer of its Environment's vault
- * (`VaultService.authorize`). A credential with an identity header
- * gets the session owner's subject in it, from the session row: the run token names no
- * owner, so neither the model nor the manifest can change it. A session whose owner is no
- * person (the reserved `installation`) sends none.
+ * The credential of one request made for `session`: the answer of its workspace's vault
+ * (`VaultService.authorize`), else the provider's (`source`), when it asks sessions'. A credential
+ * with an identity header gets the session owner's subject in it, from the session row: the run
+ * token names no owner, so neither the model nor the manifest can change it. A session whose owner
+ * is no person (the reserved `installation`) sends none.
  */
 export async function sessionCredentials(
   vault: Pick<VaultService, "authorize">,
   session: CredentialSession,
   request: McpCredentialRequest,
+  source?: SessionCredentialSource,
 ): Promise<AuthorizeResult> {
-  const authorized = await vault.authorize({
+  const own = await vault.authorize({
     sessionId: session.id,
     ...(session.environmentId === undefined ? {} : { environmentId: session.environmentId }),
     url: request.url,
   });
+  const authorized =
+    own.status === "unauthenticated" && source?.provider.sessionCredential
+      ? await providerCredential(source, session.id, own.url)
+      : own;
   const result =
     authorized.status === "authorized" && authorized.workload ? await withWorkloadToken(authorized) : authorized;
   if (result.status !== "authorized" || !result.identity || !isSubject(session.ownerUserId))
@@ -49,6 +67,26 @@ export async function sessionCredentials(
   return {
     ...result,
     headers: { ...result.headers, [result.identity.header]: session.ownerUserId },
+  };
+}
+
+/**
+ * The provider's credential for `url` (already normalized): its headers, with a way to drop it once
+ * the server refuses it; none (the request goes without); or refused, when the provider failed.
+ */
+async function providerCredential(source: SessionCredentialSource, sessionId: string, url: string): Promise<AuthorizeResult> {
+  const { provider, tenantId } = source;
+  const target = { kind: "mcp", url } as const;
+  const answer = await provider.sessionCredential!(tenantId, sessionId, target);
+  if (answer.status === "none") return { status: "unauthenticated", url, headers: {} };
+  if (answer.status === "unavailable" || !answer.headers)
+    return { status: "refused", url, credentialIds: [], reason: CREDENTIAL_UNAVAILABLE };
+  return {
+    status: "authorized",
+    url,
+    headers: { ...answer.headers },
+    source: "provider",
+    reject: () => provider.dropSessionCredential?.(tenantId, sessionId, target),
   };
 }
 

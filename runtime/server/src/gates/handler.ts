@@ -12,6 +12,7 @@ import type { Logger } from "../tenant/types.js";
 import type { BlobStore } from "../blob/index.js";
 import { callCaller, callFiles, inProcessModelGate, modelCallSettings, serve } from "./in-process.js";
 import { createMeter } from "./meter.js";
+import { sessionEgressRecorder } from "./egress-request.js";
 import type { ModelGate, ModelGateRequest } from "./model-gate.js";
 import { GateRefusal, type TenantVaults } from "./tenant-vaults.js";
 
@@ -58,6 +59,8 @@ export function createModelCallHandler(options: ModelCallHandlerOptions): ModelC
             ? { files: callFiles(vault.store, vault.hosted ? prefixedBlobStore(blobs, hostedBlobPrefix(vault.tenantId)) : blobs) }
             : {}),
           caller: callCaller(vault.store),
+          dropProviderKey: (request, provider) => vault.dropProviderKey?.(request.sessionId, provider),
+          report: sessionEgressRecorder(vault.store, logger, "model-gate"),
           onRetry: (_request, retry) => {
             attempts = retry.attempt;
             logger.info("model_retry", {

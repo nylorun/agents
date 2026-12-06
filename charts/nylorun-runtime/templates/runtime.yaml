@@ -95,6 +95,7 @@ spec:
             - { name: NYLORUN_COMPUTER_TICKET_KEY_FILE, value: /run/nylorun/computer/ticket.key }
             # The key Restate signs with: the worker accepts only its requests.
             - { name: NYLORUN_RESTATE_IDENTITY_KEY_FILE, value: /run/nylorun/restate/identity.pem }
+            {{- include "nylorun.extraCa.env" . | nindent 12 }}
             {{- with .Values.extraEnv.runtime }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -118,9 +119,11 @@ spec:
             - { name: ticket, mountPath: /run/nylorun/computer, readOnly: true }
             - { name: restate-identity, mountPath: /run/nylorun/restate, readOnly: true }
             - { name: workspaces, mountPath: /workspaces }
+            {{- include "nylorun.extraCa.mount" . | nindent 12 }}
       volumes:
         - { name: home, emptyDir: {} }
         - { name: workspaces, emptyDir: {} }
+        {{- include "nylorun.extraCa.volume" . | nindent 8 }}
         - name: secrets
           secret: { secretName: {{ $secret }}, defaultMode: 0440 }
         - name: ticket

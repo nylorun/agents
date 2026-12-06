@@ -29,8 +29,25 @@
  *   value of the owner's key for `host`, asked by the keys provider beside Agent Substrate's
  *   egress after the Tenant allowed it, never by the Runtime. `404` when there is no such key.
  *
- * Only an Agent with an owner (its owner guard) is asked about; one without gets nothing and no
- * call. An answer is kept per Agent and owner for `credentialProvider.cacheMs` (15 s). A call
+ * With `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` (Host feature `session-credentials`), two more
+ * calls ask for one session's credentials, whoever owns its workspace:
+ * - `POST <url>/v1/session/variables` `{ tenantId, sessionId }` →
+ *   `{ variables: { name, hosts, header?, format? }[] }`: the variables the session's sandbox
+ *   sees, each set to the stand-in `nylorun_managed`, and the hosts egress may set its value on
+ *   (in `header`, `Authorization` when not named; `format` is the provider's own business). A
+ *   variable with no hosts is set but never released;
+ * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, target }`, where `target` is
+ *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host }` →
+ *   `{ headers }`, `{ apiKey }` or `{ value }` (the whole header value), each with an optional
+ *   `expiresAt` (ISO 8601); `404 { code: "not_found" }` when there is none.
+ * Their answers are kept per Tenant, session and target for `credentialProvider.sessionCacheMs`
+ * (30 s), or until `expiresAt` when that comes first, in at most `cacheEntries` entries (the least
+ * recently used go first); concurrent asks for one entry share one call; a failure is kept for
+ * `retryMs`; an entry past its time is never answered. A caller whose upstream refused a credential
+ * drops its entry (`dropSessionCredential`) and asks again.
+ *
+ * Only an Agent with an owner (its owner guard) is asked about by the first three; one without
+ * gets nothing and no call. An answer is kept per Agent and owner for `credentialProvider.cacheMs` (15 s). A call
  * that fails (unreachable, slow past `timeoutMs`, a non-2xx answer, a body of another shape)
  * answers nothing, kept for `retryMs`, so the gate refuses what it refused before; it is logged
  * once until a call succeeds again. The token is never logged.
@@ -83,11 +100,53 @@ export interface CredentialProviderSettings {
   readonly url: string;
   /** `NYLORUN_CREDENTIAL_PROVIDER_TOKEN`. */
   readonly token: string;
+  /** `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`: the session calls are made. */
+  readonly sessions?: boolean;
 }
+
+/** What one session's credential is asked for (`POST <url>/v1/session/credential`). */
+export type SessionCredentialTarget =
+  | { readonly kind: "mcp"; readonly url: string }
+  | { readonly kind: "model"; readonly provider: string }
+  | { readonly kind: "variable"; readonly name: string; readonly host: string };
+
+/** One variable a session's sandbox sees, and the hosts its value may be set on. */
+export interface SessionVariable {
+  readonly name: string;
+  /** Lowercase exact host names or `*.<suffix>` patterns; none: the variable is never released. */
+  readonly hosts: readonly string[];
+  /** The header the value goes in. */
+  readonly header: string;
+}
+
+/**
+ * The provider's answer for one target: `found` with the target's own field (`headers` for an MCP
+ * server, `apiKey` for a model, `value` for a variable), `none` (`404 not_found`), or `unavailable`
+ * (any other answer, none in time, or a body of another shape).
+ */
+export type SessionCredential =
+  | {
+      readonly status: "found";
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly apiKey?: string;
+      readonly value?: string;
+      readonly expiresAt?: string;
+    }
+  | { readonly status: "none" }
+  | { readonly status: "unavailable"; readonly reason: string };
 
 export interface CredentialProvider {
   /** The provider's base URL, without a trailing slash. */
   readonly url: string;
+  /**
+   * The variables session `sessionId` of Tenant `tenantId` sees, with their hosts; none when the
+   * provider fails. Present with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` only.
+   */
+  sessionVariables?(tenantId: string, sessionId: string): Promise<readonly SessionVariable[]>;
+  /** One credential of the session. Present with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` only. */
+  sessionCredential?(tenantId: string, sessionId: string, target: SessionCredentialTarget): Promise<SessionCredential>;
+  /** Forgets the kept answer for `target`, so the next ask calls the provider: its upstream refused it. */
+  dropSessionCredential?(tenantId: string, sessionId: string, target: SessionCredentialTarget): void;
   /**
    * The variables `agentId`'s sessions set, each with its stand-in or plain value; none without
    * an owner.
@@ -109,7 +168,7 @@ export interface CredentialProvider {
   forwardHeaders(at: { readonly host: string; readonly agentId: string; readonly owner: string }): Record<string, string>;
 }
 
-type Call = "hosts" | "environment";
+type Call = "hosts" | "environment" | "session/variables" | "session/credential";
 
 export function createCredentialProvider(
   settings: CredentialProviderSettings,
@@ -131,11 +190,15 @@ export function createCredentialProvider(
   type Answer = { readonly ok: boolean; readonly value: readonly unknown[] };
 
   function fail(call: Call, agentId: string, reason: string, fields: Record<string, unknown> = {}): Answer {
-    if (!failing.has(call)) {
-      failing.add(call);
-      logger.warn("credential_provider_failed", { call, agentId, reason, ...fields });
-    }
+    logFailure(call, reason, { agentId, ...fields });
     return { ok: false, value: [] };
+  }
+
+  /** Logs a failing call once, until one succeeds. */
+  function logFailure(call: Call, reason: string, fields: Record<string, unknown>): void {
+    if (failing.has(call)) return;
+    failing.add(call);
+    logger.warn("credential_provider_failed", { call, reason, ...fields });
   }
 
   async function ask(call: Call, agentId: string, owner: string): Promise<Answer> {
@@ -192,8 +255,135 @@ export function createCredentialProvider(
     return asked;
   }
 
+  /** One session call's answer: its status and JSON body, or why it failed. */
+  async function post(
+    call: Extract<Call, `session/${string}`>,
+    body: Record<string, unknown>,
+  ): Promise<{ readonly status: number; readonly body: unknown } | { readonly failed: string; readonly fields?: Record<string, unknown> }> {
+    let response: Response;
+    try {
+      response = await fetchImpl(`${url}/v1/${call}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${settings.token}`, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(hostTuning().credentialProvider.timeoutMs),
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "Error";
+      return {
+        failed: name === "TimeoutError" ? "timeout" : "unreachable",
+        fields: { code: (error as { cause?: { code?: unknown } })?.cause?.code ?? name },
+      };
+    }
+    let answer: unknown;
+    try {
+      answer = await response.json();
+    } catch {
+      answer = undefined;
+    }
+    return { status: response.status, body: answer };
+  }
+
+  /** Session answers: per key, until their time, the least recently used dropped first. */
+  const sessionCache = new Map<string, { readonly until: number; readonly value: unknown }>();
+  const sessionPending = new Map<string, Promise<unknown>>();
+
+  /**
+   * The kept answer for `key` while its time lasts, else `load`'s, shared by concurrent asks and
+   * kept for the time it names (none for 0). An answer dropped while it was asked is not kept.
+   */
+  function kept<T>(key: string, load: () => Promise<{ readonly value: T; readonly ttl: number }>): Promise<T> {
+    const hit = sessionCache.get(key);
+    if (hit) {
+      sessionCache.delete(key);
+      if (Date.now() < hit.until) {
+        sessionCache.set(key, hit);
+        return Promise.resolve(hit.value as T);
+      }
+    }
+    const inFlight = sessionPending.get(key);
+    if (inFlight) return inFlight as Promise<T>;
+    const asked: Promise<T> = load()
+      .then(({ value, ttl }) => {
+        if (ttl > 0 && sessionPending.get(key) === asked) {
+          sessionCache.set(key, { until: Date.now() + ttl, value });
+          if (sessionCache.size > hostTuning().credentialProvider.cacheEntries)
+            sessionCache.delete(sessionCache.keys().next().value!);
+        }
+        return value;
+      })
+      .finally(() => {
+        if (sessionPending.get(key) === asked) sessionPending.delete(key);
+      });
+    sessionPending.set(key, asked);
+    return asked;
+  }
+
+  const sessionKey = (kind: string, tenantId: string, sessionId: string, target?: SessionCredentialTarget) =>
+    JSON.stringify([kind, tenantId, sessionId, ...(target ? [targetKey(target)] : [])]);
+
+  async function askVariables(tenantId: string, sessionId: string): Promise<{ value: readonly SessionVariable[]; ttl: number }> {
+    const tuning = hostTuning().credentialProvider;
+    const call = "session/variables";
+    const failed = (reason: string, fields: Record<string, unknown> = {}) => {
+      logFailure(call, reason, { sessionId, ...fields });
+      return { value: [], ttl: tuning.retryMs };
+    };
+    const answer = await post(call, { tenantId, sessionId });
+    if ("failed" in answer) return failed(answer.failed, answer.fields);
+    if (answer.status < 200 || answer.status > 299) return failed("status", { status: answer.status });
+    const list = (answer.body as Record<string, unknown> | null | undefined)?.variables;
+    if (!Array.isArray(list)) return failed("shape");
+    if (failing.delete(call)) logger.info("credential_provider_recovered", { call });
+    return { value: sessionVariablesOf(list), ttl: tuning.sessionCacheMs };
+  }
+
+  async function askCredential(
+    tenantId: string,
+    sessionId: string,
+    target: SessionCredentialTarget,
+  ): Promise<{ value: SessionCredential; ttl: number }> {
+    const tuning = hostTuning().credentialProvider;
+    const call = "session/credential";
+    const failed = (reason: string, fields: Record<string, unknown> = {}) => {
+      logFailure(call, reason, { sessionId, kind: target.kind, ...fields });
+      return { value: { status: "unavailable" as const, reason }, ttl: tuning.retryMs };
+    };
+    const answer = await post(call, { tenantId, sessionId, target });
+    if ("failed" in answer) return failed(answer.failed, answer.fields);
+    const body = answer.body as Record<string, unknown> | null | undefined;
+    // Only the provider's own `not_found` means none: a route that isn't there is a failure.
+    if (answer.status === 404 && body?.code === "not_found") {
+      if (failing.delete(call)) logger.info("credential_provider_recovered", { call });
+      return { value: { status: "none" }, ttl: tuning.sessionCacheMs };
+    }
+    if (answer.status < 200 || answer.status > 299) return failed("status", { status: answer.status });
+    const found = sessionCredentialOf(target, body);
+    if (!found) return failed("shape");
+    if (failing.delete(call)) logger.info("credential_provider_recovered", { call });
+    // Kept until `expiresAt` when that comes first; an answer already past it is used once.
+    const left = found.expiresAt === undefined ? Infinity : Date.parse(found.expiresAt) - Date.now();
+    return { value: found, ttl: Math.max(0, Math.min(tuning.sessionCacheMs, left)) };
+  }
+
+  const sessionCalls: Pick<CredentialProvider, "sessionVariables" | "sessionCredential" | "dropSessionCredential"> =
+    settings.sessions
+      ? {
+          sessionVariables: (tenantId, sessionId) =>
+            kept(sessionKey("variables", tenantId, sessionId), () => askVariables(tenantId, sessionId)),
+          sessionCredential: (tenantId, sessionId, target) =>
+            kept(sessionKey("credential", tenantId, sessionId, target), () => askCredential(tenantId, sessionId, target)),
+          dropSessionCredential(tenantId, sessionId, target) {
+            const key = sessionKey("credential", tenantId, sessionId, target);
+            sessionCache.delete(key);
+            sessionPending.delete(key);
+          },
+        }
+      : {};
+
   return {
     url,
+    ...sessionCalls,
     environment: (agentId, owner) => answer("environment", agentId, owner) as Promise<readonly ProviderVariable[]>,
     hosts: async (agentId, owner) => ((await answer("hosts", agentId, owner)) as readonly ProviderHost[]).map((entry) => entry.host),
     keyedHosts: (agentId, owner) => answer("hosts", agentId, owner) as Promise<readonly ProviderHost[]>,
@@ -260,4 +450,81 @@ function variableOf(item: unknown): ProviderVariable | undefined {
   if ((standIn === undefined) === (value === undefined)) return undefined;
   const set = standIn ?? value;
   return typeof set === "string" && VALUE.test(set) ? { name, value: set } : undefined;
+}
+
+/** A header value, a key or a variable's value: 1 to 8,192 characters, no control character. */
+const SECRET = /^[^\p{Cc}\p{Zl}\p{Zp}]{1,8192}$/u;
+
+/** A target as one cache key: its fields in a fixed order. */
+function targetKey(target: SessionCredentialTarget): string {
+  switch (target.kind) {
+    case "mcp":
+      return JSON.stringify(["mcp", target.url]);
+    case "model":
+      return JSON.stringify(["model", target.provider]);
+    case "variable":
+      return JSON.stringify(["variable", target.name, target.host.toLowerCase()]);
+  }
+}
+
+/**
+ * The variables of a `/v1/session/variables` answer: each `{ name, hosts, header? }` with a name a
+ * shell can set; its hosts lowercase, malformed ones and IP literals dropped; its header
+ * `Authorization` when not named. Any other entry is dropped, and the first entry for a name wins.
+ */
+function sessionVariablesOf(list: readonly unknown[]): readonly SessionVariable[] {
+  const variables = new Map<string, SessionVariable>();
+  for (const item of list) {
+    if (variables.size >= ANSWER_MAX) break;
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const { name, hosts, header } = item as Record<string, unknown>;
+    if (typeof name !== "string" || !VARIABLE.test(name) || variables.has(name)) continue;
+    if (hosts !== undefined && !Array.isArray(hosts)) continue;
+    if (header !== undefined && (typeof header !== "string" || !HEADER.test(header))) continue;
+    const named = new Set<string>();
+    for (const host of (hosts ?? []) as unknown[]) {
+      if (typeof host !== "string" || named.size >= ANSWER_MAX) continue;
+      const lower = host.toLowerCase().replace(/\.$/, "");
+      if (isSandboxHostPattern(lower)) named.add(lower);
+    }
+    variables.set(name, { name, hosts: [...named], header: (header as string | undefined) ?? "Authorization" });
+  }
+  return [...variables.values()];
+}
+
+/**
+ * The credential of a `/v1/session/credential` answer for `target`, or undefined for a body of
+ * another shape: `headers` (names lowercased) for an MCP server, `apiKey` for a model, `value` for
+ * a variable, and an optional `expiresAt` that is a time.
+ */
+function sessionCredentialOf(
+  target: SessionCredentialTarget,
+  body: Record<string, unknown> | null | undefined,
+): Extract<SessionCredential, { status: "found" }> | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  const { expiresAt } = body;
+  if (expiresAt !== undefined && (typeof expiresAt !== "string" || !Number.isFinite(Date.parse(expiresAt)))) return undefined;
+  const expiry = expiresAt === undefined ? {} : { expiresAt: expiresAt as string };
+  switch (target.kind) {
+    case "mcp": {
+      const { headers } = body;
+      if (!headers || typeof headers !== "object" || Array.isArray(headers)) return undefined;
+      const entries = Object.entries(headers as Record<string, unknown>);
+      if (entries.length === 0 || entries.length > 32) return undefined;
+      const sent: Record<string, string> = {};
+      for (const [name, value] of entries) {
+        if (!HEADER.test(name) || typeof value !== "string" || !SECRET.test(value)) return undefined;
+        sent[name.toLowerCase()] = value;
+      }
+      return { status: "found", headers: sent, ...expiry };
+    }
+    case "model":
+      return typeof body.apiKey === "string" && SECRET.test(body.apiKey)
+        ? { status: "found", apiKey: body.apiKey, ...expiry }
+        : undefined;
+    case "variable":
+      return typeof body.value === "string" && SECRET.test(body.value)
+        ? { status: "found", value: body.value, ...expiry }
+        : undefined;
+  }
 }

@@ -139,6 +139,7 @@ import { inputsError } from "../model/capabilities.js";
 import { readAddedInputs } from "../tenant/model-setting.js";
 import { normalizeVaultUrl } from "./url.js";
 import { hostIdentityEnv, hostIdentityRefused } from "./host-identity.js";
+import { providerModelRefused } from "./session-credentials.js";
 
 export const HOST_VAULT_ID = "host";
 const HOST_MODEL_ID = "host-model";
@@ -249,6 +250,18 @@ export type AuthorizeResult =
       workload?: true;
       /** The header that names the session owner; `sessionCredentials` adds it. */
       identity?: CredentialIdentity;
+      /**
+       * Where the credential came from: the workspace's own vault, or the outside credential
+       * provider (`vault/sources.ts`).
+       */
+      source?: "workspace" | "provider";
+      /** The workspace credential's name, for the request's `egress.request` event. */
+      name?: string;
+      /**
+       * A provider's credential the server refused: forgets the kept answer, so the next
+       * `authorize` asks the provider again.
+       */
+      reject?: () => void;
     }
   | {
       status: "refused";
@@ -657,7 +670,7 @@ export class VaultService {
     host: string;
   }): Promise<
     | { status: "none" }
-    | { status: "released"; header: string; value: string; credentialId: string }
+    | { status: "released"; header: string; value: string; credentialId: string; name: string; source: "workspace" }
     | { status: "refused"; reason: "ambiguous" | "unreadable" }
   > {
     const found = await this.store.tx((t) => environmentSecretsFor(t, input.environmentId, input.host));
@@ -673,7 +686,14 @@ export class VaultService {
     }
     if (!payload.value) return { status: "refused", reason: "unreadable" };
     const inject = credentialBinding(row).inject ?? ENVIRONMENT_SECRET_DEFAULT_INJECT;
-    return { status: "released", header: inject.header, value: renderInjectFormat(inject.format, payload.value), credentialId: row.id };
+    return {
+      status: "released",
+      header: inject.header,
+      value: renderInjectFormat(inject.format, payload.value),
+      credentialId: row.id,
+      name: row.name,
+      source: "workspace",
+    };
   }
 
   /** Whether an `environment_secret` of Environment `environmentId` is bound to `host`. */
@@ -781,6 +801,8 @@ export class VaultService {
       ...routingOf(binding, decided.slot),
       ...(row.type === "workload" ? { workload: true as const } : {}),
       ...(binding.identity === undefined ? {} : { identity: binding.identity }),
+      source: "workspace",
+      name: row.name,
     };
   }
 
@@ -894,11 +916,16 @@ export class VaultService {
           const refused = hostIdentityRefused(body.provider);
           if (refused) throw new VaultError(400, refused);
         }
+        if (body.auth.type === "provider") {
+          const refused = providerModelRefused();
+          if (refused) throw new VaultError(400, refused);
+        }
         await this.ensureHostVault(t);
         const credentialId = hostModelCredentialId(body.provider);
         await this.deleteHostProviderRows(t, body.provider);
         // The workload token is read on every call and never stored (#496); the Host's identity
-        // too, which keeps only where its calls go.
+        // too, which keeps only where its calls go; a `provider` key is asked of the credential
+        // provider at every call.
         const payload: HostSecretPayload =
           body.auth.type === "api_key"
             ? {

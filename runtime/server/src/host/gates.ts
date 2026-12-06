@@ -42,7 +42,11 @@ import {
 } from "../gates/egress.js";
 import { verifyEgressToken, type EgressTokenKeyCache } from "../sandbox/egress-token.js";
 import { leafKeyPair } from "../keys/x509.js";
-import { createCredentialProvider, type CredentialProviderSettings } from "../gates/credential-provider.js";
+import {
+  createCredentialProvider,
+  type CredentialProvider,
+  type CredentialProviderSettings,
+} from "../gates/credential-provider.js";
 import { hostTuning } from "../tuning.js";
 
 export interface StartGatesOptions {
@@ -77,6 +81,12 @@ export interface StartGatesOptions {
    * `s3` store. Without one, the Tenant's `fs` store under the Host root, when there is one.
    */
   readonly blobs?: BlobStore;
+  /**
+   * The outside credential provider (`NYLORUN_CREDENTIAL_PROVIDER_*`): with its session calls on,
+   * an MCP server's credential the workspace's vault lacks, and a `provider` model's key, are asked
+   * of it per session.
+   */
+  readonly credentialProvider?: CredentialProvider;
 }
 
 export interface GatesServer {
@@ -95,7 +105,9 @@ export async function startGates(options: StartGatesOptions): Promise<GatesServe
     vaults = createTenantVaults({
       sql: database,
       hostRoot: options.hostRoot,
+      logger,
       ...(options.delivery ? { delivery: options.delivery } : {}),
+      ...(options.credentialProvider ? { provider: options.credentialProvider } : {}),
     });
   }
   const blobs =
@@ -240,9 +252,11 @@ export interface StartEgressOptions {
   readonly gate?: Partial<Omit<StartEgressGateOptions, "listen" | "logger" | "verify">>;
   /**
    * The outside credential provider (`NYLORUN_CREDENTIAL_PROVIDER_*`, Host feature
-   * `credential-provider`): the hosts it lists for an Agent's owner are handed to it.
+   * `credential-provider`): the hosts it lists for an Agent's owner are handed to it, and, with
+   * its session calls on, the variables of the sessions running in a workspace are set on the
+   * hosts it names for them. Its settings, or a client the process shares.
    */
-  readonly credentialProvider?: CredentialProviderSettings;
+  readonly credentialProvider?: CredentialProviderSettings | CredentialProvider;
 }
 
 /**
@@ -257,8 +271,19 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
   if (!vaults) {
     if (!database || options.hostRoot === undefined)
       throw new Error("startEgress needs the Postgres pool and the Host root");
-    vaults = createTenantVaults({ sql: database, hostRoot: options.hostRoot });
   }
+  const provider =
+    options.credentialProvider === undefined
+      ? undefined
+      : "forwardUrl" in options.credentialProvider
+        ? options.credentialProvider
+        : createCredentialProvider(options.credentialProvider, { logger: options.logger });
+  vaults ??= createTenantVaults({
+    sql: database!,
+    hostRoot: options.hostRoot!,
+    logger: options.logger,
+    ...(provider ? { provider } : {}),
+  });
   const tenant = vaults;
   const publicKeys: EgressTokenKeyCache = new Map();
   return startEgressGate({
@@ -277,6 +302,16 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
     credentials: {
       bound: async (sandboxId, host) => (await tenant.open()).environmentSecretBound(sandboxId, host),
       release: async (sandboxId, host) => (await tenant.open()).releaseEnvironmentSecret(sandboxId, host),
+      async keyed(sandboxId, host) {
+        const vault = await tenant.open();
+        return vault.sessionKeyed ? vault.sessionKeyed(sandboxId, host) : false;
+      },
+      report(sandboxId, sessionId, facts) {
+        void tenant
+          .open()
+          .then((vault) => vault.reportEgress?.(sandboxId, sessionId, facts))
+          .catch(() => undefined);
+      },
       // A fresh key per connection, made here: keys signs its public half and never sees it.
       async leaf(host) {
         const pair = leafKeyPair();
@@ -284,9 +319,7 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
         return { key: pair.privateKey, cert };
       },
     },
-    ...(options.credentialProvider
-      ? { provider: createCredentialProvider(options.credentialProvider, { logger: options.logger }) }
-      : {}),
+    ...(provider ? { provider } : {}),
     ...(options.egress.keysToken ? { keysToken: options.egress.keysToken } : {}),
     ...options.gate,
   });

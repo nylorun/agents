@@ -100,6 +100,8 @@ export interface PiModelOptions {
   readonly caller?: () => Promise<ModelCaller | undefined>;
   /** Hears each retry of a call before its delay: the gate logs it. Never changes the call. */
   readonly onRetry?: (retry: ModelRetry) => void;
+  /** Hears where the call goes (the model's base URL) once it is chosen: the gate's event names its host. */
+  readonly onEndpoint?: (baseUrl: string) => void;
 }
 
 const OPENAI_COMPATIBLE_REASONING = /^reasoning(_content|_text)?$/;
@@ -201,6 +203,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
       ...found,
       input: inputs.includes("image") ? ["text", "image"] : ["text"],
     };
+    if (selected.baseUrl) options.onEndpoint?.(selected.baseUrl);
     // PDFs, Office documents, audio and video go in the API's own blocks: pi-ai builds the
     // request with a marker in each one's place and `onPayload` swaps it for the bytes.
     const natives = new NativeBlocks();

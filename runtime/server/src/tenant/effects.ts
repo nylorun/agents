@@ -323,7 +323,8 @@ export async function resolveNewFlowEffect(
 
 /**
  * The credential of an MCP server request made on behalf of a session: from its
- * Environment's vault (`vault/sources.ts`).
+ * workspace's vault, else the outside credential provider when it answers sessions'
+ * (`vault/sources.ts`).
  */
 export async function authorize(
   ctx: TenantContext,
@@ -331,7 +332,13 @@ export async function authorize(
   request: McpCredentialRequest
 ): Promise<AuthorizeResult> {
   const s = await loadSession(ctx, sessionId);
-  return sessionCredentials(ctx.vault, { ...s, id: sessionId }, request);
+  const provider = ctx.credentialProvider;
+  return sessionCredentials(
+    ctx.vault,
+    { ...s, id: sessionId },
+    request,
+    provider?.sessionCredential ? { tenantId: ctx.store.tenantId, provider } : undefined
+  );
 }
 
 /**

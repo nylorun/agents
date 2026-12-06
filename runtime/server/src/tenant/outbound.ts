@@ -140,6 +140,14 @@ export class OutboundFailed extends Error {
  * with no timeout but the caller's signal: remote MCP servers, whose answers and event streams
  * stay open (`mcp/connect.ts`).
  */
+/** The socket each answer of `guardedFetch` came on: its TLS facts, for `egress.request`. */
+const sockets = new WeakMap<Response, unknown>();
+
+/** The socket `response` (an answer of `guardedFetch`) came on, if it is one. */
+export function socketOf(response: Response): unknown {
+  return sockets.get(response);
+}
+
 export function guardedFetch(
   policy: OutboundPolicy,
   options: { maxResponseBytes: number; timeoutMs: number } | { stream: true },
@@ -217,11 +225,13 @@ export function guardedFetch(
               if (value === undefined) continue;
               for (const item of Array.isArray(value) ? value : [value]) headers.append(name, item);
             }
-            return new Response(noBody ? null : body, {
+            const answered = new Response(noBody ? null : body, {
               status,
               statusText: response.statusMessage ?? "",
               headers,
             });
+            sockets.set(answered, response.socket);
+            return answered;
           };
           if (stream) {
             // A failure after this reaches the reader as the body's error.

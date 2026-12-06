@@ -87,6 +87,7 @@ import { retry } from "../retry.js";
 import { hostTuning, useHostTuning } from "../tuning.js";
 import { applyTlsProfile } from "../tls-profile.js";
 import { useHostIdentity } from "../vault/host-identity.js";
+import { useSessionCredentials } from "../vault/session-credentials.js";
 import { useWorkloadToken } from "../vault/workload-token.js";
 import { startTelemetry, type StartedTelemetry } from "../telemetry/setup.js";
 
@@ -234,12 +235,18 @@ async function runGates(stack: StackConfig): Promise<void> {
     ...(stack.packing ? { packing: stack.packing } : {}),
     endpoints: describeEndpoints(stack.endpoints),
     objectStore: stack.objectStore ? "s3" : "none",
-    ...(stack.credentialProvider ? { credentialProvider: stack.credentialProvider.url } : {}),
+    ...(stack.credentialProvider
+      ? { credentialProvider: stack.credentialProvider.url, sessionCredentials: stack.credentialProvider.sessions === true }
+      : {}),
   });
   warnRemovedSettings(stack, logger);
   const telemetry = await startProcessTelemetry(stack, logger);
   const database = createDatabase(stack);
   const servers: { close(): Promise<void> }[] = [];
+  // One client for the gates and egress-gate: they share its kept answers.
+  const credentialProvider = stack.credentialProvider
+    ? createCredentialProvider(stack.credentialProvider, { logger })
+    : undefined;
   try {
     if (stack.gates) {
       const server = await startGates({
@@ -251,6 +258,7 @@ async function runGates(stack: StackConfig): Promise<void> {
         ...(stack.services.has("keys") ? { keys: true } : {}),
         // Model-gate reads the files a prompt names from the Object store (protocol 6).
         ...(stack.objectStore ? { blobs: objectStore(stack.objectStore) } : {}),
+        ...(credentialProvider ? { credentialProvider } : {}),
       });
       servers.push(server);
       logger.info("gates_ready", { url: server.url });
@@ -261,7 +269,7 @@ async function runGates(stack: StackConfig): Promise<void> {
         database,
         hostRoot: resolveHostRoot(),
         logger,
-        ...(stack.credentialProvider ? { credentialProvider: stack.credentialProvider } : {}),
+        ...(credentialProvider ? { credentialProvider } : {}),
       });
       servers.push(egress);
       logger.info("egress_ready", { url: egress.url });
@@ -297,6 +305,7 @@ export async function main(): Promise<void> {
   applyTlsProfile(hostTuning().tls.profile);
   useWorkloadToken(stack.workloadToken ?? {});
   useHostIdentity(stack.modelHostIdentity ?? []);
+  useSessionCredentials(stack.credentialProvider?.sessions === true);
   if (stack.services.has("gates") || stack.services.has("keys") || stack.services.has("egress"))
     return runGates(stack);
   if (stack.services.has("harness")) return runHarness(stack, baselineEnvironment(process.env));

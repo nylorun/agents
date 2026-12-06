@@ -6,6 +6,7 @@
  *
  * Decryption runs after the read commits; the key is resolved before the write's transaction.
  */
+import type { CredentialProvider } from "../gates/credential-provider.js";
 import type { SessionStore } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
 import { readAddedInputs } from "../tenant/model-setting.js";
@@ -26,15 +27,37 @@ export interface HostModelVaultOptions {
   readonly store: SessionStore;
   /** The Tenant's key-encryption key; may throw when it is missing. */
   readonly kek: () => Buffer;
+  /**
+   * The outside credential provider, when the Host asks it for sessions' credentials: a model
+   * whose auth is `provider` reads its key there, per session.
+   */
+  readonly provider?: Pick<CredentialProvider, "sessionCredential" | "dropSessionCredential">;
+}
+
+/**
+ * A model call refused before the provider is called: its key is the credential provider's, and
+ * the provider has none for the session (`retryable: false`) or did not answer (`retryable: true`).
+ * The gate answers it as an `auth` failure whose message starts with `credential_unavailable`.
+ */
+export class ModelCredentialUnavailable extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(`credential_unavailable: ${message}`);
+    this.name = "ModelCredentialUnavailable";
+  }
 }
 
 export class HostModelVault {
   private readonly store: SessionStore;
   private readonly kek: () => Buffer;
+  private readonly provider: HostModelVaultOptions["provider"];
 
   constructor(options: HostModelVaultOptions) {
     this.store = options.store;
     this.kek = options.kek;
+    this.provider = options.provider;
   }
 
   /**
@@ -51,7 +74,46 @@ export class HostModelVault {
       };
     });
     if (!found) return undefined;
+    if (found.binding.authType === "provider") return this.providerSecret(found.binding, sessionId, addedInputs);
     return this.secretOf(found.row, found.binding, addedInputs);
+  }
+
+  /**
+   * Forgets the credential provider's kept key of `provider` for the session, so the next call
+   * asks again: the model provider refused it.
+   */
+  dropProviderKey(sessionId: string, provider: string): void {
+    this.provider?.dropSessionCredential?.(this.store.tenantId, sessionId, { kind: "model", provider });
+  }
+
+  /** A `provider` model's secret: its key, asked of the credential provider for the session. */
+  private async providerSecret(
+    binding: ReturnType<typeof modelBinding>,
+    sessionId: string | undefined,
+    addedInputs: Awaited<ReturnType<typeof readAddedInputs>>,
+  ): Promise<HostModelSecret> {
+    const ask = this.provider?.sessionCredential;
+    if (!ask)
+      throw new ModelCredentialUnavailable(
+        `the key of ${binding.provider} is the credential provider's, and this Runtime does not ask it for sessions' credentials (NYLORUN_CREDENTIAL_PROVIDER_SESSIONS)`,
+        false,
+      );
+    if (sessionId === undefined)
+      throw new ModelCredentialUnavailable(`the key of ${binding.provider} is asked for a session, and this call has none`, false);
+    const answer = await ask(this.store.tenantId, sessionId, { kind: "model", provider: binding.provider });
+    if (answer.status === "none")
+      throw new ModelCredentialUnavailable(`the credential provider has no key of ${binding.provider} for this session`, false);
+    if (answer.status === "unavailable" || answer.apiKey === undefined)
+      throw new ModelCredentialUnavailable(`the credential provider did not answer the key of ${binding.provider}`, true);
+    return {
+      provider: binding.provider,
+      model: binding.model,
+      ...(binding.baseUrl ? { baseUrl: binding.baseUrl } : {}),
+      ...(binding.settings ? { settings: binding.settings } : {}),
+      addedInputs,
+      authType: "provider",
+      credential: { type: "api_key", key: answer.apiKey },
+    };
   }
 
   /**

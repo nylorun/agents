@@ -110,3 +110,27 @@ peers, such as the namespace of the cluster's Prometheus), or from any pod when 
         matchLabels: {{- include "nylorun.selector" (dict "root" $ "component" "studio") | nindent 10 }}
   {{- end }}
 {{- end -}}
+
+{{/*
+The extra CA certificates (`extraCaCerts`) the runtime and gateway containers trust beside the
+public roots, such as a private CA that signs the credential provider's certificate: a ConfigMap
+mounted read-only, named by NODE_EXTRA_CA_CERTS. Nothing without them.
+*/}}
+{{- define "nylorun.extraCa.env" -}}
+{{- if .Values.extraCaCerts }}
+- { name: NODE_EXTRA_CA_CERTS, value: /run/nylorun/extra-ca/ca.pem }
+{{- end }}
+{{- end }}
+
+{{- define "nylorun.extraCa.mount" -}}
+{{- if .Values.extraCaCerts }}
+- { name: extra-ca, mountPath: /run/nylorun/extra-ca, readOnly: true }
+{{- end }}
+{{- end }}
+
+{{- define "nylorun.extraCa.volume" -}}
+{{- if .Values.extraCaCerts }}
+- name: extra-ca
+  configMap: { name: {{ include "nylorun.name" . }}-extra-ca, items: [{ key: ca.pem, path: ca.pem }] }
+{{- end }}
+{{- end }}

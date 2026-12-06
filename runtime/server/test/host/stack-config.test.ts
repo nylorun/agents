@@ -788,11 +788,11 @@ describe("NYLORUN_CREDENTIAL_PROVIDER_*", () => {
   };
   const gateway = { NYLORUN_GATES_TOKEN: "a".repeat(64), NYLORUN_GATES_ALLOWED_HOSTS: "gateway:4100" };
 
-  it("is read by egress-gate and core, without the trailing slash, and by no other service", () => {
+  it("is read by egress-gate, the gates, keys and core, without the trailing slash", () => {
     const expected = { url: "http://172.17.0.1:18793/edge/provider", token: "t".repeat(32) };
     expect(parseStackConfig(provider, []).credentialProvider).toEqual(expected);
     expect(parseStackConfig({ ...gateway, ...provider }, ["--service", "gates,keys,egress"]).credentialProvider).toEqual(expected);
-    expect(parseStackConfig({ ...gateway, ...provider }, ["--service", "gates,keys"]).credentialProvider).toBeUndefined();
+    expect(parseStackConfig({ ...gateway, ...provider }, ["--service", "gates,keys"]).credentialProvider).toEqual(expected);
     expect(parseStackConfig({}, []).credentialProvider).toBeUndefined();
     expect(
       parseStackConfig({ NYLORUN_CREDENTIAL_PROVIDER_URL: "", NYLORUN_CREDENTIAL_PROVIDER_TOKEN: "" }, []).credentialProvider,
@@ -809,6 +809,16 @@ describe("NYLORUN_CREDENTIAL_PROVIDER_*", () => {
       expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_URL: url }), url).toThrow(StackConfigError);
     expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_TOKEN: "short" })).toThrow(/at least 16/);
     expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_TOKEN: "has a space in it, long enough" })).toThrow(/no spaces/);
+  });
+
+  it("asks it for sessions' credentials with NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on, only with a provider", () => {
+    const parse = (env: Record<string, string>) => parseStackConfig(env, []).credentialProvider;
+    expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "on" })?.sessions).toBe(true);
+    expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "off" })).not.toHaveProperty("sessions");
+    expect(parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "" })).not.toHaveProperty("sessions");
+    expect(parse({ NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "off" })).toBeUndefined();
+    expect(() => parse({ ...provider, NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "yes" })).toThrow(/must be on or off/);
+    expect(() => parse({ NYLORUN_CREDENTIAL_PROVIDER_SESSIONS: "on" })).toThrow(/needs NYLORUN_CREDENTIAL_PROVIDER_URL/);
   });
 });
 

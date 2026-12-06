@@ -40,6 +40,7 @@
         "session-model",
         "model-host-identity",
         "credential-provider",
+        "session-credentials",
         "turns",
         "agent-model",
         "secret-routing",
@@ -458,7 +459,8 @@
                       "api_key",
                       "oauth",
                       "workload",
-                      "host_identity"
+                      "host_identity",
+                      "provider"
                     ]
                   },
                   "baseUrl": {
@@ -1194,6 +1196,21 @@
                       "type",
                       "project",
                       "location"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "provider"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type"
                     ],
                     "additionalProperties": false
                   }
@@ -2855,7 +2872,8 @@
                     "api_key",
                     "oauth",
                     "workload",
-                    "host_identity"
+                    "host_identity",
+                    "provider"
                   ]
                 },
                 "baseUrl": {
@@ -3067,7 +3085,8 @@
                   "api_key",
                   "oauth",
                   "workload",
-                  "host_identity"
+                  "host_identity",
+                  "provider"
                 ]
               },
               "baseUrl": {
@@ -3400,6 +3419,21 @@
                   "type",
                   "project",
                   "location"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "provider"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
                 ],
                 "additionalProperties": false
               }

@@ -19,6 +19,7 @@ import {
   type LiveConnection,
   type McpToolPage,
 } from "../mcp/connect.js";
+import { sessionEgressRecorder, type EgressRequestReport } from "./egress-request.js";
 import { findServer, type McpServerRef } from "../mcp/pool.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
@@ -99,6 +100,13 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const open = options.open ?? openMcpServer;
   const live = new Map<string, Live>();
   const opening = new Map<string, Promise<Live>>();
+  /** Each Tenant's `egress.request` writer. */
+  const recorders = new WeakMap<TenantVault, EgressRequestReport>();
+  const recorderOf = (vault: TenantVault): EgressRequestReport => {
+    let recorder = recorders.get(vault);
+    if (!recorder) recorders.set(vault, (recorder = sessionEgressRecorder(vault.store, options.logger, "tool-gate")));
+    return recorder;
+  };
 
   const keyOf = (server: McpServerRef) =>
     JSON.stringify([server.sessionId, server.agentId ?? null, server.serverName]);
@@ -134,6 +142,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
             }),
           policy: options.delivery ?? {},
           errorExcerptChars: (await vault.store.tx((t) => readRuntimeLimits(t))).errorExcerptChars,
+          report: (facts) => recorderOf(vault)(server.sessionId, facts),
         });
         const entry: Live = { connection, lastUsedAt: now(), active: 0 };
         live.set(key, entry);
