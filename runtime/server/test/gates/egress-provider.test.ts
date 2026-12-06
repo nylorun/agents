@@ -518,7 +518,8 @@ describe("egress-gate and the credential provider", () => {
           status: 200,
           durationMs: expect.any(Number),
           credential: { source: "provider", name: "GH_TOKEN" },
-          tls: { version: expect.stringMatching(/^TLSv1\.[23]$/), group: expect.any(String), cipher: expect.any(String) },
+          // The group is reported only where Node names the key exchange (not every Node 24 does for TLS 1.3).
+          tls: expect.objectContaining({ version: expect.stringMatching(/^TLSv1\.[23]$/), cipher: expect.any(String) }),
         },
       },
     ]);
