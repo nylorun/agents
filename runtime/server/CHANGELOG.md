@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.63.0-beta
+
+### Minor Changes
+
+- 63d0255: **ES384 and RS384 signatures, a P-384 egress CA and a post-quantum TLS profile.**
+
+  - The Tenant's signing keys (capability links, run, host and egress tokens, the JWKS) are ES384 (P-384). A Tenant whose keys are ES256 moves when it opens, or at its next signing: its unused ES256 standby is revoked, a new ES384 key becomes current, and the ES256 key verifies what it signed as `previous` until the next rotation. A `previous` key that may still verify live tokens holds the move, as a rotation would. The move records `signing_key.rotated` from `runtime`. Each token is verified with its own key's algorithm. Migration `0059` allows `ES384` and `ES256` in `signing_keys.alg`.
+  - Computer tickets follow the key's type: an RSA key (at least 3072 bits) signs RS384, and an Ed25519 key signs EdDSA. The Helm chart makes an RSA-4096 key for a new release. A release that kept an Ed25519 key keeps it, and its tickets stay EdDSA. The sandboxes service and the computer agent check RS384 too.
+  - The egress CA and its leaves are ECDSA P-384 with ecdsa-with-SHA384. A stored P-256 CA is replaced on its first load, and pods trust the new one from their next join or host-token renewal. egress-gate terminates TLS 1.3 only.
+  - The TLS profile is the Host tuning's `tls.profile`, default `cnsa`. Every process applies it at start: the runtime, gateway and harness containers, a pod's engine and `nylorun-operate`. It sets key exchange to `SecP384r1MLKEM1024`, `X25519MLKEM768` and P-384, TLS 1.2 at least, and the suites to `TLS_AES_256_GCM_SHA384` and the ECDHE AES-256-GCM-SHA384 TLS 1.2 suites. `default` keeps Node's defaults for a server that offers none of those. A pod's engine gets the `tls` group with `harness` and `engine`.
+  - The sandboxes service is on the same groups and TLS 1.2 suites, and the local sandboxes' edge CA is P-384.
+  - The runtime image runs Node 24.22.3.
+
+- fd80dbc: A Host can fetch a session's own credentials from its outside credential provider. With
+  `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` beside the provider's URL and token (Host feature
+  `session-credentials`; `nylorun start` passes it to the gateway and runtime containers), the
+  Runtime asks `POST <url>/v1/session/variables` and `POST <url>/v1/session/credential` per
+  session: an MCP server no secret of the workspace matches gets the provider's headers, the
+  session's shell variables are set to `nylorun_managed` and released by egress-gate only to the
+  hosts the provider names, and `PUT /v1/tenant/model` accepts `auth: { type: "provider" }`, whose
+  key is asked for per call. The workspace's own secrets still win. Answers are cached in memory
+  for at most `credentialProvider.sessionCacheMs` (30 s) or until their `expiresAt`, concurrent
+  asks share one request, and a failure refuses the request with `credential_unavailable`. A `401`
+  or `403` on a credential from the provider asks again and retries once, for MCP servers and
+  model calls.
+
+  Each model call, and each request that carries a credential, is a new `egress.request` session
+  event with its host, method, status, duration, the credential's source and name, and the TLS
+  version, key exchange group and cipher; a credentialed request whose key exchange is not
+  post-quantum logs `egress.classical_key_exchange` once per host and group.
+
+  The Helm chart takes `extraCaCerts`: PEM certificates the runtime and gateway trust beside the
+  public roots (`NODE_EXTRA_CA_CERTS`), such as a private CA that signs the credential provider's
+  certificate.
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [63d0255]
+- Updated dependencies [fd80dbc]
+- Updated dependencies
+  - @nylorun/core@0.59.0-beta
+  - @nylorun/harness@0.39.3-beta
+
 ## 0.62.1-beta
 
 ### Patch Changes

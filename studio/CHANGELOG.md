@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.39.15-beta
+
+### Patch Changes
+
+- 63d0255: The Studio image runs Node 24.22.3.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/agents@0.45.3-beta
+  - @nylorun/admin@0.24.2-beta
+
 ## 0.39.14-beta
 
 ### Patch Changes
