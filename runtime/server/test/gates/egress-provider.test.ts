@@ -14,7 +14,7 @@ import { createServer as createHttpServer, type IncomingHttpHeaders, type Server
 import { Agent, createServer as createHttpsServer, request, type Server as HttpsServer } from "node:https";
 import { connect, createServer as createTcpServer, type Server as TcpServer, type Socket } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { EgressCredentialRelease, EgressCredentials } from "../../src/gates/egress-credentials.js";
 import type { EgressRequestFacts } from "../../src/gates/egress-request.js";
 import { createCredentialProvider, PROVIDER_HEADERS } from "../../src/gates/credential-provider.js";
@@ -375,11 +375,13 @@ describe("egress-gate and the credential provider", () => {
   it("refuses as before when the provider is down, logs it once, and keeps serving", async () => {
     // Every failure is asked again at once, so each CONNECT calls the dead provider.
     useHostTuning(hostTuningOf({ credentialProvider: { retryMs: 0, timeoutMs: 500 } }));
-    const dead = createTcpServer();
+    // A provider that hangs up on every connection. It keeps its port: a closed port can be taken
+    // by another test's server meanwhile, which answers with an HTTP status instead.
+    const dead = createTcpServer((socket) => socket.destroy());
     dead.listen(0, "127.0.0.1");
     await once(dead, "listening");
+    onTestFinished(() => void dead.close());
     const port = (dead.address() as { port: number }).port;
-    dead.close();
     const proxy = await gate({}, { url: `http://127.0.0.1:${port}/edge/provider` });
     expect((await connectThrough(proxy, "api.vercel.test:443")).status).toBe(403);
     expect((await connectThrough(proxy, "api.vercel.test:443")).status).toBe(403);
