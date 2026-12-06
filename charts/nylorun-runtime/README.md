@@ -35,7 +35,8 @@ Secrets the chart makes once and keeps (`helm.sh/resource-policy: keep`):
 
 - the tokens between services and the admin key;
 - the vault key;
-- the computer ticket key (Ed25519);
+- the computer ticket key (RSA-4096: tickets are RS384). A release that made an Ed25519 key
+  before keeps it, and its tickets stay EdDSA;
 - Restate's identity key (Ed25519): Restate signs with it, and the runtime derives the public key
   it verifies with;
 - the keys provider's token for the decide route;

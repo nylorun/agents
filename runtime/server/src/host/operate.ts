@@ -40,6 +40,7 @@ import type { SessionStore } from "../store/types.js";
 import { RUNTIME_VERSION } from "../version.js";
 import { DEFAULT_CONTAINER_LISTEN_PORT } from "./stack-config.js";
 import { parseHostTuning, type HostTuning } from "../tuning.js";
+import { applyTlsProfile } from "../tls-profile.js";
 
 export const EXIT_REFUSED = 1;
 export const EXIT_TENANT = 2;
@@ -315,6 +316,15 @@ async function openStore(sql: PostgresClient) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  // As the Runtime's other processes: its Postgres connection takes the same TLS profile. A
+  // tuning that doesn't parse is reported by the command itself.
+  let profile: HostTuning["tls"]["profile"] = "cnsa";
+  try {
+    profile = parseHostTuning(process.env.NYLORUN_TUNING).tuning.tls.profile;
+  } catch {
+    /* reported by runOperate */
+  }
+  applyTlsProfile(profile);
   const code = await runOperate(process.argv.slice(2), {
     env: process.env,
     out: (line) => process.stdout.write(`${line}\n`),

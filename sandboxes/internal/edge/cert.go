@@ -15,10 +15,10 @@ import (
 )
 
 // WriteCert makes a CA and a certificate for host under dir: edge-ca.pem (the CA, which actors
-// trust), edge.crt and edge.key (0600). The CA's key is not kept: a new certificate means a new
+// trust), edge.crt and edge.key (0600). Both keys are ECDSA P-384, signed with SHA-384. The CA's key is not kept: a new certificate means a new
 // CA, which `nylorun local sandbox enable` writes again.
 func WriteCert(dir, host string, now time.Time) error {
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return err
 	}
@@ -28,6 +28,7 @@ func WriteCert(dir, host string, now time.Time) error {
 	}
 	caTemplate := &x509.Certificate{
 		SerialNumber:          serial(),
+		SignatureAlgorithm:    x509.ECDSAWithSHA384,
 		Subject:               pkix.Name{CommonName: "Nylorun sandboxes edge CA"},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(10, 0, 0),
@@ -44,18 +45,19 @@ func WriteCert(dir, host string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return err
 	}
 	leaf := &x509.Certificate{
-		SerialNumber: serial(),
-		Subject:      pkix.Name{CommonName: host},
-		DNSNames:     []string{host},
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.AddDate(5, 0, 0),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		SerialNumber:       serial(),
+		SignatureAlgorithm: x509.ECDSAWithSHA384,
+		Subject:            pkix.Name{CommonName: host},
+		DNSNames:           []string{host},
+		NotBefore:          now.Add(-time.Hour),
+		NotAfter:           now.AddDate(5, 0, 0),
+		KeyUsage:           x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:        []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
 	if err != nil {

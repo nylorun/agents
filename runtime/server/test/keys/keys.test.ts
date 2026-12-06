@@ -144,7 +144,7 @@ describe("the Tenant API through the keys service", () => {
     });
     expect(minted.status).toBe(200);
     const token = (minted.body.path as string).split("/").at(-1)!;
-    expect(decodeProtectedHeader(token)).toMatchObject({ alg: "ES256", typ: "nylorun-artifact+jwt" });
+    expect(decodeProtectedHeader(token)).toMatchObject({ alg: "ES384", typ: "nylorun-artifact+jwt" });
     const verified = await jwtVerify(token, createLocalJWKSet({ keys: jwks.body.keys }));
     expect(verified.payload).toMatchObject({ sub: artifact.artifactId, aud: "nylorun-artifact" });
   });

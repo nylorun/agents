@@ -13,7 +13,7 @@
 # No HEALTHCHECK: Compose orders services with depends_on. GET /healthz answers
 # for probes that want one.
 
-ARG NODE_IMAGE=node:24-slim
+ARG NODE_IMAGE=node:24.22.3-slim
 
 # The build runs on the builder's own platform: it emits only JavaScript (dist), and
 # the deps stage installs node_modules for the target. Under QEMU, vite build for

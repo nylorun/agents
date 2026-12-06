@@ -1,7 +1,7 @@
 /**
  * What the Runtime's own tokens share (capability links, run and host tokens):
- * the Tenant's ES256 JWTs, recognised by shape, told apart by their `typ`, and refused before
- * any key is read when the header is not one the Runtime issues.
+ * the Tenant's ES384 JWTs (ES256 from keys made before ES384), recognised by shape, told apart by
+ * their `typ`, and refused before any key is read when the header is not one the Runtime issues.
  */
 import { maxHeaderSize } from "node:http";
 import { decodeJwt, decodeProtectedHeader } from "jose";
@@ -17,6 +17,14 @@ import { hostTuning } from "../tuning.js";
 export const MAX_TOKEN_BYTES = maxHeaderSize;
 /** The clock skew accepted when a token's times are checked (`keys.clockToleranceSeconds`). */
 export const clockToleranceSeconds = (): number => hostTuning().keys.clockToleranceSeconds;
+/** The algorithm the Tenant's new signing keys sign with. */
+export const SIGNING_ALG = "ES384";
+/**
+ * The algorithms the Tenant's signing keys may have: ES256 for keys made before ES384, which
+ * still verify what they signed. Each token is verified with its own key's algorithm.
+ */
+export const SIGNING_ALGORITHMS = ["ES384", "ES256"] as const;
+export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const FORBIDDEN_HEADERS = ["jku", "jwk", "x5u", "x5c", "x5t", "crit"];
 
@@ -69,7 +77,7 @@ export function tokenKeyId(
     return { refused: "malformed" };
   }
   if (
-    header.alg !== "ES256" ||
+    !(SIGNING_ALGORITHMS as readonly unknown[]).includes(header.alg) ||
     header.typ !== typ ||
     typeof header.kid !== "string" ||
     !SIGNING_KEY_ID_PATTERN.test(header.kid) ||

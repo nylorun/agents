@@ -24,7 +24,7 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 
 | Folder | For | Pages |
 | --- | --- | --- |
-| [`self-hosting/`](./self-hosting/README.md) | Operators | [Docker Compose reference](./self-hosting/docker-compose.md) · [Identity and access](./self-hosting/identity.md) · [Computer images](./self-hosting/computer-images.md) · [Observability](./self-hosting/observability.md) |
+| [`self-hosting/`](./self-hosting/README.md) | Operators | [Docker Compose reference](./self-hosting/docker-compose.md) · [Identity and access](./self-hosting/identity.md) · [Computer images](./self-hosting/computer-images.md) · [Observability](./self-hosting/observability.md) · [Algorithms and TLS](./self-hosting/cryptography.md) |
 | [`upgrading/`](./upgrading/migration.md) | Operators and SDK users | [Migration notes](./upgrading/migration.md) |
 | [`reference/`](./reference/packages.md) | Integrators and contributors | [Agents SDK](./reference/agents-sdk.md) · [Runtime API endpoints](./reference/runtime-api.md) · [Admin SDK](./reference/admin-sdk.md) · [Management API endpoints](./reference/management-api.md) · [Packages](./reference/packages.md) · [Harness API](./reference/harness-api.md) |
 

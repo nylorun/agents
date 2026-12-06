@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { COMPUTER_DISK_TOO_OLD, computerBackend } from "../../src/adapters/sandbox/computer.js";
 import { localBackend } from "../../src/adapters/sandbox/local.js";
 import { checkTicket, computerHandler, ComputerCommands } from "../../src/harness/computer.js";
-import { computerAccess, diskBytesOf, signTicket } from "../../src/sandbox/computer.js";
+import { computerAccess, diskBytesOf, loadTicketKey, signTicket } from "../../src/sandbox/computer.js";
 import { SandboxManager, type SandboxSessionRef } from "../../src/sandbox/manager.js";
 import { memorySandboxRecords } from "../../src/sandbox/records.js";
 import type { TenantContext } from "../../src/tenant/context.js";
@@ -21,8 +21,12 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
 });
 
+// RSA keys take a while to make: one for the computers, one as another key.
+const RSA = generateKeyPairSync("rsa", { modulusLength: 3072 });
+const OTHER_RSA = generateKeyPairSync("rsa", { modulusLength: 3072 });
+
 function keys() {
-  return generateKeyPairSync("ed25519");
+  return RSA;
 }
 
 async function computer(): Promise<{ url: string; key: ReturnType<typeof keys>["privateKey"]; handle: SandboxHandle; root: string }> {
@@ -53,8 +57,38 @@ describe("computer tickets", () => {
     expect(checkTicket(token, publicKey, NAME, now)).toEqual({ ok: true });
     expect(checkTicket(token, publicKey, "sbx-aaaaaaaaaaaaaaaa-g0", now)).toEqual({ ok: false, reason: "subject" });
     expect(checkTicket(token, publicKey, NAME, now + 61_000)).toEqual({ ok: false, reason: "expired" });
-    expect(checkTicket(token, keys().publicKey, NAME, now)).toEqual({ ok: false, reason: "signature" });
+    expect(checkTicket(token, OTHER_RSA.publicKey, NAME, now)).toEqual({ ok: false, reason: "signature" });
     expect(checkTicket(undefined, publicKey, NAME, now)).toEqual({ ok: false, reason: "no ticket" });
+  });
+
+  it("are RS384 with an RSA key, and EdDSA with an Ed25519 key a release made before", () => {
+    const now = Date.now();
+    const header = (token: string) => JSON.parse(Buffer.from(token.split(".")[0]!, "base64url").toString("utf8"));
+    const rsa = signTicket(RSA.privateKey, NAME, now + 60_000);
+    expect(header(rsa)).toEqual({ alg: "RS384", typ: "JWT" });
+    const ed = generateKeyPairSync("ed25519");
+    const eddsa = signTicket(ed.privateKey, NAME, now + 60_000);
+    expect(header(eddsa)).toEqual({ alg: "EdDSA", typ: "JWT" });
+    expect(checkTicket(eddsa, ed.publicKey, NAME, now)).toEqual({ ok: true });
+    // The algorithm follows the key: a ticket naming another is refused before its signature.
+    expect(checkTicket(eddsa, RSA.publicKey, NAME, now)).toEqual({ ok: false, reason: "alg" });
+    expect(checkTicket(rsa, ed.publicKey, NAME, now)).toEqual({ ok: false, reason: "alg" });
+  });
+
+  it("refuses an RSA key under 3072 bits, and keys of other types", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ticket-key-"));
+    const write = (name: string, pem: string) => {
+      writeFileSync(join(dir, name), pem);
+      return join(dir, name);
+    };
+    const small = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    expect(() => loadTicketKey(write("small.pem", small.export({ type: "pkcs1", format: "pem" }).toString()))).toThrow(/at least 3072 bits/);
+    expect(() => signTicket(small, NAME, Date.now() + 60_000)).toThrow(/at least 3072 bits/);
+    const ec = generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey;
+    expect(() => loadTicketKey(write("ec.pem", ec.export({ type: "pkcs8", format: "pem" }).toString()))).toThrow(/RSA or Ed25519/);
+    // The Helm chart's key: PKCS #1 RSA.
+    const loaded = loadTicketKey(write("rsa.pem", RSA.privateKey.export({ type: "pkcs1", format: "pem" }).toString()));
+    expect(checkTicket(signTicket(loaded, NAME, Date.now() + 60_000), RSA.publicKey, NAME)).toEqual({ ok: true });
   });
 });
 

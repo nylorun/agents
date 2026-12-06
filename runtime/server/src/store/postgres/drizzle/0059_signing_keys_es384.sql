@@ -1,0 +1,2 @@
+ALTER TABLE "nylorun"."signing_keys" DROP CONSTRAINT "signing_keys_alg_check";--> statement-breakpoint
+ALTER TABLE "nylorun"."signing_keys" ADD CONSTRAINT "signing_keys_alg_check" CHECK (alg IN ('ES384', 'ES256'));

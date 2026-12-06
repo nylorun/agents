@@ -8,7 +8,7 @@ package gateway
 import (
 	"bufio"
 	"context"
-	"crypto/ed25519"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -25,6 +25,7 @@ import (
 
 	"github.com/nylorun/agents/sandboxes/internal/driver"
 	"github.com/nylorun/agents/sandboxes/internal/ticket"
+	"github.com/nylorun/agents/sandboxes/internal/tlsprofile"
 )
 
 // Header is where a caller puts its ticket; the gateway passes it on to the computer.
@@ -45,7 +46,7 @@ type Router struct {
 
 // Server is the gateway.
 type Server struct {
-	Public   ed25519.PublicKey
+	Public   crypto.PublicKey
 	Atespace string
 	// Port is the computer's port in the actor.
 	Port   int
@@ -136,8 +137,7 @@ func (r Router) dial(ctx context.Context, actor, authority string) (net.Conn, er
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("the router's CA file holds no certificate")
 	}
-	config := &tls.Config{
-		MinVersion: tls.VersionTLS12,
+	config := tlsprofile.Apply(&tls.Config{
 		ServerName: r.ServerName,
 		RootCAs:    roots,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -147,7 +147,7 @@ func (r Router) dial(ctx context.Context, actor, authority string) (net.Conn, er
 			}
 			return &cert, nil
 		},
-	}
+	})
 	return Connect(ctx, (&tls.Dialer{Config: config}).DialContext, r.Address, actor, authority)
 }
 
@@ -194,10 +194,10 @@ type bufferedConn struct {
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 // LoadPublic is the public half of the ticket key file.
-func LoadPublic(path string) (ed25519.PublicKey, error) {
+func LoadPublic(path string) (crypto.PublicKey, error) {
 	private, err := ticket.LoadPrivate(path)
 	if err != nil {
 		return nil, err
 	}
-	return private.Public().(ed25519.PublicKey), nil
+	return private.Public(), nil
 }

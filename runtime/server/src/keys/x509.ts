@@ -2,7 +2,8 @@
  * The two certificates egress-gate's TLS termination needs, built without a dependency: the installation's egress
  * CA, and a short-lived leaf for one host name that egress-gate presents when it terminates TLS
  * for a host an `environment_secret` is bound to. Node can parse X.509 but not build it, so this
- * writes the DER by hand. Both use ECDSA P-256 with SHA-256.
+ * writes the DER by hand. Both use ECDSA P-384 with SHA-384 (ecdsa-with-SHA384); a CA stored
+ * before P-384 is reissued (`egress-ca.ts`).
  *
  * Only what clients check is written: a CA with basicConstraints CA:TRUE (critical), keyUsage
  * keyCertSign and cRLSign (critical) and a subject key identifier; a leaf with the host as its
@@ -23,7 +24,7 @@ import {
 } from "node:crypto";
 
 const OID = {
-  ecdsaWithSha256: "1.2.840.10045.4.3.2",
+  ecdsaWithSha384: "1.2.840.10045.4.3.3",
   commonName: "2.5.4.3",
   organization: "2.5.4.10",
   basicConstraints: "2.5.29.19",
@@ -92,11 +93,27 @@ function spki(key: KeyObject): Buffer {
   return key.export({ type: "spki", format: "der" });
 }
 
+/** The curve every key here is on. */
+const CURVE = "P-384";
+/** The same curve as `asymmetricKeyDetails.namedCurve` names it. */
+const CURVE_NAME = "secp384r1";
+
+/** The uncompressed point length of a key on `namedCurve`: 1 + 2 coordinates. */
+const POINT_BYTES: Readonly<Record<string, number>> = { prime256v1: 65, secp384r1: 97 };
+
 /** SHA-1 of the subjectPublicKey bits (RFC 5280 §4.2.1.2, method 1). */
 function keyIdentifier(publicKey: KeyObject): Buffer {
   const der = spki(publicKey);
-  // The SPKI is SEQUENCE { AlgorithmIdentifier, BIT STRING }; for P-256 the key is its last 65 bytes.
-  return createHash("sha1").update(der.subarray(der.length - 65)).digest();
+  const curve = publicKey.asymmetricKeyDetails?.namedCurve ?? "";
+  const point = POINT_BYTES[curve];
+  if (point === undefined) throw new Error(`Not a P-384 or P-256 key: ${curve}`);
+  // The SPKI is SEQUENCE { AlgorithmIdentifier, BIT STRING }; the key, an uncompressed point, ends it.
+  return createHash("sha1").update(der.subarray(der.length - point)).digest();
+}
+
+/** Whether `certificate` (PEM) has a P-384 key, as every CA made here now does. */
+export function isP384Certificate(certificate: string): boolean {
+  return new X509Certificate(certificate).publicKey.asymmetricKeyDetails?.namedCurve === CURVE_NAME;
 }
 
 function serial(): Buffer {
@@ -106,8 +123,8 @@ function serial(): Buffer {
 }
 
 function certificate(tbs: Buffer, issuerKey: KeyObject): Buffer {
-  const algorithm = seq(oid(OID.ecdsaWithSha256));
-  const signature = sign("sha256", tbs, issuerKey);
+  const algorithm = seq(oid(OID.ecdsaWithSha384));
+  const signature = sign("sha384", tbs, issuerKey);
   return seq(tbs, algorithm, bits(signature));
 }
 
@@ -128,7 +145,7 @@ export interface CertificateAuthority {
 const DAY_MS = 86_400_000;
 
 /**
- * A new P-256 CA, valid from `keys.caBackdateMs` ago (Host tuning, an hour) for `days` days
+ * A new P-384 CA, valid from `keys.caBackdateMs` ago (Host tuning, an hour) for `days` days
  * (default `keys.caLifetimeDays`).
  */
 export function createCertificateAuthority(options: {
@@ -136,7 +153,7 @@ export function createCertificateAuthority(options: {
   readonly days?: number;
   readonly now?: Date;
 }): CertificateAuthority {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: CURVE });
   const now = options.now ?? new Date();
   const tuning = hostTuning().keys;
   const subject = name({ commonName: options.commonName, organization: "Nylorun" });
@@ -144,7 +161,7 @@ export function createCertificateAuthority(options: {
   const tbs = seq(
     explicit(0, integer(Buffer.from([2]))),
     serial(),
-    seq(oid(OID.ecdsaWithSha256)),
+    seq(oid(OID.ecdsaWithSha384)),
     subject,
     seq(
       time(new Date(now.getTime() - tuning.caBackdateMs)),
@@ -185,15 +202,16 @@ export function issueLeafCertificate(options: {
   const caKey = createPrivateKey(options.authority.privateKey);
   const ca = new X509Certificate(options.authority.certificate);
   const publicKey = createPublicKey(options.publicKey);
-  if (publicKey.asymmetricKeyType !== "ec" || publicKey.asymmetricKeyDetails?.namedCurve !== "prime256v1")
-    throw new Error("A leaf key must be ECDSA P-256");
+  if (publicKey.asymmetricKeyType !== "ec" || publicKey.asymmetricKeyDetails?.namedCurve !== CURVE_NAME)
+    throw new Error("A leaf key must be ECDSA P-384");
+  if (caKey.asymmetricKeyDetails?.namedCurve !== CURVE_NAME) throw new Error("The CA key must be ECDSA P-384");
   const now = options.now ?? new Date();
   const tuning = hostTuning().keys;
   const issuer = Buffer.from(ca.raw);
   const tbs = seq(
     explicit(0, integer(Buffer.from([2]))),
     serial(),
-    seq(oid(OID.ecdsaWithSha256)),
+    seq(oid(OID.ecdsaWithSha384)),
     subjectOf(issuer),
     seq(
       time(new Date(now.getTime() - tuning.leafBackdateMs)),
@@ -214,9 +232,9 @@ export function issueLeafCertificate(options: {
   return pem(certificate(tbs, caKey));
 }
 
-/** A P-256 key pair for a leaf, as PEM: SPKI for the public key, PKCS#8 for the private key. */
+/** A P-384 key pair for a leaf, as PEM: SPKI for the public key, PKCS#8 for the private key. */
 export function leafKeyPair(): { readonly publicKey: string; readonly privateKey: string } {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: CURVE });
   return {
     publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
     privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),

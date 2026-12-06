@@ -136,8 +136,9 @@ The Runtime's Helm chart runs the service in the cluster it drives. Its `cluster
 - **Every sandbox is a computer.** Its engine runs `--service computer` (no loop, no join, no edge):
   it serves commands and files on the computer port, and a wake-up probe on `/ready` makes
   `ResumeActor` return only once it answers. The template carries the public half of the ticket
-  key (`NYLORUN_COMPUTER_TICKET_KEY_FILE`, default `/run/nylorun/computer/ticket.key`, PKCS #8 PEM
-  Ed25519) for the engine to check tickets with. No join token is needed, there is no edge and
+  key (`NYLORUN_COMPUTER_TICKET_KEY_FILE`, default `/run/nylorun/computer/ticket.key`: PEM, an
+  RSA key of at least 3072 bits for RS384 tickets, or an Ed25519 key for EdDSA ones) for the engine
+  to check tickets with. No join token is needed, there is no edge and
   no edge rule, and `entrypoint: image` is refused (a computer runs the Runtime's engine).
   `GET /v1/info` says `computer: true`.
 - **What serves it** is `--computer-agent`: `go` (the chart's default) runs the computer agent

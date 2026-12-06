@@ -1,13 +1,19 @@
 /**
  * Tenant signing keys for the tokens the Runtime signs itself (capability links, run and host
- * tokens). Each key is an ES256 pair: the public JWK is stored
- * as is, the PKCS#8 private key is sealed with the vault KEK (AAD bound to the Tenant and key
- * id), like a credential.
+ * tokens). Each key is an ES384 pair (P-384); keys made before ES384 are ES256 (P-256) and still
+ * verify what they signed. The public JWK is stored as is, the PKCS#8 private key is sealed with
+ * the vault KEK (AAD bound to the Tenant and key id), like a credential.
  *
  * States: `standby` (published, not used yet), `current` (signs), `previous` (verifies only),
  * `revoked`. The first use creates `current` and `standby`. Rotating moves standby → current →
  * previous → revoked and makes a new standby; it is refused while the key it would revoke may
  * still verify live tokens, so a rotation never signs anyone out (`force` skips that guard).
+ *
+ * A Tenant whose current key is ES256 moves to ES384 on the next `ensure` (the first signing, or
+ * the Tenant opening): its ES256 standby, which never signed, is revoked, and a rotation makes a
+ * new ES384 key current while the ES256 one verifies as `previous`. When a `previous` key may
+ * still verify live tokens, that rotation waits for it as `rotate` does, and the ES256 key signs
+ * until then.
  *
  * Key states are read from the database on every use, so a revocation applies at once on
  * every node. Only imported key objects are cached: public keys by id (immutable) and the
@@ -32,9 +38,27 @@ import type { SigningKeyRow, Tx } from "../store/types.js";
 import { decryptSecret, encryptSecret } from "../vault/crypto.js";
 import { fail } from "./http.js";
 import { hostTuning } from "../tuning.js";
+import { SIGNING_ALG, SIGNING_ALGORITHMS, type SigningAlgorithm } from "./jwt.js";
 
-const ALG = "ES256";
+export { SIGNING_ALG, SIGNING_ALGORITHMS, type SigningAlgorithm };
 type KeyLike = Awaited<ReturnType<typeof importJWK>>;
+
+/** The public key of a signing key row, for its own algorithm. */
+export function importSigningPublicKey(row: Pick<SigningKeyRow, "alg" | "publicJwk">): Promise<KeyLike> {
+  return importJWK({ ...JSON.parse(row.publicJwk), alg: row.alg }, row.alg);
+}
+
+/**
+ * Until when (ms) `previous` may still verify live tokens, or undefined when it no longer may at
+ * `now`: it was retired less than the longest token lifetime plus the grace ago.
+ */
+function mayStillVerify(previous: SigningKeyRow, maxTtlSeconds: number, now: number): number | undefined {
+  const retired = Date.parse(previous.retiredAt ?? previous.createdAt);
+  const longest = Math.max(maxTtlSeconds, hostTuning().keys.tokenTtlMaxSeconds);
+  // The grace added to the longest token lifetime before a previous key may be revoked.
+  const until = retired + longest * 1000 + hostTuning().tenant.signingKeyRotationGraceMs;
+  return until > now ? until : undefined;
+}
 
 export interface SigningKeysOptions {
   tenantId: string;
@@ -48,6 +72,7 @@ export interface SigningKeysOptions {
 
 export interface CurrentKey {
   readonly id: string;
+  readonly alg: SigningAlgorithm;
   readonly key: KeyLike;
 }
 
@@ -72,14 +97,14 @@ export class SigningKeys {
     now: string
   ): Promise<SigningKeyRow> {
     const id = newSigningKeyId();
-    const pair = await generateKeyPair(ALG, { extractable: true });
+    const pair = await generateKeyPair(SIGNING_ALG, { extractable: true });
     const jwk = await exportJWK(pair.publicKey);
     const pkcs8 = await exportPKCS8(pair.privateKey);
     const sealed = encryptSecret(kek, this.aad(id), Buffer.from(pkcs8, "utf8"));
     return {
       id,
       state,
-      alg: ALG,
+      alg: SIGNING_ALG,
       publicJwk: JSON.stringify({
         kty: jwk.kty,
         crv: jwk.crv,
@@ -97,28 +122,56 @@ export class SigningKeys {
     };
   }
 
-  /** The current key row, creating `current` and `standby` if the Tenant has none. */
+  /**
+   * The current key row, creating `current` and `standby` if the Tenant has none, and moving a
+   * Tenant whose keys are ES256 to ES384 (see the module comment).
+   */
   async ensure(t: Tx, kek: Buffer): Promise<SigningKeyRow> {
     let live = await t.signingKeys(["standby", "current"]);
-    if (live.length < 2) {
+    const outdated = (rows: SigningKeyRow[]) => rows.some((row) => row.alg !== SIGNING_ALG);
+    if (live.length < 2 || outdated(live)) {
       // Concurrent first uses would both create keys: lock, then read what the winner made.
       await t.lockSigningKeys();
       live = await t.signingKeys(["standby", "current"]);
     }
     const now = new Date().toISOString();
+    for (const row of live)
+      if (row.state === "standby" && row.alg !== SIGNING_ALG)
+        // A standby never signed anything: an older algorithm's goes, and one for ES384 follows.
+        await t.setSigningKeyState(row.id, "standby", "revoked", now);
+    live = live.filter((row) => row.state === "current" || row.alg === SIGNING_ALG);
     let current = live.find((row) => row.state === "current");
+    let standby = live.find((row) => row.state === "standby");
+    let upgraded: { previous: string; revoked?: string } | undefined;
+    if (current && current.alg !== SIGNING_ALG) {
+      const [previous] = await t.signingKeys(["previous"]);
+      if (!previous || mayStillVerify(previous, 0, Date.now()) === undefined) {
+        if (previous) await t.setSigningKeyState(previous.id, "previous", "revoked", now);
+        await t.setSigningKeyState(current.id, "current", "previous", now);
+        upgraded = { previous: current.id, ...(previous ? { revoked: previous.id } : {}) };
+        current = undefined;
+      }
+    }
     if (!current) {
-      const standby = live.find((row) => row.state === "standby");
       if (standby) {
         await t.setSigningKeyState(standby.id, "standby", "current", now);
         current = { ...standby, state: "current", activatedAt: now };
+        standby = undefined;
       } else {
         current = await this.create(kek, "current", now);
         await t.insertSigningKey(current);
       }
     }
-    if (!live.some((row) => row.state === "standby" && row.id !== current!.id))
-      await t.insertSigningKey(await this.create(kek, "standby", now));
+    if (!standby) {
+      standby = await this.create(kek, "standby", now);
+      await t.insertSigningKey(standby);
+    }
+    if (upgraded)
+      await t.tenantEvent(
+        "signing_key.rotated",
+        { current: current.id, standby: standby.id, ...upgraded, force: false },
+        { principal: "runtime", source: "runtime" },
+      );
     return current;
   }
 
@@ -133,8 +186,8 @@ export class SigningKeys {
       Buffer.from(row.wrappedDek),
       row.kekId
     ).toString("utf8");
-    const key = await importPKCS8(pkcs8, ALG);
-    this.current = { id: row.id, key };
+    const key = await importPKCS8(pkcs8, row.alg);
+    this.current = { id: row.id, alg: row.alg, key };
     return this.current;
   }
 
@@ -142,7 +195,7 @@ export class SigningKeys {
   async publicKey(row: SigningKeyRow): Promise<KeyLike> {
     const cached = this.publicKeys.get(row.id);
     if (cached) return cached;
-    const key = await importJWK({ ...JSON.parse(row.publicJwk), alg: ALG }, ALG);
+    const key = await importSigningPublicKey(row);
     this.publicKeys.set(row.id, key);
     return key;
   }
@@ -165,11 +218,8 @@ export class SigningKeys {
     const at = now.toISOString();
     const [previous] = await t.signingKeys(["previous"]);
     if (previous && !force) {
-      const retired = Date.parse(previous.retiredAt ?? previous.createdAt);
-      const longest = Math.max(maxTtlSeconds, hostTuning().keys.tokenTtlMaxSeconds);
-      // The grace added to the longest token lifetime before a previous key may be revoked.
-      const until = retired + longest * 1000 + hostTuning().tenant.signingKeyRotationGraceMs;
-      if (until > now.getTime())
+      const until = mayStillVerify(previous, maxTtlSeconds, now.getTime());
+      if (until !== undefined)
         fail(409, "The previous key may still verify live tokens", {
           code: "request_rejected",
           details: { retryAfterSeconds: Math.ceil((until - now.getTime()) / 1000) },
@@ -201,7 +251,7 @@ export class SigningKeys {
 }
 
 export function publicJwk(row: SigningKeyRow): PublicJwk {
-  return { ...JSON.parse(row.publicJwk), kid: row.id, alg: ALG, use: "sig" };
+  return { ...JSON.parse(row.publicJwk), kid: row.id, alg: row.alg, use: "sig" };
 }
 
 export function signingKeyView(row: SigningKeyRow): SigningKeyView {

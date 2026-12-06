@@ -1052,7 +1052,7 @@ NYLORUN_TUNING='{"tenant":{"openTimeoutMs":60000},"sweep":{"intervalMs":2000}}' 
 
 `nylorun start` passes `NYLORUN_TUNING` from its shell to the runtime, gateway and harness
 containers. Set it the same for every container of a deployment: each reads the groups it
-uses. Core hands a sandbox pod's engine the `harness` and `engine` groups you set, as JSON
+uses. Core hands a sandbox pod's engine the `harness`, `engine` and `tls` groups you set, as JSON
 of at most 4096 bytes (the most the sandboxes service puts in one of a pod's variables).
 
 Every value in milliseconds (`…Ms`) is a whole number from 1 (0 where the table says so) to
@@ -1294,6 +1294,7 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `traces.queuedSpansMax` | 8192 | Spans that may wait while a post is out; past it they are dropped |
 | `traces.turnCacheSize` | 1024 | Turns whose trace the projector keeps |
 | `traces.retryMs` | 1 s | How soon the projector reads again when Postgres did not answer |
+| `tls.profile` | `cnsa` | Every process's TLS defaults: `cnsa` (post-quantum hybrid and P-384 key exchange, AES-256-GCM-SHA384 suites, TLS 1.2 at least) or `default` (Node's own), for a server that offers none of `cnsa`'s. See [Algorithms and TLS](./cryptography.md). A pod's engine gets it with `harness` and `engine` |
 
 ### Our engine
 
@@ -1836,8 +1837,8 @@ curl -X PUT "$RUNTIME/v1/workspaces/users%2Falice%2Fweb/secrets/GH_TOKEN" \
 How it works: pods trust one installation egress CA (keys holds its key; the join answer
 carries its certificate and the engine points `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`,
 `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `AWS_CA_BUNDLE` at a bundle of the
-public roots plus that CA). For a bound host, egress-gate terminates TLS with a short-lived leaf
-for that host, sets the header and forwards the request over verified TLS to the address it
+public roots plus that CA). For a bound host, egress-gate terminates TLS 1.3 with a short-lived
+P-384 leaf for that host ([Algorithms and TLS](./cryptography.md)), sets the header and forwards the request over verified TLS to the address it
 checked. Every other host stays an opaque tunnel. A CLI that pins certificates or ignores those
 variables cannot use this path; HTTP/2-only and WebSocket endpoints are not served on it.
 

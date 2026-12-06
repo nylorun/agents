@@ -4,12 +4,18 @@
  * presents when it terminates TLS for a host an `environment_secret` is bound to. Only keys holds
  * the key: it lives in the Tenant setting `egress.ca`, sealed under the vault KEK like a signing
  * key, beside the certificate in the clear. Created on first use under the signing keys' lock.
- * No rotation yet (with the KeyRoot seam).
+ * A CA stored before P-384 (a P-256 one) is reissued on its first load: a sandbox trusts the new
+ * one from its next join or host-token renewal, which carries the CA. No other rotation yet.
  */
 import { X509Certificate } from "node:crypto";
 import type { SessionStore, Tx } from "../store/types.js";
 import { decryptSecret, encryptSecret } from "../vault/crypto.js";
-import { createCertificateAuthority, issueLeafCertificate, type CertificateAuthority } from "./x509.js";
+import {
+  createCertificateAuthority,
+  isP384Certificate,
+  issueLeafCertificate,
+  type CertificateAuthority,
+} from "./x509.js";
 
 const SETTING = "egress.ca";
 interface StoredAuthority {
@@ -38,7 +44,7 @@ export class EgressAuthority {
     return (await this.load()).certificate;
   }
 
-  /** A leaf for `host` and the caller's P-256 public key (SPKI PEM); the caller keeps its key. */
+  /** A leaf for `host` and the caller's P-384 public key (SPKI PEM); the caller keeps its key. */
   async signLeaf(host: string, publicKey: string): Promise<string> {
     // Valid for `keys.leafLifetimeMs` (Host tuning): one connection rarely lasts this long.
     return issueLeafCertificate({ authority: await this.load(), host, publicKey });
@@ -47,7 +53,10 @@ export class EgressAuthority {
   private async load(): Promise<CertificateAuthority> {
     if (this.authority) return this.authority;
     const kek = this.kek();
-    const stored = await this.store.tx(async (t) => (await read(t)) ?? (await create(t, kek)));
+    const stored = await this.store.tx(async (t) => {
+      const found = await read(t);
+      return found && isP384Certificate(found.certificate) ? found : await create(t, kek);
+    });
     const privateKey = decryptSecret(
       kek,
       aad(stored.certificate),
@@ -70,7 +79,7 @@ async function create(t: Tx, kek: Buffer): Promise<StoredAuthority> {
   // Concurrent first uses would both create a CA: lock, then read what the winner made.
   await t.lockSigningKeys();
   const existing = await read(t);
-  if (existing) return existing;
+  if (existing && isP384Certificate(existing.certificate)) return existing;
   const authority = createCertificateAuthority({ commonName: "Nylorun egress CA" });
   const sealed = encryptSecret(kek, aad(authority.certificate), Buffer.from(authority.privateKey, "utf8"));
   const stored: StoredAuthority = {

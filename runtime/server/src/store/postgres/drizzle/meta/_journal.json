@@ -414,6 +414,13 @@
       "when": 1796408111485,
       "tag": "0058_protocol_19_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796580155012,
+      "tag": "0059_signing_keys_es384",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 /**
  * Capability links (protocol 6): a short-lived URL that opens one artifact version with no
- * other credential, for UIs, `<img>` tags and sharing. The token in the path is an ES256 JWT
+ * other credential, for UIs, `<img>` tags and sharing. The token in the path is an ES384 JWT
  * (`typ: nylorun-artifact+jwt`) signed with the Tenant's current signing key by the keys
  * service, like run tokens: `sub` is the artifact, `ver` the version, `aud`
  * `nylorun-artifact`, and it lives at most `keys.tokenTtlMaxSeconds` (Host tuning,
@@ -84,7 +84,7 @@ export async function verifyArtifactLink(
   let claims: Record<string, unknown>;
   try {
     const verified = await jwtVerify(raw, await ctx.signingKeys.publicKey(row), {
-      algorithms: ["ES256"],
+      algorithms: [row.alg],
       issuer: tenantTokenIssuer(ctx.config.tenantId),
       audience: ARTIFACT_LINK_AUDIENCE,
       typ: ARTIFACT_LINK_TOKEN_TYPE,

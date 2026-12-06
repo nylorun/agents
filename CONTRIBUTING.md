@@ -33,7 +33,7 @@ npm project with its own lockfile.
 
 ## First run
 
-Use **Node 24 and npm 11** (CI pins 24.15.0 and 11.15.0; matching majors is enough) on macOS or Linux, and **Docker with Compose v2** (Docker Desktop, OrbStack, Colima or another engine). On Windows, clone and work inside [WSL2](https://learn.microsoft.com/windows/wsl/install). With nvm:
+Use **Node 24 and npm 11** (CI pins 24.22.3 and 11.15.0; matching majors is enough) on macOS or Linux, and **Docker with Compose v2** (Docker Desktop, OrbStack, Colima or another engine). On Windows, clone and work inside [WSL2](https://learn.microsoft.com/windows/wsl/install). With nvm:
 
 ```sh
 nvm install

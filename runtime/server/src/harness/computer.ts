@@ -7,8 +7,9 @@
  * its own process group, the trust variables pointing at a bundle with Substrate's egress CA.
  *
  * Every route but `GET /ready` (the template's wake-up probe) needs `x-nylorun-ticket`: a compact
- * JWS core signs with Ed25519, checked against `NYLORUN_COMPUTER_TICKET_KEY` (the public half the
- * template carries), with `aud: "nylorun-computer"`, `exp` ahead, and `sub` this actor's name
+ * JWS core signs, checked against `NYLORUN_COMPUTER_TICKET_KEY` (the public half the template
+ * carries) with the key's algorithm (RS384 for an RSA key, EdDSA for an Ed25519 one), with
+ * `aud: "nylorun-computer"`, `exp` ahead, and `sub` this actor's name
  * (`NYLORUN_COMPUTER_NAME_FILE`), so a router client other than the gateway can't command it.
  *
  * Commands are a start and attaches: `POST /v1/exec` starts command `id`, or
@@ -37,6 +38,7 @@ import { SandboxFileTooLargeError, type ExecResult, type SandboxHandle } from ".
 import { DiskPathError, fromWireOp, NOT_A_DISK_OP, runDiskOp, toWireAnswer, wireDiskOpOf } from "../sandbox/disk-fs.js";
 import { TRUST_VARIABLES } from "./pod.js";
 import { RUNTIME_VERSION } from "../version.js";
+import { ticketAlgorithm, ticketDigest } from "../sandbox/ticket-key.js";
 
 export interface ComputerServiceConfig {
   readonly port: number;
@@ -70,8 +72,9 @@ export function checkTicket(
   if (parts.length !== 3) return { ok: false, reason: "no ticket" };
   try {
     const header = JSON.parse(Buffer.from(parts[0]!, "base64url").toString("utf8")) as { alg?: string };
-    if (header.alg !== "EdDSA") return { ok: false, reason: "alg" };
-    const signed = verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2]!, "base64url"));
+    const alg = ticketAlgorithm(key);
+    if (header.alg !== alg) return { ok: false, reason: "alg" };
+    const signed = verify(ticketDigest(alg), Buffer.from(`${parts[0]}.${parts[1]}`), key, Buffer.from(parts[2]!, "base64url"));
     if (!signed) return { ok: false, reason: "signature" };
     const claims = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as {
       aud?: string;
@@ -329,6 +332,8 @@ export async function runComputer(
   });
   const name = readFileSync(config.nameFile, "utf8").trim();
   const key = createPublicKey(config.ticketKey);
+  // Refuses a key tickets can't be checked with before serving anything.
+  ticketAlgorithm(key);
   const ready = () => {
     try {
       accessSync(handle.workspace ?? SANDBOX_WORKSPACE, constants.W_OK);

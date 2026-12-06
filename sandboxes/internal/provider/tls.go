@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/nylorun/agents/sandboxes/internal/tlsprofile"
 )
 
 // DefaultInjector is the egress gateway's identity in Substrate's default install: the only
@@ -17,8 +19,7 @@ const DefaultInjector = "spiffe://cluster.local/ns/ate-system/sa/atenet-egress"
 // podidentity trust bundle, and the injector's URI SAN. Both files are read again for every
 // connection, because pod certificates rotate.
 func ServerTLS(serverBundle, clientCAFile, injector string) *tls.Config {
-	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
+	return tlsprofile.Apply(&tls.Config{
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 			raw, err := os.ReadFile(serverBundle)
 			if err != nil {
@@ -36,16 +37,15 @@ func ServerTLS(serverBundle, clientCAFile, injector string) *tls.Config {
 			if !pool.AppendCertsFromPEM(caPEM) {
 				return nil, errors.New("the client CA holds no certificate")
 			}
-			return &tls.Config{
-				MinVersion:            tls.VersionTLS12,
+			return tlsprofile.Apply(&tls.Config{
 				Certificates:          []tls.Certificate{cert},
 				ClientAuth:            tls.RequireAndVerifyClientCert,
 				ClientCAs:             pool,
 				NextProtos:            []string{"h2"},
 				VerifyPeerCertificate: verifyInjector(injector),
-			}, nil
+			}), nil
 		},
-	}
+	})
 }
 
 // verifyInjector admits a verified client certificate only with the injector's URI SAN.

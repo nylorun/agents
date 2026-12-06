@@ -11,7 +11,7 @@
 # It runs as uid 1000 and writes only to HOME (/harness/home), /harness, /workspace and /tmp,
 # so it runs on a read-only root as a pod does.
 
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG NODE_IMAGE=node:24.22.3-bookworm-slim
 
 # @nylorun/core, built as the Runtime image builds it.
 FROM ${NODE_IMAGE} AS core
