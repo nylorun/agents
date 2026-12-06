@@ -1,8 +1,10 @@
 package computer
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"os"
@@ -110,8 +112,7 @@ func TestTrustEnvironment(t *testing.T) {
 	}
 }
 
-func publicPEM(t *testing.T) string {
-	public, _, _ := ed25519.GenerateKey(rand.Reader)
+func publicPEM(t *testing.T, public any) string {
 	der, err := x509.MarshalPKIXPublicKey(public)
 	if err != nil {
 		t.Fatal(err)
@@ -120,12 +121,28 @@ func publicPEM(t *testing.T) string {
 }
 
 func TestLoadConfig(t *testing.T) {
-	env := map[string]string{"NYLORUN_COMPUTER_TICKET_KEY": publicPEM(t), "NYLORUN_COMPUTER_NAME_FILE": "/run/nylorun/actor/actor-name"}
+	edPublic, _, _ := ed25519.GenerateKey(rand.Reader)
+	small, _ := rsa.GenerateKey(rand.Reader, 2048)
+	env := map[string]string{"NYLORUN_COMPUTER_TICKET_KEY": publicPEM(t, rsaKeys()[0].Public()), "NYLORUN_COMPUTER_NAME_FILE": "/run/nylorun/actor/actor-name"}
 	getenv := func(name string) string { return env[name] }
 	c, err := LoadConfig(getenv)
 	if err != nil || c.Port != 8080 || c.HarnessRoot != "/harness" || c.Workspace != "/workspace" || c.TrustFile != DefaultTrustFile || c.Substrate {
 		t.Fatalf("config %+v %v", c, err)
 	}
+	if _, ok := c.Public.(*rsa.PublicKey); !ok {
+		t.Fatalf("an RSA ticket key: %T", c.Public)
+	}
+	env["NYLORUN_COMPUTER_TICKET_KEY"] = publicPEM(t, edPublic)
+	if c, err = LoadConfig(getenv); err != nil {
+		t.Fatalf("an Ed25519 ticket key: %v", err)
+	} else if _, ok := c.Public.(ed25519.PublicKey); !ok {
+		t.Fatalf("an Ed25519 ticket key: %T", c.Public)
+	}
+	env["NYLORUN_COMPUTER_TICKET_KEY"] = publicPEM(t, &small.PublicKey)
+	if _, err := LoadConfig(getenv); err == nil || !strings.Contains(err.Error(), "too small") {
+		t.Fatalf("a 2048-bit RSA key held: %v", err)
+	}
+	env["NYLORUN_COMPUTER_TICKET_KEY"] = publicPEM(t, rsaKeys()[0].Public())
 	env["NYLORUN_SANDBOX_SUBSTRATE"], env["NYLORUN_COMPUTER_PORT"], env["NYLORUN_SANDBOX_EGRESS_CA_FILE"] = "1", "9090", "/run/nylorun/trust/egress.pem"
 	if c, err = LoadConfig(getenv); err != nil || !c.Substrate || c.Port != 9090 || c.EgressCAFile == "" {
 		t.Fatalf("config %+v %v", c, err)
@@ -171,21 +188,32 @@ func TestJSConversions(t *testing.T) {
 }
 
 func TestTicketCheckReasons(t *testing.T) {
-	public, private, _ := ed25519.GenerateKey(rand.Reader)
-	now := time.Unix(1_800_000_000, 0)
-	token := ticket.Sign(private, "sbx-a-g0", now.Add(time.Minute))
-	if why := ticket.Check(token, public, "sbx-a-g0", now); why != "" {
-		t.Fatalf("a good ticket: %s", why)
-	}
-	for _, c := range []struct{ token, subject, want string }{
-		{"", "sbx-a-g0", "no ticket"},
-		{token, "sbx-b-g0", "subject"},
-		{"a.b.c", "sbx-a-g0", "malformed"},
-		{signClaims(private, map[string]any{"alg": "EdDSA"}, map[string]any{"aud": "nylorun-computer", "sub": "sbx-a-g0", "exp": 1_800_000_000.5}), "sbx-a-g0", ""},
-		{signClaims(private, map[string]any{"alg": "EdDSA"}, map[string]any{"aud": "nylorun-computer", "sub": "sbx-a-g0", "exp": "2000000000"}), "sbx-a-g0", "expired"},
-	} {
-		if got := ticket.Check(c.token, public, c.subject, now); got != c.want {
-			t.Errorf("Check(%.20q) = %q, want %q", c.token, got, c.want)
+	_, edPrivate, _ := ed25519.GenerateKey(rand.Reader)
+	for _, private := range []crypto.Signer{rsaKeys()[0], edPrivate} {
+		public, alg := private.Public(), ticket.Algorithm(private.Public())
+		other := map[string]string{"RS384": "EdDSA", "EdDSA": "RS384"}[alg]
+		now := time.Unix(1_800_000_000, 0)
+		token := ticket.Sign(private, "sbx-a-g0", now.Add(time.Minute))
+		if why := ticket.Check(token, public, "sbx-a-g0", now); why != "" {
+			t.Fatalf("%s: a good ticket: %s", alg, why)
 		}
+		claims := map[string]any{"aud": "nylorun-computer", "sub": "sbx-a-g0", "exp": 1_800_000_060}
+		for _, c := range []struct{ token, subject, want string }{
+			{"", "sbx-a-g0", "no ticket"},
+			{token, "sbx-b-g0", "subject"},
+			{"a.b.c", "sbx-a-g0", "malformed"},
+			{signClaims(private, map[string]any{"alg": alg}, map[string]any{"aud": "nylorun-computer", "sub": "sbx-a-g0", "exp": 1_800_000_000.5}), "sbx-a-g0", ""},
+			{signClaims(private, map[string]any{"alg": alg}, map[string]any{"aud": "nylorun-computer", "sub": "sbx-a-g0", "exp": "2000000000"}), "sbx-a-g0", "expired"},
+			// The key decides the algorithm: a ticket naming another one is refused.
+			{signClaims(private, map[string]any{"alg": other}, claims), "sbx-a-g0", "alg"},
+		} {
+			if got := ticket.Check(c.token, public, c.subject, now); got != c.want {
+				t.Errorf("%s: Check(%.20q) = %q, want %q", alg, c.token, got, c.want)
+			}
+		}
+	}
+	// A key of the other kind can't check a ticket: an EdDSA ticket against the RSA key.
+	if got := ticket.Check(ticket.Sign(edPrivate, "sbx-a-g0", time.Unix(1_800_000_060, 0)), rsaKeys()[0].Public(), "sbx-a-g0", time.Unix(1_800_000_000, 0)); got != "alg" {
+		t.Errorf("an EdDSA ticket against an RSA key: %q", got)
 	}
 }

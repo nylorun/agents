@@ -4,8 +4,9 @@
 // the same answers, which the contract test (testdata/contract.json) holds both to:
 //
 //   - GET /ready (no ticket: the template's wake-up probe) is 200 while the workspace is writable;
-//   - every other route needs X-Nylorun-Ticket, a compact JWS core signs with Ed25519, with aud
-//     nylorun-computer, sub this actor's name and exp ahead (401 unauthorized);
+//   - every other route needs X-Nylorun-Ticket, a compact JWS core signs with the ticket key (RS384
+//     for an RSA key, EdDSA for an Ed25519 one), with aud nylorun-computer, sub this actor's name
+//     and exp ahead (401 unauthorized);
 //   - GET /v1/activity: the commands running, and when one last started or ended, which the
 //     Runtime asks before it suspends an idle computer;
 //   - GET /v1/info; POST /v1/exec starts command id, or joins it while it runs, and answers within
@@ -21,7 +22,7 @@ package computer
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"io"
@@ -58,7 +59,7 @@ type Options struct {
 	// and /v1/disk lists, clears and writes it.
 	HarnessRoot string
 	// Public is the ticket key's public half.
-	Public ed25519.PublicKey
+	Public crypto.PublicKey
 	// Name is this actor's name, every ticket's sub.
 	Name string
 	// Runner runs the commands.

@@ -1,8 +1,8 @@
-import { X509Certificate } from "node:crypto";
+import { generateKeyPairSync, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer, type AddressInfo } from "node:tls";
 import { describe, expect, it } from "vitest";
-import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
+import { createCertificateAuthority, isP384Certificate, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
 
 describe("egress CA and leaf certificates", () => {
   const authority = createCertificateAuthority({ commonName: "Nylorun egress CA (test)" });
@@ -24,6 +24,25 @@ describe("egress CA and leaf certificates", () => {
     expect(leaf.verify(ca.publicKey)).toBe(true);
     expect(leaf.checkHost("api.github.com")).toBe("api.github.com");
     expect(leaf.checkHost("gist.github.com")).toBeUndefined();
+  });
+
+  it("uses P-384 keys and ecdsa-with-SHA384 for the CA and its leaves", () => {
+    // AlgorithmIdentifier ecdsa-with-SHA384 (1.2.840.10045.4.3.3) and ecdsa-with-SHA256 (…4.3.2), as DER.
+    const sha384 = Buffer.from("06082a8648ce3d040303", "hex");
+    const sha256 = Buffer.from("06082a8648ce3d040302", "hex");
+    const ca = new X509Certificate(authority.certificate);
+    const leaf = new X509Certificate(issueLeafCertificate({ authority, host: "api.github.com", publicKey: leafKeyPair().publicKey }));
+    for (const certificate of [ca, leaf]) {
+      expect(certificate.publicKey.asymmetricKeyDetails?.namedCurve).toBe("secp384r1");
+      expect(Buffer.from(certificate.raw).includes(sha384)).toBe(true);
+      expect(Buffer.from(certificate.raw).includes(sha256)).toBe(false);
+    }
+    expect(isP384Certificate(authority.certificate)).toBe(true);
+  });
+
+  it("refuses a leaf key that is not P-384", () => {
+    const p256 = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ type: "spki", format: "pem" }).toString();
+    expect(() => issueLeafCertificate({ authority, host: "api.github.com", publicKey: p256 })).toThrow(/P-384/);
   });
 
   it("is short-lived", () => {

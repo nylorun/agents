@@ -5084,11 +5084,12 @@ export type SigningKeyState = (typeof SIGNING_KEY_STATES)[number];
 export const PublicJwkSchema = z
   .object({
     kty: z.literal("EC"),
-    crv: z.literal("P-256"),
+    /** P-384 (ES384); P-256 (ES256) for keys made before ES384. */
+    crv: z.enum(["P-384", "P-256"]),
     x: z.string(),
     y: z.string(),
     kid: z.string(),
-    alg: z.literal("ES256"),
+    alg: z.enum(["ES384", "ES256"]),
     use: z.literal("sig"),
   })
   .strict();
@@ -5098,7 +5099,8 @@ export const SigningKeyViewSchema = z
   .object({
     id: z.string(),
     state: z.enum(SIGNING_KEY_STATES),
-    alg: z.literal("ES256"),
+    /** ES384; ES256 for keys made before ES384. */
+    alg: z.enum(["ES384", "ES256"]),
     publicKey: PublicJwkSchema,
     createdAt: z.string(),
     activatedAt: z.string().nullable(),

@@ -2,7 +2,7 @@
 # smoke.sh IMAGE: the computer agent as a computer's template runs it: /computer taken out of IMAGE
 # and mounted at /nylo/computer in a plain Debian image, with the variables the template sets. It
 # checks /ready without a ticket, a refused ticket, /v1/info and a command with a ticket signed
-# here (openssl, Ed25519), and that SIGTERM on Substrate leaves it serving.
+# here (openssl, RSA 3072 and RS384), and that SIGTERM on Substrate leaves it serving.
 # BINARY=path smoke.sh runs a built binary on this machine instead, without Docker.
 # Needs openssl 3 and curl. Exits non-zero on the first failure.
 set -euo pipefail
@@ -20,16 +20,16 @@ trap cleanup EXIT
 name=sbx-smokesmokesmoke0-g0
 mkdir -p "$work/actor" "$work/workspace" "$work/harness"
 printf '%s\n' "$name" >"$work/actor/actor-name"
-openssl genpkey -algorithm ed25519 -out "$work/key.pem" 2>/dev/null
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/key.pem" 2>/dev/null
 public=$(openssl pkey -in "$work/key.pem" -pubout)
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 ticket() { # ticket SUBJECT
   local header claims
-  header=$(printf '{"alg":"EdDSA","typ":"JWT"}' | b64url)
+  header=$(printf '{"alg":"RS384","typ":"JWT"}' | b64url)
   claims=$(printf '{"aud":"nylorun-computer","sub":"%s","exp":%d}' "$1" $(($(date +%s) + 600)) | b64url)
   printf '%s' "$header.$claims" >"$work/input"
-  printf '%s.%s' "$header.$claims" "$(openssl pkeyutl -sign -inkey "$work/key.pem" -rawin -in "$work/input" | b64url)"
+  printf '%s.%s' "$header.$claims" "$(openssl dgst -sha384 -sign "$work/key.pem" -binary "$work/input" | b64url)"
 }
 
 if [ -n "${BINARY:-}" ]; then

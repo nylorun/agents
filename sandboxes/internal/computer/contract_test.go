@@ -2,8 +2,9 @@ package computer
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,8 +17,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/nylorun/agents/sandboxes/internal/ticket"
 )
 
 // The shared contract (testdata/contract.json), against the computer agent with real processes
@@ -62,18 +66,35 @@ func loadContract(t *testing.T) contract {
 	return c
 }
 
+// rsaKeys are two 3072-bit RSA ticket keys, made once: the key, and another one.
+var rsaKeys = sync.OnceValue(func() [2]*rsa.PrivateKey {
+	var keys [2]*rsa.PrivateKey
+	for i := range keys {
+		key, err := rsa.GenerateKey(rand.Reader, ticket.MinRSABits)
+		if err != nil {
+			panic(err)
+		}
+		keys[i] = key
+	}
+	return keys
+})
+
 // signClaims signs any header and claims, as a test would forge them.
-func signClaims(private ed25519.PrivateKey, header, claims map[string]any) string {
+func signClaims(private crypto.Signer, header, claims map[string]any) string {
 	enc := base64.RawURLEncoding
 	h, _ := json.Marshal(header)
 	c, _ := json.Marshal(claims)
 	input := enc.EncodeToString(h) + "." + enc.EncodeToString(c)
-	return input + "." + enc.EncodeToString(ed25519.Sign(private, []byte(input)))
+	sig, err := ticket.SignInput(private, input)
+	if err != nil {
+		panic(err)
+	}
+	return input + "." + enc.EncodeToString(sig)
 }
 
-func contractTicket(kind, name string, private ed25519.PrivateKey) string {
+func contractTicket(kind, name string, private crypto.Signer) string {
 	now := time.Now().Unix()
-	header := map[string]any{"alg": "EdDSA", "typ": "JWT"}
+	header := map[string]any{"alg": ticket.Algorithm(private.Public()), "typ": "JWT"}
 	claims := map[string]any{"aud": "nylorun-computer", "sub": name, "exp": now + 600}
 	switch kind {
 	case "", "valid":
@@ -90,7 +111,7 @@ func contractTicket(kind, name string, private ed25519.PrivateKey) string {
 	case "otherAudience":
 		claims["aud"] = "nylorun-sandbox"
 	case "otherKey":
-		_, private, _ = ed25519.GenerateKey(rand.Reader)
+		private = rsaKeys()[1]
 	case "algHS256":
 		header["alg"] = "HS256"
 	default:
@@ -121,9 +142,9 @@ func TestContract(t *testing.T) {
 			for _, name := range TrustVariables {
 				trust[name] = bundle
 			}
-			public, private, _ := ed25519.GenerateKey(rand.Reader)
+			private := rsaKeys()[0]
 			server := httptest.NewServer(New(Options{
-				Workspace: workspace, HarnessRoot: harnessRoot, Public: public, Name: c.Name,
+				Workspace: workspace, HarnessRoot: harnessRoot, Public: private.Public(), Name: c.Name,
 				Runner: &Runner{Shell: CommandShell(), Base: BaseEnv(BaselineFrom(environ), workspace), Trust: trust},
 			}))
 			defer server.Close()

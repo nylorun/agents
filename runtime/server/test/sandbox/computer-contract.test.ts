@@ -52,9 +52,13 @@ afterAll(async () => {
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
+// Two RSA ticket keys, made once: the computers' key, and another one.
+const RSA = generateKeyPairSync("rsa", { modulusLength: 3072 });
+const OTHER_RSA = generateKeyPairSync("rsa", { modulusLength: 3072 });
+
 function ticket(kind: string | undefined, privateKey: KeyObject): string | undefined {
   const now = Math.floor(Date.now() / 1000);
-  const header: Record<string, unknown> = { alg: "EdDSA", typ: "JWT" };
+  const header: Record<string, unknown> = { alg: "RS384", typ: "JWT" };
   const claims: Record<string, unknown> = { aud: "nylorun-computer", sub: contract.name, exp: now + 600 };
   let key = privateKey;
   switch (kind ?? "valid") {
@@ -77,7 +81,7 @@ function ticket(kind: string | undefined, privateKey: KeyObject): string | undef
       claims.aud = "nylorun-sandbox";
       break;
     case "otherKey":
-      key = generateKeyPairSync("ed25519").privateKey;
+      key = OTHER_RSA.privateKey;
       break;
     case "algHS256":
       header.alg = "HS256";
@@ -86,7 +90,7 @@ function ticket(kind: string | undefined, privateKey: KeyObject): string | undef
       throw new Error(`unknown ticket kind ${kind}`);
   }
   const input = `${encode(header)}.${encode(claims)}`;
-  return `${input}.${sign(null, Buffer.from(input), key).toString("base64url")}`;
+  return `${input}.${sign("sha384", Buffer.from(input), key).toString("base64url")}`;
 }
 
 /** Compares an answer with the contract's expectation; undefined when it holds. */
@@ -143,7 +147,7 @@ describe("the computer's contract (the engine's --service computer)", () => {
       if (kase.workspace !== "missing") mkdirSync(workspace);
       const bundle = join(root, "trust.pem");
       const trust = Object.fromEntries(TRUST_VARIABLES.map((name) => [name, bundle]));
-      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const { publicKey, privateKey } = RSA;
       const handle = await localBackend({
         env: baselineEnvironment(contract.processEnv),
         workspace,

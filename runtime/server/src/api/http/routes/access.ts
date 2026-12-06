@@ -18,7 +18,7 @@ import {
   SigningKeyView,
 } from "../../components.js";
 import { apiActor } from "../../../tenant/audit.js";
-import { publicJwk, signingKeyView } from "../../../tenant/signing-keys.js";
+import { publicJwk, SIGNING_ALG, signingKeyView } from "../../../tenant/signing-keys.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { tenantRoute, type RouteAccess } from "../define.js";
@@ -160,6 +160,8 @@ function signingKeyRoutesAt(api: OpenAPIHono<TenantEnv>, base: string, access: R
 }
 
 /** True when the Tenant has a current and a standby signing key. */
-function complete(rows: readonly { state: string }[]): boolean {
-  return rows.some((row) => row.state === "current") && rows.some((row) => row.state === "standby");
+function complete(rows: readonly { state: string; alg: string }[]): boolean {
+  const live = rows.filter((row) => row.state === "current" || row.state === "standby");
+  // A live key older than ES384 is moved to it before the set is published.
+  return live.length === 2 && live.every((row) => row.alg === SIGNING_ALG);
 }

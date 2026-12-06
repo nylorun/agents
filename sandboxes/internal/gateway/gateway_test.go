@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"io"
 	"log/slog"
 	"net"
@@ -69,15 +70,24 @@ func (f *fakeRouter) serve(conn net.Conn) {
 	_ = conn.Close()
 }
 
-func rig(t *testing.T) (*httptest.Server, *fakeRouter, ed25519.PrivateKey) {
+// ticketKey is a 3072-bit RSA ticket key, made once for the package's tests.
+var ticketKey = sync.OnceValue(func() *rsa.PrivateKey {
+	key, err := rsa.GenerateKey(rand.Reader, ticket.MinRSABits)
+	if err != nil {
+		panic(err)
+	}
+	return key
+})
+
+func rig(t *testing.T) (*httptest.Server, *fakeRouter, *rsa.PrivateKey) {
 	t.Helper()
 	computer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get(Header)[:3]))
 	}))
 	t.Cleanup(computer.Close)
 	router := newFakeRouter(t, computer.Listener.Addr().String())
-	public, private, _ := ed25519.GenerateKey(rand.Reader)
-	s := &Server{Public: public, Atespace: "nylorun", Port: 8080, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	private := ticketKey()
+	s := &Server{Public: private.Public(), Atespace: "nylorun", Port: 8080, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Dial: func(ctx context.Context, actor, authority string) (net.Conn, error) {
 			return Connect(ctx, (&net.Dialer{}).DialContext, router.ln.Addr().String(), actor, authority)
 		}}
@@ -107,7 +117,9 @@ func TestTheGatewayTunnelsToTheComputer(t *testing.T) {
 
 func TestTheGatewayRefusesWithoutTheComputersTicket(t *testing.T) {
 	gw, _, private := rig(t)
+	_, ed, _ := ed25519.GenerateKey(rand.Reader)
 	for name, token := range map[string]string{
+		"eddsa":   ticket.Sign(ed, sbx, time.Now().Add(time.Minute)),
 		"none":    "",
 		"other":   ticket.Sign(private, "sbx-aaaaaaaaaaaaaaaa-g0", time.Now().Add(time.Minute)),
 		"expired": ticket.Sign(private, sbx, time.Now().Add(-time.Minute)),
@@ -132,7 +144,8 @@ func TestTheGatewayRefusesWithoutTheComputersTicket(t *testing.T) {
 }
 
 func TestARefusedTunnelIsABadGateway(t *testing.T) {
-	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	private := ticketKey()
+	public := private.Public()
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer ln.Close()
 	go func() {

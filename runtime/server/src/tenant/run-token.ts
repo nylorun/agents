@@ -1,5 +1,5 @@
 /**
- * Run tokens (gate trust): the ES256 JWT core mints for one advance's lease of a session.
+ * Run tokens (gate trust): the ES384 JWT core mints for one advance's lease of a session.
  * It is the only credential of a model call at the gates, and the credential of a session's
  * remote MCP calls. The gates take session, turn and agent from it, never from the body, and
  * check on every call that the lease it names is still the session's (`staleRun`).
@@ -10,18 +10,19 @@
  * revokes a live one (`signing-keys.ts`).
  *
  * ```text
- * header  { alg: ES256, typ: nylorun-run+jwt, kid }
+ * header  { alg: ES384, typ: nylorun-run+jwt, kid }
  * claims  { iss: urn:nylorun:tenant:<id>, aud: nylorun-gates, sub: <sessionId>,
  *           trn: <turnId>, agt: <root agentId>, epc: <lease epoch>, iat, exp, jti }
  * ```
  */
 import { randomUUID } from "node:crypto";
-import { errors, importJWK, jwtVerify } from "jose";
+import { errors, jwtVerify } from "jose";
 import { tenantTokenIssuer } from "@nylorun/core/contracts";
 import type { Keys } from "../keys/keys.js";
 import type { SessionStore } from "../store/types.js";
 import type { Lease } from "./context.js";
 import { clockToleranceSeconds, tokenKeyId } from "./jwt.js";
+import { importSigningPublicKey } from "./signing-keys.js";
 import { hostTuning } from "../tuning.js";
 
 export const RUN_TOKEN_TYP = "nylorun-run+jwt";
@@ -99,7 +100,7 @@ export type RunTokenVerdict =
   | { readonly ok: true; readonly claims: RunClaims }
   | { readonly ok: false; readonly reason: string };
 
-type PublicKey = Awaited<ReturnType<typeof importJWK>>;
+type PublicKey = Awaited<ReturnType<typeof importSigningPublicKey>>;
 
 /**
  * Public keys imported by key id. The key row is read on every verification, so a new key
@@ -127,13 +128,13 @@ export async function verifyRunToken(
   if (!row) return refused("key_unknown");
   let key = cache.get(kid);
   if (!key) {
-    key = await importJWK({ ...JSON.parse(row.publicJwk), alg: "ES256" }, "ES256");
+    key = await importSigningPublicKey(row);
     cache.set(kid, key);
   }
   let payload: Record<string, unknown>;
   try {
     const verified = await jwtVerify(raw, key, {
-      algorithms: ["ES256"],
+      algorithms: [row.alg],
       issuer: tenantTokenIssuer(tenantId),
       audience: RUN_TOKEN_AUD,
       typ: RUN_TOKEN_TYP,

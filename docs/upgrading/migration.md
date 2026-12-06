@@ -3,6 +3,27 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# ES384 and RS384 signatures, a P-384 egress CA and a TLS profile
+
+Nothing to do for most installations; the Runtime moves its own keys. See
+[Algorithms and TLS](../self-hosting/cryptography.md).
+
+- **Signing keys are ES384.** A Tenant's ES256 keys move to ES384 when it opens: a new ES384 key
+  signs, and the ES256 one verifies what it signed until the next rotation. Migration `0059`
+  allows both in `signing_keys.alg`. The JWKS lists P-384 keys with `alg: "ES384"`, and
+  `@nylorun/core`'s `PublicJwkSchema` and `SigningKeyViewSchema` take `ES384`/`P-384` too: a
+  verifier of the Runtime's tokens must accept ES384.
+- **Computer tickets are RS384** with an RSA-4096 key in a new Helm release. A release that kept
+  an Ed25519 ticket key keeps signing EdDSA with it.
+- **The egress CA is P-384.** A P-256 CA is replaced on its first use; each pod trusts the new
+  one from its next host-token renewal (within `keys.hostTokenTtlSeconds`).
+- **A TLS profile.** Every process prefers `SecP384r1MLKEM1024`, `X25519MLKEM768` and P-384 key
+  exchange and AES-256-GCM-SHA384 suites, and egress-gate terminates TLS 1.3 only. A server that
+  offers neither P-384 nor a post-quantum group (Postgres keeps `prime256v1` by default) fails
+  its handshake: add `secp384r1` to its groups, or set the Host tuning's `tls.profile` to
+  `default`.
+- **Node 24.22.3** in the runtime and Studio images.
+
 # Protocol 16–18 removed
 
 **Breaking.** A Host serves protocol 19 only: a protocol 16–18 client gets `426`, and

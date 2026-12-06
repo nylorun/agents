@@ -34,7 +34,7 @@ it("serves the JWKS with only the Tenant header", async () => {
   expect(open.status).toBe(200);
   const body = (await open.json()) as { keys: { kid: string; kty: string; crv: string }[] };
   expect(body.keys.length).toBeGreaterThan(0);
-  expect(body.keys[0]).toMatchObject({ kty: "EC", crv: "P-256" });
+  expect(body.keys[0]).toMatchObject({ kty: "EC", crv: "P-384" });
 });
 
 it("still checks a credential that is sent, and refuses an application key from a browser", async () => {

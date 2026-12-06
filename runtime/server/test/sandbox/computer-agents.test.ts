@@ -141,7 +141,7 @@ function computerHandle(name: string, local: SandboxHandle, root: string): Sandb
 }
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
   ticketKey = privateKey;
   const handlers = new Map<string, Promise<ReturnType<typeof computerHandler>>>();
   const handlerOf = (name: string) => {

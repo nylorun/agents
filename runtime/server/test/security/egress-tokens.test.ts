@@ -54,7 +54,7 @@ async function signed(overrides: Record<string, unknown> = {}, typ = EGRESS_TOKE
 describe("egress tokens", () => {
   it("round-trips: the claims name the sandbox, its host epoch and the pod", async () => {
     const grant = await mint();
-    expect(decodeProtectedHeader(grant.token)).toMatchObject({ alg: "ES256", typ: EGRESS_TOKEN_TYP });
+    expect(decodeProtectedHeader(grant.token)).toMatchObject({ alg: "ES384", typ: EGRESS_TOKEN_TYP });
     expect(Buffer.byteLength(grant.token)).toBeLessThan(1024);
     expect(grant.claims.expiresAt - Date.now()).toBeGreaterThan((egressTokenMaxTtlSeconds() - 5) * 1000);
     expect(await verify(grant.token)).toEqual({

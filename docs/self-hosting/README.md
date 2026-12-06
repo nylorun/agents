@@ -10,5 +10,6 @@ it never signs people in. Your identity provider and secret store plug in.
 | Run on Kubernetes with pod sandboxes | [Kubernetes](../deploy/kubernetes.md) (guided) and the [Helm chart](../../charts/nylorun-runtime/README.md) |
 | Choose or build the image a workspace's computer runs, and pull it from your own registry | [Computer images](./computer-images.md): what the Runtime adds, pre-pulling, mirrors, and a recipe for a coding computer |
 | Collect metrics, traces and audit events | [Observability](./observability.md) and [`examples/observability`](../../examples/observability/README.md) |
+| Know which algorithms sign the Runtime's tokens and which TLS its processes speak | [Algorithms and TLS](./cryptography.md): signing keys, computer tickets, the egress CA, the TLS profile and how to keep Node's defaults |
 | Upgrade between beta releases | [Compatibility](../compatibility.md), then the [migration notes](../upgrading/migration.md) |
 | Run your own harness, in any language | [Harness API](../reference/harness-api.md) and [`examples/harness-minimal`](../../examples/harness-minimal/README.md) |

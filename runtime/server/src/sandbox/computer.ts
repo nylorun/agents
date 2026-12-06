@@ -2,7 +2,8 @@
  * Computers in core: a pod Agent on an Agent Substrate cluster whose sandboxes
  * service renders computers (`NYLORUN_SANDBOX_GATEWAY_URL` set). Its engine runs no loop: its
  * sessions' runs go to the harness container, and its commands and files go through the sandbox
- * gateway with a ticket core signs here (`computer-ticket.key`, Ed25519).
+ * gateway with a ticket core signs here (`computer-ticket.key`: RS384 with an RSA key, EdDSA with
+ * an Ed25519 one, `sandbox/ticket-key.ts`).
  *
  * - `computerAccess` wakes the computer when it isn't running (as a turn start does), waits until
  *   the sandboxes service says it is ready (its wake-up probe answered), records its first contact
@@ -25,6 +26,7 @@ import { memorySandboxRecords } from "./records.js";
 import { recordSetup, setupFile, setupPlanOf, type SetupPlan, type SetupReport } from "./setup.js";
 import type { SandboxHandle } from "./types.js";
 import { hostTuning } from "../tuning.js";
+import { ticketAlgorithm, ticketDigest } from "./ticket-key.js";
 
 /** How a Tenant reaches its computers. */
 export interface TenantComputers {
@@ -38,20 +40,28 @@ export interface TenantComputers {
 
 export const TICKET_TTL_MS = 10 * 60_000;
 
-/** Reads `NYLORUN_COMPUTER_TICKET_KEY_FILE`'s key (PKCS #8 PEM, Ed25519). */
+/**
+ * Reads `NYLORUN_COMPUTER_TICKET_KEY_FILE`'s key: PEM, RSA (PKCS #1 or #8, at least 3072 bits)
+ * or Ed25519 (PKCS #8).
+ */
 export function loadTicketKey(path: string): KeyObject {
   const key = createPrivateKey(readFileSync(path, "utf8"));
-  if (key.asymmetricKeyType !== "ed25519") throw new Error(`${path} is not an Ed25519 key`);
+  try {
+    ticketAlgorithm(key);
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
   return key;
 }
 
-/** A computer ticket for sandbox `subject`, signed with `key`: a compact JWS (EdDSA). */
+/** A computer ticket for sandbox `subject`, signed with `key`: a compact JWS (RS384, or EdDSA). */
 export function signTicket(key: KeyObject, subject: string, expiresAt: number): string {
-  const header = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })).toString("base64url");
+  const alg = ticketAlgorithm(key);
+  const header = Buffer.from(JSON.stringify({ alg, typ: "JWT" })).toString("base64url");
   const body = Buffer.from(
     JSON.stringify({ aud: "nylorun-computer", sub: subject, exp: Math.floor(expiresAt / 1000) }),
   ).toString("base64url");
-  const signature = sign(null, Buffer.from(`${header}.${body}`), key).toString("base64url");
+  const signature = sign(ticketDigest(alg), Buffer.from(`${header}.${body}`), key).toString("base64url");
   return `${header}.${body}.${signature}`;
 }
 

@@ -22,7 +22,7 @@
 # /engine is the pod's engine bundled into one script plus the one native addon it loads
 #: 12 files instead of /app's ~30,000, which every pod start used to copy.
 
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG NODE_IMAGE=node:24.22.3-bookworm-slim
 
 # Every workspace manifest, so `npm ci` sees the lockfile's workspace layout. Files
 # only, so both the build and the target's deps can start from them.

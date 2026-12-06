@@ -90,7 +90,7 @@ function writable(path: string): void {
 /** Starts the gateway and the sandboxes service; `close` when the Tenant using them is closed. */
 export async function localComputers(options: LocalComputersOptions): Promise<LocalComputers> {
   const root = options.root;
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
   const env = options.env ?? { PATH: "/usr/local/bin:/usr/bin:/bin" };
   const directoryOf = (name: string) => join(root, name);
   const handlers = new Map<string, Promise<ReturnType<typeof computerHandler>>>();

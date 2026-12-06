@@ -1,14 +1,14 @@
 package computer
 
 import (
-	"crypto/ed25519"
-	"crypto/x509"
-	"encoding/pem"
+	"crypto"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/nylorun/agents/sandboxes/internal/ticket"
 )
 
 // Config is the agent's configuration, from the variables a computer's template carries: the
@@ -16,8 +16,9 @@ import (
 type Config struct {
 	// Port is NYLORUN_COMPUTER_PORT (8080).
 	Port int
-	// Public is NYLORUN_COMPUTER_TICKET_KEY, the ticket key's public half (SPKI PEM).
-	Public ed25519.PublicKey
+	// Public is NYLORUN_COMPUTER_TICKET_KEY, the ticket key's public half (SPKI PEM, RSA or
+	// Ed25519).
+	Public crypto.PublicKey
 	// NameFile is NYLORUN_COMPUTER_NAME_FILE, the file holding the actor's name.
 	NameFile string
 	// HarnessRoot is NYLORUN_HARNESS_ROOT (/harness): a disk root, beside the workspace.
@@ -95,19 +96,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return c, nil
 }
 
-// ParsePublic reads an Ed25519 public key, SPKI PEM.
-func ParsePublic(text string) (ed25519.PublicKey, error) {
-	block, _ := pem.Decode([]byte(text))
-	if block == nil {
-		return nil, errors.New("not PEM")
-	}
-	key, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return nil, err
-	}
-	public, ok := key.(ed25519.PublicKey)
-	if !ok {
-		return nil, errors.New("not an Ed25519 key")
-	}
-	return public, nil
+// ParsePublic reads the ticket key's public half, SPKI PEM: RSA (at least 3072 bits) or Ed25519.
+func ParsePublic(text string) (crypto.PublicKey, error) {
+	return ticket.ParsePublic(text)
 }

@@ -1,15 +1,15 @@
 /**
- * Host and egress tokens: the ES256 JWTs a pod sandbox's engine holds once its
+ * Host and egress tokens: the ES384 JWTs a pod sandbox's engine holds once its
  * join token is exchanged (`sandbox/join.ts`). Both name one sandbox and one host epoch; a
  * join, a relaunch, a loss, an expiry, a stop or a reset moves the epoch, and a token of an
  * older one is refused. Signed by the keys service with the Tenant's current signing key,
  * like run tokens, and told apart from them and from each other by `typ` and `aud`:
  *
  * ```text
- * host    { alg: ES256, typ: nylorun-host+jwt, kid }
+ * host    { alg: ES384, typ: nylorun-host+jwt, kid }
  *         { iss: urn:nylorun:tenant:<id>, aud: nylorun-harness-api, sub: <sandboxId>,
  *           sbx: <sandboxId>, epc: <host epoch>, pod: <pod UID>, iat, exp, jti }
- * egress  { alg: ES256, typ: nylorun-egress+jwt, kid }
+ * egress  { alg: ES384, typ: nylorun-egress+jwt, kid }
  *         { iss: urn:nylorun:tenant:<id>, aud: nylorun-egress,
  *           sbx: <sandboxId>, epc: <host epoch>, pod: <pod UID>, iat, exp, jti }
  * ```
@@ -24,11 +24,12 @@
  * pod its pod, and the sandbox neither lost, expired nor deleted.
  */
 import { randomUUID } from "node:crypto";
-import { errors, importJWK, jwtVerify } from "jose";
+import { errors, jwtVerify } from "jose";
 import { tenantTokenIssuer } from "@nylorun/core/contracts";
 import type { Keys } from "../keys/keys.js";
 import type { SessionStore } from "../store/types.js";
 import { clockToleranceSeconds, tokenKeyId } from "./jwt.js";
+import { importSigningPublicKey } from "./signing-keys.js";
 import { hostTuning } from "../tuning.js";
 
 export const HOST_TOKEN_TYP = "nylorun-host+jwt";
@@ -149,7 +150,7 @@ export type HostTokenVerdict =
   | { readonly ok: true; readonly claims: HostClaims }
   | { readonly ok: false; readonly reason: string };
 
-type PublicKey = Awaited<ReturnType<typeof importJWK>>;
+type PublicKey = Awaited<ReturnType<typeof importSigningPublicKey>>;
 /** Public keys imported by key id; the key row is still read on every verification. */
 export type HostTokenKeyCache = Map<string, PublicKey>;
 
@@ -179,13 +180,13 @@ export async function verifyHostToken(
   if (!row) return refused("key_unknown");
   let key = cache.get(kid);
   if (!key) {
-    key = await importJWK({ ...JSON.parse(row.publicJwk), alg: "ES256" }, "ES256");
+    key = await importSigningPublicKey(row);
     cache.set(kid, key);
   }
   let payload: Record<string, unknown>;
   try {
     const verified = await jwtVerify(raw, key, {
-      algorithms: ["ES256"],
+      algorithms: [row.alg],
       issuer: tenantTokenIssuer(tenantId),
       audience: aud,
       typ,

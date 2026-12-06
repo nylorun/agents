@@ -104,7 +104,7 @@ export interface Keys {
   /** The egress CA's certificate (PEM), creating the CA when the Tenant has none. */
   egressCa(): Promise<string>;
   /**
-   * A short-lived leaf for `host` and the caller's P-256 public key (SPKI PEM), signed by the
+   * A short-lived leaf for `host` and the caller's P-384 public key (SPKI PEM), signed by the
    * egress CA. The leaf's private key never reaches keys; the CA's never leaves it.
    */
   signEgressLeaf(host: string, publicKey: string): Promise<string>;
@@ -163,7 +163,7 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
       const row = await store.tx((t) => signingKeys.ensure(t, key));
       const signer = await signingKeys.privateKey(row, key);
       const token = await new SignJWT({ ...request.claims })
-        .setProtectedHeader({ alg: "ES256", typ: request.typ, kid: signer.id })
+        .setProtectedHeader({ alg: signer.alg, typ: request.typ, kid: signer.id })
         .sign(signer.key);
       return { token, keyId: signer.id };
     },

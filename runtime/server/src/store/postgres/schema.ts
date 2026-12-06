@@ -653,7 +653,8 @@ export const signingKeys = nylorun.table(
   {
     id: textC().notNull(),
     state: text({ enum: ["standby", "current", "previous", "revoked"] }).notNull(),
-    alg: text({ enum: ["ES256"] }).notNull(),
+    /** ES384; ES256 for keys made before ES384. */
+    alg: text({ enum: ["ES384", "ES256"] }).notNull(),
     /** JSON text of the public JWK. */
     publicJwk: text().notNull(),
     kekId: text().notNull(),
@@ -672,7 +673,7 @@ export const signingKeys = nylorun.table(
       "signing_keys_state_check",
       sql`state IN ('standby', 'current', 'previous', 'revoked')`,
     ),
-    check("signing_keys_alg_check", sql`alg = 'ES256'`),
+    check("signing_keys_alg_check", sql`alg IN ('ES384', 'ES256')`),
     uniqueIndex("signing_keys_one_standby").on(t.state, t.tenantId).where(sql`state = 'standby'`),
     uniqueIndex("signing_keys_one_current").on(t.state, t.tenantId).where(sql`state = 'current'`),
     uniqueIndex("signing_keys_one_previous").on(t.state, t.tenantId).where(sql`state = 'previous'`),

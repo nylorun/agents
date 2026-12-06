@@ -85,6 +85,7 @@ import { httpSandboxesClient } from "../sandbox/pods/client.js";
 import { createCredentialProvider } from "../gates/credential-provider.js";
 import { retry } from "../retry.js";
 import { hostTuning, useHostTuning } from "../tuning.js";
+import { applyTlsProfile } from "../tls-profile.js";
 import { useHostIdentity } from "../vault/host-identity.js";
 import { useWorkloadToken } from "../vault/workload-token.js";
 import { startTelemetry, type StartedTelemetry } from "../telemetry/setup.js";
@@ -292,6 +293,8 @@ export async function main(): Promise<void> {
   const stack = parseStackConfig(process.env, process.argv.slice(2));
   // Read once, before any service starts: each reads the parts it uses where it uses them.
   if (stack.tuning) useHostTuning(stack.tuning.values, stack.tuning.overrides);
+  // Before any connection: every client and server without TLS settings of its own takes these.
+  applyTlsProfile(hostTuning().tls.profile);
   useWorkloadToken(stack.workloadToken ?? {});
   useHostIdentity(stack.modelHostIdentity ?? []);
   if (stack.services.has("gates") || stack.services.has("keys") || stack.services.has("egress"))

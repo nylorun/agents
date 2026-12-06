@@ -15,6 +15,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"time"
+
+	"github.com/nylorun/agents/sandboxes/internal/tlsprofile"
 )
 
 // Route is one TLS listener and the upstream it forwards to.
@@ -64,7 +66,7 @@ func (s *Server) Run(ctx context.Context) error {
 		server := &http.Server{
 			Handler:           Proxy(route.Upstream, s.Log),
 			ReadHeaderTimeout: 10 * time.Second,
-			TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{s.Cert}},
+			TLSConfig:         tlsprofile.Apply(&tls.Config{Certificates: []tls.Certificate{s.Cert}}),
 		}
 		servers = append(servers, server)
 		s.Log.Info("edge listening", "route", route.Name, "listen", route.Listen, "upstream", route.Upstream.String())

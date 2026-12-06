@@ -210,6 +210,17 @@ describe("egress-gate credentials", () => {
     expect(JSON.stringify(logs)).not.toContain("real-");
   });
 
+  it("terminates with TLS 1.3 only", async () => {
+    vault.set("api.bound.test", { status: "released", header: "Authorization", value: "Bearer real-1", credentialId: "cred_1" });
+    const proxy = await gate();
+    const secure = await tlsThrough((await connectThrough(proxy, "api.bound.test:443")).socket, "api.bound.test");
+    expect(secure.getProtocol()).toBe("TLSv1.3");
+    secure.destroy();
+    const { socket } = await connectThrough(proxy, "api.bound.test:443");
+    const old = tlsConnect({ socket, servername: "api.bound.test", ca: egressCa.certificate, maxVersion: "TLSv1.2" });
+    await expect(once(old, "secureConnect")).rejects.toThrow();
+  });
+
   it("sets any header the credential names, with no tool-specific code", async () => {
     vault.set("api.bound.test", { status: "released", header: "PRIVATE-TOKEN", value: "glpat-secret", credentialId: "cred_2" });
     const proxy = await gate();

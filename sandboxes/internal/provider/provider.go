@@ -39,6 +39,8 @@ import (
 	credprovider "go.ate.dev/substrate/api/credprovider/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/nylorun/agents/sandboxes/internal/tlsprofile"
 )
 
 // DefaultName is the provider's name: the host of its references.
@@ -290,7 +292,7 @@ func (s *Server) client(kind, ca string) (*http.Client, error) {
 	if c, ok := s.clients[key]; ok {
 		return c, nil
 	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	tlsConfig := tlsprofile.Apply(&tls.Config{})
 	if strings.TrimSpace(ca) != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(ca)) {

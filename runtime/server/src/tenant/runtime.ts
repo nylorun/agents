@@ -26,7 +26,7 @@ import type { ModelGate } from "../gates/model-gate.js";
 import { tenantModelGate } from "../gates/in-process.js";
 import type { SessionStore } from "../store/types.js";
 import { createKekFile, readVaultKek } from "../vault/kek.js";
-import { SigningKeys } from "./signing-keys.js";
+import { SIGNING_ALG, SigningKeys } from "./signing-keys.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { VaultService, type AuthorizeResult } from "../vault/service.js";
 import { McpPool } from "../mcp/pool.js";
@@ -539,6 +539,8 @@ export class TenantRuntime implements TenantHandle {
       };
       if (local) await local.start(workers.handlers);
       await execution.armSweep(config.tenantId);
+      // Signing keys made before ES384 move to it at open, not at the next signing.
+      void upgradeSigningKeys(ctx);
       return new TenantRuntime(
         ctx,
         envelope,
@@ -682,6 +684,23 @@ export class TenantRuntime implements TenantHandle {
       }
     }
     if (failure) throw failure.error;
+  }
+}
+
+/**
+ * Moves the Tenant's signing keys to ES384 when its current or standby key is older
+ * (`SigningKeys.ensure`, through the keys service). A Tenant with no keys gets none here; one
+ * that fails is moved at its next signing.
+ */
+async function upgradeSigningKeys(ctx: TenantContext): Promise<void> {
+  try {
+    const live = await ctx.store.tx((t) => t.signingKeys(["standby", "current"]));
+    if (live.some((row) => row.alg !== SIGNING_ALG)) await ctx.keys.ensureSigningKeys();
+  } catch (error) {
+    if (ctx.closing || ctx.closed) return;
+    ctx.config.logger.warn("signing keys move to ES384 at the next signing instead", {
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 

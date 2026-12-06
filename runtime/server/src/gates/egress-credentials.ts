@@ -255,7 +255,8 @@ export function credentialTerminator(options: {
       client.write(CONNECT_ESTABLISHED);
       const tls = new TLSSocket(client as Socket, {
         isServer: true,
-        secureContext: createSecureContext({ key: leaf.key, cert: leaf.cert }),
+        // Sandbox tools all speak TLS 1.3: the hop the gate terminates takes nothing older.
+        secureContext: createSecureContext({ key: leaf.key, cert: leaf.cert, minVersion: "TLSv1.3" }),
         ALPNProtocols: ["http/1.1"],
       });
       terminated.set(tls, { sandboxId, host, agent, tally, ...(target.provider ? { provider: target.provider } : {}) });

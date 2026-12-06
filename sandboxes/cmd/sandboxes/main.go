@@ -425,7 +425,7 @@ func runGateway(log *slog.Logger, args []string) error {
 	listen := fs.String("listen", ":4400", "address")
 	atespace := fs.String("atespace", os.Getenv("NYLORUN_SUBSTRATE_ATESPACE"), "the Tenant's atespace")
 	port := fs.Int("computer-port", config.DefaultComputerPort, "the engine's port in a computer")
-	key := fs.String("ticket-key", envOr("NYLORUN_COMPUTER_TICKET_KEY_FILE", "/run/nylorun/computer/ticket.key"), "the ticket key (PKCS #8 PEM Ed25519)")
+	key := fs.String("ticket-key", envOr("NYLORUN_COMPUTER_TICKET_KEY_FILE", "/run/nylorun/computer/ticket.key"), "the ticket key (PEM, RSA of at least 3072 bits or Ed25519)")
 	router := fs.String("router", "atenet-router.ate-system.svc:8444", "atenet-router's CONNECT listener")
 	routerName := fs.String("router-name", "atenet-router.ate-system.svc", "the name its certificate is checked against")
 	credential := fs.String("credential-bundle", "/run/router-client/credential-bundle.pem", "this pod's podidentity certificate and key")

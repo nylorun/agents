@@ -4,7 +4,7 @@
  * Minted and verified by `tenant/host-token.ts`, the one place host and egress tokens are made:
  *
  * ```text
- * header  { alg: ES256, typ: nylorun-egress+jwt, kid }
+ * header  { alg: ES384, typ: nylorun-egress+jwt, kid }
  * claims  { iss: urn:nylorun:tenant:<id>, aud: nylorun-egress, sbx: <sandboxId>,
  *           epc: <host epoch>, pod: <pod UID>, iat, exp, jti }
  * ```

@@ -68,7 +68,7 @@ describe("run tokens", () => {
 
   it("round-trips: the claims name the lease's session, turn, root agent and epoch", async () => {
     const grant = await runs.run("rt-session", { agentId: "bot", turnId: "turn-7" });
-    expect(decodeProtectedHeader(grant.token)).toMatchObject({ alg: "ES256", typ: RUN_TOKEN_TYP });
+    expect(decodeProtectedHeader(grant.token)).toMatchObject({ alg: "ES384", typ: RUN_TOKEN_TYP });
     expect(Buffer.byteLength(grant.token)).toBeLessThan(1024);
     expect(grant.claims.expiresAt - Date.now()).toBeGreaterThan((RUN_TOKEN_TTL_SECONDS - 5) * 1000);
     expect(await verify(grant.token)).toEqual({

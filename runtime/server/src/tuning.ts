@@ -543,6 +543,14 @@ export const HostTuningSchema = z
       turnCacheSize: count(1_024),
       retryMs: ms(1_000),
     }),
+    /** TLS: every process's defaults (`tls-profile.ts`). */
+    tls: group({
+      /**
+       * `cnsa`: post-quantum hybrid and P-384 key exchange, AES-256-GCM-SHA384 suites, TLS 1.2 at
+       * least. `default`: Node's own defaults, for a host that offers none of those.
+       */
+      profile: z.enum(["cnsa", "default"]).default("cnsa"),
+    }),
     /**
      * Our engine (`createHarness` in `@nylorun/harness`): each left out is the engine's default.
      * A harness host passes these to the engine it runs.
@@ -722,7 +730,7 @@ export function parseHostTuning(raw: string | undefined): { tuning: HostTuning; 
 }
 
 /** The groups a pod's engine reads. */
-const POD_GROUPS = ["harness", "engine"] as const;
+const POD_GROUPS = ["harness", "engine", "tls"] as const;
 
 /**
  * The longest environment variable value the sandboxes service puts in a pod's spec (its `env`
@@ -759,8 +767,8 @@ export function useHostTuning(tuning: HostTuning, set?: Record<string, unknown>)
 }
 
 /**
- * `NYLORUN_TUNING` for a pod sandbox's engine: the `harness` and `engine` groups the operator
- * set, or nothing when they set neither.
+ * `NYLORUN_TUNING` for a pod sandbox's engine: the `harness`, `engine` and `tls` groups the
+ * operator set, or nothing when they set none.
  */
 export function podTuningEnv(): Record<string, string> {
   const pod = overrides && podTuningOf(overrides);
