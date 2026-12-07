@@ -19,7 +19,12 @@ import { EVENT_CATALOG, RUNTIME_LIMIT_DEFAULTS, ToolCompletedPayloadSchema } fro
 import { Agent } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
-import type { SessionCredential, SessionCredentialTarget, SessionVariable } from "../../src/gates/credential-provider.js";
+import type {
+  SessionCredential,
+  SessionCredentialTarget,
+  SessionVariable,
+  UnavailableSessionVariable,
+} from "../../src/gates/credential-provider.js";
 import {
   isPostQuantumGroup,
   sessionEgressRecorder,
@@ -30,7 +35,7 @@ import {
 import { inProcessModelGate } from "../../src/gates/in-process.js";
 import type { ModelGateRequest } from "../../src/gates/model-gate.js";
 import { credentialMissingRecorder, type CredentialMissingFacts } from "../../src/gates/credential-missing.js";
-import { releaseSessionVariable } from "../../src/gates/tenant-vaults.js";
+import { releaseSessionVariable, sessionVariableFor } from "../../src/gates/tenant-vaults.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
 import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/mcp/connect.js";
 import { McpPool } from "../../src/mcp/pool.js";
@@ -48,6 +53,7 @@ const quiet = { info() {}, warn() {}, error() {} };
 function stubProvider(answers: {
   credential?: (target: SessionCredentialTarget, sessionId: string) => SessionCredential;
   variables?: (sessionId: string) => readonly SessionVariable[];
+  unavailable?: (sessionId: string) => readonly UnavailableSessionVariable[];
 }) {
   const asked: { tenantId: string; sessionId: string; target: SessionCredentialTarget }[] = [];
   const dropped: { sessionId: string; target: SessionCredentialTarget }[] = [];
@@ -59,7 +65,10 @@ function stubProvider(answers: {
         asked.push({ tenantId, sessionId, target });
         return answers.credential?.(target, sessionId) ?? { status: "none" as const };
       },
-      sessionVariables: async (_tenantId: string, sessionId: string) => answers.variables?.(sessionId) ?? [],
+      sessionVariables: async (_tenantId: string, sessionId: string) => ({
+        variables: answers.variables?.(sessionId) ?? [],
+        unavailable: answers.unavailable?.(sessionId) ?? [],
+      }),
       dropSessionCredential: (_tenantId: string, sessionId: string, target: SessionCredentialTarget) =>
         void dropped.push({ sessionId, target }),
     },
@@ -194,6 +203,96 @@ describe("a provider variable egress-gate sets", () => {
     const found = stubProvider({ variables, credential: () => ({ status: "found", value: "Bearer ghp_1" }) });
     await releaseSessionVariable(found.provider, "tn_1", ["ses_b"], "api.github.com", missing);
     expect(reported).toHaveLength(2);
+  });
+});
+
+describe("a provider variable the session's workspace can't use", () => {
+  const unavailable = (sessionId: string): readonly UnavailableSessionVariable[] =>
+    sessionId === "ses_b"
+      ? [
+          { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" },
+          { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value", vault: "team" },
+          { name: "LINEAR_KEY", hosts: ["*.linear.app"], header: "X-Api-Key", reason: "needs_sign_in", vault: "ops" },
+        ]
+      : [];
+  const reports = () => {
+    const reported: { sessionId: string; facts: CredentialMissingFacts }[] = [];
+    return { reported, missing: (sessionId: string, facts: CredentialMissingFacts) => void reported.push({ sessionId, facts }) };
+  };
+
+  it("refuses a request that sends its stand-in in its header, naming it, and reports it with its reason and vault", async () => {
+    const { provider, asked } = stubProvider({ unavailable });
+    const { reported, missing } = reports();
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_a", "ses_b"], "registry.npmjs.org", missing, {
+        authorization: "Bearer nylorun_managed",
+      }),
+    ).toEqual({
+      status: "refused",
+      reason: CREDENTIAL_UNAVAILABLE,
+      message: "NPM_TOKEN is not available for registry.npmjs.org: no vault of this session's workspace has a value for it",
+    });
+    // Its own header, by its name, and a stand-in sent as the whole value.
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_b"], "api.linear.app", missing, { "x-api-key": "nylorun_managed" }),
+    ).toMatchObject({ status: "refused", reason: CREDENTIAL_UNAVAILABLE, message: expect.stringContaining("LINEAR_KEY") });
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_b"], "api.vercel.com", missing, { authorization: ["token nylorun_managed"] }),
+    ).toMatchObject({ status: "refused", reason: CREDENTIAL_UNAVAILABLE });
+    expect(reported).toEqual([
+      { sessionId: "ses_b", facts: { kind: "variable", name: "NPM_TOKEN", host: "registry.npmjs.org", reason: "needs_value", vault: "team" } },
+      { sessionId: "ses_b", facts: { kind: "variable", name: "LINEAR_KEY", host: "api.linear.app", reason: "needs_sign_in", vault: "ops" } },
+      { sessionId: "ses_b", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.com", reason: "none" } },
+    ]);
+    // Never asked for a value it does not have.
+    expect(asked).toEqual([]);
+  });
+
+  it("lets a request that doesn't send its stand-in go as it is, reporting nothing", async () => {
+    const { provider } = stubProvider({ unavailable });
+    const { reported, missing } = reports();
+    for (const headers of [
+      undefined,
+      {},
+      { authorization: "Bearer someone-elses-token" },
+      // The stand-in in another header than the variable's is not this variable's.
+      { "x-api-key": "nylorun_managed" },
+    ])
+      expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "registry.npmjs.org", missing, headers)).toEqual({
+        status: "none",
+      });
+    // A host none of its hosts holds is none too.
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_b"], "npmjs.org", missing, { authorization: "Bearer nylorun_managed" }),
+    ).toEqual({ status: "none" });
+    expect(reported).toEqual([]);
+  });
+
+  it("gives way to a variable a running session may use for the same host", async () => {
+    const { provider, asked } = stubProvider({
+      // ses_a's workspace can't use NPM_TOKEN; ses_b's holds a value for its own NPM_TOKEN.
+      unavailable: (sessionId) => (sessionId === "ses_a" ? unavailable("ses_b") : []),
+      variables: (sessionId) =>
+        sessionId === "ses_b" ? [{ name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization" }] : [],
+      credential: () => ({ status: "found", value: "Bearer npm_1" }),
+    });
+    const { reported, missing } = reports();
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_a", "ses_b"], "registry.npmjs.org", missing, {
+        authorization: "Bearer nylorun_managed",
+      }),
+    ).toMatchObject({ status: "released", header: "Authorization", name: "NPM_TOKEN", sessionId: "ses_b" });
+    expect(asked).toHaveLength(1);
+    expect(reported).toEqual([]);
+    expect(await sessionVariableFor(provider, "tn_1", ["ses_a", "ses_b"], "registry.npmjs.org")).toMatchObject({
+      sessionId: "ses_b",
+      variable: { name: "NPM_TOKEN" },
+    });
+    expect(await sessionVariableFor(provider, "tn_1", ["ses_a"], "registry.npmjs.org")).toMatchObject({
+      sessionId: "ses_a",
+      unavailable: true,
+      variable: { name: "NPM_TOKEN", reason: "needs_value", vault: "team" },
+    });
   });
 });
 
@@ -880,5 +979,46 @@ describe("credential.missing", () => {
       expect.objectContaining({ turnId: "turn-1", payload: { ...facts, host: "uploads.github.com" } }),
       expect.objectContaining({ turnId: "turn-2", payload: facts }),
     ]);
+  });
+
+  it("is written once for a command that keeps sending an unavailable variable's stand-in, and never with a value", async () => {
+    const store = await createTestSessionStore();
+    stores.push(store);
+    await store.tx((t) =>
+      t.put("sessions", "ses_1", {
+        id: "ses_1",
+        agentId: "bot",
+        ownerUserId: "user-1",
+        manifest: { id: "bot" },
+        manifestHash: "h",
+        status: "running",
+        activeTurnId: "turn-1",
+        creation: {},
+      }),
+    );
+    const { provider } = stubProvider({
+      unavailable: () => [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization", reason: "needs_value", vault: "team" }],
+    });
+    const record = credentialMissingRecorder(store, quiet);
+    const headers = { authorization: "Bearer nylorun_managed" };
+    const refusals = [];
+    for (let i = 0; i < 3; i += 1)
+      refusals.push(await releaseSessionVariable(provider, "tn_1", ["ses_1"], "api.github.com", record, headers));
+    expect(new Set(refusals.map((refusal) => JSON.stringify(refusal))).size).toBe(1);
+    const missing = async () =>
+      (await store.record().readRange(store.tenantId, "ses_1", 0, 100)).map((row) => row.body).filter((event) => event.type === "credential.missing");
+    await vi.waitFor(async () => expect(await missing()).toHaveLength(1));
+    // A public request to the host in between writes nothing.
+    await releaseSessionVariable(provider, "tn_1", ["ses_1"], "api.github.com", record, {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const events = await missing();
+    expect(events).toEqual([
+      expect.objectContaining({
+        turnId: "turn-1",
+        payload: { kind: "variable", name: "GH_TOKEN", host: "api.github.com", reason: "needs_value", vault: "team" },
+      }),
+    ]);
+    // Neither the event nor the refusal carries anything but the stand-in's name: never a value.
+    expect(JSON.stringify([events, refusals])).not.toMatch(/nylorun_managed|Bearer/);
   });
 });

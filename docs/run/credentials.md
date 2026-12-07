@@ -185,7 +185,12 @@ On a Host whose operator runs a credential provider for sessions (Host feature
 provider gives for the session, and a shell variable the provider lists for the session is
 released only to the hosts it names. The workspace's own secret still wins. When the provider
 fails, the call is refused with `credential_unavailable`; a `401` or `403` on a credential it gave
-asks it again and retries once. Each credentialed request is an
+asks it again and retries once. A variable the provider says the session's workspace can't use
+(no vault the workspace attaches holds it, or the one that does has no value) is still set to
+`nylorun_managed`, so a script runs; a request that sends it to one of its hosts is refused with
+`credential_unavailable`, a message naming the variable, and a
+[`credential.missing`](events.md#egress-payloads) event with the reason and vault. A request to
+that host without it goes as it was sent. Each credentialed request is an
 [`egress.request`](events.md#egress-payloads) event. See
 [A session's credentials](../self-hosting/docker-compose.md#a-sessions-credentials).
 

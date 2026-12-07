@@ -3823,9 +3823,10 @@ export const ToolPolicyFactSchema = z
   .passthrough();
 /**
  * Why the Host's credential provider had no credential for a session's request, as it said so in
- * its `404 not_found` answer: `none`, no vault of the session's workspace has one; `needs_sign_in`,
- * the vault named has one nobody signed in to; `needs_value`, the vault named has one without a
- * value. The Runtime passes it on as the provider said it, and never interprets it.
+ * its `404 not_found` answer or its `session/variables` answer's `unavailable` list: `none`, no
+ * vault the session's workspace attaches has one (an org vault may); `needs_sign_in`, the vault
+ * named has one nobody signed in to; `needs_value`, the vault named has one without a value. The
+ * Runtime passes it on as the provider said it, and never interprets it.
  */
 export const CREDENTIAL_MISSING_REASONS = ["none", "needs_sign_in", "needs_value"] as const;
 export type CredentialMissingReason = (typeof CREDENTIAL_MISSING_REASONS)[number];
@@ -4195,10 +4196,14 @@ export const EgressRequestPayloadSchema = z
   .passthrough();
 /**
  * `credential.missing` (Host feature `session-credentials`): a sandbox's request to a host one of
- * the session's variables from the credential provider may be set on went without it, since the
- * provider had no value for it (its `404 not_found`). Written by egress-gate once per turn, variable
- * and host. `reason` and `vault` are the provider's, when it gave them; `plugin` and `skill` the
- * ones that declare the variable, when the Runtime knows. Never a value.
+ * the session's variables from the credential provider may be set on went without it. Either the
+ * provider listed the variable as unavailable to the session's workspace (`session/variables`
+ * `unavailable`: no vault the workspace attaches holds it, or the one that does has no value) and
+ * the request sent its stand-in in the variable's header, which egress-gate then refuses
+ * (`credential_unavailable`); or the provider listed it but had no value when asked (its
+ * `404 not_found`). Written by egress-gate once per turn, variable and host. `reason` and `vault`
+ * are the provider's, when it gave them; `plugin` and `skill` the ones that declare the variable,
+ * when the Runtime knows. Never a value.
  */
 export const CredentialMissingPayloadSchema = z
   .object({

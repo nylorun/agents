@@ -1915,7 +1915,7 @@ and has `credentialProvider.timeoutMs` to answer:
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `POST <url>/v1/session/variables` | `{ "tenantId", "sessionId" }` | `{ "variables": [{ "name", "hosts", "header"? }] }`: each variable the session's commands see, the hosts its value may go to (exact names or `*.<suffix>` patterns) and the header it goes in (`Authorization` when not named) |
+| `POST <url>/v1/session/variables` | `{ "tenantId", "sessionId" }` | `{ "variables": [{ "name", "hosts", "header"? }], "unavailable"?: [{ "name", "hosts", "header"?, "reason", "vault"? }] }`: each variable the session's commands see, the hosts its value may go to (exact names or `*.<suffix>` patterns) and the header it goes in (`Authorization` when not named). `unavailable` lists the variables the session's workspace can't use: `reason` `none` when an org vault holds one but none the workspace attaches, or `needs_value` or `needs_sign_in` with the `vault`, the first attached vault holding it, which has no value. A name is in one list only. Names, hosts and header only, never a value |
 | `POST <url>/v1/session/credential` | `{ "tenantId", "sessionId", "target" }` | For `{ "kind": "mcp", "url" }`, `{ "headers": { ... } }`; for `{ "kind": "model", "provider" }`, `{ "apiKey" }`; for `{ "kind": "variable", "name", "host" }`, `{ "value" }`, the whole header value. Each may add `"expiresAt"`, an ISO time. `404 { "code": "not_found", "reason"?, "vault"? }` when there is none: `reason` is `none`, `needs_sign_in` or `needs_value`, and `vault` names the vault whose credential is not ready |
 
 - **MCP servers.** A remote MCP server that no secret of the workspace's vault matches by URL is
@@ -1929,6 +1929,17 @@ and has `credentialProvider.timeoutMs` to answer:
   variable's header with the value `{ "kind": "variable" }` answers. A variable with no hosts is
   never sent anywhere. When several sessions run in a workspace at once, the first (by id) whose
   variable lists the host is asked.
+- **Unavailable variables.** Each variable in `unavailable` is set to the same stand-in, so a
+  script runs as if it were there, and its hosts pass and are terminated the same way. When no
+  session's variable may be set on a host but an unavailable one's hosts hold it, a request whose
+  variable's header (`Authorization` when not named) contains `nylorun_managed` is refused: a `502`
+  whose body names the variable and says no vault of the session's workspace has a value for it,
+  `egress_credential_refused` with `credential_unavailable` in the gateway's log, and a
+  [`credential.missing`](../run/events.md#egress-payloads) event with the `reason` and `vault`. A
+  request that doesn't send the stand-in, such as a public one, goes on as it was sent. A provider
+  that sends no `unavailable` (one older than this) changes nothing. Entries are read as
+  `variables`' are; one with another `reason`, or a name `variables` holds, is dropped, and a
+  `vault` that is not a short name is left out.
 - **The model.** `PUT /v1/tenant/model` with `auth: { "type": "provider" }` (only on a Host with
   the feature, else `400`) keeps no key: each model call asks for `{ "kind": "model", "provider" }`
   for the session it belongs to. A provider test (`POST /v1/tenant/providers/{provider}/test`) is `409`, since there
@@ -1941,7 +1952,8 @@ and has `credentialProvider.timeoutMs` to answer:
   `egress_credential_refused` in the gateway's log. A model or variable credential the provider
   doesn't have (`404`) is refused the same way, not retryable for the model; a variable's is also
   a [`credential.missing`](../run/events.md#egress-payloads) event on the session, once per turn,
-  variable and host, with the provider's `reason` and `vault`.
+  variable and host, with the provider's `reason` and `vault`, as is a request that sends an
+  unavailable variable's stand-in.
 - **Cache.** Answers are kept in memory, per process, by tenant, session and target, for
   `credentialProvider.sessionCacheMs` or until `expiresAt` when that comes first; never after.
   Concurrent asks for the same one share a request, a failure is kept `credentialProvider.retryMs`,

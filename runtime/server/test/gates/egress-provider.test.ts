@@ -17,7 +17,14 @@ import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { EgressCredentialRelease, EgressCredentials } from "../../src/gates/egress-credentials.js";
 import type { EgressRequestFacts } from "../../src/gates/egress-request.js";
-import { createCredentialProvider, PROVIDER_HEADERS } from "../../src/gates/credential-provider.js";
+import {
+  createCredentialProvider,
+  PROVIDER_HEADERS,
+  type SessionVariable,
+  type UnavailableSessionVariable,
+} from "../../src/gates/credential-provider.js";
+import type { CredentialMissingFacts } from "../../src/gates/credential-missing.js";
+import { releaseSessionVariable, sessionVariableFor } from "../../src/gates/tenant-vaults.js";
 import {
   isEgressBlocked,
   startEgressGate,
@@ -528,5 +535,59 @@ describe("egress-gate and the credential provider", () => {
     // Never outside the Tenant's egress ceiling, and never on port 80.
     expect((await connectThrough(proxy, "not-ceiling.test:443")).status).toBe(403);
     expect((await connectThrough(proxy, "api.vercel.test:80")).status).toBe(403);
+  });
+  it("refuses a request that sends the stand-in of a variable the workspace can't use, naming it, and passes any other", async () => {
+    const unavailable: UnavailableSessionVariable[] = [
+      { name: "VERCEL_TOKEN", hosts: ["api.vercel.test"], header: "Authorization", reason: "needs_value", vault: "team" },
+    ];
+    let available: SessionVariable[] = [];
+    const sessions = {
+      sessionVariables: async () => ({ variables: available, unavailable }),
+      sessionCredential: async () => ({ status: "found" as const, value: "Bearer from-provider" }),
+    };
+    const missing: { sessionId: string; facts: CredentialMissingFacts }[] = [];
+    const proxy = await gate(
+      { ceiling: ["api.vercel.test", "plain.test"] },
+      {
+        credentials: {
+          keyed: async (_sandboxId, host) => (await sessionVariableFor(sessions, "tn_1", ["ses_1"], host)) !== undefined,
+          release: (_sandboxId, host, headers) =>
+            releaseSessionVariable(sessions, "tn_1", ["ses_1"], host, (sessionId, facts) => void missing.push({ sessionId, facts }), headers),
+        },
+      },
+    );
+    // Not in network.allow: let through and terminated, since a session's variable names it.
+    const { status, socket } = await connectThrough(proxy, "api.vercel.test:443");
+    expect(status).toBe(200);
+    const secure = await tlsThrough(socket, "api.vercel.test");
+    const refused = await send(secure, "api.vercel.test", "/v2/user", { authorization: "Bearer nylorun_managed" });
+    expect(refused.status).toBe(502);
+    expect(refused.body).toBe(
+      "egress-gate: VERCEL_TOKEN is not available for api.vercel.test: no vault of this session's workspace has a value for it\n",
+    );
+    expect(upstreamReceived).toEqual([]);
+    expect(missing).toEqual([
+      { sessionId: "ses_1", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.test", reason: "needs_value", vault: "team" } },
+    ]);
+    expect(logs).toContainEqual({
+      message: "egress_credential_refused",
+      fields: { status: 502, reason: "credential_unavailable", sandboxId: "sbx_1", host: "api.vercel.test" },
+    });
+    // A public request to the same host, on the same connection, goes as it was sent.
+    const passed = await send(secure, "api.vercel.test", "/v2/public", { "x-trace": "1" });
+    expect(passed.body).toBe("from upstream");
+    expect(upstreamReceived.at(-1)).toMatchObject({ url: "/v2/public", headers: { "x-trace": "1" } });
+    expect(upstreamReceived.at(-1)!.headers.authorization).toBeUndefined();
+    const own = await send(secure, "api.vercel.test", "/v2/own", { authorization: "Bearer its-own" });
+    expect(own.body).toBe("from upstream");
+    expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer its-own");
+    expect(missing).toHaveLength(1);
+    // A variable the session may use for the host wins: its value is set.
+    available = [{ name: "VERCEL_TOKEN_2", hosts: ["api.vercel.test"], header: "Authorization" }];
+    const released = await send(secure, "api.vercel.test", "/v2/user", { authorization: "Bearer nylorun_managed" });
+    expect(released.body).toBe("from upstream");
+    expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer from-provider");
+    expect(missing).toHaveLength(1);
+    secure.destroy();
   });
 });

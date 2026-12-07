@@ -32,10 +32,17 @@
  * With `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` (Host feature `session-credentials`), two more
  * calls ask for one session's credentials, whoever owns its workspace:
  * - `POST <url>/v1/session/variables` `{ tenantId, sessionId }` →
- *   `{ variables: { name, hosts, header?, format? }[] }`: the variables the session's sandbox
- *   sees, each set to the stand-in `nylorun_managed`, and the hosts egress may set its value on
- *   (in `header`, `Authorization` when not named; `format` is the provider's own business). A
- *   variable with no hosts is set but never released;
+ *   `{ variables: { name, hosts, header?, format? }[], unavailable?: { name, hosts, header?, reason,
+ *   vault? }[] }`: the variables the session's sandbox sees, each set to the stand-in
+ *   `nylorun_managed`, and the hosts egress may set its value on (in `header`, `Authorization`
+ *   when not named; `format` is the provider's own business). A variable with no hosts is set but
+ *   never released. `unavailable` names the variables the session's workspace can't use, with why:
+ *   `reason` `none` (an org vault holds it, but none the workspace attaches), or `needs_value` or
+ *   `needs_sign_in` with the `vault` (the first attached vault holding it has no value). Each is
+ *   set to the same stand-in, so a script runs as if it were there, and egress-gate refuses a
+ *   request that sends that stand-in to one of its hosts (`credential.missing`). An entry with
+ *   another `reason`, or a name `variables` holds, is dropped; a `vault` that is not a short name
+ *   is left out. Names, hosts and header only: never a value;
  * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, target }`, where `target` is
  *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host }` →
  *   `{ headers }`, `{ apiKey }` or `{ value }` (the whole header value), each with an optional
@@ -123,6 +130,23 @@ export interface SessionVariable {
 }
 
 /**
+ * A variable the session's workspace can't use: an org vault holds it, but none the workspace
+ * attaches (`none`), or the first attached vault holding it has no value (`needs_value`,
+ * `needs_sign_in`, with that `vault`).
+ */
+export interface UnavailableSessionVariable extends SessionVariable {
+  readonly reason: CredentialMissingReason;
+  /** The attached vault without a value. */
+  readonly vault?: string;
+}
+
+/** A `/v1/session/variables` answer: the variables a session may use, and those it can't. */
+export interface SessionVariables {
+  readonly variables: readonly SessionVariable[];
+  readonly unavailable: readonly UnavailableSessionVariable[];
+}
+
+/**
  * The provider's answer for one target: `found` with the target's own field (`headers` for an MCP
  * server, `apiKey` for a model, `value` for a variable), `none` (`404 not_found`, with the
  * `reason` and `vault` it gave), or `unavailable` (any other answer, none in time, or a body of
@@ -150,10 +174,11 @@ export interface CredentialProvider {
   /** The provider's base URL, without a trailing slash. */
   readonly url: string;
   /**
-   * The variables session `sessionId` of Tenant `tenantId` sees, with their hosts; none when the
-   * provider fails. Present with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` only.
+   * The variables session `sessionId` of Tenant `tenantId` sees, with their hosts, and those its
+   * workspace can't use; none of either when the provider fails. Present with
+   * `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` only.
    */
-  sessionVariables?(tenantId: string, sessionId: string): Promise<readonly SessionVariable[]>;
+  sessionVariables?(tenantId: string, sessionId: string): Promise<SessionVariables>;
   /** One credential of the session. Present with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` only. */
   sessionCredential?(tenantId: string, sessionId: string, target: SessionCredentialTarget): Promise<SessionCredential>;
   /** Forgets the kept answer for `target`, so the next ask calls the provider: its upstream refused it. */
@@ -333,20 +358,20 @@ export function createCredentialProvider(
   const sessionKey = (kind: string, tenantId: string, sessionId: string, target?: SessionCredentialTarget) =>
     JSON.stringify([kind, tenantId, sessionId, ...(target ? [targetKey(target)] : [])]);
 
-  async function askVariables(tenantId: string, sessionId: string): Promise<{ value: readonly SessionVariable[]; ttl: number }> {
+  async function askVariables(tenantId: string, sessionId: string): Promise<{ value: SessionVariables; ttl: number }> {
     const tuning = hostTuning().credentialProvider;
     const call = "session/variables";
     const failed = (reason: string, fields: Record<string, unknown> = {}) => {
       logFailure(call, reason, { sessionId, ...fields });
-      return { value: [], ttl: tuning.retryMs };
+      return { value: { variables: [], unavailable: [] }, ttl: tuning.retryMs };
     };
     const answer = await post(call, { tenantId, sessionId });
     if ("failed" in answer) return failed(answer.failed, answer.fields);
     if (answer.status < 200 || answer.status > 299) return failed("status", { status: answer.status });
-    const list = (answer.body as Record<string, unknown> | null | undefined)?.variables;
-    if (!Array.isArray(list)) return failed("shape");
+    const body = answer.body as Record<string, unknown> | null | undefined;
+    if (!Array.isArray(body?.variables)) return failed("shape");
     if (failing.delete(call)) logger.info("credential_provider_recovered", { call });
-    return { value: sessionVariablesOf(list), ttl: tuning.sessionCacheMs };
+    return { value: sessionVariablesOf(body.variables, body.unavailable), ttl: tuning.sessionCacheMs };
   }
 
   async function askCredential(
@@ -500,25 +525,43 @@ function targetKey(target: SessionCredentialTarget): string {
  * The variables of a `/v1/session/variables` answer: each `{ name, hosts, header? }` with a name a
  * shell can set; its hosts lowercase, malformed ones and IP literals dropped; its header
  * `Authorization` when not named. Any other entry is dropped, and the first entry for a name wins.
+ * `unavailable` (optional: an older provider sends none, and anything but a list is read as none)
+ * is read the same way, each entry also with a `reason` the contract names, else dropped, and its
+ * `vault` when that is a short name; a name `variables` holds is dropped from it.
  */
-function sessionVariablesOf(list: readonly unknown[]): readonly SessionVariable[] {
+export function sessionVariablesOf(list: readonly unknown[], unavailableList?: unknown): SessionVariables {
   const variables = new Map<string, SessionVariable>();
   for (const item of list) {
     if (variables.size >= ANSWER_MAX) break;
-    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
-    const { name, hosts, header } = item as Record<string, unknown>;
-    if (typeof name !== "string" || !VARIABLE.test(name) || variables.has(name)) continue;
-    if (hosts !== undefined && !Array.isArray(hosts)) continue;
-    if (header !== undefined && (typeof header !== "string" || !HEADER.test(header))) continue;
-    const named = new Set<string>();
-    for (const host of (hosts ?? []) as unknown[]) {
-      if (typeof host !== "string" || named.size >= ANSWER_MAX) continue;
-      const lower = host.toLowerCase().replace(/\.$/, "");
-      if (isSandboxHostPattern(lower)) named.add(lower);
-    }
-    variables.set(name, { name, hosts: [...named], header: (header as string | undefined) ?? "Authorization" });
+    const variable = sessionVariableOf(item);
+    if (variable && !variables.has(variable.name)) variables.set(variable.name, variable);
   }
-  return [...variables.values()];
+  const unavailable = new Map<string, UnavailableSessionVariable>();
+  for (const item of Array.isArray(unavailableList) ? unavailableList : []) {
+    if (unavailable.size >= ANSWER_MAX) break;
+    const variable = sessionVariableOf(item);
+    if (!variable || variables.has(variable.name) || unavailable.has(variable.name)) continue;
+    const { reason, vault } = missingOf(item as Record<string, unknown>);
+    if (reason === undefined) continue;
+    unavailable.set(variable.name, { ...variable, reason, ...(vault === undefined ? {} : { vault }) });
+  }
+  return { variables: [...variables.values()], unavailable: [...unavailable.values()] };
+}
+
+/** One `{ name, hosts, header? }` entry of a `/v1/session/variables` answer, or undefined. */
+function sessionVariableOf(item: unknown): SessionVariable | undefined {
+  if (typeof item !== "object" || item === null || Array.isArray(item)) return undefined;
+  const { name, hosts, header } = item as Record<string, unknown>;
+  if (typeof name !== "string" || !VARIABLE.test(name)) return undefined;
+  if (hosts !== undefined && !Array.isArray(hosts)) return undefined;
+  if (header !== undefined && (typeof header !== "string" || !HEADER.test(header))) return undefined;
+  const named = new Set<string>();
+  for (const host of (hosts ?? []) as unknown[]) {
+    if (typeof host !== "string" || named.size >= ANSWER_MAX) continue;
+    const lower = host.toLowerCase().replace(/\.$/, "");
+    if (isSandboxHostPattern(lower)) named.add(lower);
+  }
+  return { name, hosts: [...named], header: (header as string | undefined) ?? "Authorization" };
 }
 
 /**

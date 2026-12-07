@@ -301,7 +301,7 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
     },
     credentials: {
       bound: async (sandboxId, host) => (await tenant.open()).environmentSecretBound(sandboxId, host),
-      release: async (sandboxId, host) => (await tenant.open()).releaseEnvironmentSecret(sandboxId, host),
+      release: async (sandboxId, host, headers) => (await tenant.open()).releaseEnvironmentSecret(sandboxId, host, headers),
       async keyed(sandboxId, host) {
         const vault = await tenant.open();
         return vault.sessionKeyed ? vault.sessionKeyed(sandboxId, host) : false;

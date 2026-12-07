@@ -48,17 +48,29 @@ export type EgressCredentialRelease =
       /** The session whose variable it is, for a value from the credential provider. */
       readonly sessionId?: string;
     }
-  | { readonly status: "refused"; readonly reason: string };
+  | {
+      readonly status: "refused";
+      readonly reason: string;
+      /** What the sandbox is told, after `egress-gate: `, in place of the default; never a value. */
+      readonly message?: string;
+    };
+
+/** A request's headers as the sandbox sent them: lowercase names (`IncomingMessage.headers`). */
+export type EgressRequestHeaders = Readonly<Record<string, string | readonly string[] | undefined>>;
 
 export interface EgressCredentials {
   /** Whether an `environment_secret` of a live session on the sandbox is bound to `host`. */
   bound(sandboxId: string, host: string): Promise<boolean>;
-  /** The header to set on one request, read from the vault each time. */
-  release(sandboxId: string, host: string): Promise<EgressCredentialRelease>;
+  /**
+   * The header to set on one request, read from the vault each time; `headers` are the request's
+   * own, which may decide that it is refused.
+   */
+  release(sandboxId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
-   * value may be set on `host` (on 443, inside the Tenant's egress ceiling): the gate lets it
-   * through, terminates TLS for it and sets the value as for a bound secret. Absent: never.
+   * value may be set on `host`, or one its workspace can't use (on 443, inside the Tenant's egress
+   * ceiling): the gate lets it through, terminates TLS for it and sets the value as for a bound
+   * secret, or refuses a request that sends the unusable one's stand-in. Absent: never.
    */
   keyed?(sandboxId: string, host: string): Promise<boolean>;
   /** Records one request that carried a credential (`egress.request`), never waited for. */
@@ -182,11 +194,11 @@ export function credentialTerminator(options: {
     const started = Date.now();
     at.tally.requests += 1;
     if (at.provider && provider) return handOn(req, res, at, at.provider, provider);
-    const release = await credentials.release(sandboxId, host);
+    const release = await credentials.release(sandboxId, host, req.headers);
     if (release.status === "refused") {
       logger.warn("egress_credential_refused", { status: 502, reason: release.reason, sandboxId, host });
       req.resume();
-      return reply(res, 502, `the credential for ${host} could not be used`);
+      return reply(res, 502, release.message ?? `the credential for ${host} could not be used`);
     }
     const header = release.status === "released" ? release.header.toLowerCase() : undefined;
     const headers = forwardable(req.rawHeaders, header);

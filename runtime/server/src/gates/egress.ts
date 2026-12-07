@@ -31,7 +31,10 @@
  * to the provider's forward route, which adds the key; the vault's binding wins where both apply.
  * Third, port 443 of a host a running session's variable from the provider lists
  * (`/v1/session/variables`): terminated like a bound secret, the gate sets the variable's header
- * with the value the provider gives for that session and host. Each request that carries a
+ * with the value the provider gives for that session and host. A host only a variable the
+ * session's workspace can't use lists (its `unavailable`) is terminated too: a request that sends
+ * that variable's stand-in in its header is refused, naming the variable (`credential.missing`),
+ * and any other is sent on as it is. Each request that carries a
  * credential is also an `egress.request` event on its session (`egress-request.ts`).
  * Every other host gets the tunnel. Any other request (an absolute-form plain HTTP request
  * included) is answered 405. Refusals are logged; the token
@@ -412,8 +415,9 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
   }
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
-   * value may be set on `host`, inside the Tenant's ceiling: only on 443, where the gate terminates
-   * TLS. The workspace's own secret for the host still wins when the request is released.
+   * value may be set on `host`, or one its workspace can't use, inside the Tenant's ceiling: only
+   * on 443, where the gate terminates TLS. The workspace's own secret for the host still wins when
+   * the request is released.
    */
   async function sessionKeyed(
     sandboxId: string,

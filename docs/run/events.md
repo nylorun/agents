@@ -62,7 +62,7 @@ and reopened from the last event's id. From a terminal,
 | `session.model`, `engine.diagnostic`                      | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `agent.attached`, `environment.state`, `environment.exec` | The session's workspace: the session opened in it, its sandbox's state, and each sandbox tool run. See [Sandbox payloads](#sandbox-payloads).                                                        |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
-| `credential.missing`                                      | A sandbox command's request went without a variable's value, since the Host's credential provider had none. See [Egress payloads](#egress-payloads).                                                 |
+| `credential.missing`                                      | A sandbox command's request needed a variable the session's workspace has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
 | `artifact.*`                                              | File uploads, exports, and tool results the harness stored.                                                                                                                                           |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
@@ -242,15 +242,17 @@ never holds a header value, a path, or a body. `source.kind` is the gate that se
 
 `credential.missing` is a `runtime` event egress-gate writes when a sandbox command's request to a
 host one of the session's variables from the Host's credential provider may be set on goes without
-it, since the provider had no value. It is written once per turn, variable, and host, and never
-holds a value.
+its value. Either the provider says the session's workspace can't use the variable (no vault the
+workspace attaches holds it, or the one that does has no value) and the request sent its stand-in
+`nylorun_managed`, which egress-gate refuses with `credential_unavailable`; or the provider had no
+value when asked. It is written once per turn, variable, and host, and never holds a value.
 
 | Field             | Value                                                                                                       |
 | ----------------- | ----------------------------------------------------------------------------------------------------------- |
 | `kind`            | `variable`.                                                                                                 |
 | `name`            | The environment variable, such as `GH_TOKEN`.                                                               |
 | `host`            | The host the request went to.                                                                               |
-| `reason`          | The provider's, when it gave one: `none` (no vault has it), `needs_sign_in`, or `needs_value`.              |
+| `reason`          | The provider's: `none` (no vault the workspace attaches has it), `needs_sign_in`, or `needs_value`.         |
 | `vault`           | The vault the provider named, whose credential is not ready.                                                |
 | `plugin`, `skill` | The Agent Plugin and skill that use the variable, when the Runtime knows them.                              |
 
