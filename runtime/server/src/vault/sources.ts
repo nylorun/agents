@@ -72,13 +72,22 @@ export async function sessionCredentials(
 
 /**
  * The provider's credential for `url` (already normalized): its headers, with a way to drop it once
- * the server refuses it; none (the request goes without); or refused, when the provider failed.
+ * the server refuses it; none (the request goes without), with the reason and vault the provider
+ * gave; or refused, when the provider failed.
  */
 async function providerCredential(source: SessionCredentialSource, sessionId: string, url: string): Promise<AuthorizeResult> {
   const { provider, tenantId } = source;
   const target = { kind: "mcp", url } as const;
   const answer = await provider.sessionCredential!(tenantId, sessionId, target);
-  if (answer.status === "none") return { status: "unauthenticated", url, headers: {} };
+  // The provider's reason and vault go on with it, for the call's error to name.
+  if (answer.status === "none")
+    return {
+      status: "unauthenticated",
+      url,
+      headers: {},
+      ...(answer.reason === undefined ? {} : { reason: answer.reason }),
+      ...(answer.vault === undefined ? {} : { vault: answer.vault }),
+    };
   if (answer.status === "unavailable" || !answer.headers)
     return { status: "refused", url, credentialIds: [], reason: CREDENTIAL_UNAVAILABLE };
   return {

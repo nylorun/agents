@@ -15,7 +15,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { EVENT_CATALOG, RUNTIME_LIMIT_DEFAULTS } from "@nylorun/core/contracts";
+import { EVENT_CATALOG, RUNTIME_LIMIT_DEFAULTS, ToolCompletedPayloadSchema } from "@nylorun/core/contracts";
+import type { HostEffect } from "@nylorun/harness/run";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import type { SessionCredential, SessionCredentialTarget, SessionVariable } from "../../src/gates/credential-provider.js";
 import {
@@ -27,10 +28,12 @@ import {
 } from "../../src/gates/egress-request.js";
 import { inProcessModelGate } from "../../src/gates/in-process.js";
 import type { ModelGateRequest } from "../../src/gates/model-gate.js";
+import { credentialMissingRecorder, type CredentialMissingFacts } from "../../src/gates/credential-missing.js";
 import { releaseSessionVariable } from "../../src/gates/tenant-vaults.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
-import { callMcpTool, diagnosticFromError, openMcpServer } from "../../src/mcp/connect.js";
+import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/mcp/connect.js";
 import type { SessionStore } from "../../src/store/types.js";
+import { toolCompleted } from "../../src/tenant/transcript.js";
 import { ModelCredentialUnavailable } from "../../src/vault/host-model.js";
 import type { AuthorizeResult, HostModelSecret } from "../../src/vault/service.js";
 import { CREDENTIAL_UNAVAILABLE, sessionCredentials } from "../../src/vault/sources.js";
@@ -106,6 +109,22 @@ describe("an MCP server's credential", () => {
     // Without a provider nothing changes.
     expect(await sessionCredentials(vaultAnswering(unauthenticated), session, { url: URL_ })).toEqual(unauthenticated);
   });
+
+  it("goes without one with the provider's reason and vault, for the call's error to name", async () => {
+    const unauthenticated: AuthorizeResult = { status: "unauthenticated", url: URL_, headers: {} };
+    for (const answer of [
+      { status: "none", reason: "none" },
+      { status: "none", reason: "needs_sign_in", vault: "vlt_team" },
+      { status: "none", reason: "needs_value", vault: "vlt_team" },
+    ] as const) {
+      const { provider } = stubProvider({ credential: () => answer });
+      const { status: _, ...facts } = answer;
+      expect(await sessionCredentials(vaultAnswering(unauthenticated), session, { url: URL_ }, { tenantId: "tn_1", provider })).toEqual({
+        ...unauthenticated,
+        ...facts,
+      });
+    }
+  });
 });
 
 describe("a provider variable egress-gate sets", () => {
@@ -150,6 +169,163 @@ describe("a provider variable egress-gate sets", () => {
       status: "refused",
       reason: CREDENTIAL_UNAVAILABLE,
     });
+  });
+
+  it("reports a variable the provider has no value for as missing, with its reason and vault", async () => {
+    const reported: { sessionId: string; facts: CredentialMissingFacts }[] = [];
+    const missing = (sessionId: string, facts: CredentialMissingFacts) => void reported.push({ sessionId, facts });
+    const signIn = stubProvider({ variables, credential: () => ({ status: "none", reason: "needs_sign_in", vault: "vlt_team" }) });
+    expect(await releaseSessionVariable(signIn.provider, "tn_1", ["ses_b"], "api.github.com", missing)).toEqual({
+      status: "refused",
+      reason: CREDENTIAL_UNAVAILABLE,
+    });
+    const none = stubProvider({ variables, credential: () => ({ status: "none" }) });
+    await releaseSessionVariable(none.provider, "tn_1", ["ses_b"], "raw.githubusercontent.com", missing);
+    expect(reported).toEqual([
+      { sessionId: "ses_b", facts: { kind: "variable", name: "GH_TOKEN", host: "api.github.com", reason: "needs_sign_in", vault: "vlt_team" } },
+      { sessionId: "ses_b", facts: { kind: "variable", name: "GH_TOKEN", host: "raw.githubusercontent.com" } },
+    ]);
+    // A provider that failed, or a value it gave, is not a missing credential.
+    const failing = stubProvider({ variables, credential: () => ({ status: "unavailable", reason: "timeout" }) });
+    await releaseSessionVariable(failing.provider, "tn_1", ["ses_b"], "api.github.com", missing);
+    const found = stubProvider({ variables, credential: () => ({ status: "found", value: "Bearer ghp_1" }) });
+    await releaseSessionVariable(found.provider, "tn_1", ["ses_b"], "api.github.com", missing);
+    expect(reported).toHaveLength(2);
+  });
+});
+
+describe("a call the MCP server refused for want of a credential", () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
+  });
+
+  /** An MCP server whose `tools/call` answers `401` unless it gets `Bearer good`. */
+  async function serve(): Promise<string> {
+    const http = createServer(async (req, res) => {
+      if (req.method !== "POST") return void res.writeHead(405).end();
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as { method?: string };
+      if (body.method === "tools/call" && req.headers.authorization !== "Bearer good")
+        return void res.writeHead(401).end(`no: ${req.headers.authorization ?? "none"}`);
+      const mcp = new McpServer({ name: "local", version: "0.0.0" });
+      mcp.registerTool("echo", { description: "Echo.", inputSchema: { text: z.string() } }, async ({ text }) => ({
+        content: [{ type: "text", text }],
+      }));
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      await mcp.connect(transport);
+      res.on("close", () => {
+        void transport.close().catch(() => {});
+        void mcp.close().catch(() => {});
+      });
+      await transport.handleRequest(req, res, body);
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    servers.push(http);
+    return `http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`;
+  }
+
+  async function call(url: string, result: (url: string) => AuthorizeResult) {
+    const connection = await openMcpServer({
+      server: { name: "local", type: "streamable-http", url },
+      authorize: async (target) => result(target),
+      errorExcerptChars: RUNTIME_LIMIT_DEFAULTS.errorExcerptChars,
+    });
+    try {
+      return await callMcpTool(connection.client, "echo", { text: "hi" }, { maxResultBytes: RUNTIME_LIMIT_DEFAULTS.toolAnswerBytes });
+    } finally {
+      await connection.close();
+    }
+  }
+
+  const effect = { context: { callId: "call_1", invocationId: "inv_1" }, toolName: "local__echo" } as unknown as HostEffect;
+
+  it("names its URL, that none was sent, and the provider's reason and vault, in tool.completed", async () => {
+    const url = await serve();
+    const outcome = await call(url, (target) => ({
+      status: "unauthenticated",
+      url: target,
+      headers: {},
+      reason: "needs_sign_in",
+      vault: "vlt_team",
+    }));
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      code: "credential_rejected",
+      server: "local",
+      credential: { kind: "mcp", url, sent: false, reason: "needs_sign_in", vault: "vlt_team" },
+    });
+    const payload = toolCompleted(effect, outcome);
+    expect(payload?.error).toEqual({
+      code: "credential_rejected",
+      message: "The MCP server 'local' answered HTTP 401: it needs a credential, and the session's Agent holds none for it",
+      server: "local",
+      credential: { kind: "mcp", url, sent: false, reason: "needs_sign_in", vault: "vlt_team" },
+      retryable: false,
+    });
+    expect(ToolCompletedPayloadSchema.safeParse(payload).success).toBe(true);
+  });
+
+  it("names a credential that was sent, never its value, and leaves the provider's reason out", async () => {
+    const url = await serve();
+    const outcome = await call(url, (target) => ({
+      status: "authorized",
+      url: target,
+      headers: { authorization: "Bearer stale-secret-0123" },
+      source: "workspace",
+    }));
+    expect((outcome as McpToolFailure).credential).toEqual({ kind: "mcp", url, sent: true });
+    const payload = toolCompleted(effect, outcome);
+    expect(payload?.error).toMatchObject({ code: "credential_rejected", credential: { kind: "mcp", url, sent: true } });
+    expect(JSON.stringify(payload)).not.toContain("stale-secret-0123");
+  });
+
+  it("names the server's URL by its origin and path only: a token in its query never reaches the event", async () => {
+    const base = await serve();
+    const outcome = await call(`${base}?key=secret-q-0123#x`, (target) => ({ status: "unauthenticated", url: target, headers: {} }));
+    expect((outcome as McpToolFailure).credential).toEqual({ kind: "mcp", url: base, sent: false });
+    const payload = toolCompleted(effect, outcome);
+    expect(payload?.error).toMatchObject({ credential: { kind: "mcp", url: base, sent: false } });
+    expect(JSON.stringify(payload)).not.toContain("secret");
+    // Whatever a gate sent, the event records the origin and path.
+    const relayed = toolCompleted(effect, {
+      kind: "failed",
+      code: "credential_rejected",
+      message: "m",
+      credential: { kind: "mcp", url: "https://host.test/path?key=secret#x", sent: true },
+    });
+    expect(relayed?.error).toMatchObject({ credential: { kind: "mcp", url: "https://host.test/path", sent: true } });
+    expect(JSON.stringify(relayed)).not.toContain("secret");
+  });
+
+  it("keeps its credential across the gate's wire, and records only the credential's named fields", async () => {
+    const credential = { kind: "mcp", url: URL_, sent: false, reason: "none" } as const;
+    const failure = JSON.parse(
+      JSON.stringify({
+        code: "credential_rejected",
+        message: "The MCP server 'local' answered HTTP 401: it needs a credential, and the session's Agent holds none for it",
+        sent: true,
+        retryable: false,
+        server: "local",
+        credential,
+      }),
+    );
+    expect(McpCallFailed.from(failure).outcome()).toMatchObject({ code: "credential_rejected", credential });
+    // A gate before the field: the message alone says whether one was sent.
+    const { credential: _, ...older } = failure;
+    expect(McpCallFailed.from(older).outcome()).not.toHaveProperty("credential");
+    // Anything else an outcome's credential carries is not recorded, and a malformed one not at all.
+    const extra = toolCompleted(effect, {
+      kind: "failed",
+      code: "credential_rejected",
+      message: "m",
+      credential: { ...credential, headers: { authorization: "Bearer x-secret" } },
+    });
+    expect(extra?.error).toMatchObject({ credential });
+    expect(JSON.stringify(extra)).not.toContain("x-secret");
+    const malformed = toolCompleted(effect, { kind: "failed", code: "credential_rejected", message: "m", credential: { url: URL_ } });
+    expect(malformed?.error).not.toHaveProperty("credential");
   });
 });
 
@@ -476,5 +652,75 @@ describe("egress.request", () => {
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe("credential.missing", () => {
+  const stores: SessionStore[] = [];
+  afterEach(async () => {
+    for (const store of stores.splice(0)) {
+      await store.close();
+      await dropTestTenant(store.tenantId);
+    }
+  });
+
+  it("is in the event catalog, a runtime event egress-gate writes", () => {
+    expect(EVENT_CATALOG["credential.missing"]).toMatchObject({ layer: "runtime", source: "egress-gate", version: 1 });
+    const parse = (payload: unknown) => EVENT_CATALOG["credential.missing"].payload.safeParse(payload).success;
+    expect(parse({ kind: "variable", name: "GH_TOKEN", host: "api.github.com" })).toBe(true);
+    expect(
+      parse({
+        kind: "variable",
+        name: "GH_TOKEN",
+        host: "api.github.com",
+        reason: "needs_value",
+        vault: "vlt_team",
+        plugin: { name: "github", version: "1.0.0" },
+        skill: "triage",
+      }),
+    ).toBe(true);
+    expect(parse({ kind: "variable", name: "GH_TOKEN", host: "api.github.com", reason: "expired" })).toBe(false);
+    expect(parse({ kind: "mcp", name: "GH_TOKEN", host: "api.github.com" })).toBe(false);
+  });
+
+  it("is written on the session's record once per turn, variable and host", async () => {
+    const store = await createTestSessionStore();
+    stores.push(store);
+    const put = (activeTurnId: string) =>
+      store.tx((t) =>
+        t.put("sessions", "ses_1", {
+          id: "ses_1",
+          agentId: "bot",
+          ownerUserId: "user-1",
+          manifest: { id: "bot" },
+          manifestHash: "h",
+          status: "running",
+          activeTurnId,
+          creation: {},
+        }),
+      );
+    await put("turn-1");
+    const record = credentialMissingRecorder(store, quiet);
+    const facts: CredentialMissingFacts = { kind: "variable", name: "GH_TOKEN", host: "api.github.com", reason: "needs_sign_in", vault: "vlt_team" };
+    const missing = async () =>
+      (await store.record().readRange(store.tenantId, "ses_1", 0, 100))
+        .map((row) => row.body)
+        .filter((event) => event.type === "credential.missing");
+    record("ses_1", facts);
+    await vi.waitFor(async () => expect(await missing()).toHaveLength(1));
+    // The same variable and host again in the turn: nothing more. Another host is its own.
+    record("ses_1", facts);
+    record("ses_1", { ...facts, host: "uploads.github.com" });
+    // A session that is gone gets nothing, and fails nothing.
+    record("ses_gone", facts);
+    await vi.waitFor(async () => expect(await missing()).toHaveLength(2));
+    await put("turn-2");
+    record("ses_1", facts);
+    await vi.waitFor(async () => expect(await missing()).toHaveLength(3));
+    expect(await missing()).toEqual([
+      expect.objectContaining({ turnId: "turn-1", payload: facts, source: { kind: "egress-gate", id: "runtime" } }),
+      expect.objectContaining({ turnId: "turn-1", payload: { ...facts, host: "uploads.github.com" } }),
+      expect.objectContaining({ turnId: "turn-2", payload: facts }),
+    ]);
   });
 });

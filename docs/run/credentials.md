@@ -193,7 +193,9 @@ A `401` from the server, or from the gateway named by `via`, reaches the model a
 `credential_rejected` and is not retried. So does a gateway's report that the server behind it
 answered `401`, such as LiteLLM's `auth_required` for a token the provider revoked, even when
 the gateway itself answers `200`; the server's discovery is then `failed`, so your product can
-ask the person to connect again. See [MCP errors](../build/mcp.md#errors).
+ask the person to connect again. The call's `tool.completed` names the credential in
+[`error.credential`](events.md#tool-payloads): the server's URL without its query string or fragment, whether one was sent, and, from a
+credential provider that had none, its reason. See [MCP errors](../build/mcp.md#errors).
 
 A key acts as whoever made it. Put a person's own token, such as a personal access token, in
 their own workspace with `owner` set to them (the [owner guard](workspaces.md#owner-guard)), and

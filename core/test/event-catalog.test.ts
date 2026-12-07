@@ -99,6 +99,37 @@ describe("event catalog", () => {
     expect(parse({ steps: Array.from({ length: 21 }, () => ({ label: "a", state: "done" })) })).toBe(false);
   });
 
+  it("names the credential a credential_rejected call needed, and a variable with none", () => {
+    const completed = (error: unknown) =>
+      SessionEventSchema.safeParse({
+        ...envelope,
+        type: "tool.completed",
+        payload: { callId: "c1", invocationId: "i1", toolName: "github__search", error },
+      }).success;
+    const base = { code: "credential_rejected", message: "m", server: "github" };
+    // Before the field, and with it.
+    expect(completed(base)).toBe(true);
+    expect(completed({ ...base, credential: { kind: "mcp", url: "https://api.github.com/mcp", sent: true } })).toBe(true);
+    expect(
+      completed({
+        ...base,
+        credential: { kind: "mcp", url: "https://api.github.com/mcp", sent: false, reason: "needs_sign_in", vault: "vlt_1" },
+      }),
+    ).toBe(true);
+    expect(completed({ ...base, credential: { kind: "mcp", url: "https://api.github.com/mcp" } })).toBe(false);
+    expect(completed({ ...base, credential: { kind: "mcp", url: "u", sent: false, reason: "revoked" } })).toBe(false);
+    const missing = (payload: unknown) =>
+      SessionEventSchema.safeParse({
+        ...envelope,
+        source: { kind: "egress-gate", id: "runtime" },
+        type: "credential.missing",
+        payload,
+      }).success;
+    expect(EVENT_CATALOG["credential.missing"]).toMatchObject({ source: "egress-gate", layer: "runtime" });
+    expect(missing({ kind: "variable", name: "GH_TOKEN", host: "api.github.com", reason: "none" })).toBe(true);
+    expect(missing({ kind: "variable", name: "GH_TOKEN" })).toBe(false);
+  });
+
   it("names a source and a version for every type", () => {
     for (const type of EVENT_TYPES) {
       expect(["loop", "api", "egress-gate"]).toContain(EVENT_CATALOG[type].source);

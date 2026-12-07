@@ -242,6 +242,8 @@ beforeAll(async () => {
     owner: "u:ada",
     secrets: { "locked-mcp": { type: "bearer", url: rejecting.url, value: REJECTED_TOKEN } },
   });
+  // The same server, from a workspace whose vault holds no credential for it.
+  await register(Agent({ id: "unkeyed" }).mcp({ locked: { type: "streamable-http", url: rejecting.url } }).build());
   await register(Agent({ id: "vendor" }).mcp({ vendor: { type: "streamable-http", url: VENDOR_URL } }).build(), {
     secrets: {
       vendor: {
@@ -367,7 +369,12 @@ describe("a 401", () => {
     expect(result.completed).toEqual([
       expect.objectContaining({
         toolName: "locked__echo",
-        error: expect.objectContaining({ code: "credential_rejected", server: "locked" }),
+        error: expect.objectContaining({
+          code: "credential_rejected",
+          server: "locked",
+          // The credential it was sent, by the URL it was looked up for: never its value.
+          credential: { kind: "mcp", url: rejecting.url, sent: true },
+        }),
       }),
     ]);
     // Protocol 11: the error names no vault scope.
@@ -377,6 +384,22 @@ describe("a 401", () => {
     expect(result.history).not.toContain(REJECTED_TOKEN);
   });
 
+  it("names the credential the call needed when the workspace's vault holds none for the server", async () => {
+    const result = await run("unkeyed", "locked__echo");
+    expect(seenByModel).toMatchObject({ status: "failed", payload: { kind: "failed", code: "credential_rejected" } });
+    expect(result.completed).toEqual([
+      expect.objectContaining({
+        toolName: "locked__echo",
+        error: expect.objectContaining({
+          code: "credential_rejected",
+          server: "locked",
+          message: expect.stringContaining("holds none for it"),
+          credential: { kind: "mcp", url: rejecting.url, sent: false },
+        }),
+      }),
+    ]);
+    expect(rejecting.calls().at(-1)!.headers.authorization).toBeUndefined();
+  });
 });
 
 describe("the secret routes", () => {
@@ -435,7 +458,12 @@ describe("a gateway's report of a 401 (#495)", () => {
     expect(result.completed).toEqual([
       expect.objectContaining({
         toolName: "github__echo",
-        error: expect.objectContaining({ code: "credential_rejected", server: "github", retryable: false }),
+        error: expect.objectContaining({
+          code: "credential_rejected",
+          server: "github",
+          retryable: false,
+          credential: { kind: "mcp", url: "https://api.githubcopilot.com/mcp/", sent: true },
+        }),
       }),
     ]);
     expect(result.history).not.toContain(GATEWAY_KEY);

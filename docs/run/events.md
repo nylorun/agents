@@ -62,6 +62,7 @@ and reopened from the last event's id. From a terminal,
 | `session.model`, `engine.diagnostic`                      | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `agent.attached`, `environment.state`, `environment.exec` | The session's workspace: the session opened in it, its sandbox's state, and each sandbox tool run. See [Sandbox payloads](#sandbox-payloads).                                                        |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
+| `credential.missing`                                      | A sandbox command's request went without a variable's value, since the Host's credential provider had none. See [Egress payloads](#egress-payloads).                                                 |
 | `artifact.*`                                              | File uploads, exports, and tool results the harness stored.                                                                                                                                           |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
@@ -183,6 +184,7 @@ cancelled. It carries the call's `callId`, `toolName` (the name the model called
 | `error.retryable` | Whether calling again may succeed, when known.                                                                                                                                                                                                                                                  |
 | `error.server`    | With `credential_rejected`: the MCP server whose server answered `401`, or whose gateway at `via` reported that the server behind it did.                                                                                                                                                      |
 | `error.gateway`   | With `credential_rejected` of a [`workload` credential](credentials.md#the-workload-credential): the origin of the gateway that refused the Runtime's workload token, such as an expired one.                                                                                                    |
+| `error.credential` | With `credential_rejected`: `{ kind: "mcp", url, sent, reason?, vault? }`, the credential the call needed. `url` is the server's URL without its query string or fragment; `sent` is `false` when no credential was held for it. `reason` (`none`, `needs_sign_in`, or `needs_value`) and `vault` are the Host's credential provider's, when it had none and said why. Never a value. |
 | `redacted`        | How many credential values in the result or error were replaced with `[redacted]`.                                                                                                                                                                                                              |
 
 | Code               | Meaning                                                                                                 |
@@ -236,6 +238,20 @@ never holds a header value, a path, or a body. `source.kind` is the gate that se
 | `durationMs` | How long the request took.                                                                                                           |
 | `credential` | `source` (`workspace` for the workspace's vault or the Tenant's model key, `provider` for the outside credential provider) and the credential's `name`, when one was sent. |
 | `tls`        | `version` (`TLSv1.3`), and, when the gate could read them, the key exchange `group` (`X25519MLKEM768`) and the `cipher`.             |
+
+`credential.missing` is a `runtime` event egress-gate writes when a sandbox command's request to a
+host one of the session's variables from the Host's credential provider may be set on goes without
+it, since the provider had no value. It is written once per turn, variable, and host, and never
+holds a value.
+
+| Field             | Value                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| `kind`            | `variable`.                                                                                                 |
+| `name`            | The environment variable, such as `GH_TOKEN`.                                                               |
+| `host`            | The host the request went to.                                                                               |
+| `reason`          | The provider's, when it gave one: `none` (no vault has it), `needs_sign_in`, or `needs_value`.              |
+| `vault`           | The vault the provider named, whose credential is not ready.                                                |
+| `plugin`, `skill` | The Agent Plugin and skill that use the variable, when the Runtime knows them.                              |
 
 A Host operator's credential provider is in
 [Self-hosting](../self-hosting/docker-compose.md#a-sessions-credentials).

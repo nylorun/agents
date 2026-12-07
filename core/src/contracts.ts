@@ -3822,6 +3822,40 @@ export const ToolPolicyFactSchema = z
   })
   .passthrough();
 /**
+ * Why the Host's credential provider had no credential for a session's request, as it said so in
+ * its `404 not_found` answer: `none`, no vault of the session's workspace has one; `needs_sign_in`,
+ * the vault named has one nobody signed in to; `needs_value`, the vault named has one without a
+ * value. The Runtime passes it on as the provider said it, and never interprets it.
+ */
+export const CREDENTIAL_MISSING_REASONS = ["none", "needs_sign_in", "needs_value"] as const;
+export type CredentialMissingReason = (typeof CREDENTIAL_MISSING_REASONS)[number];
+/** The credential provider's reason and the vault it names, on a credential it did not give. */
+const credentialMissingFacts = {
+  reason: z.enum(CREDENTIAL_MISSING_REASONS).optional(),
+  /** The vault the provider named: the one whose credential is not ready. */
+  vault: z.string().min(1).optional(),
+};
+/**
+ * The credential a `credential_rejected` MCP call needed (`tool.completed` `error.credential`):
+ * the server's URL without its query string or fragment, and whether one was sent. Unsent: the
+ * workspace's vault and the credential provider held none for it, with the provider's `reason`
+ * and `vault` when it gave them. Never a credential value.
+ */
+export const ToolCredentialSchema = z
+  .object({
+    kind: z.literal("mcp"),
+    /**
+     * The MCP server's URL without its query string or fragment: its origin and path, as the vault
+     * and the credential provider were asked for it. A token in a URL's query is never recorded.
+     */
+    url: z.string().min(1),
+    /** Whether a credential was sent: false when none was held for the URL. */
+    sent: z.boolean(),
+    ...credentialMissingFacts,
+  })
+  .passthrough();
+export type ToolCredential = z.infer<typeof ToolCredentialSchema>;
+/**
  * `tool.completed`: how one tool call ended, written once per call. `status`
  * `completed`: the tool answered, with its output or the tool error it reported (`error`).
  * `failed`: the Runtime ended the call (`tool.disabled`, `tool.unavailable`, `tool.denied`, or
@@ -3878,6 +3912,11 @@ export const ToolCompletedPayloadSchema = z
          * that refused it (#496), an expired or unrotated token.
          */
         gateway: z.string().optional(),
+        /**
+         * With `credential_rejected`: the credential the call needed, its URL and whether one
+         * was sent; absent from a Runtime before 0.64.
+         */
+        credential: ToolCredentialSchema.optional(),
         /** An MCP tool error: true when calling again may work, as for `mcp.unreachable`. */
         retryable: z.boolean().optional(),
       })
@@ -4151,6 +4190,25 @@ export const EgressRequestPayloadSchema = z
       .object({ version: z.string(), group: z.string().optional(), cipher: z.string().optional() })
       .passthrough()
       .optional(),
+  })
+  .passthrough();
+/**
+ * `credential.missing` (Host feature `session-credentials`): a sandbox's request to a host one of
+ * the session's variables from the credential provider may be set on went without it, since the
+ * provider had no value for it (its `404 not_found`). Written by egress-gate once per turn, variable
+ * and host. `reason` and `vault` are the provider's, when it gave them; `plugin` and `skill` the
+ * ones that declare the variable, when the Runtime knows. Never a value.
+ */
+export const CredentialMissingPayloadSchema = z
+  .object({
+    kind: z.literal("variable"),
+    /** The environment variable. */
+    name: z.string().min(1),
+    /** The host the request went to. */
+    host: z.string().min(1),
+    ...credentialMissingFacts,
+    plugin: pluginLabelSchema.optional(),
+    skill: z.string().min(1).optional(),
   })
   .passthrough();
 /** `environment.exec`: one sandbox tool call finished. */
@@ -4480,6 +4538,12 @@ export const EVENT_CATALOG = {
   "environment.state": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "environment.exec": { payload: EnvironmentExecPayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "egress.request": { payload: EgressRequestPayloadSchema, source: "egress-gate", version: 1, layer: "runtime" },
+  "credential.missing": {
+    payload: CredentialMissingPayloadSchema,
+    source: "egress-gate",
+    version: 1,
+    layer: "runtime",
+  },
   "agent.attached": { payload: AgentAttachedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "node.started": { payload: NodeStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "node.completed": { payload: NodeCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },
