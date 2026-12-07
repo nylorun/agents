@@ -281,6 +281,24 @@ describe("a call the MCP server refused for want of a credential", () => {
     expect(JSON.stringify(payload)).not.toContain("stale-secret-0123");
   });
 
+  it("names the server's URL by its origin and path only: a token in its query never reaches the event", async () => {
+    const base = await serve();
+    const outcome = await call(`${base}?key=secret-q-0123#x`, (target) => ({ status: "unauthenticated", url: target, headers: {} }));
+    expect((outcome as McpToolFailure).credential).toEqual({ kind: "mcp", url: base, sent: false });
+    const payload = toolCompleted(effect, outcome);
+    expect(payload?.error).toMatchObject({ credential: { kind: "mcp", url: base, sent: false } });
+    expect(JSON.stringify(payload)).not.toContain("secret");
+    // Whatever a gate sent, the event records the origin and path.
+    const relayed = toolCompleted(effect, {
+      kind: "failed",
+      code: "credential_rejected",
+      message: "m",
+      credential: { kind: "mcp", url: "https://host.test/path?key=secret#x", sent: true },
+    });
+    expect(relayed?.error).toMatchObject({ credential: { kind: "mcp", url: "https://host.test/path", sent: true } });
+    expect(JSON.stringify(relayed)).not.toContain("secret");
+  });
+
   it("keeps its credential across the gate's wire, and records only the credential's named fields", async () => {
     const credential = { kind: "mcp", url: URL_, sent: false, reason: "none" } as const;
     const failure = JSON.parse(

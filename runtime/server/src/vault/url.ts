@@ -29,3 +29,16 @@ export function normalizeVaultUrl(
     url.port = "";
   return `${url.origin}${url.pathname}${url.search}`;
 }
+
+/**
+ * A server URL as a call's credential names it: its origin and path only. A server may carry a
+ * token in its URL's query, which must never reach an event.
+ */
+export function credentialUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return url.replace(/[?#].*$/s, "");
+  }
+}

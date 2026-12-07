@@ -11,6 +11,7 @@ import { isModelFailureOutcome } from "@nylorun/core/define";
 import { HarnessApiError, type CompactionFacts } from "@nylorun/core/harness-api";
 import type { EffectDoc, Tx } from "../store/types.js";
 import { attemptFacts } from "../model/retry.js";
+import { credentialUrl } from "../vault/url.js";
 
 export type ToolCallStatus = (typeof TOOL_CALL_STATUSES)[number];
 export type ToolCallKind = (typeof TOOL_CALL_KINDS)[number];
@@ -230,8 +231,8 @@ export interface ToolCallFacts {
 }
 
 /**
- * A `credential_rejected` outcome's `credential`, its named fields alone: whatever else the
- * outcome carried is never recorded.
+ * A `credential_rejected` outcome's `credential`, its named fields alone, its URL without a query
+ * string or fragment: whatever else the outcome carried is never recorded.
  */
 function credentialOf(value: unknown): { credential?: ToolCredential } {
   const parsed = ToolCredentialSchema.safeParse(value);
@@ -240,7 +241,8 @@ function credentialOf(value: unknown): { credential?: ToolCredential } {
   return {
     credential: {
       kind,
-      url,
+      // Its origin and path only, whatever the gate sent: never a token in a query.
+      url: credentialUrl(url),
       sent,
       ...(reason === undefined ? {} : { reason }),
       ...(vault === undefined ? {} : { vault }),

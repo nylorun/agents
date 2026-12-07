@@ -1920,7 +1920,7 @@ and has `credentialProvider.timeoutMs` to answer:
 - **MCP servers.** A remote MCP server that no secret of the workspace's vault matches by URL is
   asked about with `{ "kind": "mcp", "url" }`, and its requests carry the headers. With none, the
   server is called without a credential, and its `401` is a tool error naming the server and, in
-  `error.credential`, the URL, that none was sent, and the provider's `reason` and `vault`.
+  `error.credential`, the server's URL without its query string or fragment, that none was sent, and the provider's `reason` and `vault`.
 - **The shell.** Each variable is set to the stand-in `nylorun_managed` in the session's commands.
   Its hosts pass the sandbox's allowlist on port 443, inside the Tenant's egress ceiling, and
   egress-gate terminates TLS for them as for a bound secret: a request to one of them gets the

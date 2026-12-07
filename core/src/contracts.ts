@@ -3837,14 +3837,17 @@ const credentialMissingFacts = {
 };
 /**
  * The credential a `credential_rejected` MCP call needed (`tool.completed` `error.credential`):
- * the server's URL as the credential was looked up for it, and whether one was sent. Unsent: the
+ * the server's URL without its query string or fragment, and whether one was sent. Unsent: the
  * workspace's vault and the credential provider held none for it, with the provider's `reason`
  * and `vault` when it gave them. Never a credential value.
  */
 export const ToolCredentialSchema = z
   .object({
     kind: z.literal("mcp"),
-    /** The MCP server's URL, normalized as the vault and the credential provider were asked for it. */
+    /**
+     * The MCP server's URL without its query string or fragment: its origin and path, as the vault
+     * and the credential provider were asked for it. A token in a URL's query is never recorded.
+     */
     url: z.string().min(1),
     /** Whether a credential was sent: false when none was held for the URL. */
     sent: z.boolean(),

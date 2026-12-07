@@ -18,6 +18,7 @@ import {
 import { credentialSecrets } from "../vault/headers.js";
 import { tlsFactsOf, type EgressRequestFacts } from "../gates/egress-request.js";
 import type { AuthorizeResult } from "../vault/service.js";
+import { credentialUrl } from "../vault/url.js";
 import { gatewayAuthFailure } from "./gateway-outcomes.js";
 import type { McpDiagnostic, McpToolRecord } from "./snapshot.js";
 import { hostTuning } from "../tuning.js";
@@ -126,8 +127,8 @@ export type McpToolFailure = {
 
 /**
  * The credential a `credential_rejected` call needed: the server's URL as its credential was
- * looked up (normalized), whether one was sent and, when none was, the credential provider's
- * reason and vault. Never a value.
+ * looked up (normalized), without its query string or fragment, whether one was sent and, when
+ * none was, the credential provider's reason and vault. Never a value.
  */
 export interface McpCallCredential {
   readonly kind: "mcp";
@@ -141,7 +142,7 @@ export interface McpCallCredential {
 function callCredential(result: Exclude<AuthorizeResult, { status: "refused" }>): McpCallCredential {
   return {
     kind: "mcp",
-    url: result.url,
+    url: credentialUrl(result.url),
     sent: result.status === "authorized",
     ...(result.status === "unauthenticated" && result.reason !== undefined ? { reason: result.reason } : {}),
     ...(result.status === "unauthenticated" && result.vault !== undefined ? { vault: result.vault } : {}),
@@ -387,7 +388,7 @@ export function sdkClient(
   const rejected = (answer: unknown) => gateway !== undefined && gatewayAuthFailure(answer, keys);
   // The gateway's credential was sent: a refusal it reports names its URL.
   const refusedCredential =
-    gateway?.url === undefined ? undefined : ({ kind: "mcp", url: gateway.url, sent: true } as const);
+    gateway?.url === undefined ? undefined : ({ kind: "mcp", url: credentialUrl(gateway.url), sent: true } as const);
   // The name the gateway listed for each tool, by the server's own name, and the names it listed
   // without the prefix: a call sends the tool's name as the gateway listed it.
   const listedAs = new Map<string, string>();
