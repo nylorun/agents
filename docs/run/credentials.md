@@ -190,7 +190,8 @@ asks it again and retries once. A variable the provider says the session's works
 `nylorun_managed`, so a script runs; a request that sends it to one of its hosts is refused with
 `credential_unavailable`, a message naming the variable, and a
 [`credential.missing`](events.md#egress-payloads) event with the reason and vault. A request to
-that host without it goes as it was sent. Each credentialed request is an
+that host without it goes as it was sent when the sandbox may reach the host anyway, such as by
+`network.allow`; such a variable never lets a sandbox reach a host it could not before. Each credentialed request is an
 [`egress.request`](events.md#egress-payloads) event. See
 [A session's credentials](../self-hosting/docker-compose.md#a-sessions-credentials).
 

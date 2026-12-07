@@ -72,10 +72,12 @@ export interface TenantVault {
   releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running in the workspace has a variable from the credential provider whose
-   * value may be set on `host`, or one its workspace can't use: egress-gate lets it through on 443,
-   * and sets the first or refuses a request that sends the second's stand-in. False without one.
+   * value may be set on `host` (`true`: egress-gate lets it through on 443 and sets it), or only one
+   * its workspace can't use (`"unavailable"`: egress-gate reads each request's header, refuses one
+   * that sends its stand-in, and sends nothing on unless `host` is allowed otherwise). False
+   * without one.
    */
-  sessionKeyed?(environmentId: string, host: string): Promise<boolean>;
+  sessionKeyed?(environmentId: string, host: string): Promise<boolean | "unavailable">;
   /** Forgets the credential provider's kept model key of a session: the model provider refused it. */
   dropProviderKey?(sessionId: string, provider: string): void;
   /**
@@ -177,8 +179,10 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
       },
       ...(sessions
         ? {
-            sessionKeyed: async (environmentId: string, host: string) =>
-              (await sessionVariableFor(sessions, tenantId, await running(environmentId), host)) !== undefined,
+            async sessionKeyed(environmentId: string, host: string) {
+              const found = await sessionVariableFor(sessions, tenantId, await running(environmentId), host);
+              return found === undefined ? false : found.unavailable ? ("unavailable" as const) : true;
+            },
           }
         : {}),
       dropProviderKey: (sessionId, provider) => vault.dropProviderKey(sessionId, provider),

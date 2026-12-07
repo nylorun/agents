@@ -536,39 +536,61 @@ describe("egress-gate and the credential provider", () => {
     expect((await connectThrough(proxy, "not-ceiling.test:443")).status).toBe(403);
     expect((await connectThrough(proxy, "api.vercel.test:80")).status).toBe(403);
   });
-  it("refuses a request that sends the stand-in of a variable the workspace can't use, naming it, and passes any other", async () => {
+  /** A provider stub whose sessions' workspace can't use VERCEL_TOKEN, and egress-gate's use of it. */
+  function unavailableVariable() {
     const unavailable: UnavailableSessionVariable[] = [
       { name: "VERCEL_TOKEN", hosts: ["api.vercel.test"], header: "Authorization", reason: "needs_value", vault: "team" },
     ];
-    let available: SessionVariable[] = [];
+    const state = { available: [] as SessionVariable[], unavailable };
     const sessions = {
-      sessionVariables: async () => ({ variables: available, unavailable }),
+      sessionVariables: async () => ({ variables: state.available, unavailable: state.unavailable }),
       sessionCredential: async () => ({ status: "found" as const, value: "Bearer from-provider" }),
     };
     const missing: { sessionId: string; facts: CredentialMissingFacts }[] = [];
-    const proxy = await gate(
-      { ceiling: ["api.vercel.test", "plain.test"] },
-      {
-        credentials: {
-          keyed: async (_sandboxId, host) => (await sessionVariableFor(sessions, "tn_1", ["ses_1"], host)) !== undefined,
-          release: (_sandboxId, host, headers) =>
-            releaseSessionVariable(sessions, "tn_1", ["ses_1"], host, (sessionId, facts) => void missing.push({ sessionId, facts }), headers),
-        },
+    const credentials: Partial<EgressCredentials> = {
+      async keyed(_sandboxId, host) {
+        const found = await sessionVariableFor(sessions, "tn_1", ["ses_1"], host);
+        return found === undefined ? false : found.unavailable ? "unavailable" : true;
       },
+      release: (_sandboxId, host, headers) =>
+        releaseSessionVariable(sessions, "tn_1", ["ses_1"], host, (sessionId, facts) => void missing.push({ sessionId, facts }), headers),
+    };
+    return { state, missing, credentials };
+  }
+
+  const STAND_IN_REFUSAL =
+    "egress-gate: VERCEL_TOKEN is not available for api.vercel.test: no vault of this session's workspace has a value for it\n";
+  const MISSING = {
+    sessionId: "ses_1",
+    facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.test", reason: "needs_value", vault: "team" },
+  };
+
+  /** The status and body of a CONNECT the gate refuses, read to the end. */
+  async function refusedConnect(proxy: EgressGate, target: string): Promise<{ status: number; body: string }> {
+    const raw = (await mintEgressToken({ keys: runs.keys }, { tenantId: runs.tenantId, sandboxId: "sbx_1", epoch: 1, podUid: "pod-1" })).token;
+    const socket = connect({ host: "127.0.0.1", port: Number(new URL(proxy.url).port) });
+    sockets.push(socket);
+    socket.write(
+      `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\nProxy-Authorization: Basic ${Buffer.from(`nylorun:${raw}`).toString("base64")}\r\n\r\n`,
     );
-    // Not in network.allow: let through and terminated, since a session's variable names it.
+    let text = "";
+    socket.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+    await once(socket, "end");
+    return { status: Number(/^HTTP\/1\.1 (\d{3})/.exec(text)?.[1]), body: text.slice(text.indexOf("\r\n\r\n") + 4) };
+  }
+
+  it("refuses a request that sends the stand-in of a variable the workspace can't use, naming it, and passes any other to an allowed host", async () => {
+    const { state, missing, credentials } = unavailableVariable();
+    // network.allow holds the host: it was reachable before, and stays so.
+    const proxy = await gate({ allow: ["api.vercel.test"], ceiling: ["api.vercel.test", "plain.test"] }, { credentials });
     const { status, socket } = await connectThrough(proxy, "api.vercel.test:443");
     expect(status).toBe(200);
     const secure = await tlsThrough(socket, "api.vercel.test");
     const refused = await send(secure, "api.vercel.test", "/v2/user", { authorization: "Bearer nylorun_managed" });
     expect(refused.status).toBe(502);
-    expect(refused.body).toBe(
-      "egress-gate: VERCEL_TOKEN is not available for api.vercel.test: no vault of this session's workspace has a value for it\n",
-    );
+    expect(refused.body).toBe(STAND_IN_REFUSAL);
     expect(upstreamReceived).toEqual([]);
-    expect(missing).toEqual([
-      { sessionId: "ses_1", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.test", reason: "needs_value", vault: "team" } },
-    ]);
+    expect(missing).toEqual([MISSING]);
     expect(logs).toContainEqual({
       message: "egress_credential_refused",
       fields: { status: 502, reason: "credential_unavailable", sandboxId: "sbx_1", host: "api.vercel.test" },
@@ -583,11 +605,60 @@ describe("egress-gate and the credential provider", () => {
     expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer its-own");
     expect(missing).toHaveLength(1);
     // A variable the session may use for the host wins: its value is set.
-    available = [{ name: "VERCEL_TOKEN_2", hosts: ["api.vercel.test"], header: "Authorization" }];
+    state.available = [{ name: "VERCEL_TOKEN_2", hosts: ["api.vercel.test"], header: "Authorization" }];
     const released = await send(secure, "api.vercel.test", "/v2/user", { authorization: "Bearer nylorun_managed" });
     expect(released.body).toBe("from upstream");
     expect(upstreamReceived.at(-1)!.headers.authorization).toBe("Bearer from-provider");
     expect(missing).toHaveLength(1);
     secure.destroy();
+  });
+
+  it("never sends anything to a host only a variable the workspace can't use lists: the stand-in is named, any other request refused as outside network.allow", async () => {
+    const { state, missing, credentials } = unavailableVariable();
+    const written: EgressConnection[] = [];
+    // network.allow is plain.test only; the host is inside the Tenant's ceiling.
+    const proxy = await gate({ ceiling: ["api.vercel.test", "plain.test"] }, { credentials, written });
+    // What the gate answers today for a host outside network.allow, with no variable naming it.
+    state.unavailable = [];
+    const outside = await refusedConnect(proxy, "api.vercel.test:443");
+    expect(outside).toEqual({ status: 403, body: "egress-gate: api.vercel.test is not in this sandbox's network.allow\n" });
+    state.unavailable = unavailableVariable().state.unavailable;
+
+    // With the stand-in in the variable's header: refused and named, as for an allowed host.
+    const first = await connectThrough(proxy, "api.vercel.test:443");
+    expect(first.status).toBe(200);
+    const named = await send(await tlsThrough(first.socket, "api.vercel.test"), "api.vercel.test", "/v2/user", {
+      authorization: "Bearer nylorun_managed",
+    });
+    expect(named.status).toBe(502);
+    expect(named.body).toBe(STAND_IN_REFUSAL);
+    expect(missing).toEqual([MISSING]);
+
+    // Without it: refused with the same status and body as the CONNECT above, and no event.
+    for (const headers of [{}, { authorization: "Bearer its-own" }, { "x-api-key": "nylorun_managed" }]) {
+      const next = await connectThrough(proxy, "api.vercel.test:443");
+      expect(next.status).toBe(200);
+      const plain = await send(await tlsThrough(next.socket, "api.vercel.test"), "api.vercel.test", "/v2/public", headers);
+      expect({ status: plain.status, body: plain.body }).toEqual(outside);
+      expect(plain.headers.connection).toBe("close");
+    }
+    expect(missing).toHaveLength(1);
+    expect(upstreamReceived).toEqual([]);
+    expect(logs).toContainEqual({
+      message: "egress_refused",
+      fields: { status: 403, reason: "host_not_allowed", sandboxId: "sbx_1", host: "api.vercel.test" },
+    });
+    // Each fenced connection is recorded as refused.
+    for (const socket of sockets.splice(0)) socket.destroy();
+    const deadline = Date.now() + 5_000;
+    while (written.filter((entry) => entry.host === "api.vercel.test").length < 5 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(written.filter((entry) => entry.host === "api.vercel.test").map((entry) => [entry.outcome, entry.reason])).toEqual([
+      ["refused", "host_not_allowed"],
+      ["refused", "credential_unavailable"],
+      ["refused", "host_not_allowed"],
+      ["refused", "host_not_allowed"],
+      ["refused", "host_not_allowed"],
+    ]);
   });
 });

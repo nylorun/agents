@@ -1930,13 +1930,18 @@ and has `credentialProvider.timeoutMs` to answer:
   never sent anywhere. When several sessions run in a workspace at once, the first (by id) whose
   variable lists the host is asked.
 - **Unavailable variables.** Each variable in `unavailable` is set to the same stand-in, so a
-  script runs as if it were there, and its hosts pass and are terminated the same way. When no
-  session's variable may be set on a host but an unavailable one's hosts hold it, a request whose
-  variable's header (`Authorization` when not named) contains `nylorun_managed` is refused: a `502`
-  whose body names the variable and says no vault of the session's workspace has a value for it,
-  `egress_credential_refused` with `credential_unavailable` in the gateway's log, and a
-  [`credential.missing`](../run/events.md#egress-payloads) event with the `reason` and `vault`. A
-  request that doesn't send the stand-in, such as a public one, goes on as it was sent. A provider
+  script runs as if it were there. When no session's variable may be set on a host but an
+  unavailable one's hosts hold it, egress-gate terminates TLS for the host on 443 to read each
+  request's header. A request whose variable's header (`Authorization` when not named) contains
+  `nylorun_managed` is refused: a `502` whose body names the variable and says no vault of the
+  session's workspace has a value for it, `egress_credential_refused` with
+  `credential_unavailable` in the gateway's log, and a
+  [`credential.missing`](../run/events.md#egress-payloads) event with the `reason` and `vault`.
+  An unavailable variable never makes a host reachable: a request that doesn't send the stand-in,
+  such as a public one, goes on as it was sent only when the host is allowed otherwise
+  (`network.allow`, the Agent owner's provider hosts, or a variable the session may use), and is
+  otherwise refused as a host outside `network.allow` is, `403` with the same body, with no event.
+  A provider
   that sends no `unavailable` (one older than this) changes nothing. Entries are read as
   `variables`' are; one with another `reason`, or a name `variables` holds, is dropped, and a
   `vault` that is not a short name is left out.
