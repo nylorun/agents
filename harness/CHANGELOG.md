@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.4-beta
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Updated dependencies [dec8162]
+  - @nylorun/core@0.60.0-beta
+
 ## 0.39.3-beta
 
 ### Patch Changes
