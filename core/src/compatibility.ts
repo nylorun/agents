@@ -235,7 +235,10 @@ export const PROTOCOL_FEATURES = [
  * `provider` (`PUT /v1/tenant/model` takes `auth: { type: "provider" }`), and the variables the
  * session's sandbox sees (as `nylorun_managed`), whose values egress-gate sets on the hosts the
  * provider names. The workspace's vault wins wherever both have one. Each model call, and each
- * request carrying a credential, is an `egress.request` event on the session.
+ * request carrying a credential, is an `egress.request` event on the session. A variable the
+ * provider lists as unavailable to the session's workspace is set to the same stand-in, and a
+ * request that sends it to one of its hosts is refused (`credential_unavailable`) and recorded as
+ * `credential.missing`.
  */
 export const OPTIONAL_HOST_FEATURES = [
   "tenant-fixture-model",

@@ -230,7 +230,10 @@ async function withProviderVariables<T extends Pick<SegmentStart, "sandbox">>(
  * `opened` with the variables the credential provider names for session `sessionId` (when it
  * answers sessions') added to its sandbox's environment, each set to the stand-in
  * `nylorun_managed`, under the ones already set (the vault's own, then the Agent owner's); egress-gate
- * sets their values on the hosts the provider names. `opened` itself when there are none.
+ * sets their values on the hosts the provider names. The ones it names as unavailable (the session's
+ * workspace can't use them) are set to the same stand-in, so a script runs as if they were there and
+ * egress-gate sees a request send one, refuses it and names the variable. `opened` itself when there
+ * are none.
  */
 async function withSessionVariables<T extends Pick<SegmentStart, "sandbox">>(
   ctx: TenantContext,
@@ -239,9 +242,9 @@ async function withSessionVariables<T extends Pick<SegmentStart, "sandbox">>(
 ): Promise<T> {
   const ask = ctx.credentialProvider?.sessionVariables;
   if (sessionId === undefined || !ask) return opened;
-  const variables = await ask(ctx.store.tenantId, sessionId);
+  const { variables, unavailable } = await ask(ctx.store.tenantId, sessionId);
   const set = opened.sandbox.environment ?? {};
-  const added = variables.filter(({ name }) => !Object.hasOwn(set, name));
+  const added = [...variables, ...unavailable].filter(({ name }) => !Object.hasOwn(set, name));
   if (added.length === 0) return opened;
   const environment = {
     ...Object.fromEntries(added.map(({ name }) => [name, ENVIRONMENT_SECRET_SENTINEL])),

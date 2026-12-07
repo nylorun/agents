@@ -31,7 +31,12 @@
  * to the provider's forward route, which adds the key; the vault's binding wins where both apply.
  * Third, port 443 of a host a running session's variable from the provider lists
  * (`/v1/session/variables`): terminated like a bound secret, the gate sets the variable's header
- * with the value the provider gives for that session and host. Each request that carries a
+ * with the value the provider gives for that session and host. A host only a variable the
+ * session's workspace can't use lists (its `unavailable`) is terminated too: a request that sends
+ * that variable's stand-in in its header is refused, naming the variable (`credential.missing`),
+ * and any other is sent on as it is when the host is allowed otherwise (`network.allow`, the
+ * provider's hosts, or a variable the session may use), else refused as a host outside
+ * `network.allow` is: nothing is sent to it. Each request that carries a
  * credential is also an `egress.request` event on its session (`egress-request.ts`).
  * Every other host gets the tunnel. Any other request (an absolute-form plain HTTP request
  * included) is answered 405. Refusals are logged; the token
@@ -71,6 +76,7 @@ import {
   CONNECT_ESTABLISHED,
   credentialTerminator,
   type EgressCredentials,
+  type EgressFence,
   type EgressTally,
 } from "./egress-credentials.js";
 
@@ -412,15 +418,16 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
   }
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
-   * value may be set on `host`, inside the Tenant's ceiling: only on 443, where the gate terminates
-   * TLS. The workspace's own secret for the host still wins when the request is released.
+   * value may be set on `host` (`true`), or only one its workspace can't use (`"unavailable"`),
+   * inside the Tenant's ceiling: only on 443, where the gate terminates TLS. The workspace's own
+   * secret for the host still wins when the request is released.
    */
   async function sessionKeyed(
     sandboxId: string,
     sandbox: { readonly ceiling?: readonly string[] },
     host: string,
     port: number,
-  ): Promise<boolean> {
+  ): Promise<boolean | "unavailable"> {
     if (!terminator || port !== 443 || !options.credentials?.keyed) return false;
     if (sandbox.ceiling && !withinCeiling(host, sandbox.ceiling)) return false;
     return options.credentials.keyed(sandboxId, host);
@@ -471,8 +478,22 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
     const provided = await providerLists(sandboxId, sandbox, host, port);
     // A host a running session's provider variable may be set on: let through and keyed.
     const keyed = await sessionKeyed(sandboxId, sandbox, host, port);
-    if (!provided && !keyed && !egressAllows(host, sandbox.allow))
-      return refuse(403, "host_not_allowed", { sandboxId }, `${host} is not in this sandbox's network.allow`);
+    const notAllowed = `${host} is not in this sandbox's network.allow`;
+    const reachable = provided || keyed === true || egressAllows(host, sandbox.allow);
+    if (!reachable && keyed !== "unavailable") return refuse(403, "host_not_allowed", { sandboxId }, notAllowed);
+    // A host only a variable the session's workspace can't use lists, and nothing else allows:
+    // terminated to read each request's header, and fenced, so nothing is sent to it.
+    const fence: EgressFence | undefined = reachable
+      ? undefined
+      : {
+          status: 403,
+          reason: "host_not_allowed",
+          message: notAllowed,
+          refused: (status, reason) => {
+            records.get(client)?.refused(status, reason);
+            countEgress(client, "refused", reason);
+          },
+        };
     // The turns running on the Environment as the connection opens: the read starts as the
     // name resolves, and the 200 does not wait for it.
     record.opened();
@@ -505,7 +526,7 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
       if (head.length > 0) return refuse(403, "early_data", { sandboxId }, "wait for the CONNECT answer before sending");
       const tally: EgressTally = { requests: 0, credentialIds: new Set() };
       client.once("close", () => record.closed(tally));
-      return terminator.terminate(client, { sandboxId, host, addresses: allowed, tally });
+      return terminator.terminate(client, { sandboxId, host, addresses: allowed, tally, ...(fence ? { fence } : {}) });
     }
     if (terminator && provided && sandbox.owner !== undefined) {
       record.credentialBound = true;

@@ -152,19 +152,71 @@ describe("the session calls", () => {
         ],
       },
     });
-    expect(await client().sessionVariables!("tn_1", "ses_1")).toEqual([
-      { name: "GH_TOKEN", hosts: ["api.github.com", "*.githubusercontent.com"], header: "Authorization" },
-      { name: "LINEAR", hosts: ["api.linear.app"], header: "X-Api-Key" },
-      { name: "NO_HOSTS", hosts: [], header: "Authorization" },
-    ]);
+    expect(await client().sessionVariables!("tn_1", "ses_1")).toEqual({
+      variables: [
+        { name: "GH_TOKEN", hosts: ["api.github.com", "*.githubusercontent.com"], header: "Authorization" },
+        { name: "LINEAR", hosts: ["api.linear.app"], header: "X-Api-Key" },
+        { name: "NO_HOSTS", hosts: [], header: "Authorization" },
+      ],
+      // An older provider names none.
+      unavailable: [],
+    });
     expect(calls).toEqual([
       { path: "/v1/session/variables", body: { tenantId: "tn_1", sessionId: "ses_1" }, authorization: `Bearer ${TOKEN}` },
     ]);
   });
 
+  it("reads the variables the session's workspace can't use, with their reason and vault, dropping bad entries", async () => {
+    answer = () => ({
+      status: 200,
+      body: {
+        variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization", format: "Bearer {value}" }],
+        unavailable: [
+          { name: "VERCEL_TOKEN", hosts: ["API.Vercel.com", "10.0.0.1"], header: "Authorization", reason: "none" },
+          { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], reason: "needs_value", vault: "team" },
+          { name: "LINEAR", hosts: ["api.linear.app"], header: "X-Api-Key", reason: "needs_sign_in", vault: "ops" },
+          // A vault that is not a short name is left out; the entry stays.
+          { name: "SENTRY", hosts: ["sentry.io"], reason: "needs_value", vault: "a\nb" },
+          // A name `variables` holds, a repeated name, and malformed entries are dropped.
+          { name: "GH_TOKEN", hosts: ["api.github.com"], reason: "none" },
+          { name: "VERCEL_TOKEN", hosts: ["other.example.com"], reason: "none" },
+          { name: "NO_REASON", hosts: ["x.example.com"] },
+          { name: "BAD_REASON", hosts: ["x.example.com"], reason: "gone" },
+          { name: "1BAD", hosts: ["x.example.com"], reason: "none" },
+          { name: "BAD_HEADER", hosts: ["x.example.com"], header: "bad header", reason: "none" },
+          { name: "BAD_HOSTS", hosts: "x.example.com", reason: "none" },
+          { name: "VALUE", hosts: ["x.example.com"], reason: "none", value: "never-kept" },
+          "BARE",
+          null,
+        ],
+      },
+    });
+    const got = await client().sessionVariables!("tn_1", "ses_1");
+    expect(got).toEqual({
+      variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization" }],
+      unavailable: [
+        { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" },
+        { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value", vault: "team" },
+        { name: "LINEAR", hosts: ["api.linear.app"], header: "X-Api-Key", reason: "needs_sign_in", vault: "ops" },
+        { name: "SENTRY", hosts: ["sentry.io"], header: "Authorization", reason: "needs_value" },
+        { name: "VALUE", hosts: ["x.example.com"], header: "Authorization", reason: "none" },
+      ],
+    });
+    // Names, hosts and header only: a value an entry carried is never kept.
+    expect(JSON.stringify(got)).not.toContain("never-kept");
+  });
+
+  it("reads an unavailable list of another shape as none, keeping the variables", async () => {
+    answer = () => ({ status: 200, body: { variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"] }], unavailable: { name: "X" } } });
+    expect(await client().sessionVariables!("tn_1", "ses_1")).toEqual({
+      variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization" }],
+      unavailable: [],
+    });
+  });
+
   it("answers no variables when the provider fails", async () => {
     answer = () => ({ status: 503 });
-    expect(await client().sessionVariables!("tn_1", "ses_1")).toEqual([]);
+    expect(await client().sessionVariables!("tn_1", "ses_1")).toEqual({ variables: [], unavailable: [] });
   });
 });
 
