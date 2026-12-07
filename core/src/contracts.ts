@@ -3836,10 +3836,11 @@ const credentialMissingFacts = {
   vault: z.string().min(1).optional(),
 };
 /**
- * The credential a `credential_rejected` MCP call needed (`tool.completed` `error.credential`):
- * the server's URL without its query string or fragment, and whether one was sent. Unsent: the
- * workspace's vault and the credential provider held none for it, with the provider's `reason`
- * and `vault` when it gave them. Never a credential value.
+ * The credential a `credential_rejected` MCP call needed (`tool.completed` `error.credential`),
+ * or a server that answered `401` at discovery needed (its `mcp.discovered` entry's
+ * `credential`): the server's URL without its query string or fragment, and whether one was
+ * sent. Unsent: the workspace's vault and the credential provider held none for it, with the
+ * provider's `reason` and `vault` when it gave them. Never a credential value.
  */
 export const ToolCredentialSchema = z
   .object({
@@ -4480,6 +4481,12 @@ export const McpServerOutcomeSchema = z
     unknownTools: z.array(z.string()).optional(),
     /** The credentials a refusal names. */
     credentialIds: z.array(z.string()).optional(),
+    /**
+     * With `failed` for a server that answered `401` at discovery: the credential it needed, its
+     * URL and whether one was sent, as a `credential_rejected` call's `error.credential` names
+     * it; absent from a Runtime before 0.65.
+     */
+    credential: ToolCredentialSchema.optional(),
   })
   .passthrough();
 export type McpServerOutcome = z.infer<typeof McpServerOutcomeSchema>;

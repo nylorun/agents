@@ -2,7 +2,8 @@
  * Tool call failures at the Tool Gate: the gate answers a tool call's failure with a code and no
  * credential value, before it records the answer in `tool_crossings`; the loop's client turns a
  * coded answer into the failed outcome the model sees, and only a call lost with the gateway (a
- * restart) stays uncertain.
+ * restart) stays uncertain. A server's `401` at discovery keeps the credential it needed across
+ * the gate's wire, for its `mcp.discovered` entry.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,10 +13,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { Agent } from "@nylorun/core/define";
 import { newTenantId } from "@nylorun/core/compatibility";
+import { EVENT_CATALOG } from "@nylorun/core/contracts";
 import { callMcpTool } from "../../src/mcp/connect.js";
+import { McpPool } from "../../src/mcp/pool.js";
+import { mcpDiscovered } from "../../src/mcp/snapshot.js";
+import type { AuthorizeResult } from "../../src/vault/service.js";
 import { createMcpHandler } from "../../src/gates/mcp-handler.js";
 import { GateCallLost, httpToolGate } from "../../src/gates/tool-client.js";
-import { MCP_CONNECT_PATH, TOOL_CALLS_PATH, type McpAnswer } from "../../src/gates/tool-contract.js";
+import { MCP_CONNECT_PATH, MCP_LIST_PATH, TOOL_CALLS_PATH, type McpAnswer } from "../../src/gates/tool-contract.js";
 import type { TenantVaults } from "../../src/gates/tenant-vaults.js";
 import { noLimitsStore } from "../support/limits.js";
 
@@ -191,5 +196,110 @@ describe("the loop's client of the gate", () => {
       charge: { ok: false, error: { uncertain: true, message: "Another gateway process is running this tool call" } },
     });
     await expect(callMcpTool(connection.client, "charge", {})).rejects.toBeInstanceOf(GateCallLost);
+  });
+});
+
+describe("a server's 401 at discovery through the gate", () => {
+  /** An MCP server that answers every request `401`, its `initialize` included. */
+  async function refusing(): Promise<{ url: string; seen: (string | undefined)[] }> {
+    const seen: (string | undefined)[] = [];
+    const origin = await listen(
+      createServer((req, res) => {
+        seen.push(req.headers.authorization);
+        res.writeHead(401).end(`no: ${req.headers.authorization ?? "none"}`);
+      }),
+    );
+    return { url: `${origin}/mcp`, seen };
+  }
+
+  /**
+   * The session's `mcp.discovered` entry for a server declared at `url`, discovered by the loop's
+   * pool through a gate on the wire whose vault answers `authorize`.
+   */
+  async function discovered(url: string, authorize: (url: string) => AuthorizeResult) {
+    const agent = Agent({ id: "bot" }).mcp({ linear: { type: "streamable-http", url } }).build();
+    const vaults: TenantVaults = {
+      open: async () =>
+        ({
+          tenantId,
+          store: noLimitsStore,
+          session: async (id: string) => ({ id, manifest: agent.manifest }),
+          authorizeMcp: async (_session: string, request: { url: string }) => authorize(request.url),
+        }) as never,
+    };
+    const handler = createMcpHandler({ vaults, logger: quiet });
+    const wire: unknown[] = [];
+    const gateUrl = await listen(
+      createServer(async (req, res) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as { server: never; cursor?: string };
+        const answer =
+          req.url === MCP_CONNECT_PATH
+            ? await handler.connect(undefined, body.server)
+            : req.url === MCP_LIST_PATH
+              ? await handler.list(undefined, body.server, body.cursor, signal)
+              : undefined;
+        if (answer === undefined) return void res.writeHead(204).end();
+        wire.push(answer);
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+      }),
+    );
+    const gate = httpToolGate({ url: gateUrl, token: "ab".repeat(32) });
+    const pool = new McpPool({ openRemote: (server) => gate.openMcp!(server) });
+    const found = await pool.discover({ sessionId: "s1", manifest: agent.manifest, manifestHash: "h", maxInstructionBytes: 4096 });
+    await pool.close();
+    await handler.closeAll();
+    const payload = mcpDiscovered(found.snapshot, found.diagnostics, agent.manifest);
+    expect(EVENT_CATALOG["mcp.discovered"].payload.safeParse(payload).success).toBe(true);
+    return { entry: payload.servers[0]!, wire: JSON.stringify(wire) };
+  }
+
+  it("keeps the credential none was sent for, with the provider's reason and vault", async () => {
+    const { url, seen } = await refusing();
+    const { entry, wire } = await discovered(url, (target) => ({
+      status: "unauthenticated",
+      url: target,
+      headers: {},
+      reason: "needs_sign_in",
+      vault: "vlt_team",
+    }));
+    expect(entry).toEqual({
+      serverName: "linear",
+      outcome: "failed",
+      message: "MCP server returned 401",
+      tools: 0,
+      credential: { kind: "mcp", url, sent: false, reason: "needs_sign_in", vault: "vlt_team" },
+    });
+    expect(seen).toEqual([undefined]);
+    // The gate answered it as a coded failure, the credential in it.
+    expect(JSON.parse(wire)).toEqual([
+      {
+        ok: false,
+        error: expect.objectContaining({
+          code: 401,
+          failure: expect.objectContaining({
+            code: "credential_rejected",
+            server: "linear",
+            credential: { kind: "mcp", url, sent: false, reason: "needs_sign_in", vault: "vlt_team" },
+          }),
+        }),
+      },
+    ]);
+  });
+
+  it("keeps a credential that was sent, never its value, and the URL without its query", async () => {
+    const { url } = await refusing();
+    const { entry, wire } = await discovered(`${url}?key=secret-q-0123`, (target) => ({
+      status: "authorized",
+      url: target,
+      headers: { authorization: `Bearer ${TOKEN}` },
+      source: "workspace",
+    }));
+    expect(entry).toMatchObject({ outcome: "failed", message: "MCP server returned 401" });
+    expect(entry.credential).toEqual({ kind: "mcp", url, sent: true });
+    expect(JSON.stringify(entry)).not.toContain("secret");
+    expect(wire).not.toContain(TOKEN);
+    expect(wire).not.toContain("secret-q-0123");
   });
 });

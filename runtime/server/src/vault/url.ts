@@ -1,3 +1,4 @@
+import { ToolCredentialSchema, type ToolCredential } from "@nylorun/core/contracts";
 import { VaultError } from "./error.js";
 
 export function normalizeVaultUrl(
@@ -41,4 +42,22 @@ export function credentialUrl(url: string): string {
   } catch {
     return url.replace(/[?#].*$/s, "");
   }
+}
+
+/**
+ * A credential as a session event records it (`tool.completed` `error.credential`, a server's
+ * `mcp.discovered` entry): its named fields alone, its URL by origin and path, whatever the gate
+ * or the harness sent. Anything else it carried is dropped, and a malformed one is none.
+ */
+export function recordedCredential(value: unknown): ToolCredential | undefined {
+  const parsed = ToolCredentialSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const { kind, url, sent, reason, vault } = parsed.data;
+  return {
+    kind,
+    url: credentialUrl(url),
+    sent,
+    ...(reason === undefined ? {} : { reason }),
+    ...(vault === undefined ? {} : { vault }),
+  };
 }

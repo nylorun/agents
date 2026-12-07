@@ -16,6 +16,8 @@ import {
 } from "@nylorun/core/define";
 import type { McpFacts, McpServerRecord, McpSnapshot, McpToolRecord } from "@nylorun/core/harness-api";
 import type { HostEffect } from "@nylorun/harness/run";
+import { recordedCredential } from "../vault/url.js";
+import type { McpCallCredential } from "./connect.js";
 import { findServer } from "./pool.js";
 
 export type { McpFacts, McpServerRecord, McpSnapshot, McpToolRecord } from "@nylorun/core/harness-api";
@@ -31,12 +33,18 @@ export interface McpDiagnostic {
   readonly disabled?: number;
   /** Keys of the server's `tools` settings that name no tool it listed. */
   readonly unknownTools?: readonly string[];
+  /**
+   * A server that answered `401` at discovery (`CredentialRejected`): the credential it needed,
+   * as a `credential_rejected` call's `error.credential` names it. Never a value.
+   */
+  readonly credential?: McpCallCredential;
 }
 
 /**
  * The `mcp.discovered` payload: each server's outcome, with the tools it added to the snapshot
  * that its settings in `manifest` (the session's pinned one) leave enabled, and the Agent Plugin
- * that brought the server.
+ * that brought the server. A server that refused its credential at discovery names it, as
+ * `tool.completed` would (`recordedCredential`: its named fields, its URL by origin and path).
  */
 export function mcpDiscovered(
   snapshot: McpSnapshot,
@@ -57,17 +65,21 @@ export function mcpDiscovered(
     tools.set(key(server.agentId, server.name), enabled.length);
   }
   return {
-    servers: diagnostics.map((item) => ({
-      ...(item.agentId === undefined ? {} : { agentId: item.agentId }),
-      serverName: item.serverName,
-      ...withPlugin(pluginOf(agents.get(item.agentId), { server: item.serverName })),
-      outcome: item.outcome,
-      message: item.message,
-      tools: tools.get(key(item.agentId, item.serverName)) ?? 0,
-      ...(item.disabled ? { disabled: item.disabled } : {}),
-      ...(item.unknownTools?.length ? { unknownTools: [...item.unknownTools] } : {}),
-      ...(item.credentialIds === undefined ? {} : { credentialIds: [...item.credentialIds] }),
-    })),
+    servers: diagnostics.map((item) => {
+      const credential = recordedCredential(item.credential);
+      return {
+        ...(item.agentId === undefined ? {} : { agentId: item.agentId }),
+        serverName: item.serverName,
+        ...withPlugin(pluginOf(agents.get(item.agentId), { server: item.serverName })),
+        outcome: item.outcome,
+        message: item.message,
+        tools: tools.get(key(item.agentId, item.serverName)) ?? 0,
+        ...(item.disabled ? { disabled: item.disabled } : {}),
+        ...(item.unknownTools?.length ? { unknownTools: [...item.unknownTools] } : {}),
+        ...(item.credentialIds === undefined ? {} : { credentialIds: [...item.credentialIds] }),
+        ...(credential === undefined ? {} : { credential }),
+      };
+    }),
   };
 }
 

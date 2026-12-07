@@ -1,6 +1,6 @@
 /**
  * MCP credentials, end to end over the Runtime API, with the credentials in Agents' vaults: header map credentials, gateway routing (`via`),
- * the identity header, and a `401` the model sees as `credential_rejected`, for remote MCP servers.
+ * the identity header, and a `401` the model sees as `credential_rejected`, or `mcp.discovered` names at discovery, for remote MCP servers.
  * With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes every call
  * (`gates/tool-gate-credentials.test.ts`); otherwise the Tenant does, in process.
  */
@@ -32,9 +32,10 @@ interface Seen {
 
 /**
  * A remote MCP server with one `echo` tool, keeping each request. `reject` answers `401` to
- * `tools/call` only, after an `initialize` and `tools/list` that work.
+ * `tools/call` only, after an `initialize` and `tools/list` that work; `refuse` answers `401` to
+ * every request, `initialize` included.
  */
-async function mcpServer(options: { reject?: boolean } = {}) {
+async function mcpServer(options: { reject?: boolean; refuse?: boolean } = {}) {
   const seen: Seen[] = [];
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== "POST") return void res.writeHead(405).end();
@@ -42,6 +43,7 @@ async function mcpServer(options: { reject?: boolean } = {}) {
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString()) as { method?: string };
     seen.push({ method: body.method, path: new URL(req.url ?? "/", "http://x").pathname, headers: req.headers });
+    if (options.refuse) return void res.writeHead(401).end(`no key ${req.headers.authorization}`);
     if (options.reject && body.method === "tools/call")
       return void res.writeHead(401, { "www-authenticate": 'Bearer error="invalid_token"' }).end(`bad key ${req.headers.authorization}`);
     const mcp = new McpServer({ name: "remote", version: "0.0.0" });
@@ -167,6 +169,7 @@ let runtime: Runtime;
 let client: AgentsClient;
 let keyed: Awaited<ReturnType<typeof mcpServer>>;
 let rejecting: Awaited<ReturnType<typeof mcpServer>>;
+let refusing: Awaited<ReturnType<typeof mcpServer>>;
 let gateway: Awaited<ReturnType<typeof mcpServer>>;
 let revokedList: Awaited<ReturnType<typeof revokedGateway>>;
 let revokedCall: Awaited<ReturnType<typeof revokedGateway>>;
@@ -220,7 +223,12 @@ async function run(workspace: string, tool: string, owner = "u:ada") {
 }
 
 beforeAll(async () => {
-  [keyed, rejecting, gateway] = await Promise.all([mcpServer(), mcpServer({ reject: true }), mcpServer()]);
+  [keyed, rejecting, gateway, refusing] = await Promise.all([
+    mcpServer(),
+    mcpServer({ reject: true }),
+    mcpServer(),
+    mcpServer({ refuse: true }),
+  ]);
   [revokedList, revokedCall, revokedText] = await Promise.all([
     revokedGateway({ list: "revoked" }),
     revokedGateway({ call: "meta" }),
@@ -244,6 +252,14 @@ beforeAll(async () => {
   });
   // The same server, from a workspace whose vault holds no credential for it.
   await register(Agent({ id: "unkeyed" }).mcp({ locked: { type: "streamable-http", url: rejecting.url } }).build());
+  // A server that refuses discovery: with no credential, by a URL with a token in its query, and
+  // with a credential it rejects.
+  await register(
+    Agent({ id: "refused-unkeyed" }).mcp({ linear: { type: "streamable-http", url: `${refusing.url}?team=q-secret-0123` } }).build(),
+  );
+  await register(Agent({ id: "refused-keyed" }).mcp({ linear: { type: "streamable-http", url: refusing.url } }).build(), {
+    secrets: { linear: { type: "bearer", url: refusing.url, value: REJECTED_TOKEN } },
+  });
   await register(Agent({ id: "vendor" }).mcp({ vendor: { type: "streamable-http", url: VENDOR_URL } }).build(), {
     secrets: {
       vendor: {
@@ -402,6 +418,41 @@ describe("a 401", () => {
   });
 });
 
+describe("a 401 at discovery", () => {
+  it("names the credential the server needed in mcp.discovered when the workspace's vault holds none", async () => {
+    const result = await run("refused-unkeyed", "linear__echo");
+    expect(result.discovered).toEqual({
+      servers: [
+        {
+          serverName: "linear",
+          outcome: "failed",
+          message: "MCP server returned 401",
+          tools: 0,
+          // By its origin and path: the token in the URL's query is never recorded.
+          credential: { kind: "mcp", url: refusing.url, sent: false },
+        },
+      ],
+    });
+    expect(result.history).not.toContain("q-secret-0123");
+  });
+
+  it("names a credential the server rejected as sent, never its value", async () => {
+    const result = await run("refused-keyed", "linear__echo");
+    expect(result.discovered).toEqual({
+      servers: [
+        expect.objectContaining({
+          serverName: "linear",
+          outcome: "failed",
+          message: "MCP server returned 401",
+          credential: { kind: "mcp", url: refusing.url, sent: true },
+        }),
+      ],
+    });
+    expect(refusing.seen.at(-1)!.headers.authorization).toBe(`Bearer ${REJECTED_TOKEN}`);
+    expect(result.history).not.toContain(REJECTED_TOKEN);
+  });
+});
+
 describe("the secret routes", () => {
   it("list a headers credential's names, via and identity header, never a value", async () => {
     const listed = await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, {
@@ -446,7 +497,15 @@ describe("a gateway's report of a 401 (#495)", () => {
   it("fails discovery when the gateway lists no tools and reports auth_required for the server", async () => {
     const result = await run("revoked-list", "github__echo");
     expect(result.discovered).toEqual({
-      servers: [expect.objectContaining({ serverName: "github", outcome: "failed", message: "MCP server returned 401" })],
+      servers: [
+        expect.objectContaining({
+          serverName: "github",
+          outcome: "failed",
+          message: "MCP server returned 401",
+          // The gateway's credential was sent, for the URL it was looked up by.
+          credential: { kind: "mcp", url: "https://api.githubcopilot.com/mcp/", sent: true },
+        }),
+      ],
     });
     expect(revokedList.seen.map((item) => item.method)).toContain("tools/list");
   });

@@ -184,7 +184,7 @@ cancelled. It carries the call's `callId`, `toolName` (the name the model called
 | `error.retryable` | Whether calling again may succeed, when known.                                                                                                                                                                                                                                                  |
 | `error.server`    | With `credential_rejected`: the MCP server whose server answered `401`, or whose gateway at `via` reported that the server behind it did.                                                                                                                                                      |
 | `error.gateway`   | With `credential_rejected` of a [`workload` credential](credentials.md#the-workload-credential): the origin of the gateway that refused the Runtime's workload token, such as an expired one.                                                                                                    |
-| `error.credential` | With `credential_rejected`: `{ kind: "mcp", url, sent, reason?, vault? }`, the credential the call needed. `url` is the server's URL without its query string or fragment; `sent` is `false` when no credential was held for it. `reason` (`none`, `needs_sign_in`, or `needs_value`) and `vault` are the Host's credential provider's, when it had none and said why. Never a value. |
+| `error.credential` | With `credential_rejected`: `{ kind: "mcp", url, sent, reason?, vault? }`, the credential the call needed. `url` is the server's URL without its query string or fragment; `sent` is `false` when no credential was held for it. `reason` (`none`, `needs_sign_in`, or `needs_value`) and `vault` are the Host's credential provider's, when it had none and said why. Never a value. A server that answers `401` at discovery offers no tools, so no call is made: its `mcp.discovered` entry carries the same `credential`. |
 | `redacted`        | How many credential values in the result or error were replaced with `[redacted]`.                                                                                                                                                                                                              |
 
 | Code               | Meaning                                                                                                 |
@@ -203,6 +203,7 @@ the server's `tools` settings leave enabled, and:
 | `plugin`       | `{ name, version? }`: the Agent Plugin that brought the server, when one did.          |
 | `disabled`     | How many tools the server's `tools` settings disabled.                                 |
 | `unknownTools` | Keys in the server's `tools` settings that match no tool the server lists.             |
+| `credential`   | With `failed`, for a server that answered `401` at discovery: `{ kind: "mcp", url, sent, reason?, vault? }`, the credential it needed, as a call's [`error.credential`](#tool-payloads) names it. `sent` is `false` when no credential was held for it, and `reason` and `vault` say why when the Host's credential provider gave them. Never a value. |
 
 A session readies its servers on its first turn. A server that failed then is tried again at
 each later turn's start; once it answers, its tools join the session from that turn on, and a

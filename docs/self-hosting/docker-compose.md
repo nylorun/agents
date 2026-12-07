@@ -1443,7 +1443,8 @@ await client.workspaces.secrets.put("projects/acme", "tickets", {
 - The transport's own headers (`Content-Type`, `Accept`, `Mcp-Session-Id`, …), `Idempotency-Key`
   and `Nylorun-*` are refused. A credential header replaces a manifest header of the same name.
 - An MCP server with no credential in the workspace's vault is called without one: a server that
-  needs one answers `401`, and `mcp.discovered` reports it for that session.
+  needs one answers `401`, and `mcp.discovered` reports it for that session, naming the server's
+  URL and that none was sent in `credential`.
 
 ### Reaching a person's accounts
 
@@ -1921,6 +1922,7 @@ and has `credentialProvider.timeoutMs` to answer:
   asked about with `{ "kind": "mcp", "url" }`, and its requests carry the headers. With none, the
   server is called without a credential, and its `401` is a tool error naming the server and, in
   `error.credential`, the server's URL without its query string or fragment, that none was sent, and the provider's `reason` and `vault`.
+  A `401` at discovery names the same `credential` in the server's `mcp.discovered` entry.
 - **The shell.** Each variable is set to the stand-in `nylorun_managed` in the session's commands.
   Its hosts pass the sandbox's allowlist on port 443, inside the Tenant's egress ceiling, and
   egress-gate terminates TLS for them as for a bound secret: a request to one of them gets the

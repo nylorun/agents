@@ -40,8 +40,9 @@ a plugin brought carries `plugin: { name, version }` in the manifest, and
 The Runtime discovers each server's tools on the session's first turn and pins
 them for the session, by the names the servers give them, disabled tools
 included. The pinned list contains no secrets. `mcp.discovered` reports each
-server's outcome and how many enabled tools it added; see
-[Events](../run/events.md). A server that failed or was refused at the first
+server's outcome and how many enabled tools it added; a server that answered
+`401` names the credential it needed in `credential`, as a call's
+`error.credential` would. See [Events](../run/events.md). A server that failed or was refused at the first
 turn is tried again at each later turn's start, never mid-turn; once it
 answers, its tools join the session's from that turn on, and a second
 `mcp.discovered` names it with `rejoined: true`.
@@ -257,7 +258,7 @@ and `retryable`. `tool.completed`'s `error` records the same.
 
 | Code                  | When                                                                                                                                                                                                                                                      | Retryable                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `credential_rejected` | The server, or the gateway at `via`, answered `401`, or the gateway reported that the server behind it answered `401` (LiteLLM's `auth_required`). For a `workload` credential, `error.gateway` names the gateway's origin. `error.credential` names the credential the call needed (the server's URL without its query string or fragment, and whether one was sent). The Runtime never retries it. | No                                    |
+| `credential_rejected` | The server, or the gateway at `via`, answered `401`, or the gateway reported that the server behind it answered `401` (LiteLLM's `auth_required`). For a `workload` credential, `error.gateway` names the gateway's origin. `error.credential` names the credential the call needed (the server's URL without its query string or fragment, and whether one was sent); a server that answers `401` at discovery names it in its `mcp.discovered` entry. The Runtime never retries it. | No                                    |
 | `mcp.unreachable`     | The call was never sent: a refused address, DNS, a refused connection, or TLS.                                                                                                                                                                            | Yes                                   |
 | `mcp.forbidden`       | The server answered `403`.                                                                                                                                                                                                                                | No                                    |
 | `mcp.error`           | A JSON-RPC error, with its code in the message.                                                                                                                                                                                                           | No                                    |

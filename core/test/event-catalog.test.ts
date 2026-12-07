@@ -130,6 +130,26 @@ describe("event catalog", () => {
     expect(missing({ kind: "variable", name: "GH_TOKEN" })).toBe(false);
   });
 
+  it("names the credential a server that answered 401 at discovery needed", () => {
+    const discovered = (server: Record<string, unknown>) =>
+      SessionEventSchema.safeParse({
+        ...envelope,
+        type: "mcp.discovered",
+        payload: { servers: [{ serverName: "linear", outcome: "failed", message: "MCP server returned 401", tools: 0, ...server }] },
+      }).success;
+    // Before the field, and with it.
+    expect(discovered({})).toBe(true);
+    expect(discovered({ credential: { kind: "mcp", url: "https://mcp.linear.app/mcp", sent: false, reason: "none" } })).toBe(true);
+    expect(
+      discovered({
+        credential: { kind: "mcp", url: "https://mcp.linear.app/mcp", sent: false, reason: "needs_sign_in", vault: "vlt_1" },
+      }),
+    ).toBe(true);
+    expect(discovered({ credential: { kind: "mcp", url: "https://mcp.linear.app/mcp", sent: true } })).toBe(true);
+    expect(discovered({ credential: { kind: "mcp", url: "https://mcp.linear.app/mcp" } })).toBe(false);
+    expect(discovered({ credential: { kind: "mcp", url: "u", sent: false, reason: "revoked" } })).toBe(false);
+  });
+
   it("names a source and a version for every type", () => {
     for (const type of EVENT_TYPES) {
       expect(["loop", "api", "egress-gate"]).toContain(EVENT_CATALOG[type].source);

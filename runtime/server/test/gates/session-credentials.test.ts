@@ -16,6 +16,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { EVENT_CATALOG, RUNTIME_LIMIT_DEFAULTS, ToolCompletedPayloadSchema } from "@nylorun/core/contracts";
+import { Agent } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import { HOST_PROTOCOL } from "@nylorun/core/compatibility";
 import type { SessionCredential, SessionCredentialTarget, SessionVariable } from "../../src/gates/credential-provider.js";
@@ -32,6 +33,8 @@ import { credentialMissingRecorder, type CredentialMissingFacts } from "../../sr
 import { releaseSessionVariable } from "../../src/gates/tenant-vaults.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
 import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/mcp/connect.js";
+import { McpPool } from "../../src/mcp/pool.js";
+import { mcpDiscovered } from "../../src/mcp/snapshot.js";
 import type { SessionStore } from "../../src/store/types.js";
 import { toolCompleted } from "../../src/tenant/transcript.js";
 import { ModelCredentialUnavailable } from "../../src/vault/host-model.js";
@@ -326,6 +329,161 @@ describe("a call the MCP server refused for want of a credential", () => {
     expect(JSON.stringify(extra)).not.toContain("x-secret");
     const malformed = toolCompleted(effect, { kind: "failed", code: "credential_rejected", message: "m", credential: { url: URL_ } });
     expect(malformed?.error).not.toHaveProperty("credential");
+  });
+});
+
+describe("a server that refused discovery for want of a credential", () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
+  });
+
+  /** An MCP server that answers every request `401`, its `initialize` included; `sse` its stream too. */
+  async function serve(): Promise<{ url: string; seen: (string | undefined)[] }> {
+    const seen: (string | undefined)[] = [];
+    const http = createServer((req, res) => {
+      seen.push(req.headers.authorization);
+      res.writeHead(401, { "www-authenticate": 'Bearer realm="mcp"' }).end(`no: ${req.headers.authorization ?? "none"}`);
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    servers.push(http);
+    return { url: `http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`, seen };
+  }
+
+  /**
+   * Discovers the server through a session's MCP pool, as a session's first turn does, with
+   * `authorize` for its credential: the server's `mcp.discovered` entry.
+   */
+  async function discover(
+    url: string,
+    authorize: (url: string) => Promise<AuthorizeResult>,
+    type: "streamable-http" | "sse" = "streamable-http",
+  ) {
+    const manifest = Agent({ id: "bot" }).mcp({ linear: { type, url } }).build().manifest;
+    const pool = new McpPool({
+      openRemote: () =>
+        openMcpServer({
+          server: { name: "linear", type, url },
+          authorize,
+          errorExcerptChars: RUNTIME_LIMIT_DEFAULTS.errorExcerptChars,
+        }),
+    });
+    const found = await pool.discover({ sessionId: "ses_1", manifest, manifestHash: "h", maxInstructionBytes: 4096 });
+    await pool.close();
+    const payload = mcpDiscovered(found.snapshot, found.diagnostics, manifest);
+    expect(EVENT_CATALOG["mcp.discovered"].payload.safeParse(payload).success).toBe(true);
+    expect(payload.servers).toHaveLength(1);
+    return payload.servers[0]!;
+  }
+
+  /** `authorize` as a session's is: the workspace's vault has none, so the provider is asked. */
+  const fromProvider = (answer: SessionCredential) => {
+    const { provider } = stubProvider({ credential: () => answer });
+    return (url: string) =>
+      sessionCredentials(vaultAnswering({ status: "unauthenticated", url, headers: {} }), session, { url }, { tenantId: "tn_1", provider });
+  };
+
+  it("names its URL, that none was sent, and the provider's reason none", async () => {
+    const { url, seen } = await serve();
+    expect(await discover(url, fromProvider({ status: "none", reason: "none" }))).toEqual({
+      serverName: "linear",
+      outcome: "failed",
+      message: "MCP server returned 401",
+      tools: 0,
+      credential: { kind: "mcp", url, sent: false, reason: "none" },
+    });
+    expect(seen[0]).toBeUndefined();
+  });
+
+  it("names the vault whose credential nobody signed in to", async () => {
+    const { url } = await serve();
+    expect(await discover(url, fromProvider({ status: "none", reason: "needs_sign_in", vault: "vlt_team" }))).toMatchObject({
+      outcome: "failed",
+      message: "MCP server returned 401",
+      credential: { kind: "mcp", url, sent: false, reason: "needs_sign_in", vault: "vlt_team" },
+    });
+  });
+
+  it("names a credential that was sent and rejected, never its value, and no reason", async () => {
+    const { url, seen } = await serve();
+    const entry = await discover(url, async (target) => ({
+      status: "authorized",
+      url: target,
+      headers: { authorization: "Bearer stale-secret-0123" },
+      source: "workspace",
+    }));
+    expect(entry).toMatchObject({ outcome: "failed", message: "MCP server returned 401" });
+    expect(entry.credential).toEqual({ kind: "mcp", url, sent: true });
+    expect(seen).toEqual(["Bearer stale-secret-0123"]);
+    expect(JSON.stringify(entry)).not.toContain("stale-secret-0123");
+  });
+
+  it("names a provider credential the server refused twice as sent", async () => {
+    const { url, seen } = await serve();
+    const { provider, dropped } = stubProvider({
+      credential: () => ({ status: "found", headers: { authorization: "Bearer provider-secret-0123" } }),
+    });
+    const entry = await discover(url, (target) =>
+      sessionCredentials(vaultAnswering({ status: "unauthenticated", url: target, headers: {} }), session, { url: target }, {
+        tenantId: "tn_1",
+        provider,
+      }),
+    );
+    expect(entry.credential).toEqual({ kind: "mcp", url, sent: true });
+    expect(seen).toEqual(["Bearer provider-secret-0123", "Bearer provider-secret-0123"]);
+    expect(dropped).toHaveLength(1);
+    expect(JSON.stringify(entry)).not.toContain("provider-secret-0123");
+  });
+
+  it("names the server's URL by its origin and path only: a token in its query never reaches the event", async () => {
+    const { url } = await serve();
+    const entry = await discover(`${url}?key=secret-q-0123#x`, fromProvider({ status: "none", reason: "none" }));
+    expect(entry.credential).toEqual({ kind: "mcp", url, sent: false, reason: "none" });
+    expect(JSON.stringify(entry)).not.toContain("secret");
+  });
+
+  it("names it for an sse server whose event stream answered 401", async () => {
+    const { url } = await serve();
+    expect(await discover(url, fromProvider({ status: "none", reason: "needs_value", vault: "vlt_team" }), "sse")).toMatchObject({
+      outcome: "failed",
+      message: "MCP server returned 401",
+      credential: { kind: "mcp", url, sent: false, reason: "needs_value", vault: "vlt_team" },
+    });
+  });
+
+  it("is left out for a server that failed otherwise, and for one whose vault refused", async () => {
+    const { url } = await serve();
+    expect(diagnosticFromError("linear", new Error("connect ECONNREFUSED 127.0.0.1:1"))).not.toHaveProperty("credential");
+    const refused = await discover(url, async (target) => ({
+      status: "refused",
+      url: target,
+      credentialIds: [],
+      reason: CREDENTIAL_UNAVAILABLE,
+    }));
+    expect(refused).toMatchObject({ outcome: "refused" });
+    expect(refused).not.toHaveProperty("credential");
+  });
+
+  it("records only the credential's named fields, its URL without a query, and nothing malformed", () => {
+    const snapshot = { snapshotSchemaVersion: 2 as const, manifestHash: "h", servers: [] };
+    const payload = mcpDiscovered(snapshot, [
+      {
+        serverName: "linear",
+        outcome: "failed",
+        message: "MCP server returned 401",
+        credential: {
+          kind: "mcp",
+          url: "https://mcp.example.com/mcp?key=secret#x",
+          sent: false,
+          reason: "none",
+          headers: { authorization: "Bearer x-secret" },
+        } as never,
+      },
+      { serverName: "other", outcome: "failed", message: "MCP server returned 401", credential: { url: URL_ } as never },
+    ]);
+    expect(payload.servers[0]!.credential).toEqual({ kind: "mcp", url: URL_, sent: false, reason: "none" });
+    expect(payload.servers[1]).not.toHaveProperty("credential");
+    expect(JSON.stringify(payload)).not.toContain("secret");
   });
 });
 
