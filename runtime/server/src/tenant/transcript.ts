@@ -5,13 +5,13 @@
  */
 import type { HostEffect } from "@nylorun/harness/run";
 import type { PluginLabel } from "@nylorun/core/define";
-import { ToolCredentialSchema, type ToolCredential } from "@nylorun/core/contracts";
+import type { ToolCredential } from "@nylorun/core/contracts";
 import type { TOOL_CALL_KINDS, TOOL_CALL_STATUSES } from "@nylorun/core/contracts";
 import { isModelFailureOutcome } from "@nylorun/core/define";
 import { HarnessApiError, type CompactionFacts } from "@nylorun/core/harness-api";
 import type { EffectDoc, Tx } from "../store/types.js";
 import { attemptFacts } from "../model/retry.js";
-import { credentialUrl } from "../vault/url.js";
+import { recordedCredential } from "../vault/url.js";
 
 export type ToolCallStatus = (typeof TOOL_CALL_STATUSES)[number];
 export type ToolCallKind = (typeof TOOL_CALL_KINDS)[number];
@@ -235,19 +235,8 @@ export interface ToolCallFacts {
  * string or fragment: whatever else the outcome carried is never recorded.
  */
 function credentialOf(value: unknown): { credential?: ToolCredential } {
-  const parsed = ToolCredentialSchema.safeParse(value);
-  if (!parsed.success) return {};
-  const { kind, url, sent, reason, vault } = parsed.data;
-  return {
-    credential: {
-      kind,
-      // Its origin and path only, whatever the gate sent: never a token in a query.
-      url: credentialUrl(url),
-      sent,
-      ...(reason === undefined ? {} : { reason }),
-      ...(vault === undefined ? {} : { vault }),
-    },
-  };
+  const credential = recordedCredential(value);
+  return credential === undefined ? {} : { credential };
 }
 
 /**

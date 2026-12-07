@@ -318,6 +318,11 @@ interface Tracker {
   /** How much of a failed answer an error quotes (`errorExcerptChars`). */
   readonly errorChars: number;
   settled: boolean;
+  /**
+   * The server's `401`, as the transport's fetch threw it: an `sse` server's event stream reports
+   * it as an `SseError` of its own, which keeps no credential.
+   */
+  rejected?: CredentialRejected;
 }
 
 /** The operation a request of the transport's fetch belongs to. */
@@ -504,7 +509,8 @@ export async function openMcpServer(input: {
     } catch (error) {
       // Nothing holds a connection that never opened: end whatever its transport started.
       void client.close().catch(() => undefined);
-      throw scrubError(error, tracker);
+      // A `401` is the server's refusal, whichever error its transport made of it.
+      throw scrubError(tracker.rejected ?? error, tracker);
     }
     const info = client.getServerVersion();
     return {
@@ -677,6 +683,11 @@ function onlyText(content: unknown): boolean {
   );
 }
 
+/**
+ * A server's diagnostic for an error that kept it out of the session: `refused` when its vault
+ * refused to authorize it, else `failed`. A `401` is `MCP server returned 401`, with the
+ * credential it needed when the error names it.
+ */
 export function diagnosticFromError(
   serverName: string,
   error: unknown,
@@ -703,6 +714,11 @@ export function diagnosticFromError(
     error instanceof CredentialRejected ||
     code === 401 ||
     (error instanceof Error && /\b401\b/.test(error.message));
+  // The credential the server refused, or wanted and got none of, as a call's error names it. A
+  // gate's answer becomes the same `CredentialRejected` (`McpCallFailed.from`); one whose message
+  // had a value replaced is an `McpCallFailed` with the same failure.
+  const credential =
+    error instanceof McpCallFailed && error.code === "credential_rejected" ? error.failure.credential : undefined;
   return {
     serverName,
     outcome: "failed",
@@ -711,6 +727,7 @@ export function diagnosticFromError(
       : error instanceof Error
         ? error.message.slice(0, hostTuning().harness.mcpDiagnosticChars)
         : "MCP server connection failed",
+    ...(credential === undefined ? {} : { credential }),
   };
 }
 
@@ -812,13 +829,15 @@ function authorizedFetch(
     }
     if (response.status === 401) {
       await response.body?.cancel().catch(() => undefined);
-      throw new CredentialRejected(
+      const rejected = new CredentialRejected(
         server.name,
         result.status === "authorized",
         response.headers.get("www-authenticate") ?? undefined,
         result.status === "authorized" && result.workload ? endpoint.origin : undefined,
         callCredential(result),
       );
+      if (tracker) tracker.rejected = rejected;
+      throw rejected;
     }
     // The server ended the connection's session: the tool never saw the request.
     if (post && response.status === 404 && new Headers(init?.headers).has("mcp-session-id")) {

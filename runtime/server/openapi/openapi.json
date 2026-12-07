@@ -15736,6 +15736,42 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "credential": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "mcp"
+                          ]
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sent": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "needs_sign_in",
+                            "needs_value"
+                          ]
+                        },
+                        "vault": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "url",
+                        "sent"
+                      ],
+                      "additionalProperties": {}
                     }
                   },
                   "required": [
