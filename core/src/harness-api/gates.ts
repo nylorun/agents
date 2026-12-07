@@ -25,6 +25,7 @@
  * id: else `400 key_required` or `409 effect_not_journaled`.
  */
 import { z } from "zod";
+import type { CredentialMissingReason } from "../contracts.js";
 import type { ModelCall, ModelCandidate, ModelFailureOutcome } from "../types/model.js";
 
 export const MODEL_CALLS_PATH = "/nylorun/v1/model-calls";
@@ -154,6 +155,17 @@ export interface McpGateError {
     readonly sent: boolean;
     readonly retryable: boolean;
     readonly server?: string;
+    /**
+     * With `credential_rejected`: the credential the call needed, its URL and whether one was
+     * sent, as `tool.completed` `error.credential` records it.
+     */
+    readonly credential?: {
+      readonly kind: "mcp";
+      readonly url: string;
+      readonly sent: boolean;
+      readonly reason?: CredentialMissingReason;
+      readonly vault?: string;
+    };
     readonly redacted?: number;
   };
 }

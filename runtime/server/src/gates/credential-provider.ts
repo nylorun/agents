@@ -39,7 +39,10 @@
  * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, target }`, where `target` is
  *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host }` →
  *   `{ headers }`, `{ apiKey }` or `{ value }` (the whole header value), each with an optional
- *   `expiresAt` (ISO 8601); `404 { code: "not_found" }` when there is none.
+ *   `expiresAt` (ISO 8601); `404 { code: "not_found", reason?, vault? }` when there is none, where
+ *   `reason` (`none`, `needs_sign_in` or `needs_value`) and `vault` say why, passed on as they are
+ *   to the session's events (`credential.missing`, `tool.completed` `error.credential`); either is
+ *   dropped when it is not one of those, or not a short name.
  * Their answers are kept per Tenant, session and target for `credentialProvider.sessionCacheMs`
  * (30 s), or until `expiresAt` when that comes first, in at most `cacheEntries` entries (the least
  * recently used go first); concurrent asks for one entry share one call; a failure is kept for
@@ -52,7 +55,7 @@
  * answers nothing, kept for `retryMs`, so the gate refuses what it refused before; it is logged
  * once until a call succeeds again. The token is never logged.
  */
-import { ENVIRONMENT_SECRET_SENTINEL } from "@nylorun/core/contracts";
+import { CREDENTIAL_MISSING_REASONS, ENVIRONMENT_SECRET_SENTINEL, type CredentialMissingReason } from "@nylorun/core/contracts";
 import { isSandboxHostPattern } from "@nylorun/core/define";
 import type { Logger } from "../tenant/types.js";
 import { hostTuning } from "../tuning.js";
@@ -121,8 +124,9 @@ export interface SessionVariable {
 
 /**
  * The provider's answer for one target: `found` with the target's own field (`headers` for an MCP
- * server, `apiKey` for a model, `value` for a variable), `none` (`404 not_found`), or `unavailable`
- * (any other answer, none in time, or a body of another shape).
+ * server, `apiKey` for a model, `value` for a variable), `none` (`404 not_found`, with the
+ * `reason` and `vault` it gave), or `unavailable` (any other answer, none in time, or a body of
+ * another shape).
  */
 export type SessionCredential =
   | {
@@ -132,8 +136,15 @@ export type SessionCredential =
       readonly value?: string;
       readonly expiresAt?: string;
     }
-  | { readonly status: "none" }
+  | ({ readonly status: "none" } & CredentialMissing)
   | { readonly status: "unavailable"; readonly reason: string };
+
+/** Why the provider has no credential for a target, as its `404 not_found` said, when it did. */
+export interface CredentialMissing {
+  readonly reason?: CredentialMissingReason;
+  /** The vault whose credential is not ready. */
+  readonly vault?: string;
+}
 
 export interface CredentialProvider {
   /** The provider's base URL, without a trailing slash. */
@@ -355,7 +366,7 @@ export function createCredentialProvider(
     // Only the provider's own `not_found` means none: a route that isn't there is a failure.
     if (answer.status === 404 && body?.code === "not_found") {
       if (failing.delete(call)) logger.info("credential_provider_recovered", { call });
-      return { value: { status: "none" }, ttl: tuning.sessionCacheMs };
+      return { value: { status: "none", ...missingOf(body) }, ttl: tuning.sessionCacheMs };
     }
     if (answer.status < 200 || answer.status > 299) return failed("status", { status: answer.status });
     const found = sessionCredentialOf(target, body);
@@ -454,6 +465,24 @@ function variableOf(item: unknown): ProviderVariable | undefined {
 
 /** A header value, a key or a variable's value: 1 to 8,192 characters, no control character. */
 const SECRET = /^[^\p{Cc}\p{Zl}\p{Zp}]{1,8192}$/u;
+
+/** A vault the provider names: 1 to 256 printable characters, no control character or line break. */
+const VAULT = /^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}]{1,256}$/u;
+
+/**
+ * The `reason` and `vault` of a `404 not_found` body, each kept only when it is one the
+ * contract names (a reason) or a short name (a vault).
+ */
+function missingOf(body: Record<string, unknown> | null | undefined): CredentialMissing {
+  const reason = body?.reason;
+  const vault = body?.vault;
+  return {
+    ...(typeof reason === "string" && (CREDENTIAL_MISSING_REASONS as readonly string[]).includes(reason)
+      ? { reason: reason as CredentialMissingReason }
+      : {}),
+    ...(typeof vault === "string" && VAULT.test(vault) ? { vault } : {}),
+  };
+}
 
 /** A target as one cache key: its fields in a fixed order. */
 function targetKey(target: SessionCredentialTarget): string {

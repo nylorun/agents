@@ -30,6 +30,7 @@ import type { CredentialProvider, SessionVariable } from "./credential-provider.
 import type { EgressCredentialRelease } from "./egress-credentials.js";
 import { egressAllows } from "./egress.js";
 import { sessionEgressRecorder, type EgressRequestFacts } from "./egress-request.js";
+import { credentialMissingRecorder, type CredentialMissingReport } from "./credential-missing.js";
 import type { Logger } from "../tenant/types.js";
 import type { SessionStore } from "../store/types.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
@@ -136,6 +137,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
     const credentials = new VaultService({ store, kek: readKek });
     const source: SessionCredentialSource | undefined = sessions ? { tenantId, provider: sessions } : undefined;
     const recorder = options.logger ? sessionEgressRecorder(store, options.logger, "egress-gate") : undefined;
+    const missing = sessions ? credentialMissingRecorder(store, options.logger) : undefined;
     /** The sessions running in the workspace now, by id: at most 16, as `agent.egress` names them. */
     const running = async (environmentId: string) =>
       (await store.tx((t) => t.sessionsOnEnvironment<Session>(environmentId)))
@@ -168,7 +170,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
       async releaseEnvironmentSecret(environmentId, host) {
         const own = await credentials.releaseEnvironmentSecret({ environmentId, host });
         if (own.status !== "none" || !sessions) return own;
-        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host);
+        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host, missing);
       },
       ...(sessions
         ? {
@@ -277,17 +279,28 @@ export async function sessionVariableFor(
  * `sessionIds` (`sessionVariableFor`): its whole value, asked of the provider for that session,
  * name and host, in the header the provider named. `none` when no session's variable may be set
  * on `host`; refused (`credential_unavailable`) when the provider has no value or does not answer.
+ * A provider with no value for it (`404 not_found`) is reported to `missing`, with the reason and
+ * vault it gave: the session's `credential.missing`.
  */
 export async function releaseSessionVariable(
   provider: Pick<CredentialProvider, "sessionVariables" | "sessionCredential">,
   tenantId: string,
   sessionIds: readonly string[],
   host: string,
+  missing?: CredentialMissingReport,
 ): Promise<EgressCredentialRelease> {
   const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
   if (!found) return { status: "none" };
   const { sessionId, variable } = found;
   const answer = await provider.sessionCredential!(tenantId, sessionId, { kind: "variable", name: variable.name, host });
+  if (answer.status === "none")
+    missing?.(sessionId, {
+      kind: "variable",
+      name: variable.name,
+      host: host.toLowerCase(),
+      ...(answer.reason === undefined ? {} : { reason: answer.reason }),
+      ...(answer.vault === undefined ? {} : { vault: answer.vault }),
+    });
   if (answer.status !== "found" || answer.value === undefined) return { status: "refused", reason: CREDENTIAL_UNAVAILABLE };
   return {
     status: "released",

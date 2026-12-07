@@ -120,7 +120,7 @@ import type {
   ModelInput,
   SelectHostModelRequest,
 } from "@nylorun/core/contracts";
-import type { TenantEventType } from "@nylorun/core/contracts";
+import type { CredentialMissingReason, TenantEventType } from "@nylorun/core/contracts";
 import type { AgentManifest, WorkflowManifest } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import type {
@@ -233,6 +233,13 @@ export type AuthorizeResult =
       status: "unauthenticated";
       url: string;
       headers: Record<string, string>;
+      /**
+       * The credential provider's reason it had none, as its `404 not_found` gave it
+       * (`vault/sources.ts`): absent for the workspace's own vault and a provider that gave none.
+       */
+      reason?: CredentialMissingReason;
+      /** The vault the provider named with `reason`. */
+      vault?: string;
     }
   | {
       status: "authorized";

@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import type { CredentialMissingReason } from "@nylorun/core/contracts";
 import type { McpServerManifest } from "@nylorun/core/define";
 import type { JsonObject } from "@nylorun/core/define";
 import { MCP_TOOL_DEFAULTS, mcpToolSettings } from "@nylorun/core/define";
@@ -117,9 +118,35 @@ export type McpToolFailure = {
   readonly server?: string;
   /** With `credential_rejected` of the workload token: the gateway that refused it (#496). */
   readonly gateway?: string;
+  /** With `credential_rejected`: the credential the call needed (`tool.completed` `error.credential`). */
+  readonly credential?: McpCallCredential;
   /** How many credential values the message had in it, replaced. */
   readonly redacted?: number;
 };
+
+/**
+ * The credential a `credential_rejected` call needed: the server's URL as its credential was
+ * looked up (normalized), whether one was sent and, when none was, the credential provider's
+ * reason and vault. Never a value.
+ */
+export interface McpCallCredential {
+  readonly kind: "mcp";
+  readonly url: string;
+  readonly sent: boolean;
+  readonly reason?: CredentialMissingReason;
+  readonly vault?: string;
+}
+
+/** The credential one request was authorized with, as a `credential_rejected` call names it. */
+function callCredential(result: Exclude<AuthorizeResult, { status: "refused" }>): McpCallCredential {
+  return {
+    kind: "mcp",
+    url: result.url,
+    sent: result.status === "authorized",
+    ...(result.status === "unauthenticated" && result.reason !== undefined ? { reason: result.reason } : {}),
+    ...(result.status === "unauthenticated" && result.vault !== undefined ? { vault: result.vault } : {}),
+  };
+}
 
 /** What a tool call came to (`callMcpTool`). */
 export type McpToolOutcome =
@@ -159,6 +186,8 @@ export interface McpCallFailure {
   readonly server?: string;
   /** With `credential_rejected` of the workload token: the gateway that refused it (#496). */
   readonly gateway?: string;
+  /** With `credential_rejected`: the credential the call needed. */
+  readonly credential?: McpCallCredential;
   /** How many credential values the message had in it, replaced. */
   readonly redacted?: number;
 }
@@ -176,9 +205,10 @@ export class McpCallFailed extends Error {
 
   /** The failure the gate answered, as the class the loop's own call would have thrown. */
   static from(failure: McpCallFailure): McpCallFailed {
-    return failure.code === "credential_rejected" && failure.server !== undefined
-      ? new CredentialRejected(failure.server, !failure.message.includes("holds none"), undefined, failure.gateway)
-      : new McpCallFailed(failure);
+    if (failure.code !== "credential_rejected" || failure.server === undefined) return new McpCallFailed(failure);
+    // A gate before `credential` said whether one was sent in its message only.
+    const sent = failure.credential?.sent ?? !failure.message.includes("holds none");
+    return new CredentialRejected(failure.server, sent, undefined, failure.gateway, failure.credential);
   }
 
   /** The failed tool outcome the model sees. */
@@ -191,6 +221,7 @@ export class McpCallFailed extends Error {
       retryable: failure.retryable,
       ...(failure.server === undefined ? {} : { server: failure.server }),
       ...(failure.gateway === undefined ? {} : { gateway: failure.gateway }),
+      ...(failure.credential === undefined ? {} : { credential: failure.credential }),
       ...(failure.redacted ? { redacted: failure.redacted } : {}),
     };
   }
@@ -215,6 +246,8 @@ export class CredentialRejected extends McpCallFailed {
     readonly challenge?: string,
     /** The gateway at `via` that refused the Runtime's workload token (#496): an expired or unrotated token. */
     readonly gateway?: string,
+    /** The credential the call needed: its URL, whether it was sent, the provider's reason. */
+    readonly credential?: McpCallCredential,
   ) {
     super({
       code: "credential_rejected",
@@ -227,6 +260,7 @@ export class CredentialRejected extends McpCallFailed {
       retryable: false,
       server,
       ...(gateway === undefined ? {} : { gateway }),
+      ...(credential === undefined ? {} : { credential }),
     });
     this.name = "CredentialRejected";
   }
@@ -321,6 +355,8 @@ export const IDEMPOTENCY_META_KEY = "nylorun/idempotency-key";
 export interface GatewayRouting {
   /** Where the server's requests go (the credential's `via`). */
   readonly via: string;
+  /** The server's URL as its credential was looked up: a refusal the gateway reports names it. */
+  readonly url?: string;
   /** What the gateway puts before each tool name it lists (the credential's `toolPrefix`, #494). */
   readonly toolPrefix?: string;
 }
@@ -349,6 +385,9 @@ export function sdkClient(
   // The gateway may name the server by the prefix's stem (LiteLLM's `github-` for `github`).
   const keys = prefix === undefined ? [serverName] : [serverName, prefix.replace(/[^A-Za-z0-9]+$/, "")];
   const rejected = (answer: unknown) => gateway !== undefined && gatewayAuthFailure(answer, keys);
+  // The gateway's credential was sent: a refusal it reports names its URL.
+  const refusedCredential =
+    gateway?.url === undefined ? undefined : ({ kind: "mcp", url: gateway.url, sent: true } as const);
   // The name the gateway listed for each tool, by the server's own name, and the names it listed
   // without the prefix: a call sends the tool's name as the gateway listed it.
   const listedAs = new Map<string, string>();
@@ -381,7 +420,7 @@ export function sdkClient(
       tracked(false, async (tracker) => {
         try {
           const page = await client.listTools(params, options?.signal ? { signal: options.signal } : undefined);
-          if (rejected(page)) throw new CredentialRejected(serverName, true);
+          if (rejected(page)) throw new CredentialRejected(serverName, true, undefined, undefined, refusedCredential);
           return stripped(scrubbed(page, tracker) as McpToolPage);
         } catch (error) {
           throw scrubError(error, tracker);
@@ -405,7 +444,8 @@ export function sdkClient(
           // An answer the stream did not count (an `sse` server answers on its event stream).
           if (Buffer.byteLength(JSON.stringify(result)) > maxResultBytes)
             throw tooLargeFailure(serverName, maxResultBytes);
-          if (result.isError === true && rejected(result)) throw new CredentialRejected(serverName, true);
+          if (result.isError === true && rejected(result))
+            throw new CredentialRejected(serverName, true, undefined, undefined, refusedCredential);
           const answer = scrubValues(result, [...tracker.secrets]);
           return { result: answer.value, ...(answer.redacted > 0 ? { redacted: answer.redacted } : {}) };
         } catch (error) {
@@ -473,7 +513,11 @@ export async function openMcpServer(input: {
   }, { errorChars });
   const gateway: GatewayRouting | undefined =
     initial.status === "authorized" && initial.via !== undefined
-      ? { via: initial.via, ...(initial.toolPrefix === undefined ? {} : { toolPrefix: initial.toolPrefix }) }
+      ? {
+          via: initial.via,
+          url: initial.url,
+          ...(initial.toolPrefix === undefined ? {} : { toolPrefix: initial.toolPrefix }),
+        }
       : undefined;
   return {
     client: sdkClient(client, input.server.name, errorChars, gateway),
@@ -705,7 +749,7 @@ function authorizedFetch(
     const tracker = tracking.getStore();
     const post = (init?.method ?? "GET").toUpperCase() === "POST";
     /** Reads the credential now and sends the request with it. */
-    const attempt = async (): Promise<{ result: AuthorizeResult; response: Response }> => {
+    const attempt = async (): Promise<{ result: Exclude<AuthorizeResult, { status: "refused" }>; response: Response }> => {
       const result = await authorize(server.url);
       if (result.status === "refused") {
         const error = new Error(`MCP authorization refused: ${result.reason}`);
@@ -772,6 +816,7 @@ function authorizedFetch(
         result.status === "authorized",
         response.headers.get("www-authenticate") ?? undefined,
         result.status === "authorized" && result.workload ? endpoint.origin : undefined,
+        callCredential(result),
       );
     }
     // The server ended the connection's session: the tool never saw the request.

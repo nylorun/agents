@@ -1915,11 +1915,12 @@ and has `credentialProvider.timeoutMs` to answer:
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST <url>/v1/session/variables` | `{ "tenantId", "sessionId" }` | `{ "variables": [{ "name", "hosts", "header"? }] }`: each variable the session's commands see, the hosts its value may go to (exact names or `*.<suffix>` patterns) and the header it goes in (`Authorization` when not named) |
-| `POST <url>/v1/session/credential` | `{ "tenantId", "sessionId", "target" }` | For `{ "kind": "mcp", "url" }`, `{ "headers": { ... } }`; for `{ "kind": "model", "provider" }`, `{ "apiKey" }`; for `{ "kind": "variable", "name", "host" }`, `{ "value" }`, the whole header value. Each may add `"expiresAt"`, an ISO time. `404 { "code": "not_found" }` when there is none |
+| `POST <url>/v1/session/credential` | `{ "tenantId", "sessionId", "target" }` | For `{ "kind": "mcp", "url" }`, `{ "headers": { ... } }`; for `{ "kind": "model", "provider" }`, `{ "apiKey" }`; for `{ "kind": "variable", "name", "host" }`, `{ "value" }`, the whole header value. Each may add `"expiresAt"`, an ISO time. `404 { "code": "not_found", "reason"?, "vault"? }` when there is none: `reason` is `none`, `needs_sign_in` or `needs_value`, and `vault` names the vault whose credential is not ready |
 
 - **MCP servers.** A remote MCP server that no secret of the workspace's vault matches by URL is
   asked about with `{ "kind": "mcp", "url" }`, and its requests carry the headers. With none, the
-  server is called without a credential, and its `401` is a tool error naming the server.
+  server is called without a credential, and its `401` is a tool error naming the server and, in
+  `error.credential`, the URL, that none was sent, and the provider's `reason` and `vault`.
 - **The shell.** Each variable is set to the stand-in `nylorun_managed` in the session's commands.
   Its hosts pass the sandbox's allowlist on port 443, inside the Tenant's egress ceiling, and
   egress-gate terminates TLS for them as for a bound secret: a request to one of them gets the
@@ -1936,7 +1937,9 @@ and has `credentialProvider.timeoutMs` to answer:
   with `credential_unavailable`: an MCP call fails with it, a model call fails as `auth` with a
   message that starts `credential_unavailable:` (retryable), and a shell request is a `502` with
   `egress_credential_refused` in the gateway's log. A model or variable credential the provider
-  doesn't have (`404`) is refused the same way, not retryable for the model.
+  doesn't have (`404`) is refused the same way, not retryable for the model; a variable's is also
+  a [`credential.missing`](../run/events.md#egress-payloads) event on the session, once per turn,
+  variable and host, with the provider's `reason` and `vault`.
 - **Cache.** Answers are kept in memory, per process, by tenant, session and target, for
   `credentialProvider.sessionCacheMs` or until `expiresAt` when that comes first; never after.
   Concurrent asks for the same one share a request, a failure is kept `credentialProvider.retryMs`,

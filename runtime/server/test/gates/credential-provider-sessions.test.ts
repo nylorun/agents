@@ -90,6 +90,30 @@ describe("the session calls", () => {
     expect(await provider.sessionCredential!("tn_1", "ses_1", MCP)).toEqual({ status: "none" });
   });
 
+  it("keeps the reason and vault of the provider's not_found, each only when it is one it may be", async () => {
+    const bodies: Record<string, unknown> = {
+      "a.test": { code: "not_found", reason: "none" },
+      "b.test": { code: "not_found", reason: "needs_sign_in", vault: "vlt_team" },
+      "c.test": { code: "not_found", reason: "needs_value", vault: "Team keys" },
+      // An unknown reason, a vault too long or with a line break, a vault of another type: dropped.
+      "d.test": { code: "not_found", reason: "expired", vault: "v".repeat(257) },
+      "e.test": { code: "not_found", reason: 1, vault: "line\nbreak" },
+      "f.test": { code: "not_found", vault: { id: "vlt_1" } },
+    };
+    answer = (_path, body) => ({ status: 404, body: bodies[new URL((body.target as { url: string }).url).hostname] });
+    const provider = client();
+    const none = async (host: string) => provider.sessionCredential!("tn_1", "ses_1", { kind: "mcp", url: `https://${host}/mcp` });
+    expect(await none("a.test")).toEqual({ status: "none", reason: "none" });
+    expect(await none("b.test")).toEqual({ status: "none", reason: "needs_sign_in", vault: "vlt_team" });
+    expect(await none("c.test")).toEqual({ status: "none", reason: "needs_value", vault: "Team keys" });
+    expect(await none("d.test")).toEqual({ status: "none" });
+    expect(await none("e.test")).toEqual({ status: "none" });
+    expect(await none("f.test")).toEqual({ status: "none" });
+    // Kept as answered.
+    expect(await none("b.test")).toEqual({ status: "none", reason: "needs_sign_in", vault: "vlt_team" });
+    expect(calls).toHaveLength(6);
+  });
+
   it("is unavailable for any other answer: a 404 that isn't the provider's, an error, a body of another shape, a time out", async () => {
     const cases: Answer[] = [
       { status: 404, body: { error: "no route" } },

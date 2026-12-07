@@ -5,6 +5,7 @@
  */
 import type { HostEffect } from "@nylorun/harness/run";
 import type { PluginLabel } from "@nylorun/core/define";
+import { ToolCredentialSchema, type ToolCredential } from "@nylorun/core/contracts";
 import type { TOOL_CALL_KINDS, TOOL_CALL_STATUSES } from "@nylorun/core/contracts";
 import { isModelFailureOutcome } from "@nylorun/core/define";
 import { HarnessApiError, type CompactionFacts } from "@nylorun/core/harness-api";
@@ -229,6 +230,25 @@ export interface ToolCallFacts {
 }
 
 /**
+ * A `credential_rejected` outcome's `credential`, its named fields alone: whatever else the
+ * outcome carried is never recorded.
+ */
+function credentialOf(value: unknown): { credential?: ToolCredential } {
+  const parsed = ToolCredentialSchema.safeParse(value);
+  if (!parsed.success) return {};
+  const { kind, url, sent, reason, vault } = parsed.data;
+  return {
+    credential: {
+      kind,
+      url,
+      sent,
+      ...(reason === undefined ? {} : { reason }),
+      ...(vault === undefined ? {} : { vault }),
+    },
+  };
+}
+
+/**
  * `tool.completed` for a tool call that ended: its output, or the tool error it reported, and
  * how it ended.
  */
@@ -242,6 +262,7 @@ export function toolCompleted(request: HostEffect, value: unknown, facts?: ToolC
     message?: unknown;
     server?: unknown;
     gateway?: unknown;
+    credential?: unknown;
     retryable?: unknown;
     redacted?: unknown;
   } | null;
@@ -255,6 +276,8 @@ export function toolCompleted(request: HostEffect, value: unknown, facts?: ToolC
             ...(typeof outcome.server === "string" ? { server: outcome.server } : {}),
             // And the gateway that refused the Runtime's workload token (#496).
             ...(typeof outcome.gateway === "string" ? { gateway: outcome.gateway } : {}),
+            // And the credential it needed: its URL, whether one was sent, the provider's reason.
+            ...credentialOf(outcome.credential),
             ...(typeof outcome.retryable === "boolean" ? { retryable: outcome.retryable } : {}),
           },
         }
