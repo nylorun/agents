@@ -1,5 +1,11 @@
 # nylorun
 
+## 0.38.5-beta
+
+### Patch Changes
+
+- Pin runtime to the tested release.
+
 ## 0.38.4-beta
 
 ### Patch Changes
