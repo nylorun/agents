@@ -12,6 +12,7 @@ import type { ModelProvider } from "../src/core/provider.js";
 import type { TenantContext } from "../src/tenant/context.js";
 import { deleteWorkspace } from "../src/tenant/session-delete.js";
 import { sessionStreamKey } from "../src/tenant/deletions.js";
+import { RELAY_SLOT } from "../src/streams/relay/types.js";
 import { VaultService } from "../src/vault/service.js";
 import { manifestOf, saveManifest } from "./support/agents.js";
 import { openTestSessionStore } from "./support/store.js";
@@ -269,12 +270,20 @@ describe("deleteWorkspace", { timeout: 60_000 }, () => {
       await settled("c-2");
       expect(await deleteWorkspace(ctx, "cascade", "sweep")).toEqual({ id: "cascade", deleted: true, sessions: 2 });
       expect(await deleteWorkspace(ctx, "cascade", "sweep")).toEqual({ id: "cascade", deleted: false, sessions: 0 });
+      // The uploaded file's bytes went after the commit: by this request's own drain, or by the
+      // running Tenant's sweep when it drained the row first (it takes every due row).
+      expect(blobs.length).toBeLessThanOrEqual(1);
+      let queued = 1;
+      for (let attempt = 0; attempt < 200 && queued > 0; attempt += 1) {
+        const due = await store.tx((t) => t.dueDeletions({ limit: 1000, relaySlot: RELAY_SLOT }));
+        queued = due.filter((row) => row.kind === "blob").length;
+        if (queued > 0) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(queued).toBe(0);
     } finally {
       await store.close();
     }
     expect(removed).toEqual(["cascade"]);
-    // The uploaded file's bytes went after the commit.
-    expect(blobs.length).toBe(1);
     for (const id of ["c-1", "c-2"]) expect((await call("GET", `/v1/sessions/${id}`)).status).toBe(404);
     expect((await call("GET", "/v1/workspaces/cascade")).status).toBe(404);
   });
