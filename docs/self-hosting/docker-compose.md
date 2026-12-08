@@ -1138,6 +1138,8 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `sweep.outboxAttempts` | 10 | Failed deliveries after which an outbox row is parked |
 | `sweep.outboxRetry` | 5 s to 10 min | The wait after an outbox row's failed delivery |
 | `sweep.stalePodMs` | 60 s | How long a pod row may go unchanged before the sweep reconciles it |
+| `sweep.turnEndRetentionMs` | 35 days | How long a deleted session's turn ends stay for the turn-end export (`GET /v1/tenant/turn-ends`) |
+| `sweep.turnEndPruneMs` | 1 h | How often the sweep deletes the turn ends past `sweep.turnEndRetentionMs` |
 | `a2a.pushRetry` | 5 s to 10 min | The wait after an A2A push's failed delivery, doubled after each |
 | `a2a.pushMaxAgeMs` | 24 h | How long an A2A push is retried before it is dropped (the change feed covers it) |
 | `a2a.pushTimeoutMs` | 10 s | How long one A2A push's request may take |

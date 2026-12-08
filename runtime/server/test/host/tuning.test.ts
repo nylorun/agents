@@ -92,6 +92,8 @@ describe("the Host tuning schema", () => {
       outboxRetry: { minMs: 5_000, maxMs: 600_000 },
       stalePodMs: 60_000,
       queueRetryMs: 30_000,
+      turnEndRetentionMs: 35 * 24 * 3_600_000,
+      turnEndPruneMs: 3_600_000,
     });
     expect(t.execution).toEqual({
       advanceDeadlineMs: 50 * 60_000,

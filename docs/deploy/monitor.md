@@ -194,6 +194,21 @@ filter. A sandbox's awake time starts at `workspace.resumed` and ends at the sam
 pair them into intervals and price them as it likes. The Runtime meters nothing itself. A Tenant
 reset of its workspaces deletes their events: collect them first.
 
+## Turn ends
+
+Each turn's end (`turn.completed`, `turn.failed`, `turn.cancelled`) says how long it ran
+(`durationMs`), how much of that it waited for a person (`pausedMs`), and the time it worked
+(`activeMs`, the difference), with its workspace and the agent version it ran (`manifest`). A meter
+that bills working time reads them in commit order:
+
+`GET /v1/tenant/turn-ends?after=…&limit=…` (a management key). A reader that keeps `next` misses
+no turn end and repeats none. Deleting a session keeps its turn ends here for 35 days
+(`sweep.turnEndRetentionMs`), so a meter that reads after the delete still has them. On a Host that
+creates Tenants, its own management key reads every Tenant's at `GET /v1/tenants/turn-ends`, each
+event naming its `tenantId`, and refuses a Tenant new turns with `PATCH /v1/tenants/{tenantId}`
+(`turnsRefused`), for example when its owner's credits run out. A session read carries its
+finished turns and their active time as `usage`.
+
 ## Audit
 
 Who changed what the Tenant allows, and which credentials its sessions used, is on the Tenant's

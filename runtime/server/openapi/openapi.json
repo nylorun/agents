@@ -9093,6 +9093,24 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "usage": {
+                  "type": "object",
+                  "properties": {
+                    "turns": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "activeMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "turns",
+                    "activeMs"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -9197,6 +9215,24 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "usage": {
+                  "type": "object",
+                  "properties": {
+                    "turns": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "activeMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "turns",
+                    "activeMs"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -9408,6 +9444,24 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "turns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "activeMs": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "turns",
+              "activeMs"
+            ],
+            "additionalProperties": false
           },
           "deletedAt": {
             "type": "string"
@@ -11202,6 +11256,10 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "activeMs": {
+                "type": "integer",
+                "minimum": 0
+              },
               "workspaceId": {
                 "type": "string"
               },
@@ -11686,6 +11744,10 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "activeMs": {
+                "type": "integer",
+                "minimum": 0
+              },
               "workspaceId": {
                 "type": "string"
               },
@@ -11925,6 +11987,10 @@
                 "minimum": 0
               },
               "pausedMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "activeMs": {
                 "type": "integer",
                 "minimum": 0
               },

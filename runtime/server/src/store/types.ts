@@ -1069,9 +1069,17 @@ export interface Tx {
    * Deletes session `id` (the caller holds its lock) and what is its alone: its commands, effects,
    * link, booked wake and wake rows, queued messages, turn index, A2A push configs and pushes,
    * and its record rows and log head. Its artifacts are the caller's to delete; the model usage
-   * ledger keeps its rows. True when the session existed.
+   * ledger keeps its rows, and the record keeps its turn ends for the turn-end export until
+   * `pruneTurnEnds`. True when the session existed.
    */
   deleteSessionRows(id: string): Promise<boolean>;
+  /**
+   * Deletes at most `limit` turn ends of sessions that no longer exist, written before `before`
+   * (`deleteSessionRows` kept them for the turn-end export). Returns how many it deleted.
+   */
+  pruneTurnEnds(before: Date, limit: number): Promise<number>;
+  /** Why the Host refused the Tenant new turns (`PATCH /v1/tenants/{id}`), or null while it may start them. */
+  turnsRefused(): Promise<string | null>;
   /** Links of one workflow session joined to their existing agent sessions, ordered by agent session id. */
   linkedSessions<S extends SessionDoc = SessionDoc>(
     workflowSessionId: string,

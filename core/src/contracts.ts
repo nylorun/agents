@@ -3955,13 +3955,15 @@ export const EffectUncertainPayloadSchema = z
 /**
  * How a turn that ended went, on `turn.completed`, `turn.failed` and `turn.cancelled`:
  * `durationMs` from the turn's start to its end, waits for a person included, so the turn's span
- * holds every crossing in it; `pausedMs`, how much of that it waited paused; `totals` from the
+ * holds every crossing in it; `pausedMs`, how much of that it waited paused; `activeMs`, the time
+ * it worked (`durationMs` less `pausedMs`), which an operator meters; `totals` from the
  * usage ledger (`steps`: the model calls the gate metered). Absent on a turn
  * that started before the Runtime recorded them.
  */
 const turnEndFacts = {
   durationMs: z.number().int().nonnegative().optional(),
   pausedMs: z.number().int().nonnegative().optional(),
+  activeMs: z.number().int().nonnegative().optional(),
   /** The workspace the session runs in (protocol 20). */
   workspaceId: z.string().optional(),
   /** @deprecated The same id under its protocol 19 name; read `workspaceId`. */
@@ -6836,13 +6838,25 @@ export type PutSessionRequest = z.infer<typeof PutSessionRequestSchema>;
 /** The agent version a session pinned when it opened (protocol 19), with that version's hash. */
 export const SessionAgentSchema = AgentVersionPinSchema.extend({ hash: z.string() }).strict();
 export type SessionAgent = z.infer<typeof SessionAgentSchema>;
-/** What a session read carries of its agent and workspace. */
+/**
+ * A session's finished turns and the time they worked: each turn end's `activeMs` summed. Absent
+ * before its first turn ends, and on a session whose turns ended before the Runtime kept it.
+ */
+export const SessionTurnTotalsSchema = z
+  .object({
+    turns: z.number().int().nonnegative(),
+    activeMs: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SessionTurnTotals = z.infer<typeof SessionTurnTotalsSchema>;
+/** What a session read carries of its agent, workspace and finished turns. */
 const sessionFields = {
   /** The agent version it pinned; `null` for a session closed before it could pin one. */
   agent: SessionAgentSchema.nullable(),
   /** The workspace it runs in. */
   workspace: z.string(),
   metadata: z.record(z.string(), z.string()),
+  usage: SessionTurnTotalsSchema.optional(),
 };
 /** `PUT` and `GET /v1/sessions/{id}`. */
 export const SessionViewSchema = sessionViewBase
@@ -7049,6 +7063,23 @@ export const WorkspaceEventsExportSchema = z
   })
   .strict();
 export type WorkspaceEventsExport = z.infer<typeof WorkspaceEventsExportSchema>;
+
+/**
+ * `GET /v1/tenant/turn-ends` and the Host's `GET /v1/tenants/turn-ends`: the events that ended a
+ * turn (`turn.completed`, `turn.failed`, `turn.cancelled`), in the order their transactions
+ * committed, so a reader that keeps `next` misses none and repeats none. Each is the session event
+ * as written, with its `tenantId`; its payload's `activeMs` is the time the turn worked. A session's
+ * delete keeps its turn ends for 35 days, so an operator's meter reads them after it.
+ */
+export const TurnEndsExportSchema = z
+  .object({
+    events: z.array(LiveEventSchema),
+    next: z.string().nullable(),
+    caughtUp: z.boolean(),
+    asOf: z.string(),
+  })
+  .strict();
+export type TurnEndsExport = z.infer<typeof TurnEndsExportSchema>;
 
 /** `GET /v1/tenant`: the Tenant's status, with its workspaces by id. */
 export const TenantStatusSchema = tenantStatusBase

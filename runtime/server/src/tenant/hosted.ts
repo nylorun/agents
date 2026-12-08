@@ -8,7 +8,7 @@
  * Tenant is closed, then its rows are deleted.
  */
 import { isTenantId } from "@nylorun/core/compatibility";
-import type { TenantEnvelope } from "@nylorun/core/contracts";
+import type { TenantEnvelope, TurnEndsExport } from "@nylorun/core/contracts";
 import { mintBearerToken, hashToken } from "../core/bearer.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import {
@@ -16,9 +16,13 @@ import {
   deleteHostedTenant,
   listTenants,
   openHostedTenant,
+  setTurnsRefused,
   TenantExistsError,
 } from "../store/postgres/tenant.js";
 import { createPostgresReadStore } from "../store/postgres/reads.js";
+import { createPostgresReadClient } from "../store/postgres/connect.js";
+import { database, ALL_TENANTS } from "../store/postgres/db.js";
+import { exportTurnEnds } from "../store/postgres/turn-ends.js";
 import { mkdirSync } from "node:fs";
 import type { Logger, OpenTenantRuntime, TenantConfig, TenantHandle } from "./types.js";
 
@@ -38,17 +42,30 @@ export interface HostedTenants {
   /** The ids of the hosted Tenants open now. */
   open(): readonly string[];
   /** Every hosted Tenant of the database, by id. */
-  list(): Promise<TenantEnvelope[]>;
+  list(): Promise<HostedTenantView[]>;
   /** One hosted Tenant's envelope, or undefined. */
-  get(tenantId: string): Promise<TenantEnvelope | undefined>;
+  get(tenantId: string): Promise<HostedTenantView | undefined>;
+  /**
+   * Refuses hosted Tenant `tenantId` new turns, saying why, or allows them again (`null`).
+   * Undefined when there is no such Tenant.
+   */
+  refuseTurns(tenantId: string, reason: string | null): Promise<HostedTenantView | undefined>;
   /** Creates a hosted Tenant with its two keys, and opens it. Rejects with `TenantExistsError`. */
   create(input: { tenantId?: string; name: string }): Promise<{ envelope: TenantEnvelope; keys: HostedTenantKeys }>;
   /** Closes and deletes hosted Tenant `tenantId` with every row it has; false when there is none. */
   delete(tenantId: string): Promise<boolean>;
+  /**
+   * The turn ends of every Tenant of the database, the Host's own among them, in safe
+   * transaction order (`store/postgres/turn-ends.ts`): an operator meters them with one cursor.
+   */
+  turnEnds(after: string | undefined, limit: number): Promise<TurnEndsExport>;
   /** Opens every hosted Tenant of the database (after the Host's own is open). */
   openAll(): Promise<void>;
   close(): Promise<void>;
 }
+
+/** A hosted Tenant's envelope, and why it starts no new turn (null while it may). */
+export type HostedTenantView = TenantEnvelope & { turnsRefused: string | null };
 
 export interface HostedTenantsOptions {
   hostRoot: string;
@@ -118,6 +135,9 @@ export function createHostedTenants(options: HostedTenantsOptions): HostedTenant
     return pending;
   }
 
+  /** The pool `turnEnds` reads with. */
+  let readPool: PostgresClient | undefined;
+
   return {
     resolve,
 
@@ -132,6 +152,12 @@ export function createHostedTenants(options: HostedTenantsOptions): HostedTenant
       if (!found) return undefined;
       const { primary: _p, ...envelope } = found;
       return envelope;
+    },
+
+    async refuseTurns(tenantId, reason) {
+      if (!(await setTurnsRefused(options.sql, tenantId, reason))) return undefined;
+      logger.info(reason === null ? "tenant turns allowed" : "tenant turns refused", { tenantId, hosted: true });
+      return this.get(tenantId);
     },
 
     async create(input) {
@@ -162,6 +188,12 @@ export function createHostedTenants(options: HostedTenantsOptions): HostedTenant
       return deleted;
     },
 
+    async turnEnds(after, limit) {
+      // A read-only pool of its own, as each Tenant's reads have, opened on first use.
+      readPool ??= createPostgresReadClient(options.sql);
+      return exportTurnEnds(database(readPool), ALL_TENANTS, after, limit);
+    },
+
     async openAll() {
       for (const tenant of await listTenants(options.sql)) {
         if (tenant.primary || closed) continue;
@@ -181,6 +213,7 @@ export function createHostedTenants(options: HostedTenantsOptions): HostedTenant
       const open = [...handles.values()];
       handles.clear();
       await Promise.allSettled(open.map((handle) => handle.close()));
+      await readPool?.end({ timeout: 5 }).catch(() => undefined);
     },
   };
 }

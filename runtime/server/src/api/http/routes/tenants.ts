@@ -18,7 +18,10 @@ import {
   DeleteTenantResponse,
   HostedTenant,
   ListTenantsResponse,
+  TurnEndsExport,
+  UpdateTenantRequest,
 } from "../../components.js";
+import { EXPORT_PAGE_DEFAULT, pageSize, parseQuery } from "./reads.js";
 import { fail } from "../../../tenant/http.js";
 import { TenantExistsError, type HostedTenants } from "../../../tenant/hosted.js";
 import type { TenantEnv } from "../app.js";
@@ -30,6 +33,14 @@ const MANAGEMENT: RouteAccess = { credentials: ["management"], scopes: "never" }
 const tenantId = z.object({
   tenantId: z.string().meta({ description: "The Tenant's id" }),
 });
+const turnEndsQuery = z
+  .object({
+    after: z.string().optional(),
+    limit: z.coerce.number().int().min(1).optional().meta({
+      description: `At most the Host's Runtime limit \`exportPageItems\`. Default ${EXPORT_PAGE_DEFAULT}, or that limit when it is lower`,
+    }),
+  })
+  .strict();
 const json = (schema: z.ZodType, description: string) => ({
   description,
   content: { "application/json": { schema } },
@@ -80,11 +91,36 @@ export function hostedTenantRoutes(api: OpenAPIHono<TenantEnv>): void {
         return fail(400, "A Tenant id is tn_ and 26 Crockford characters", { code: "invalid_request" });
       try {
         const { envelope, keys } = await tenants.create({ ...(body.id ? { tenantId: body.id } : {}), name: body.name });
-        return jsonResponse(201, { tenant: envelope, keys });
+        return jsonResponse(201, { tenant: { ...envelope, turnsRefused: null }, keys });
       } catch (error) {
         if (error instanceof TenantExistsError) return fail(409, `Tenant ${error.tenantId} exists`, { code: "conflict" });
         throw error;
       }
+    },
+  );
+
+  // Before `/v1/tenants/{tenantId}`, which would take `turn-ends` for an id.
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
+      method: "get",
+      path: "/v1/tenants/turn-ends",
+      tags: ["Tenants"],
+      summary: "Export every Tenant's turn ends, in safe transaction order",
+      description:
+        "`GET /v1/tenant/turn-ends` across every Tenant of the Host's database, the Host's own among them, with one cursor: each event names its `tenantId`. Only the Host's own Tenant's management key, when the Host allows Tenants to be created.",
+      request: { query: turnEndsQuery },
+      responses: {
+        200: json(TurnEndsExport, "A resumable page of turn ends"),
+        400: { description: "A cursor this route did not give (`cursor_invalid`, `cursor_mismatch`)" },
+      },
+    },
+    async (c) => {
+      const tenants = hostedOf(c.env.tenant.config.tenants);
+      const q = parseQuery(turnEndsQuery, c.req.query());
+      const limit = await pageSize(c.env.tenant, q.limit, { fallback: EXPORT_PAGE_DEFAULT, name: "exportPageItems" });
+      return jsonResponse(200, await tenants.turnEnds(q.after, limit));
     },
   );
 
@@ -103,6 +139,30 @@ export function hostedTenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       const id = c.req.param("tenantId")!;
       const found = await hostedOf(c.env.tenant.config.tenants).get(id);
       return found ? jsonResponse(200, found) : fail(404, `No Tenant ${id}`);
+    },
+  );
+
+  tenantRoute(
+    api,
+    MANAGEMENT,
+    {
+      method: "patch",
+      path: "/v1/tenants/{tenantId}",
+      tags: ["Tenants"],
+      summary: "Refuse or allow a hosted Tenant's new turns",
+      description:
+        "With `turnsRefused`, the Tenant starts no new turn: a message, a queued message or a trigger that would start one is refused with `402 turns_refused` and the reason, until the Host sets it back to `null`. A turn that runs ends as it would. An operator's billing uses it when an organization runs out of credits.",
+      request: {
+        params: tenantId,
+        body: { content: { "application/json": { schema: UpdateTenantRequest } }, required: true },
+      },
+      responses: { 200: json(HostedTenant, "The Tenant"), 404: { description: "No such hosted Tenant" } },
+    },
+    async (c) => {
+      const id = c.req.param("tenantId")!;
+      const body = UpdateTenantRequest.parse(await c.req.json());
+      const updated = await hostedOf(c.env.tenant.config.tenants).refuseTurns(id, body.turnsRefused);
+      return updated ? jsonResponse(200, updated) : fail(404, `No Tenant ${id}`);
     },
   );
 

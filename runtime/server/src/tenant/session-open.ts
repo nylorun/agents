@@ -294,12 +294,14 @@ async function checkSkillLimit(
 }
 
 /** What a session read says of the agent version it pinned and the workspace it runs in. */
-function agentAndWorkspaceOf(s: Session): Pick<SessionSummary, "agent" | "workspace" | "metadata"> {
+function agentAndWorkspaceOf(s: Session): Pick<SessionSummary, "agent" | "workspace" | "metadata" | "usage"> {
   const agent = s.runtime?.agent ?? (s.definition ? { ...s.definition, hash: s.manifestHash } : undefined);
   return {
     agent: agent ? { name: agent.name, version: agent.version, hash: agent.hash } : null,
     workspace: s.workspaceId ?? s.environmentId ?? s.agentId,
     metadata: s.metadata ?? {},
+    // Its finished turns' active time (`turn-timing.ts`), so a reader needs no replay.
+    ...(s.usage ? { usage: { turns: s.usage.turns, activeMs: s.usage.activeMs } } : {}),
   };
 }
 

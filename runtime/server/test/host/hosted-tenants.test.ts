@@ -114,6 +114,78 @@ describe("hosted Tenants", () => {
     expect((await send(host.url, "GET", "/v1/agents/bot", own)).status).toBe(200);
   });
 
+  it("export every Tenant's turn ends with their active time, and keep them after a session's delete", async () => {
+    const host = await startHost();
+    const created = await send(host.url, "POST", "/v1/tenants", headers(host.managementKey), { name: "org-two" });
+    const { tenant, keys } = created.body as { tenant: { id: string; turnsRefused: string | null }; keys: { management: string; application: string } };
+    expect(tenant.turnsRefused).toBeNull();
+    const theirs = headers(keys.application, tenant.id);
+    await deploy(host.url, theirs, bot);
+    expect((await openSession(host.url, theirs, "s1", { agent: "bot", ownerUserId: "app:ada" })).status).toBe(200);
+    await send(host.url, "POST", "/v1/sessions/s1/commands", theirs, { type: "message", requestId: "m1", idempotencyKey: "m1", content: "go" });
+    expect(await settled(host.url, theirs, "s1")).toBe("completed");
+
+    // The session read says what its turns used, without a replay.
+    const view = await send(host.url, "GET", "/v1/sessions/s1", theirs);
+    expect(view.body.usage).toEqual({ turns: 1, activeMs: expect.any(Number) });
+
+    // The Host reads every Tenant's turn ends with one cursor; each names its Tenant.
+    let page: Record<string, any> = { events: [] };
+    for (let attempt = 0; attempt < 200 && page.events.length === 0; attempt += 1) {
+      page = (await send(host.url, "GET", "/v1/tenants/turn-ends", headers(host.managementKey))).body;
+      if (page.events.length === 0) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(page.events).toHaveLength(1);
+    const [end] = page.events;
+    expect(end).toMatchObject({ type: "turn.completed", tenantId: tenant.id, sessionId: "s1" });
+    expect(end.payload.activeMs).toBe(end.payload.durationMs - end.payload.pausedMs);
+    expect(end.payload.activeMs).toBe(view.body.usage.activeMs);
+    // Nothing after the cursor, which stays where it was.
+    const next = (await send(host.url, "GET", `/v1/tenants/turn-ends?after=${page.next}`, headers(host.managementKey))).body;
+    expect(next).toMatchObject({ events: [], next: page.next, caughtUp: true });
+    // The Tenant's own export has it too; a hosted Tenant reads no Host-wide export.
+    const own = await send(host.url, "GET", "/v1/tenant/turn-ends", headers(keys.management, tenant.id));
+    expect(own.body.events.map((e: { eventId: string }) => e.eventId)).toEqual([end.eventId]);
+    expect((await send(host.url, "GET", "/v1/tenants/turn-ends", headers(keys.management, tenant.id))).status).toBe(404);
+    // A cursor of one export is refused by the other.
+    expect((await send(host.url, "GET", `/v1/tenant/turn-ends?after=${page.next}`, headers(keys.management, tenant.id))).status).toBe(400);
+
+    // Deleting the session keeps its turn end for the export.
+    expect((await send(host.url, "DELETE", "/v1/sessions/s1", theirs)).status).toBe(200);
+    expect((await send(host.url, "GET", "/v1/sessions/s1", theirs)).status).toBe(404);
+    const after = await send(host.url, "GET", "/v1/tenants/turn-ends", headers(host.managementKey));
+    expect(after.body.events.map((e: { eventId: string }) => e.eventId)).toEqual([end.eventId]);
+  });
+
+  it("start no turn while the Host refuses them, and start them again once it allows them", async () => {
+    const host = await startHost();
+    const created = await send(host.url, "POST", "/v1/tenants", headers(host.managementKey), { name: "org-three" });
+    const { tenant, keys } = created.body as { tenant: { id: string }; keys: { management: string; application: string } };
+    const theirs = headers(keys.application, tenant.id);
+    await deploy(host.url, theirs, bot);
+    expect((await openSession(host.url, theirs, "s1", { agent: "bot", ownerUserId: "app:ada" })).status).toBe(200);
+
+    // Only the Host refuses: not the Tenant's own management key.
+    const reason = "This organization is out of credits.";
+    expect((await send(host.url, "PATCH", `/v1/tenants/${tenant.id}`, headers(keys.management, tenant.id), { turnsRefused: reason })).status).toBe(404);
+    const refused = await send(host.url, "PATCH", `/v1/tenants/${tenant.id}`, headers(host.managementKey), { turnsRefused: reason });
+    expect(refused.body).toMatchObject({ id: tenant.id, turnsRefused: reason });
+    expect((await send(host.url, "GET", `/v1/tenants/${tenant.id}`, headers(host.managementKey))).body.turnsRefused).toBe(reason);
+
+    const message = (id: string) =>
+      send(host.url, "POST", "/v1/sessions/s1/commands", theirs, { type: "message", requestId: id, idempotencyKey: id, content: "go" });
+    const blocked = await message("m1");
+    expect(blocked.status, JSON.stringify(blocked.body)).toBe(402);
+    expect(JSON.stringify(blocked.body)).toContain("turns_refused");
+    expect(JSON.stringify(blocked.body)).toContain(reason);
+
+    const allowed = await send(host.url, "PATCH", `/v1/tenants/${tenant.id}`, headers(host.managementKey), { turnsRefused: null });
+    expect(allowed.body.turnsRefused).toBeNull();
+    expect((await message("m2")).status).toBeLessThan(300);
+    expect(await settled(host.url, theirs, "s1")).toBe("completed");
+    expect((await send(host.url, "PATCH", "/v1/tenants/tn_0123456789abcdefghjkmnpqrs", headers(host.managementKey), { turnsRefused: null })).status).toBe(404);
+  });
+
   it("take only the Host's own management key, and are not there unless creation is on", async () => {
     const host = await startHost();
     expect((await send(host.url, "POST", "/v1/tenants", headers(host.applicationKey), { name: "x" })).status).toBe(403);

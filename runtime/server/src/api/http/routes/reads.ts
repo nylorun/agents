@@ -15,6 +15,7 @@ import {
   ModelCallsPage,
   ModelCallExportPage,
   WorkspaceEventsExport,
+  TurnEndsExport,
   ToolCallsPage,
   TurnTrace,
 } from "../../components.js";
@@ -46,7 +47,7 @@ export const pageQuery = z.object({
 /** The size of a page of a session's calls when the query names none (within `pageItems`). */
 const CALLS_PAGE_DEFAULT = 50;
 /** The size of a page of the model call export when the query names none (within `exportPageItems`). */
-const EXPORT_PAGE_DEFAULT = 200;
+export const EXPORT_PAGE_DEFAULT = 200;
 
 /**
  * The size of a page: `asked`, or, when the query names none, `fallback`, each within the Tenant's
@@ -273,6 +274,32 @@ export function readRoutes(api: OpenAPIHono<TenantEnv>): void {
       const limit = await pageSize(c.env.tenant, q.limit, { fallback: EXPORT_PAGE_DEFAULT, name: "exportPageItems" });
       const page = await readStoreOf(c.env.tenant).exportModel(q.after, limit);
       return jsonResponse(200, page);
+    },
+  );
+  // The Tenant's turn ends, for an operator's meter: a management key, as itself.
+  tenantRoute(
+    api,
+    { credentials: ["management"], scopes: "never" },
+    {
+      method: "get",
+      path: "/v1/tenant/turn-ends",
+      tags: ["Tenant"],
+      summary: "Export the events that ended a turn, in safe transaction order",
+      description:
+        "Every `turn.completed`, `turn.failed` and `turn.cancelled` of the Tenant's sessions, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. Each payload's `activeMs` is the time the turn worked, its waits for a person (`pausedMs`) left out. Deleting a session keeps its turn ends here for 35 days.",
+      request: { query: exportQuery },
+      responses: {
+        200: {
+          description: "A resumable page of turn ends",
+          content: { "application/json": { schema: TurnEndsExport } },
+        },
+        400: { description: "A cursor this route did not give (`cursor_invalid`, `cursor_mismatch`)" },
+      },
+    },
+    async (c) => {
+      const q = parseQuery(exportQuery, c.req.query());
+      const limit = await pageSize(c.env.tenant, q.limit, { fallback: EXPORT_PAGE_DEFAULT, name: "exportPageItems" });
+      return jsonResponse(200, await readStoreOf(c.env.tenant).exportTurnEnds(q.after, limit));
     },
   );
   const agentEventsQuery = exportQuery

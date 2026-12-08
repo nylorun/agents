@@ -224,6 +224,13 @@ export const HostTuningSchema = z
        * (Host feature `queue-recovery`); they fail after the Runtime limit `queuedStartMs`.
        */
       queueRetryMs: ms(30_000),
+      /**
+       * How long a deleted session's turn ends stay for the turn-end export, so an operator's
+       * meter that reads after the delete still has them.
+       */
+      turnEndRetentionMs: ms(35 * 24 * HOUR),
+      /** How often the sweep deletes the turn ends past `turnEndRetentionMs`. */
+      turnEndPruneMs: ms(HOUR),
     }),
     /** The A2A server's push notifications (Host feature `a2a-profile-v2`). */
     a2a: group({
