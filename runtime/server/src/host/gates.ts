@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { tenantPaths } from "../tenant/paths.js";
 import { staleRun, verifyRunToken, type RunTokenKeyCache } from "../tenant/run-token.js";
 import { createFsBlobStore, type BlobStore } from "../blob/index.js";
-import { createTenantVaults, GateRefusal, type TenantVaults } from "../gates/tenant-vaults.js";
+import { createTenantVaults, GateRefusal, sandboxVaults, type TenantVaults } from "../gates/tenant-vaults.js";
 import { tokenTenant } from "../tenant/jwt.js";
 import { journalCheck } from "../gates/journal.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
@@ -285,6 +285,8 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
     ...(provider ? { provider } : {}),
   });
   const tenant = vaults;
+  // A sandbox's reads and keys are its own Tenant's, which may be a hosted one.
+  const vaultOf = sandboxVaults(tenant);
   const publicKeys: EgressTokenKeyCache = new Map();
   return startEgressGate({
     listen: options.egress.listen,
@@ -293,22 +295,21 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
       const vault = await tenant.open();
       return verifyEgressToken(vault.store, vault.tenantId, raw, publicKeys);
     },
-    sandboxes: { live: async (sandboxId) => storeEgressSandboxes((await tenant.open()).store).live(sandboxId) },
+    sandboxes: { live: async (sandboxId) => storeEgressSandboxes((await vaultOf(sandboxId)).store).live(sandboxId) },
     // Each connection on the Tenant's record: the gates' one write into it.
     record: {
-      runningTurns: async (environmentId) => storeEgressRecord((await tenant.open()).store).runningTurns(environmentId),
-      write: async (connection) => storeEgressRecord((await tenant.open()).store).write(connection),
+      runningTurns: async (environmentId) => storeEgressRecord((await vaultOf(environmentId)).store).runningTurns(environmentId),
+      write: async (connection) => storeEgressRecord((await vaultOf(connection.agentId)).store).write(connection),
     },
     credentials: {
-      bound: async (sandboxId, host) => (await tenant.open()).environmentSecretBound(sandboxId, host),
-      release: async (sandboxId, host, headers) => (await tenant.open()).releaseEnvironmentSecret(sandboxId, host, headers),
+      bound: async (sandboxId, host) => (await vaultOf(sandboxId)).environmentSecretBound(sandboxId, host),
+      release: async (sandboxId, host, headers) => (await vaultOf(sandboxId)).releaseEnvironmentSecret(sandboxId, host, headers),
       async keyed(sandboxId, host) {
-        const vault = await tenant.open();
+        const vault = await vaultOf(sandboxId);
         return vault.sessionKeyed ? vault.sessionKeyed(sandboxId, host) : false;
       },
       report(sandboxId, sessionId, facts) {
-        void tenant
-          .open()
+        void vaultOf(sandboxId)
           .then((vault) => vault.reportEgress?.(sandboxId, sessionId, facts))
           .catch(() => undefined);
       },
