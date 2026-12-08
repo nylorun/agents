@@ -48,19 +48,33 @@ export type EgressCredentialRelease =
       /** The session whose variable it is, for a value from the credential provider. */
       readonly sessionId?: string;
     }
-  | { readonly status: "refused"; readonly reason: string };
+  | {
+      readonly status: "refused";
+      readonly reason: string;
+      /** What the sandbox is told, after `egress-gate: `, in place of the default; never a value. */
+      readonly message?: string;
+    };
+
+/** A request's headers as the sandbox sent them: lowercase names (`IncomingMessage.headers`). */
+export type EgressRequestHeaders = Readonly<Record<string, string | readonly string[] | undefined>>;
 
 export interface EgressCredentials {
   /** Whether an `environment_secret` of a live session on the sandbox is bound to `host`. */
   bound(sandboxId: string, host: string): Promise<boolean>;
-  /** The header to set on one request, read from the vault each time. */
-  release(sandboxId: string, host: string): Promise<EgressCredentialRelease>;
+  /**
+   * The header to set on one request, read from the vault each time; `headers` are the request's
+   * own, which may decide that it is refused.
+   */
+  release(sandboxId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
-   * value may be set on `host` (on 443, inside the Tenant's egress ceiling): the gate lets it
-   * through, terminates TLS for it and sets the value as for a bound secret. Absent: never.
+   * value may be set on `host` (on 443, inside the Tenant's egress ceiling): `true`, the gate lets
+   * it through, terminates TLS for it and sets the value as for a bound secret. `"unavailable"`
+   * when only a variable the session's workspace can't use lists `host`: the gate terminates TLS to
+   * read each request's header, refuses one that sends its stand-in, and sends nothing on unless
+   * `host` is allowed otherwise. Absent: never.
    */
-  keyed?(sandboxId: string, host: string): Promise<boolean>;
+  keyed?(sandboxId: string, host: string): Promise<boolean | "unavailable">;
   /** Records one request that carried a credential (`egress.request`), never waited for. */
   report?(sandboxId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
   /** A fresh leaf for `host`: its key, made here, and its certificate, signed by keys. */
@@ -87,6 +101,18 @@ export interface ProviderRoute {
   readonly owner: string;
 }
 
+/**
+ * A terminated host the sandbox may not reach: every request on it is refused, with this status
+ * and message unless its release refuses it first, and none is sent on.
+ */
+export interface EgressFence {
+  readonly status: number;
+  readonly reason: string;
+  readonly message: string;
+  /** Called on each refusal, for the connection's record. */
+  refused(status: number, reason: string): void;
+}
+
 interface Terminated {
   readonly sandboxId: string;
   readonly host: string;
@@ -94,6 +120,8 @@ interface Terminated {
   readonly tally: EgressTally;
   /** Set for a host the credential provider lists: its requests go to the provider. */
   readonly provider?: ProviderRoute;
+  /** Set for a host terminated only to read its requests' headers: nothing is sent on. */
+  readonly fence?: EgressFence;
 }
 
 /** `rawHeaders` without hop-by-hop headers and those `drop` matches, as lowercase names to values. */
@@ -108,13 +136,17 @@ function forwardable(raw: readonly string[], drop?: string | ((name: string) => 
   return headers;
 }
 
-function reply(res: ServerResponse, status: number, message: string): void {
+function reply(res: ServerResponse, status: number, message: string, close = false): void {
   if (res.headersSent) {
     res.destroy();
     return;
   }
   const body = `egress-gate: ${message}\n`;
-  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "content-length": Buffer.byteLength(body) });
+  res.writeHead(status, {
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": Buffer.byteLength(body),
+    ...(close ? { connection: "close" } : {}),
+  });
   res.end(body);
 }
 
@@ -133,6 +165,8 @@ export interface CredentialTerminator {
       readonly tally: EgressTally;
       /** A host the credential provider lists: its requests go to the provider's forward route. */
       readonly provider?: ProviderRoute;
+      /** A host the sandbox may not reach: its requests are read and refused, never sent on. */
+      readonly fence?: EgressFence;
     },
   ): Promise<void>;
   /** Closes the kept-alive connections to the credential provider. */
@@ -182,11 +216,21 @@ export function credentialTerminator(options: {
     const started = Date.now();
     at.tally.requests += 1;
     if (at.provider && provider) return handOn(req, res, at, at.provider, provider);
-    const release = await credentials.release(sandboxId, host);
+    const release = await credentials.release(sandboxId, host, req.headers);
     if (release.status === "refused") {
       logger.warn("egress_credential_refused", { status: 502, reason: release.reason, sandboxId, host });
+      at.fence?.refused(502, release.reason);
       req.resume();
-      return reply(res, 502, `the credential for ${host} could not be used`);
+      return reply(res, 502, release.message ?? `the credential for ${host} could not be used`, at.fence !== undefined);
+    }
+    // A host the sandbox may not reach: refused as the CONNECT to it would have been, whatever
+    // the release, and never sent on.
+    if (at.fence) {
+      const { status, reason, message } = at.fence;
+      logger.warn("egress_refused", { status, reason, sandboxId, host });
+      at.fence.refused(status, reason);
+      req.resume();
+      return reply(res, status, message, true);
     }
     const header = release.status === "released" ? release.header.toLowerCase() : undefined;
     const headers = forwardable(req.rawHeaders, header);
@@ -292,13 +336,25 @@ export function credentialTerminator(options: {
         secureContext: createSecureContext({ key: leaf.key, cert: leaf.cert, minVersion: "TLSv1.3" }),
         ALPNProtocols: ["http/1.1"],
       });
-      terminated.set(tls, { sandboxId, host, agent, tally, ...(target.provider ? { provider: target.provider } : {}) });
+      terminated.set(tls, {
+        sandboxId,
+        host,
+        agent,
+        tally,
+        ...(target.provider ? { provider: target.provider } : {}),
+        ...(target.fence ? { fence: target.fence } : {}),
+      });
       tls.on("error", () => tls.destroy());
       tls.on("close", () => {
         agent.destroy();
         client.destroy();
       });
-      logger.info("egress_terminated", { sandboxId, host, ...(target.provider ? { via: "provider" } : {}) });
+      logger.info("egress_terminated", {
+        sandboxId,
+        host,
+        ...(target.provider ? { via: "provider" } : {}),
+        ...(target.fence ? { fenced: true } : {}),
+      });
       http.emit("connection", tls);
     },
   };

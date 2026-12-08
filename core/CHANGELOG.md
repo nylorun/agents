@@ -1,5 +1,11 @@
 # @nylorun/core
 
+## 0.62.0-beta
+
+### Minor Changes
+
+- 57358fc: A variable the session's workspace can't use is named when a request needs it. The Host credential provider's `POST /v1/session/variables` answer may add `unavailable: [{ name, hosts, header?, reason, vault? }]`: the variables the session's workspace can't use, with `reason` `none` (an org vault holds it, but none the workspace attaches) or `needs_value` or `needs_sign_in` with the `vault` that has no value. The Runtime reads it as it reads `variables` (an entry with another `reason`, or a name `variables` holds, is dropped), sets each such variable to the stand-in `nylorun_managed` without replacing one already set, so a script runs as if it were there, and egress-gate terminates TLS for its hosts on 443 to read each request's header. When no variable the session may use is set on the host, a request whose variable's header (`Authorization` by default) sends the stand-in is refused with `credential_unavailable`, a `502` whose message names the variable and says no vault of the session's workspace has a value for it, and recorded as `credential.missing` with the `reason` and `vault`, once per turn, variable and host. A request that doesn't send it, such as a public one, goes on as it was sent when the host is allowed otherwise (`network.allow`, the provider's hosts, or a variable the session may use); else it is refused as a host outside `network.allow` is, `403` with the same body, with no event: such a variable never makes a host reachable. A provider without the field changes nothing. Additive, and never a credential value.
+
 ## 0.61.0-beta
 
 ### Minor Changes

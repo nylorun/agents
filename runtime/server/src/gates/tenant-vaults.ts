@@ -10,6 +10,7 @@
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
 import { isTenantId } from "@nylorun/core/compatibility";
+import { ENVIRONMENT_SECRET_SENTINEL } from "@nylorun/core/contracts";
 import { failure } from "../model/classify.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import { database } from "../store/postgres/db.js";
@@ -26,8 +27,8 @@ import {
   type McpCredentialRequest,
   type SessionCredentialSource,
 } from "../vault/sources.js";
-import type { CredentialProvider, SessionVariable } from "./credential-provider.js";
-import type { EgressCredentialRelease } from "./egress-credentials.js";
+import type { CredentialProvider, SessionVariable, UnavailableSessionVariable } from "./credential-provider.js";
+import type { EgressCredentialRelease, EgressRequestHeaders } from "./egress-credentials.js";
 import { egressAllows } from "./egress.js";
 import { sessionEgressRecorder, type EgressRequestFacts } from "./egress-request.js";
 import { credentialMissingRecorder, type CredentialMissingReport } from "./credential-missing.js";
@@ -65,14 +66,18 @@ export interface TenantVault {
   /**
    * The header set on one request to `host`: an `environment_secret` of the workspace's vault
    * bound to it, else the variable of a session running there whose value the credential provider
-   * may set on `host` (when it answers sessions').
+   * may set on `host` (when it answers sessions'). `headers` are the request's own, as the sandbox
+   * sent them: a request that sends the stand-in of a variable the workspace can't use is refused.
    */
-  releaseEnvironmentSecret(environmentId: string, host: string): Promise<EgressCredentialRelease>;
+  releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running in the workspace has a variable from the credential provider whose
-   * value may be set on `host`: egress-gate lets it through on 443 and sets it. False without one.
+   * value may be set on `host` (`true`: egress-gate lets it through on 443 and sets it), or only one
+   * its workspace can't use (`"unavailable"`: egress-gate reads each request's header, refuses one
+   * that sends its stand-in, and sends nothing on unless `host` is allowed otherwise). False
+   * without one.
    */
-  sessionKeyed?(environmentId: string, host: string): Promise<boolean>;
+  sessionKeyed?(environmentId: string, host: string): Promise<boolean | "unavailable">;
   /** Forgets the credential provider's kept model key of a session: the model provider refused it. */
   dropProviderKey?(sessionId: string, provider: string): void;
   /**
@@ -167,15 +172,17 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
         authorizeSessionMcp(credentials, session, sessionId, request, source),
       keys: () => keys,
       environmentSecretBound: (environmentId, host) => credentials.environmentSecretBound(environmentId, host),
-      async releaseEnvironmentSecret(environmentId, host) {
+      async releaseEnvironmentSecret(environmentId, host, headers) {
         const own = await credentials.releaseEnvironmentSecret({ environmentId, host });
         if (own.status !== "none" || !sessions) return own;
-        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host, missing);
+        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host, missing, headers);
       },
       ...(sessions
         ? {
-            sessionKeyed: async (environmentId: string, host: string) =>
-              (await sessionVariableFor(sessions, tenantId, await running(environmentId), host)) !== undefined,
+            async sessionKeyed(environmentId: string, host: string) {
+              const found = await sessionVariableFor(sessions, tenantId, await running(environmentId), host);
+              return found === undefined ? false : found.unavailable ? ("unavailable" as const) : true;
+            },
           }
         : {}),
       dropProviderKey: (sessionId, provider) => vault.dropProviderKey(sessionId, provider),
@@ -253,25 +260,50 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
   return vaults;
 }
 
+/** A session's variable that may be set on a host, or one its workspace can't use there. */
+export type SessionVariableMatch =
+  | { readonly sessionId: string; readonly variable: SessionVariable; readonly unavailable?: undefined }
+  | { readonly sessionId: string; readonly variable: UnavailableSessionVariable; readonly unavailable: true };
+
 /**
  * The first of `sessionIds` (the sessions running in a workspace, by id) with a variable from the
  * credential provider that may be set on `host`: one whose hosts hold it, exactly or by
- * `*.suffix`. A variable with no hosts is never released.
+ * `*.suffix`. When none has one, the first with such a variable its workspace can't use
+ * (`unavailable`). A variable with no hosts is never released.
  */
 export async function sessionVariableFor(
   provider: Pick<CredentialProvider, "sessionVariables">,
   tenantId: string,
   sessionIds: readonly string[],
   host: string,
-): Promise<{ readonly sessionId: string; readonly variable: SessionVariable } | undefined> {
+): Promise<SessionVariableMatch | undefined> {
   if (!provider.sessionVariables) return undefined;
+  const on = (entry: SessionVariable) => entry.hosts.length > 0 && egressAllows(host, entry.hosts);
+  let unusable: SessionVariableMatch | undefined;
   for (const sessionId of sessionIds) {
-    const variable = (await provider.sessionVariables(tenantId, sessionId)).find(
-      (entry) => entry.hosts.length > 0 && egressAllows(host, entry.hosts),
-    );
+    const { variables, unavailable } = await provider.sessionVariables(tenantId, sessionId);
+    const variable = variables.find(on);
     if (variable) return { sessionId, variable };
+    if (unusable) continue;
+    const missing = unavailable.find(on);
+    if (missing) unusable = { sessionId, variable: missing, unavailable: true };
   }
-  return undefined;
+  return unusable;
+}
+
+/**
+ * Whether a request's `header` sends the stand-in a provider variable is set to, as a whole value
+ * or a part of one (`Bearer nylorun_managed`).
+ */
+function sendsStandIn(headers: EgressRequestHeaders | undefined, header: string): boolean {
+  const sent = headers?.[header.toLowerCase()];
+  const values = sent === undefined ? [] : Array.isArray(sent) ? sent : [sent];
+  return values.some((value) => value.includes(ENVIRONMENT_SECRET_SENTINEL));
+}
+
+/** The refusal's message for a variable the session's workspace can't use: its name, never a value. */
+function unavailableVariableMessage(name: string, host: string): string {
+  return `${name} is not available for ${host.toLowerCase()}: no vault of this session's workspace has a value for it`;
 }
 
 /**
@@ -281,6 +313,11 @@ export async function sessionVariableFor(
  * on `host`; refused (`credential_unavailable`) when the provider has no value or does not answer.
  * A provider with no value for it (`404 not_found`) is reported to `missing`, with the reason and
  * vault it gave: the session's `credential.missing`.
+ *
+ * When no session's variable may be set on `host` but one its workspace can't use may, a request
+ * whose `headers` send that variable's stand-in in its header is refused (`credential_unavailable`,
+ * with a message naming the variable) and reported to `missing` with the provider's reason and
+ * vault; one that doesn't is `none`, sent on as it is.
  */
 export async function releaseSessionVariable(
   provider: Pick<CredentialProvider, "sessionVariables" | "sessionCredential">,
@@ -288,9 +325,22 @@ export async function releaseSessionVariable(
   sessionIds: readonly string[],
   host: string,
   missing?: CredentialMissingReport,
+  headers?: EgressRequestHeaders,
 ): Promise<EgressCredentialRelease> {
   const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
   if (!found) return { status: "none" };
+  if (found.unavailable) {
+    const { sessionId, variable } = found;
+    if (!sendsStandIn(headers, variable.header)) return { status: "none" };
+    missing?.(sessionId, {
+      kind: "variable",
+      name: variable.name,
+      host: host.toLowerCase(),
+      reason: variable.reason,
+      ...(variable.vault === undefined ? {} : { vault: variable.vault }),
+    });
+    return { status: "refused", reason: CREDENTIAL_UNAVAILABLE, message: unavailableVariableMessage(variable.name, host) };
+  }
   const { sessionId, variable } = found;
   const answer = await provider.sessionCredential!(tenantId, sessionId, { kind: "variable", name: variable.name, host });
   if (answer.status === "none")

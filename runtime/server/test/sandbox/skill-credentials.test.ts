@@ -7,7 +7,8 @@
  * `environment_variable` as its value; the vault releases the real header only for a bound host,
  * read afresh after a rotation. With an outside credential provider, the variables it names
  * for the Agent's owner are set to the value it gives (a stand-in or a plain value), never
- * over the vault's own. egress-gate's use of the
+ * over the vault's own; the variables it names for the session, those its workspace can't use
+ * included, are set to the stand-in, never over one already set. egress-gate's use of the
  * release is `gates/egress-credentials`, and of the provider `gates/egress-provider`.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
@@ -47,7 +48,7 @@ const podModel: ModelProvider = async (effect) => {
   const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
   if (prompt.at(-1)?.kind === "tool-result") return { output: [{ type: "text", text: "done" }] };
   return {
-    output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "bash", args: { command: 'echo "$GH_TOKEN $REGION $VERCEL_TOKEN $STRIPE_API_KEY $VERCEL_TEAM" > env.txt' } }],
+    output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "bash", args: { command: 'echo "$GH_TOKEN $REGION $VERCEL_TOKEN $STRIPE_API_KEY $VERCEL_TEAM $SESSION_TOKEN $NPM_TOKEN" > env.txt' } }],
   };
 };
 const coreModel: ModelProvider = async () => ({ output: [{ type: "text", text: "core" }] });
@@ -55,11 +56,24 @@ const coreModel: ModelProvider = async () => ({ output: [{ type: "text", text: "
 /**
  * The outside credential provider: it names VERCEL_TOKEN (the stand-in), STRIPE_API_KEY
  * with a stand-in of its own and VERCEL_TEAM with a plain value, and REGION, which the
- * vault sets.
+ * vault sets. For each session it names SESSION_TOKEN, and NPM_TOKEN, REGION and VERCEL_TEAM as
+ * ones the session's workspace can't use.
  */
 const providerAsks: { agentId: string; owner: string | undefined }[] = [];
+const sessionAsks: string[] = [];
 const provider: CredentialProvider = {
   url: "http://provider.test",
+  async sessionVariables(_tenantId, sessionId) {
+    sessionAsks.push(sessionId);
+    return {
+      variables: [{ name: "SESSION_TOKEN", hosts: ["api.session.test"], header: "Authorization" }],
+      unavailable: [
+        { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value", vault: "team" },
+        { name: "REGION", hosts: ["region.test"], header: "Authorization", reason: "none" },
+        { name: "VERCEL_TEAM", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" },
+      ],
+    };
+  },
   async environment(agentId, owner) {
     providerAsks.push({ agentId, owner });
     return owner === "app:ada"
@@ -236,11 +250,13 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
         ["completed", "failed", "cancelled"].includes(body.status), 60_000);
       expect(done.status).toBe("completed");
       // The vault's secret and variable, and the provider's variables as the stand-in, its own
-      // stand-in and a plain value, never over the vault's REGION.
+      // stand-in and a plain value, never over the vault's REGION; the session's variable and the
+      // one its workspace can't use as the stand-in, never over REGION or VERCEL_TEAM.
       expect(await readFile(join(workspace, "env.txt"), "utf8")).toBe(
-        "nylorun_managed eu-west-1 nylorun_managed sk_test_nylorun_managed team_ada\n",
+        "nylorun_managed eu-west-1 nylorun_managed sk_test_nylorun_managed team_ada nylorun_managed nylorun_managed\n",
       );
       expect(providerAsks).toContainEqual({ agentId: ENV, owner: "app:ada" });
+      expect(sessionAsks).toContain("creds-ada");
       const history = await call("GET", "/v1/sessions/creds-ada/history");
       expect(JSON.stringify(history.body)).not.toContain(SECRET);
     } finally {
