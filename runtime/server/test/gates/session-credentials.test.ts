@@ -36,6 +36,7 @@ import { inProcessModelGate } from "../../src/gates/in-process.js";
 import type { ModelGateRequest } from "../../src/gates/model-gate.js";
 import { credentialMissingRecorder, type CredentialMissingFacts } from "../../src/gates/credential-missing.js";
 import { releaseSessionVariable, sessionVariableFor } from "../../src/gates/tenant-vaults.js";
+import { HEADERS_UNSEEN } from "../../src/gates/egress-credentials.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
 import { callMcpTool, diagnosticFromError, McpCallFailed, openMcpServer, type McpToolFailure } from "../../src/mcp/connect.js";
 import { McpPool } from "../../src/mcp/pool.js";
@@ -266,6 +267,22 @@ describe("a provider variable the session's workspace can't use", () => {
       await releaseSessionVariable(provider, "tn_1", ["ses_b"], "npmjs.org", missing, { authorization: "Bearer nylorun_managed" }),
     ).toEqual({ status: "none" });
     expect(reported).toEqual([]);
+  });
+
+  it("refuses and names it on Agent Substrate's decide route, which sees no request (HEADERS_UNSEEN)", async () => {
+    const { provider, asked } = stubProvider({ unavailable });
+    const { reported, missing } = reports();
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "api.vercel.com", missing, HEADERS_UNSEEN)).toEqual({
+      status: "refused",
+      reason: CREDENTIAL_UNAVAILABLE,
+      message: "VERCEL_TOKEN is not available for api.vercel.com: no vault of this session's workspace has a value for it",
+    });
+    expect(reported).toEqual([
+      { sessionId: "ses_b", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.com", reason: "none" } },
+    ]);
+    // A host none of its variables holds is still none.
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "example.com", missing, HEADERS_UNSEEN)).toEqual({ status: "none" });
+    expect(asked).toEqual([]);
   });
 
   it("gives way to a variable a running session may use for the same host", async () => {

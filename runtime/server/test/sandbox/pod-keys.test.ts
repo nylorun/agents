@@ -2,11 +2,12 @@
  * The keyed hosts core sends with a pod's spec (`sandbox/pods/keys.ts`): the vault's
  * secrets and slots (no value read) win, then the hosts the outside source lists for the owner,
  * inside the Tenant's ceiling; an embedder's provider without `keyedHosts` puts keys in
- * Authorization.
+ * Authorization. With a provider that answers sessions, the exact hosts of the workspace's session
+ * variables, and those only a variable it can't use lists when the network doesn't allow them.
  */
 import { describe, expect, it } from "vitest";
 import { podKeysOf } from "../../src/sandbox/pods/keys.js";
-import type { CredentialProvider } from "../../src/gates/credential-provider.js";
+import type { CredentialProvider, SessionVariables } from "../../src/gates/credential-provider.js";
 
 function store(rows: { type: string; name: string; bindingJson: string }[], slots?: Record<string, unknown>) {
   const t = {
@@ -80,5 +81,99 @@ describe("podKeysOf", () => {
       { sandboxId: "a", owner: "u:o:p" },
     );
     expect(v1.hosts).toEqual([{ host: "api.github.com", header: "Authorization" }]);
+  });
+
+  describe("a workspace's session variables", () => {
+    function sessionStore(rows: { type: string; name: string; bindingJson: string }[], sessions: { id: string; activeTurnId: string | null }[]) {
+      const t = {
+        environment: async () => ({ applied: {} }),
+        vaultOfEnvironment: async () => ({ id: "vault_1" }),
+        credentialsForVault: async () => rows,
+        sessionsOnEnvironment: async () => sessions,
+      };
+      return { tenantId: "tn_1", tx: async <T>(fn: (tx: never) => Promise<T>) => fn(t as never) } as never;
+    }
+    function sessionProvider(answers: Record<string, SessionVariables>, asked: string[] = []): CredentialProvider {
+      return {
+        url: "http://ma",
+        environment: async () => [],
+        hosts: async () => [],
+        forwardUrl: (path) => new URL(path, "http://ma"),
+        forwardHeaders: () => ({}),
+        sessionVariables: async (tenantId, sessionId) => {
+          asked.push(`${tenantId}/${sessionId}`);
+          return answers[sessionId] ?? { variables: [], unavailable: [] };
+        },
+        sessionCredential: async () => ({ status: "none" }),
+      };
+    }
+
+    it("keys the exact hosts its sessions' variables may be set on, with their headers", async () => {
+      const asked: string[] = [];
+      const keys = await podKeysOf(
+        {
+          store: sessionStore([secret("STRIPE", ["api.stripe.com"], "X-Stripe")], [
+            { id: "ses_b", activeTurnId: null },
+            { id: "ses_a", activeTurnId: "turn_1" },
+          ]),
+          credentialProvider: sessionProvider(
+            {
+              ses_a: {
+                variables: [
+                  { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization" },
+                  // The vault's own binding wins; a pattern can't be keyed host by host.
+                  { name: "STRIPE_KEY", hosts: ["api.stripe.com", "*.stripe.com"], header: "Authorization" },
+                  { name: "OUTSIDE", hosts: ["api.outside.test"], header: "Authorization" },
+                ],
+                unavailable: [],
+              },
+              ses_b: { variables: [{ name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "X-Later" }], unavailable: [] },
+            },
+            asked,
+          ),
+        },
+        { sandboxId: "ws_1", ceiling: ["api.vercel.com", "api.stripe.com", "*.stripe.com"] },
+      );
+      expect(keys.hosts).toEqual([
+        { host: "api.stripe.com", header: "X-Stripe" },
+        { host: "api.vercel.com", header: "Authorization" },
+      ]);
+      // The session with a running turn first.
+      expect(asked).toEqual(["tn_1/ses_a", "tn_1/ses_b"]);
+    });
+
+    it("keys a host only a variable it can't use lists, unless the network allows it", async () => {
+      const unavailable = {
+        variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization" }],
+        unavailable: [
+          { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" as const },
+          { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value" as const, vault: "team" },
+          { name: "PYPI_TOKEN", hosts: ["upload.pypi.org"], header: "Authorization", reason: "none" as const },
+          // A host a usable variable keys stays that variable's.
+          { name: "GH_OTHER", hosts: ["api.github.com"], header: "X-Other", reason: "none" as const },
+        ],
+      };
+      const keys = await podKeysOf(
+        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
+        { sandboxId: "ws_1", network: { preset: "none", hosts: ["registry.npmjs.org"], suffixes: [".pypi.org"] } },
+      );
+      expect(keys.hosts).toEqual([
+        { host: "api.github.com", header: "Authorization" },
+        { host: "api.vercel.com", header: "Authorization" },
+      ]);
+      const open = await podKeysOf(
+        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
+        { sandboxId: "ws_1", network: { preset: "open", hosts: [], suffixes: [] } },
+      );
+      expect(open.hosts).toEqual([{ host: "api.github.com", header: "Authorization" }]);
+    });
+
+    it("asks nothing of a provider that doesn't answer sessions", async () => {
+      const keys = await podKeysOf(
+        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: provider([]) },
+        { sandboxId: "ws_1" },
+      );
+      expect(keys.hosts).toEqual([]);
+    });
   });
 });
