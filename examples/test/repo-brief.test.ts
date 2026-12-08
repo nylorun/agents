@@ -260,12 +260,12 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
   const own: { type: string; payload: any }[] = [];
   const events: { type: string; sessionId: string; payload: any }[] = [];
   const done = (async () => {
-    // The agent's turn: it calls `brief`, whose linked session its `node.agent` names.
+    // The agent's turn: it calls `brief`, whose linked session its `flow.stage_session_opened` names.
     let flow: string | undefined;
     for await (const event of session.observe()) {
       if (event.sessionId !== session.id) continue;
       own.push({ type: event.type, payload: event.payload });
-      if (event.type === "node.agent") flow ??= (event.payload as { sessionId: string }).sessionId;
+      if (event.type === "flow.stage_session_opened") flow ??= (event.payload as { sessionId: string }).sessionId;
       if (event.type === "turn.completed" || event.type === "turn.failed") break;
     }
     // The flow's own turn, in its session.
@@ -288,7 +288,7 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
 
   // The agent called its flow once, and answered with what came back.
   expect(own.at(-1)?.type, JSON.stringify(own.at(-1)?.payload)).toBe("turn.completed");
-  expect(own.filter((e) => e.type === "node.agent").map((e) => e.payload.path)).toEqual(["repo-brief/brief"]);
+  expect(own.filter((e) => e.type === "flow.stage_session_opened").map((e) => e.payload.path)).toEqual(["repo-brief/brief"]);
   const last = events.at(-1)!;
   expect(last.type, JSON.stringify(last.payload)).toBe("turn.completed");
   // The flow's output is what the publisher published.
@@ -297,7 +297,7 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
 
   // The switch took the repo case; the map ran a researcher per question, the parallel both
   // reviews, the loop one draft that passed, and the publisher published it.
-  const agents = events.filter((e) => e.type === "node.agent");
+  const agents = events.filter((e) => e.type === "flow.stage_session_opened");
   expect(agents.map((e) => e.payload.path).sort()).toEqual(
     [
       "triage",
@@ -310,7 +310,7 @@ it("researches, writes, checks and publishes a brief in one turn", { timeout: 60
       "research/publisher",
     ].sort(),
   );
-  expect(events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
+  expect(events.filter((e) => e.type === "flow.loop_verified").map((e) => e.payload)).toEqual([
     { path: "research/draft", n: 1, pass: true },
   ]);
   // Each researcher asked DeepWiki its question, through the Runtime's MCP connection.

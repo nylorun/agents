@@ -17,7 +17,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession as open } from "./support/agents.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "19" };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "20" };
 const json = { ...auth, "content-type": "application/json" };
 
 const closers: (() => Promise<void>)[] = [];
@@ -85,8 +85,8 @@ async function turn(runtime: Runtime, sessionId: string, key: string): Promise<v
   expect(sent.status, await sent.clone().text()).toBe(200);
   for (let attempt = 0; attempt < 400; attempt += 1) {
     const history = await items(runtime, sessionId);
-    const ended = history.filter((item) => item.type.startsWith("turn.") && item.type !== "turn.paused");
-    const accepted = history.filter((item) => item.type === "command.message").length;
+    const ended = history.filter((item) => item.type.startsWith("turn.") && item.type !== "turn.paused" && item.type !== "turn.started" && item.type !== "turn.resumed");
+    const accepted = history.filter((item) => item.type === "message.user").length;
     if (ended.length === accepted) {
       expect(ended.at(-1)!.type).toBe("turn.completed");
       return;
@@ -179,7 +179,7 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
   await openSession(runtime, "s1", "env-s1");
 
   await turn(runtime, "s1", "build");
-  const [created] = await eventually(runtime, "s1", "artifact.created");
+  const [created] = await eventually(runtime, "s1", "file.created");
   expect(created!.payload).toMatchObject({
     kind: "folder",
     name: "outputs",
@@ -236,7 +236,7 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
   // A second turn changes, adds and removes files: version 2, and only new bytes are stored.
   const before = puts.length;
   await turn(runtime, "s1", "change");
-  const [second] = await eventually(runtime, "s1", "artifact.version.created");
+  const [second] = await eventually(runtime, "s1", "file.version_created");
   expect(second!.payload).toMatchObject({ artifactId: id, version: 2, kind: "folder", fileCount: 3 });
   const contentPuts = puts.slice(before).filter((key) => key.startsWith("blobs/sha256/"));
   expect(contentPuts.sort()).toEqual(
@@ -265,7 +265,7 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
   // A turn that changes nothing adds no version; the next one that does is version 3.
   await turn(runtime, "s1", "idle");
   await turn(runtime, "s1", "more");
-  const versions = await eventually(runtime, "s1", "artifact.version.created", 2);
+  const versions = await eventually(runtime, "s1", "file.version_created", 2);
   expect(versions.map((item) => item.payload.version)).toEqual([2, 3]);
 
   // Capability links: one file of the folder by path, or the whole folder as a zip.
@@ -327,11 +327,11 @@ it("exports nothing without a sandbox, or with no outputs in it", async () => {
       await fetch(`${runtime.url}/v1/artifacts?sessionId=${id}`, { headers: auth })
     ).json()) as { artifacts: unknown[] };
     expect(listed.artifacts).toEqual([]);
-    expect((await items(runtime, id)).filter((item) => item.type.startsWith("artifact."))).toEqual([]);
+    expect((await items(runtime, id)).filter((item) => item.type.startsWith("file."))).toEqual([]);
   }
 });
 
-it("skips an export past the per-file limit with artifact.export.skipped, and the turn still completes", async () => {
+it("skips an export past the per-file limit with file.export_skipped, and the turn still completes", async () => {
   const runtime = await boot(turns([[bash("mkdir -p outputs && printf '0123456789abcdef' > outputs/big.bin")]]));
   const limits = await fetch(`${runtime.url}/v1/tenant/artifacts`, {
     method: "PUT",
@@ -341,7 +341,7 @@ it("skips an export past the per-file limit with artifact.export.skipped, and th
   expect(limits.status, await limits.clone().text()).toBe(200);
   await openSession(runtime, "s1", "env-s1");
   await turn(runtime, "s1", "build");
-  const [skipped] = await eventually(runtime, "s1", "artifact.export.skipped");
+  const [skipped] = await eventually(runtime, "s1", "file.export_skipped");
   expect(skipped!.payload).toMatchObject({ name: "outputs", reason: "file_too_large", limit: 8, path: "big.bin" });
   const listed = (await (await fetch(`${runtime.url}/v1/artifacts?sessionId=s1`, { headers: auth })).json()) as {
     artifacts: unknown[];
@@ -359,9 +359,9 @@ it("skips an export past its Agent's own total, which its manifest sets", async 
   await openSession(runtime, "s1", "env-s1", { kind: "pod", limits: { artifacts: { totalBytes: 20 } } });
   // 12 bytes fit the Agent's 20; 12 more do not, though the Tenant's 10 GiB has room.
   await turn(runtime, "s1", "first");
-  await eventually(runtime, "s1", "artifact.created");
+  await eventually(runtime, "s1", "file.created");
   await turn(runtime, "s1", "second");
-  const [skipped] = await eventually(runtime, "s1", "artifact.export.skipped");
+  const [skipped] = await eventually(runtime, "s1", "file.export_skipped");
   expect(skipped!.payload).toMatchObject({
     name: "outputs",
     reason: "environment_total",
@@ -377,7 +377,7 @@ it("exports the outputs of a sandbox a harness holds over WebSocket", async () =
   );
   await openSession(runtime, "s1", "env-s1");
   await turn(runtime, "s1", "build");
-  const [created] = await eventually(runtime, "s1", "artifact.created");
+  const [created] = await eventually(runtime, "s1", "file.created");
   expect(created!.payload).toMatchObject({ kind: "folder", name: "outputs", version: 1, source: "engine", fileCount: 1 });
   const tree = (await (
     await fetch(`${runtime.url}/v1/artifacts/${created!.payload.artifactId}/versions/1/tree`, { headers: auth })

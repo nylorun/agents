@@ -159,9 +159,8 @@ async function fromLog(session: string) {
     items: { type: string; turnId: string | null; time: string; payload: any }[];
   };
   const status: Record<string, string> = {
-    "command.message": "running",
-    "command.approve": "running",
-    "command.respond": "running",
+    "message.user": "running",
+    "interaction.answered": "running",
     "turn.paused": "paused",
     "turn.completed": "completed",
     "turn.failed": "failed",
@@ -171,7 +170,7 @@ async function fromLog(session: string) {
   for (const event of page.items) {
     if (!event.turnId || !status[event.type]) continue;
     const entry = byTurn.get(event.turnId);
-    if (entry?.status !== undefined && event.type === "command.message") continue;
+    if (entry?.status !== undefined && event.type === "message.user") continue;
     const ended = ["completed", "failed", "cancelled"].includes(status[event.type]!);
     const totals = event.payload?.totals;
     byTurn.set(event.turnId, {
@@ -247,13 +246,13 @@ describe("the turn index's transactions", () => {
     await withTestSessionStore(runtime, async (store) => {
       await expect(
         store.tx(async (t) => {
-          await t.event("t-tx", "turn-rolled-back", "command.message", message);
+          await t.event("t-tx", "turn-rolled-back", "message.user", message);
           throw new Error("rolled back");
         }),
       ).rejects.toThrow("rolled back");
       expect(await store.tx((t) => t.turn("t-tx", "turn-rolled-back"))).toBeUndefined();
       // Two changes in two transactions: the row moves to the later one.
-      await store.tx((t) => t.event("t-tx", "turn-direct", "command.message", message));
+      await store.tx((t) => t.event("t-tx", "turn-direct", "message.user", message));
       const started = await store.tx((t) => t.turn("t-tx", "turn-direct"));
       expect(started).toMatchObject({ status: "running", firstSeq: started!.lastSeq, endedAt: null });
       await store.tx((t) =>
@@ -280,7 +279,7 @@ describe("the turn index's transactions", () => {
         ],
       });
       const waiting = async (turnId: string, payload: object) => {
-        await store.tx((t) => t.event("t-tx", turnId, "command.message", { ...message, idempotencyKey: turnId }));
+        await store.tx((t) => t.event("t-tx", turnId, "message.user", { ...message, idempotencyKey: turnId }));
         await store.tx((t) => t.event("t-tx", turnId, "turn.paused", payload as never));
         return (await store.tx((t) => t.turn("t-tx", turnId)))!;
       };
@@ -290,8 +289,9 @@ describe("the turn index's transactions", () => {
         waitingFor: "connection",
       });
       await store.tx((t) =>
-        t.event("t-tx", "turn-ask", "command.respond", {
+        t.event("t-tx", "turn-ask", "interaction.answered", {
           type: "respond",
+          kind: "response",
           requestId: "a",
           idempotencyKey: "a",
           interactionId: "x",
@@ -302,8 +302,8 @@ describe("the turn index's transactions", () => {
 
       // A turn that took queued messages is found by each of their ids.
       await store.tx(async (t) => {
-        await t.event("t-tx", "turn-queued", "command.message", { ...message, idempotencyKey: "q1", queuedMessageId: "qm-1" });
-        await t.event("t-tx", "turn-queued", "command.message", { ...message, idempotencyKey: "q2", queuedMessageId: "qm-2" });
+        await t.event("t-tx", "turn-queued", "message.user", { ...message, idempotencyKey: "q1", queuedMessageId: "qm-1" });
+        await t.event("t-tx", "turn-queued", "message.user", { ...message, idempotencyKey: "q2", queuedMessageId: "qm-2" });
       });
       for (const id of ["qm-1", "qm-2"])
         expect((await store.tx((t) => t.turnOfQueuedMessage("t-tx", id)))?.turnId).toBe("turn-queued");
@@ -324,12 +324,12 @@ describe("the change feed under concurrent transactions", () => {
       const gate = new Promise<void>((resolve) => (release = resolve));
       const wrote = new Promise<void>((resolve) => (written = resolve));
       const earlier = store.tx(async (t) => {
-        await t.event("t-c1", "turn-earlier", "command.message", message);
+        await t.event("t-c1", "turn-earlier", "message.user", message);
         written();
         await gate;
       });
       await wrote;
-      await store.tx((t) => t.event("t-c2", "turn-later", "command.message", message));
+      await store.tx((t) => t.event("t-c2", "turn-later", "message.user", message));
       // The later transaction committed first; the feed waits for the earlier one.
       expect((await drain({ changedAfter: cursor })).turns).toEqual([]);
       release();
@@ -412,6 +412,14 @@ describe("the backfill migration", () => {
       // As the Runtime migrates: the rows it writes take the transaction's Tenant.
       await scopeTo(db, tx, runtime.tenantId);
       await tx.execute(sql`DELETE FROM nylorun.turns`);
+      // The backfill ran on events stored under their protocol 19 names: store these so.
+      await tx.execute(sql`
+        WITH renamed AS (
+          SELECT session_id, seq, CASE WHEN type = 'message.user' THEN 'command.message'
+            WHEN body::jsonb->'payload'->>'kind' = 'approval' THEN 'command.approve' ELSE 'command.respond' END AS old
+          FROM nylorun_streams.session_events WHERE type IN ('message.user', 'interaction.answered'))
+        UPDATE nylorun_streams.session_events e SET type = r.old, body = jsonb_set(e.body::jsonb, '{type}', to_jsonb(r.old))::json
+        FROM renamed r WHERE e.session_id = r.session_id AND e.seq = r.seq`);
       for (const statement of backfill.statements) if (statement.trim()) await tx.execute(sql.raw(statement));
     });
     expect(await read()).toEqual(live);

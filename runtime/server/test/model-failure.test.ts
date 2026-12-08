@@ -121,7 +121,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     );
     expect(view.status).toBe("completed");
     expect(calls()).toBe(3);
-    expect(ofType(items, "effect.uncertain")).toEqual([]);
+    expect(ofType(items, "turn.uncertain")).toEqual([]);
     const [message] = ofType(items, "message.assistant");
     expect(message).toMatchObject({
       text: "answer",
@@ -148,7 +148,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
       retryable: true,
       invocationId: expect.any(String),
     });
-    expect(ofType(items, "effect.uncertain")).toEqual([]);
+    expect(ofType(items, "turn.uncertain")).toEqual([]);
 
     healthy = true;
     await session.input("again", { idempotencyKey: "m2" });

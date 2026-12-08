@@ -163,7 +163,7 @@ describe("a workflow turn the harness path left mid-turn", { timeout: 30_000 }, 
     expect(events.at(-1)).toMatchObject({ type: "turn.failed" });
     expect(JSON.stringify(events.at(-1)?.payload)).toContain("HTTP tools are no longer supported");
     // No linked session started and no stage ran: every effect replayed from its row.
-    expect(events.filter((e) => e.type === "node.agent" || e.type.startsWith("node."))).toEqual([]);
+    expect(events.filter((e) => e.type === "flow.stage_session_opened" || e.type.startsWith("node."))).toEqual([]);
     expect(hashes).toEqual(Object.fromEntries(journal.effects.map((e) => [e.effectId, e.requestHash])));
   });
 
@@ -176,7 +176,7 @@ describe("a workflow turn the harness path left mid-turn", { timeout: 30_000 }, 
       payload: { output: journal.output },
     });
     // Only what had not started runs now: the second attempt, its verdict and the reviews.
-    const started = events.filter((e) => e.type === "node.agent").map((e) => [e.payload.path, e.payload.iterations]);
+    const started = events.filter((e) => e.type === "flow.stage_session_opened").map((e) => [e.payload.path, e.payload.iterations]);
     expect(started.slice(0, 2)).toEqual([
       ["fixer", "2"],
       ["judge", "2"],
@@ -186,7 +186,7 @@ describe("a workflow turn the harness path left mid-turn", { timeout: 30_000 }, 
       ["sec", "-"],
       ["sty", "-"],
     ]);
-    expect(events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
+    expect(events.filter((e) => e.type === "flow.loop_verified").map((e) => e.payload)).toEqual([
       { path: "@1.bug", n: 2, pass: true },
     ]);
     expect(hashes).toEqual(Object.fromEntries(journal.effects.map((e) => [e.effectId, e.requestHash])));

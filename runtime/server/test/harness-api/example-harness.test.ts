@@ -248,10 +248,10 @@ async function send(runtime: Started, session: string, content: string): Promise
   await api(runtime, "POST", `/v1/sessions/${session}/commands`, { type: "message", requestId, idempotencyKey: requestId, content });
   const list = await until(
     () => items(runtime, session),
-    (all) => all.some((item) => item.type === "command.message" && item.payload?.requestId === requestId),
+    (all) => all.some((item) => item.type === "message.user" && item.payload?.requestId === requestId),
     "the message's turn"
   );
-  return list.find((item) => item.type === "command.message" && item.payload?.requestId === requestId)!.turnId!;
+  return list.find((item) => item.type === "message.user" && item.payload?.requestId === requestId)!.turnId!;
 }
 
 /** Waits for turn `turnId` to end: its events. */
@@ -304,7 +304,7 @@ it("runs nothing for a tool the turn does not offer, and ends a budget refusal w
   const end = terminal(events);
   expect(end?.type).toBe("turn.completed");
   expect(String(end?.payload.output)).toMatch(/^fixture tool failed/);
-  expect(events.filter((item) => item.type === "environment.exec")).toEqual([]);
+  expect(events.filter((item) => item.type === "sandbox.command_completed")).toEqual([]);
   expect(
     events.filter((item) => item.type === "tool.completed" && item.payload?.toolName === unoffered && item.payload?.status === "completed")
   ).toEqual([]);
@@ -351,7 +351,7 @@ it("cancels a turn within 2 s during a model call and during a command", async (
   expect(end.type).toBe("turn.cancelled");
   await sleep(500);
   const after = (await items(runtime, "busy")).filter(
-    (item) => item.turnId === commandTurn && item.source?.kind === "harness" && item.seq > end.seq && item.type !== "environment.exec"
+    (item) => item.turnId === commandTurn && item.source?.kind === "harness" && item.seq > end.seq && item.type !== "sandbox.command_completed"
   );
   expect(after).toEqual([]);
   expect((await calls(runtime, "busy", "tool", commandTurn)).find((row) => row.toolName === "bash")?.status).toBe("cancelled");

@@ -5,7 +5,7 @@
  *
  * - **Configs** (`a2a_push_configs`) are stored per session, task and config id. Each reads the
  *   session's events from its own `nextSeq` on and follows one turn (`turnId`); a queued
- *   message's config follows its message until a turn takes it (`command.message` names it), or
+ *   message's config follows its message until a turn takes it (`message.user` names it), or
  *   until it fails or is cancelled while queued (`queue.failed`, `queue.cancelled`: the task's
  *   last update, `FAILED` or `CANCELED`).
  * - **The translator** (`updatesOf` in `tasks.ts`, the one mapping from events to A2A updates)
@@ -27,7 +27,7 @@
  *   private, loopback or link-local address is refused unless its `host:port` (or `host:*`, any
  *   port) is in Runtime config `a2a.push.allowHosts`. File `url` parts the Runtime fetches follow the same rule.
  */
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { currentEvent, type LiveEvent } from "@nylorun/core/contracts";
 import { signWebhook, webhookKeyOf } from "../../keys/webhooks.js";
 import type { A2aPushConfigRow, OutboxPush, Tx } from "../../store/types.js";
 import type { TenantContext } from "../../tenant/context.js";
@@ -229,7 +229,7 @@ export async function pumpSession(ctx: TenantContext, sessionId: string): Promis
       });
       return;
     }
-    const events = rows.map((row) => row.body as LiveEvent);
+    const events = rows.map((row) => currentEvent(row.body as LiveEvent));
     const key = configs.some((config) => config.traceId === null) ? await traceKey(ctx.store) : undefined;
     await ctx.store.tx(async (t) => {
       for (const config of await t.activePushConfigs(sessionId, { lock: true })) {
@@ -242,7 +242,7 @@ export async function pumpSession(ctx: TenantContext, sessionId: string): Promis
           next = event.seq + 1;
           const payload = (event.payload ?? {}) as { queuedMessageId?: unknown };
           // A queued message's task follows the turn that takes it.
-          if (event.type === "command.message" && event.turnId && payload.queuedMessageId === turnId)
+          if (event.type === "message.user" && event.turnId && payload.queuedMessageId === turnId)
             turnId = event.turnId;
           // Or ends without one: it failed or was cancelled while queued (`queue-recovery`).
           if (endsQueued(event, turnId)) {
@@ -258,7 +258,7 @@ export async function pumpSession(ctx: TenantContext, sessionId: string): Promis
             break;
           }
           if (event.turnId !== turnId) continue;
-          if (event.type === "command.message" && traceId === null)
+          if (event.type === "message.user" && traceId === null)
             traceId =
               callerTraceId([event]) ??
               (key ? traceIdOf(key, ctx.store.tenantId, sessionId, turnId) : null);

@@ -48,7 +48,8 @@ function abortableModel() {
   return { provider, started, seen };
 }
 
-const relevant = (type: string) => type.startsWith("turn.") || type.startsWith("effect.");
+// How each abort settles the turn: `turn.started` comes before any abort, so it is left out.
+const relevant = (type: string) => type.startsWith("turn.") && type !== "turn.started";
 
 async function summary(runtime: Pick<Started, "root" | "tenantId">) {
   return withTestSessionStore(runtime, (store) =>
@@ -130,8 +131,8 @@ async function scenario(reason: Reason) {
 /** How each abort leaves the session (`worker.ts` "Abort reasons"). */
 const SETTLED: Record<Reason, { status: string; effects: { status: string }[]; events: string[] }> = {
   cancel: { status: "cancelled", effects: [{ status: "uncertain" }], events: ["turn.cancelled"] },
-  deadline: { status: "uncertain", effects: [{ status: "uncertain" }], events: ["effect.uncertain"] },
-  shutdown: { status: "running", effects: [{ status: "uncertain" }], events: ["effect.uncertain"] },
+  deadline: { status: "uncertain", effects: [{ status: "uncertain" }], events: ["turn.uncertain"] },
+  shutdown: { status: "running", effects: [{ status: "uncertain" }], events: ["turn.uncertain"] },
   "ownership.lost": { status: "running", effects: [{ status: "invoking" }], events: [] },
 };
 

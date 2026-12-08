@@ -26,7 +26,8 @@
 
 import { historyCursor, historyResume } from "../reads/cursor.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { PROTOCOL_HEADER } from "@nylorun/core/compatibility";
+import { currentEvent, protocol19Event, type LiveEvent } from "@nylorun/core/contracts";
 import { decodeCursor, encodeCursor } from "../record/index.js";
 import { sleep } from "../retry.js";
 import { hostTuning } from "../tuning.js";
@@ -74,6 +75,8 @@ interface Observer {
   /** Its sink is full: the shared read skips it until the sink drains (`resume`). */
   paused?: boolean;
   readonly holder?: StreamHolder;
+  /** A protocol 19 client: it reads the protocol 19 event names (`protocol19Event`). */
+  readonly protocol19?: boolean;
   /** Ends the observer when its token expires. */
   deadline?: NodeJS.Timeout;
 }
@@ -282,7 +285,7 @@ export async function readHistory(
       if (tail !== undefined && record.seq >= tail) break;
       last = record.seq;
       if (served(record.body) && (agent === undefined || belongsTo(record.body, agent)))
-        items.push(record.body);
+        items.push(currentEvent(record.body));
       if (limit !== undefined && ++examined >= limit) {
         atTail = last >= tail! - 1;
         break;
@@ -321,6 +324,7 @@ export async function streamSessionEvents(
     sink: sseSink(response, () => resume(ctx, sessionId, observer)),
     next: startSeq(sessionId, historyResume(ctx.config.tenantId, sessionId, cursor)),
     ...(holder ? { holder } : {}),
+    ...(isProtocol19(request) ? { protocol19: true } : {}),
   };
   const joined = await join(ctx, sessionId, observer);
   openSse(request, response, () => leave(ctx.sessionStreams, joined, observer));
@@ -492,7 +496,18 @@ function leave(hub: SessionStreams, feed: SessionStream, observer: Observer): vo
 function deliver(observer: Observer, record: StreamRecord<LiveEvent>): void {
   if (observer.paused || record.seq < observer.next) return;
   observer.next = record.seq + 1;
-  if (served(record.body) && !observer.sink.write(record.body)) observer.paused = true;
+  if (!served(record.body)) return;
+  const event = currentEvent(record.body);
+  if (!observer.sink.write(observer.protocol19 ? protocol19Event(event) : event)) observer.paused = true;
+}
+
+/**
+ * Whether the request is a protocol 19 client's, which reads the protocol 19 event names. The
+ * Host refused any protocol it does not serve before the request got here.
+ */
+export function isProtocol19(request: Pick<IncomingMessage, "headers">): boolean {
+  const value = request.headers[PROTOCOL_HEADER.toLowerCase()];
+  return (Array.isArray(value) ? value[0] : value)?.trim() === "19";
 }
 
 /** Internal events (`transcript.updated`) are recorded and streamed but never served. */

@@ -199,6 +199,8 @@ describe("tool policy, end to end", { timeout: 60_000 }, () => {
     expect(completed.map((item) => item.payload)).toEqual([
       expect.objectContaining({ status: "completed", attempts: 1, output: { refunded: true } }),
     ]);
+    // Held, then sent: one start, recorded when it was held.
+    expect((await items(again)).filter((item) => item.type === "tool.started")).toHaveLength(1);
   });
 
   it("fails a call a person denies to the model as tool.denied, unsent", async () => {
@@ -219,6 +221,43 @@ describe("tool policy, end to end", { timeout: 60_000 }, () => {
     // Held, then denied by a person: the policy asked, and nobody approved.
     const completed = (await items(runtime)).find((item) => item.type === "tool.completed")!;
     expect(completed.payload.policy).toEqual({ decision: "ask", reason: expect.any(String) });
+
+    // The held call's lifecycle, in protocol 20's names: it starts, waits on a person, is
+    // answered, and its turn resumes.
+    const history = await items(runtime);
+    const lifecycle = history
+      .map((item) => item.type)
+      .filter((type) =>
+        ["message.user", "turn.started", "tool.started", "interaction.requested", "turn.paused", "interaction.answered", "turn.resumed", "tool.completed", "turn.completed"].includes(type),
+      );
+    expect(lifecycle).toEqual([
+      "message.user",
+      "turn.started",
+      "tool.started",
+      "interaction.requested",
+      "turn.paused",
+      "interaction.answered",
+      "turn.resumed",
+      "tool.completed",
+      "turn.completed",
+    ]);
+    const started = history.find((item) => item.type === "tool.started")!;
+    expect(started.payload).toMatchObject({ callId: completed.payload.callId, toolName: completed.payload.toolName, kind: "mcp" });
+    expect(history.find((item) => item.type === "interaction.requested")!.payload).toMatchObject({ interaction: { id, kind: "approval" } });
+    expect(history.find((item) => item.type === "interaction.answered")!.payload).toMatchObject({ kind: "approval", approved: false, interactionId: id });
+    expect(history.find((item) => item.type === "turn.resumed")!.payload).toEqual({ interactionId: id });
+    expect(history.find((item) => item.type === "turn.completed")!.payload).toMatchObject({ workspaceId: expect.any(String) });
+
+    // A protocol 19 client reads the names it knows, and the new types as they are.
+    const old = (await (
+      await fetch(`${runtime.url}/v1/sessions/s1/items`, { headers: { ...headers, "nylorun-protocol": "19" } })
+    ).json()) as { items: { type: string }[] };
+    const oldTypes = old.items.map((item) => item.type);
+    expect(oldTypes).toContain("command.message");
+    expect(oldTypes).toContain("command.approve");
+    expect(oldTypes).not.toContain("message.user");
+    expect(oldTypes).not.toContain("interaction.answered");
+    expect(oldTypes).toContain("turn.started");
   });
 
   it("keeps the approval of a session pinned to a manifest that set it, through the Tool Gate", async () => {

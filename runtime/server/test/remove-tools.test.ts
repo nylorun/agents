@@ -10,7 +10,7 @@ import { deploy, manifestOf, openSession, saveManifest } from "./support/agents.
 import type { ModelProvider } from "../src/core/provider.js";
 
 const APP = "remove-tools-token-aaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "19" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "20" };
 /** An agent used as a tool, `refund` or `lookup`. */
 const subagent = (id: string, description = `${id[0]!.toUpperCase()}${id.slice(1)}s an order.`) =>
   Agent({ id, description }).instructions(`Answer about ${id}.`);
@@ -75,7 +75,7 @@ it("takes removeTools out of the turn's manifest, on the version the session pin
     const items = (await (await fetch(`${runtime.url}/v1/sessions/s1/items`, { headers })).json()) as {
       items: { type: string; payload: any }[];
     };
-    const messages = items.items.filter((item) => item.type === "command.message").map((item) => item.payload.removeTools);
+    const messages = items.items.filter((item) => item.type === "message.user").map((item) => item.payload.removeTools);
     expect(messages).toEqual([["refund", "not-a-tool"], undefined, ["refund"]]);
   } finally {
     await runtime.close();

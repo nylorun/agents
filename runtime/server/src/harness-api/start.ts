@@ -12,7 +12,7 @@
  * sessions' credentials, each variable it names for the session, set to `nylorun_managed`.
  * The provider is asked after the transaction, and one that fails adds nothing.
  */
-import { ENVIRONMENT_SECRET_SENTINEL, harnessLimitsOf, type LiveEvent } from "@nylorun/core/contracts";
+import { ENVIRONMENT_SECRET_SENTINEL, currentEvent, harnessLimitsOf, type LiveEvent } from "@nylorun/core/contracts";
 import type {
   ModelDescriptor,
   RecordedOutcome,
@@ -122,7 +122,7 @@ export async function startSegment(
     lease.epoch,
     async (t, current) => {
       // A session keeps the version it pinned when it opened: no segment re-pins it.
-      // The model the segment's calls use, and why: `session.model` when it changed since.
+      // The model the segment's calls use, and why: `session.model_changed` when it changed since.
       if (
         options.harness &&
         !isWorkflowManifest(current.manifest) &&
@@ -497,5 +497,5 @@ async function foldSession(
   const rows = await ctx.store
     .record()
     .readRange(ctx.store.tenantId, s.id, s.history?.from ?? 0, Number.MAX_SAFE_INTEGER);
-  return foldTranscriptWithCursor(rows.map((row) => row.body as LiveEvent));
+  return foldTranscriptWithCursor(rows.map((row) => currentEvent(row.body as LiveEvent)));
 }

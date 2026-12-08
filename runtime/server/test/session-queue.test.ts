@@ -117,7 +117,7 @@ describe("a message during a turn", () => {
     const events = await eventTypes("q1");
     const taken = events.find((event) => event.type === "queue.taken");
     expect(taken?.payload.queuedMessageIds).toEqual([second.body.queuedMessageId, third.body.queuedMessageId]);
-    const messages = events.filter((event) => event.type === "command.message" && event.turnId === taken!.payload.turnId);
+    const messages = events.filter((event) => event.type === "message.user" && event.turnId === taken!.payload.turnId);
     expect(messages.map((event) => [event.payload.content, event.payload.queuedMessageId])).toEqual([
       ["second", second.body.queuedMessageId],
       ["third", third.body.queuedMessageId],

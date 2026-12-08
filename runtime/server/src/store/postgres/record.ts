@@ -1,5 +1,5 @@
-import { and, asc, eq, gt, gte, lt, sql as sql_ } from "drizzle-orm";
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { and, asc, eq, gt, gte, inArray, lt, sql as sql_ } from "drizzle-orm";
+import { currentEvent, storedEventTypes, type LiveEvent } from "@nylorun/core/contracts";
 import type { Sql } from "postgres";
 import type { LogHead, RecordReader, RecordRow } from "../../streams/relay/types.js";
 import { ALL_TENANTS, database, driverError, inTenant, type Transaction } from "./db.js";
@@ -100,7 +100,8 @@ export function createPostgresRecordReader(
 }
 
 /**
- * The trace projector's read of a turn's start: the `command.message` that started turn
+ * The trace projector's read of a turn's start: the `message.user` (or protocol 19's
+ * `command.message`) that started turn
  * `turnId` of `sessionId`, or undefined when the log has none. One session's rows, filtered on
  * the turn id in the event (the record has no turn column; no index yet).
  */
@@ -115,7 +116,7 @@ export function createPostgresTurnMessages(
       .where(
         and(
           eq(sessionEvents.sessionId, sessionId),
-          eq(sessionEvents.type, "command.message"),
+          inArray(sessionEvents.type, storedEventTypes(["message.user"])),
           sql_`${sessionEvents.body}->>'turnId' = ${turnId}`,
         ),
       )
@@ -124,6 +125,6 @@ export function createPostgresTurnMessages(
       .catch((error: unknown) => {
         throw driverError(error);
       });
-    return row?.body as LiveEvent | undefined;
+    return row ? currentEvent(row.body as LiveEvent) : undefined;
   };
 }

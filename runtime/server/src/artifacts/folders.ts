@@ -175,7 +175,7 @@ export interface FolderVersionInput {
 /**
  * Commits a folder version whose files are already stored: its manifest to the Object store,
  * then, in one transaction under the session and quota locks, the version row, its content rows
- * and `artifact.created` or `artifact.version.created` (`claimed: true`, with its source).
+ * and `file.created` or `file.version_created` (`claimed: true`, with its source).
  * Throws `FolderCommitRefused` when a total (the Tenant's, or the session's Environment's) would
  * be passed or a file is gone.
  */
@@ -266,7 +266,7 @@ export async function commitFolderVersion(
       await t.event(
         input.sessionId,
         input.turnId,
-        version.version === 1 ? "artifact.created" : "artifact.version.created",
+        version.version === 1 ? "file.created" : "file.version_created",
         {
           artifactId,
           kind: "folder",

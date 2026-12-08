@@ -221,7 +221,7 @@ it("takes over from a dead owner: invoking effects become uncertain and the stal
   ).toEqual({ status: "done" });
   expect((await view(runtime)).status).toBe("uncertain");
   let events = await types(runtime);
-  expect(count(events, "effect.uncertain")).toBe(1);
+  expect(count(events, "turn.uncertain")).toBe(1);
 
   // worker-a's model call returns: its epoch is gone, so it records nothing.
   model.release();
@@ -229,7 +229,7 @@ it("takes over from a dead owner: invoking effects become uncertain and the stal
   events = await types(runtime);
   expect(events).not.toContain("turn.completed");
   expect(events).not.toContain("turn.failed");
-  expect(count(events, "effect.uncertain")).toBe(1);
+  expect(count(events, "turn.uncertain")).toBe(1);
   expect((await view(runtime)).status).toBe("uncertain");
   expect(model.calls).toBe(1);
 

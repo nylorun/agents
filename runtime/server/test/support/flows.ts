@@ -92,7 +92,7 @@ export interface FlowRun {
 /**
  * Sends `message` to session `sessionId` of the caller's Agent `agent` (opened when missing), whose
  * scripted model (`withFlowCaller`) calls the flow, and waits for the flow's own turn to end:
- * its session is the caller's `node.agent`. Throws after `timeoutMs` with what it saw.
+ * its session is the caller's `flow.stage_session_opened`. Throws after `timeoutMs` with what it saw.
  */
 export async function runFlow(
   client: AgentsClient,
@@ -117,7 +117,7 @@ export async function runFlow(
     let flowSessionId: string | undefined;
     for await (const event of session.observe({ follow: true })) {
       seen.push({ type: event.type, sessionId: event.sessionId, payload: event.payload });
-      if (event.sessionId === session.id && event.type === "node.agent") {
+      if (event.sessionId === session.id && event.type === "flow.stage_session_opened") {
         flowSessionId = (event.payload as { sessionId: string }).sessionId;
         break;
       }

@@ -12,7 +12,7 @@ const held = (id, extra = {}) => ({
 });
 
 test("lists the approvals of the last turn.paused, with tool, reason and input", () => {
-  assert.deepEqual(pendingApprovals([{ type: "command.message", payload: {} }, paused([held("e1", { server: "billing" })])]), [
+  assert.deepEqual(pendingApprovals([{ type: "message.user", payload: {} }, paused([held("e1", { server: "billing" })])]), [
     {
       id: "e1",
       toolName: "refund",

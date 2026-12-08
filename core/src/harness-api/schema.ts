@@ -711,7 +711,7 @@ export const harnessRequests = {
    *   idempotent within the session: a key already written answers `written` with `created:
    *   false` and the version it wrote. With `base64`, the whole body comes in the `begin`, which
    *   then commits at once. `effectId` links the artifact to a tool call of the run's turn, whose
-   *   call id its `artifact.created` event carries.
+   *   call id its `file.created` event carries.
    * - `chunk` sends the bytes from `offset`, which must equal the bytes received so far; a repeat
    *   of the last chunk is answered as before.
    * - `commit` stores the version (`written`); `abort` drops the upload. An upload the run leaves

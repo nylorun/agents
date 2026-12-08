@@ -258,7 +258,7 @@ try {
         message: "the turn to complete after takeover",
       });
       const recovered = await historyWith(history, "turn.completed");
-      assert.equal(count(recovered, "effect.uncertain"), 0, types(recovered).join(", "));
+      assert.equal(count(recovered, "turn.uncertain"), 0, types(recovered).join(", "));
       assert.equal(count(recovered, "turn.completed"), 1);
       assert.equal(count(recovered, "message.assistant"), 1);
       const seqs = recovered.items.map((item) =>
@@ -296,7 +296,7 @@ try {
         message: "the turn to complete after a graceful restart",
       });
       const restarted = await historyWith(history, "turn.completed", 2);
-      assert.equal(count(restarted, "effect.uncertain"), 0, types(restarted).join(", "));
+      assert.equal(count(restarted, "turn.uncertain"), 0, types(restarted).join(", "));
       assert.equal(count(restarted, "turn.completed"), 2);
       assert.deepEqual(await stub(), { calls: 2, held: 0, aborted: 0 }, "one call per turn");
       console.log(`[failure] graceful stop mid-call: recovered with one provider call (${elapsed()})`);
@@ -328,7 +328,7 @@ try {
         message: "the turn to complete after the harness came back",
       });
       const afterHarness = await historyWith(history, "turn.completed", 3);
-      assert.equal(count(afterHarness, "effect.uncertain"), 0, types(afterHarness).join(", "));
+      assert.equal(count(afterHarness, "turn.uncertain"), 0, types(afterHarness).join(", "));
       assert.equal(count(afterHarness, "turn.completed"), 3);
       await new Promise((resolve) => setTimeout(resolve, 3000));
       assert.deepEqual(
@@ -376,7 +376,7 @@ try {
       await message(3);
       assert.equal((await settled()).status, "failed");
       assert.equal((await lastFailure())?.error?.code, "model.transient");
-      assert.equal(count(await history(), "effect.uncertain"), 0, "no uncertain effect");
+      assert.equal(count(await history(), "turn.uncertain"), 0, "no uncertain effect");
       await stack.compose(["start", "gateway"]);
       await gatewayHealthy();
       await message(4);
@@ -395,7 +395,7 @@ try {
       assert.equal((await settled()).status, "failed");
       const lost = await lastFailure();
       assert.equal(lost?.error?.code, "model.transient");
-      assert.equal(count(await history(), "effect.uncertain"), 0, "no uncertain effect");
+      assert.equal(count(await history(), "turn.uncertain"), 0, "no uncertain effect");
       await eventually(async () => (await stub()).held === 0, {
         timeout: 30_000,
         message: "the killed gateway's provider request to close",
@@ -526,7 +526,7 @@ try {
       await fetch(`http://${mcpPublished}/release`, { method: "POST" });
       assert.equal((await toolSettled()).status, "completed");
       const toolRecovered = await historyWith(toolHistory, "turn.completed");
-      assert.equal(count(toolRecovered, "effect.uncertain"), 0, types(toolRecovered).join(", "));
+      assert.equal(count(toolRecovered, "turn.uncertain"), 0, types(toolRecovered).join(", "));
       assert.equal(count(toolRecovered, "tool.completed"), 1);
       await new Promise((resolve) => setTimeout(resolve, 3000));
       assert.deepEqual(await mcpStub(), { calls: 1, held: 0 }, "the server ran the tool once");
@@ -561,7 +561,7 @@ try {
       await fetch(`http://${mcpPublished}/release`, { method: "POST" });
       assert.equal((await toolSettled()).status, "completed");
       const resent = await historyWith(toolHistory, "turn.completed", 2);
-      assert.equal(count(resent, "effect.uncertain"), 0, types(resent).join(", "));
+      assert.equal(count(resent, "turn.uncertain"), 0, types(resent).join(", "));
       const lostCall = resent.items.filter((item) => item.type === "tool.completed").at(-1)?.payload;
       assert.equal(lostCall?.status, "completed", JSON.stringify(lostCall));
       assert.ok(lostCall.attempts >= 2, `sent again: ${JSON.stringify(lostCall)}`);

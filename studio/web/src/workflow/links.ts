@@ -1,7 +1,7 @@
 import { payloadOf, type EventLike, type WorkflowLink } from "./types.ts";
 
 /**
- * Build agent↔workflow links from `node.agent` events and optional Runtime
+ * Build agent↔workflow links from `flow.stage_session_opened` events and optional Runtime
  * links-index records (fixtures when the public API is absent).
  * Path is the agent node path.
  */
@@ -12,7 +12,7 @@ export function linksFromEvents(
 ): ReadonlyMap<string, WorkflowLink> {
   const links = new Map<string, WorkflowLink>();
   for (const event of events) {
-    if (event.type !== "node.agent") continue;
+    if (event.type !== "flow.stage_session_opened") continue;
     const payload = payloadOf(event);
     const sessionId =
       typeof payload.sessionId === "string" ? payload.sessionId : undefined;

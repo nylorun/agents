@@ -17,7 +17,7 @@ export async function turnTrace(ctx: TenantContext, sessionId: string, turnId: s
     content: ctx.traces?.content ?? new Set(),
     contentBytes: (await ctx.store.tx((t) => readRuntimeLimits(t))).traceContentBytes,
   };
-  const message = events.find((event) => event.type === "command.message");
+  const message = events.find((event) => event.type === "message.user");
   const turn = turnTraceOf(settings, { tenantId: ctx.store.tenantId, sessionId, turnId }, message);
   const spans: OtlpSpan[] = [];
   for (const event of events) {

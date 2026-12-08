@@ -1075,7 +1075,7 @@ async function settled(
     })) {
       if (
         turnId === undefined &&
-        event.type === "command.message" &&
+        event.type === "message.user" &&
         event.turnId &&
         payloadOf(event).queuedMessageId === accepted.queuedMessageId
       )

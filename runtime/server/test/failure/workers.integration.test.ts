@@ -108,7 +108,7 @@ describe.skipIf(!STACK_ENABLED)("Worker failures on Postgres, Restate and S2", (
     await until(() => sessionRow(nodeB), (s) => s.owner === null, "worker-b released the session");
     expect((await effectsOf(nodeB)).map((effect) => effect.status)).toEqual(["uncertain"]);
     const history = await completeHistory(nodeB);
-    expect(countOf(history, "effect.uncertain")).toBe(1);
+    expect(countOf(history, "turn.uncertain")).toBe(1);
     expect(typesOf(history)).not.toContain("turn.completed");
     expect(model.calls).toBe(1);
     await until(async () => b.execution.results, (r) => r.length > 0, "worker-b's advance to end");
@@ -180,7 +180,7 @@ describe.skipIf(!STACK_ENABLED)("Worker failures on Postgres, Restate and S2", (
     });
     const taken = await completeHistory(nodeB);
     expect(taken.slice(0, before.length)).toEqual(before);
-    expect(typesOf(taken.slice(before.length))).toEqual(["effect.uncertain"]);
+    expect(typesOf(taken.slice(before.length))).toEqual(["turn.uncertain"]);
 
     // worker-a's model call returns: its next write fails the epoch check (ownership.lost), and
     // its advance ends without writing anything.
@@ -316,7 +316,7 @@ describe.skipIf(!STACK_ENABLED)("Worker failures on Postgres, Restate and S2", (
       );
       expect(worker.execution.results.every((result) => result.status === "done")).toBe(true);
       const history = await completeHistory(node);
-      expect(countOf(history, "command.message")).toBe(1);
+      expect(countOf(history, "message.user")).toBe(1);
       expect(countOf(history, "turn.completed")).toBe(1);
       expect(model.calls).toBe(1);
     });
@@ -344,7 +344,7 @@ describe.skipIf(!STACK_ENABLED)("Worker failures on Postgres, Restate and S2", (
       await until(() => sessionRow(node), (s) => s.owner === null, "the session released");
       expect(worker.execution.results).toContainEqual({ status: "busy", retryAfterMs: 0 });
       const history = await completeHistory(node);
-      expect(countOf(history, "effect.uncertain")).toBe(1);
+      expect(countOf(history, "turn.uncertain")).toBe(1);
       expect(typesOf(history)).not.toContain("turn.completed");
 
       // The runaway call returns: its epoch is gone, so it records nothing.

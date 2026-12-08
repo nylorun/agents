@@ -452,8 +452,8 @@ Upgrading from protocol 18, where Agents were made from one manifest:
   tag that moves never changes what it runs. An image loaded onto the node without a registry
   pins nothing.
 - **A computer wakes on its first command.** A turn on a computer that sleeps reaches
-  its model without waking it; the run's first command wakes it (`environment.state` `creating`,
-  then `running`), and only a failed computer is asked to run by a turn. Before an idle suspend
+  its model without waking it; the run's first command wakes it (`sandbox.starting`, then
+  `sandbox.running`), and only a failed computer is asked to run by a turn. Before an idle suspend
   the Runtime asks the computer whether a command still runs (`GET /v1/activity`): a command
   that outlives its turn, such as a build, keeps the computer awake until none has started or
   ended for the idle period, and commands end by their own timeout. It then measures the
@@ -480,7 +480,7 @@ same from the command line (Runtime API, an application key), and `npx nylorun d
 reports the sandbox backend in use. Each workspace's lifecycle events (`workspace.created`,
 `.attached`, `.detached`, `.deleted`, `.repointed`, a pod's `.running`, `.suspended`, `.lost`,
 …) are at `GET /v1/workspaces/{id}/events`; a session's own log records `workspace.attached`,
-`environment.state` and `environment.exec`.
+`sandbox.starting`, `sandbox.running`, `sandbox.stopped` and `sandbox.command_completed`.
 
 ### Agents (definitions)
 
@@ -1274,7 +1274,7 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `harness.helperCommandTimeoutMs` | 60 s | How long one of the Runtime's own commands in a sandbox may take (folders, skill mounts, tool helpers) |
 | `harness.helperCommandExcerptChars` | 120 | How much of such a command a failure quotes |
 | `harness.scrubMinChars` | 8 | The shortest credential value scrubbed from what a tool, command or model returns; every process that scrubs reads it |
-| `harness.execCommandChars` | 500 | How much of a command an `environment.exec` event keeps |
+| `harness.execCommandChars` | 500 | How much of a command an `sandbox.command_completed` event keeps |
 | `harness.commandStreamBytes` | 4 MiB | The local sandbox backend: what it keeps of each of a command's output streams |
 | `harness.podRenewMs` | 5 min | How often a pod's engine renews its host and egress tokens |
 | `harness.podRenewEarlyMs` | 60 s | It renews before a call when its token expires sooner than this (0 allowed) |

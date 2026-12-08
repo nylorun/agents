@@ -36,7 +36,7 @@ ids are the same on every read and export.
 | `invoke_agent <agent>`                              | The turn, from its start to its end, named after the session's agent. The root of every other span. `gen_ai.agent.name` is the agent's name, `gen_ai.agent.id` the session's workspace, and `nylorun.manifest.version` the agent version the turn ran. |
 | `chat <model>`                                      | One model call, with the Model Gate's own start, end, usage, and cost.                                                                                                                                                                                 |
 | `execute_tool <tool>`                               | One tool call. `gen_ai.tool.name` is the name the model called it by, `nylorun.tool.server` and `nylorun.tool.identity` the MCP server and the tool's own name. An MCP call has the Tool Gate's own start and end.                                     |
-| `turn.paused`, `command.approve`, `command.respond` | A marker with no length, for each pause and answer.                                                                                                                                                                                                    |
+| `turn.paused`, `interaction.answered`               | A marker with no length, for each pause and answer.                                                                                                                                                                                                    |
 
 A turn still running has no root span yet, and a turn the session never had has no spans.
 Attribute names follow the OpenTelemetry GenAI semantic conventions; the rest are `nylorun.*`.

@@ -8,7 +8,7 @@
  * - **Take.** One transaction takes the lease (`Tx.takeOwnership`). A live lease held by
  *   another advance returns `busy` with the time left on it; the execution re-wakes later.
  * - **Take over.** A previous owner whose lease expired without release died mid-advance:
- *   its `invoking` effects become `uncertain` with `effect.uncertain` events, in the same
+ *   its `invoking` effects become `uncertain` with `turn.uncertain` events, in the same
  *   transaction. This replaces the old startup recovery.
  * - **Epoch-checked writes.** Every transaction of the advance and of the engine host
  *   (`effects.ts`) runs through `ownedTx`/`ownedSession`, which checks the epoch first. A
@@ -55,7 +55,7 @@ import { flowLimitsOf } from "../core/limits.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { bulkOutcomes } from "../harness-api/record.js";
 import type { JsonValue } from "@nylorun/core/define";
-import type { EventWriter } from "@nylorun/core/contracts";
+import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { redactTokens } from "../harness-api/redact.js";
 import {
   aggregateWaits,
@@ -293,7 +293,7 @@ async function takeOwnership(ctx: TenantContext, id: string): Promise<Taken> {
  * and the replay decides. It re-sends a model call, and an MCP tool call with the same
  * key; a sandbox or core-served tool call fails to the model as `tool.interrupted`
  * (`harness-api/tool-journal.ts`). When an effect marked `uncertain` belongs to the active
- * turn, the session becomes `uncertain` too, with an `effect.uncertain` event. Mutates and
+ * turn, the session becomes `uncertain` too, with an `turn.uncertain` event. Mutates and
  * writes `s`. Returns the effect ids it marked.
  */
 export async function takeOver(
@@ -315,7 +315,7 @@ export async function takeOver(
     if (s.status !== "cancelled" && s.activeTurnId === effect.request.turnId) {
       s.status = "uncertain";
       await t.put("sessions", s.id, s);
-      await t.event(s.id, s.activeTurnId, "effect.uncertain", {
+      await t.event(s.id, s.activeTurnId, "turn.uncertain", {
         effectId: effect.request.effectId,
       });
     }
@@ -579,6 +579,7 @@ async function settle(
           pauseTurn(current);
           current.waits = held;
           const payload = { interactions: held };
+          await recordInteractionsRequested(t, id, s.activeTurnId, held);
           await t.event(id, s.activeTurnId, "turn.paused", payload);
           await t.put("sessions", id, current);
           await wakeWorkflowOf(ctx, t, current, s.activeTurnId, "turn.paused", payload);
@@ -706,6 +707,8 @@ async function settle(
               ...ended,
             }
           : { ...ended };
+      if (result.status === "paused")
+        await recordInteractionsRequested(t, id, s.activeTurnId, (payload as { interactions: unknown[] }).interactions, writer);
       await t.event(id, s.activeTurnId, type, payload, writer);
       await t.put("sessions", id, current);
       await wakeWorkflowOf(ctx, t, current, s.activeTurnId, type, payload);
@@ -735,6 +738,26 @@ async function settle(
     }
   }
   return kept;
+}
+
+/**
+ * One `interaction.requested` per open interaction of a pausing turn (an entry with an
+ * interaction id and no other status), written just before its `turn.paused`.
+ */
+async function recordInteractionsRequested(
+  t: Tx,
+  sessionId: string,
+  turnId: string | null,
+  interactions: readonly unknown[],
+  writer?: EventWriter,
+): Promise<void> {
+  for (const entry of interactions) {
+    const e = entry as { status?: unknown; interaction?: { id?: unknown }; invocationId?: unknown };
+    if ((e.status !== undefined && e.status !== "interaction") || typeof e.interaction?.id !== "string") continue;
+    if (typeof e.invocationId !== "string") continue;
+    const { status: _status, ...requested } = entry as Record<string, unknown>;
+    await t.event(sessionId, turnId, "interaction.requested", requested as EventPayload<"interaction.requested">, writer);
+  }
 }
 
 /**

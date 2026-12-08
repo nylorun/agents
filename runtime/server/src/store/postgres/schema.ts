@@ -839,7 +839,7 @@ export const sessionQueue = nylorun.table(
     id: textC().notNull(),
     sessionId: textC().notNull(),
     seq: bigint({ mode: "number" }).notNull(),
-    /** The `message` command as sent (`command.message`'s payload when a turn takes it). */
+    /** The `message` command as sent (`message.user`'s payload when a turn takes it). */
     command: jsonText().notNull(),
     /** The engine's input for it: an agent's message input, or a workflow's input value. */
     input: jsonText().notNull(),

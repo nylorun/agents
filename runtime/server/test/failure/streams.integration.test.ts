@@ -106,7 +106,7 @@ describe.skipIf(!STACK_ENABLED)("stream failures on Postgres, Restate and S2", (
     // stream already past them and moves on without appending again.
     const history = await completeHistory(node);
     expect(faulty.loseAcks).toBe(0);
-    expect(countOf(history, "command.message")).toBe(1);
+    expect(countOf(history, "message.user")).toBe(1);
     expect(countOf(history, "turn.completed")).toBe(1);
     expect(new Set(history.map((event) => event.cursor)).size).toBe(history.length);
   });
@@ -145,7 +145,7 @@ describe.skipIf(!STACK_ENABLED)("stream failures on Postgres, Restate and S2", (
     await proxy.up();
     // The relay catches up in order; the stalled SSE resumes where it stopped.
     const history = await completeHistory(node);
-    expect(countOf(history, "command.message")).toBe(2);
+    expect(countOf(history, "message.user")).toBe(2);
     expect(countOf(history, "turn.completed")).toBe(2);
     await observer.until("every event", (f) => f.length >= history.length);
     expect(observer.close()).toEqual(history);

@@ -147,12 +147,12 @@ it("runs a turn with bash in the workspace's computer from a harness service wit
   // The harness claims its sandbox events: the workspace's computer, reached through the gateway.
   const items = (await api("GET", "/v1/sessions/s1/items")).body.items as { type: string; payload: any }[];
   expect(
-    items.filter((item) => item.type === "environment.state").map((item) => [item.payload.state, item.payload.backend])
+    items.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => [item.payload.state, item.payload.backend])
   ).toEqual([
     ["creating", "computer"],
     ["running", "computer"],
   ]);
-  expect(items.find((item) => item.type === "environment.exec")?.payload).toMatchObject({ tool: "bash", outcome: "completed" });
+  expect(items.find((item) => item.type === "sandbox.command_completed")?.payload).toMatchObject({ tool: "bash", outcome: "completed" });
 
   // The workspace lives in the computer: neither the harness nor the Runtime holds one.
   const pods = join(runtime.root, "pods");

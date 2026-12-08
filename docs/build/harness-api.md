@@ -27,7 +27,7 @@ app uses.
 Every message, body and document has a zod schema in `@nylorun/core/harness-api`, and the Runtime
 validates with the same schemas. The package also ships them as one JSON Schema document,
 `@nylorun/core/harness-api/schema.json`, whose `$id` is
-`https://docs.nylorun.com/schemas/harness-api/v5.10.json`. A harness in Python or Go validates
+`https://docs.nylorun.com/schemas/harness-api/v5.11.json`. A harness in Python or Go validates
 against that file. The package exports the harness id rule too: `HARNESS_ID_PATTERN`
 (`/^[a-z][a-z0-9-]{1,62}$/`), `isHarnessId(value)`, and `DEFAULT_HARNESS` (`"nylorun"`, the
 harness of a session whose agent version names no other).

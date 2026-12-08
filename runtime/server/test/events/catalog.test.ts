@@ -25,7 +25,7 @@ function writtenTypes(): { literals: Set<string>; templates: Set<string> } {
   const literals = new Set<string>();
   const templates = new Set<string>();
   const call = /\.(?:event|emit)\(\s*[^,]+,\s*[^,]+,\s*"([a-z_.]+)"/g;
-  // A type chosen inside the call: `settled ? "delegation.completed" : "delegation.started"`.
+  // A type chosen inside the call: `settled ? "subagent.completed" : "subagent.started"`.
   const chosen = /\.event\(\s*[^,]+,\s*[^,]+,\s*[\w.]+\s*\?\s*"([a-z_.]+)"\s*:\s*"([a-z_.]+)"/g;
   // A type built from a template in a file that writes events: `turn.${result.status}`. Not an
   // error code built the same way (`code: \`agent.${status}\``).
@@ -39,7 +39,7 @@ function writtenTypes(): { literals: Set<string>; templates: Set<string> } {
       literals.add(match[2]!);
     }
     for (const match of text.matchAll(template))
-      if (["command.", "turn."].includes(match[1]!) || EVENT_TYPES.some((t) => t.startsWith(match[1]!)))
+      if (["turn."].includes(match[1]!) || EVENT_TYPES.some((t) => t.startsWith(match[1]!)))
         templates.add(match[1]!);
   }
   return { literals, templates };
@@ -50,7 +50,7 @@ describe("event catalog coverage", () => {
 
   it("finds the Runtime's writes", () => {
     expect(literals.size).toBeGreaterThan(15);
-    expect([...templates].sort()).toEqual(["command.", "turn."]);
+    expect([...templates].sort()).toEqual(["turn."]);
   });
 
   it("lists every type the Runtime writes", () => {
@@ -58,12 +58,14 @@ describe("event catalog coverage", () => {
     expect(missing).toEqual([]);
   });
 
-  it("lists every command event and every settled turn", () => {
+  it("lists every command's event and every settled turn", () => {
     const commands = SessionCommandSchema.options
       .flatMap((option) => ("options" in option ? option.options : [option]))
       .map((option) => option.shape.type.value)
       .filter((type) => type !== "cancel");
-    for (const type of commands) expect(EVENT_TYPES).toContain(`command.${type}`);
+    // A message is `message.user`; an approval or a response is `interaction.answered`.
+    const eventOf: Record<string, string> = { message: "message.user", approve: "interaction.answered", respond: "interaction.answered" };
+    for (const type of commands) expect(EVENT_TYPES).toContain(eventOf[type]);
     for (const status of ["completed", "paused", "failed", "cancelled"])
       expect(EVENT_TYPES).toContain(`turn.${status}`);
   });
@@ -75,8 +77,8 @@ describe("event catalog coverage", () => {
       store.tx((t) => t.event("s1", null, "made.up" as never, {} as never)),
     ).rejects.toBeInstanceOf(InvalidEventError);
     await expect(
-      store.tx((t) => t.event("s1", null, "loop.verified", { path: "p" } as never)),
-    ).rejects.toThrow(/loop\.verified/);
+      store.tx((t) => t.event("s1", null, "flow.loop_verified", { path: "p" } as never)),
+    ).rejects.toThrow(/flow\.loop_verified/);
     const event = await store.tx((t) => t.event("s1", null, "turn.completed", { output: 1 }));
     expect(event).toMatchObject({ schema: "nylorun.event/2", seq: 0, source: { kind: "core", id: "runtime" }, evidence: "observed" });
   });

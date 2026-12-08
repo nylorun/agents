@@ -29,7 +29,7 @@ const env = process.env;
 const TOKEN = env.NYLORUN_HARNESS_TOKEN ?? "";
 const SESSION_A = env.SMOKE_SESSION_A ?? "";
 const SESSION_B = env.SMOKE_SESSION_B ?? "";
-const PROTOCOL = env.SMOKE_PROTOCOL ?? "19";
+const PROTOCOL = env.SMOKE_PROTOCOL ?? "20";
 const HARNESS_API = Number(env.SMOKE_HARNESS_API ?? "5");
 const SECRET_HASHES = new Set((env.SMOKE_SECRET_HASHES ?? "").split(",").filter(Boolean));
 const failures = [];
@@ -329,7 +329,7 @@ const claimB = await refusal(
 );
 report("a claim for an unheld session: run_not_held", claimB === "run_not_held", claimB);
 const claimRun = await refusal(
-  api.request("event", { runId: unheld, sessionId: SESSION_B, turnId: null, type: "environment.exec", payload: {} }),
+  api.request("event", { runId: unheld, sessionId: SESSION_B, turnId: null, type: "sandbox.command_completed", payload: {} }),
 );
 report("a claim naming an unheld run: run_not_held", claimRun === "run_not_held", claimRun);
 

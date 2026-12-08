@@ -34,6 +34,7 @@ describe("turn timing", () => {
       pausedMs: 30_000,
       activeMs: 20_000,
       agentId: "bot",
+      workspaceId: "bot",
       totals: { steps: 2, tokens: 30, costUsd: 0.25 },
     });
     expect(queries).toEqual([{ scope: "turn", id: "turn-1" }]);

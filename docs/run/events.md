@@ -46,35 +46,63 @@ and reopened from the last event's id. From a terminal,
 
 ## Families
 
+Each family is a noun of the product, and each type is `family.past_tense`: what happened, once
+it happened. Every lifecycle has a start and an end event.
+
 | Family                                                    | When                                                                                                                                                                                                  |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command.*`                                               | A message, approval, or response was accepted.                                                                                                                                                        |
+| `message.user`                                            | A person's message was accepted.                                                                                                                                                                       |
+| `interaction.*`                                           | A call waits on a person (`interaction.requested`, one per waiting call), and their answer was accepted (`interaction.answered`, with `kind`: `approval` or `response`).                              |
 | `message.queued`, `queue.taken`                           | A message arrived while a turn ran and waits in the session's queue (`queuedMessageId`, `position`), or a turn started with the queued messages. See [Messages while a turn runs](sessions.md#messages-while-a-turn-runs). |
 | `queue.failed`, `queue.cancelled`                         | Queued messages no turn will take (`queuedMessageIds`): their turn's start was refused past `queuedStartMs` or for good (`error`), or a client removed them (A2A `CancelTask`).                        |
-| `turn.*`                                                  | The turn completed, paused, failed, or was cancelled.                                                                                                                                                 |
+| `turn.*`                                                  | A turn started (`turn.started`), paused for a person and resumed (`turn.paused`, `turn.resumed`), lost a model call's outcome (`turn.uncertain`), or ended: completed, failed, or cancelled.         |
 | `message.assistant`, `model.failed`, `context.compacted`  | A model call ended.                                                                                                                                                                                   |
-| `tool.*`                                                  | A tool call ended (`tool.completed`), one per call.                                                                                                                                                   |
+| `tool.*`                                                  | A tool call started (`tool.started`) and ended (`tool.completed`), one of each per call.                                                                                                             |
 | `mcp.*`                                                   | A turn readied the agent's MCP servers (`mcp.discovered`).                                                                                                                                           |
-| `effect.*`                                                | A model call's outcome was lost (`effect.uncertain`).                                                                                                                                                 |
-| `delegation.*`                                            | A subagent started or settled.                                                                                                                                                                        |
-| `node.*`, `loop.*`                                        | A flow the agent called: its stages (`node.started`, and `node.agent` when an agent stage opens its session), a Loop's iterations and its verifier's verdicts (`loop.iteration`, `loop.verified`).   |
+| `subagent.*`                                              | A subagent started or settled.                                                                                                                                                                        |
+| `flow.*`                                                  | A flow the agent called: its stages (`flow.stage_started`, `flow.stage_completed`, and `flow.stage_session_opened` when an agent stage opens its session), a Loop's iterations and its verifier's verdicts (`flow.loop_started`, `flow.loop_verified`). |
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
-| `session.model`, `engine.diagnostic`                      | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
-| `agent.attached`, `environment.state`, `environment.exec` | The session's workspace: the session opened in it, its sandbox's state, and each sandbox tool run. See [Sandbox payloads](#sandbox-payloads).                                                        |
+| `session.model_changed`, `engine.diagnostic`              | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
+| `workspace.attached`, `sandbox.*`                         | The session's workspace: the session opened in it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
 | `credential.missing`                                      | A sandbox command's request needed a variable the session's workspace has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
-| `artifact.*`                                              | File uploads, exports, and tool results the harness stored.                                                                                                                                           |
+| `file.*`                                                  | File uploads, versions, exports, and tool results the harness stored.                                                                                                                                 |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
 [Runtime API](../reference/runtime-api.md) contract.
 
+### Names before protocol 20
+
+Protocol 20 renamed 19 types. Events recorded before it are read under their new names, so a
+session's history reads the same whichever Runtime wrote it. A protocol 19 client (one that
+sends `Nylorun-Protocol: 19`) still reads the old names, and the types new in protocol 20 as
+they are.
+
+| Before protocol 20                                         | Now                                                         |
+| ---------------------------------------------------------- | ----------------------------------------------------------- |
+| `command.message`                                          | `message.user`                                              |
+| `command.approve`, `command.respond`                       | `interaction.answered` (`kind`: `approval`, `response`)     |
+| `effect.uncertain`                                         | `turn.uncertain`                                            |
+| `agent.attached`                                           | `workspace.attached` (`workspaceId`)                        |
+| `session.model`                                            | `session.model_changed`                                     |
+| `delegation.started`, `delegation.completed`               | `subagent.started`, `subagent.completed`                    |
+| `node.started`, `node.completed`, `node.agent`             | `flow.stage_started`, `flow.stage_completed`, `flow.stage_session_opened` |
+| `loop.iteration`, `loop.verified`                          | `flow.loop_started`, `flow.loop_verified`                   |
+| `environment.state`                                        | `sandbox.starting`, `sandbox.running`, `sandbox.stopped`, by its `state` |
+| `environment.exec`                                         | `sandbox.command_completed`                                 |
+| `artifact.created`, `artifact.version.created`, `artifact.deleted` | `file.created`, `file.version_created`, `file.deleted` |
+| `artifact.export.skipped`, `artifact.export.failed`        | `file.export_skipped`, `file.export_failed`                 |
+
+New in protocol 20: `turn.started`, `turn.resumed`, `tool.started` and `interaction.requested`.
+
 ## The agent's record and the Runtime's
 
 Each event type has a layer in the event catalog, so the envelope does not carry it.
-**`agent`** events are what the agent saw and did: its inputs (`command.*`), model calls, tool
-calls, the harness's own work (`context.compacted`, `delegation.*`, `plan.updated`), turns, and
-a flow's stages. **`runtime`** events are what the Runtime did to the session: the queue, the
-model setting, the sandbox (`environment.*`), MCP discovery, artifacts, and diagnostics.
+**`agent`** events are what the agent saw and did: its inputs (`message.user`,
+`interaction.*`), model calls, tool calls, the harness's own work (`context.compacted`,
+`subagent.*`, `plan.updated`), turns, and a flow's stages. **`runtime`** events are what the
+Runtime did to the session: the queue, the model setting, the workspace and its sandbox
+(`workspace.attached`, `sandbox.*`), MCP discovery, files, and diagnostics.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -107,7 +135,7 @@ writers:
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `durationMs` | From the turn's start to its end, time waiting for a person included.                                                    |
 | `pausedMs`   | How much of that the turn waited paused.                                                                                 |
-| `agentId`    | The id of the workspace the session runs in.                                                                             |
+| `workspaceId` | The id of the workspace the session runs in. `agentId` carries the same id, for older clients.                          |
 | `manifest`   | `{ name, version }`: the agent version the turn ran, the one the session pinned.                                         |
 | `totals`     | `{ steps, tokens, costUsd }`: the model calls the Model Gate metered, as `GET /v1/tenant/usage?scope=turn` reports them. |
 
@@ -116,11 +144,17 @@ writers:
 [tool policy](tool-policy.md) holds, or a `response` the agent's `ask` or `request_connection`
 asked. See [Pauses and control](control.md).
 
-`command.message` carries the message as sent and its `delivery`, plus `removeTools` (see
+`turn.started` is written when a turn starts, after its `message.user` (or the messages it took
+from the queue, `queuedMessageIds`); `cause.kind` says what started it when no message did.
+`turn.resumed` (`interactionId`) is written when an answer lets a paused turn go on.
+`interaction.requested` is written once per waiting call, just before `turn.paused`, with the
+same `interaction`, `toolName` and `callId`.
+
+`message.user` carries the message as sent and its `delivery`, plus `removeTools` (see
 [Leave tools out of a turn](sessions.md#leave-tools-out-of-a-turn)) and `queuedMessageId` when
 the message waited in the session's queue.
 
-`session.model` is written when the session opens, when it chooses or clears its own model, and
+`session.model_changed` is written when the session opens, when it chooses or clears its own model, and
 at a turn's start when the model its turns call changed: the session's
 [model record](models.md#a-sessions-model), with `previous`.
 
@@ -161,6 +195,10 @@ const shown = page.items.filter(
 ```
 
 ## Tool payloads
+
+A tool call that runs starts with one `tool.started`, when the call is sent (or held for a
+person): its `callId`, `toolName`, `kind`, `server`, `tool`, `skill` and `plugin`, as below, and
+its `effectId`. A tool our harness runs itself, and a flow, write none.
 
 Every tool call ends in one `tool.completed`, whether it ran, failed, was refused, or was
 cancelled. It carries the call's `callId`, `toolName` (the name the model called it by), and
@@ -212,16 +250,16 @@ whose credential sets a [`toolPrefix`](credentials.md#gateway-tool-prefix), the 
 are counted and named without the prefix; a tool the gateway listed without the prefix keeps its
 name, and the server's `message` names it.
 
-A tool result our harness stores as an artifact raises `artifact.created` with
+A tool result our harness stores as an artifact raises `file.created` with
 `source: "engine"` and the tool call's `callId`; see [Files](files.md#large-tool-results).
 
 ## Sandbox payloads
 
-| Event               | Payload                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `agent.attached`    | `agentId`: the id of the workspace the session opened in.                                                   |
-| `environment.state` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
-| `environment.exec`  | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
+| Event                                                  | Payload                                                                                                     |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `workspace.attached`                                   | `workspaceId`: the id of the workspace the session opened in (`agentId` carries it too, for older clients). |
+| `sandbox.starting`, `sandbox.running`, `sandbox.stopped` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
+| `sandbox.command_completed`                            | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
 
 ## Egress payloads
 

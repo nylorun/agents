@@ -3379,7 +3379,7 @@ export const MESSAGE_CONTEXT_MAX_BYTES = 16 * 1024;
  * A message's `context` (Host feature `message-context`): facts for its own turn only,
  * such as the time or who the agent is today. Our engine puts them in the `<runtime-context>` block
  * of every model call of that turn, after the history; later turns leave them out. The
- * `command.message` event keeps them.
+ * `message.user` event keeps them.
  */
 export const MessageContextSchema = z
   .array(
@@ -3932,6 +3932,23 @@ export const ToolCompletedPayloadSchema = z
     ...eventAgent,
   })
   .passthrough();
+/**
+ * `tool.started` (protocol 20): a tool call was sent, written once before its first send, with the
+ * same ids `tool.completed` ends it with. A call the Runtime refuses before sending has none.
+ */
+export const ToolStartedPayloadSchema = z
+  .object({
+    ...toolIds,
+    effectId: z.string().min(1).optional(),
+    toolName: z.string().min(1),
+    kind: z.enum(TOOL_CALL_KINDS).optional(),
+    server: z.string().min(1).optional(),
+    tool: z.string().min(1).optional(),
+    skill: z.string().min(1).optional(),
+    plugin: pluginLabelSchema.optional(),
+    ...eventAgent,
+  })
+  .passthrough();
 export const EffectUncertainPayloadSchema = z
   .object({ effectId: z.string().min(1), message: z.string().optional() })
   .passthrough();
@@ -3947,7 +3964,9 @@ const turnEndFacts = {
   durationMs: z.number().int().nonnegative().optional(),
   pausedMs: z.number().int().nonnegative().optional(),
   activeMs: z.number().int().nonnegative().optional(),
-  /** The session's Agent. */
+  /** The workspace the session runs in (protocol 20). */
+  workspaceId: z.string().optional(),
+  /** @deprecated The same id under its protocol 19 name; read `workspaceId`. */
   agentId: z.string().optional(),
   /** The agent manifest version the session runs (protocol 16): the agent the turn's span names. */
   manifest: z.object({ name: z.string(), version: z.number().int() }).passthrough().optional(),
@@ -3996,7 +4015,7 @@ export const TurnCancelledPayloadSchema = z
   .passthrough();
 /**
  * `message.queued` (protocol 17): a message arrived while the session's turn ran or waited, and
- * waits in its queue. `position` counts from 1; the message's `command.message` is written when
+ * waits in its queue. `position` counts from 1; the message's `message.user` is written when
  * a turn takes it. `delivery` says whether the running turn may take it before a step.
  */
 export const MessageQueuedPayloadSchema = z
@@ -4079,20 +4098,20 @@ const TRANSCRIPT_PAYLOADS = {
   "model.failed": ModelFailedPayloadSchema,
   "context.compacted": ContextCompactedPayloadSchema,
   "tool.completed": ToolCompletedPayloadSchema,
-  "effect.uncertain": EffectUncertainPayloadSchema,
+  "turn.uncertain": EffectUncertainPayloadSchema,
   "turn.completed": TurnCompletedPayloadSchema,
   "turn.paused": TurnPausedPayloadSchema,
   "turn.failed": TurnFailedPayloadSchema,
   "turn.cancelled": TurnCancelledPayloadSchema,
-  "delegation.started": DelegationPayloadSchema,
-  "delegation.completed": DelegationPayloadSchema,
+  "subagent.started": DelegationPayloadSchema,
+  "subagent.completed": DelegationPayloadSchema,
 } as const;
 export type TranscriptEventType = keyof typeof TRANSCRIPT_PAYLOADS;
 export const TRANSCRIPT_EVENT_TYPES = Object.keys(
   TRANSCRIPT_PAYLOADS
 ) as readonly TranscriptEventType[];
 
-/** `command.message`: the message a client sent, as accepted. */
+/** `message.user`: the message a client sent, as accepted. */
 export const CommandMessagePayloadSchema = z
   .object({
     ...commandBase,
@@ -4148,7 +4167,55 @@ export const CommandRespondPayloadSchema = z
     value: z.unknown(),
   })
   .passthrough();
-/** `environment.state`: the session's sandbox changed state. */
+/**
+ * `interaction.answered` (protocol 20; `command.approve` and `command.respond` before): a person
+ * answered an interaction. `kind` is `approval` (with `approved`) or `response` (with `value`);
+ * `type` is the command that carried it (`approve` or `respond`).
+ */
+export const InteractionAnsweredPayloadSchema = z
+  .object({
+    ...commandBase,
+    type: z.enum(["approve", "respond"]),
+    kind: z.enum(["approval", "response"]),
+    interactionId: z.string().min(1),
+    approved: z.boolean().optional(),
+    value: z.unknown().optional(),
+  })
+  .passthrough();
+/**
+ * `interaction.requested` (protocol 20): a call that waits on a person, one per interaction, as
+ * its turn pauses: the same entry `turn.paused` lists, written before it.
+ */
+export const InteractionRequestedPayloadSchema = z
+  .object({
+    invocationId: z.string().min(1),
+    callId: z.string().min(1).optional(),
+    toolName: z.string().optional(),
+    interaction: z
+      .object({ id: z.string().min(1), kind: z.string() })
+      .passthrough(),
+  })
+  .passthrough();
+/**
+ * `turn.started` (protocol 20): a turn took its message and runs. Written after the turn's
+ * `message.user` events. `queuedMessageIds` names the queued messages it took; `cause` a
+ * trigger's run or a booked wake that started it.
+ */
+export const TurnStartedPayloadSchema = z
+  .object({
+    queuedMessageIds: z.array(z.string()).optional(),
+    cause: z.object({ kind: z.string() }).passthrough().optional(),
+  })
+  .passthrough();
+/** `turn.resumed` (protocol 20): a paused turn goes on, after the answer to `interactionId`. */
+export const TurnResumedPayloadSchema = z
+  .object({ interactionId: z.string().min(1) })
+  .passthrough();
+/**
+ * `sandbox.starting`, `sandbox.running`, `sandbox.stopped` (protocol 20; one `environment.state`
+ * before): the session's sandbox changed state. `state` repeats the type's state
+ * (`creating`, `running`, `stopped`).
+ */
 export const EnvironmentStatePayloadSchema = z
   .object({
     state: z.enum(["creating", "running", "stopped"]),
@@ -4163,9 +4230,14 @@ export const EnvironmentStatePayloadSchema = z
   })
   .passthrough();
 /**
- * `agent.attached`: the session was opened on its Agent (protocol 16; `environment.attached`
- * before). The Agent's own stream records the same attachment.
+ * `workspace.attached` (protocol 20; `agent.attached` before, `environment.attached` before
+ * protocol 16): the session was opened in its workspace. `agentId` is the same id under its
+ * protocol 19 name, kept for one protocol. The workspace's own stream records the same attachment.
  */
+export const WorkspaceAttachedPayloadSchema = z
+  .object({ workspaceId: z.string(), agentId: z.string().optional() })
+  .passthrough();
+/** @deprecated Protocol 19's `agent.attached` payload; read `workspace.attached`. */
 export const AgentAttachedPayloadSchema = z
   .object({ agentId: z.string() })
   .passthrough();
@@ -4219,7 +4291,7 @@ export const CredentialMissingPayloadSchema = z
     skill: z.string().min(1).optional(),
   })
   .passthrough();
-/** `environment.exec`: one sandbox tool call finished. */
+/** `sandbox.command_completed`: one sandbox tool call finished. */
 export const EnvironmentExecPayloadSchema = z
   .object({
     tool: z.string(),
@@ -4229,7 +4301,7 @@ export const EnvironmentExecPayloadSchema = z
     durationMs: z.number().nonnegative(),
   })
   .passthrough();
-/** `node.started`: a workflow tool node started. */
+/** `flow.stage_started`: a workflow tool node started. */
 export const NodeStartedPayloadSchema = z
   .object({
     path: z.string(),
@@ -4239,8 +4311,8 @@ export const NodeStartedPayloadSchema = z
   })
   .passthrough();
 /**
- * `node.completed`: a flow's HTTP stage or HTTP verifier ended, or a tool stage the Runtime
- * refused to run, named as its `node.started` names it. `status` reads as
+ * `flow.stage_completed`: a flow's HTTP stage or HTTP verifier ended, or a tool stage the Runtime
+ * refused to run, named as its `flow.stage_started` names it. `status` reads as
  * `tool.completed`'s: `completed` when the stage's server answered (an error answer included),
  * `failed` when the Runtime ended it, `cancelled` when a cancel did. `gate` is the Tool Gate's
  * own start and end of its last send.
@@ -4258,7 +4330,7 @@ export const NodeCompletedPayloadSchema = z
     gate: GateTimesSchema.optional(),
   })
   .passthrough();
-/** `node.agent`: a workflow node runs as a linked agent session. */
+/** `flow.stage_session_opened`: a workflow node runs as a linked agent session. */
 export const NodeAgentPayloadSchema = z
   .object({
     path: z.string(),
@@ -4267,7 +4339,7 @@ export const NodeAgentPayloadSchema = z
     turnId: z.string().nullable().optional(),
   })
   .passthrough();
-/** `loop.iteration`: a Loop started its `n`th agent turn. */
+/** `flow.loop_started`: a Loop started its `n`th agent turn. */
 export const LoopIterationPayloadSchema = z
   .object({
     path: z.string(),
@@ -4277,7 +4349,7 @@ export const LoopIterationPayloadSchema = z
     manifestHash: z.string().optional(),
   })
   .passthrough();
-/** `loop.verified`: a Loop's verifier judged iteration `n`. */
+/** `flow.loop_verified`: a Loop's verifier judged iteration `n`. */
 export const LoopVerifiedPayloadSchema = z
   .object({
     path: z.string(),
@@ -4326,7 +4398,7 @@ export type ArtifactAudience = z.infer<typeof ArtifactAudienceSchema>;
 export const ArtifactKindSchema = z.enum(["file", "folder"]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 /**
- * `artifact.created` and `artifact.version.created` (protocol 6): a file or folder artifact of the
+ * `file.created` and `file.version_created` (protocol 6): a file or folder artifact of the
  * session, or a new version of one, committed. Ids, sizes and hashes, never bytes. A folder's
  * `size` is the sum of its files' and its `sha256` is its manifest's.
  */
@@ -4353,7 +4425,7 @@ export const ArtifactVersionPayloadSchema = z
     claimed: z.boolean().optional(),
   })
   .passthrough();
-/** `artifact.deleted`: the artifact and every version of it are gone. */
+/** `file.deleted`: the artifact and every version of it are gone. */
 export const ArtifactDeletedPayloadSchema = z
   .object({ artifactId: z.string(), name: z.string() })
   .passthrough();
@@ -4371,7 +4443,7 @@ export const ArtifactExportSkipReasonSchema = z.enum([
 ]);
 export type ArtifactExportSkipReason = z.infer<typeof ArtifactExportSkipReasonSchema>;
 /**
- * `artifact.export.skipped`: the turn's outputs were past a limit, so no folder version was
+ * `file.export_skipped`: the turn's outputs were past a limit, so no folder version was
  * written. The turn itself completed.
  */
 export const ArtifactExportSkippedPayloadSchema = z
@@ -4387,7 +4459,7 @@ export const ArtifactExportSkippedPayloadSchema = z
   })
   .passthrough();
 /**
- * `artifact.export.failed`: the turn-end save of the outputs folder could not finish (the sandbox
+ * `file.export_failed`: the turn-end save of the outputs folder could not finish (the sandbox
  * or the artifact seam failed), as our engine claims it. The turn itself completed; the next turn
  * saves again.
  */
@@ -4420,7 +4492,7 @@ export const SESSION_MODEL_SOURCES = ["manifest", "role", "session", "tenant"] a
 export const SESSION_MODEL_FALLBACK_REASONS = ["provider_not_connected", "not_in_catalog", "invalid_model"] as const;
 /**
  * The model a session's turns call, and why (`model` on `GET /v1/sessions/{id}`, and the
- * `session.model` event): `source` `manifest` for the model its Agent's version names
+ * `session.model_changed` event): `source` `manifest` for the model its Agent's version names
  * (`harness.model`, Host feature `agent-model`), `role` for the model of the role it was opened
  * with (`harness.roles`, Host feature `model-roles`, named in `role`), `session` for its own
  * choice, `tenant` for the Tenant's model. On a fallback to the Tenant's, `reason` says why the
@@ -4442,7 +4514,7 @@ export const SessionModelRecordSchema = z
   .strict();
 export type SessionModelRecord = z.infer<typeof SessionModelRecordSchema>;
 /**
- * `session.model`: the model the session's turns call was set (the session opened, its own model
+ * `session.model_changed`: the model the session's turns call was set (the session opened, its own model
  * was chosen or cleared) or changed (at a turn's start: a provider was connected or disconnected,
  * the Tenant's model changed), fallbacks included. `previous` is what it was, absent at the first.
  */
@@ -4523,15 +4595,17 @@ export const McpDiscoveredPayloadSchema = z
  * new type or a protocol version, never an edit in place.
  */
 export const EVENT_CATALOG = {
-  "command.message": { payload: CommandMessagePayloadSchema, source: "api", version: 1, layer: "agent" },
-  "command.approve": { payload: CommandApprovePayloadSchema, source: "api", version: 1, layer: "agent" },
-  "command.respond": { payload: CommandRespondPayloadSchema, source: "api", version: 1, layer: "agent" },
+  "message.user": { payload: CommandMessagePayloadSchema, source: "api", version: 1, layer: "agent" },
+  "interaction.requested": { payload: InteractionRequestedPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "interaction.answered": { payload: InteractionAnsweredPayloadSchema, source: "api", version: 1, layer: "agent" },
+  "turn.started": { payload: TurnStartedPayloadSchema, source: "api", version: 1, layer: "agent" },
+  "turn.resumed": { payload: TurnResumedPayloadSchema, source: "api", version: 1, layer: "agent" },
   "turn.completed": { payload: TurnCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "turn.paused": { payload: TurnPausedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "turn.failed": { payload: TurnFailedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "turn.cancelled": { payload: TurnCancelledPayloadSchema, source: "api", version: 1, layer: "agent" },
   "turn.version_kept": { payload: TurnVersionKeptPayloadSchema, source: "api", version: 1, layer: "runtime" },
-  "session.model": { payload: SessionModelPayloadSchema, source: "api", version: 1, layer: "runtime" },
+  "session.model_changed": { payload: SessionModelPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "message.queued": { payload: MessageQueuedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "queue.taken": { payload: QueueTakenPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "queue.failed": { payload: QueueFailedPayloadSchema, source: "api", version: 1, layer: "runtime" },
@@ -4542,15 +4616,18 @@ export const EVENT_CATALOG = {
   "message.assistant": { payload: AssistantMessagePayloadSchema, source: "loop", version: 1, layer: "agent" },
   "model.failed": { payload: ModelFailedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "context.compacted": { payload: ContextCompactedPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "tool.started": { payload: ToolStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "tool.completed": { payload: ToolCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "effect.uncertain": { payload: EffectUncertainPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "delegation.started": { payload: DelegationPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "delegation.completed": { payload: DelegationPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "turn.uncertain": { payload: EffectUncertainPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "subagent.started": { payload: DelegationPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "subagent.completed": { payload: DelegationPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "mcp.discovered": { payload: McpDiscoveredPayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "plan.updated": { payload: PlanUpdatedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "engine.diagnostic": { payload: EngineDiagnosticPayloadSchema, source: "loop", version: 1, layer: "runtime" },
-  "environment.state": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
-  "environment.exec": { payload: EnvironmentExecPayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "sandbox.starting": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "sandbox.running": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "sandbox.stopped": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "sandbox.command_completed": { payload: EnvironmentExecPayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "egress.request": { payload: EgressRequestPayloadSchema, source: "egress-gate", version: 1, layer: "runtime" },
   "credential.missing": {
     payload: CredentialMissingPayloadSchema,
@@ -4558,27 +4635,27 @@ export const EVENT_CATALOG = {
     version: 1,
     layer: "runtime",
   },
-  "agent.attached": { payload: AgentAttachedPayloadSchema, source: "api", version: 1, layer: "runtime" },
-  "node.started": { payload: NodeStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "node.completed": { payload: NodeCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "node.agent": { payload: NodeAgentPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "loop.iteration": { payload: LoopIterationPayloadSchema, source: "loop", version: 1, layer: "agent" },
-  "loop.verified": { payload: LoopVerifiedPayloadSchema, source: "api", version: 1, layer: "agent" },
-  "artifact.created": { payload: ArtifactVersionPayloadSchema, source: "api", version: 1, layer: "runtime" },
-  "artifact.version.created": {
+  "workspace.attached": { payload: WorkspaceAttachedPayloadSchema, source: "api", version: 1, layer: "runtime" },
+  "flow.stage_started": { payload: NodeStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "flow.stage_completed": { payload: NodeCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "flow.stage_session_opened": { payload: NodeAgentPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "flow.loop_started": { payload: LoopIterationPayloadSchema, source: "loop", version: 1, layer: "agent" },
+  "flow.loop_verified": { payload: LoopVerifiedPayloadSchema, source: "api", version: 1, layer: "agent" },
+  "file.created": { payload: ArtifactVersionPayloadSchema, source: "api", version: 1, layer: "runtime" },
+  "file.version_created": {
     payload: ArtifactVersionPayloadSchema,
     source: "api",
     version: 1,
     layer: "runtime",
   },
-  "artifact.deleted": { payload: ArtifactDeletedPayloadSchema, source: "api", version: 1, layer: "runtime" },
-  "artifact.export.skipped": {
+  "file.deleted": { payload: ArtifactDeletedPayloadSchema, source: "api", version: 1, layer: "runtime" },
+  "file.export_skipped": {
     payload: ArtifactExportSkippedPayloadSchema,
     source: "api",
     version: 1,
     layer: "runtime",
   },
-  "artifact.export.failed": {
+  "file.export_failed": {
     payload: ArtifactExportFailedPayloadSchema,
     source: "api",
     version: 1,
@@ -4630,6 +4707,106 @@ export function isEventType(type: string): type is EventType {
   return Object.hasOwn(EVENT_CATALOG, type);
 }
 
+/**
+ * Event types renamed in protocol 20, each old name with the type it reads as now. Stored events
+ * keep the name they were written with; `currentEvent` renames them wherever a log is read.
+ * `environment.state` reads as one of three types, by its `state`.
+ */
+export const LEGACY_EVENT_TYPES = {
+  "command.message": "message.user",
+  "command.approve": "interaction.answered",
+  "command.respond": "interaction.answered",
+  "effect.uncertain": "turn.uncertain",
+  "agent.attached": "workspace.attached",
+  "session.model": "session.model_changed",
+  "delegation.started": "subagent.started",
+  "delegation.completed": "subagent.completed",
+  "node.started": "flow.stage_started",
+  "node.completed": "flow.stage_completed",
+  "node.agent": "flow.stage_session_opened",
+  "loop.iteration": "flow.loop_started",
+  "loop.verified": "flow.loop_verified",
+  "environment.exec": "sandbox.command_completed",
+  "artifact.created": "file.created",
+  "artifact.version.created": "file.version_created",
+  "artifact.deleted": "file.deleted",
+  "artifact.export.skipped": "file.export_skipped",
+  "artifact.export.failed": "file.export_failed",
+} as const satisfies Record<string, EventType>;
+export type LegacyEventType = keyof typeof LEGACY_EVENT_TYPES | "environment.state";
+
+const SANDBOX_STATE_TYPES = {
+  creating: "sandbox.starting",
+  running: "sandbox.running",
+  stopped: "sandbox.stopped",
+} as const satisfies Record<string, EventType>;
+const TURN_END_TYPES: ReadonlySet<string> = new Set(["turn.completed", "turn.failed", "turn.cancelled"]);
+
+const isPayloadRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The type a stored type reads as now: itself, or its protocol 20 name. */
+export function currentEventType(type: string, payload?: unknown): string {
+  if (type === "environment.state") {
+    const state = isPayloadRecord(payload) ? payload.state : undefined;
+    return SANDBOX_STATE_TYPES[state as keyof typeof SANDBOX_STATE_TYPES] ?? "sandbox.running";
+  }
+  return Object.hasOwn(LEGACY_EVENT_TYPES, type)
+    ? LEGACY_EVENT_TYPES[type as keyof typeof LEGACY_EVENT_TYPES]
+    : type;
+}
+
+/**
+ * A stored event as a protocol 20 reader sees it: an event written under a protocol 19 name is
+ * renamed, and its payload given the fields the new type carries (`kind` on an answered
+ * interaction, `workspaceId` beside `agentId`). Any other event is returned as it is.
+ */
+export function currentEvent<E extends { type: string; payload?: unknown }>(event: E): E {
+  const type = currentEventType(event.type, event.payload);
+  const payload = event.payload;
+  if (type === event.type) {
+    if (TURN_END_TYPES.has(type) && isPayloadRecord(payload) && typeof payload.agentId === "string" && payload.workspaceId === undefined)
+      return { ...event, payload: { ...payload, workspaceId: payload.agentId } };
+    return event;
+  }
+  if (!isPayloadRecord(payload)) return { ...event, type };
+  if (event.type === "command.approve") return { ...event, type, payload: { ...payload, kind: "approval" } };
+  if (event.type === "command.respond") return { ...event, type, payload: { ...payload, kind: "response" } };
+  if (event.type === "agent.attached" && typeof payload.agentId === "string")
+    return { ...event, type, payload: { workspaceId: payload.agentId, ...payload } };
+  return { ...event, type };
+}
+
+/** Protocol 19's name for each protocol 20 type it had under another name. */
+const PROTOCOL_19_TYPES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(LEGACY_EVENT_TYPES)
+    .filter(([legacy]) => legacy !== "command.approve" && legacy !== "command.respond")
+    .map(([legacy, now]) => [now, legacy])
+);
+
+/**
+ * An event as a protocol 19 client reads it: a renamed type under its protocol 19 name (an
+ * answered interaction as `command.approve` or `command.respond`, a sandbox state as
+ * `environment.state`). Types new in protocol 20 pass through: clients ignore types they do not
+ * know.
+ */
+export function protocol19Event<E extends { type: string; payload?: unknown }>(event: E): E {
+  if (event.type === "interaction.answered")
+    return { ...event, type: isPayloadRecord(event.payload) && event.payload.kind === "approval" ? "command.approve" : "command.respond" };
+  if (event.type === "sandbox.starting" || event.type === "sandbox.running" || event.type === "sandbox.stopped")
+    return { ...event, type: "environment.state" };
+  const legacy = PROTOCOL_19_TYPES[event.type];
+  return legacy === undefined ? event : { ...event, type: legacy };
+}
+
+/** The stored types a filter on `types` must read: each type and its protocol 19 names. */
+export function storedEventTypes(types: readonly string[]): string[] {
+  const stored = new Set<string>(types);
+  for (const [legacy, now] of Object.entries(LEGACY_EVENT_TYPES)) if (stored.has(now)) stored.add(legacy);
+  if (types.some((type) => type.startsWith("sandbox.") && type !== "sandbox.command_completed")) stored.add("environment.state");
+  return [...stored];
+}
+
 type EventSchemaOf<T extends EventType> = z.ZodObject<
   typeof eventEnvelope & {
     type: z.ZodLiteral<T>;
@@ -4666,9 +4843,11 @@ export type SessionEventOf<T extends EventType> = Extract<SessionEvent, { type: 
  * the envelope does not match.
  */
 export function parseSessionEvent(value: unknown): SessionEvent | LiveEvent {
-  const known = SessionEventSchema.safeParse(value);
+  const current =
+    isPayloadRecord(value) && typeof value.type === "string" ? currentEvent(value as { type: string }) : value;
+  const known = SessionEventSchema.safeParse(current);
   if (known.success) return known.data as SessionEvent;
-  return LiveEventSchema.parse(value);
+  return LiveEventSchema.parse(current);
 }
 export const SessionItemsResponseSchema = z.object({
   items: z.array(SessionEventSchema),
@@ -4684,6 +4863,7 @@ export type TranscriptEvent = SessionEventOf<TranscriptEventType>;
 export function parseTranscriptEvent(
   event: LiveEvent
 ): TranscriptEvent | undefined {
+  event = currentEvent(event);
   if (!Object.hasOwn(TRANSCRIPT_PAYLOADS, event.type)) return undefined;
   const parsed =
     TRANSCRIPT_PAYLOADS[event.type as TranscriptEventType].safeParse(
@@ -6324,7 +6504,7 @@ export const AgentEventExportPageSchema = z
 export type AgentEventExportPage = z.infer<typeof AgentEventExportPageSchema>;
 /**
  * A turn's status in the turn index (Host feature `turns`): `running` from its first
- * `command.message` and again after an answer, `paused` while it waits for a person, then one of
+ * `message.user` and again after an answer, `paused` while it waits for a person, then one of
  * the three ends.
  */
 export const TURN_STATUSES = ["running", "paused", "completed", "failed", "cancelled"] as const;

@@ -15,7 +15,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { openSession, putAgent, saveManifest, writeManifest } from "./support/agents.js";
 
 const APP = "agent-manifest-v9-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "19" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "20" };
 const encoder = new TextEncoder();
 
 /** The tool names of each model call. */

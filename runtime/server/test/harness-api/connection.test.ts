@@ -114,7 +114,7 @@ it("takes over from a lost harness: the call it was running is uncertain, never 
   const { session, effects } = await stored(runtime);
   expect(effects.map((effect) => effect.status)).toEqual(["uncertain"]);
   expect(session.owner).toBeNull();
-  expect((await types(runtime)).filter((type) => type === "effect.uncertain")).toHaveLength(1);
+  expect((await types(runtime)).filter((type) => type === "turn.uncertain")).toHaveLength(1);
 });
 
 it("refuses a hello whose api is not this Runtime's Harness API version", async () => {

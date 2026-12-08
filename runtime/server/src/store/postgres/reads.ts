@@ -26,6 +26,7 @@ import type {
   SessionManifestView,
   SessionUsageTotals,
 } from "@nylorun/core/contracts";
+import { currentEvent } from "@nylorun/core/contracts";
 import { isArtifactId } from "@nylorun/core/compatibility";
 import type { ReadAccess, ReadStore, SessionRow } from "../../reads/types.js";
 import { readCursor } from "../../reads/cursor.js";
@@ -500,7 +501,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           .from(sessionEvents)
           .where(and(eq(sessionEvents.sessionId, id), sql`${sessionEvents.body}->>'turnId' = ${turnId}`))
           .orderBy(asc(sessionEvents.seq));
-        return rows.map((row) => row.body as LiveEvent);
+        return rows.map((row) => currentEvent(row.body as LiveEvent));
       }),
     turnChanges: (filters, page, access) =>
       read(async (tx) => {

@@ -14,10 +14,10 @@
  *   collector makes Postgres keep no WAL. A transaction with no span is acknowledged with the
  *   rest. While the collector is slow, more than `maxQueuedSpans` waiting are dropped. Every
  *   dropped span is counted on `nylorun.telemetry.dropped` (`exporter` `projector`).
- * - **Turns.** A bounded cache keeps each turn's trace (`turnTraceOf`) from its `command.message`;
- *   a turn not in it (after a restart mid turn, or one evicted) reads its `command.message` once.
+ * - **Turns.** A bounded cache keeps each turn's trace (`turnTraceOf`) from its `message.user`;
+ *   a turn not in it (after a restart mid turn, or one evicted) reads its `message.user` once.
  */
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { currentEvent, type LiveEvent } from "@nylorun/core/contracts";
 import type { ChangeSource, CommittedTx } from "../streams/relay/types.js";
 import type { TraceKey } from "./ids.js";
 import { spanOf, turnTraceOf, type OtlpSpan, type SpanSettings, type TraceContent, type TurnTrace } from "./map.js";
@@ -40,7 +40,7 @@ export interface TraceProjectorOptions {
   readonly key: () => Promise<TraceKey>;
   /** The Tenant's Runtime limit `traceContentBytes`, read for each transaction mapped. */
   readonly contentBytes: () => Promise<number>;
-  /** The `command.message` that started turn `turnId`, or undefined when the log has none. */
+  /** The `message.user` that started turn `turnId`, or undefined when the log has none. */
   readonly turnMessage: (sessionId: string, turnId: string) => Promise<LiveEvent | undefined>;
   readonly content: TraceContent;
   /** Spans per post. Default `traces.batchSpans` (Host tuning, 512). */
@@ -115,7 +115,7 @@ export function createTraceProjector(options: TraceProjectorOptions): TraceProje
     const cacheKey = `${row.sessionId}\u0000${turnId}`;
     const ids = { tenantId: row.tenantId, sessionId: row.sessionId, turnId };
     const known = turns.get(cacheKey);
-    if (row.type === "command.message") {
+    if (row.type === "message.user") {
       const trace = turnTraceOf(settings, ids, row);
       // A message steered into the running turn keeps the arguments of the calls mapped so far.
       return remember(cacheKey, known?.toolArguments && trace.toolArguments ? { ...trace, toolArguments: known.toolArguments } : trace);
@@ -130,7 +130,7 @@ export function createTraceProjector(options: TraceProjectorOptions): TraceProje
     const settings = { key: await options.key(), content: options.content, contentBytes: await options.contentBytes() };
     for (const record of tx.rows) {
       if (record.tenantId !== options.tenantId) continue;
-      const row = record.body as LiveEvent;
+      const row = currentEvent(record.body as LiveEvent);
       if (!row || typeof row !== "object" || row.turnId == null) continue;
       const span = spanOf(row, await turnOf(row, settings), settings);
       if (span) spans.push(span);

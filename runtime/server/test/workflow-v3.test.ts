@@ -97,7 +97,7 @@ function outputOf(result: Awaited<ReturnType<typeof run>>): JsonValue {
 
 const linked = (events: readonly Event[]) =>
   events
-    .filter((e) => e.type === "node.agent")
+    .filter((e) => e.type === "flow.stage_session_opened")
     .map((e) => ({ path: e.payload.path as string, sessionId: e.payload.sessionId as string }));
 
 const writer = Agent({ id: "writer" }).instructions("Write a sentence.").output(z.object({ text: z.string() }));
@@ -122,7 +122,7 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
     // Map items run together: their sessions start in any order.
     expect(paths.slice(2)).toEqual([0, 1, 2].map(() => expect.stringContaining("shouter")));
     // A step outside a Loop is not a Loop iteration.
-    expect(result.events.some((e) => e.type === "loop.iteration")).toBe(false);
+    expect(result.events.some((e) => e.type === "flow.loop_started")).toBe(false);
     expect(result.events.some((e) => e.type.startsWith("action."))).toBe(false);
 
     // Leaves are embedded: only the caller is published.
@@ -171,10 +171,10 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
     expect(before).toEqual({ path: "fixer", sessionId: deriveSessionId(plain.flowSessionId, "fixer") });
     expect(after).toEqual({ path: "fixer", sessionId: deriveSessionId(looped.flowSessionId, "fixer") });
     expect(verifier).toEqual({ path: "judge", sessionId: expect.any(String) });
-    expect(looped.events.filter((e) => e.type === "loop.iteration").map((e) => e.payload.path)).toEqual([
+    expect(looped.events.filter((e) => e.type === "flow.loop_started").map((e) => e.payload.path)).toEqual([
       "@0",
     ]);
-    expect(looped.events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
+    expect(looped.events.filter((e) => e.type === "flow.loop_verified").map((e) => e.payload)).toEqual([
       { path: "@0", n: 1, pass: true },
     ]);
     // The verifier is an agent: no tool ran.
@@ -194,7 +194,7 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
     const judged = linked(result.events).filter((l) => l.path === "judge");
     expect(new Set(judged.map((l) => l.sessionId)).size).toBe(2);
     expect(seen.fixer).toEqual(["fix", "Original request:\nfix\n\nstill broken"]);
-    expect(result.events.filter((e) => e.type === "loop.verified").map((e) => e.payload)).toEqual([
+    expect(result.events.filter((e) => e.type === "flow.loop_verified").map((e) => e.payload)).toEqual([
       { path: "fix", n: 1, pass: false, feedback: "still broken" },
       { path: "fix", n: 2, pass: false, feedback: "still broken" },
     ]);

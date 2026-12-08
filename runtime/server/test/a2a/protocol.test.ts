@@ -296,7 +296,7 @@ describe("task ids", () => {
 describe("buildTask", () => {
   const turnId = "turn-1";
   const taskId = taskIdOf("ctx", turnId);
-  const sent = event("command.message", turnId, {
+  const sent = event("message.user", turnId, {
     type: "message",
     idempotencyKey: "a2a:m-1",
     content: "Refund my order",

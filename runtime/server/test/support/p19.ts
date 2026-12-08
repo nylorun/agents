@@ -1,5 +1,5 @@
 /**
- * The Runtime API, for tests: a test Tenant, raw calls that send `Nylorun-Protocol: 19`,
+ * The Runtime API, for tests: a test Tenant, raw calls that send the current `Nylorun-Protocol`,
  * publishing an agent at `/v1/agents/{name}`, and opening and messaging sessions on it.
  */
 import { expect } from "vitest";

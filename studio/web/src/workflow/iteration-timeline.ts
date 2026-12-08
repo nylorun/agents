@@ -1,6 +1,6 @@
 import { payloadOf, type EventLike, type IterationRecord } from "./types.ts";
 
-/** Build a per-Loop iteration timeline from `loop.*` events. */
+/** Build a per-Loop iteration timeline from `flow.loop_*` events. */
 export function iterationTimelineFromEvents(
   events: readonly EventLike[],
   options: { readonly path?: string } = {},
@@ -9,7 +9,7 @@ export function iterationTimelineFromEvents(
   const keyOf = (path: string, n: number) => `${path}#${n}`;
 
   for (const event of events) {
-    if (!event.type.startsWith("loop.")) continue;
+    if (!event.type.startsWith("flow.loop_") && !event.type.startsWith("loop.")) continue;
     const payload = payloadOf(event);
     const path = typeof payload.path === "string" ? payload.path : undefined;
     const n = Number(payload.n);
@@ -18,7 +18,7 @@ export function iterationTimelineFromEvents(
     const key = keyOf(path, n);
     const prior = byKey.get(key) ?? { n, path };
     switch (event.type) {
-      case "loop.iteration":
+      case "flow.loop_started":
         byKey.set(key, {
           ...prior,
           ...(typeof payload.sessionId === "string"
@@ -41,7 +41,7 @@ export function iterationTimelineFromEvents(
             : {}),
         });
         break;
-      case "loop.verified":
+      case "flow.loop_verified":
         byKey.set(key, {
           ...prior,
           pass: payload.pass === true,

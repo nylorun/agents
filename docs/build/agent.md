@@ -122,7 +122,7 @@ A subagent needs a `description`: the model reads it to decide when to call
 it. A flow is a subagent too: `Agent({ id, description }).pipe(a, b)` passed to
 `.subagents()`, which the Runtime runs in a session of its own, linked to the
 call. A flow is refused as the agent you publish (`400 manifest_is_flow`).
-Limits and `delegation.*` events are on [Subagents](subagents.md); stages are
+Limits and `subagent.*` events are on [Subagents](subagents.md); stages are
 on [Flows](flows.md).
 
 Skills need a sandbox: publish an agent with skills with `runtime: { kind:

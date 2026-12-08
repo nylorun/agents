@@ -49,7 +49,16 @@ import {
   type TurnStart,
   type WorkspaceRecord,
 } from "@nylorun/core/harness-api";
-import { definitionFilesOf, limitExceededMessage, type EventWriter } from "@nylorun/core/contracts";
+import {
+  currentEventType,
+  definitionFilesOf,
+  limitExceededMessage,
+  type EventType,
+  type EventWriter,
+} from "@nylorun/core/contracts";
+
+/** The sandbox state types, whose claims carry the workspace's compute record. */
+const SANDBOX_STATE_TYPES: ReadonlySet<string> = new Set(["sandbox.starting", "sandbox.running", "sandbox.stopped"]);
 import { isOwnershipLost } from "../store/ownership.js";
 import { harnessOf, ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
 import {
@@ -447,9 +456,11 @@ export function createHarnessApiServer(
     }
     if (!allowed) throw new HarnessApiError("run_not_held", `This harness may not claim events of ${event.sessionId}`);
     const record = event.record;
+    // A harness built before protocol 20 claims protocol 19 names: recorded under today's.
+    const type = currentEventType(event.type, event.payload);
     if (
       record &&
-      (event.type !== "environment.state" ||
+      (!SANDBOX_STATE_TYPES.has(type) ||
         record.sessionId !== event.sessionId ||
         !record.key.startsWith(workspacePrefix(ctx.config.tenantId)) ||
         (connection.host !== undefined &&
@@ -462,7 +473,7 @@ export function createHarnessApiServer(
         await t.event(
           event.sessionId,
           event.turnId,
-          event.type,
+          type as EventType,
           redactTokens(event.payload) as never,
           writerOf(connection, event.runId)
         );

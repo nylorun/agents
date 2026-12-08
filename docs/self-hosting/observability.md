@@ -43,12 +43,12 @@ for await (const event of session.observe({ cursor: page.cursor ?? undefined }))
 
 Each event type has a **layer** in the catalog, so the envelope does not carry it:
 
-- **`agent`**: what the agent saw and did. Inputs (`command.*`), model calls
-  (`message.assistant`, `model.failed`), tool calls (`tool.completed`), the harness's own work
-  (`context.compacted`, `delegation.*`, `plan.updated`), turns (`turn.*`) and
-  a workflow's steps (`node.*`, `loop.*`).
+- **`agent`**: what the agent saw and did. Inputs (`message.user`, `interaction.*`), model calls
+  (`message.assistant`, `model.failed`), tool calls (`tool.started`, `tool.completed`), the
+  harness's own work (`context.compacted`, `subagent.*`, `plan.updated`), turns (`turn.*`) and
+  a flow's stages (`flow.*`).
 - **`runtime`**: what the Runtime did to the session. The queue (`message.queued`, `queue.*`),
-  settings (`session.model`), the computer (`environment.*`), tools found
+  settings (`session.model_changed`), the computer (`environment.*`), tools found
   (`mcp.discovered`), artifacts (`artifact.*`), diagnostics (`engine.diagnostic`).
 
 ```ts
@@ -215,7 +215,7 @@ the egress proxy `egress_refused`. On the local stack, `nylorun local logs <serv
 
 With span export on, a line written while a request runs carries `trace_id` and `span_id`: the
 same ids as the request's span, so a log line, a span and the turn's events (whose
-`command.message` holds the `traceparent`) join on one trace id.
+`message.user` holds the `traceparent`) join on one trace id.
 
 At start each process logs `telemetry_config` (its `service.name`, metric exporters and spans),
 `metrics_ready` with its `/metrics` URL, or `metrics_listen_failed` when the port is taken (the

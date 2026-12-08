@@ -13,7 +13,7 @@ import {
 
 const fixtures = [
   {
-    type: "node.agent",
+    type: "flow.stage_session_opened",
     payload: {
       path: "fix-tests/coder",
       sessionId: "sess-coder",
@@ -21,7 +21,7 @@ const fixtures = [
     },
   },
   {
-    type: "loop.iteration",
+    type: "flow.loop_started",
     payload: {
       path: "fix-tests",
       n: 1,

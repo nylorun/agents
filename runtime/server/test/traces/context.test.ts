@@ -127,7 +127,7 @@ describe("trace context", { timeout: 60_000 }, () => {
       const turnId = await say(runtime.url, { traceparent: INBOUND, tracestate: "vendor=1" });
       expect(await settled(runtime.url)).toBe("completed");
       const log = await items(runtime.url);
-      expect(log.find((item) => item.type === "command.message")?.payload.trace).toEqual({
+      expect(log.find((item) => item.type === "message.user")?.payload.trace).toEqual({
         traceparent: INBOUND,
         tracestate: "vendor=1",
       });
@@ -153,7 +153,7 @@ describe("trace context", { timeout: 60_000 }, () => {
     const turnId = await say(runtime.url, { traceparent: "00-zz-yy-01" });
     expect(await settled(runtime.url)).toBe("completed");
     const log = await items(runtime.url);
-    expect(log.find((item) => item.type === "command.message")?.payload.trace).toBeUndefined();
+    expect(log.find((item) => item.type === "message.user")?.payload.trace).toBeUndefined();
     const traceId = traceIdOf(key, runtime.tenantId, "s1", turnId);
     const tool = log.find((item) => item.type === "tool.completed")!.payload;
     expect(target.seen[0]!.traceparent).toBe(traceparentOf(traceId, effectSpanOf(key, tool.effectId)));

@@ -192,10 +192,10 @@ describe("on the Postgres store", () => {
       owner: null,
       epoch: 2,
     });
-    expect(await eventsOf(store, "s1")).toEqual(["effect.uncertain"]);
+    expect(await eventsOf(store, "s1")).toEqual(["turn.uncertain"]);
     // A second advance finds nothing to take over.
     await advance(ctx, "s1", new AbortController().signal);
-    expect(await eventsOf(store, "s1")).toEqual(["effect.uncertain"]);
+    expect(await eventsOf(store, "s1")).toEqual(["turn.uncertain"]);
   });
 
   it("takes and releases ownership of a session with nothing to run", async () => {

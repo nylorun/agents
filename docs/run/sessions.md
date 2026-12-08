@@ -190,7 +190,7 @@ await client.session("support-u_7c41").input("Summarise the open issues", {
 | `nylorun__ask` or `ask` | A [Runtime plugin's](../build/agent-manifests.md#the-runtimes-plugins) tool, by the name the model reads or by its own name, the one events show. |
 
 It applies to the version the session pinned; a name that version does not have is ignored. It
-only narrows, so any caller may send it, a token caller included. The `command.message` event
+only narrows, so any caller may send it, a token caller included. The `message.user` event
 records it. The SDK checks the Host feature first and throws `IncompatibleRuntimeError` without
 sending when the Runtime lacks it. Over A2A, a new message carries the same list as
 `metadata.removeTools`; [`createA2aClient`](../a2a/client.md)'s `send()` takes `removeTools`.
@@ -239,7 +239,7 @@ send `delivery: "steer"` (Host feature `steer`). The message waits in the queue 
 and the answer says so: `{ status: "queued", delivery: "steer", queuedMessageId, position }`.
 
 Before each step after the first, the agent takes the steered messages. The model reads them
-after the tool results it is about to see. The session writes each one's `command.message`
+after the tool results it is about to see. The session writes each one's `message.user`
 under the running turn, then `queue.taken` with the `step`. A tool call that is already running
 finishes first. A steer the turn doesn't take, because the model had already started its final
 answer, starts the next turn like any queued message, so none is lost. On an idle session, a

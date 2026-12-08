@@ -405,7 +405,7 @@ describe("advance deadline", () => {
     await model.started;
     await until(() => view(runtime), (v) => v.status === "uncertain", "uncertain");
     expect(model.aborted).toBe(1);
-    expect(count(await types(runtime), "effect.uncertain")).toBe(1);
+    expect(count(await types(runtime), "turn.uncertain")).toBe(1);
     const { session, effects } = await stored(runtime);
     expect(session.owner).toBeNull();
     expect(effects.map((effect) => effect.status)).toEqual(["uncertain"]);
@@ -441,14 +441,14 @@ describe("advance deadline", () => {
     // taken over: the in-flight effect becomes uncertain.
     await until(() => view(runtime), (v) => v.status === "uncertain", "uncertain", 5000);
     expect(results[0]).toEqual({ status: "busy", retryAfterMs: 0 });
-    expect(count(await types(runtime), "effect.uncertain")).toBe(1);
+    expect(count(await types(runtime), "turn.uncertain")).toBe(1);
 
     // The abandoned call returns: its epoch is gone, so it records nothing.
     model.release();
     await new Promise((resolve) => setTimeout(resolve, 100));
     const events = await types(runtime);
     expect(events).not.toContain("turn.completed");
-    expect(count(events, "effect.uncertain")).toBe(1);
+    expect(count(events, "turn.uncertain")).toBe(1);
     expect(model.calls).toBe(1);
     const { session, effects } = await stored(runtime);
     expect(session).toMatchObject({ status: "uncertain", owner: null });

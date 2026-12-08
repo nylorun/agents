@@ -681,7 +681,7 @@ export interface Tx {
 
   /**
    * One turn's row of the turn index, or undefined when the session never had that turn. `event`
-   * keeps the index: each event that changes a turn (`command.message`, `command.approve`,
+   * keeps the index: each event that changes a turn (`message.user`, `command.approve`,
    * `command.respond`, `turn.*`) writes its row in the same transaction.
    */
   turn(sessionId: string, turnId: string): Promise<TurnRow | undefined>;

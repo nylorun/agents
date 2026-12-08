@@ -175,9 +175,9 @@ export async function resolveNewFlowEffect(
         key: request.key!,
         ...(request.iterations !== undefined ? { iterations: request.iterations } : {}),
       };
-      await t.event(workflow.id, workflow.activeTurnId, "node.started", node);
+      await t.event(workflow.id, workflow.activeTurnId, "flow.stage_started", node);
       // Nothing ran: the stage's outcome row says so.
-      await t.event(workflow.id, workflow.activeTurnId, "node.completed", {
+      await t.event(workflow.id, workflow.activeTurnId, "flow.stage_completed", {
         ...node,
         effectId: request.effectId,
         status: "failed",
@@ -290,14 +290,14 @@ export async function resolveNewFlowEffect(
     const agent = await sessionOf(t, agentSessionId);
     // Only a Loop body's agent turns are iterations: not its verifier, nor a step elsewhere.
     if (typeof request.context.loopPath === "string" && request.context.role !== "verify-agent")
-      await t.event(s.id, s.activeTurnId, "loop.iteration", {
+      await t.event(s.id, s.activeTurnId, "flow.loop_started", {
         path: request.context.loopPath,
         n,
         sessionId: agentSessionId,
         turnId: accepted.turnId ?? undefined,
         manifestHash: agent.checkpoint?.manifestHash,
       });
-    await t.event(s.id, s.activeTurnId, "node.agent", {
+    await t.event(s.id, s.activeTurnId, "flow.stage_session_opened", {
       path,
       iterations,
       sessionId: agentSessionId,

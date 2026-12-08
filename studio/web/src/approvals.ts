@@ -49,7 +49,10 @@ export function pendingApprovals(events: readonly EventLike[]): PendingApproval[
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]!;
     const payload = isRecord(event.payload) ? event.payload : {};
-    if (event.type === "command.approve" && typeof payload.interactionId === "string")
+    if (
+      (event.type === "interaction.answered" || event.type === "command.approve") &&
+      typeof payload.interactionId === "string"
+    )
       answered.add(payload.interactionId);
     if (["turn.completed", "turn.failed", "turn.cancelled"].includes(event.type)) return [];
     if (event.type !== "turn.paused") continue;

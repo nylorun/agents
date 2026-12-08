@@ -49,19 +49,27 @@ export type ReleaseReason = z.infer<typeof ReleaseReasonSchema>;
 /**
  * Events a harness may claim: for a run it holds, or for a workspace request core sent it. A
  * `environment.state` claim carries the workspace's compute record, which core keeps. Our engine
- * claims `artifact.export.skipped` and `artifact.export.failed` when the turn-end save of its
+ * claims `file.export_skipped` and `file.export_failed` when the turn-end save of its
  * outputs folder stores nothing (protocol 15), and `plan.updated` when the agent calls its
  * built-in `update_plan` tool, and `engine.diagnostic` when an agent's declarations leave it
  * something to say instead of choose, such as MCP tools past the deferral threshold of an agent
  * that does not declare tool search (both additive within v5).
  */
 export const HARNESS_CLAIMS = [
+  "sandbox.starting",
+  "sandbox.running",
+  "sandbox.stopped",
+  "sandbox.command_completed",
+  "file.export_skipped",
+  "file.export_failed",
+  "plan.updated",
+  "engine.diagnostic",
+  // Their protocol 19 names, which a harness built before protocol 20 claims; core records each
+  // under its current name.
   "environment.state",
   "environment.exec",
   "artifact.export.skipped",
   "artifact.export.failed",
-  "plan.updated",
-  "engine.diagnostic",
 ] as const;
 export type HarnessClaim = (typeof HARNESS_CLAIMS)[number];
 

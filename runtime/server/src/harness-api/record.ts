@@ -72,6 +72,7 @@ import { effectSpanOf, traceparentOf, turnTraceIdOf, type TraceKey } from "../tr
 import {
   firstSend,
   interrupted,
+  recordToolStarted,
   settleToolRow,
   toolKindOf,
   type ToolRow,
@@ -225,7 +226,7 @@ export async function recordIntent(
       await t.event(
         s.id,
         s.activeTurnId,
-        settled ? "delegation.completed" : "delegation.started",
+        settled ? "subagent.completed" : "subagent.started",
         {
           agent: request.agent!,
           ...(typeof callId === "string" ? { callId } : {}),
@@ -267,6 +268,7 @@ export async function recordIntent(
         const asked = operation === "ask" ? questionOf(request.input) : connectionOf(request.input);
         if (isInvalidRequest(asked))
           return { status: "completed", outcome: await settleToolRow(t, s, row, asked, { writer: coreIn(scope) }) };
+        await recordToolStarted(t, s, row, coreIn(scope));
         row.status = "held";
         row.hold = {
           kind: operation === "ask" ? "question" : "connection",
@@ -279,6 +281,7 @@ export async function recordIntent(
       }
       const decided = await bypolicy(t, s, row, "runtime");
       if (decided) return decided;
+      await recordToolStarted(t, s, row, coreIn(scope));
       return { status: "completed", outcome: await serveRuntimeRow(t, s, row, scope) };
     }
     const refused = request.kind === "tool" ? refusal(s, request) : undefined;
@@ -311,6 +314,7 @@ export async function recordIntent(
       if (decided) return decided;
     }
     await t.put("effects", request.effectId, row);
+    if (request.kind === "tool") await recordToolStarted(t, s, row, coreIn(scope));
     return { status: "execute", ...(row.traceparent ? { traceparent: row.traceparent } : {}) };
   });
   if (answer !== "flow") return answer;
@@ -500,6 +504,8 @@ async function bypolicy(
     });
     return { status: "completed", outcome };
   }
+  // Held for a person, the call has started: its `tool.started` precedes the pause.
+  await recordToolStarted(t, s, row);
   row.status = "held";
   row.hold = { reason: decision.reason, at: new Date().toISOString() };
   await t.put("effects", row.request.effectId, row);
@@ -569,7 +575,7 @@ export async function recordOutcome(
       effect.error = result.error;
       await t.put("effects", effectId, effect);
       if (active)
-        await t.event(s.id, request.turnId, "effect.uncertain", { effectId, message: result.error }, scope.writer);
+        await t.event(s.id, request.turnId, "turn.uncertain", { effectId, message: result.error }, scope.writer);
       return { status: "uncertain" };
     });
   }

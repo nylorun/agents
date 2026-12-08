@@ -61,7 +61,7 @@ no longer supported (`400 http_tools_removed`).
 
 ## Attempts
 
-Each verdict is recorded as a `loop.verified` event. The body keeps its session
+Each verdict is recorded as a `flow.loop_verified` event. The body keeps its session
 across attempts, so it sees its earlier tries; wrapping an existing stage in a
 Loop keeps that session. The body can be an agent, a nested flow or a `flow()`:
 `.loop(flow().pipe(coder, tester), { verify: checker, max: 5 })` repeats the

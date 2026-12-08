@@ -101,7 +101,7 @@ describe("RunTranslator", () => {
       messageId: "call-2:result",
     });
     const delegated = t.translate(
-      event("delegation.completed", {
+      event("subagent.completed", {
         agent: { id: "child", path: "bot/child", delegationId: "inv_3" },
         callId: "call-3",
         status: "completed",
@@ -185,7 +185,7 @@ describe("RunTranslator", () => {
 describe("messagesFromEvents", () => {
   it("rebuilds the ids a live run gives each message", () => {
     const messages = messagesFromEvents([
-      event("command.message", { type: "message", idempotencyKey: "m1", content: "hi" }),
+      event("message.user", { type: "message", idempotencyKey: "m1", content: "hi" }),
       event("message.assistant", {
         invocationId: "inv_m",
         text: "",
@@ -217,7 +217,7 @@ describe("messagesFromEvents", () => {
   it("skips a step that said nothing", () => {
     expect(
       messagesFromEvents([
-        event("command.message", { type: "message", idempotencyKey: "m1", content: "hi" }),
+        event("message.user", { type: "message", idempotencyKey: "m1", content: "hi" }),
         event("message.assistant", { invocationId: "inv_e", text: "", toolCalls: [] }),
         event("turn.completed", { output: "done" }),
       ])

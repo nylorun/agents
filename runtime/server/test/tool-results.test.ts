@@ -188,7 +188,7 @@ async function run(agent = "reader") {
         id,
         status: view.status,
         completed: items.filter((item) => item.type === "tool.completed").map((item) => item.payload),
-        created: items.filter((item) => item.type === "artifact.created").map((item) => item.payload),
+        created: items.filter((item) => item.type === "file.created").map((item) => item.payload),
         recorded,
       };
     }

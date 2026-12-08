@@ -127,7 +127,7 @@ that may have acted twice if the tool ignored the key. Other MCP failures are co
 too; see [MCP](../build/mcp.md#errors).
 
 A model call is different. When a crash loses a model call's outcome and the gateway cannot
-recover it, the session is `uncertain`, with an `effect.uncertain` event, and starts no new
+recover it, the session is `uncertain`, with an `turn.uncertain` event, and starts no new
 turn. A message sent meanwhile is queued (`{ status: "queued" }`). Cancel the turn to go on;
 the queued messages then start the next one.
 

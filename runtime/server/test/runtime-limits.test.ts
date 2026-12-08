@@ -85,7 +85,7 @@ it("refuses an event past the record entry limit, core's own write included", as
   const items = async () =>
     ((await (await fetch(`${runtime.url}/v1/sessions/s1/items`, { headers: server })).json()) as {
       items: { type: string }[];
-    }).items.filter((item) => item.type === "command.message");
+    }).items.filter((item) => item.type === "message.user");
   expect(await items()).toEqual([]);
   expect((await message(2, "hello")).status).toBeLessThan(300);
   expect(await items()).toHaveLength(1);

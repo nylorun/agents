@@ -202,7 +202,8 @@ describe("spanOf", () => {
     expect(attrs(failed)["nylorun.model.attempts"]).toBe("3");
     expect(attrs(chat)).not.toHaveProperty("nylorun.model.attempts");
     expect(paused!.startTimeUnixNano).toBe(paused!.endTimeUnixNano);
-    expect(approve).toMatchObject({ name: "command.approve" });
+    // Stored as `command.approve` (protocol 19), it maps as `interaction.answered`.
+    expect(approve).toMatchObject({ name: "interaction.answered" });
     expect(attrs(approve)).toMatchObject({ "nylorun.interaction.id": "i1", "nylorun.interaction.approved": true });
   });
 
@@ -333,13 +334,13 @@ describe("spanOf", () => {
   });
 
   it("marks an uncertain call as an error on its span", () => {
-    const span = spanOf(row("effect.uncertain", { effectId: `${TURN}:0:model:inv_1` }), turnTraceOf(plain, ids), plain);
+    const span = spanOf(row("turn.uncertain", { effectId: `${TURN}:0:model:inv_1` }), turnTraceOf(plain, ids), plain);
     expect(span).toMatchObject({ spanId: effectSpanOf(key, `${TURN}:0:model:inv_1`), name: "chat", status: { code: STATUS.error } });
   });
 
   it("maps a flow's HTTP stage from node.completed", () => {
     const span = spanOf(
-      row("node.completed", {
+      row("flow.stage_completed", {
         path: "root/0",
         kind: "http",
         key: "notify",

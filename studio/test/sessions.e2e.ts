@@ -168,7 +168,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       {
         creation: { agent: "orders@1", workspace: WORKSPACE, ownerUserId: "app:alice", info: { tier: "gold" } },
         items: [
-          event(ALICE_SESSION, "command.message", { type: "message", content: "Where is order 42?" }),
+          event(ALICE_SESSION, "message.user", { type: "message", content: "Where is order 42?" }),
           // The model call the Usage tab lists as eff_1.
           event(ALICE_SESSION, "message.assistant", {
             invocationId: "1",
@@ -186,8 +186,8 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       {
         creation: { agent: "shipping@1", workspace: FLOW_WORKSPACE, ownerUserId: "app:alice" },
         items: [
-          event(FLOW_SESSION, "node.started", { path: CHILD_AGENT, kind: "agent", key: CHILD_AGENT }),
-          event(FLOW_SESSION, "node.agent", { path: CHILD_AGENT, sessionId: CHILD_SESSION, turnId: "t1" }),
+          event(FLOW_SESSION, "flow.stage_started", { path: CHILD_AGENT, kind: "agent", key: CHILD_AGENT }),
+          event(FLOW_SESSION, "flow.stage_session_opened", { path: CHILD_AGENT, sessionId: CHILD_SESSION, turnId: "t1" }),
         ],
       },
     ],
@@ -204,7 +204,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       {
         creation: { agent: "orders@1", workspace: WORKSPACE, ownerUserId: "app:alice" },
         items: [
-          event(FILES_SESSION, "command.message", {
+          event(FILES_SESSION, "message.user", {
             type: "message",
             parts: [
               { type: "text", text: "What does this diagram show?" },

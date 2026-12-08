@@ -94,7 +94,7 @@ export function traceparentOf(traceId: string, spanId: string): string {
 
 /**
  * The trace id of turn `turnId`: the one its message arrived with (`inbound`), else
- * derived. The same as `turnTraceOf` reads from the turn's `command.message`.
+ * derived. The same as `turnTraceOf` reads from the turn's `message.user`.
  */
 export function turnTraceIdOf(
   key: TraceKey,

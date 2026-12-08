@@ -242,7 +242,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     // A whole body that fits one chunk goes in the begin.
     const inline = await write(held, { op: "begin", key: "k2", name: "a.txt", base64: toBase64(new Uint8Array([97])) });
     expect(inline).toMatchObject({ status: "written", created: true, artifact: { size: 1 } });
-    const created = (await items(held.runtime)).filter((item) => item.type === "artifact.created" && item.payload.source === "engine");
+    const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
     expect(created.map((item) => [item.payload.name, item.payload.source, item.turnId])).toEqual([
       ["report.md", "engine", held.run.turnId],
       ["a.txt", "engine", held.run.turnId],
@@ -269,7 +269,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const paged = (await call(held.runtime, "GET", "/v1/artifacts?limit=100")).body.artifacts as { artifactId: string }[];
     expect(paged.map((a) => a.artifactId)).not.toContain(artifactId);
     // Its event says who it is for; an output's says nothing.
-    const created = (await items(held.runtime)).filter((item) => item.type === "artifact.created" && item.payload.source === "engine");
+    const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
     expect(created.map((item) => [item.payload.name, item.payload.audience])).toEqual([
       ["figure.png", "model"],
       ["report.md", undefined],
@@ -284,7 +284,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
       new TextEncoder().encode("second"),
     );
     expect(again).toMatchObject({ created: true, artifact: { artifactId: held.ids.own, version: 2, name: "own.txt" } });
-    expect((await items(held.runtime)).some((item) => item.type === "artifact.version.created")).toBe(true);
+    expect((await items(held.runtime)).some((item) => item.type === "file.version_created")).toBe(true);
     for (const artifactId of [held.ids.others, held.ids.named])
       await expect(write(held, { op: "begin", key: `x-${artifactId}`, artifactId, base64: "" })).rejects.toMatchObject({
         code: "not_found",
@@ -313,7 +313,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     });
     // The upload ended with its refusal; nothing was stored.
     await expect(write(held, { op: "commit", uploadId: begun.uploadId })).rejects.toMatchObject({ code: "invalid" });
-    expect((await items(held.runtime)).filter((item) => item.type === "artifact.created" && item.payload.source === "engine")).toEqual([]);
+    expect((await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine")).toEqual([]);
   });
 
   it("answers a key written before with its version, also when two writes race", async () => {
@@ -326,7 +326,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const both = await Promise.all([write(held, racing), write(held, racing)]);
     expect(both.map((answer) => (answer as { created: boolean }).created).sort()).toEqual([false, true]);
     expect(new Set(both.map((answer) => JSON.stringify((answer as { artifact: unknown }).artifact))).size).toBe(1);
-    const created = (await items(held.runtime)).filter((item) => item.type === "artifact.created" && item.payload.source === "engine");
+    const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
     expect(created).toHaveLength(2);
   });
 
@@ -346,7 +346,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     };
     await held.harness.request("effect.intent", { runId: held.run.runId, effect, requestHash: effectRequestHash(effect) });
     await write(held, { op: "begin", key: effect.effectId, effectId: effect.effectId, name: "linked.txt", base64: "" });
-    const created = (await items(held.runtime)).find((item) => item.type === "artifact.created" && item.payload.source === "engine")!;
+    const created = (await items(held.runtime)).find((item) => item.type === "file.created" && item.payload.source === "engine")!;
     expect(created.payload).toMatchObject({ name: "linked.txt", callId: "call-7" });
     await expect(write(held, { op: "begin", key: "k", effectId: "t1:0:tool:nope", name: "x.txt", base64: "" })).rejects.toMatchObject({
       code: "invalid",
@@ -368,7 +368,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     await held.harness.request("turn.completed", { runId: held.run.runId, status: "completed", state: {}, output: "done" });
     await until(() => view(held.runtime), (v) => v.status === "completed", "turn");
     await expect(write(held, { op: "commit", uploadId: begun.uploadId })).rejects.toMatchObject({ code: "run_not_held" });
-    expect((await items(held.runtime)).filter((item) => item.type === "artifact.created" && item.payload.source === "engine")).toEqual([]);
+    expect((await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine")).toEqual([]);
   });
 });
 

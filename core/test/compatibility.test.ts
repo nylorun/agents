@@ -169,9 +169,10 @@ describe("Wave 0 schemas", () => {
 });
 
 describe("checkCompatibility", () => {
-  it("serves protocol 19 clients only; they require workspaces and pinned sessions", () => {
-    expect(PROTOCOL_VERSION).toBe(19);
-    expect(HOST_PROTOCOL).toMatchObject({ min: 19, max: 19 });
+  it("serves protocol 19 and 20 clients; they require workspaces and pinned sessions", () => {
+    // Protocol 20 renamed session events; a protocol 19 client still reads the old names.
+    expect(PROTOCOL_VERSION).toBe(20);
+    expect(HOST_PROTOCOL).toMatchObject({ min: 19, max: 20 });
     // Protocol 8 clients require the Management API (key roles); protocol 9 clients the OAuth
     // resource server's 401 challenges; protocol 12 clients model inputs; protocol 13 clients the
     // flat manifest (v7); protocol 15 clients the harness boundary; protocol 17 the session queue;
@@ -209,7 +210,8 @@ describe("checkCompatibility", () => {
       expect(HOST_PROTOCOL.features).not.toContain(removed);
     for (const kept of ["sandbox-pods", "environment-disk-versions", "steer", "remove-tools", "flows-as-tools"])
       expect(HOST_PROTOCOL.features).toContain(kept);
-    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20])
+    expect(checkCompatibility({ version: 20, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21])
       expect(checkCompatibility({ version, required: [] }, HOST_PROTOCOL)).toMatchObject({
         ok: false,
         reason: "version",

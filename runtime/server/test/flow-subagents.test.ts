@@ -85,7 +85,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     const summary = "summary of Original request:\nWhy is the sky blue?\n\nnotes on Why is the sky blue?";
     expect(last.payload.output).toBe(`lead heard: ${JSON.stringify(summary)}`);
 
-    const linked = events.find((e) => e.sessionId === session.id && e.type === "node.agent")!;
+    const linked = events.find((e) => e.sessionId === session.id && e.type === "flow.stage_session_opened")!;
     expect(linked.payload.path).toBe("lead/research");
     const flowSession = linked.payload.sessionId as string;
     // The flow's own session: a workflow session whose agents are linked in turn.
@@ -102,13 +102,13 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
       flowEvents.push({ type: event.type, payload: event.payload });
       if (event.type === "turn.completed" || event.type === "turn.failed") break;
     }
-    expect(flowEvents.filter((e) => e.type === "node.agent").map((e) => e.payload.path)).toEqual([
+    expect(flowEvents.filter((e) => e.type === "flow.stage_session_opened").map((e) => e.payload.path)).toEqual([
       "searcher",
       "summarizer",
     ]);
     expect(flowEvents.at(-1)?.payload.output).toBe(summary);
     expect(events.filter((e) => e.sessionId === session.id).map((e) => e.type)).toEqual(
-      expect.arrayContaining(["delegation.started", "delegation.completed"])
+      expect.arrayContaining(["subagent.started", "subagent.completed"])
     );
   });
 
@@ -180,7 +180,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
 
     let flowSession: string | undefined;
     for await (const event of session.observe()) {
-      if (event.type === "node.agent") {
+      if (event.type === "flow.stage_session_opened") {
         flowSession = (event.payload as { sessionId: string }).sessionId;
         break;
       }

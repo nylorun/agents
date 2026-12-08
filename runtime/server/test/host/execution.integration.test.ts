@@ -297,7 +297,7 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     });
     await b.host.start();
     await until(() => view(runtimeB), (v) => v.status === "uncertain", "uncertain", 20_000);
-    expect(count(await types(runtimeB), "effect.uncertain")).toBe(1);
+    expect(count(await types(runtimeB), "turn.uncertain")).toBe(1);
     await until(
       () => stored(runtimeB),
       (s) => s.session.owner === null,
@@ -313,7 +313,7 @@ describe.skipIf(!STACK_ENABLED)("Host execution on Restate", () => {
     await sleep(300);
     const events = await types(runtimeB);
     expect(events).not.toContain("turn.completed");
-    expect(count(events, "effect.uncertain")).toBe(1);
+    expect(count(events, "turn.uncertain")).toBe(1);
     expect(model.calls).toBe(1);
     expect((await stored(runtimeB)).session).toMatchObject({ status: "uncertain", owner: null });
   });

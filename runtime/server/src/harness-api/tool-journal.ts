@@ -16,7 +16,7 @@
  * Spans. `tool.completed` also carries the call's effect id, the Tool Gate's own start
  * and end of its last send (`gate`, from its `tool_crossings` row: MCP calls through
  * the gateway, while the row is kept), and what the tool policy did when it did more than allow
- * (`policy`). A flow's tool stage, which names no tool call, ends in `node.completed` instead.
+ * (`policy`). A flow's tool stage, which names no tool call, ends in `flow.stage_completed` instead.
  */
 import type { EventPayload, EventWriter } from "@nylorun/core/contracts";
 import { pluginOf, type AgentManifest, type PluginLabel } from "@nylorun/core/define";
@@ -25,6 +25,7 @@ import { isFlowToolEffect } from "../core/flow-host.js";
 import type { Session } from "../tenant/context.js";
 import {
   toolCompleted,
+  toolIds,
   type GateTimes,
   type ToolCallFacts,
   type ToolCallKind,
@@ -146,6 +147,40 @@ export function firstSend(kind: ToolCallPlace, now = new Date()): ToolRowFacts {
   return { ...kind, attempts: 1, startedAt: now.toISOString() };
 }
 
+/**
+ * Writes `tool.started` for `row`, a call about to be sent (or, for a question to a person, asked):
+ * the same ids, name and place its `tool.completed` will carry. A flow's tool stage, which names no
+ * tool call, has none.
+ */
+export async function recordToolStarted(
+  t: Tx,
+  s: Pick<Session, "id">,
+  row: ToolRow,
+  writer?: EventWriter,
+): Promise<void> {
+  const request = row.request as HostEffect;
+  if (request.kind !== "tool" || isFlowToolEffect(request)) return;
+  const ids = toolIds(request.context);
+  if (!("callId" in ids) || request.toolName === undefined) return;
+  await t.event(
+    s.id,
+    request.turnId,
+    "tool.started",
+    {
+      ...ids,
+      effectId: request.effectId,
+      toolName: request.toolName,
+      ...(row.toolKind === undefined ? {} : { kind: row.toolKind }),
+      ...(row.server === undefined ? {} : { server: row.server }),
+      ...(row.tool === undefined ? {} : { tool: row.tool }),
+      ...(row.skill === undefined ? {} : { skill: row.skill }),
+      ...(row.plugin === undefined ? {} : { plugin: row.plugin }),
+      ...(request.agent ? { agent: request.agent } : {}),
+    } as EventPayload<"tool.started">,
+    writer,
+  );
+}
+
 /** A failed outcome the Runtime gives a call a crash interrupted: it may have run. */
 export function interrupted(message: string) {
   return { kind: "failed", code: "tool.interrupted", message, retryable: false };
@@ -202,7 +237,7 @@ async function gateOf(t: Tx, row: ToolRow): Promise<GateTimes | undefined> {
 
 /**
  * Settles a tool row with `value` (`completed`) or as `cancelled`, and writes its one
- * `tool.completed` (an agent's tool call), or `node.completed` (a flow's tool stage,
+ * `tool.completed` (an agent's tool call), or `flow.stage_completed` (a flow's tool stage,
  * which names no call). Writes `row`.
  */
 export async function settleToolRow(
@@ -229,7 +264,7 @@ export async function settleToolRow(
     await t.event(
       s.id,
       request.turnId,
-      "node.completed",
+      "flow.stage_completed",
       {
         path: request.path!,
         kind: row.toolKind ?? "http",

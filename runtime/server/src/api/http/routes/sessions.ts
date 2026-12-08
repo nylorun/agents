@@ -12,6 +12,7 @@ import {
   PutSessionRequestSchema,
   SESSION_STATUSES,
   SessionCommandSchema,
+  protocol19Event,
 } from "@nylorun/core/contracts";
 import { handleSessionSandboxTool, SandboxRouteError } from "../../../core/sandbox-routes.js";
 import { requestTraceContext } from "../../../telemetry/http.js";
@@ -39,7 +40,7 @@ import { loadSession, sessionOf, type TenantContext } from "../../../tenant/cont
 import type { SessionAccess } from "../../../tenant/context.js";
 import { fail } from "../../../tenant/http.js";
 import { sandboxRouteDeps } from "../../../tenant/agents.js";
-import { readHistory, requestCursor, streamHolderOf, streamSessionEvents } from "../../../tenant/session-streams.js";
+import { isProtocol19, readHistory, requestCursor, streamHolderOf, streamSessionEvents } from "../../../tenant/session-streams.js";
 import {
   deleteSessionsByMetadata,
   listSessions,
@@ -421,7 +422,11 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
       const cursor = await sessionBelow(ctx, c.env.incoming, id, accessOf(scope));
       const { limit: asked } = parseQuery(pageQuery.pick({ limit: true }), { limit: c.req.query("limit") });
       const limit = asked === undefined ? undefined : await pageSize(ctx, asked);
-      return jsonResponse(200, await readHistory(ctx, id, cursor, c.req.query("agent"), limit));
+      const page = await readHistory(ctx, id, cursor, c.req.query("agent"), limit);
+      return jsonResponse(
+        200,
+        isProtocol19(c.env.incoming) ? { ...page, items: page.items.map(protocol19Event) } : page,
+      );
     },
   );
 

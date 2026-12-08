@@ -184,9 +184,9 @@ describe("SessionClient.observe follow", () => {
                   turnId: "t1",
                   cursor: "1",
                   ...envelope("2026-01-01T00:00:00.000Z"),
-                  type: "node.agent",
+                  type: "flow.stage_session_opened",
                   payload: {
-                    type: "node.agent",
+                    type: "flow.stage_session_opened",
                     path: "polish/writer",
                     sessionId: "agent-1",
                     turnId: "at1",
@@ -202,8 +202,8 @@ describe("SessionClient.observe follow", () => {
                   turnId: "t1",
                   cursor: "2",
                   ...envelope("2026-01-01T00:00:02.000Z"),
-                  type: "node.completed",
-                  payload: { type: "node.completed", path: "polish/writer" },
+                  type: "flow.stage_completed",
+                  payload: { type: "flow.stage_completed", path: "polish/writer" },
                 },
               },
             ],
@@ -243,8 +243,8 @@ describe("SessionClient.observe follow", () => {
         break;
       }
     }
-    expect(seen).toContain("wf:node.agent");
+    expect(seen).toContain("wf:flow.stage_session_opened");
     expect(seen).toContain("agent-1:turn.completed");
-    expect(seen).toContain("wf:node.completed");
+    expect(seen).toContain("wf:flow.stage_completed");
   });
 });

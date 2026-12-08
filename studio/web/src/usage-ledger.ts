@@ -357,7 +357,7 @@ export function compactionsOf<C extends LedgerCall>(calls: readonly ContextCall<
 
 export type SubagentRow = Readonly<{
   path: string;
-  /** Its runs: `delegation.started` events for it, else the delegations its calls name. */
+  /** Its runs: `subagent.started` events for it, else the delegations its calls name. */
   runs: number;
   calls: number;
   peakContext: number;
@@ -372,7 +372,7 @@ export function subagentsOf<C extends LedgerCall>(
 ): SubagentRow[] {
   const started = new Map<string, number>();
   for (const event of events) {
-    if (event.type !== "delegation.started") continue;
+    if (event.type !== "subagent.started") continue;
     const path = agentOf(event)?.path;
     if (path) started.set(path, (started.get(path) ?? 0) + 1);
   }

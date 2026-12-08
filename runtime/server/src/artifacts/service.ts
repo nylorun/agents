@@ -8,7 +8,7 @@
  *   `./quota.ts`: the Tenant's, and a session's Environment's when its manifest sets one):
  *   nothing is buffered whole, and a body past a limit stores nothing (`413 limit_exceeded`).
  * - **Postgres is the commit point.** One transaction writes the version row and, for a session's
- *   artifact, its `artifact.created` or `artifact.version.created` event through the record
+ *   artifact, its `file.created` or `file.version_created` event through the record
  *   module, after re-checking each total under the quota lock. Until it commits the object
  *   is garbage, and a failed commit deletes it.
  * - **Access mirrors sessions.** An application principal reaches every artifact. A request acting
@@ -362,7 +362,7 @@ export async function uploadArtifact(
         await t.event(
           session.id,
           input.turnId ?? null,
-          version.version === 1 ? "artifact.created" : "artifact.version.created",
+          version.version === 1 ? "file.created" : "file.version_created",
           {
             artifactId: row.id,
             kind: "file",
@@ -468,7 +468,7 @@ export async function folderContent(
 
 /**
  * Deletes the artifact and every version: its rows and, for a session's artifact, its
- * `artifact.deleted` event in one transaction, then its bytes. A folder's content-addressed
+ * `file.deleted` event in one transaction, then its bytes. A folder's content-addressed
  * files go too, those no other version names, under the quota lock (`folders.ts`). An
  * Environment's disk artifact is refused: its own routes delete its versions.
  */
@@ -488,7 +488,7 @@ export async function deleteArtifact(
     const keys = await queueBlobDeletions(t, await t.deleteArtifact(row.id));
     await collectContent(ctx.blobs, t, content);
     if (row.sessionId !== null)
-      await t.event(row.sessionId, null, "artifact.deleted", { artifactId: row.id, name: row.name });
+      await t.event(row.sessionId, null, "file.deleted", { artifactId: row.id, name: row.name });
     return keys;
   });
   await drainDeletions(ctx, { keys });

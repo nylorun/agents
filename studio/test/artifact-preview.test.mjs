@@ -67,7 +67,7 @@ test("selection cancellation unblocks a held preview read", async () => {
 
 test("artifact links preserve explicit versions and round-trip ids; no guessed latest version", () => {
   const event = {
-    type: "command.message",
+    type: "message.user",
     payload: {
       parts: [
         { type: "file", artifactId: "a/b", version: 2 },
@@ -81,13 +81,13 @@ test("artifact links preserve explicit versions and round-trip ids; no guessed l
   ]);
   assert.deepEqual(
     artifactReferences({
-      type: "command.message",
+      type: "message.user",
       payload: { parts: [{ type: "file", artifactId: "a", version: 3, name: "chart.png" }] },
     }),
     [{ artifactId: "a", version: 3, name: "chart.png" }],
   );
   const created = {
-    type: "artifact.version.created",
+    type: "file.version_created",
     payload: { artifactId: "a", version: 1, name: "Report" },
   };
   assert.deepEqual(artifactReferences(created), [
@@ -95,7 +95,7 @@ test("artifact links preserve explicit versions and round-trip ids; no guessed l
   ]);
   assert.deepEqual(
     artifactReferences({
-      type: "command.message",
+      type: "message.user",
       payload: { parts: [{ type: "file", artifactId: "a", version: 1 }, { type: "file", artifactId: "a", version: 1 }] },
     }),
     [{ artifactId: "a", version: 1, name: "a" }],

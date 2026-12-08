@@ -291,7 +291,7 @@ What an intent carries:
     (`delivery: "steer"`, Host feature `steer`), asked before a step. Input `{step}`, context
     `{turnId, stepNumber}`, an effect id of the segment such as `…:inputs:step:<n>`. Core takes
     the session's steered messages whose turn request is the running turn's, writes each one's
-    `command.message` and one `queue.taken {turnId, queuedMessageIds, step}`, and answers
+    `message.user` and one `queue.taken {turnId, queuedMessageIds, step}`, and answers
     `completed` with `{value: {events}}` at once: each message's input as it was sent (a string,
     `{text, metadata?}` or `{content, metadata?}`, as `checkpoint.input` has), in order, or none.
     It journals the answer, empty or not, so a replay takes the same. Write each as an `input`
@@ -374,7 +374,7 @@ helpers `readArtifact`, `openArtifactWrite` and `writeArtifactBytes` in
   already written answers `{status: "written", created: false}` with that version, and sends
   nothing more. Our harness uses a tool call's effect id as its key.
 - **Provenance.** `effectId` names a tool effect of the run's turn, journaled first. The
-  artifact's `artifact.created` (or `artifact.version.created`) event then carries that call's
+  artifact's `file.created` (or `file.version_created`) event then carries that call's
   `callId`, which core reads from its journal. Any other effect is `invalid`.
 - **Ends.** An upload your run leaves open ends with the run, and nothing of it is stored.
   `abort` ends one now, and answers `aborted` for one already gone.
@@ -400,8 +400,8 @@ by file:
 - **Unchanged.** A version whose files are the folder's latest is not added: `written` with
   `created: false` and `unchanged: true` names that version.
 - Our engine's outputs folder writes one at each completed turn's end, keyed `outputs:<turnId>`,
-  and claims `artifact.export.skipped` (`{name, reason, message, limit?, path?}`) or
-  `artifact.export.failed` (`{name, message}`) with `event` when it stores nothing.
+  and claims `file.export_skipped` (`{name, reason, message, limit?, path?}`) or
+  `file.export_failed` (`{name, message}`) with `event` when it stores nothing.
 - Our engine's `update_plan` claims `plan.updated` (`{steps: [{label, state, note?}]}`, the whole
   plan, at most 20 steps, labels of 120 and notes of 280 characters) with `event`, for the run's
   turn, in a turn whose `nylorun` server doesn't list it; when it does, core records it as it
@@ -472,7 +472,7 @@ A tool's answer can be far larger than one record entry. Fitting it is the harne
   `limits.recordEntryBytes` as JSON. A step's results are one `tool-results` entry, so they
   share it.
 - **Spill the rest.** Store what does not fit as file artifacts with `artifact.write` (§4b),
-  with the call's `effectId`, so `artifact.created` names the call. Report a preview the model
+  with the call's `effectId`, so `file.created` names the call. Report a preview the model
   can act on, and let it read the rest (ours: `read_artifact`).
 - **Key each store by the call.** A crash can run a call again, and the gate answers it with
   the same bytes. A key made from the effect id and the bytes' hash writes nothing new then.
@@ -668,7 +668,7 @@ sets `harness.memory.index: false`), and one optional field came with it, `turn.
 so no other v5 harness sees it; all within v5: `harness-api/v5.2.json`. Agent triggers added the `runtime`
 operation `triggers` and `turn.start.agent.triggers` (`true` when the session's version declares
 `harness.engine.triggers`: offer the root agent a tool whose calls name that target, or none), which
-a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`. The `runtime` operations `update_plan`, `ask` and `request_connection` (§4), which core serves only in a turn whose `nylorun` server lists them, so a v5 harness that calls none of them is unchanged, came with `harness-api/v5.10.json`.
+a v5 harness may ignore: it offers no tool, and core receives no such call: `harness-api/v5.3.json`. Steering added the effect kind `inputs` (§4): a v5 harness that never asks for it is unchanged, and its turn's steered messages start the next turn: `harness-api/v5.4.json`. Model-only artifacts added `audience: "model"` to `artifact.write`'s `begin` (§4b), which core accepts and only our own engine sends: `harness-api/v5.5.json`. Computers added `routing.sandbox.computer` and the request `computer.open` (§9b), which a v5 harness never sees unless the Tenant's pod Agents are computers: `harness-api/v5.6.json`. The request `computer.current` (§9b), which only a harness that drives computers sends, came with `harness-api/v5.7.json`. `turn.start.role`, the session's role, which the Runtime sends only to our own harness, came with `harness-api/v5.8.json`. The request `tenants`, which our harness sends to learn the hosted Tenants it connects to as well, and the join's `tenantId`, came with `harness-api/v5.9.json`. The `runtime` operations `update_plan`, `ask` and `request_connection` (§4), which core serves only in a turn whose `nylorun` server lists them, so a v5 harness that calls none of them is unchanged, came with `harness-api/v5.10.json`. Protocol 20 renamed the claims `environment.state` (now `sandbox.starting`, `sandbox.running` or `sandbox.stopped`, by its `state`), `environment.exec` (`sandbox.command_completed`) and `artifact.export.skipped` and `artifact.export.failed` (`file.export_skipped`, `file.export_failed`); core still accepts the old names and records them under the new ones, so a v5 harness that sends them is unchanged: `harness-api/v5.11.json`.
 The Runtime's plugins (`agent-folder/3`) changed no message: `turn.start.loop` may carry `ask: true` (offer the root agent a
 question tool whose first call is `interaction-required`, kind `response`, metadata
 `{kind: "question", choices?, why?}`, shown over A2A as a question), and a manifest's
@@ -720,7 +720,7 @@ What v4 changed (protocol 15, the harness boundary):
   `recordEntryBytes`; spill with `artifact.write` (§5b);
 - workspace conventions are the harness's: core mounts no skill folder and exports no outputs.
   `artifact.write` gained a folder mode (`kind: "folder"`, `file`, `refused`, `unchanged`) and
-  `limits.folderEntries`; `artifact.export.skipped` and `artifact.export.failed` are claims;
+  `limits.folderEntries`; `file.export_skipped` and `file.export_failed` are claims;
   `workspace.read`'s listing and bytes calls are gone (§4b, §10);
 - compaction is an explicit transcript edit (`kind: "compaction"`) naming its summary calls,
   which say `purpose: "summary"`; `context.compacted` has no `partial` (§6);

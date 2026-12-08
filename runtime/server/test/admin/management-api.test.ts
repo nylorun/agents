@@ -52,7 +52,7 @@ async function startHost() {
     (
       await fetch(`${runtime.url}${path}`, {
         method,
-        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: "19" },
+        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: "20" },
       })
     ).status;
   return { ...runtime, admin, managementKey, status };
@@ -152,7 +152,7 @@ describe("the Management API's groups", () => {
         method,
         headers: {
           authorization: `Bearer ${host.applicationKey}`,
-          [PROTOCOL_HEADER]: "19",
+          [PROTOCOL_HEADER]: "20",
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
