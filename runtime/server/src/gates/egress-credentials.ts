@@ -58,6 +58,17 @@ export type EgressCredentialRelease =
 /** A request's headers as the sandbox sent them: lowercase names (`IncomingMessage.headers`). */
 export type EgressRequestHeaders = Readonly<Record<string, string | readonly string[] | undefined>>;
 
+/**
+ * In place of a request's headers when they can't be read: the keys provider's decide route on
+ * Agent Substrate, whose egress asks for a keyed host's header without the request. A host keyed
+ * only for a variable the workspace can't use is then taken to send its stand-in, since nothing
+ * else reaches it (`sandbox/pods/keys.ts`).
+ */
+export const HEADERS_UNSEEN = "unseen" as const;
+
+/** A request's headers, or `HEADERS_UNSEEN`. */
+export type EgressReleaseHeaders = EgressRequestHeaders | typeof HEADERS_UNSEEN;
+
 export interface EgressCredentials {
   /** Whether an `environment_secret` of a live session on the sandbox is bound to `host`. */
   bound(sandboxId: string, host: string): Promise<boolean>;
@@ -65,7 +76,7 @@ export interface EgressCredentials {
    * The header to set on one request, read from the vault each time; `headers` are the request's
    * own, which may decide that it is refused.
    */
-  release(sandboxId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
+  release(sandboxId: string, host: string, headers?: EgressReleaseHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
    * value may be set on `host` (on 443, inside the Tenant's egress ceiling): `true`, the gate lets

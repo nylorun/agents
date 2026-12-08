@@ -90,6 +90,15 @@ own install, with
 `enable` checks that and never changes Substrate's install. Without it, `enable` says keys are
 off, and a keyed host gets the secret's stand-in, not its value.
 
+The keyed hosts are read each time a sandbox starts, resumes or resets: the hosts of its
+workspace's secrets, those the outside credential source lists for the agent's owner and, with
+a credential provider for sessions, the exact hosts of the variables the workspace's sessions see
+(a `*.example.com` host can't be keyed one by one). A host that only a variable the workspace
+can't use lists is keyed too unless `network.allowedHosts` allows it: Substrate's egress shows
+the keys provider no request, so every request to that host is refused with `403` and the session
+gets a [`credential.missing`](../run/events.md#egress-payloads) event naming the variable. A
+variable or vault attached after the sandbox started reaches its rules at its next resume.
+
 ## Wakes and suspends
 
 A sandbox that is idle for its idle time (the Tenant's `limits.idle`, or the agent version's

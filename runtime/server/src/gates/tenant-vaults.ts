@@ -28,7 +28,7 @@ import {
   type SessionCredentialSource,
 } from "../vault/sources.js";
 import type { CredentialProvider, SessionVariable, UnavailableSessionVariable } from "./credential-provider.js";
-import type { EgressCredentialRelease, EgressRequestHeaders } from "./egress-credentials.js";
+import { HEADERS_UNSEEN, type EgressCredentialRelease, type EgressReleaseHeaders } from "./egress-credentials.js";
 import { egressAllows } from "./egress.js";
 import { sessionEgressRecorder, type EgressRequestFacts } from "./egress-request.js";
 import { credentialMissingRecorder, type CredentialMissingReport } from "./credential-missing.js";
@@ -67,9 +67,10 @@ export interface TenantVault {
    * The header set on one request to `host`: an `environment_secret` of the workspace's vault
    * bound to it, else the variable of a session running there whose value the credential provider
    * may set on `host` (when it answers sessions'). `headers` are the request's own, as the sandbox
-   * sent them: a request that sends the stand-in of a variable the workspace can't use is refused.
+   * sent them, or `HEADERS_UNSEEN` (the decide route): a request that sends the stand-in of a
+   * variable the workspace can't use is refused.
    */
-  releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressRequestHeaders): Promise<EgressCredentialRelease>;
+  releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressReleaseHeaders): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running in the workspace has a variable from the credential provider whose
    * value may be set on `host` (`true`: egress-gate lets it through on 443 and sets it), or only one
@@ -295,7 +296,8 @@ export async function sessionVariableFor(
  * Whether a request's `header` sends the stand-in a provider variable is set to, as a whole value
  * or a part of one (`Bearer nylorun_managed`).
  */
-function sendsStandIn(headers: EgressRequestHeaders | undefined, header: string): boolean {
+function sendsStandIn(headers: EgressReleaseHeaders | undefined, header: string): boolean {
+  if (headers === HEADERS_UNSEEN) return true;
   const sent = headers?.[header.toLowerCase()];
   const values = sent === undefined ? [] : Array.isArray(sent) ? sent : [sent];
   return values.some((value) => value.includes(ENVIRONMENT_SECRET_SENTINEL));
@@ -325,7 +327,7 @@ export async function releaseSessionVariable(
   sessionIds: readonly string[],
   host: string,
   missing?: CredentialMissingReport,
-  headers?: EgressRequestHeaders,
+  headers?: EgressReleaseHeaders,
 ): Promise<EgressCredentialRelease> {
   const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
   if (!found) return { status: "none" };

@@ -75,6 +75,7 @@ import { defined, instruments } from "../telemetry/telemetry.js";
 import {
   CONNECT_ESTABLISHED,
   credentialTerminator,
+  HEADERS_UNSEEN,
   type EgressCredentials,
   type EgressFence,
   type EgressTally,
@@ -645,8 +646,12 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
   const decideRoute = egressDecideHandler({
     ...(options.keysToken ? { token: options.keysToken } : {}),
     sandboxes: { live: (sandboxId) => sandboxes.live(sandboxId) },
+    // The egress sends no request here: a host keyed only for a variable the workspace can't use
+    // is refused and named (`HEADERS_UNSEEN`).
     release: (sandboxId, host) =>
-      options.credentials ? options.credentials.release(sandboxId, host) : Promise.resolve({ status: "none" as const }),
+      options.credentials
+        ? options.credentials.release(sandboxId, host, HEADERS_UNSEEN)
+        : Promise.resolve({ status: "none" as const }),
     ...(options.provider ? { provider: options.provider } : {}),
     logger,
   });

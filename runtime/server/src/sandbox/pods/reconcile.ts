@@ -20,6 +20,7 @@ import type { TenantContext } from "../../tenant/context.js";
 import { DEFAULT_SANDBOX_IMAGE } from "../policy.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../tenant-config.js";
 import { podSandboxSpecOf } from "../resolve.js";
+import { resolveNetwork } from "../policy.js";
 import { sha256Hex } from "../join.js";
 import { recoverLostVolume, renewRefusedVolume } from "../../artifacts/disk.js";
 import type { PodStatus } from "./client.js";
@@ -134,6 +135,7 @@ export async function reconcileSandbox(
         sandboxId,
         ...(row.ownerUserId === undefined ? {} : { owner: row.ownerUserId }),
         ...(config.limits?.network === undefined ? {} : { ceiling: config.limits.network }),
+        network: resolveNetwork(podSandboxSpecOf(row.applied, effectiveSandboxConfig(config).limits.idle)),
       });
     } catch (error) {
       ctx.config.logger.warn("sandbox keys unread", {
