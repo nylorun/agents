@@ -323,14 +323,11 @@ async function ensurePrimary(
   if (!isTenantId(tenantId)) throw new Error(`Invalid Tenant id: ${tenantId}`);
   if (!create.name) throw new Error("A Tenant needs a name");
   const createdAt = now().toISOString();
-  await tx.insert(tenant).values({
-    id: tenantId,
-    name: create.name,
-    createdAt,
-    updatedAt: createdAt,
-    schemaVersion: migrated.to,
-    primary: true,
-  });
+  // Named columns only: a test opens a database with fewer migrations than this Runtime ships, whose
+  // `tenant` lacks later columns (an insert of the table's every column would name them).
+  await tx.execute(sql`
+    INSERT INTO ${tenant} (id, name, created_at, updated_at, schema_version, "primary")
+    VALUES (${tenantId}, ${create.name}, ${createdAt}, ${createdAt}, ${migrated.to}, true)`);
   return { tenantId, created: true };
 }
 
@@ -420,17 +417,40 @@ export async function createHostedTenant(
 }
 
 /** Every Tenant's envelope, the Host's own first, then by id. */
-export async function listTenants(pool: Sql | Database): Promise<(TenantEnvelope & { primary: boolean })[]> {
+export async function listTenants(
+  pool: Sql | Database,
+): Promise<(TenantEnvelope & { primary: boolean; turnsRefused: string | null })[]> {
   const db = typeof pool === "function" ? database(pool) : pool;
   const rows = await inTenant(db, ALL_TENANTS, (tx) =>
     tx
-      .select({ ...ENVELOPE, primary: tenant.primary })
+      .select({ ...ENVELOPE, primary: tenant.primary, turnsRefused: tenant.turnsRefused })
       .from(tenant)
       .orderBy(desc(tenant.primary), asc(tenant.id)),
   ).catch((error: unknown) => {
     throw driverError(error);
   });
-  return rows.map(({ primary, ...row }) => ({ ...envelopeOf(row), primary }));
+  return rows.map(({ primary, turnsRefused, ...row }) => ({ ...envelopeOf(row), primary, turnsRefused }));
+}
+
+/**
+ * Refuses hosted Tenant `tenantId` new turns, saying why (`reason`), or allows them again
+ * (`null`). False when there is no such hosted Tenant. Turn starts read it in their transaction
+ * (`Tx.turnsRefused`), so it holds from the next one on every process.
+ */
+export async function setTurnsRefused(pool: Sql, tenantId: string, reason: string | null): Promise<boolean> {
+  const db = database(pool);
+  try {
+    const rows = await inTenant(db, tenantId, (tx) =>
+      tx
+        .update(tenant)
+        .set({ turnsRefused: reason, updatedAt: new Date().toISOString() })
+        .where(and(eq(tenant.id, tenantId), eq(tenant.primary, false)))
+        .returning({ id: tenant.id }),
+    );
+    return rows.length > 0;
+  } catch (error) {
+    throw driverError(error);
+  }
 }
 
 /**

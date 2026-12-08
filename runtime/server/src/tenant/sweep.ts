@@ -47,7 +47,9 @@
  *    turn start of every session queue an Agent's refusal left waiting is tried again
  *    (`retryQueuedStarts`); a message past the Runtime limit `queuedStartMs` fails
  *    (`queue.failed`). The end of a disk copy tries its Agent's sessions at once.
- * 8. **Hooks.** Callbacks registered with `ctx.onSweep`.
+ * 8. **Turn ends.** At most every `sweep.turnEndPruneMs`, the turn ends a session's delete kept
+ *    for the turn-end export are deleted once older than `sweep.turnEndRetentionMs`.
+ * 9. **Hooks.** Callbacks registered with `ctx.onSweep`.
  *
  * Every step runs one transaction per session it changes (a linked agent and its workflow
  * share one, child first), so the sweep follows the lock order in `store/types.ts`. A failing
@@ -92,7 +94,7 @@ import type { OutboxRequest } from "../store/types.js";
  */
 const passes = new WeakMap<
   TenantContext,
-  { orphansAt?: number; orphansAfter?: string; podsAt?: number; queuesAt?: number }
+  { orphansAt?: number; orphansAfter?: string; podsAt?: number; queuesAt?: number; turnEndsAt?: number }
 >();
 
 type Step = [name: string, run: () => Promise<unknown>];
@@ -108,6 +110,8 @@ export async function sweep(ctx: TenantContext): Promise<void> {
     pass.orphansAfter !== undefined ||
     now.getTime() - pass.orphansAt >= hostTuning().sweep.orphanScanMs;
   const checkPods = pass.podsAt === undefined || now.getTime() - pass.podsAt >= hostTuning().sweep.orphanScanMs;
+  const pruneTurnEnds =
+    pass.turnEndsAt === undefined || now.getTime() - pass.turnEndsAt >= hostTuning().sweep.turnEndPruneMs;
   const retryQueues = pass.queuesAt === undefined || now.getTime() - pass.queuesAt >= hostTuning().sweep.queueRetryMs;
   const steps: Step[] = [
     ["outbox", () => deliverOutbox(ctx, first ? 0 : hostTuning().sweep.outboxGraceMs)],
@@ -161,6 +165,21 @@ export async function sweep(ctx: TenantContext): Promise<void> {
       () =>
         ctx.store.tx((t) => t.pruneSignals(new Date(now.getTime() - hostTuning().sweep.signalRetentionMs))),
     ],
+    ...(pruneTurnEnds
+      ? [
+          [
+            "turn-ends",
+            async () => {
+              pass.turnEndsAt = now.getTime();
+              const before = new Date(now.getTime() - hostTuning().sweep.turnEndRetentionMs);
+              const batch = hostTuning().sweep.batchSize;
+              // Batch after batch, within the pass's budget.
+              const until = Date.now() + hostTuning().sweep.drainBudgetMs;
+              while ((await ctx.store.tx((t) => t.pruneTurnEnds(before, batch))) === batch && Date.now() < until);
+            },
+          ] satisfies Step,
+        ]
+      : []),
     ...(retryQueues
       ? [
           [

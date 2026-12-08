@@ -613,6 +613,9 @@ async function beginMessageTurn(
   id: string,
   messages: readonly TurnMessage[]
 ): Promise<LiveEvent> {
+  // The Host refused the Tenant new turns (an operator's billing): no turn starts until it allows them.
+  const refused = await t.turnsRefused();
+  if (refused !== null) return fail(402, refused, { code: "turns_refused" });
   const turnId = randomUUID();
   const first = messages[0]!;
   let checkpoint: Session["checkpoint"];
@@ -699,7 +702,9 @@ const RETRIED_REFUSALS: ReadonlySet<string> = new Set(["workspace_busy", "worksp
 const retried = (error: HttpError): boolean =>
   error.status === 429 ||
   error.status === 503 ||
-  (error.status === 409 && RETRIED_REFUSALS.has(error.rejection.code ?? ""));
+  (error.status === 409 && RETRIED_REFUSALS.has(error.rejection.code ?? "")) ||
+  // The Host refused the Tenant new turns: they wait until it allows them, as for a busy workspace.
+  (error.status === 402 && error.rejection.code === "turns_refused");
 
 /** A queued message row (`session_queue`). */
 type QueuedRow = Awaited<ReturnType<Tx["queuedMessages"]>>[number];

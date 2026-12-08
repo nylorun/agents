@@ -8,8 +8,8 @@ Generated from the snapshot; regenerate it when the snapshot changes. Each opera
 | --- | --- |
 | [Tenant](#tag-tenant) | 5 |
 | [Application keys](#tag-application-keys) | 3 |
-| [Tenants](#tag-tenants) | 4 |
-| [Models](#tag-models) | 13 |
+| [Tenants](#tag-tenants) | 6 |
+| [Models](#tag-models) | 14 |
 | [Tool policy](#tag-tool-policy) | 2 |
 | [Credential coverage](#tag-credential-coverage) | 1 |
 | [MCP servers](#tag-mcp-servers) | 1 |
@@ -130,7 +130,9 @@ Hosted Tenants: other Tenants in the Host's database, which the Host's own manag
 | [List the hosted Tenants](#list-the-hosted-tenants) | `GET /v1/tenants` |
 | [Create a hosted Tenant](#create-a-hosted-tenant) | `POST /v1/tenants` |
 | [Get a hosted Tenant](#get-a-hosted-tenant) | `GET /v1/tenants/{tenantId}` |
+| [Refuse or allow a hosted Tenant's new turns](#refuse-or-allow-a-hosted-tenants-new-turns) | `PATCH /v1/tenants/{tenantId}` |
 | [Delete a hosted Tenant](#delete-a-hosted-tenant) | `DELETE /v1/tenants/{tenantId}` |
+| [Export every Tenant's turn ends, in safe transaction order](#export-every-tenants-turn-ends-in-safe-transaction-order) | `GET /v1/tenants/turn-ends` |
 
 <a id="list-the-hosted-tenants"></a>
 
@@ -160,6 +162,16 @@ Creates a Tenant in the Host's database and opens it. Its management key and app
 GET /v1/tenants/{tenantId}
 ```
 
+<a id="refuse-or-allow-a-hosted-tenants-new-turns"></a>
+
+### Refuse or allow a hosted Tenant's new turns
+
+```http
+PATCH /v1/tenants/{tenantId}
+```
+
+With `turnsRefused`, the Tenant starts no new turn: a message, a queued message or a trigger that would start one is refused with `402 turns_refused` and the reason, until the Host sets it back to `null`. A turn that runs ends as it would.
+
 <a id="delete-a-hosted-tenant"></a>
 
 ### Delete a hosted Tenant
@@ -169,6 +181,16 @@ DELETE /v1/tenants/{tenantId}
 ```
 
 Cancels the Tenant's work, closes it and deletes every row it has. The Host's own Tenant is never deleted.
+
+<a id="export-every-tenants-turn-ends-in-safe-transaction-order"></a>
+
+### Export every Tenant's turn ends, in safe transaction order
+
+```http
+GET /v1/tenants/turn-ends
+```
+
+`GET /v1/tenant/turn-ends` across every Tenant of the Host's database, the Host's own among them, with one cursor: each event names its `tenantId`.
 
 <a id="tag-models"></a>
 
@@ -189,6 +211,7 @@ Model providers, their credentials, the model the Tenant uses, what each model r
 | [Get what the Tenant's model calls used](#get-what-the-tenants-model-calls-used) | `GET /v1/tenant/usage` |
 | [Export committed model calls in safe transaction order](#export-committed-model-calls-in-safe-transaction-order) | `GET /v1/tenant/calls/model` |
 | [Export every workspace's events in safe transaction order](#export-every-workspaces-events-in-safe-transaction-order) | `GET /v1/tenant/workspace-events` |
+| [Export the events that ended a turn, in safe transaction order](#export-the-events-that-ended-a-turn-in-safe-transaction-order) | `GET /v1/tenant/turn-ends` |
 | [Get the Tenant's model budgets](#get-the-tenants-model-budgets) | `GET /v1/tenant/budgets` |
 | [Set the Tenant's model budgets](#set-the-tenants-model-budgets) | `PUT /v1/tenant/budgets` |
 
@@ -291,6 +314,16 @@ GET /v1/tenant/workspace-events
 ```
 
 Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none.
+
+<a id="export-the-events-that-ended-a-turn-in-safe-transaction-order"></a>
+
+### Export the events that ended a turn, in safe transaction order
+
+```http
+GET /v1/tenant/turn-ends
+```
+
+Every `turn.completed`, `turn.failed` and `turn.cancelled` of the Tenant's sessions, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none.
 
 <a id="get-the-tenants-model-budgets"></a>
 

@@ -3602,6 +3602,13 @@
           },
           "schemaVersion": {
             "type": "integer"
+          },
+          "turnsRefused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the Tenant starts no new turn, as the Host said (`PATCH /v1/tenants/{tenantId}`); null while it may"
           }
         },
         "required": [
@@ -3609,7 +3616,8 @@
           "name",
           "createdAt",
           "updatedAt",
-          "schemaVersion"
+          "schemaVersion",
+          "turnsRefused"
         ],
         "additionalProperties": false
       },
@@ -3659,6 +3667,229 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "TurnEndsExport": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "nylorun.event/2"
+                  ]
+                },
+                "eventId": {
+                  "type": "string"
+                },
+                "tenantId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sessionId": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "turnId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "incarnation": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "epoch": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "cursor": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "client",
+                        "core",
+                        "model-gate",
+                        "tool-gate",
+                        "egress-gate",
+                        "sandboxes",
+                        "edge",
+                        "init",
+                        "controller",
+                        "loop",
+                        "supervisor",
+                        "harness",
+                        "evidence",
+                        "operator",
+                        "human",
+                        "api"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ]
+                },
+                "evidence": {
+                  "type": "string",
+                  "enum": [
+                    "observed",
+                    "measured",
+                    "attested",
+                    "claimed",
+                    "asserted"
+                  ]
+                },
+                "principal": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "application",
+                        "subject",
+                        "flow-host",
+                        "core",
+                        "trigger"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "trace": {
+                  "type": "object",
+                  "properties": {
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "spanId": {
+                      "type": "string"
+                    },
+                    "parentSpanId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "traceId",
+                    "spanId"
+                  ]
+                },
+                "visibility": {
+                  "type": "string",
+                  "enum": [
+                    "public",
+                    "internal",
+                    "restricted"
+                  ]
+                },
+                "retention": {
+                  "type": "string",
+                  "enum": [
+                    "full",
+                    "metadata"
+                  ]
+                },
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "payload": {}
+              },
+              "required": [
+                "schema",
+                "eventId",
+                "tenantId",
+                "sessionId",
+                "runId",
+                "turnId",
+                "incarnation",
+                "epoch",
+                "seq",
+                "cursor",
+                "time",
+                "schemaVersion",
+                "source",
+                "evidence",
+                "visibility",
+                "retention",
+                "type"
+              ]
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caughtUp": {
+            "type": "boolean"
+          },
+          "asOf": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "next",
+          "caughtUp",
+          "asOf"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateTenantRequest": {
+        "type": "object",
+        "properties": {
+          "turnsRefused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Refuse the Tenant new turns, saying why (its clients read it), or `null` to allow them again. A turn that runs ends as it would"
+          }
+        },
+        "required": [
+          "turnsRefused"
         ],
         "additionalProperties": false
       },
@@ -5743,6 +5974,119 @@
           }
         }
       },
+      "patch": {
+        "tags": [
+          "Tenants"
+        ],
+        "summary": "Refuse or allow a hosted Tenant's new turns",
+        "description": "With `turnsRefused`, the Tenant starts no new turn: a message, a queued message or a trigger that would start one is refused with `402 turns_refused` and the reason, until the Host sets it back to `null`. A turn that runs ends as it would. An operator's billing uses it when an organization runs out of credits.",
+        "security": [
+          {
+            "managementKey": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "management"
+        ],
+        "x-nylorun-scopes": "never",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The Tenant's id"
+            },
+            "required": true,
+            "description": "The Tenant's id",
+            "name": "tenantId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `19`"
+            },
+            "required": true,
+            "description": "The protocol version, `19`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostedTenant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid headers, path, body or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential, a key of the other API (`key_role_mismatch`), a key from a browser (`origin_rejected`) or a management key acting for a subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such hosted Tenant"
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Tenants"
@@ -5823,6 +6167,120 @@
           },
           "404": {
             "description": "No such hosted Tenant"
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenants/turn-ends": {
+      "get": {
+        "tags": [
+          "Tenants"
+        ],
+        "summary": "Export every Tenant's turn ends, in safe transaction order",
+        "description": "`GET /v1/tenant/turn-ends` across every Tenant of the Host's database, the Host's own among them, with one cursor: each event names its `tenantId`. Only the Host's own Tenant's management key, when the Host allows Tenants to be created.",
+        "security": [
+          {
+            "managementKey": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "management"
+        ],
+        "x-nylorun-scopes": "never",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "At most the Host's Runtime limit `exportPageItems`. Default 200, or that limit when it is lower"
+            },
+            "required": false,
+            "description": "At most the Host's Runtime limit `exportPageItems`. Default 200, or that limit when it is lower",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `19`"
+            },
+            "required": true,
+            "description": "The protocol version, `19`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A resumable page of turn ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnEndsExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A cursor this route did not give (`cursor_invalid`, `cursor_mismatch`)"
+          },
+          "401": {
+            "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential, a key of the other API (`key_role_mismatch`), a key from a browser (`origin_rejected`) or a management key acting for a subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
           },
           "426": {
             "description": "`Nylorun-Protocol` missing or unsupported",
@@ -7036,6 +7494,120 @@
           },
           "400": {
             "description": "An unknown event type, or a cursor read with other types (`invalid_request`, `cursor_invalid`)"
+          },
+          "401": {
+            "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential, a key of the other API (`key_role_mismatch`), a key from a browser (`origin_rejected`) or a management key acting for a subject",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenant/turn-ends": {
+      "get": {
+        "tags": [
+          "Models"
+        ],
+        "summary": "Export the events that ended a turn, in safe transaction order",
+        "description": "Every `turn.completed`, `turn.failed` and `turn.cancelled` of the Tenant's sessions, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. Each payload's `activeMs` is the time the turn worked, its waits for a person (`pausedMs`) left out. Deleting a session keeps its turn ends here for 35 days.",
+        "security": [
+          {
+            "managementKey": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "management"
+        ],
+        "x-nylorun-scopes": "never",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "A page holds at most the Tenant's Runtime limit `exportPageItems` (default 1000); a larger limit gets that many. Default 200, or that limit when it is lower"
+            },
+            "required": false,
+            "description": "A page holds at most the Tenant's Runtime limit `exportPageItems` (default 1000); a larger limit gets that many. Default 200, or that limit when it is lower",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `19`"
+            },
+            "required": true,
+            "description": "The protocol version, `19`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A resumable page of turn ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnEndsExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A cursor this route did not give (`cursor_invalid`, `cursor_mismatch`)"
           },
           "401": {
             "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",

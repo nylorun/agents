@@ -34,6 +34,7 @@ import { limitsInForce, readTenantLimits } from "../../tenant/limits.js";
 import { artifactView } from "../../artifacts/service.js";
 import { sandboxWorkspaceKey } from "../../sandbox/records.js";
 import { database, driverError, inTenant, type Transaction } from "./db.js";
+import { exportTurnEnds } from "./turn-ends.js";
 import { createPostgresReadClient, type PostgresClient } from "./connect.js";
 import { hostTuning } from "../../tuning.js";
 import { toolCallDuration, toolCallStatus } from "../../harness-api/tool-status.js";
@@ -569,6 +570,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           asOf: new Date().toISOString(),
         };
       }),
+    exportTurnEnds: (after, limit) => exportTurnEnds(db, tenantId, after, limit),
     exportAgentEvents: (after, types, limit) =>
       read(async (tx) => {
         // Filtered pages keep their own cursors: one read with other types is refused.
