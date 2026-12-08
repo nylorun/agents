@@ -101,6 +101,8 @@ export interface Session {
   pausedMs?: number;
   /** Since when the active turn waits paused; absent while it runs. */
   pausedAt?: string;
+  /** Its finished turns and the time they worked (`turn-timing.ts`); absent before the first. */
+  usage?: { turns: number; activeMs: number };
   /**
    * The trace context the active turn's message arrived with: its trace is the caller's,
    * and the context core hands on (to the harness, tools and sandbox commands) is in it.

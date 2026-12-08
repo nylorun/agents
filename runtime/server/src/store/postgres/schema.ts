@@ -142,6 +142,11 @@ export const tenant = nylorun.table(
     retiredGenerations: integer().array().notNull().default(sql`'{}'`),
     /** The Host's own Tenant: exactly one row. */
     primary: boolean().notNull().default(false),
+    /**
+     * Why the Tenant starts no new turn, when the Host refused them (`PUT /v1/tenants/{id}`), such
+     * as an operator's billing; null while it may. A turn that runs ends as it would.
+     */
+    turnsRefused: text(),
   },
   (t) => [
     uniqueIndex("tenant_one_primary").on(t.primary).where(sql`"primary"`),
@@ -1284,7 +1289,19 @@ export const sessionLogHeads = nylorunStreams.table("session_log_heads", {
   ],
 );
 
-/** The record of every session event, the `nylorun.event/2` envelope as written. */
+/**
+ * The types of the events that end a turn, which carry its `activeMs` (`tenant/turn-timing.ts`):
+ * the turn-end export (`GET /v1/tenant/turn-ends`) reads them, through the partial index
+ * `session_events_turn_ends`, and a session's delete keeps them (`TURN_END_RETENTION_MS`).
+ */
+export const TURN_END_TYPES = ["turn.completed", "turn.failed", "turn.cancelled"] as const;
+
+/**
+ * The record of every session event, the `nylorun.event/2` envelope as written. `txid` is the
+ * transaction that wrote the row (migration 0060): the turn-end export reads turn ends in its
+ * order, only below every transaction still running (`pg_snapshot_xmin`), as the model call
+ * export does. Rows written before that migration have none, and the export never reads them.
+ */
 export const sessionEvents = nylorunStreams.table(
   "session_events",
   {
@@ -1294,10 +1311,16 @@ export const sessionEvents = nylorunStreams.table(
     type: text().notNull(),
     body: jsonText().notNull(),
     committedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    txid: xid8().default(sql`pg_current_xact_id()`),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
-  (t) => [primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq, t.tenantId] })],
+  (t) => [
+    primaryKey({ name: "session_events_pkey", columns: [t.sessionId, t.seq, t.tenantId] }),
+    index("session_events_turn_ends")
+      .on(t.txid, t.tenantId, t.sessionId, t.seq)
+      .where(sql`${t.txid} IS NOT NULL AND ${t.type} IN ('turn.completed', 'turn.failed', 'turn.cancelled')`),
+  ],
 );
 
 /**

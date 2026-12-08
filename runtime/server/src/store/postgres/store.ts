@@ -1522,9 +1522,37 @@ class PostgresTx implements Tx {
     await db.delete(turns).where(eq(turns.sessionId, id));
     await db.delete(a2aPushes).where(eq(a2aPushes.sessionId, id));
     await db.delete(a2aPushConfigs).where(eq(a2aPushConfigs.sessionId, id));
-    await db.delete(sessionEvents).where(eq(sessionEvents.sessionId, id));
+    // Its turn ends stay for the turn-end export, so a meter that reads after the delete still
+    // has them; the sweep prunes them after `sweep.turnEndRetentionMs` (`pruneTurnEnds`).
+    await db
+      .delete(sessionEvents)
+      .where(
+        and(
+          eq(sessionEvents.sessionId, id),
+          or(isNull(sessionEvents.txid), sql`${sessionEvents.type} NOT IN ('turn.completed', 'turn.failed', 'turn.cancelled')`),
+        ),
+      );
     await db.delete(sessionLogHeads).where(eq(sessionLogHeads.sessionId, id));
     return deleted.length > 0;
+  }
+
+  async turnsRefused(): Promise<string | null> {
+    this.check();
+    const [row] = await this.db.select({ reason: tenant.turnsRefused }).from(tenant);
+    return row?.reason ?? null;
+  }
+
+  async pruneTurnEnds(before: Date, limit: number): Promise<number> {
+    this.check();
+    const rows = await this.db.execute<{ session_id: string }>(sql`
+      DELETE FROM ${sessionEvents} WHERE ctid IN (
+        SELECT e.ctid FROM ${sessionEvents} e
+        WHERE e.txid IS NOT NULL AND e.type IN ('turn.completed', 'turn.failed', 'turn.cancelled')
+          AND e.committed_at < ${before.toISOString()}
+          AND NOT EXISTS (SELECT 1 FROM ${sessions} s WHERE s.id = e.session_id)
+        LIMIT ${limit})
+      RETURNING session_id`);
+    return rows.length;
   }
 
   async linkedSessions<S extends SessionDoc = SessionDoc>(

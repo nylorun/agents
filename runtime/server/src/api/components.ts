@@ -23,6 +23,7 @@ import {
   CredentialCoverageSchema,
   ListWorkspaceEventsResponseSchema,
   WorkspaceEventsExportSchema,
+  TurnEndsExportSchema,
   TenantStatusSchema,
   McpPreviewRequestSchema,
   PutSessionModelRequestSchema,
@@ -280,9 +281,23 @@ const HostedTenantSchema = z
     createdAt: z.string(),
     updatedAt: z.string(),
     schemaVersion: z.number().int(),
+    turnsRefused: z.string().nullable().meta({
+      description: "Why the Tenant starts no new turn, as the Host said (`PATCH /v1/tenants/{tenantId}`); null while it may",
+    }),
   })
   .strict();
 export const HostedTenant = named("HostedTenant", HostedTenantSchema);
+export const UpdateTenantRequest = named(
+  "UpdateTenantRequest",
+  z
+    .object({
+      turnsRefused: z.string().min(1).max(500).nullable().meta({
+        description:
+          "Refuse the Tenant new turns, saying why (its clients read it), or `null` to allow them again. A turn that runs ends as it would",
+      }),
+    })
+    .strict(),
+);
 export const ListTenantsResponse = named(
   "ListTenantsResponse",
   z.object({ tenants: z.array(HostedTenant) }).strict(),
@@ -333,5 +348,6 @@ export const CredentialCoverageRequest = named("CredentialCoverageRequest", Cred
 export const CredentialCoverage = named("CredentialCoverage", CredentialCoverageSchema);
 export const ListWorkspaceEventsResponse = named("ListWorkspaceEventsResponse", ListWorkspaceEventsResponseSchema);
 export const WorkspaceEventsExport = named("WorkspaceEventsExport", WorkspaceEventsExportSchema);
+export const TurnEndsExport = named("TurnEndsExport", TurnEndsExportSchema);
 export const TenantStatus = named("TenantStatus", TenantStatusSchema);
 export const McpPreviewRequest = named("McpPreviewRequest", McpPreviewRequestSchema);

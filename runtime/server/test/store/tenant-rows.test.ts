@@ -219,3 +219,38 @@ describe("upgrading a database of one Tenant", () => {
     expect(row!.tenant_id).toBe(tenantId);
   });
 });
+
+describe("turn ends", () => {
+  /** Writes session `sessionId`'s event `type` at `seq`, committed `daysAgo` days ago, in Tenant `tenantId`. */
+  async function event(sqlClient: Awaited<ReturnType<typeof emptyTestDatabase>>["sql"], tenantId: string, sessionId: string, seq: number, type: string, daysAgo: number) {
+    await inTenant(database(sqlClient), tenantId, (tx) =>
+      tx.execute(sql`INSERT INTO nylorun_streams.session_events (session_id, seq, generation, type, body, committed_at)
+        VALUES (${sessionId}, ${seq}, 0, ${type}, ${JSON.stringify({ type, sessionId, seq, tenantId })}::json, now() - make_interval(days => ${daysAgo}))`),
+    );
+  }
+
+  it("are exported across Tenants in commit order, and pruned only once their session is gone and they are old", async () => {
+    const { db, a, b, aId, bId } = await twoTenants();
+    await event(db.sql, aId, "s1", 0, "command.message", 40);
+    await event(db.sql, aId, "s1", 1, "turn.completed", 40);
+    await event(db.sql, bId, "s2", 0, "turn.failed", 40);
+    await event(db.sql, bId, "s3", 0, "turn.cancelled", 1);
+    const { exportTurnEnds } = await import("../../src/store/postgres/turn-ends.js");
+    const all = await exportTurnEnds(database(db.sql), ALL_TENANTS, undefined, 2);
+    expect(all.events.map((e) => (e as unknown as { seq: number; sessionId: string }).sessionId)).toEqual(["s1", "s2"]);
+    expect(all.caughtUp).toBe(false);
+    const rest = await exportTurnEnds(database(db.sql), ALL_TENANTS, all.next!, 10);
+    expect(rest.events.map((e) => (e as unknown as { sessionId: string }).sessionId)).toEqual(["s3"]);
+    expect((await exportTurnEnds(database(db.sql), bId, undefined, 10)).events).toHaveLength(2);
+
+    // None of the three sessions exists: only the turn ends older than the cutoff go, one Tenant's at a time.
+    const cutoff = new Date(Date.now() - 35 * 24 * 3_600_000);
+    expect(await a.tx((t) => t.pruneTurnEnds(cutoff, 10))).toBe(1);
+    expect(await b.tx((t) => t.pruneTurnEnds(cutoff, 10))).toBe(1);
+    const left = await exportTurnEnds(database(db.sql), ALL_TENANTS, undefined, 10);
+    expect(left.events.map((e) => (e as unknown as { sessionId: string }).sessionId)).toEqual(["s3"]);
+    // An event that ends no turn is not the sweep's.
+    const [{ count }] = await db.sql<{ count: number }[]>`SELECT count(*)::int AS count FROM nylorun_streams.session_events WHERE type = 'command.message'`;
+    expect(count).toBe(1);
+  });
+});

@@ -58,7 +58,7 @@ it("documents every operation in one document, with who may call it; /v1/me in b
   // The Management API is /v1/tenant/*, the hosted Tenants (/v1/tenants), /v1/me and its document.
   for (const operation of management)
     expect(operation, operation).toMatch(
-      /^(GET|PUT|POST|DELETE) (\/v1\/tenants?(\/|$)|\/v1\/me$|\/openapi\/management\.json$)/,
+      /^(GET|PUT|POST|PATCH|DELETE) (\/v1\/tenants?(\/|$)|\/v1\/me$|\/openapi\/management\.json$)/,
     );
   for (const operation of runtime) expect(operation, operation).not.toMatch(/ \/v1\/tenant/);
   for (const document of [runtimeDocument(), managementDocument()])

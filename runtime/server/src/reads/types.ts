@@ -4,6 +4,7 @@ import type {
   ArtifactKind,
   ArtifactPage,
   ModelCallExportPage,
+  TurnEndsExport,
   ModelCallsPage,
   ToolCallsPage,
   SessionManifestView,
@@ -72,6 +73,8 @@ export interface ReadStore {
     types: readonly AgentEventType[] | undefined,
     limit: number,
   ): Promise<AgentEventExportPage>;
+  /** The Tenant's turn ends in safe transaction order (`store/postgres/turn-ends.ts`). */
+  exportTurnEnds(after: string | undefined, limit: number): Promise<TurnEndsExport>;
   /** A session's tool calls, from the effect journal, in the order they were first sent. */
   toolCalls(
     id: string,
