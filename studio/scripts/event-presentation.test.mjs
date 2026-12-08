@@ -20,25 +20,25 @@ const base = {
 };
 
 test("labels new Runtime LiveEvent types", () => {
-  assert.equal(eventLabel({ type: "command.message" }), "Message");
+  assert.equal(eventLabel({ type: "message.user" }), "Message");
   assert.equal(eventLabel({ type: "tool.completed" }), "Tool completed");
   assert.equal(eventLabel({ type: "turn.completed" }), "Turn completed");
-  assert.equal(eventLabel({ type: "effect.uncertain" }), "Effect uncertain");
+  assert.equal(eventLabel({ type: "turn.uncertain" }), "Turn uncertain");
 });
 
 test("labels workflow LiveEvent types", () => {
-  assert.equal(eventLabel({ type: "node.started" }), "Node started");
-  assert.equal(eventLabel({ type: "loop.iteration" }), "Loop iteration");
-  assert.equal(eventLabel({ type: "loop.verified" }), "Loop verified");
+  assert.equal(eventLabel({ type: "flow.stage_started" }), "Stage started");
+  assert.equal(eventLabel({ type: "flow.loop_started" }), "Loop started");
+  assert.equal(eventLabel({ type: "flow.loop_verified" }), "Loop verified");
   assert.equal(
     eventSummary({
-      type: "loop.verified",
+      type: "flow.loop_verified",
       payload: { path: "fix-tests", n: 1, pass: false, feedback: "tests still red" },
     }),
     "fix-tests #1: fail — tests still red",
   );
   assert.equal(
-    eventSummary({ type: "loop.verified", payload: { path: "fix-tests", n: 2, pass: true } }),
+    eventSummary({ type: "flow.loop_verified", payload: { path: "fix-tests", n: 2, pass: true } }),
     "fix-tests #2: pass",
   );
 });
@@ -63,7 +63,7 @@ test("summarizes each MCP server's outcome", () => {
 test("summarizes message and action payloads", () => {
   assert.equal(
     eventSummary({
-      type: "command.message",
+      type: "message.user",
       payload: { content: "Look up order demo-123" },
     }),
     "Look up order demo-123",
@@ -78,7 +78,7 @@ test("summarizes message and action payloads", () => {
 });
 
 test("summarizes a message with parts as its text and a count of its files", () => {
-  const parts = (...items) => ({ type: "command.message", payload: { type: "message", parts: items } });
+  const parts = (...items) => ({ type: "message.user", payload: { type: "message", parts: items } });
   const file = (artifactId) => ({ type: "file", artifactId, version: 1 });
   assert.equal(
     eventSummary(parts({ type: "text", text: "Compare" }, file("a"), { type: "text", text: "these" }, file("b"))),
@@ -95,7 +95,7 @@ test("mergeStudioEvents prefers committed and keeps newest first", () => {
     eventId: "a",
     cursor: "1",
     time: "2026-09-21T00:00:01.000Z",
-    type: "command.message",
+    type: "message.user",
     payload: {},
     committed: false,
   };
@@ -121,14 +121,14 @@ test("mergeStudioEvents prefers committed and keeps newest first", () => {
 
 test("names delegations and the agent behind child tool calls", () => {
   const agent = { id: "researcher", path: "support/researcher", delegationId: "d1" };
-  assert.equal(eventLabel({ type: "delegation.started" }), "Delegation started");
+  assert.equal(eventLabel({ type: "subagent.started" }), "Subagent started");
   assert.equal(
-    eventSummary({ type: "delegation.started", payload: { agent, task: "Find order 7" } }),
+    eventSummary({ type: "subagent.started", payload: { agent, task: "Find order 7" } }),
     "researcher: Find order 7",
   );
   assert.equal(
     eventSummary({
-      type: "delegation.completed",
+      type: "subagent.completed",
       payload: { agent, status: "completed", outcome: { kind: "completed", output: "Shipped" } },
     }),
     "researcher completed: Shipped",
@@ -230,4 +230,18 @@ test("names an MCP tool by its identity, server / tool, and the name the model c
 test("has no platform kind: tool_search runs in the harness", () => {
   assert.deepEqual(toolTrace({ toolName: "tool_search", kind: "harness" }), { kind: "Harness" });
   assert.deepEqual(toolTrace({ toolName: "old", kind: "platform" }), { kind: "platform" });
+});
+
+test("labels the protocol 20 lifecycle events", () => {
+  assert.equal(eventLabel({ type: "turn.started" }), "Turn started");
+  assert.equal(eventLabel({ type: "tool.started" }), "Tool started");
+  assert.equal(eventLabel({ type: "interaction.requested" }), "Interaction requested");
+  assert.equal(eventLabel({ type: "sandbox.running" }), "Sandbox running");
+  assert.equal(
+    eventSummary({
+      type: "interaction.answered",
+      payload: { type: "approve", kind: "approval", interactionId: "i1", approved: false },
+    }),
+    "Denied.",
+  );
 });

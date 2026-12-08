@@ -8,9 +8,9 @@
  * | `turn.completed`, `turn.failed`, `turn.cancelled` | `invoke_agent {manifest name}`, the turn's root (INTERNAL) |
  * | `message.assistant`, `model.failed`, `context.compacted` | `chat {model}` (CLIENT) |
  * | `tool.completed` | `execute_tool {toolName}` (INTERNAL) |
- * | `node.completed` | `execute_tool {key}`, a flow's tool stage (INTERNAL) |
- * | `effect.uncertain` | the call's span, with an error status |
- * | `turn.paused`, `command.approve`, `command.respond` | a marker with no length |
+ * | `flow.stage_completed` | `execute_tool {key}`, a flow's tool stage (INTERNAL) |
+ * | `turn.uncertain` | the call's span, with an error status |
+ * | `turn.paused`, `interaction.answered` | a marker with no length |
  *
  * Every other row, and every row without a turn, makes none. Every child's parent is the turn's
  * span, so a child exported before its turn ends still joins it.
@@ -33,7 +33,7 @@
  * turn (`TurnTrace.toolArguments`): the projector knows them for calls whose request it mapped.
  * Prompts are not in the log, so never here.
  */
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { currentEvent, type LiveEvent } from "@nylorun/core/contracts";
 import { effectSpanOf, eventSpanOf, parseTraceparent, traceIdOf, turnSpanOf, type TraceKey } from "./ids.js";
 
 /** The commit of open-telemetry/semantic-conventions-genai whose attribute names spans use. */
@@ -81,7 +81,7 @@ export interface OtlpSpan {
 
 /**
  * A turn's trace: its trace id, its span, and the context it arrived with. Built from the
- * turn's `command.message` (`turnTraceOf`), so it is the same wherever the log is read.
+ * turn's `message.user` (`turnTraceOf`), so it is the same wherever the log is read.
  */
 export interface TurnTrace {
   readonly traceId: string;
@@ -110,7 +110,7 @@ export interface SpanSettings {
 }
 
 /**
- * The trace of turn `turnId` of session `sessionId`, from its `command.message` when the log has
+ * The trace of turn `turnId` of session `sessionId`, from its `message.user` when the log has
  * it: the inbound `traceparent`'s trace id and parent, else derived ids.
  */
 export function turnTraceOf(
@@ -138,7 +138,9 @@ export function turnTraceOf(
 }
 
 /** The span `row` makes in its turn's trace, or undefined when it makes none. */
-export function spanOf(row: LiveEvent, turn: TurnTrace, settings: SpanSettings): OtlpSpan | undefined {
+export function spanOf(stored: LiveEvent, turn: TurnTrace, settings: SpanSettings): OtlpSpan | undefined {
+  // An event stored under its protocol 19 name maps as its protocol 20 type.
+  const row = currentEvent(stored);
   if (row.turnId === null || row.visibility === "internal") return undefined;
   const p = (row.payload ?? {}) as Record<string, any>;
   const base = new Attributes()
@@ -278,8 +280,8 @@ export function spanOf(row: LiveEvent, turn: TurnTrace, settings: SpanSettings):
       };
     }
     case "tool.completed":
-    case "node.completed": {
-      const node = row.type === "node.completed";
+    case "flow.stage_completed": {
+      const node = row.type === "flow.stage_completed";
       const name = String(node ? p.key : p.toolName);
       const kind = p.kind;
       const error = p.error as { code?: string; message?: string } | undefined;
@@ -317,7 +319,7 @@ export function spanOf(row: LiveEvent, turn: TurnTrace, settings: SpanSettings):
         status: failed ? errorStatus(text("errors", error?.message)) : { code: STATUS.ok },
       };
     }
-    case "effect.uncertain": {
+    case "turn.uncertain": {
       const effectId = String(p.effectId ?? "");
       const operation = effectId.includes(":tool:") ? "execute_tool" : "chat";
       return {
@@ -326,17 +328,16 @@ export function spanOf(row: LiveEvent, turn: TurnTrace, settings: SpanSettings):
         attributes: base
           .str("gen_ai.operation.name", operation)
           .str("nylorun.effect.id", effectId)
-          .str("error.type", "effect.uncertain").list,
+          .str("error.type", "turn.uncertain").list,
         status: errorStatus(text("errors", p.message)),
       };
     }
     case "turn.paused":
-    case "command.approve":
-    case "command.respond": {
+    case "interaction.answered": {
       const interactions = (p.interactions ?? []) as { interaction?: { kind?: string } }[];
       const attributes = base
         .str("nylorun.interaction.id", row.type === "turn.paused" ? undefined : p.interactionId)
-        .bool("nylorun.interaction.approved", row.type === "command.approve" ? p.approved === true : undefined)
+        .bool("nylorun.interaction.approved", row.type === "interaction.answered" && p.kind === "approval" ? p.approved === true : undefined)
         .strings(
           "nylorun.interaction.kinds",
           row.type === "turn.paused" ? interactions.map((entry) => String(entry.interaction?.kind ?? "")) : undefined,
@@ -417,7 +418,7 @@ function textPart(value: unknown): { type: "text"; content: string } {
 }
 
 /**
- * What a person sent (`command.message`), as `gen_ai.input.messages`. A file is a `file` part
+ * What a person sent (`message.user`), as `gen_ai.input.messages`. A file is a `file` part
  * naming its artifact (`file_id`) and the version the message pinned.
  */
 function userMessages(

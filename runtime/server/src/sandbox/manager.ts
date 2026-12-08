@@ -148,7 +148,7 @@ export interface SandboxManagerOptions {
 }
 
 /** The session events a sandbox writes. */
-export type SandboxEventType = "environment.state" | "environment.exec";
+export type SandboxEventType = "sandbox.starting" | "sandbox.running" | "sandbox.stopped" | "sandbox.command_completed";
 
 const READ_TOOLS = new Set<SandboxToolName>(["read", "grep", "glob"]);
 
@@ -560,7 +560,7 @@ export class SandboxManager {
       await this.options.emit(
         session.id,
         session.activeTurnId,
-        "environment.state",
+        "sandbox.stopped",
         { state: "stopped", backend: live.backend.name, error: message },
         { record, ...claimOf(session) }
       );
@@ -600,7 +600,7 @@ export class SandboxManager {
       await this.options.emit(
         session.id,
         session.activeTurnId,
-        "environment.exec",
+        "sandbox.command_completed",
         {
           tool: toolName,
           ...report,
@@ -684,7 +684,7 @@ export class SandboxManager {
     await this.options.emit(
       session.id,
       session.activeTurnId,
-      "environment.state",
+      "sandbox.starting",
       { state: "creating", ...payload, ...(existing ? { reattach: true } : {}) },
       { record: creating, ...claimOf(session) }
     );
@@ -695,7 +695,7 @@ export class SandboxManager {
     await this.options.emit(
       session.id,
       session.activeTurnId,
-      "environment.state",
+      "sandbox.running",
       {
         state: "running",
         ...payload,
@@ -719,7 +719,7 @@ export class SandboxManager {
       await this.options.emit(
         live.sessionId,
         null,
-        "environment.state",
+        "sandbox.stopped",
         { state: "stopped", backend: live.backend.name },
         { record }
       );

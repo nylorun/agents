@@ -72,7 +72,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": "19" };
+  const base = { "nylorun-protocol": "20" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -446,10 +446,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": "19", authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "20", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": "19" },
+      "protocol-only": { "nylorun-protocol": "20" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

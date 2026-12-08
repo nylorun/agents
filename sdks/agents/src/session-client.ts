@@ -63,7 +63,7 @@ function sessionSandboxOf(transport: Transport, sessionId: string): SessionSandb
 }
 
 function linkedSessionId(event: LiveEvent): string | undefined {
-  if (event.type !== "node.agent") return undefined;
+  if (event.type !== "flow.stage_session_opened") return undefined;
   const payload = event.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     return undefined;
@@ -88,7 +88,7 @@ export interface SessionView {
    * `harness.model`), `role` (the model `harness.roles` names for the role it was opened with,
    * named in `role`), `session` (its own, `setModel`) or `tenant`, with `reason` and `requested`
    * when it falls back to the Tenant's. Null for a flow and while the Tenant has no model; absent
-   * from an older Runtime. Each change is a `session.model` event.
+   * from an older Runtime. Each change is a `session.model_changed` event.
    */
   model?: SessionModelRecord | null;
   [key: string]: unknown;
@@ -593,7 +593,7 @@ export class SessionClient {
   }
 
   /**
-   * Own session stream plus linked agent sessions announced in `node.agent`
+   * Own session stream plus linked agent sessions announced in `flow.stage_session_opened`
    * events, merged by `time` then arrival order.
    */
   private async *observeFollowing(options: {

@@ -153,7 +153,7 @@ export function linkedMessageInput(body: {
 /**
  * Settle a flow `agent` effect with its linked turn's outcome, in the caller's transaction,
  * which holds the workflow session's lock. A verifier agent's verdict is recorded as
- * `loop.verified`; an outcome that is not a verdict fails the Loop in the engine instead.
+ * `flow.loop_verified`; an outcome that is not a verdict fails the Loop in the engine instead.
  */
 export async function settleAgentEffect(input: {
   readonly t: Tx;
@@ -166,13 +166,13 @@ export async function settleAgentEffect(input: {
 }
 
 /**
- * Record a Loop verifier's verdict as `loop.verified`: a verifier agent's output. Anything that
+ * Record a Loop verifier's verdict as `flow.loop_verified`: a verifier agent's output. Anything that
  * is not a verdict records nothing; the engine fails the Loop on it.
  */
 export async function recordVerdict(t: Tx, request: HostEffect, value: unknown): Promise<void> {
   const verdict = value;
   if (!isVerdict(verdict)) return;
-  await t.event(request.sessionId, request.turnId, "loop.verified", {
+  await t.event(request.sessionId, request.turnId, "flow.loop_verified", {
     path: String(request.context.loopPath ?? request.path ?? ""),
     n: Number(request.context.n ?? 1),
     pass: verdict.pass,

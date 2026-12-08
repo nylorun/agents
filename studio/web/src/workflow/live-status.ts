@@ -37,13 +37,13 @@ export function liveStatusFromEvents(
     const iterations =
       typeof payload.iterations === "string" ? payload.iterations : undefined;
     switch (event.type) {
-      case "node.started":
+      case "flow.stage_started":
         set(byPath, path, {
           status: "running",
           ...(iterations ? { iterations } : {}),
         });
         break;
-      case "node.completed":
+      case "flow.stage_completed":
         set(byPath, path, {
           status: "completed",
           ...(iterations ? { iterations } : {}),
@@ -63,7 +63,7 @@ export function liveStatusFromEvents(
         });
         break;
       }
-      case "node.agent":
+      case "flow.stage_session_opened":
         set(byPath, path, {
           status: byPath.get(path)?.status === "completed" ? "completed" : "running",
           ...(iterations ? { iterations } : {}),
@@ -89,7 +89,7 @@ export function liveStatusFromEvents(
           mapCount: Number(payload.count ?? 0),
         });
         break;
-      case "loop.iteration":
+      case "flow.loop_started":
         set(byPath, path, {
           status: "running",
           iteration: Number(payload.n ?? 0),
@@ -111,7 +111,7 @@ export function liveStatusFromEvents(
         });
         break;
       // A fail verdict retries the body; the Loop fails only when it runs out of attempts.
-      case "loop.verified":
+      case "flow.loop_verified":
         set(byPath, path, {
           status: payload.pass === true ? "completed" : "running",
           iteration: Number(payload.n ?? 0),

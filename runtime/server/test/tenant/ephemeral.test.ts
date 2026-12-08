@@ -168,7 +168,7 @@ it("creates its Tenant once, as a Host does, and serves it again on the same dat
   expect(admin.status).toBe(401);
 });
 
-it("speaks protocol 19 by default: its range, its routes, and 426 to a protocol 18 client", async () => {
+it("speaks protocols 19 and 20 by default: its range, its routes, and 426 to a protocol 18 client", async () => {
   const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-19-"));
   roots.push(hostRoot);
   const runtime = await startEphemeralRuntime({
@@ -178,7 +178,7 @@ it("speaks protocol 19 by default: its range, its routes, and 426 to a protocol 
   });
   closers.push(runtime);
   const health = (await (await fetch(`${runtime.url}/health`)).json()) as { protocol: { min: number; max: number; features: string[] } };
-  expect(health.protocol).toMatchObject({ min: 19, max: 19 });
+  expect(health.protocol).toMatchObject({ min: 19, max: 20 });
   expect(health.protocol.features).toContain("workspaces");
   expect(health.protocol.features).not.toContain("agents");
   const headers = (protocol: number) => ({

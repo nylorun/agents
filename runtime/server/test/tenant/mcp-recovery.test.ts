@@ -195,7 +195,7 @@ it("finishes a turn whose owner died mid MCP call: the next advance re-sends the
 
   expect((await view(runtime)).status).toBe("completed");
   const events = await types(runtime);
-  expect(events).not.toContain("effect.uncertain");
+  expect(events).not.toContain("turn.uncertain");
   expect(events.filter((type) => type === "tool.completed")).toHaveLength(1);
   expect(remote.calls()).toBe(1);
 });
@@ -209,13 +209,13 @@ it("finishes a turn whose Worker shut down mid MCP call, with one call to the se
   await remote.started;
   stopping.abort(new Error("The Worker is stopping")); // a shutdown, not a cancel
   await first;
-  expect(await types(runtime)).not.toContain("effect.uncertain");
+  expect(await types(runtime)).not.toContain("turn.uncertain");
 
   const next = settle(runtime);
   remote.release();
   expect(await next).toEqual({ status: "done" });
   expect((await view(runtime)).status).toBe("completed");
-  expect(await types(runtime)).not.toContain("effect.uncertain");
+  expect(await types(runtime)).not.toContain("turn.uncertain");
   expect(remote.calls()).toBe(1);
   expect(remote.aborted()).toBe(0);
 });

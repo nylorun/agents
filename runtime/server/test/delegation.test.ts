@@ -209,10 +209,10 @@ it("runs the work of agents used as tools and journals it once", async () => {
 
     const history = await items(runtime);
     const started = history.filter(
-      (item) => item.type === "delegation.started"
+      (item) => item.type === "subagent.started"
     );
     const completed = history.filter(
-      (item) => item.type === "delegation.completed"
+      (item) => item.type === "subagent.completed"
     );
     expect(started.map((item) => item.payload.task).sort()).toEqual(["A", "B"]);
     expect(completed).toHaveLength(2);
@@ -416,7 +416,7 @@ it("surfaces a child's empty answer as a failed tool result and filters history 
     expect(
       byPath.every((item) => item.payload.agent?.path === "bot/researcher")
     ).toBe(true);
-    const started = byPath.filter((item) => item.type === "delegation.started");
+    const started = byPath.filter((item) => item.type === "subagent.started");
     // Path filter matches every concurrent child that shares the path.
     expect(started).toHaveLength(2);
     const one = started[0]!.payload.agent.delegationId;
@@ -425,7 +425,7 @@ it("surfaces a child's empty answer as a failed tool result and filters history 
       true
     );
     expect(
-      byId.filter((item) => item.type === "delegation.started")
+      byId.filter((item) => item.type === "subagent.started")
     ).toHaveLength(1);
   } finally {
     await runtime.close();

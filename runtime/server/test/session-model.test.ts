@@ -257,12 +257,12 @@ it("starts a session opened with a role on the role's model, and refuses a role 
   expect((await open("r1", "builder")).status).toBe(200);
 });
 
-/** The `session.model` events of session `id`, as served, once `count` of them are there. */
+/** The `session.model_changed` events of session `id`, as served, once `count` of them are there. */
 async function modelEvents(call: Awaited<ReturnType<typeof boot>>["call"], id: string, count: number) {
   let events: any[] = [];
   for (let attempt = 0; attempt < 200 && events.length < count; attempt += 1) {
     const items = await call("GET", `/v1/sessions/${id}/items`);
-    events = items.body.items.filter((item: any) => item.type === "session.model").map((item: any) => item.payload);
+    events = items.body.items.filter((item: any) => item.type === "session.model_changed").map((item: any) => item.payload);
     if (events.length < count) await new Promise((resolve) => setTimeout(resolve, 25));
   }
   return events;

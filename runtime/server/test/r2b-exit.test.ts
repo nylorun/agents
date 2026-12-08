@@ -228,7 +228,7 @@ async function run(owner: "u:ada" | "installation", ...script: Step[]) {
       return {
         status: view.status,
         completed: items.filter((item) => item.type === "tool.completed").map((item) => item.payload),
-        created: items.filter((item) => item.type === "artifact.created").map((item) => item.payload),
+        created: items.filter((item) => item.type === "file.created").map((item) => item.payload),
         discovered: items.find((item) => item.type === "mcp.discovered")?.payload as { servers: Record<string, any>[] },
         recorded: await recordOf(id),
       };

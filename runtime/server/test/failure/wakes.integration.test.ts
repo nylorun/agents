@@ -84,7 +84,7 @@ describe.skipIf(!STACK_ENABLED)("wake failures on Postgres, Restate and S2", () 
     expect(worker.execution.results.length).toBeGreaterThan(1);
     expect(worker.execution.results.every((result) => result.status === "done")).toBe(true);
     const history = await completeHistory(node);
-    expect(countOf(history, "command.message")).toBe(1);
+    expect(countOf(history, "message.user")).toBe(1);
     expect(countOf(history, "turn.completed")).toBe(1);
     expect(model.calls).toBe(1);
     expect(await sessionRow(node)).toMatchObject({ status: "completed", owner: null });
@@ -128,7 +128,7 @@ describe.skipIf(!STACK_ENABLED)("wake failures on Postgres, Restate and S2", () 
     // Sent again under the same idempotency key.
     expect(sent.filter((wake) => wake.reason === "message")).toEqual([lost[0], lost[0]]);
     const history = await completeHistory(node);
-    expect(countOf(history, "command.message")).toBe(1);
+    expect(countOf(history, "message.user")).toBe(1);
     expect(countOf(history, "turn.completed")).toBe(1);
     expect(model.calls).toBe(1);
   });
@@ -178,7 +178,7 @@ describe.skipIf(!STACK_ENABLED)("wake failures on Postgres, Restate and S2", () 
     await next.host.armAll([t.tenantId]);
     await quiet(next);
     const history = await completeHistory(node);
-    expect(countOf(history, "command.message")).toBe(1);
+    expect(countOf(history, "message.user")).toBe(1);
     expect(countOf(history, "turn.completed")).toBe(1);
     expect(model.calls).toBe(1);
   });

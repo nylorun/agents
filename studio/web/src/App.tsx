@@ -926,10 +926,12 @@ function SessionView({
           }
           return next;
         });
-        if (event.type.startsWith("turn.")) {
+        if (event.type === "turn.started" || event.type === "turn.resumed")
+          setStatus("running");
+        else if (event.type.startsWith("turn.")) {
           setStatus(event.type.slice(5));
           void refresh();
-        } else if (event.type === "command.message") setStatus("running");
+        } else if (event.type === "message.user") setStatus("running");
       }
     })().catch((e) => {
       if (!abort.signal.aborted) setError(String(e));
@@ -1173,7 +1175,7 @@ function SessionView({
                     </div>
                   );
 
-                if (event.type === "command.message")
+                if (event.type === "message.user")
                   return (
                     <article
                       key={event.eventId}
@@ -1240,7 +1242,7 @@ function SessionView({
                     </article>
                   );
                 if (
-                  ["delegation.started", "delegation.completed"].includes(
+                  ["subagent.started", "subagent.completed"].includes(
                     event.type,
                   )
                 )
@@ -1248,14 +1250,14 @@ function SessionView({
                     <details
                       key={event.eventId}
                       className="rounded-lg border border-dashed p-3"
-                      open={event.type === "delegation.completed"}
+                      open={event.type === "subagent.completed"}
                     >
                       <summary className="cursor-pointer text-sm font-medium">
                         {eventLabel(event)} · {agentOf(payload)?.id}
                       </summary>
                       <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">
                         {pretty(
-                          event.type === "delegation.started"
+                          event.type === "subagent.started"
                             ? payload.task
                             : payload.outcome,
                         )}

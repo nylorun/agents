@@ -58,7 +58,7 @@ limit or its total stores nothing (`413 limit_exceeded`). Routes and schemas are
 
 | Upload with                 | The artifact belongs to                                                                                          |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `sessionId`                 | The session, in the session's workspace. It appears in the session's history as `artifact.created`.            |
+| `sessionId`                 | The session, in the session's workspace. It appears in the session's history as `file.created`.            |
 | `workspace`, no `sessionId` | The workspace. Deleting the workspace deletes it.                                                                |
 | Neither                     | The Tenant, for every session to name in a message, and for an agent's runtime `files`.                         |
 
@@ -194,8 +194,8 @@ When the session's agent version has a sandbox, our harness gives the agent `sav
 and when a turn completes, before it ends, saves `/workspace/outputs` as the session's
 `outputs` folder artifact. Its versions say `source: "engine"`; a turn that changed nothing adds
 none. The folder holds at most `folderEntries` (10,000) files and 1 GiB, our harness's
-`outputs.maxBytes`; a folder it skips or fails to save writes `artifact.export.skipped` or
-`artifact.export.failed`. A custom harness saves no outputs folder unless it writes one. Since
+`outputs.maxBytes`; a folder it skips or fails to save writes `file.export_skipped` or
+`file.export_failed`. A custom harness saves no outputs folder unless it writes one. Since
 sessions in one workspace share `/workspace`, each session's outputs folder holds what is in
 `/workspace/outputs` when its turn ends.
 

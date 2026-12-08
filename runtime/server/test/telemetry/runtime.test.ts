@@ -190,7 +190,7 @@ describe("a Runtime's telemetry", { timeout: 60_000 }, () => {
       "nylorun.client": "sdk",
     });
     // The turn is the server span's child, in the caller's trace, with the caller's tracestate.
-    const message = (await items(runtime.url)).filter((item) => item.type === "command.message").at(-1)!;
+    const message = (await items(runtime.url)).filter((item) => item.type === "message.user").at(-1)!;
     expect(message.payload.trace).toEqual({
       traceparent: `00-4bf92f3577b34da6a3ce929d0e0e4736-${span!.spanContext().spanId}-01`,
       tracestate: "vendor=1",

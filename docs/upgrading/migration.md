@@ -3,6 +3,35 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Session event names (protocol 20)
+
+The Runtime speaks protocol 20 and still serves protocol 19 clients. Nothing stored changes:
+events keep the names they were written under, and are read under the new ones.
+
+- **19 event types renamed.** Each family is a product noun, each type `family.past_tense`:
+  `command.message` is `message.user`; `command.approve` and `command.respond` are
+  `interaction.answered`, with `kind` (`approval` or `response`); `effect.uncertain` is
+  `turn.uncertain`; `agent.attached` is `workspace.attached`, with `workspaceId`;
+  `session.model` is `session.model_changed`; `delegation.*` is `subagent.*`; `node.*` and
+  `loop.*` are `flow.stage_*` and `flow.loop_*`; `environment.state` is `sandbox.starting`,
+  `sandbox.running` or `sandbox.stopped`, by its `state`; `environment.exec` is
+  `sandbox.command_completed`; and `artifact.*` is `file.*`. The whole table is in
+  [Events](../run/events.md#names-before-protocol-20).
+- **New events.** `turn.started` after a turn's messages, `turn.resumed` when an answer lets a
+  paused turn go on, `interaction.requested` for each call that waits on a person (before
+  `turn.paused`), and `tool.started` when a tool call is sent or held.
+- **Turn ends name the workspace.** `turn.completed`, `turn.failed` and `turn.cancelled` carry
+  `workspaceId`; `agentId` stays, with the same id, and is deprecated.
+- **Protocol 19 clients** (`Nylorun-Protocol: 19`) read the old names on
+  `GET /v1/sessions/{id}/items` and `/events`, and the new types as they are; a client ignores
+  types it does not know. Upgrade a client that matches on event types, then send protocol 20.
+- **A harness** may still claim `environment.state`, `environment.exec`,
+  `artifact.export.skipped` and `artifact.export.failed`; they are recorded under the new names.
+  The JSON Schema of Harness API 5 is published as `harness-api/v5.11.json`.
+- **`@nylorun/core`** exports `LEGACY_EVENT_TYPES`, `currentEvent`, `currentEventType`,
+  `protocol19Event` and `storedEventTypes`; `parseSessionEvent` reads an old name as its new
+  type.
+
 # ES384 and RS384 signatures, a P-384 egress CA and a TLS profile
 
 Nothing to do for most installations; the Runtime moves its own keys. See

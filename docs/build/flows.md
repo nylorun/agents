@@ -156,7 +156,7 @@ const issueDesk = Agent({ id: "issue-desk", description: "Handles one GitHub iss
 
 ## Watch and approve
 
-The calling session records a `node.agent` event with the flow session's id,
+The calling session records a `flow.stage_session_opened` event with the flow session's id,
 and the flow's session records each stage (`node.*` events) and each loop
 attempt (`loop.*`). `session.observe({ follow: true })` on the flow's session
 merges the linked agent sessions' events. In Studio, the flow session's

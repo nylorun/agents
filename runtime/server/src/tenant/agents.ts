@@ -723,7 +723,7 @@ export function refuseVirtualAgent(agent: Pick<Environment, "id" | "kind">, pods
 
 /** Records the attachment on the session's log and on the Environment's stream. */
 export async function recordAttachment(t: Tx, sessionId: string, agentId: string) {
-  await t.event(sessionId, null, "agent.attached", { agentId });
+  await t.event(sessionId, null, "workspace.attached", { workspaceId: agentId, agentId });
   await t.agentEvent(agentId, "agent.attached", { sessionId });
 }
 

@@ -24,9 +24,11 @@ Studio ships only as the image `nylorun` pins.
 
 ## What this release speaks
 
-- **Runtime protocol 19 only.** A protocol 16, 17, or 18 client gets `426`
-  (`protocol_unsupported`), with the range the Runtime serves in the body. Upgrade the Runtime,
-  `@nylorun/agents`, `@nylorun/admin`, Studio, and the CLI together.
+- **Runtime protocols 19 and 20.** Protocol 20 renamed session events; a protocol 19 client
+  reads them under their old names (see [Migration notes](upgrading/migration.md#session-event-names-protocol-20)).
+  A protocol 16, 17, or 18 client gets `426` (`protocol_unsupported`), with the range the
+  Runtime serves in the body. Upgrade the Runtime, `@nylorun/agents`, `@nylorun/admin`, Studio,
+  and the CLI together.
 - **Agent manifest schemas 8 and 9.** Version 9, an agent as an Agent Plugin, needs the Host
   feature `agent-manifest-v9`. Version 7 and older are refused; `nylorun migrate v8` rewrites a
   v7 manifest.
@@ -39,7 +41,7 @@ Studio ships only as the image `nylorun` pins.
 
 The current JSON Schemas are `/schemas/agent-manifest/v8.7.json`, `/schemas/agent-manifest/v9.json`,
 `/schemas/harness-manifest/v1.7.json`, `/schemas/runtime-manifest/v1.2.json`,
-`/schemas/harness-api/v5.10.json`, and under `/schemas/agent-folder/v1/`: `agent-md.6.json`,
+`/schemas/harness-api/v5.11.json`, and under `/schemas/agent-folder/v1/`: `agent-md.6.json`,
 `runtime.2.json`, `mcp.json`, `flow.json`, `agent-plugin-md.json`, and
 `agent-plugin-runtime.json`, all at `https://docs.nylorun.com`. Earlier ids stay served. See
 [Use with AI agents](ai-agents.md#json-schemas).

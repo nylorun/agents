@@ -188,12 +188,12 @@ it("runs built-in sandbox tools in the Agent's computer", async () => {
     const history = await items(runtime, "s1");
     expect(history.some((item) => item.type.startsWith("action."))).toBe(false);
     expect(
-      history.filter((item) => item.type === "environment.state").map((item) => [item.payload.state, item.payload.backend])
+      history.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => [item.payload.state, item.payload.backend])
     ).toEqual([
       ["creating", "computer"],
       ["running", "computer"],
     ]);
-    const execs = history.filter((item) => item.type === "environment.exec");
+    const execs = history.filter((item) => item.type === "sandbox.command_completed");
     expect(execs.map((item) => item.payload.tool)).toEqual(["write", "bash"]);
     expect(execs[1]!.payload).toMatchObject({ exitCode: 0, outcome: "completed" });
   } finally {
@@ -211,7 +211,7 @@ it("runs built-in sandbox tools in the Agent's computer", async () => {
     expect(session.status).toBe("completed");
     expect(JSON.stringify(results.at(-1))).toContain("north,3");
     const history = await items(again, "s1");
-    expect(history.filter((item) => item.type === "environment.state").map((item) => item.payload.state)).toEqual([
+    expect(history.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => item.payload.state)).toEqual([
       "creating",
       "running",
       "creating",
@@ -314,7 +314,7 @@ it("deletes the sandboxes of an ephemeral Runtime's SandboxManager on close", as
     new AbortController().signal,
   );
   expect(outcome.kind).toBe("completed");
-  expect(events).toContain("environment.exec");
+  expect(events).toContain("sandbox.command_completed");
   const key = manager.keyOf("s1");
   expect(readFileSync(join(root, key, "a.txt"), "utf8")).toBe("a");
   await manager.close();

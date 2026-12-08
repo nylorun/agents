@@ -31,31 +31,42 @@ function compact(value: unknown): string {
 }
 
 const LABELS: Readonly<Record<string, string>> = {
-  "command.message": "Message",
+  "message.user": "Message",
   "command.cancel": "Cancel",
-  "command.approve": "Approve",
-  "command.respond": "Respond",
+  "interaction.requested": "Interaction requested",
+  "interaction.answered": "Interaction answered",
+  "turn.started": "Turn started",
+  "turn.resumed": "Turn resumed",
   "turn.completed": "Turn completed",
   "turn.waiting": "Turn waiting",
   "turn.uncertain": "Turn uncertain",
   "turn.failed": "Turn failed",
   "turn.cancelled": "Turn cancelled",
   "turn.runnable": "Turn runnable",
+  "tool.started": "Tool started",
   "tool.completed": "Tool completed",
-  "effect.uncertain": "Effect uncertain",
-  "delegation.started": "Delegation started",
-  "delegation.completed": "Delegation completed",
-  "node.started": "Node started",
-  "node.completed": "Node completed",
-  "node.failed": "Node failed",
-  "node.agent": "Node agent",
+  "subagent.started": "Subagent started",
+  "subagent.completed": "Subagent completed",
+  "flow.stage_started": "Stage started",
+  "flow.stage_completed": "Stage completed",
+  "node.failed": "Stage failed",
+  "flow.stage_session_opened": "Stage session opened",
   "switch.selected": "Switch selected",
   "map.items": "Map items",
-  "loop.iteration": "Loop iteration",
+  "flow.loop_started": "Loop started",
   "loop.waiting": "Loop waiting",
-  "loop.verified": "Loop verified",
+  "flow.loop_verified": "Loop verified",
   "mcp.discovered": "MCP servers",
   "plan.updated": "Plan",
+  "sandbox.starting": "Sandbox starting",
+  "sandbox.running": "Sandbox running",
+  "sandbox.stopped": "Sandbox stopped",
+  "sandbox.command_completed": "Sandbox command",
+  "file.created": "File created",
+  "file.version_created": "File version",
+  "file.deleted": "File deleted",
+  "workspace.attached": "Workspace attached",
+  "session.model_changed": "Model changed",
 };
 
 /** The agent used as a tool that an event belongs to; undefined for the session's root agent. */
@@ -158,7 +169,7 @@ export function eventLabel(event: Pick<LiveEvent, "type">): string {
 export function eventSummary(event: Pick<LiveEvent, "type" | "payload">): string {
   const payload = record(event.payload);
   switch (event.type) {
-    case "command.message": {
+    case "message.user": {
       if (!Array.isArray(payload.parts)) return compact(payload.content);
       const parts = payload.parts.map(record);
       const text = parts
@@ -171,10 +182,20 @@ export function eventSummary(event: Pick<LiveEvent, "type" | "payload">): string
     }
     case "command.cancel":
       return text(payload.reason, "Cancel requested.");
-    case "command.approve":
-      return payload.approved === true ? "Approved." : "Denied.";
-    case "command.respond":
-      return compact(payload.value);
+    case "interaction.answered":
+      return payload.kind === "approval"
+        ? payload.approved === true
+          ? "Approved."
+          : "Denied."
+        : compact(payload.value);
+    case "interaction.requested":
+      return text(record(payload.interaction).prompt, text(payload.toolName, "Waiting on a person."));
+    case "turn.started":
+      return "Turn started.";
+    case "turn.resumed":
+      return "Turn resumed.";
+    case "tool.started":
+      return `${toolLabel(payload)} started`;
     case "turn.completed":
       return compact(payload.output);
     case "turn.failed":
@@ -182,7 +203,6 @@ export function eventSummary(event: Pick<LiveEvent, "type" | "payload">): string
     case "turn.cancelled":
       return text(payload.reason, "Turn cancelled.");
     case "turn.waiting":
-    case "turn.uncertain":
     case "turn.runnable":
       return compact(payload.waits ?? payload);
     case "tool.completed": {
@@ -191,39 +211,39 @@ export function eventSummary(event: Pick<LiveEvent, "type" | "payload">): string
         payload.error ?? payload.output,
       )}`;
     }
-    case "delegation.started":
+    case "subagent.started":
       return `${agentOf(payload)?.id ?? "agent"}: ${compact(payload.task)}`;
-    case "delegation.completed": {
+    case "subagent.completed": {
       const outcome = record(payload.outcome);
       const status = text(payload.status, "settled");
       return `${agentOf(payload)?.id ?? "agent"} ${status}: ${compact(
         outcome.kind === "completed" ? outcome.output : (outcome.message ?? outcome),
       )}`;
     }
-    case "effect.uncertain":
+    case "turn.uncertain":
       return text(
         payload.message,
-        text(payload.effectId, "Effect became uncertain."),
+        text(payload.effectId, "A call's outcome was lost."),
       );
-    case "node.started":
+    case "flow.stage_started":
       return `${text(payload.path, "node")} · ${text(payload.kind, "started")}`;
-    case "node.completed":
+    case "flow.stage_completed":
       return `${text(payload.path, "node")} completed`;
     case "node.failed": {
       const error = record(payload.error);
       return `${text(payload.path, "node")}: ${text(error.message, text(error.code, "failed"))}`;
     }
-    case "node.agent":
+    case "flow.stage_session_opened":
       return `${text(payload.path, "node")} → ${text(payload.sessionId, "session")}`;
     case "switch.selected":
       return `${text(payload.path, "switch")} → ${text(payload.case, "case")}`;
     case "map.items":
       return `${text(payload.path, "map")}: ${String(payload.count ?? 0)} items`;
-    case "loop.iteration":
+    case "flow.loop_started":
       return `${text(payload.path, "loop")} #${String(payload.n ?? "?")}`;
     case "loop.waiting":
       return `${text(payload.path, "loop")} #${String(payload.n ?? "?")} waiting`;
-    case "loop.verified":
+    case "flow.loop_verified":
       return `${text(payload.path, "loop")} #${String(payload.n ?? "?")}: ${
         payload.pass === true ? "pass" : "fail"
       }${typeof payload.feedback === "string" ? ` — ${payload.feedback}` : ""}`;

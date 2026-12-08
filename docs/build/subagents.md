@@ -44,7 +44,7 @@ MCP servers. Several delegation calls in one model response run in parallel.
 
 An empty answer, a failure (with the child's last text marked as evidence), or
 a cancelled child reaches the parent's model as a **failed** tool result, never
-as success. The Runtime emits `delegation.started` and `delegation.completed`.
+as success. The Runtime emits `subagent.started` and `subagent.completed`.
 `session.history({ agent })` filters by `delegationId` (one child invocation)
 or by path such as `support/researcher` (every concurrent child that shares
 that path).

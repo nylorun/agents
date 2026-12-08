@@ -43,7 +43,8 @@ export function resumeTurn(s: TurnTiming, now = new Date()): void {
 /**
  * The facts the event that ends turn `turnId` carries: `durationMs` from its start to now, waits
  * included, so the turn's span holds every crossing in it; `pausedMs`, how long it waited paused
- * (a wait still open ends now, as for a cancel); the session's Agent and the manifest version it runs;
+ * (a wait still open ends now, as for a cancel); the session's workspace (`workspaceId`, and
+ * `agentId` under its protocol 19 name) and the manifest version it runs;
  * and the turn's totals from the usage ledger (one read, as `/v1/tenant/usage` totals a turn;
  * `steps` are the model calls the gate metered). Clears the turn's timing from `s`.
  */
@@ -55,6 +56,7 @@ export async function endTurn(
 ): Promise<{
   durationMs?: number;
   pausedMs?: number;
+  workspaceId: string;
   agentId: string;
   manifest?: { name: string; version: number };
   totals?: { steps: number; tokens: number; costUsd: number };
@@ -64,6 +66,7 @@ export async function endTurn(
   const totals = turnId ? await t.modelUsageTotals({ scope: "turn", id: turnId }) : undefined;
   const facts = {
     ...(elapsed === undefined ? {} : { durationMs: Math.max(0, elapsed), pausedMs: s.pausedMs ?? 0 }),
+    workspaceId: s.agentId,
     agentId: s.agentId,
     ...(s.definition ? { manifest: { name: s.definition.name, version: s.definition.version } } : {}),
     ...(totals ? { totals: { steps: totals.calls, tokens: totals.tokens, costUsd: totals.costUsd } } : {}),

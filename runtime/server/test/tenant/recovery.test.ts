@@ -166,7 +166,7 @@ it("finishes a turn whose owner died mid-call: the next advance re-sends the cal
 
   expect((await view(runtime)).status).toBe("completed");
   const events = await types(runtime);
-  expect(events).not.toContain("effect.uncertain");
+  expect(events).not.toContain("turn.uncertain");
   expect(events.filter((type) => type === "message.assistant")).toHaveLength(1);
   expect(provider.calls()).toBe(1);
 });
@@ -181,7 +181,7 @@ it("finishes a turn whose Worker shut down mid-call, with one provider call", as
   await provider.started;
   stopping.abort(new Error("The Worker is stopping")); // a shutdown, not a cancel
   await first;
-  expect(await types(runtime)).not.toContain("effect.uncertain");
+  expect(await types(runtime)).not.toContain("turn.uncertain");
 
   const next = worker.advance("s1", new AbortController().signal);
   provider.release();
@@ -191,7 +191,7 @@ it("finishes a turn whose Worker shut down mid-call, with one provider call", as
   expect(result).toEqual({ status: "done" });
 
   expect((await view(runtime)).status).toBe("completed");
-  expect(await types(runtime)).not.toContain("effect.uncertain");
+  expect(await types(runtime)).not.toContain("turn.uncertain");
   expect(provider.calls()).toBe(1);
   expect(provider.aborted()).toBe(0);
 });

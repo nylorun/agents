@@ -500,7 +500,7 @@ export const HostTuningSchema = z
        * happens to contain it.
        */
       scrubMinChars: count(8),
-      /** How much of a command an `environment.exec` event keeps. */
+      /** How much of a command an `sandbox.command_completed` event keeps. */
       execCommandChars: count(500),
       /** The local sandbox backend: the most bytes kept of each of a command's output streams. */
       commandStreamBytes: bytes(4 * MIB),

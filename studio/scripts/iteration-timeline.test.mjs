@@ -8,7 +8,7 @@ import {
 /** Recorded loop.* fixtures: a body turn, then its verifier's verdict. */
 const fixtures = [
   {
-    type: "loop.iteration",
+    type: "flow.loop_started",
     payload: {
       path: "fix-tests",
       n: 1,
@@ -18,7 +18,7 @@ const fixtures = [
     },
   },
   {
-    type: "loop.verified",
+    type: "flow.loop_verified",
     payload: {
       path: "fix-tests",
       n: 1,
@@ -27,7 +27,7 @@ const fixtures = [
     },
   },
   {
-    type: "loop.iteration",
+    type: "flow.loop_started",
     payload: {
       path: "fix-tests",
       n: 2,
@@ -37,7 +37,7 @@ const fixtures = [
     },
   },
   {
-    type: "loop.verified",
+    type: "flow.loop_verified",
     payload: { path: "fix-tests", n: 2, pass: true },
   },
 ];
@@ -58,7 +58,7 @@ test("iteration timeline keeps count and verdicts", () => {
 
 test("filters to one Loop path", () => {
   const rows = iterationTimelineFromEvents(
-    [...fixtures, { type: "loop.iteration", payload: { path: "other", n: 1 } }],
+    [...fixtures, { type: "flow.loop_started", payload: { path: "other", n: 1 } }],
     { path: "other" },
   );
   assert.deepEqual(rows, [{ n: 1, path: "other" }]);

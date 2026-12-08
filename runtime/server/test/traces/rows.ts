@@ -38,7 +38,7 @@ export function row(
 
 export const message = (payload: Record<string, unknown> = {}) =>
   row(
-    "command.message",
+    "message.user",
     {
       type: "message",
       requestId: "req-1",

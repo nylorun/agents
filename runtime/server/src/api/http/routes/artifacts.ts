@@ -348,7 +348,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Artifacts"],
       summary: "Upload a file as a new artifact",
       description:
-        "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `artifact.created`.",
+        "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `file.created`.",
       request: {
         query: z.object({
           name: z.string().meta({ description: "The file's name, e.g. `brief.pdf`" }),
@@ -399,7 +399,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Artifacts"],
       summary: "Upload a new version of an artifact",
       description:
-        "Streams the body as the artifact's next version, with the same limits as a new artifact. A session's artifact gets `artifact.version.created` in its history.",
+        "Streams the body as the artifact's next version, with the same limits as a new artifact. A session's artifact gets `file.version_created` in its history.",
       request: { params: artifactId, body: fileBody },
       responses: {
         201: json(UploadArtifactResponse, "The artifact and the version the upload created"),
@@ -731,7 +731,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Artifacts"],
       summary: "Delete an artifact",
       description:
-        "Deletes every version and its bytes; its links stop working. A session's artifact gets `artifact.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
+        "Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
       request: { params: artifactId },
       responses: {
         200: json(DeleteArtifactResponse, "Deleted"),

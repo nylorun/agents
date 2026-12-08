@@ -365,7 +365,7 @@ try {
       await sleep(3000);
       assert.equal((await stub()).calls - before, 2, "one upstream call per model effect after kill -9");
       const recovered = await historyWith("s1", turns + 1);
-      assert.ok(!recovered.some((item) => item.type === "effect.uncertain"), "nothing uncertain");
+      assert.ok(!recovered.some((item) => item.type === "turn.uncertain"), "nothing uncertain");
 
       step("force-delete the pod mid model call");
       await fetch(`${stubUrl}/hold`, { method: "POST" });

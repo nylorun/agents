@@ -27,7 +27,7 @@ let rt: EphemeralRuntime;
 let issuer: TestIssuer;
 
 const app = {
-  "nylorun-protocol": "19",
+  "nylorun-protocol": "20",
   "nylorun-tenant": TENANT,
   authorization: `Bearer ${APPLICATION_KEY}`,
 };
@@ -166,7 +166,7 @@ describe("session events", () => {
   it("ends an issuer token's stream with the nylorun.closed frame when the token expires", async () => {
     const token = await issuer.sign(SUBJECT, "sessions:own", { ttlSeconds: 2 });
     const stream = await open("GET", "/v1/sessions/s2/events", {
-      "nylorun-protocol": "19",
+      "nylorun-protocol": "20",
       "nylorun-tenant": TENANT,
       authorization: `Bearer ${String(token)}`,
     });

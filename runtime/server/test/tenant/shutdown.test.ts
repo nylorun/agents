@@ -202,7 +202,7 @@ describe("graceful Worker stop", () => {
     expect(left.session).toMatchObject({ status: "running", owner: null });
     expect(left.effects.map((effect) => effect.status)).toEqual(["completed"]);
     const before = await types(runtimeA);
-    for (const settled of ["turn.cancelled", "turn.failed", "turn.completed", "effect.uncertain"])
+    for (const settled of ["turn.cancelled", "turn.failed", "turn.completed", "turn.uncertain"])
       expect(before).not.toContain(settled);
     await runtimeA.close();
 

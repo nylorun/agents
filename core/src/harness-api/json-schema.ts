@@ -86,9 +86,12 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  session's role, which the Runtime sends only to our own harness. Revision 9: the request
  `tenants` and the join's `tenantId`, for a Host serving hosted Tenants; a harness that never
  asks is unchanged. Revision 10: the `runtime` operations `update_plan`, `ask` and
- `request_connection`, which a v5 harness that calls none of them never sees.
+ `request_connection`, which a v5 harness that calls none of them never sees. Revision 11:
+ the claims' protocol 20 names (`sandbox.starting`, `sandbox.running`, `sandbox.stopped`,
+ `sandbox.command_completed`, `file.export_skipped`, `file.export_failed`); core still accepts
+ the old names, so a v5 harness that sends them is unchanged.
  */
-const SCHEMA_REVISION = 10;
+const SCHEMA_REVISION = 11;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

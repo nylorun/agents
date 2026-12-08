@@ -204,7 +204,7 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const status = await fetch(`${runtime.url}/v1/tenant`, {
     headers: {
       authorization: `Bearer ${runtime.managementKey}`,
-      [PROTOCOL_HEADER]: "19",
+      [PROTOCOL_HEADER]: "20",
       "content-type": "application/json",
     },
   });

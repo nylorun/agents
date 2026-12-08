@@ -9,7 +9,7 @@
  * Nothing here touches the store.
  */
 import { createHash } from "node:crypto";
-import type { LiveEvent } from "@nylorun/core/contracts";
+import { currentEvent, type LiveEvent } from "@nylorun/core/contracts";
 import { A2A_EXTENSIONS } from "./extensions.js";
 import type { Artifact, Message, Part, StreamResponse, Task, TaskState } from "./protocol.js";
 
@@ -173,7 +173,7 @@ export function endsQueued(event: LiveEvent, queuedMessageId: string): boolean {
 export const SETTLED_EVENTS: ReadonlySet<string> = new Set([
   ...ENDED,
   "turn.paused",
-  "effect.uncertain",
+  "turn.uncertain",
 ]);
 
 /** A turn output as one part: text for a string, JSON data for anything else. */
@@ -201,7 +201,7 @@ export function historyOf(events: readonly LiveEvent[], contextId: string, taskI
   for (const event of events) {
     const payload = (event.payload ?? {}) as Record<string, any>;
     switch (event.type) {
-      case "command.message":
+      case "message.user":
         add(
           clientMessageId(event),
           "ROLE_USER",
@@ -215,8 +215,8 @@ export function historyOf(events: readonly LiveEvent[], contextId: string, taskI
             : [valuePart(payload.data)]
         );
         break;
-      case "command.respond":
-        add(clientMessageId(event), "ROLE_USER", [valuePart(payload.value)]);
+      case "interaction.answered":
+        if (payload.kind === "response") add(clientMessageId(event), "ROLE_USER", [valuePart(payload.value)]);
         break;
       case "message.assistant":
         // Agents used as tools speak inside the turn; only the agent's own words are history. A
@@ -335,7 +335,7 @@ export function fileUrl(baseUrl: string | undefined, artifactId: string, version
 }
 
 /**
- * The A2A artifact of a file the turn wrote (`artifact.created`, `artifact.version.created`), with
+ * The A2A artifact of a file the turn wrote (`file.created`, `file.version_created`), with
  * `files/v1`, or undefined for the caller's own uploads and for a file stored only for the model
  *. A folder is served as its zip.
  */
@@ -371,7 +371,7 @@ export function fileArtifact(payload: unknown, baseUrl: string | undefined): Art
   };
 }
 
-const FILE_EVENTS = new Set(["artifact.created", "artifact.version.created"]);
+const FILE_EVENTS = new Set(["file.created", "file.version_created"]);
 
 function outputArtifact(output: unknown): Artifact | undefined {
   return output === undefined || output === null
@@ -385,7 +385,9 @@ function outputArtifact(output: unknown): Artifact | undefined {
  * as `status.timestamp`; clients order by it. Tool calls, arguments, results and delegations
  * never show (profile v2): only states, step text, plans, interactions, files and the end.
  */
-export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
+export function updatesOf(stored: LiveEvent, view: TaskView): StreamResponse[] {
+  // An event stored under its protocol 19 name updates the task as its protocol 20 type.
+  const event = currentEvent(stored);
   const { contextId, taskId } = view;
   const payload = (event.payload ?? {}) as Record<string, any>;
   const status = (
@@ -403,15 +405,15 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
     artifactUpdate: { taskId, contextId, artifact: value, append: false, lastChunk: true },
   });
   switch (event.type) {
-    case "command.message":
-    case "command.approve":
-    case "command.respond":
+    case "message.user":
+    case "interaction.answered":
       return [status("TASK_STATE_WORKING")];
     case "plan.updated": {
       const progress = progressOf(payload);
       return progress ? [status("TASK_STATE_WORKING", { metadata: { [A2A_EXTENSIONS.progress]: progress } })] : [];
     }
-    case "environment.state":
+    case "sandbox.starting":
+    case "sandbox.running":
       // A computer waking for the task's first command, and ready: a client shows
       // the wait. Other backends' states, and a computer stopping, aren't the caller's concern.
       return payload.backend === "computer" && (payload.state === "creating" || payload.state === "running")
@@ -422,7 +424,7 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
       return !payload.agent && typeof payload.text === "string" && payload.text.trim() !== ""
         ? [status("TASK_STATE_WORKING", { message: agentMessage(event.eventId, payload.text, contextId, taskId) })]
         : [];
-    case "effect.uncertain":
+    case "turn.uncertain":
       return [
         status("TASK_STATE_WORKING", {
           message: agentMessage(`${event.eventId}:uncertain`, UNCERTAIN_TEXT, contextId, taskId),
@@ -436,8 +438,8 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
           ? [status(interruptedState(interaction), { message: interactionMessage(interaction, contextId, taskId) })]
           : [];
       });
-    case "artifact.created":
-    case "artifact.version.created": {
+    case "file.created":
+    case "file.version_created": {
       const file = fileArtifact(payload, view.baseUrl);
       return file ? [artifact(file)] : [];
     }
@@ -476,12 +478,12 @@ export function updatesOf(event: LiveEvent, view: TaskView): StreamResponse[] {
 }
 
 /**
- * The trace id of a turn the caller started with a `traceparent` (its `command.message`), or
+ * The trace id of a turn the caller started with a `traceparent` (its `message.user`), or
  * undefined: the Runtime's own then (`traceIdOf`).
  */
 export function callerTraceId(events: readonly LiveEvent[]): string | undefined {
   for (const event of events) {
-    if (event.type !== "command.message") continue;
+    if (event.type !== "message.user") continue;
     const traceparent = (event.payload as { trace?: { traceparent?: unknown } } | null)?.trace?.traceparent;
     const match = typeof traceparent === "string" ? /^[0-9a-f]{2}-([0-9a-f]{32})-/.exec(traceparent) : null;
     if (match) return match[1];
@@ -533,7 +535,7 @@ export function buildTask(input: BuildTaskInput): Task | undefined {
       state = "TASK_STATE_WORKING";
       if (session.status === "uncertain") {
         message = agentMessage(`${turnId}:uncertain`, UNCERTAIN_TEXT, contextId, taskId);
-        const uncertain = [...events].reverse().find((event) => event.type === "effect.uncertain");
+        const uncertain = [...events].reverse().find((event) => event.type === "turn.uncertain");
         const effectId = (uncertain?.payload as { effectId?: unknown } | undefined)?.effectId;
         if (typeof effectId === "string") metadata[A2A_EXTENSIONS.effects] = { uncertain: effectId };
       }
@@ -563,7 +565,7 @@ export function buildTask(input: BuildTaskInput): Task | undefined {
     } else if (FILE_EVENTS.has(event.type)) {
       const file = fileArtifact(event.payload, input.baseUrl);
       if (file) files.set(String((event.payload as { artifactId: string }).artifactId), file);
-    } else if (event.type === "artifact.deleted")
+    } else if (event.type === "file.deleted")
       files.delete(String((event.payload as { artifactId?: unknown }).artifactId));
   }
   const artifacts = [...(output ? [output] : []), ...files.values()];

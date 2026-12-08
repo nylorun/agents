@@ -1,7 +1,7 @@
 /**
  * A message's `context` (Host feature `message-context`): facts for its own turn only.
  * The Runtime passes them to the turn as its input's `metadata.context`, keeps them on the
- * `command.message` event, and refuses more than its limits.
+ * `message.user` event, and refuses more than its limits.
  */
 import { expect, it } from "vitest";
 import { Agent } from "@nylorun/agents";
@@ -72,7 +72,7 @@ it("reaches its own turn's calls only, and stays on command.message", async () =
     const items = (await (await fetch(`${runtime.url}/v1/sessions/s1/items`, { headers })).json()) as {
       items: { type: string; payload: any }[];
     };
-    const messages = items.items.filter((item) => item.type === "command.message").map((item) => item.payload.context);
+    const messages = items.items.filter((item) => item.type === "message.user").map((item) => item.payload.context);
     expect(messages).toEqual([context, undefined]);
 
     // The limits: 16 items, 16 KiB.

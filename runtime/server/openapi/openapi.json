@@ -5,7 +5,7 @@
     "version": "0.0.0",
     "x-nylorun-protocol": {
       "min": 19,
-      "max": 19,
+      "max": 20,
       "features": [
         "studio-principal",
         "artifacts",
@@ -9658,13 +9658,19 @@
       "SessionEvent": {
         "oneOf": [
           {
-            "$ref": "#/components/schemas/CommandMessageEvent"
+            "$ref": "#/components/schemas/MessageUserEvent"
           },
           {
-            "$ref": "#/components/schemas/CommandApproveEvent"
+            "$ref": "#/components/schemas/InteractionRequestedEvent"
           },
           {
-            "$ref": "#/components/schemas/CommandRespondEvent"
+            "$ref": "#/components/schemas/InteractionAnsweredEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TurnStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TurnResumedEvent"
           },
           {
             "$ref": "#/components/schemas/TurnCompletedEvent"
@@ -9682,7 +9688,7 @@
             "$ref": "#/components/schemas/TurnVersionKeptEvent"
           },
           {
-            "$ref": "#/components/schemas/SessionModelEvent"
+            "$ref": "#/components/schemas/SessionModelChangedEvent"
           },
           {
             "$ref": "#/components/schemas/MessageQueuedEvent"
@@ -9715,16 +9721,19 @@
             "$ref": "#/components/schemas/ContextCompactedEvent"
           },
           {
+            "$ref": "#/components/schemas/ToolStartedEvent"
+          },
+          {
             "$ref": "#/components/schemas/ToolCompletedEvent"
           },
           {
-            "$ref": "#/components/schemas/EffectUncertainEvent"
+            "$ref": "#/components/schemas/TurnUncertainEvent"
           },
           {
-            "$ref": "#/components/schemas/DelegationStartedEvent"
+            "$ref": "#/components/schemas/SubagentStartedEvent"
           },
           {
-            "$ref": "#/components/schemas/DelegationCompletedEvent"
+            "$ref": "#/components/schemas/SubagentCompletedEvent"
           },
           {
             "$ref": "#/components/schemas/McpDiscoveredEvent"
@@ -9736,10 +9745,16 @@
             "$ref": "#/components/schemas/EngineDiagnosticEvent"
           },
           {
-            "$ref": "#/components/schemas/EnvironmentStateEvent"
+            "$ref": "#/components/schemas/SandboxStartingEvent"
           },
           {
-            "$ref": "#/components/schemas/EnvironmentExecEvent"
+            "$ref": "#/components/schemas/SandboxRunningEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SandboxStoppedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SandboxCommandCompletedEvent"
           },
           {
             "$ref": "#/components/schemas/EgressRequestEvent"
@@ -9748,37 +9763,37 @@
             "$ref": "#/components/schemas/CredentialMissingEvent"
           },
           {
-            "$ref": "#/components/schemas/AgentAttachedEvent"
+            "$ref": "#/components/schemas/WorkspaceAttachedEvent"
           },
           {
-            "$ref": "#/components/schemas/NodeStartedEvent"
+            "$ref": "#/components/schemas/FlowStageStartedEvent"
           },
           {
-            "$ref": "#/components/schemas/NodeCompletedEvent"
+            "$ref": "#/components/schemas/FlowStageCompletedEvent"
           },
           {
-            "$ref": "#/components/schemas/NodeAgentEvent"
+            "$ref": "#/components/schemas/FlowStageSessionOpenedEvent"
           },
           {
-            "$ref": "#/components/schemas/LoopIterationEvent"
+            "$ref": "#/components/schemas/FlowLoopStartedEvent"
           },
           {
-            "$ref": "#/components/schemas/LoopVerifiedEvent"
+            "$ref": "#/components/schemas/FlowLoopVerifiedEvent"
           },
           {
-            "$ref": "#/components/schemas/ArtifactCreatedEvent"
+            "$ref": "#/components/schemas/FileCreatedEvent"
           },
           {
-            "$ref": "#/components/schemas/ArtifactVersionCreatedEvent"
+            "$ref": "#/components/schemas/FileVersionCreatedEvent"
           },
           {
-            "$ref": "#/components/schemas/ArtifactDeletedEvent"
+            "$ref": "#/components/schemas/FileDeletedEvent"
           },
           {
-            "$ref": "#/components/schemas/ArtifactExportSkippedEvent"
+            "$ref": "#/components/schemas/FileExportSkippedEvent"
           },
           {
-            "$ref": "#/components/schemas/ArtifactExportFailedEvent"
+            "$ref": "#/components/schemas/FileExportFailedEvent"
           },
           {
             "$ref": "#/components/schemas/TranscriptUpdatedEvent"
@@ -9787,15 +9802,17 @@
         "discriminator": {
           "propertyName": "type",
           "mapping": {
-            "command.message": "#/components/schemas/CommandMessageEvent",
-            "command.approve": "#/components/schemas/CommandApproveEvent",
-            "command.respond": "#/components/schemas/CommandRespondEvent",
+            "message.user": "#/components/schemas/MessageUserEvent",
+            "interaction.requested": "#/components/schemas/InteractionRequestedEvent",
+            "interaction.answered": "#/components/schemas/InteractionAnsweredEvent",
+            "turn.started": "#/components/schemas/TurnStartedEvent",
+            "turn.resumed": "#/components/schemas/TurnResumedEvent",
             "turn.completed": "#/components/schemas/TurnCompletedEvent",
             "turn.paused": "#/components/schemas/TurnPausedEvent",
             "turn.failed": "#/components/schemas/TurnFailedEvent",
             "turn.cancelled": "#/components/schemas/TurnCancelledEvent",
             "turn.version_kept": "#/components/schemas/TurnVersionKeptEvent",
-            "session.model": "#/components/schemas/SessionModelEvent",
+            "session.model_changed": "#/components/schemas/SessionModelChangedEvent",
             "message.queued": "#/components/schemas/MessageQueuedEvent",
             "queue.taken": "#/components/schemas/QueueTakenEvent",
             "queue.failed": "#/components/schemas/QueueFailedEvent",
@@ -9806,33 +9823,36 @@
             "message.assistant": "#/components/schemas/MessageAssistantEvent",
             "model.failed": "#/components/schemas/ModelFailedEvent",
             "context.compacted": "#/components/schemas/ContextCompactedEvent",
+            "tool.started": "#/components/schemas/ToolStartedEvent",
             "tool.completed": "#/components/schemas/ToolCompletedEvent",
-            "effect.uncertain": "#/components/schemas/EffectUncertainEvent",
-            "delegation.started": "#/components/schemas/DelegationStartedEvent",
-            "delegation.completed": "#/components/schemas/DelegationCompletedEvent",
+            "turn.uncertain": "#/components/schemas/TurnUncertainEvent",
+            "subagent.started": "#/components/schemas/SubagentStartedEvent",
+            "subagent.completed": "#/components/schemas/SubagentCompletedEvent",
             "mcp.discovered": "#/components/schemas/McpDiscoveredEvent",
             "plan.updated": "#/components/schemas/PlanUpdatedEvent",
             "engine.diagnostic": "#/components/schemas/EngineDiagnosticEvent",
-            "environment.state": "#/components/schemas/EnvironmentStateEvent",
-            "environment.exec": "#/components/schemas/EnvironmentExecEvent",
+            "sandbox.starting": "#/components/schemas/SandboxStartingEvent",
+            "sandbox.running": "#/components/schemas/SandboxRunningEvent",
+            "sandbox.stopped": "#/components/schemas/SandboxStoppedEvent",
+            "sandbox.command_completed": "#/components/schemas/SandboxCommandCompletedEvent",
             "egress.request": "#/components/schemas/EgressRequestEvent",
             "credential.missing": "#/components/schemas/CredentialMissingEvent",
-            "agent.attached": "#/components/schemas/AgentAttachedEvent",
-            "node.started": "#/components/schemas/NodeStartedEvent",
-            "node.completed": "#/components/schemas/NodeCompletedEvent",
-            "node.agent": "#/components/schemas/NodeAgentEvent",
-            "loop.iteration": "#/components/schemas/LoopIterationEvent",
-            "loop.verified": "#/components/schemas/LoopVerifiedEvent",
-            "artifact.created": "#/components/schemas/ArtifactCreatedEvent",
-            "artifact.version.created": "#/components/schemas/ArtifactVersionCreatedEvent",
-            "artifact.deleted": "#/components/schemas/ArtifactDeletedEvent",
-            "artifact.export.skipped": "#/components/schemas/ArtifactExportSkippedEvent",
-            "artifact.export.failed": "#/components/schemas/ArtifactExportFailedEvent",
+            "workspace.attached": "#/components/schemas/WorkspaceAttachedEvent",
+            "flow.stage_started": "#/components/schemas/FlowStageStartedEvent",
+            "flow.stage_completed": "#/components/schemas/FlowStageCompletedEvent",
+            "flow.stage_session_opened": "#/components/schemas/FlowStageSessionOpenedEvent",
+            "flow.loop_started": "#/components/schemas/FlowLoopStartedEvent",
+            "flow.loop_verified": "#/components/schemas/FlowLoopVerifiedEvent",
+            "file.created": "#/components/schemas/FileCreatedEvent",
+            "file.version_created": "#/components/schemas/FileVersionCreatedEvent",
+            "file.deleted": "#/components/schemas/FileDeletedEvent",
+            "file.export_skipped": "#/components/schemas/FileExportSkippedEvent",
+            "file.export_failed": "#/components/schemas/FileExportFailedEvent",
             "transcript.updated": "#/components/schemas/TranscriptUpdatedEvent"
           }
         }
       },
-      "CommandMessageEvent": {
+      "MessageUserEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -9987,7 +10007,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "command.message"
+              "message.user"
             ]
           },
           "payload": {
@@ -10173,7 +10193,7 @@
           "payload"
         ]
       },
-      "CommandApproveEvent": {
+      "InteractionRequestedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -10328,41 +10348,44 @@
           "type": {
             "type": "string",
             "enum": [
-              "command.approve"
+              "interaction.requested"
             ]
           },
           "payload": {
             "type": "object",
             "properties": {
-              "requestId": {
+              "invocationId": {
                 "type": "string",
                 "minLength": 1
               },
-              "idempotencyKey": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "approve"
-                ]
-              },
-              "interactionId": {
+              "callId": {
                 "type": "string",
                 "minLength": 1
               },
-              "approved": {
-                "type": "boolean"
+              "toolName": {
+                "type": "string"
+              },
+              "interaction": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind"
+                ],
+                "additionalProperties": {}
               }
             },
             "required": [
-              "requestId",
-              "idempotencyKey",
-              "type",
-              "interactionId",
-              "approved"
+              "invocationId",
+              "interaction"
             ],
             "additionalProperties": {}
           }
@@ -10388,7 +10411,7 @@
           "payload"
         ]
       },
-      "CommandRespondEvent": {
+      "InteractionAnsweredEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -10543,7 +10566,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "command.respond"
+              "interaction.answered"
             ]
           },
           "payload": {
@@ -10561,12 +10584,23 @@
               "type": {
                 "type": "string",
                 "enum": [
+                  "approve",
                   "respond"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "approval",
+                  "response"
                 ]
               },
               "interactionId": {
                 "type": "string",
                 "minLength": 1
+              },
+              "approved": {
+                "type": "boolean"
               },
               "value": {}
             },
@@ -10574,6 +10608,404 @@
               "requestId",
               "idempotencyKey",
               "type",
+              "kind",
+              "interactionId"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
+      "TurnStartedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "turn.started"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "queuedMessageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cause": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
+      "TurnResumedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "turn.resumed"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "interactionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
               "interactionId"
             ],
             "additionalProperties": {}
@@ -10769,6 +11201,9 @@
               "pausedMs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "workspaceId": {
+                "type": "string"
               },
               "agentId": {
                 "type": "string"
@@ -11251,6 +11686,9 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "workspaceId": {
+                "type": "string"
+              },
               "agentId": {
                 "type": "string"
               },
@@ -11489,6 +11927,9 @@
               "pausedMs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "workspaceId": {
+                "type": "string"
               },
               "agentId": {
                 "type": "string"
@@ -11790,7 +12231,7 @@
           "payload"
         ]
       },
-      "SessionModelEvent": {
+      "SessionModelChangedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -11945,7 +12386,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "session.model"
+              "session.model_changed"
             ]
           },
           "payload": {
@@ -14532,6 +14973,260 @@
           "payload"
         ]
       },
+      "ToolStartedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "tool.started"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "callId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "invocationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "toolName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "mcp",
+                  "http",
+                  "sandbox",
+                  "harness",
+                  "runtime"
+                ]
+              },
+              "server": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tool": {
+                "type": "string",
+                "minLength": 1
+              },
+              "skill": {
+                "type": "string",
+                "minLength": 1
+              },
+              "plugin": {
+                "$ref": "#/components/schemas/PluginLabel"
+              },
+              "agent": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "delegationId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "path"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "callId",
+              "invocationId",
+              "toolName"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
       "ToolCompletedEvent": {
         "type": "object",
         "properties": {
@@ -14907,7 +15602,7 @@
           "payload"
         ]
       },
-      "EffectUncertainEvent": {
+      "TurnUncertainEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -15062,7 +15757,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "effect.uncertain"
+              "turn.uncertain"
             ]
           },
           "payload": {
@@ -15103,7 +15798,7 @@
           "payload"
         ]
       },
-      "DelegationStartedEvent": {
+      "SubagentStartedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -15258,7 +15953,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "delegation.started"
+              "subagent.started"
             ]
           },
           "payload": {
@@ -15317,7 +16012,7 @@
           "payload"
         ]
       },
-      "DelegationCompletedEvent": {
+      "SubagentCompletedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -15472,7 +16167,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "delegation.completed"
+              "subagent.completed"
             ]
           },
           "payload": {
@@ -16239,7 +16934,7 @@
           "payload"
         ]
       },
-      "EnvironmentStateEvent": {
+      "SandboxStartingEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -16394,7 +17089,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "environment.state"
+              "sandbox.starting"
             ]
           },
           "payload": {
@@ -16459,7 +17154,7 @@
           "payload"
         ]
       },
-      "EnvironmentExecEvent": {
+      "SandboxRunningEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -16614,7 +17309,447 @@
           "type": {
             "type": "string",
             "enum": [
-              "environment.exec"
+              "sandbox.running"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "creating",
+                  "running",
+                  "stopped"
+                ]
+              },
+              "backend": {
+                "type": "string"
+              },
+              "isolation": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "network": {},
+              "reattach": {
+                "type": "boolean"
+              },
+              "lost": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "backend"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
+      "SandboxStoppedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "sandbox.stopped"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "creating",
+                  "running",
+                  "stopped"
+                ]
+              },
+              "backend": {
+                "type": "string"
+              },
+              "isolation": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "network": {},
+              "reattach": {
+                "type": "boolean"
+              },
+              "lost": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "backend"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
+      "SandboxCommandCompletedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "sandbox.command_completed"
             ]
           },
           "payload": {
@@ -17138,7 +18273,7 @@
           "payload"
         ]
       },
-      "AgentAttachedEvent": {
+      "WorkspaceAttachedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -17293,18 +18428,21 @@
           "type": {
             "type": "string",
             "enum": [
-              "agent.attached"
+              "workspace.attached"
             ]
           },
           "payload": {
             "type": "object",
             "properties": {
+              "workspaceId": {
+                "type": "string"
+              },
               "agentId": {
                 "type": "string"
               }
             },
             "required": [
-              "agentId"
+              "workspaceId"
             ],
             "additionalProperties": {}
           }
@@ -17330,7 +18468,7 @@
           "payload"
         ]
       },
-      "NodeStartedEvent": {
+      "FlowStageStartedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -17485,7 +18623,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "node.started"
+              "flow.stage_started"
             ]
           },
           "payload": {
@@ -17533,7 +18671,7 @@
           "payload"
         ]
       },
-      "NodeCompletedEvent": {
+      "FlowStageCompletedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -17688,7 +18826,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "node.completed"
+              "flow.stage_completed"
             ]
           },
           "payload": {
@@ -17770,7 +18908,7 @@
           "payload"
         ]
       },
-      "NodeAgentEvent": {
+      "FlowStageSessionOpenedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -17925,7 +19063,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "node.agent"
+              "flow.stage_session_opened"
             ]
           },
           "payload": {
@@ -17975,7 +19113,7 @@
           "payload"
         ]
       },
-      "LoopIterationEvent": {
+      "FlowLoopStartedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -18130,7 +19268,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "loop.iteration"
+              "flow.loop_started"
             ]
           },
           "payload": {
@@ -18180,7 +19318,7 @@
           "payload"
         ]
       },
-      "LoopVerifiedEvent": {
+      "FlowLoopVerifiedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -18335,7 +19473,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "loop.verified"
+              "flow.loop_verified"
             ]
           },
           "payload": {
@@ -18384,7 +19522,7 @@
           "payload"
         ]
       },
-      "ArtifactCreatedEvent": {
+      "FileCreatedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -18539,7 +19677,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "artifact.created"
+              "file.created"
             ]
           },
           "payload": {
@@ -18632,7 +19770,7 @@
           "payload"
         ]
       },
-      "ArtifactVersionCreatedEvent": {
+      "FileVersionCreatedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -18787,7 +19925,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "artifact.version.created"
+              "file.version_created"
             ]
           },
           "payload": {
@@ -18880,7 +20018,7 @@
           "payload"
         ]
       },
-      "ArtifactDeletedEvent": {
+      "FileDeletedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -19035,7 +20173,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "artifact.deleted"
+              "file.deleted"
             ]
           },
           "payload": {
@@ -19076,7 +20214,7 @@
           "payload"
         ]
       },
-      "ArtifactExportSkippedEvent": {
+      "FileExportSkippedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -19231,7 +20369,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "artifact.export.skipped"
+              "file.export_skipped"
             ]
           },
           "payload": {
@@ -19290,7 +20428,7 @@
           "payload"
         ]
       },
-      "ArtifactExportFailedEvent": {
+      "FileExportFailedEvent": {
         "type": "object",
         "properties": {
           "schema": {
@@ -19445,7 +20583,7 @@
           "type": {
             "type": "string",
             "enum": [
-              "artifact.export.failed"
+              "file.export_failed"
             ]
           },
           "payload": {
@@ -27182,10 +28320,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -27340,10 +28478,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -27473,10 +28611,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -27602,10 +28740,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -27738,10 +28876,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -27883,10 +29021,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28029,10 +29167,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28185,10 +29323,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28342,10 +29480,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28460,10 +29598,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -28595,10 +29733,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -28697,10 +29835,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28892,10 +30030,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29038,10 +30176,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29190,10 +30328,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29320,10 +30458,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29460,10 +30598,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29644,10 +30782,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29783,10 +30921,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29918,10 +31056,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30055,10 +31193,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30206,10 +31344,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30353,10 +31491,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30743,10 +31881,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30882,10 +32020,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31020,10 +32158,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31167,10 +32305,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31314,10 +32452,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31470,10 +32608,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31603,10 +32741,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31738,10 +32876,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31938,10 +33076,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32072,10 +33210,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32202,10 +33340,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32392,10 +33530,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32428,13 +33566,19 @@
                 "itemSchema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/CommandMessageEvent"
+                      "$ref": "#/components/schemas/MessageUserEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/CommandApproveEvent"
+                      "$ref": "#/components/schemas/InteractionRequestedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/CommandRespondEvent"
+                      "$ref": "#/components/schemas/InteractionAnsweredEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TurnStartedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TurnResumedEvent"
                     },
                     {
                       "$ref": "#/components/schemas/TurnCompletedEvent"
@@ -32452,7 +33596,7 @@
                       "$ref": "#/components/schemas/TurnVersionKeptEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/SessionModelEvent"
+                      "$ref": "#/components/schemas/SessionModelChangedEvent"
                     },
                     {
                       "$ref": "#/components/schemas/MessageQueuedEvent"
@@ -32485,16 +33629,19 @@
                       "$ref": "#/components/schemas/ContextCompactedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/ToolStartedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/ToolCompletedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/EffectUncertainEvent"
+                      "$ref": "#/components/schemas/TurnUncertainEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/DelegationStartedEvent"
+                      "$ref": "#/components/schemas/SubagentStartedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/DelegationCompletedEvent"
+                      "$ref": "#/components/schemas/SubagentCompletedEvent"
                     },
                     {
                       "$ref": "#/components/schemas/McpDiscoveredEvent"
@@ -32506,10 +33653,16 @@
                       "$ref": "#/components/schemas/EngineDiagnosticEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/EnvironmentStateEvent"
+                      "$ref": "#/components/schemas/SandboxStartingEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/EnvironmentExecEvent"
+                      "$ref": "#/components/schemas/SandboxRunningEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SandboxStoppedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SandboxCommandCompletedEvent"
                     },
                     {
                       "$ref": "#/components/schemas/EgressRequestEvent"
@@ -32518,37 +33671,37 @@
                       "$ref": "#/components/schemas/CredentialMissingEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/AgentAttachedEvent"
+                      "$ref": "#/components/schemas/WorkspaceAttachedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/NodeStartedEvent"
+                      "$ref": "#/components/schemas/FlowStageStartedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/NodeCompletedEvent"
+                      "$ref": "#/components/schemas/FlowStageCompletedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/NodeAgentEvent"
+                      "$ref": "#/components/schemas/FlowStageSessionOpenedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/LoopIterationEvent"
+                      "$ref": "#/components/schemas/FlowLoopStartedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/LoopVerifiedEvent"
+                      "$ref": "#/components/schemas/FlowLoopVerifiedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/ArtifactCreatedEvent"
+                      "$ref": "#/components/schemas/FileCreatedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/ArtifactVersionCreatedEvent"
+                      "$ref": "#/components/schemas/FileVersionCreatedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/ArtifactDeletedEvent"
+                      "$ref": "#/components/schemas/FileDeletedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/ArtifactExportSkippedEvent"
+                      "$ref": "#/components/schemas/FileExportSkippedEvent"
                     },
                     {
-                      "$ref": "#/components/schemas/ArtifactExportFailedEvent"
+                      "$ref": "#/components/schemas/FileExportFailedEvent"
                     },
                     {
                       "$ref": "#/components/schemas/TranscriptUpdatedEvent"
@@ -32689,10 +33842,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32829,10 +33982,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32966,10 +34119,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33097,10 +34250,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33237,10 +34390,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33370,10 +34523,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33506,10 +34659,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33642,10 +34795,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33760,10 +34913,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33886,10 +35039,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -34042,10 +35195,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34178,10 +35331,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34370,10 +35523,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34516,10 +35669,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34662,10 +35815,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34796,10 +35949,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34946,10 +36099,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35142,10 +36295,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35317,7 +36470,7 @@
           "Artifacts"
         ],
         "summary": "Upload a file as a new artifact",
-        "description": "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `artifact.created`.",
+        "description": "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `file.created`.",
         "security": [
           {
             "applicationKey": []
@@ -35388,10 +36541,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35601,10 +36754,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35745,10 +36898,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35851,7 +37004,7 @@
           "Artifacts"
         ],
         "summary": "Delete an artifact",
-        "description": "Deletes every version and its bytes; its links stop working. A session's artifact gets `artifact.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
+        "description": "Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
         "security": [
           {
             "applicationKey": []
@@ -35880,10 +37033,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35991,7 +37144,7 @@
           "Artifacts"
         ],
         "summary": "Upload a new version of an artifact",
-        "description": "Streams the body as the artifact's next version, with the same limits as a new artifact. A session's artifact gets `artifact.version.created` in its history.",
+        "description": "Streams the body as the artifact's next version, with the same limits as a new artifact. A session's artifact gets `file.version_created` in its history.",
         "security": [
           {
             "applicationKey": []
@@ -36020,10 +37173,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36182,10 +37335,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36396,10 +37549,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36553,10 +37706,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36777,10 +37930,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36924,10 +38077,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37062,10 +38215,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37208,10 +38361,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": false,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37451,10 +38604,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37607,10 +38760,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `19`"
+              "description": "The protocol version, `20`"
             },
             "required": true,
-            "description": "The protocol version, `19`",
+            "description": "The protocol version, `20`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },

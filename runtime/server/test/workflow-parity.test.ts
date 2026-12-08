@@ -303,7 +303,7 @@ function interactionIdOf(wait: unknown): string {
 
 /**
  * The session whose `pending` lists a turn's waits: the root's, or, when it calls a flow, the
- * flow's linked session, which the root's `node.agent` names.
+ * flow's linked session, which the root's `flow.stage_session_opened` names.
  */
 async function waitsSessionOf(
   client: AgentsClient,
@@ -312,7 +312,7 @@ async function waitsSessionOf(
 ): Promise<ReturnType<AgentsClient["session"]>> {
   if (kind === "agent") return root;
   for await (const event of root.observe()) {
-    if (event.sessionId === root.id && event.type === "node.agent")
+    if (event.sessionId === root.id && event.type === "flow.stage_session_opened")
       return client.session((event.payload as { sessionId: string }).sessionId);
   }
   throw new Error(`${root.id} called no flow`);

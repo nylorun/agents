@@ -166,7 +166,7 @@ function session() {
     event("message.assistant", "e4", { agent: sub }),
     event("context.compacted", "e5", { trigger: "threshold", tokensBefore: 9_000, tokensAfter: 2_000 }),
     event("message.assistant", "e6"),
-    { type: "delegation.started", seq: 0, payload: { agent: sub } },
+    { type: "subagent.started", seq: 0, payload: { agent: sub } },
   ];
   const rows = contextCalls(turnsOf(calls), callFacts(callEvents(events)));
   return { calls, events, rows };

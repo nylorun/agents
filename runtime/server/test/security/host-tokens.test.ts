@@ -178,7 +178,7 @@ describe("host tokens", { timeout: 60_000 }, () => {
     await hello(channel);
     // It claims no event of a session it holds no run or request for.
     await expect(
-      channel.request("event", { sessionId: "someone-else", turnId: null, type: "environment.exec", payload: {} }),
+      channel.request("event", { sessionId: "someone-else", turnId: null, type: "sandbox.command_completed", payload: {} }),
     ).rejects.toMatchObject({ code: "run_not_held" });
     // A session in another pod workspace is not served by this host.
     expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", workspace: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);

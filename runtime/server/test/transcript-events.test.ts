@@ -224,7 +224,7 @@ it("pauses for approval on an MCP tool with an output schema, with the call id o
       // What the tool policy did: it held the call, and the app's key approved it.
       policy: { decision: "ask", reason: expect.any(String), approvedBy: expect.any(String) },
     });
-    const started = Date.parse(ofType(items, "command.message")[0]!.time);
+    const started = Date.parse(ofType(items, "message.user")[0]!.time);
     const [ended] = ofType(items, "turn.completed");
     const { durationMs, pausedMs } = ended!.payload as { durationMs: number; pausedMs: number };
     // The span holds the 400 ms wait, and pausedMs says how much of it was the wait (event times

@@ -5,11 +5,11 @@ import { liveStatusFromEvents, statusColor } from "../web/src/workflow/live-stat
 /** Recorded seam fixtures — Runtime may not emit all yet. */
 const fixtures = [
   {
-    type: "node.started",
+    type: "flow.stage_started",
     payload: { path: "ship-feature", kind: "chain", key: "ship-feature" },
   },
   {
-    type: "node.started",
+    type: "flow.stage_started",
     payload: {
       path: "ship-feature/planner",
       kind: "agent",
@@ -17,7 +17,7 @@ const fixtures = [
     },
   },
   {
-    type: "node.agent",
+    type: "flow.stage_session_opened",
     payload: {
       path: "ship-feature/planner",
       sessionId: "agent-sess-planner",
@@ -25,7 +25,7 @@ const fixtures = [
     },
   },
   {
-    type: "node.completed",
+    type: "flow.stage_completed",
     payload: { path: "ship-feature/planner" },
   },
   {
@@ -33,7 +33,7 @@ const fixtures = [
     payload: { path: "ship-feature/implement", count: 3 },
   },
   {
-    type: "loop.iteration",
+    type: "flow.loop_started",
     payload: {
       path: "ship-feature/implement/code",
       n: 2,
@@ -79,8 +79,8 @@ test("statusColor maps each run status", () => {
 test("Flow Agents v2: a Map item's session also lights the drawn leaf", async () => {
   const { liveStatusFromEvents } = await import("../web/src/workflow/live-status.ts");
   const live = liveStatusFromEvents([
-    { type: "node.agent", payload: { path: "implementer[0]", sessionId: "s0" } },
-    { type: "node.agent", payload: { path: "implementer[1]", sessionId: "s1" } },
+    { type: "flow.stage_session_opened", payload: { path: "implementer[0]", sessionId: "s0" } },
+    { type: "flow.stage_session_opened", payload: { path: "implementer[1]", sessionId: "s1" } },
   ]);
   assert.equal(live.get("implementer[1]")?.agentSessionId, "s1");
   assert.equal(live.get("implementer")?.status, "running");

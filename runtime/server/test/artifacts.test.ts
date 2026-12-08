@@ -178,11 +178,11 @@ it("uploads in one request, lists, downloads with Range, versions and deletes, w
   expect(left).toEqual([]);
 
   const history = await items(runtime, "s1");
-  const events = history.filter((item) => item.type.startsWith("artifact."));
+  const events = history.filter((item) => item.type.startsWith("file."));
   expect(events.map((item) => item.type)).toEqual([
-    "artifact.created",
-    "artifact.version.created",
-    "artifact.deleted",
+    "file.created",
+    "file.version_created",
+    "file.deleted",
   ]);
   expect(events[0]!.payload).toMatchObject({
     artifactId: id,
@@ -419,7 +419,7 @@ for (const gate of ["in-process", "http"] as const)
     expect(requests[0]).toContain("What is in this picture?");
     // The record holds the reference, never the bytes.
     const history = await items(runtime, "s1");
-    const message = history.find((item) => item.type === "command.message");
+    const message = history.find((item) => item.type === "message.user");
     expect(message?.payload.parts).toEqual([
       { type: "text", text: "What is in this picture?" },
       { type: "file", artifactId: artifact.artifactId },
@@ -634,7 +634,7 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
   expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f, 0xff]);
 
   const history = await items(runtime, "s1");
-  const created = history.filter((item) => item.type === "artifact.created");
+  const created = history.filter((item) => item.type === "file.created");
   expect(created).toHaveLength(2);
   expect(created[0]!.payload).toMatchObject({ name: "chart.png", source: "engine", callId: expect.any(String) });
   expect(created[0]!.turnId).toEqual(expect.any(String));

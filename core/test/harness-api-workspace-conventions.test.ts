@@ -75,8 +75,8 @@ describe("artifact.write in folder mode", () => {
   });
 
   it("lets a harness claim why the outputs folder stored nothing", () => {
-    expect(HARNESS_CLAIMS).toContain("artifact.export.skipped");
-    expect(HARNESS_CLAIMS).toContain("artifact.export.failed");
+    expect(HARNESS_CLAIMS).toContain("file.export_skipped");
+    expect(HARNESS_CLAIMS).toContain("file.export_failed");
   });
 
   it("lets a harness claim the agent's plan", () => {

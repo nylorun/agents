@@ -482,7 +482,7 @@ describe("a steer to a context (a2a-steer)", () => {
         queuedMessageIds: [queuedId],
         step: 2,
       });
-      expect(new Set(log.filter((event) => event.type === "command.message").map((event) => event.turnId)).size).toBe(1);
+      expect(new Set(log.filter((event) => event.type === "message.user").map((event) => event.turnId)).size).toBe(1);
       const done = (await rpc("GetTask", { id: steered.id }, { agent: "slow" })).body.result;
       expect(done).toMatchObject({ id: steered.id, status: { state: "TASK_STATE_COMPLETED" } });
     } finally {
@@ -882,10 +882,11 @@ describe("the translator", () => {
   };
 
   it("sends a computer's wake as environment.state on WORKING updates, and nothing for other backends", () => {
-    const waking = updatesOf(event("environment.state", { state: "creating", backend: "computer" }), view) as any[];
+    const waking = updatesOf(event("sandbox.starting", { state: "creating", backend: "computer" }), view) as any[];
     expect(waking).toHaveLength(1);
     expect(waking[0].statusUpdate.status.state).toBe("TASK_STATE_WORKING");
     expect(waking[0].statusUpdate.metadata["environment.state"]).toEqual({ state: "creating", backend: "computer" });
+    // Stored under its protocol 19 name, the same.
     const ready = updatesOf(event("environment.state", { state: "running", backend: "computer" }), view) as any[];
     expect(ready[0].statusUpdate.metadata["environment.state"]).toEqual({ state: "running", backend: "computer" });
     expect(updatesOf(event("environment.state", { state: "creating", backend: "virtual" }), view)).toEqual([]);
@@ -909,7 +910,7 @@ describe("the translator", () => {
   });
 
   it("marks an uncertain effect under effects/v1, and a connection ask as AUTH_REQUIRED", () => {
-    const [uncertain] = updatesOf(event("effect.uncertain", { effectId: "eff_9" }), view) as any[];
+    const [uncertain] = updatesOf(event("turn.uncertain", { effectId: "eff_9" }), view) as any[];
     expect(uncertain.statusUpdate.metadata).toEqual({ [A2A_EXTENSIONS.effects]: { uncertain: "eff_9" } });
     const [connection] = updatesOf(
       event("turn.paused", {
@@ -938,7 +939,7 @@ describe("the translator", () => {
 
   it("never shows tool calls, and ends with telemetry", () => {
     expect(updatesOf(event("tool.completed", { toolName: "bash", output: "secret" }), view)).toEqual([]);
-    expect(updatesOf(event("delegation.started", { agent: { id: "a", path: "a" } }), view)).toEqual([]);
+    expect(updatesOf(event("subagent.started", { agent: { id: "a", path: "a" } }), view)).toEqual([]);
     const ended = updatesOf(
       event("turn.failed", { error: { code: "model.failed" }, totals: { steps: 3, tokens: 10, costUsd: 0.5 } }),
       { ...view, traceId: TRACE_ID }

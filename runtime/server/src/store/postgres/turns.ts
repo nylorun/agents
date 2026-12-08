@@ -3,16 +3,18 @@
  * queries on it. `Tx.event` calls `indexTurn` for every event it writes, in the same
  * transaction, so a turn's row changes exactly when its log does:
  *
- * - `command.message` starts the turn (`running`), copying in its session's Agent, owner and A2A
+ * - `message.user` starts the turn (`running`), copying in its session's Agent, owner and A2A
  *   context (`info.a2a.contextId`, `api/a2a/routes.ts`) and the queued message it took, if any;
  *   a further message of the same turn only adds its queued message;
- * - `command.approve` and `command.respond` set it `running` again, `turn.paused` `paused` with
+ * - `interaction.answered` sets it `running` again, `turn.paused` `paused` with
  *   what its first open interaction asks for (`waitingFor`, profile v2's kinds);
  * - `turn.completed`, `turn.failed` and `turn.cancelled` end it, with their end facts' `totals`.
  *
  * Each change stamps the row with its transaction (`txid`), which orders the change feed
  * (`reads.ts`). Rows for the turns recorded before the index are backfilled by migration
- * `0041_turn_index_backfill`.
+ * `0041_turn_index_backfill`, which reads the protocol 19 names they were stored under
+ * (`command.message`, `command.approve`, `command.respond`). `turn.started` and `turn.resumed`
+ * follow an event that already set the turn running, so they change no row.
  */
 import { and, desc, eq, isNotNull, gte, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { EventType, TurnStatus } from "@nylorun/core/contracts";
@@ -21,9 +23,8 @@ import { sessions, toJson, turns, type TurnRow } from "./schema.js";
 
 /** The events that change a turn's row, and the status each leaves it in. */
 export const TURN_EVENT_STATUS: Readonly<Partial<Record<EventType, TurnStatus>>> = {
-  "command.message": "running",
-  "command.approve": "running",
-  "command.respond": "running",
+  "message.user": "running",
+  "interaction.answered": "running",
   "turn.paused": "paused",
   "turn.completed": "completed",
   "turn.failed": "failed",
@@ -92,7 +93,7 @@ export async function indexTurn(db: Queryable, event: IndexedEvent): Promise<voi
   const totals = ended ? totalsOf(event.payload) : null;
   const waitingFor = event.type === "turn.paused" ? waitingForOf(event.payload) : null;
   const queuedMessageId =
-    event.type === "command.message" && isRecord(event.payload) && typeof event.payload.queuedMessageId === "string"
+    event.type === "message.user" && isRecord(event.payload) && typeof event.payload.queuedMessageId === "string"
       ? event.payload.queuedMessageId
       : undefined;
   const insert = sql`
@@ -112,7 +113,7 @@ export async function indexTurn(db: Queryable, event: IndexedEvent): Promise<voi
     WHERE ${sessions.id} = ${event.sessionId}`;
   // A turn's further messages (a queued batch) add their queued ids and change nothing else.
   await db.execute(
-    event.type === "command.message"
+    event.type === "message.user"
       ? sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET
           "queued_message_ids" = ${turns}."queued_message_ids" || excluded."queued_message_ids"`
       : sql`${insert} ON CONFLICT ("session_id", "turn_id", "tenant_id") DO UPDATE SET

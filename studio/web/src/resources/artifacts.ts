@@ -128,7 +128,7 @@ export function artifactReferences(event: Pick<LiveEvent, "type" | "payload">) {
     if (Array.isArray(payload.files))
       for (const file of payload.files) walk(file, 0);
   }
-  if (["artifact.created", "artifact.version.created"].includes(event.type))
+  if (["file.created", "file.version_created"].includes(event.type))
     add(payload.artifactId, payload.version, payload.name);
   if (Array.isArray(payload.parts)) {
     for (const part of payload.parts) {

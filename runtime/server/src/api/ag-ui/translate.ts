@@ -61,7 +61,7 @@ export function toolResultOf(
             : outputText(p.output ?? null),
       };
     }
-    case "delegation.completed": {
+    case "subagent.completed": {
       // An agent used as a tool: its own work stays inside it; the parent sees the result.
       const p = event.payload as { callId?: string; outcome?: unknown };
       if (!p.callId) return undefined;
@@ -177,7 +177,7 @@ export class RunTranslator {
           finished: true,
         };
       }
-      case "effect.uncertain":
+      case "turn.uncertain":
         // The Runtime cannot tell whether a side effect happened; the run goes on.
         return {
           events: [

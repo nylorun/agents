@@ -268,7 +268,7 @@ it("says who wrote each event: the client's command, the harness's claims, core'
   }[];
   const by = (type: string, toolName?: string) =>
     items.find((item) => item.type === type && (toolName === undefined || item.payload.toolName === toolName))!;
-  expect(by("command.message")).toMatchObject({
+  expect(by("message.user")).toMatchObject({
     source: { kind: "client" },
     evidence: "observed",
     principal: { kind: "application" },
@@ -280,5 +280,5 @@ it("says who wrote each event: the client's command, the harness's claims, core'
   });
   expect(by("tool.completed", "rm_rf")).toMatchObject({ source: { kind: "core" }, evidence: "observed", runId: run.runId });
   expect(by("turn.completed")).toMatchObject({ source: { kind: "harness", id: "acme-mini" }, evidence: "claimed" });
-  expect(by("agent.attached")).toMatchObject({ source: { kind: "core" }, evidence: "observed" });
+  expect(by("workspace.attached")).toMatchObject({ source: { kind: "core" }, evidence: "observed" });
 });

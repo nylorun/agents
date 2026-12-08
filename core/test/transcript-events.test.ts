@@ -134,7 +134,7 @@ describe("parseTranscriptEvent", () => {
         parseTranscriptEvent(event(type, { ...payload, durationMs: 5, agentId: "bot", totals }))?.payload
       ).toMatchObject({ durationMs: 5, agentId: "bot", totals });
     expect(
-      EVENT_SCHEMAS["node.completed"].shape.payload.safeParse({
+      EVENT_SCHEMAS["flow.stage_completed"].shape.payload.safeParse({
         path: "fetch",
         kind: "http",
         key: "fetch",

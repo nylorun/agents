@@ -1,7 +1,7 @@
 /**
  * Steer (Host feature `steer`): a message sent with `delivery: "steer"` while a session's
  * turn runs waits marked `steer`, and our engine takes it into the running turn before its next
- * step (the `inputs` effect): its `command.message` is written under the running turn, then
+ * step (the `inputs` effect): its `message.user` is written under the running turn, then
  * `queue.taken` with the step, and the next model call reads it after the tool results. A steer
  * the turn never takes (the model gave its final answer) starts the next turn like any queued
  * message; one to an idle session starts a turn at once.
@@ -125,7 +125,7 @@ describe("steer", () => {
     expect(last.kinds.lastIndexOf("tool-result")).toBeLessThan(last.kinds.lastIndexOf("user"));
 
     const log = await events("s1");
-    const turns = new Set(log.filter((event) => event.type === "command.message").map((event) => event.turnId));
+    const turns = new Set(log.filter((event) => event.type === "message.user").map((event) => event.turnId));
     expect(turns.size).toBe(1);
     const queued = log.find((event) => event.type === "message.queued");
     expect(queued?.payload).toMatchObject({ delivery: "steer", queuedMessageId: steered.body.queuedMessageId });
@@ -133,7 +133,7 @@ describe("steer", () => {
     expect(taken?.payload).toMatchObject({ queuedMessageIds: [steered.body.queuedMessageId], step: 2 });
     expect(taken?.turnId).toBe([...turns][0]);
     const message = log.find(
-      (event) => event.type === "command.message" && event.payload.queuedMessageId === steered.body.queuedMessageId,
+      (event) => event.type === "message.user" && event.payload.queuedMessageId === steered.body.queuedMessageId,
     );
     expect(message?.payload.content).toBe("only the first three");
     // The turn index counts it as the running turn's queued message.
@@ -174,7 +174,7 @@ describe("steer", () => {
     const log = await events("s2");
     const taken = log.find((event) => event.type === "queue.taken");
     expect(taken?.payload.step).toBeUndefined();
-    const turns = new Set(log.filter((event) => event.type === "command.message").map((event) => event.turnId));
+    const turns = new Set(log.filter((event) => event.type === "message.user").map((event) => event.turnId));
     expect(turns.size).toBe(2);
     expect(calls.at(-1)!.texts.at(-1)).toBe("after the answer");
   });
@@ -188,7 +188,7 @@ describe("steer", () => {
     held.get("s3")!();
     await settled("s3");
     const log = await events("s3");
-    const turns = new Set(log.filter((event) => event.type === "command.message").map((event) => event.turnId));
+    const turns = new Set(log.filter((event) => event.type === "message.user").map((event) => event.turnId));
     expect(turns.size).toBe(2);
     expect(log.find((event) => event.type === "queue.taken")?.payload.step).toBeUndefined();
   });

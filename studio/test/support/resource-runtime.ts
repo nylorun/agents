@@ -258,7 +258,7 @@ const event = {
   evidence: "observed",
   visibility: "public",
   retention: "full",
-  type: "artifact.version.created",
+  type: "file.version_created",
   payload: { artifactId: file.artifactId, version: 1, name: file.name },
 };
 

@@ -3,7 +3,7 @@
  * message (see `translate.ts`), usable as `HttpAgent`'s `initialMessages`. A user message with
  * files has array content: its text parts, and each file as a media part whose source is the
  * artifact (`{ type: "file", provider: "nylorun", value: <artifact id> }`), typed by the media
- * type its `artifact.created` event recorded.
+ * type its `file.created` event recorded.
  */
 import type { AssistantMessage, ContentPart, Message } from "@ag-ui/core";
 import {
@@ -56,13 +56,13 @@ export function messagesFromEvents(items: readonly LiveEvent[]): Message[] {
   const mediaTypes = new Map<string, string>();
   let sawAssistant = false;
   for (const raw of items) {
-    if (raw.type === "artifact.created" || raw.type === "artifact.version.created") {
+    if (raw.type === "file.created" || raw.type === "file.version_created") {
       const p = (raw.payload ?? {}) as { artifactId?: unknown; contentType?: unknown };
       if (typeof p.artifactId === "string" && typeof p.contentType === "string")
         mediaTypes.set(p.artifactId, p.contentType);
       continue;
     }
-    if (raw.type === "command.message") {
+    if (raw.type === "message.user") {
       const p = (raw.payload ?? {}) as {
         idempotencyKey?: string;
         content?: unknown;

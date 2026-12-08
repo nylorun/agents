@@ -13,7 +13,7 @@
  *   chunk as it comes: a chunk is answered once the store took it, so nothing is held whole, and
  *   the version commits in Postgres on `commit` as any upload does. The key of `begin` makes the
  *   write idempotent within the session (`writeKeyOf`, `artifact_versions.write_key`), and its
- *   `effectId` a tool call of the run's turn, whose call id `artifact.created` carries: core reads
+ *   `effectId` a tool call of the run's turn, whose call id `file.created` carries: core reads
  *   it from the journal, so the harness only names the call.
  * - **Ends.** `abort`, the run's end and core's abort of the advance stop an upload: nothing
  *   commits.

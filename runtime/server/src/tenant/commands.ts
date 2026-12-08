@@ -19,7 +19,7 @@
  * (`session_queue`, `message.queued`) unless it asks `delivery: "reject"`, which is
  * `409 session_busy`. A turn that ends takes every queued message in the same transaction
  * (`startQueuedTurn`): client messages and queued ones start a turn through one door,
- * `beginMessageTurn`, which writes each one's `command.message`. A start the Agent refuses leaves
+ * `beginMessageTurn`, which writes each one's `message.user`. A start the Agent refuses leaves
  * the queue waiting, tried again by the Tenant sweep until the Runtime limit `queuedStartMs`, then
  * failed (`queue.failed`, Host feature `queue-recovery`). A message that asks
  * `delivery: "steer"` waits marked `steer`, and the running turn takes it before a step
@@ -82,7 +82,7 @@ export async function command(
   scope: AuthScope,
   /**
    * The W3C trace context the request carried: a `message` records it on its
-   * `command.message`, and the turn joins the caller's trace. Not part of the command's identity.
+   * `message.user`, and the turn joins the caller's trace. Not part of the command's identity.
    */
   options: {
     trace?: TraceContext;
@@ -119,6 +119,9 @@ export async function command(
     let event: LiveEvent;
     // A tool call the Tool Gate held, which this `approve` answers.
     let held: ToolRow | undefined;
+    // Settles a held call this answer ends, once the answer is recorded: the log reads
+    // `interaction.answered`, `turn.resumed`, then the call's `tool.completed`.
+    let settleHeld: (() => Promise<unknown>) | undefined;
     // The turn a `cancel` ended, if one was active.
     let cancelledTurnId: string | null = null;
     /** A message's answer: accepted with its turn, or queued (protocol 17). */
@@ -240,12 +243,15 @@ export async function command(
           const by = principalOf(scope);
           held.approval = { approved: true, at: new Date().toISOString(), ...(by ? { by } : {}) };
           await t.put("effects", held.request.effectId, held);
-        } else
-          await settleToolRow(t, s, held, {
-            kind: "failed",
-            code: "tool.denied",
-            message: "A person denied this call; it was not sent.",
-          });
+        } else {
+          const denied = held;
+          settleHeld = () =>
+            settleToolRow(t, s, denied, {
+              kind: "failed",
+              code: "tool.denied",
+              message: "A person denied this call; it was not sent.",
+            });
+        }
       } else if (
         command.type === "respond" &&
         (held = await heldCall(t, s, command.interactionId, "person")) !== undefined
@@ -258,7 +264,8 @@ export async function command(
           asked.kind === "question"
             ? questionAnswerOf(command.value)
             : connectionAnswerOf(String(asked.metadata.app ?? ""), command.value);
-        await settleToolRow(t, s, held, { kind: "completed", output });
+        const answered = held;
+        settleHeld = () => settleToolRow(t, s, answered, { kind: "completed", output });
       } else if (isWorkflowManifest(s.manifest)) {
         // Approvals owned by linked agent sessions must be answered there.
         const conflict = await foreignInteractionConflict({
@@ -321,6 +328,7 @@ export async function command(
     }
     if (command.type !== "cancel" && command.type !== "message") {
       // A paused turn goes on: its wait for a person is not its running time.
+      const resumed = s.status === "paused";
       resumeTurn(s);
       s.status = "runnable";
       s.waits = undefined;
@@ -335,7 +343,16 @@ export async function command(
         dedupeKey: `${command.type}:${s.activeTurnId}:${cause}`,
       };
       await t.wake(id, commandWake);
-      event = await t.event(id, s.activeTurnId, `command.${command.type}`, command, commandWriter(scope));
+      event = await t.event(
+        id,
+        s.activeTurnId,
+        "interaction.answered",
+        { ...command, kind: command.type === "approve" ? "approval" : "response" },
+        commandWriter(scope)
+      );
+      if (resumed)
+        await t.event(id, s.activeTurnId, "turn.resumed", { interactionId: command.interactionId });
+      await settleHeld?.();
     }
     // A cancel ends the turn, not the queue: the messages waiting start the next one.
     if (command.type === "cancel") await startQueuedTurn(ctx, t, s, id);
@@ -403,7 +420,7 @@ export interface TurnMessage {
   cause?: MessageCause;
 }
 
-/** What sent a message when not a client (`command.message`'s `cause`). */
+/** What sent a message when not a client (`message.user`'s `cause`). */
 export interface MessageCause {
   kind: "trigger" | "self";
   triggerId: string;
@@ -482,7 +499,7 @@ export async function acceptMessage(
  * Takes the messages steered into session `s`'s running turn, before step `step`: the
  * `inputs` effect, in the transaction that journals it (`harness-api/record.ts`). Only `steer`
  * rows whose turn request (variant, `removeTools`) is the running turn's join it; the rest wait
- * for the turn's end. Writes each one's `command.message` under the turn, then one `queue.taken`
+ * for the turn's end. Writes each one's `message.user` under the turn, then one `queue.taken`
  * with the step, adds their file artifacts to the session's, and returns their inputs (each as its
  * message gave it, which the engine reads as a user message) in order. A workflow session takes
  * none.
@@ -515,7 +532,7 @@ export async function takeSteeredMessages(
     await t.event(
       id,
       turnId,
-      "command.message",
+      "message.user",
       {
         ...(row.command as MessageEventBody),
         queuedMessageId: row.id,
@@ -605,7 +622,7 @@ async function turnMessage(
  * for a client's message and queued ones (protocol 17). Our engine reads more than one as
  * `{kind: "messages", messages}`, each its own user message; a workflow takes one. The checkpoint
  * is made before the session changes, so a manifest that no longer resolves changes nothing.
- * Writes each message's `command.message` and returns the last.
+ * Writes each message's `message.user` and returns the last.
  */
 async function beginMessageTurn(
   t: Tx,
@@ -672,7 +689,7 @@ async function beginMessageTurn(
     event = await t.event(
       id,
       turnId,
-      "command.message",
+      "message.user",
       {
         ...message.command,
         ...(message.queuedMessageId === undefined ? {} : { queuedMessageId: message.queuedMessageId }),
@@ -681,6 +698,15 @@ async function beginMessageTurn(
       },
       message.writer
     );
+  // The turn's own start, after the messages it took (the response's cursor stays the last
+  // message's, so a client reading on from it sees this event).
+  const queuedMessageIds = messages.flatMap((message) =>
+    message.queuedMessageId === undefined ? [] : [message.queuedMessageId]
+  );
+  await t.event(id, turnId, "turn.started", {
+    ...(queuedMessageIds.length > 0 ? { queuedMessageIds } : {}),
+    ...(cause ? { cause: { kind: cause.kind } } : {}),
+  });
   return event!;
 }
 

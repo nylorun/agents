@@ -352,9 +352,9 @@ const support = Agent({ id: "support" })
   .subagents(researcher);
 ```
 
-The tool is named after the agent's `id` and takes `{ task: string }`; the agent's `description` (required) is what the parent's model reads to decide when to delegate. The child starts with a fresh context: it sees its own instructions and the task, nothing of the parent's conversation, and only its final text (or `outputSchema` result) comes back. It keeps its own tools, skills and MCP servers, saved with the parent, and shares the session's sandbox. Several delegation calls in one model response run in parallel. An empty answer, a failure (with the child's last text marked as evidence) or a cancelled child reaches the parent's model as a failed tool result, never as success. The Runtime emits `delegation.started` and `delegation.completed`; `session.history({ agent })` filters by `delegationId` (one child invocation) or by path such as `support/researcher` (every concurrent child that shares that path).
+The tool is named after the agent's `id` and takes `{ task: string }`; the agent's `description` (required) is what the parent's model reads to decide when to delegate. The child starts with a fresh context: it sees its own instructions and the task, nothing of the parent's conversation, and only its final text (or `outputSchema` result) comes back. It keeps its own tools, skills and MCP servers, saved with the parent, and shares the session's sandbox. Several delegation calls in one model response run in parallel. An empty answer, a failure (with the child's last text marked as evidence) or a cancelled child reaches the parent's model as a failed tool result, never as success. The Runtime emits `subagent.started` and `subagent.completed`; `session.history({ agent })` filters by `delegationId` (one child invocation) or by path such as `support/researcher` (every concurrent child that shares that path).
 
-A [flow](#flow-agents) is a subagent too, and that is how a flow runs: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the Runtime runs the flow itself in its own linked session (a fresh one per call, linked from the parent's with a `node.agent` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flows run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
+A [flow](#flow-agents) is a subagent too, and that is how a flow runs: `.subagents(researchFlow)` with a `description` like any other. Its manifest is inlined in the parent's, so it is saved with the parent. When the model calls it, the Runtime runs the flow itself in its own linked session (a fresh one per call, linked from the parent's with a `flow.stage_session_opened` event at `support/<flow id>`), its agents in theirs, and the flow's output comes back as the tool result; a failed flow is a failed tool result. Cancelling the parent cancels the flow. Flows run on the Runtime only, not in a local `run()`. An approval asked for inside the flow waits on the flow's own session.
 
 Delegate when the parent should keep the answer. When a specialist should own the rest of the conversation, send the next message with a turn manifest that has the specialist's instructions instead. This version is one level deep and non-interactive: a delegated agent cannot use agents as tools, and cannot pause for input, an approval or a wait (keep those on the parent). In the local engine (`@nylorun/harness/run`), a delegated agent's `tool({ run })` tools start with empty `ctx.state`, can read `ctx.agent` (`{ id, path, delegationId }`), and fail with `delegation.interaction-unsupported` on `ctx.ask`, `ctx.approve`, `ctx.sleep` or `ctx.waitFor`. Delegation is not an approval boundary.
 
@@ -438,7 +438,7 @@ Every stage takes `{ id }` to name it (`.loop` takes it beside `verify` and `max
 `flow()` builds a sequence with no id for a case, branch, map item or loop body that
 is more than one step. A verifier agent gets `{ task, response, iteration }` and returns
 a verdict, `{ pass, feedback? }` (`VerdictSchema`), with feedback when it fails; the
-verdict is recorded as a `loop.verified` event. An agent after the first stage also
+verdict is recorded as a `flow.loop_verified` event. An agent after the first stage also
 sees the flow's input, as the original request, before its own input. Types flow from
 each stage's `.output()` schema to the flow's output. `.step(x, { id })` is a
 deprecated alias for `.pipe(x.withId(id))`.
@@ -784,7 +784,7 @@ const { url } = await client.artifacts.link(files[0].artifactId); // no credenti
 
 A session with a sandbox gives the agent `save_artifact`, which saves a file it
 made as an artifact of the session; each new artifact or version appears in the
-session's events as `artifact.created` or `artifact.version.created`. The Tenant's
+session's events as `file.created` or `file.version_created`. The Tenant's
 limits (`PUT /v1/tenant/artifacts`: 100 MiB per file and 10 GiB in all by default),
 and those a version's runtime section sets for its sessions' artifacts (`runtime.limits.artifacts`,
 at most the Tenant's), refuse a larger upload with `413 limit_exceeded`, and nothing
@@ -820,8 +820,8 @@ oldest-first behavior and does not require `artifact-reads`.
 At the end of each turn, our harness saves the files the agent wrote into
 `/workspace/outputs` of its sandbox as a version of the session's **folder**
 artifact `outputs` (kind `folder`): the first save creates it, and each later
-turn whose outputs changed adds a version, announced by `artifact.created` or
-`artifact.version.created` with `source: "engine"` (`"export"` before protocol 15). A file that did not change is
+turn whose outputs changed adds a version, announced by `file.created` or
+`file.version_created` with `source: "engine"` (`"export"` before protocol 15). A file that did not change is
 stored once. Read a folder as a tree, one file by path, a diff or a zip:
 
 ```ts
@@ -835,7 +835,7 @@ const { url } = await client.artifacts.link(outputs.artifactId, { file: "app/ind
 
 A save past a limit (the Runtime limit `folderEntries`, 10,000 files by default;
 1 GiB, our harness's own bound; the per-file limit or the Tenant total) stores
-nothing, and our harness records `artifact.export.skipped`; the turn still
+nothing, and our harness records `file.export_skipped`; the turn still
 completes.
 
 ## Acting for a person (app servers)

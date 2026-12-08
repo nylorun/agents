@@ -134,7 +134,7 @@ A session calls the Tenant's model unless its agent version or the session itsel
 | `requested` | The model asked for, and `by` whom (`manifest`, `role` or `session`).                                                                                                                                           |
 
 It is `null` for a flow, and while the Tenant has no model. Each change is a
-[`session.model`](events.md#turn-payloads) event, with the `previous` record. `SessionView.model`
+[`session.model_changed`](events.md#turn-payloads) event, with the `previous` record. `SessionView.model`
 types it in `@nylorun/agents`.
 
 ### Choose a session's model

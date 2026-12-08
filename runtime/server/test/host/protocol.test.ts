@@ -60,18 +60,21 @@ it("the Admin API's old paths require the protocol first, as any route does", as
   expect(bad.status).toBe(426);
 });
 
-it("the Host serves protocol 19 clients, and refuses 4 to 18 and 20 with 426", async () => {
+it("the Host serves protocol 19 and 20 clients, and refuses 4 to 18 and 21 with 426", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
-  for (const version of ["4", "8", "11", "15", "16", "17", "18", "20"]) {
+  for (const version of ["4", "8", "11", "15", "16", "17", "18", "21"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 19 });
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 20 });
   }
   // Protocol 19 makes agents definitions and Agents workspaces: a fresh start, so 18 is not served.
   const served = await getJson(`${url}/v1/agents`, { headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: "19" } });
   expect(served.status).toBe(200);
+  // Protocol 20 renamed session events and changed no route: a protocol 19 client reads the old names.
+  const current = await getJson(`${url}/v1/agents`, { headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: "20" } });
+  expect(current.status).toBe(200);
   // Only a capability link is served without the header (protocol 6).
   const { [PROTOCOL_HEADER]: _protocol, ...unversioned } = tenantHeaders();
   const link = await getJson(`${url}/v1/artifact-links/not-a-token`, { headers: unversioned });
@@ -93,13 +96,13 @@ it("lets only an artifact upload carry a body that is not JSON", async () => {
   expect((await send(`/v1/artifacts/af_${"0".repeat(26)}/versions`)).status).not.toBe(415);
 });
 
-it("serves protocol 19 clients only: 16, 17 and 18 clients are answered 426", async () => {
+it("serves protocol 19 and 20 clients only: 16, 17 and 18 clients are answered 426", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
-  for (const version of ["15", "16", "17", "18", "20"]) {
+  for (const version of ["15", "16", "17", "18", "21"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 19 });
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 19, max: 20 });
   }
 });

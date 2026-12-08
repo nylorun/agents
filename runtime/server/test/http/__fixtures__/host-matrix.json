@@ -75,7 +75,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -177,7 +177,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -279,7 +279,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -381,7 +381,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -483,7 +483,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -585,7 +585,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -687,7 +687,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -789,7 +789,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -891,7 +891,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -993,7 +993,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1095,7 +1095,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1197,7 +1197,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1332,7 +1332,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1434,7 +1434,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1536,7 +1536,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1638,7 +1638,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1740,7 +1740,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1842,7 +1842,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1944,7 +1944,7 @@
       "code": "protocol_unsupported",
       "protocol": {
         "min": 19,
-        "max": 19,
+        "max": 20,
         "features": [
           "studio-principal",
           "artifacts",

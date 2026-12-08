@@ -27,8 +27,8 @@ loop does not write events itself. Our harness reports a model call, tool call o
 Harness API, and core journals the effect and writes the resulting event in the transaction that
 completes it (`runtime/server/src/harness-api/record.ts:1`,
 `runtime/server/src/tenant/transcript.ts:1`); a completed tool call becomes `tool.completed` or
-`node.completed` there (`runtime/server/src/harness-api/tool-journal.ts:229`–
-`runtime/server/src/harness-api/tool-journal.ts:249`).
+`flow.stage_completed` there (`runtime/server/src/harness-api/tool-journal.ts:240`–
+`runtime/server/src/harness-api/tool-journal.ts:270`).
 
 ## §1 The write path, hop by hop
 

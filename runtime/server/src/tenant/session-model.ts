@@ -8,7 +8,7 @@
  * What its turns call, and why, is kept too (`Session.modelRecord`, `SessionModelRecord`): set when
  * the session opens (the manifest's model, or the Tenant's and why), when it chooses or clears its
  * model, and again at each segment's start, when a provider was connected or disconnected or the
- * Tenant's model changed. Each change writes `session.model`. A session opened with a role
+ * Tenant's model changed. Each change writes `session.model_changed`. A session opened with a role
  * (Host feature `model-roles`) starts with the role's model (`harness.roles`) in place of the
  * manifest's, through the same checks.
  */
@@ -147,7 +147,7 @@ async function tenantModelRecord(
 
 /**
  * Keeps `record` as session `s`'s model record (the caller saves `s`) and, when it differs from
- * the one it had, writes `session.model` with the one before. Returns whether it changed.
+ * the one it had, writes `session.model_changed` with the one before. Returns whether it changed.
  */
 export async function noteSessionModel(t: Tx, s: Session, record: SessionModelRecord | undefined): Promise<boolean> {
   if (canonical(record ?? null) === canonical(s.modelRecord ?? null)) return false;
@@ -157,7 +157,7 @@ export async function noteSessionModel(t: Tx, s: Session, record: SessionModelRe
     return true;
   }
   s.modelRecord = record;
-  await t.event(s.id, s.activeTurnId, "session.model", { ...record, ...(previous ? { previous } : {}) });
+  await t.event(s.id, s.activeTurnId, "session.model_changed", { ...record, ...(previous ? { previous } : {}) });
   return true;
 }
 

@@ -70,7 +70,7 @@ it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30
 
   // The flow's session and its leaf's run on the caller's Agent.
   const called = (await get("/v1/sessions/desk-session/items")) as { items: { type: string; payload: any }[] };
-  const flow = called.items.find((item) => item.type === "node.agent")!.payload.sessionId as string;
+  const flow = called.items.find((item) => item.type === "flow.stage_session_opened")!.payload.sessionId as string;
   const leaf = deriveSessionId(flow, "drafter");
   const listed = (await get(`/v1/sessions?workspace=${encodeURIComponent("desks/user-1")}`)).sessions as { id: string }[];
   expect(listed.map((session) => session.id).sort()).toEqual(["desk-session", flow, leaf].sort());
@@ -79,7 +79,7 @@ it("runs the flow's agents on the caller's Agent, in its sandbox", { timeout: 30
   // The sandbox's events go to the log of the session that ran the tool: the leaf's.
   const leafItems = (await get(`/v1/sessions/${leaf}/items`)) as { items: { type: string; payload: any }[] };
   expect(
-    leafItems.items.some((item) => item.type === "environment.exec" && item.payload.tool === "write")
+    leafItems.items.some((item) => item.type === "sandbox.command_completed" && item.payload.tool === "write")
   ).toBe(true);
   // The leaf's turn ran inside the flow's, and the flow's inside the caller's: none was refused as busy.
   for (const id of ["desk-session", flow]) {

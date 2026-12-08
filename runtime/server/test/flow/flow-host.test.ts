@@ -383,9 +383,9 @@ it("records a verifier agent's verdict as loop.verified when its turn settles", 
   await settle("fixer", "b-1", { pass: true }, { loopPath: "fix", n: 1 });
   await settle("judge", "v-3", { score: 1 }, { ...judged, n: 3 });
   expect((await get("effects", "v-1"))?.status).toBe("completed");
-  expect((await eventsOf(store, "wf-1")).filter((e) => e.type === "loop.verified")).toEqual([
-    { type: "loop.verified", payload: { path: "fix", n: 1, pass: false, feedback: "red" } },
-    { type: "loop.verified", payload: { path: "fix", n: 2, pass: true, data: { score: 9 } } },
+  expect((await eventsOf(store, "wf-1")).filter((e) => e.type === "flow.loop_verified")).toEqual([
+    { type: "flow.loop_verified", payload: { path: "fix", n: 1, pass: false, feedback: "red" } },
+    { type: "flow.loop_verified", payload: { path: "fix", n: 2, pass: true, data: { score: 9 } } },
   ]);
 });
 

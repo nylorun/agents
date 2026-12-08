@@ -1,6 +1,17 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 20: session events named in the product's words. Event families are the words the
+ * docs use: `message.user` (was `command.message`), `interaction.answered` (was
+ * `command.approve` and `command.respond`, with `kind`), `turn.uncertain` (`effect.uncertain`),
+ * `workspace.attached` (`agent.attached`, with `workspaceId`), `session.model_changed`,
+ * `subagent.*` (`delegation.*`), `flow.*` (`node.*` and `loop.*`), `sandbox.starting`,
+ * `sandbox.running` and `sandbox.stopped` (one `environment.state`),
+ * `sandbox.command_completed` (`environment.exec`) and `file.*` (`artifact.*`). New:
+ * `turn.started`, `turn.resumed`, `interaction.requested` and `tool.started`. Turn-end facts
+ * carry `workspaceId` beside `agentId`. Stored events keep their names and read as protocol 20
+ * (`currentEvent`). The Host serves protocol 19 and 20: a protocol 19 client reads the
+ * protocol 19 names (`protocol19Event`), with the new types passed through.
  * Protocol 19: agents, sessions and workspaces, a fresh start. An agent is a named, versioned
  * definition at `/v1/agents/{name}` (the agent manifest of protocol 16–18; publishing is the
  * `PUT`). A workspace (`/v1/workspaces/{id}`) is where sessions run: an id, `metadata`, a vault,
@@ -119,8 +130,8 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 19;
-/** What a client of this protocol (19) requires of a Host. */
+export const PROTOCOL_VERSION = 20;
+/** What a client of this protocol (20) requires of a Host. */
 export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
@@ -302,7 +313,7 @@ export const OPTIONAL_HOST_FEATURES = [
   /**
    * A message's `context`: up to 16 items `{type?, value}` for its own turn. Our engine puts
    * them in the `<runtime-context>` block of every model call of that turn, after the history, and
-   * later turns leave them out; `command.message` keeps them. Our harness also reads
+   * later turns leave them out; `message.user` keeps them. Our harness also reads
    * `harness.loop.compaction` (`threshold`, `keepTokens`, per role), with the session's role in
    * `turn.start`.
    */
@@ -407,7 +418,7 @@ export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
  */
 export const HOST_PROTOCOL: ProtocolRange = {
   min: 19,
-  max: 19,
+  max: 20,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;

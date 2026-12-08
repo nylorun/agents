@@ -35,9 +35,9 @@ describe("event catalog", () => {
     expect(Object.keys(EVENT_SCHEMAS)).toEqual(EVENT_TYPES);
     for (const type of EVENT_TYPES)
       expect(EVENT_SCHEMAS[type].shape.type.value).toBe(type);
-    expect(EVENT_TYPES).toContain("environment.exec");
+    expect(EVENT_TYPES).toContain("sandbox.command_completed");
     expect(EVENT_TYPES).not.toContain("sandbox.exec");
-    expect(EVENT_TYPES).toContain("node.completed");
+    expect(EVENT_TYPES).toContain("flow.stage_completed");
     expect(EVENT_TYPES).not.toContain("node.failed");
   });
 
@@ -68,7 +68,7 @@ describe("event catalog", () => {
 
   it("rejects a known type whose payload does not match", () => {
     expect(
-      SessionEventSchema.safeParse({ ...envelope, type: "loop.verified", payload: { n: 1 } })
+      SessionEventSchema.safeParse({ ...envelope, type: "flow.loop_verified", payload: { n: 1 } })
         .success
     ).toBe(false);
   });
@@ -163,10 +163,10 @@ describe("event catalog", () => {
       expect(eventLayer(type)).toBe(EVENT_CATALOG[type].layer);
     }
     // What the agent saw and did.
-    for (const type of ["command.message", "message.assistant", "tool.completed", "context.compacted", "turn.completed"])
+    for (const type of ["message.user", "message.assistant", "tool.completed", "context.compacted", "turn.completed"])
       expect(eventLayer(type)).toBe("agent");
     // What the Runtime did to the session.
-    for (const type of ["queue.taken", "wake.booked", "session.model", "environment.state", "artifact.created"])
+    for (const type of ["queue.taken", "wake.booked", "session.model_changed", "sandbox.running", "file.created"])
       expect(eventLayer(type)).toBe("runtime");
     expect(eventLayer("not.a.type")).toBeUndefined();
     expect(eventLayer("toString")).toBeUndefined();

@@ -23,7 +23,7 @@ it("close() ends open event streams instead of waiting for their clients", async
   const rt = await startEphemeralRuntime({ database: testPool(), hostRoot: root, model: { kind: "fixture" } });
   try {
     const headers = {
-      "nylorun-protocol": "19",
+      "nylorun-protocol": "20",
       "nylorun-tenant": rt.tenantId,
       authorization: `Bearer ${rt.applicationKey}`,
       "content-type": "application/json",
