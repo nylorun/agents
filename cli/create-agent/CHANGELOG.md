@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.10-beta
+
+### Patch Changes
+
+- Update the tested Harness, SDK, Admin and Runtime compatibility combination.
+
 ## 0.17.9-beta
 
 ### Patch Changes
