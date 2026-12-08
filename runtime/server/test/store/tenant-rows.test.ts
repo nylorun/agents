@@ -236,6 +236,12 @@ describe("turn ends", () => {
     await event(db.sql, bId, "s2", 0, "turn.failed", 40);
     await event(db.sql, bId, "s3", 0, "turn.cancelled", 1);
     const { exportTurnEnds } = await import("../../src/store/postgres/turn-ends.js");
+    // The export reads only rows below every running transaction (`pg_snapshot_xmin`). On a
+    // server other test files share, a transaction of theirs can hold that back for a moment.
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if ((await exportTurnEnds(database(db.sql), ALL_TENANTS, undefined, 10)).events.length === 3) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const all = await exportTurnEnds(database(db.sql), ALL_TENANTS, undefined, 2);
     expect(all.events.map((e) => (e as unknown as { seq: number; sessionId: string }).sessionId)).toEqual(["s1", "s2"]);
     expect(all.caughtUp).toBe(false);
