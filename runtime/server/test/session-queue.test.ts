@@ -151,6 +151,31 @@ describe("a message during a turn", () => {
   });
 });
 
+describe("a cancel with no turn running", () => {
+  it("changes nothing: no turn.cancelled, and the session stays completed", async () => {
+    await open("q-idle");
+    await send("q-idle", "first");
+    await settled("q-idle");
+    const before = await eventTypes("q-idle");
+    const cancel = () =>
+      fetch(`${runtime.url}/v1/sessions/q-idle/commands`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ type: "cancel", requestId: "idle", idempotencyKey: "idle" }),
+      });
+    const cancelled = await cancel();
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toEqual({ status: "accepted", turnId: null, cursor: null, requestId: "idle" });
+    expect((await view("q-idle")).status).toBe("completed");
+    expect((await eventTypes("q-idle")).map((event) => event.type)).toEqual(before.map((event) => event.type));
+    // A retry answers the same, and the session still takes the next message.
+    expect((await cancel()).status).toBe(200);
+    await send("q-idle", "second");
+    await settled("q-idle");
+    expect(prompts.at(-1)!.at(-1)).toBe("second");
+  });
+});
+
 describe("the queue", () => {
   it("starts the next turn after a cancel", async () => {
     await open("q4");

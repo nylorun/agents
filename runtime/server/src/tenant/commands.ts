@@ -137,6 +137,13 @@ export async function command(
         workflowSessionId: id,
         turnId: cancelledTurnId,
       });
+      // Nothing runs, so there is nothing to cancel: no event, and the session keeps its status.
+      // Clients cancel defensively (a cleanup after a failed run), on sessions long finished.
+      if (cancelledTurnId === null && cascade.agentSessionIds.length === 0) {
+        const response = { status: "accepted", turnId: null, cursor: null, requestId: command.requestId };
+        await t.put("commands", key, { command, response });
+        return response;
+      }
       s.status = "cancelled";
       if (workflowCancel)
         await cancelQueuedEffects({
