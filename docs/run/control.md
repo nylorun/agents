@@ -100,6 +100,9 @@ turn. Cancellation is cooperative. A tool call already sent may have taken effec
 still running, or held for approval, ends with a `tool.completed` whose `status` is
 `cancelled`. A later message starts another turn from the state before the cancelled turn.
 Cancelling a turn that runs a flow cancels the flow's agents and branches.
+When no turn runs, a cancel changes nothing: it answers `accepted` with no `turnId` or
+`cursor`, writes no event and leaves the session's status as it was, so a cleanup may cancel
+any session it opened.
 
 A cancel ends the turn, not the session's queue: messages sent while the turn ran stay queued
 and start the next turn. See [Messages while a turn runs](sessions.md#messages-while-a-turn-runs).
