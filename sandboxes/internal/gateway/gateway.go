@@ -148,6 +148,11 @@ func (r Router) dial(ctx context.Context, actor, authority string) (net.Conn, er
 			return &cert, nil
 		},
 	})
+	// atenet-router's listener is Substrate's, set over xDS, and offers only X25519 and P-256:
+	// with the strict profile alone no handshake completes and no sandbox starts. This hop is
+	// inside the cluster and authenticated both ways, so it also offers X25519. Go still picks a
+	// post-quantum group first whenever the router offers one.
+	config.CurvePreferences = append(config.CurvePreferences, tls.X25519)
 	return Connect(ctx, (&tls.Dialer{Config: config}).DialContext, r.Address, actor, authority)
 }
 
