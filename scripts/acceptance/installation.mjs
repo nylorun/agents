@@ -17,7 +17,7 @@
  * I2  Nylorun-Tenant compatibility: the header naming the Host's Tenant works,
  *     naming another Tenant is the opaque 404; an unknown key is 401 (protocol 9)
  * I3  a request outside the protocol range (an older protocol 18 one too) fails with 426
- *     before any mutation; protocol 19 is served
+ *     before any mutation; protocols 19 and 20 are served
  * I4  a Tenant restart (stop, start) restores sessions and agents; a database
  *     whose schema is
  *     newer than the Runtime leaves the Tenant unavailable (schema-too-new), which
@@ -345,7 +345,7 @@ async function i2(url, stack) {
 async function i3(url, stack) {
   const { key } = await hostTenant(stack);
   assert.equal(await status(url, "/v1/me", key), 200);
-  assert.equal(PROTOCOL, "19", "the checks' client sends Nylorun-Protocol 19");
+  assert.equal(PROTOCOL, "20", "the checks' client sends Nylorun-Protocol 20");
   const rejected = await request(url, "/v1/agents/too-new", {
     method: "PUT",
     key,
@@ -353,11 +353,13 @@ async function i3(url, stack) {
     body: { requestId: randomUUID(), manifestSchemaVersion: 8, name: "too-new", harness: {} },
   });
   assert.equal(rejected.status, 426, await rejected.text());
-  // The Host serves protocol 19 only: a protocol 18 request is a 426 too, and 19 is served.
+  // The Host serves protocols 19 and 20: a protocol 18 request is a 426 too.
   const older = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "18" } });
   assert.equal(older.status, 426, "a protocol 18 client");
-  const current = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "19" } });
-  assert.equal(current.status, 200, "a protocol 19 client");
+  for (const version of ["19", "20"]) {
+    const served = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: version } });
+    assert.equal(served.status, 200, `a protocol ${version} client`);
+  }
   assert.ok(!(await manifests(url, key)).has("too-new"), "no manifest was written");
   pass("I3", "a client in the protocol range works; outside it, 426 before any mutation");
 }
