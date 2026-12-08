@@ -381,3 +381,38 @@ export async function authorizeSessionMcp(
   if (!found) throw new Error(`Session ${sessionId} not found`);
   return sessionCredentials(vault, { ...found, id: sessionId }, request, source);
 }
+
+/** How many sandboxes `sandboxVaults` remembers the Tenant of. */
+export const SANDBOX_TENANTS_MAX = 4096;
+
+/**
+ * The vault of the Tenant whose store holds Environment `sandboxId`: the Host's own, else the
+ * hosted Tenant that has it. One installation's Runtime serves several Tenants, and a keyed request
+ * at Substrate's egress names only its sandbox. A sandbox never changes Tenant, so the answer is
+ * remembered (the most recent `max`); one no Tenant holds gets the Host's own, which answers it as
+ * missing, and is asked again next time.
+ */
+export function sandboxVaults(
+  vaults: TenantVaults,
+  max: number = SANDBOX_TENANTS_MAX,
+): (sandboxId: string) => Promise<TenantVault> {
+  const owners = new Map<string, string>();
+  const holds = async (vault: TenantVault, sandboxId: string) =>
+    Boolean(await vault.store.tx((t) => t.environment(sandboxId)));
+  const remember = (sandboxId: string, vault: TenantVault) => {
+    owners.delete(sandboxId);
+    owners.set(sandboxId, vault.tenantId);
+    if (owners.size > max) owners.delete(owners.keys().next().value!);
+    return vault;
+  };
+  return async (sandboxId) => {
+    const own = await vaults.open();
+    const known = owners.get(sandboxId);
+    if (known !== undefined) return known === own.tenantId ? own : vaults.open(known);
+    if (await holds(own, sandboxId)) return remember(sandboxId, own);
+    for (const vault of await vaults.all()) {
+      if (vault.tenantId !== own.tenantId && (await holds(vault, sandboxId))) return remember(sandboxId, vault);
+    }
+    return own;
+  };
+}
