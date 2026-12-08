@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.68.2-beta
+
+### Patch Changes
+
+- 31aa3ed: A cancel on a session with no turn running changes nothing: it answers `accepted` with no `turnId` or `cursor`, writes no `turn.cancelled` and leaves the session's status as it was. It used to write a `turn.cancelled` with no turn and mark a finished session cancelled.
+
 ## 0.68.1-beta
 
 ### Patch Changes
