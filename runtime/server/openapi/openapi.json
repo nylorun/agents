@@ -24624,7 +24624,6 @@
                 "metadata",
                 "kind",
                 "sandbox",
-                "computer",
                 "sandboxAgent",
                 "deleteAt"
               ],
@@ -25392,7 +25391,6 @@
                 "metadata",
                 "kind",
                 "sandbox",
-                "computer",
                 "sandboxAgent",
                 "deleteAt"
               ],
@@ -26162,7 +26160,6 @@
           "metadata",
           "kind",
           "sandbox",
-          "computer",
           "sandboxAgent",
           "deleteAt"
         ],
