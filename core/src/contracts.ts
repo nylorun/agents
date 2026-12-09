@@ -720,8 +720,13 @@ export const DefinitionDocumentSchema = z.union([
   WorkflowManifestSchema,
 ]);
 export type DefinitionDocument = AgentManifest | WorkflowManifest;
-const hostPatternSchema = z.string().refine(isSandboxHostPattern, {
-  message: "network.allowedHosts entries must be host names such as api.github.com or *.example.com",
+/**
+ * `*` alone: every host (a pod's open network). Private networks, loopback, the host and cloud
+ * metadata endpoints stay blocked, as do ports other than 443 and 80.
+ */
+export const ANY_HOST = "*";
+const hostPatternSchema = z.string().refine((value) => value === ANY_HOST || isSandboxHostPattern(value), {
+  message: "network.allowedHosts entries must be host names such as api.github.com, *.example.com, or * for every host",
 });
 const durationSchema = (name: string) =>
   z.string().refine((value) => parseSandboxDuration(value) !== undefined, {
@@ -1077,6 +1082,21 @@ const runtimeFields = {
  * that runs its loop. A move to another version changes it; its kind, harness and storage never
  * change.
  */
+/**
+ * Plain variables every sandbox command and setup command gets (not secrets: they are stored and
+ * shown as they are). A variable of the same name in the workspace's vault wins.
+ */
+export const EnvironmentVariablesSchema = z
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, "a variable name is letters, digits and _, not starting with a digit")
+      .refine((name) => !name.toUpperCase().startsWith("NYLORUN_"), "NYLORUN_ variables are the Runtime's own"),
+    z.string().max(8192),
+  )
+  .refine((env) => Object.keys(env).length <= 100, "at most 100 variables");
+export type EnvironmentVariables = z.infer<typeof EnvironmentVariablesSchema>;
+
 export const EnvironmentRecipeSchema = z
   .object({
     image: z.string().optional(),
@@ -1087,6 +1107,8 @@ export const EnvironmentRecipeSchema = z
     lifecycle: EnvironmentLifecycleSchema,
     setup: z.array(EnvironmentSetupCommandSchema).optional(),
     files: z.array(EnvironmentFileSchema).optional(),
+    /** Plain variables, from the workspace's `computer`. */
+    env: EnvironmentVariablesSchema.optional(),
     /** As the manifest set them: a limit left out is the Tenant's when it is checked. */
     limits: EnvironmentLimitsSchema.optional(),
     secrets: z.lazy(() => EnvironmentSecretSlotsSchema).optional(),
@@ -6664,6 +6686,25 @@ export type WorkspaceMetadata = z.infer<typeof WorkspaceMetadataSchema>;
  * an existing workspace, `metadata` replaces its metadata, `keep` and `owner` set theirs, and
  * `from` is refused.
  */
+/**
+ * A workspace's own computer settings: each one given replaces the agent version's for every
+ * session in the workspace, so sessions on different versions share one computer without a
+ * restart. Left out, a setting follows the version, as before. A change applies at the
+ * computer's next start: a running one is not stopped.
+ */
+export const WorkspaceComputerSchema = z
+  .object({
+    /** The workload image: a name in the Runtime's image map (`default`), or a reference. */
+    image: z.string().min(1).max(512).optional(),
+    /** The hosts commands may reach: names, `*.suffix` patterns, or `*` for every host. */
+    network: z.object({ allowedHosts: z.array(hostPatternSchema).max(256) }).strict().optional(),
+    /** Run on each new disk, and again on the next start after they change, before a turn. */
+    setup: z.array(EnvironmentSetupCommandSchema).max(20).optional(),
+    env: EnvironmentVariablesSchema.optional(),
+  })
+  .strict();
+export type WorkspaceComputer = z.infer<typeof WorkspaceComputerSchema>;
+
 export const PutWorkspaceRequestSchema = z
   .object({
     requestId: RequestIdSchema.optional(),
@@ -6680,6 +6721,8 @@ export const PutWorkspaceRequestSchema = z
      * when a session opens and at every turn start). `null` clears it.
      */
     owner: z.string().min(1).nullable().optional(),
+    /** Its own computer settings (`WorkspaceComputer`); `null` clears them. */
+    computer: WorkspaceComputerSchema.nullable().optional(),
     /** Only when the `PUT` creates it: its disk starts from this version of another workspace's disk. */
     from: z
       .object({
@@ -6699,6 +6742,8 @@ export const PatchWorkspaceRequestSchema = z
     metadata: WorkspaceMetadataSchema.optional(),
     keep: z.boolean().optional(),
     owner: z.string().min(1).nullable().optional(),
+    /** Its own computer settings (`WorkspaceComputer`), from its computer's next start; `null` clears them. */
+    computer: WorkspaceComputerSchema.nullable().optional(),
   })
   .strict();
 export type PatchWorkspaceRequest = z.infer<typeof PatchWorkspaceRequestSchema>;
@@ -6774,6 +6819,11 @@ export const WorkspaceViewSchema = z
     /** What its sandbox runs: the runtime section of `sandboxAgent`, resolved; `null` before then. */
     sandbox: EnvironmentRecipeSchema.nullable(),
     /**
+     * Its own computer settings, or `null` when every setting follows the version. Absent from a
+     * Runtime older than them.
+     */
+    computer: WorkspaceComputerSchema.nullable().optional(),
+    /**
      * The agent version its sandbox was last pointed at (with no sandbox, the version whose
      * settings, such as its secret slots, it follows), or `null`.
      */
@@ -6825,6 +6875,8 @@ export const PutSessionRequestSchema = z
      * Left out, the session gets a workspace of its own. Fixed once the session exists.
      */
     workspace: z.string().min(1).optional(),
+    /** With no `workspace`: the computer settings of the workspace the session gets. */
+    computer: WorkspaceComputerSchema.optional(),
     metadata: WorkspaceMetadataSchema.optional(),
     /** Required of a caller acting for a person (its own); an application key's default is `application`. */
     ownerUserId: z.string().min(1).optional(),

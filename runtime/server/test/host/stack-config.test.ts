@@ -655,6 +655,23 @@ describe("sandbox pods", () => {
     ).toThrow(/NYLORUN_SANDBOX_HARNESS_IMAGE is required/);
   });
 
+  it("reads the image map, and refuses one that is not names to references", () => {
+    const base = {
+      NYLORUN_SANDBOXES_URL: "http://sandboxes:4300",
+      NYLORUN_SANDBOXES_TOKEN: "ef".repeat(32),
+      NYLORUN_SANDBOX_HARNESS_IMAGE: "ghcr.io/nylorun/runtime:0.53.0",
+      NYLORUN_HARNESS_LISTEN_HOST: "0.0.0.0",
+      NYLORUN_HARNESS_ALLOWED_HOSTS: "runtime:4200",
+    };
+    const ref = `ghcr.io/nylorun/computer-default:1@sha256:${"a".repeat(64)}`;
+    expect(parseStackConfig({ ...base, NYLORUN_COMPUTER_IMAGES: JSON.stringify({ default: ref }) }, []).sandboxes?.images).toEqual({
+      default: ref,
+    });
+    expect(parseStackConfig({ ...base, NYLORUN_COMPUTER_IMAGES: "{}" }, []).sandboxes).not.toHaveProperty("images");
+    expect(() => parseStackConfig({ ...base, NYLORUN_COMPUTER_IMAGES: "[1]" }, [])).toThrow(/NYLORUN_COMPUTER_IMAGES/);
+    expect(() => parseStackConfig({ ...base, NYLORUN_COMPUTER_IMAGES: '{"default": 3}' }, [])).toThrow(/NYLORUN_COMPUTER_IMAGES/);
+  });
+
   it("reaches computers through the sandbox gateway with a ticket key", () => {
     const base = {
       NYLORUN_SANDBOXES_URL: "http://sandboxes:4300",

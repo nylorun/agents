@@ -64,6 +64,7 @@ import type { KeyRole } from "@nylorun/core/compatibility";
 import type { RecordReader } from "../streams/relay/types.js";
 import type { SandboxSignal, Wake } from "../execution/types.js";
 import type {
+  WorkspaceComputer,
   EventPayload,
   EventType,
   EventWriter,
@@ -227,6 +228,11 @@ export interface Environment {
   keep: boolean;
   /** The agent version its sandbox was last pointed at: the manifest version an Agent runs. */
   sandboxAgent?: SandboxAgent;
+  /**
+   * Its own computer settings (`PUT`/`PATCH /v1/workspaces`): each one replaces the agent
+   * version's for every session in it (`pointWorkspace`). Absent when all follow the version.
+   */
+  computer?: WorkspaceComputer;
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
@@ -869,6 +875,8 @@ export interface Tx {
       kind?: Environment["kind"];
       metadata?: Record<string, string>;
       keep?: boolean;
+      /** The workspace's own computer settings; `null` clears them. */
+      computer?: WorkspaceComputer | null;
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;

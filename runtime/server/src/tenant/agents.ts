@@ -261,6 +261,11 @@ export function revokeHost(t: Tx, id: string, epoch: number): Promise<void> {
 
 type PodEnvironment = Environment & { pod: SandboxPodState };
 
+/** Whether applying `environment`'s recipe changes the image its pods run. */
+function imageChanges(environment: Environment): boolean {
+  return environment.appliedVersion !== environment.version && environment.applied.image !== environment.recipe.image;
+}
+
 /**
  * Asks the pod to run (again), with the recipe applied: a new `rev`, so the service applies it.
  * Only a stopped or failed pod is asked, so image and resources never change mid-turn.
@@ -294,6 +299,8 @@ async function wantRunning(t: Tx, environment: PodEnvironment, now: string): Pro
   await t.updateEnvironmentPod(
     environment.id,
     {
+      // Another image: the digest pinned for the old one goes.
+      ...(imageChanges(environment) ? { imageDigest: null } : {}),
       desired: "running",
       rev: environment.pod.rev + 1,
       observed: "creating",
@@ -473,6 +480,7 @@ export async function newVolume(
       k8sName: podName(ctx.config.tenantId, id, volumeGen),
       volumeGen,
       retiring: pod.k8sName,
+      ...(imageChanges(environment) ? { imageDigest: null } : {}),
       desired: "running",
       observed: "creating",
       rev: pod.rev + 1,

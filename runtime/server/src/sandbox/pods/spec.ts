@@ -78,8 +78,9 @@ export interface PodSpecInput {
 export function podSpecOf(input: PodSpecInput): PodSpec {
   const { spec, pod, config } = input;
   const lifecycle = podLifecycleConfig(config);
-  // Pinned by digest once a pod ran it.
-  const image = pod.imageDigest ?? spec.image;
+  // A reference by digest runs as it is (an image map entry); a tag is pinned by digest once a
+  // pod ran it, so a stop, relaunch or reset never pulls another image under the same tag.
+  const image = spec.image?.includes("@sha256:") ? spec.image : (pod.imageDigest ?? spec.image);
   const ours = input.computer === true || (input.harness ?? DEFAULT_HARNESS) === DEFAULT_HARNESS;
   return {
     opId: opIdOf(pod),

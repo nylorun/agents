@@ -170,6 +170,12 @@ describe("sandboxSpecOf", () => {
     ).toEqual({ network: { preset: "none" }, idle: "2m" });
   });
 
+  it("gives * the open network: every host", () => {
+    expect(
+      sandboxSpecOf({ network: { allowedHosts: ["*", "api.github.com"] }, harness: "nylorun", lifecycle: {} }, "10m"),
+    ).toEqual({ network: { preset: "open" }, idle: "10m" });
+  });
+
   it("gives a pod its image and its volume's size too", () => {
     expect(
       podSandboxSpecOf(
@@ -201,6 +207,13 @@ describe("withinCeiling", () => {
     expect(withinCeiling("*.a.pythonhosted.org", ceiling)).toBe(true);
     expect(withinCeiling("pythonhosted.org", ceiling)).toBe(false);
     expect(withinCeiling("github.com", ceiling)).toBe(false);
+  });
+
+  it("holds every host under *, and * only under *", () => {
+    expect(withinCeiling("api.github.com", ["*"])).toBe(true);
+    expect(withinCeiling("*.example.com", ["*"])).toBe(true);
+    expect(withinCeiling("*", ["*"])).toBe(true);
+    expect(withinCeiling("*", ["api.github.com", "*.example.com"])).toBe(false);
   });
 });
 

@@ -8,6 +8,19 @@ import { hostTuning } from "../tuning.js";
 
 /** Docker Official Image: Debian with bash, coreutils and Python 3; small first pull. */
 export const DEFAULT_SANDBOX_IMAGE = "python:3.13-slim";
+
+/** The name a recipe with no image runs, looked up in the image map. */
+export const DEFAULT_IMAGE_NAME = "default";
+
+/**
+ * The image a pod runs for a recipe's `image`, read at each start: a name in the image map is its
+ * reference; no image is the map's `default`, else `DEFAULT_SANDBOX_IMAGE`; anything else is
+ * used as it is. So pointing a name at a new digest moves every computer at its next start.
+ */
+export function computerImageOf(image: string | undefined, images: Readonly<Record<string, string>> | undefined): string {
+  const name = image ?? DEFAULT_IMAGE_NAME;
+  return images?.[name] ?? (name === DEFAULT_IMAGE_NAME ? DEFAULT_SANDBOX_IMAGE : name);
+}
 export const DEFAULT_SANDBOX_CPUS = 2;
 export const DEFAULT_SANDBOX_MEMORY_MIB = 1024;
 /** The default of the Tenant's Environment setting `limits.idle` (`environments.config`). */

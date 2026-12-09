@@ -22,11 +22,19 @@
  * repointed it, or the session that starts a turn when no other session has one.
  *
  * Checked when a session opens and at every turn start, under the workspace's row lock.
+ *
+ * A workspace may hold its own computer settings (`computer`: image, network, setup, variables).
+ * Each one it holds replaces the version's in every session's recipe before the comparison, so
+ * sessions on versions that differ only there share the computer with no repoint. A change to
+ * them (`setWorkspaceComputer`) is the workspace's recipe from its computer's next start: a
+ * running computer is not stopped.
  */
-import type { AgentVersionPin, EnvironmentKind, EnvironmentRecipe } from "@nylorun/core/contracts";
+import type { AgentVersionPin, EnvironmentKind, EnvironmentRecipe, WorkspaceComputer } from "@nylorun/core/contracts";
 import { canonical } from "../store/canonical.js";
 import type { Environment, SandboxAgent, Tx } from "../store/types.js";
-import { readSandboxConfig } from "../sandbox/tenant-config.js";
+import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
+import { withinCeiling } from "../sandbox/resolve.js";
+import { resolvedRuntime } from "./agent-versions.js";
 import { podName } from "../sandbox/pods/name.js";
 import { podLifecycleConfig } from "../sandbox/pods/spec.js";
 import { requirePods } from "../sandbox/placement.js";
@@ -44,8 +52,68 @@ export interface SessionRuntime {
 
 /** The settings two sessions in one workspace must share: a change restarts the sandbox. */
 const SANDBOX_FIELDS = ["image", "resources", "network", "setup", "files", "harness"] as const;
-/** What follows the session without a restart. */
-const SOFT_FIELDS = ["lifecycle", "limits", "secrets"] as const;
+/** What follows the session without a restart. Variables are read at each turn start. */
+const SOFT_FIELDS = ["lifecycle", "limits", "secrets", "env"] as const;
+/** What a workspace's own `computer` may replace. */
+const COMPUTER_FIELDS = ["image", "network", "setup", "env"] as const;
+
+/** `recipe` with the settings workspace `computer` holds in place of the version's. */
+export function withComputer(recipe: EnvironmentRecipe, computer: WorkspaceComputer | undefined): EnvironmentRecipe {
+  if (!computer) return recipe;
+  const out: EnvironmentRecipe = { ...recipe };
+  if (computer.image !== undefined) out.image = computer.image;
+  if (computer.network !== undefined)
+    out.network = { allowedHosts: [...new Set(computer.network.allowedHosts.map((host) => host.toLowerCase()))].sort() };
+  if (computer.setup !== undefined) {
+    if (computer.setup.length > 0) out.setup = computer.setup.map((command) => ({ ...command }));
+    else delete out.setup;
+  }
+  if (computer.env !== undefined) {
+    if (Object.keys(computer.env).length > 0) out.env = { ...computer.env };
+    else delete out.env;
+  }
+  return out;
+}
+
+/** Refuses `computer` hosts outside the Tenant's network limit, as a version's are refused. */
+export async function checkComputer(t: Tx, computer: WorkspaceComputer | null | undefined): Promise<void> {
+  const hosts = computer?.network?.allowedHosts ?? [];
+  if (hosts.length === 0) return;
+  const ceiling = effectiveSandboxConfig(await readSandboxConfig(t)).limits.network;
+  const outside = hosts.filter((host) => !withinCeiling(host, ceiling));
+  if (outside.length > 0)
+    fail(400, `computer.network.allowedHosts includes ${outside.join(", ")}, which this Tenant does not allow.`, {
+      code: "computer_invalid",
+      fix: "Name only hosts within the Tenant's network limit (environments.config limits.network).",
+    });
+}
+
+/**
+ * Sets workspace `workspace`'s (locked, live) own computer settings, `null` clearing them. A
+ * workspace with a pod gets the recipe they make with the version it runs, from its computer's
+ * next start; its running computer is not stopped. One with no pod takes them with its first.
+ */
+export async function setWorkspaceComputer(t: Tx, workspace: Environment, computer: WorkspaceComputer | null): Promise<void> {
+  await checkComputer(t, computer);
+  const now = new Date().toISOString();
+  const patch: Parameters<Tx["updateEnvironment"]>[1] = { computer };
+  if (workspace.kind === "pod" && workspace.sandboxAgent) {
+    // What the version asks for, for each setting the computer no longer holds.
+    const row = await t.agentManifest(workspace.sandboxAgent.name, workspace.sandboxAgent.version);
+    const base = row ? await resolvedRuntime(t, row).catch(() => workspace.recipe) : workspace.recipe;
+    const target = withComputer(base, computer ?? undefined) as Record<string, unknown>;
+    const next = { ...workspace.recipe } as Record<string, unknown>;
+    for (const field of COMPUTER_FIELDS) {
+      if (target[field] === undefined) delete next[field];
+      else next[field] = target[field];
+    }
+    if (canonical(next) !== canonical(workspace.recipe)) {
+      patch.recipe = next as EnvironmentRecipe;
+      patch.version = workspace.version + 1;
+    }
+  }
+  await t.updateEnvironment(workspace.id, patch, now);
+}
 
 /** The sandbox settings `runtime` asks for that `workspace` does not run (its `recipe`, what its next start applies). */
 export function sandboxDifferences(workspace: Pick<Environment, "kind" | "recipe">, runtime: SessionRuntime): string[] {
@@ -69,6 +137,9 @@ export async function pointWorkspace(
 ): Promise<Environment> {
   // A version with no sandbox never repoints a pod.
   if (runtime.kind === "none" && workspace.kind !== "none") return workspace;
+  // The workspace's own computer settings win over the version's.
+  if (runtime.kind === "pod" && workspace.computer)
+    runtime = { ...runtime, recipe: withComputer(runtime.recipe, workspace.computer) };
   const others = await runningOthers(t, workspace.id, session.id);
   // With no sandbox on either side, nothing restarts: the recipe follows the session as a whole.
   const differs = runtime.kind === "none" ? [] : sandboxDifferences(workspace, runtime);

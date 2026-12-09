@@ -270,6 +270,8 @@ export const workspaces = nylorun.table(
      * through `nylorun.doc(metadata)`.
      */
     metadata: jsonText().notNull(),
+    /** Its own computer settings (`WorkspaceComputer`); null when all follow the version. */
+    computer: jsonText(),
     /** What the app asked for (`EnvironmentRecipe`), resolved against the Tenant's limits. */
     recipe: jsonText().notNull(),
     /** The recipe the current pod or workspace runs. */
