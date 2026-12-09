@@ -1,5 +1,13 @@
 # @nylorun/agents
 
+## 0.46.1-beta
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Updated dependencies [83fa30c]
+  - @nylorun/core@0.64.0-beta
+
 ## 0.46.0-beta
 
 ### Minor Changes
