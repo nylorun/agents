@@ -347,6 +347,18 @@ describe("pod lifecycle", () => {
       harnessImage: "ghcr.io/nylorun/runtime:0.15",
     });
     expect(open.network).toEqual({ preset: "open", hosts: ["api.acme.dev"], suffixes: [".example.com"] });
+    // A reference by digest (an image map entry) runs as it is: the pin of another image never
+    // holds it back.
+    const ours = `ghcr.io/nylorun/computer-default@sha256:${"d".repeat(64)}`;
+    const mapped = podSpecOf({
+      environmentId: "team/a",
+      spec: { image: ours } as never,
+      pod: pinned.pod,
+      config: {},
+      mode: "Running",
+      harnessImage: "ghcr.io/nylorun/runtime:0.15",
+    });
+    expect(mapped.image).toBe(ours);
   });
 
   it("copies the engine into every image, and a custom harness keeps its own entrypoint", () => {
