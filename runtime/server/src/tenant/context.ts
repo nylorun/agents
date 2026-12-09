@@ -480,6 +480,8 @@ export interface TenantPods {
   readonly client: SandboxesClient;
   /** The Runtime image the pods copy the engine from (`NYLORUN_SANDBOX_HARNESS_IMAGE`). */
   readonly harnessImage: string;
+  /** The image map (`NYLORUN_COMPUTER_IMAGES`): names a recipe's `image` may use, and `default`. */
+  readonly images?: Readonly<Record<string, string>>;
   /** Computers: every pod Agent is one, reached through the sandbox gateway. */
   readonly computer?: TenantComputers;
 }

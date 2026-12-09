@@ -47,6 +47,9 @@ metadata:
 data:
   refs.txt: |
     {{- include "nylorun.image.nylo" . | nindent 4 }}
+    {{- range $name, $ref := .Values.computer.images }}
+    {{ $ref }}
+    {{- end }}
     {{- range .Values.prepull.images }}
     {{ . }}
     {{- end }}
@@ -64,7 +67,7 @@ spec:
     metadata:
       labels: {{- include "nylorun.selector" (dict "root" . "component" "prepull") | nindent 8 }}
       annotations:
-        checksum/refs: {{ printf "%s %s" (include "nylorun.image.nylo" .) (toJson .Values.prepull.images) | sha256sum | trunc 16 }}
+        checksum/refs: {{ printf "%s %s %s" (include "nylorun.image.nylo" .) (toJson .Values.computer.images) (toJson .Values.prepull.images) | sha256sum | trunc 16 }}
     spec:
       {{- with .Values.prepull.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}

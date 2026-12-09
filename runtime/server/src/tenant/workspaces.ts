@@ -19,11 +19,13 @@ import {
   type EnvironmentRecipe,
   type PatchWorkspaceRequest,
   type PutWorkspaceRequest,
+  type WorkspaceComputer,
   type WorkspaceView,
 } from "@nylorun/core/contracts";
 import { newWorkspaceId } from "@nylorun/core/compatibility";
 import { parseSandboxDuration } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
+import { checkComputer, setWorkspaceComputer } from "./workspace-sandbox.js";
 import type { Environment, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import {
@@ -92,6 +94,7 @@ export async function workspaceViewOf(t: Tx, environment: Environment, owner: st
     owner: environment.ownerUserId ?? null,
     kind: environment.kind === "pod" ? "pod" : "none",
     sandbox: environment.kind === "none" ? null : environment.recipe,
+    computer: environment.computer ?? null,
     sandboxAgent: environment.sandboxAgent
       ? { name: environment.sandboxAgent.name, version: environment.sandboxAgent.version }
       : null,
@@ -149,8 +152,16 @@ export async function createWorkspaceIn(
   ctx: TenantContext,
   t: Tx,
   id: string,
-  options: { keep: boolean; metadata: Record<string, string>; owner?: string; actor: VaultActor },
+  options: {
+    keep: boolean;
+    metadata: Record<string, string>;
+    owner?: string;
+    actor: VaultActor;
+    /** Its own computer settings, checked against the Tenant's limits. */
+    computer?: WorkspaceComputer;
+  },
 ): Promise<Environment | "exists"> {
+  if (options.computer) await checkComputer(t, options.computer);
   const now = new Date().toISOString();
   const config = effectiveSandboxConfig(await readSandboxConfig(t));
   const row: Environment = {
@@ -158,6 +169,7 @@ export async function createWorkspaceIn(
     kind: "none",
     metadata: options.metadata,
     keep: options.keep,
+    ...(options.computer ? { computer: options.computer } : {}),
     recipe: emptyRecipe(),
     applied: emptyRecipe(),
     version: 1,
@@ -235,6 +247,7 @@ export async function putWorkspace(
       metadata: body.metadata ?? {},
       ...(owner === undefined ? {} : { owner }),
       actor: vaultActorOf(scope),
+      ...(body.computer ? { computer: body.computer } : {}),
     });
     // Created by another request since the read above: answer as for an existing one.
     if (made === "exists") return changed(await usable(t, (await t.environment(id, { lock: true })) ?? notFound(id)));
@@ -262,10 +275,15 @@ async function patchIn(
   if (body.owner !== undefined && (body.owner ?? undefined) !== existing.ownerUserId) patch.ownerUserId = body.owner;
   if (body.keep !== undefined && body.keep !== existing.keep) patch.keep = body.keep;
   await t.updateEnvironment(existing.id, patch, now);
+  if (body.computer !== undefined && canonical(body.computer) !== canonical(existing.computer ?? null))
+    await setWorkspaceComputer(t, existing, body.computer);
   return workspaceViewOf(t, (await t.environment(existing.id)) ?? existing, subjectOf(scope));
 }
 
-/** `PATCH /v1/workspaces/{id}`: changes its metadata (replaced), `keep` or owner guard. */
+/**
+ * `PATCH /v1/workspaces/{id}`: changes its metadata (replaced), `keep`, owner guard or own
+ * computer settings (from its computer's next start).
+ */
 export async function patchWorkspace(
   ctx: TenantContext,
   id: string,

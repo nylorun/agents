@@ -17,7 +17,7 @@
 import { randomBytes } from "node:crypto";
 import type { SandboxPodPatch } from "../../store/types.js";
 import type { TenantContext } from "../../tenant/context.js";
-import { DEFAULT_SANDBOX_IMAGE } from "../policy.js";
+import { computerImageOf } from "../policy.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../tenant-config.js";
 import { podSandboxSpecOf } from "../resolve.js";
 import { resolveNetwork } from "../policy.js";
@@ -69,9 +69,11 @@ export async function reconcileSandbox(
   };
   const lifecycle = { ...podLifecycleConfig(config, row.recipe), idleMs: idleMsOf(config, row) };
   const current = await status(row.pod.k8sName);
+  // The image map is read at each start: a name, or no image, is the reference it holds now.
+  const image = computerImageOf(row.applied.image, pods.images);
   let decision = decide({
     row,
-    image: row.applied.image ?? DEFAULT_SANDBOX_IMAGE,
+    image,
     config: lifecycle,
     status: current,
     ...(row.pod.retiring ? { retiring: await status(row.pod.retiring) } : {}),
@@ -183,7 +185,7 @@ export async function reconcileSandbox(
     const spec = podSpecOf({
       tenantId: ctx.config.tenantId,
       environmentId: sandboxId,
-      spec: podSandboxSpecOf(row.applied, effectiveSandboxConfig(config).limits.idle),
+      spec: podSandboxSpecOf({ ...row.applied, image }, effectiveSandboxConfig(config).limits.idle),
       pod: { ...row.pod, rev },
       config,
       mode: decision.apply.mode,

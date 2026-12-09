@@ -226,10 +226,16 @@ async function openSessionIn(
       metadata: {},
       ...(opaque ? { owner: ownerUserId } : {}),
       actor: vaultActorOf(scope),
+      ...(body.computer ? { computer: body.computer } : {}),
     });
     if (made === "exists") return fail(409, "A new workspace id was taken; open the session again.");
     workspace = made;
   } else {
+    if (body.computer !== undefined)
+      fail(400, "computer sets up the workspace a session makes for itself: a named workspace has its own (PATCH /v1/workspaces/{id}).", {
+        code: "request_rejected",
+        fix: "Leave computer out, or leave workspace out.",
+      });
     workspace = await namedWorkspace(t, body.workspace, id, access, scope);
     checkWorkspaceOwner(workspace, ownerUserId, opaque);
   }

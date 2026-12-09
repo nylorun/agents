@@ -113,6 +113,32 @@ The Runtime checks this when a session opens and at every turn start:
 The view's `sandboxAgent` names the version the sandbox was last pointed at, and `sandbox` its
 settings.
 
+### The workspace's own computer settings
+
+A workspace can hold its own `computer` settings, so the computer is the workspace's and not
+whichever version's last started a turn. Each setting it holds replaces the version's for every
+session in it; a setting it leaves out still follows the version:
+
+| Setting | What |
+| --- | --- |
+| `image` | A name in the Runtime's image map (`default`), or an image reference |
+| `network.allowedHosts` | Host names, `*.domain` patterns, or `*` for every host. Each must fit the Tenant's network limit |
+| `setup` | Commands run on each new disk, and again once after they change, before a turn |
+| `env` | Plain variables every command and setup command gets (not secrets: use the vault for those). A vault variable of the same name wins |
+
+```bash
+curl -X PATCH "$RUNTIME/v1/workspaces/ws_01" -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"computer": {"network": {"allowedHosts": ["pypi.org", "files.pythonhosted.org"]},
+       "setup": [{"command": "uv venv /workspace/.venv"}], "env": {"LOG_LEVEL": "info"}}}'
+```
+
+Set them with `PUT`, `POST` or `PATCH /v1/workspaces/{id}` (`null` clears them), or with
+`computer` when a session opens with no `workspace`, for the workspace it gets. Sessions on
+versions that differ only in these settings then share the computer with no repoint and no
+`409`. A change applies from the computer's next start: a running computer isn't stopped.
+Variables apply from the next turn. A host outside the Tenant's limit is `400 computer_invalid`.
+
 ## Owner guard
 
 With `owner` set, only sessions with that owner may run in the workspace. It is checked when a
@@ -300,6 +326,7 @@ sessions. A trusted issuer's token reaches the ids its identity file's `workspac
 | Code                         | Status | When                                                                                                                   |
 | ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `workspace_not_found`        | `404`  | No workspace has that id (and, for a session's `workspace`, no session you reach does).                               |
+| `computer_invalid` | `400` | A `computer` host is outside the Tenant's network limit. |
 | `workspace_sandbox_mismatch` | `409`  | A session needs other sandbox settings than another session's running turn. See [Sessions that share a workspace](#sessions-that-share-a-workspace). |
 | `workspace_busy`             | `409`  | A turn runs, or a disk copy holds it. Retry after `Retry-After`.                                                       |
 | `workspace_lost`             | `409`  | Turn start: its pod's volume or node is gone. Reset it.                                                               |

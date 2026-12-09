@@ -142,7 +142,11 @@ export async function startSegment(
       if (!options.harness) return { current, fixtureModel, limits, outcomes: [], sandbox: { ownerId: id } };
       const workspace = sandboxWorkspaceOf(current);
       const resource = workspace.environmentId === undefined ? undefined : await t.environment(workspace.environmentId);
-      const environment = await ctx.vault.environmentVariables(t, current.environmentId);
+      // The workspace's plain variables, under its vault's (a vault variable of the same name wins).
+      const environment = {
+        ...(resource?.recipe.env ?? {}),
+        ...(await ctx.vault.environmentVariables(t, current.environmentId)),
+      };
       providerAsk =
         ctx.credentialProvider && resource?.kind === "pod" && resource.ownerUserId
           ? { agentId: resource.id, owner: resource.ownerUserId }

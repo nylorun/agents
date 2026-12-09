@@ -136,6 +136,14 @@ computer:
   # ghcr.io/nylorun/computer at the chart's `nylorun.com/computer-version` annotation, which the
   # sandboxes service pins to its digest.
   image: ""
+  # The image map: names a workspace's or an agent version's `image` may use, each an image
+  # reference pinned by digest, read at every computer start. `default` is what a computer with
+  # no image runs (unset: python:3.13-slim). Point a name at a new digest to move every computer
+  # to it at its next start; point it back to roll back. With the pre-pull on, every node holds
+  # each one, e.g.
+  #   images:
+  #     default: ghcr.io/nylorun/computer-default:1@sha256:…
+  images: {}
 
 # The sandboxes service: `imageMirrors` maps an image repository to the repository that
 # serves the same images, so the nodes pull a workspace's computer image from this cluster's own
@@ -156,7 +164,8 @@ placement:
   tolerations: []
 
 # Warms atelet's image cache on worker nodes with the image computers mount at /nylo (the computer
-# agent's, or the Runtime's with computer.agent engine) and these computer images, with
+# agent's, or the Runtime's with computer.agent engine), every image in computer.images, and these
+# computer images, with
 # Substrate's validate-image-cache built from its source at `substrateCommit`.
 prepull:
   enabled: false

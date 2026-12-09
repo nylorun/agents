@@ -481,6 +481,7 @@ export async function main(): Promise<void> {
     ? {
         client: httpSandboxesClient({ url: stack.sandboxes.url, token: stack.sandboxes.token }),
         harnessImage: stack.sandboxes.harnessImage,
+        ...(stack.sandboxes.images ? { images: stack.sandboxes.images } : {}),
         ...(stack.sandboxes.computer
           ? {
               computer: {

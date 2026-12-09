@@ -831,6 +831,8 @@ describe("egress-gate helpers", () => {
     expect(egressAllows("evilexample.com", allow)).toBe(false);
     expect(egressAllows("github.com", allow)).toBe(false);
     expect(egressAllows("api.github.com.evil.test", allow)).toBe(false);
+    // `*`: every name (addresses are still checked after it resolves).
+    expect(egressAllows("anything.test", ["*"])).toBe(true);
   });
 
   it("reads the token from Basic (password, or a bare user) and Bearer", () => {

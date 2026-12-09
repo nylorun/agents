@@ -91,6 +91,10 @@ spec:
             - name: NYLORUN_SANDBOXES_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: sandboxesToken } }
             - { name: NYLORUN_SANDBOX_HARNESS_IMAGE, value: {{ include "nylorun.image.runtime" . | quote }} }
+            {{- with .Values.computer.images }}
+            # The image map: what a recipe's image name, or no image, runs at each computer start.
+            - { name: NYLORUN_COMPUTER_IMAGES, value: {{ toJson . | quote }} }
+            {{- end }}
             - { name: NYLORUN_SANDBOX_GATEWAY_URL, value: "http://{{ $n }}-sandbox-gateway:4400" }
             - { name: NYLORUN_COMPUTER_TICKET_KEY_FILE, value: /run/nylorun/computer/ticket.key }
             # The key Restate signs with: the worker accepts only its requests.

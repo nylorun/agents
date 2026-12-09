@@ -2,8 +2,27 @@
 
 Every workspace whose sandbox is of kind `pod` runs its commands and files on a **computer**: its
 own actor on Agent Substrate (or a pod on agent-sandbox, for a laptop or CI). The computer runs
-the image its agent names in `runtime.json`, pinned by digest, or `python:3.13-slim` when it names none. Nylorun
-publishes no computer image of its own: you choose one, or build one with the recipe below.
+the image its workspace's or agent's settings name, pinned by digest, or the image map's `default`
+when they name none: `ghcr.io/nylorun/computer-default` (Python 3.13 with git, curl, jq, unzip and
+uv) where the chart's image map says so, else `python:3.13-slim`. You can also build your own with
+the recipe below.
+
+## The image map
+
+The chart's `computer.images` maps names to image references, read at every computer start:
+
+```yaml
+computer:
+  images:
+    default: ghcr.io/nylorun/computer-default:1@sha256:…
+```
+
+A workspace or agent that names no image runs `default`; one that names `default` (or any other
+name in the map) runs its reference. Point a name at a new digest and every computer moves to it
+at its next start, with no agent republished; point it back to roll back. A running computer
+keeps its image until it stops. With `prepull.enabled`, every image in the map is pre-pulled on
+every node. A reference by tag is pinned by digest per workspace the first time it runs, until
+its image changes.
 
 ## What the Runtime adds
 
@@ -15,7 +34,7 @@ An image needs no engine. Around it, the Runtime adds:
 | `/workspace` | The workspace's durable disk, `HOME` for every command. What a task installs there (with `npm`, `pip`, `uv`, `mise`) is still there after a suspend and in the workspace's disk versions |
 | `/skills` | The session's skills, written by the Runtime |
 | Trust | Substrate's egress CA, added to the image's bundle in `/tmp/nylorun-trust.pem`, with `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `AWS_CA_BUNDLE` pointing at it |
-| Network | Only the hosts the agent's `network.allowedHosts` names (and the Tenant's limits allow) |
+| Network | Only the hosts the workspace's or agent's `network.allowedHosts` names (and the Tenant's limits allow); `*` is every host, private networks and cloud metadata still blocked |
 
 So a computer image is the tools a task needs, and nothing else.
 

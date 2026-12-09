@@ -1,0 +1,90 @@
+# ghcr.io/nylorun/computer-default: the image computers with no image of their own run, as the
+# image map's `default` (chart computer.images). On a pull request that changes it: an amd64 build
+# and its smoke test. By hand, from main: the same, then a push of one tag (`<n>`, e.g. 1) for amd64
+# and arm64, and its digest for the image map. A patch is a new tag: point `default` at its digest.
+name: Computer default image
+
+on:
+  pull_request:
+    paths:
+      - images/computer-default/**
+      - .github/workflows/computer-default-image.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The tag to push: a build number (e.g. 1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-default-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error::Publish from main only"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+$ ]] || { echo "::error::version is a build number, e.g. 1"; exit 1; }
+          if docker buildx imagetools inspect "ghcr.io/nylorun/computer-default:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::ghcr.io/nylorun/computer-default:${VERSION} exists; pick the next one"; exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build for amd64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/computer-default
+          platforms: linux/amd64
+          load: true
+          tags: nylorun-computer-default:smoke
+
+      - name: Smoke test
+        run: bash images/computer-default/smoke.sh nylorun-computer-default:smoke
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: github.event_name == 'workflow_dispatch'
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push amd64 and arm64
+        if: github.event_name == 'workflow_dispatch'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/computer-default
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/nylorun/computer-default:${{ inputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=The Nylorun default computer image: Python 3.13 with git, curl, jq, unzip and uv
+
+      - name: Digest
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          digest="$(docker buildx imagetools inspect "ghcr.io/nylorun/computer-default:${VERSION}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "ghcr.io/nylorun/computer-default:${VERSION}@${digest}"
+          echo "Pushed \`ghcr.io/nylorun/computer-default:${VERSION}@${digest}\` (the chart's \`computer.images.default\`)" >> "$GITHUB_STEP_SUMMARY"

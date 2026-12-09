@@ -72,7 +72,8 @@ export async function setupPlanOf(
       timeoutMs: timeoutOf(command.timeout),
     })),
     files: (recipe.files ?? []).map((file, index) => ({ index, path: file.path })),
-    environment: await ctx.vault.environmentVariables(t, environment.id),
+    // The recipe's plain variables, under the vault's, as a turn's commands get them.
+    environment: { ...(recipe.env ?? {}), ...(await ctx.vault.environmentVariables(t, environment.id)) },
   };
 }
 

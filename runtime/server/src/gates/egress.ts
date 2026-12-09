@@ -210,6 +210,8 @@ export function isEgressBlocked(address: string): boolean {
 export function egressAllows(host: string, allow: readonly string[]): boolean {
   for (const entry of allow) {
     const pattern = entry.toLowerCase();
+    // `*`: every host (the gate still refuses private and reserved addresses and other ports).
+    if (pattern === "*") return true;
     if (pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : host === pattern) return true;
   }
   return false;

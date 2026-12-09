@@ -9500,6 +9500,65 @@
             "type": "string",
             "minLength": 1
           },
+          "computer": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "allowedHosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 256
+                  }
+                },
+                "required": [
+                  "allowedHosts"
+                ],
+                "additionalProperties": false
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "timeout": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
@@ -24213,6 +24272,13 @@
                         ]
                       }
                     },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 8192
+                      }
+                    },
                     "limits": {
                       "type": "object",
                       "properties": {
@@ -24453,6 +24519,68 @@
                   ],
                   "additionalProperties": false
                 },
+                "computer": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "allowedHosts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 256
+                        }
+                      },
+                      "required": [
+                        "allowedHosts"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "setup": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "command": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "cwd": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "timeout": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 8192
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "sandboxAgent": {
                   "type": [
                     "object",
@@ -24496,6 +24624,7 @@
                 "metadata",
                 "kind",
                 "sandbox",
+                "computer",
                 "sandboxAgent",
                 "deleteAt"
               ],
@@ -24911,6 +25040,13 @@
                         ]
                       }
                     },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 8192
+                      }
+                    },
                     "limits": {
                       "type": "object",
                       "properties": {
@@ -25151,6 +25287,68 @@
                   ],
                   "additionalProperties": false
                 },
+                "computer": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "allowedHosts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 256
+                        }
+                      },
+                      "required": [
+                        "allowedHosts"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "setup": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "command": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "cwd": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "timeout": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "env": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 8192
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "sandboxAgent": {
                   "type": [
                     "object",
@@ -25194,6 +25392,7 @@
                 "metadata",
                 "kind",
                 "sandbox",
+                "computer",
                 "sandboxAgent",
                 "deleteAt"
               ],
@@ -25611,6 +25810,13 @@
                   ]
                 }
               },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              },
               "limits": {
                 "type": "object",
                 "properties": {
@@ -25851,6 +26057,68 @@
             ],
             "additionalProperties": false
           },
+          "computer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "allowedHosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 256
+                  }
+                },
+                "required": [
+                  "allowedHosts"
+                ],
+                "additionalProperties": false
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "timeout": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "sandboxAgent": {
             "type": [
               "object",
@@ -25894,6 +26162,7 @@
           "metadata",
           "kind",
           "sandbox",
+          "computer",
           "sandboxAgent",
           "deleteAt"
         ],
@@ -25927,6 +26196,68 @@
               "null"
             ],
             "minLength": 1
+          },
+          "computer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "allowedHosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 256
+                  }
+                },
+                "required": [
+                  "allowedHosts"
+                ],
+                "additionalProperties": false
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "timeout": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              }
+            },
+            "additionalProperties": false
           },
           "from": {
             "type": "object",
@@ -25982,6 +26313,68 @@
               "null"
             ],
             "minLength": 1
+          },
+          "computer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "allowedHosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 256
+                  }
+                },
+                "required": [
+                  "allowedHosts"
+                ],
+                "additionalProperties": false
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "cwd": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "timeout": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 8192
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

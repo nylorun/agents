@@ -203,6 +203,11 @@ export interface SandboxesConfig {
   /** `NYLORUN_SANDBOX_HARNESS_IMAGE` (the stack sets it to the Runtime image). */
   harnessImage: string;
   /**
+   * `NYLORUN_COMPUTER_IMAGES`: the image map, a JSON object of names to image references
+   * (`{"default": "ghcr.io/nylorun/computer-default:1@sha256:…"}`), read at each computer start.
+   */
+  images?: Readonly<Record<string, string>>;
+  /**
    * Computers: `NYLORUN_SANDBOX_GATEWAY_URL`, the sandbox gateway, and
    * `NYLORUN_COMPUTER_TICKET_KEY_FILE`, the key core signs tickets with. With them, every pod
    * Agent is a computer: its runs go to the harness container.
@@ -1205,6 +1210,7 @@ function parseSandboxes(env: EnvSnapshot): SandboxesConfig | undefined {
     throw new StackConfigError(
       "NYLORUN_SANDBOX_HARNESS_IMAGE is required with NYLORUN_SANDBOXES_URL: the Runtime image sandbox pods copy the engine from (`nylorun start` sets it)",
     );
+  const images = parseImageMap(read(env, "NYLORUN_COMPUTER_IMAGES"));
   const gatewayUrl = parseUrl(env, "NYLORUN_SANDBOX_GATEWAY_URL", ["http:", "https:"]);
   const ticketKeyFile = read(env, "NYLORUN_COMPUTER_TICKET_KEY_FILE");
   if ((gatewayUrl === undefined) !== (ticketKeyFile === undefined))
@@ -1215,8 +1221,29 @@ function parseSandboxes(env: EnvSnapshot): SandboxesConfig | undefined {
     url: url.replace(/\/+$/, ""),
     token,
     harnessImage,
+    ...(images ? { images } : {}),
     ...(gatewayUrl && ticketKeyFile ? { computer: { gatewayUrl: gatewayUrl.replace(/\/+$/, ""), ticketKeyFile } } : {}),
   };
+}
+
+/** `NYLORUN_COMPUTER_IMAGES`: a JSON object of image names to references, or undefined when unset or empty. */
+export function parseImageMap(raw: string | undefined): Readonly<Record<string, string>> | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new StackConfigError("NYLORUN_COMPUTER_IMAGES must be a JSON object of image names to image references");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new StackConfigError("NYLORUN_COMPUTER_IMAGES must be a JSON object of image names to image references");
+  const images: Record<string, string> = {};
+  for (const [name, ref] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name) || typeof ref !== "string" || ref.length === 0 || /\s/.test(ref))
+      throw new StackConfigError(`NYLORUN_COMPUTER_IMAGES: ${name} must name an image reference with no spaces`);
+    images[name] = ref;
+  }
+  return Object.keys(images).length > 0 ? Object.freeze(images) : undefined;
 }
 
 /**

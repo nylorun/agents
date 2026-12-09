@@ -13,7 +13,7 @@ import type {
   EnvironmentSecretSlots,
   EnvironmentSetupCommand,
 } from "@nylorun/core/contracts";
-import { DEFAULT_HARNESS, virtualKindRefusal } from "@nylorun/core/contracts";
+import { ANY_HOST, DEFAULT_HARNESS, virtualKindRefusal } from "@nylorun/core/contracts";
 import { parseSandboxDuration, type SandboxManifest } from "@nylorun/core/define";
 import type { PodSandboxSpec } from "./pods/spec.js";
 import { memoryMiB, type EffectiveSandboxConfig } from "./tenant-config.js";
@@ -125,7 +125,10 @@ export function sandboxSpecOf(recipe: EnvironmentRecipe, tenantIdle: string): Sa
   const allow = recipe.network?.allowedHosts ?? [];
   return {
     ...(recipe.image === undefined ? {} : { image: recipe.image }),
-    network: { preset: "none", ...(allow.length > 0 ? { allow: [...allow] } : {}) },
+    // `*`: every host, the open preset (private networks and metadata stay blocked).
+    network: allow.includes(ANY_HOST)
+      ? { preset: "open" }
+      : { preset: "none", ...(allow.length > 0 ? { allow: [...allow] } : {}) },
     ...(recipe.resources === undefined ? {} : { resources: { ...recipe.resources } }),
     idle: recipe.lifecycle.idle ?? tenantIdle,
   };
@@ -143,7 +146,9 @@ export function podSandboxSpecOf(recipe: EnvironmentRecipe, tenantIdle: string):
 export function withinCeiling(host: string, ceiling: readonly string[]): boolean {
   const name = host.toLowerCase();
   for (const entry of ceiling.map((item) => item.toLowerCase())) {
-    if (entry === name) return true;
+    // `*` holds every host, and only `*` holds `*`.
+    if (entry === ANY_HOST || entry === name) return true;
+    if (name === ANY_HOST) continue;
     if (entry.startsWith("*.")) {
       const suffix = entry.slice(1);
       const target = name.startsWith("*.") ? name.slice(1) : name;
