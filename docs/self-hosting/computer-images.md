@@ -3,9 +3,23 @@
 Every workspace whose sandbox is of kind `pod` runs its commands and files on a **computer**: its
 own actor on Agent Substrate (or a pod on agent-sandbox, for a laptop or CI). The computer runs
 the image its workspace's or agent's settings name, pinned by digest, or the image map's `default`
-when they name none: `ghcr.io/nylorun/computer-default` (Python 3.13 with git, curl, jq, unzip and
-uv) where the chart's image map says so, else `python:3.13-slim`. You can also build your own with
-the recipe below.
+when they name none: `ghcr.io/nylorun/computer-default` where the chart's image map says so, else
+`python:3.13-slim`. You can also build your own with the recipe below.
+
+`computer-default` carries what most agents need, so their workspaces install little: Python 3.13
+with uv and numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx and pypdf; Node 24 with
+npm, pnpm and yarn; mise for other runtimes and CLIs; the GitHub CLI; build tools; pandoc,
+poppler, qpdf, LibreOffice, ImageMagick, ffmpeg and tesseract; and Playwright's Chromium under
+`/opt/pw-browsers`. A workspace's own installs go under `/workspace` and come first on `PATH`:
+`/workspace/.venv` (a venv that also sees the image's Python libraries), `/workspace/.local` for
+`npm install -g`, and mise's tools and shims.
+
+## Keep the disk small
+
+On Agent Substrate a workspace's `/workspace` is a durable directory: it is written whole at every
+suspend and read back at every wake, so its size adds to both. An image's layers are pulled once
+per node and shared by every computer on it. Put what many workspaces use in the image, and keep
+only each workspace's own files on its disk.
 
 ## The image map
 
