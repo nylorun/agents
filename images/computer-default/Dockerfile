@@ -48,7 +48,8 @@ COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 RUN pip install --no-cache-dir "uv==${UV_VERSION}" \
  && MISE_DATA_DIR=/opt/mise MISE_CONFIG_DIR=/opt/mise/config MISE_CACHE_DIR=/tmp/mise-cache MISE_YES=1 \
       mise install "gh@${GH_VERSION}" \
- && ln -s "$(MISE_DATA_DIR=/opt/mise mise where "gh@${GH_VERSION}")/bin/gh" /usr/local/bin/gh \
+ && ln -s "$(find /opt/mise/installs/gh -type f -name gh -perm -u+x | head -1)" /usr/local/bin/gh \
+ && gh --version \
  && rm -rf /tmp/mise-cache
 
 # 4. Python libraries agents reach for first, and Playwright with Chromium under /opt/pw-browsers.
