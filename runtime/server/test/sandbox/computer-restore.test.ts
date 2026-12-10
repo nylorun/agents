@@ -205,3 +205,27 @@ describe("a computer restored mid-session", { timeout: 90_000 }, () => {
     expect((ran.get(first) ?? []).slice(before)).toEqual([]);
   });
 });
+
+describe("a computer stopped between turns", { timeout: 90_000 }, () => {
+  it("is woken by the Runtime for the next turn's bash, not reached through the harness's held access", async () => {
+    const id = "stop/one";
+    await saveManifest(runtime.url, headers, manifestOf(bot, { name: "stop-one", runtime: { kind: "pod" } }));
+    const made = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const opened = await call("PUT", "/v1/sessions/stop-s1", { requestId: "open-stop-s1", agent: "stop-one", workspace: id, ownerUserId: "app:ada" });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+
+    command = "echo one > first.txt";
+    expect(await turn("stop-s1")).toBe("completed");
+    const stopped = await call("POST", `${path(id)}/stop`);
+    expect(stopped.status, JSON.stringify(stopped.body)).toBeLessThan(300);
+    await until("suspended", () => view(id), (body) => body.compute.pod.observed === "suspended");
+
+    // Within the held access's ticket: the bash must still go through the Runtime's wake, so the
+    // workspace is wanted running again (and its idle timer armed), not woken behind its back.
+    command = "cat first.txt";
+    expect(await turn("stop-s1")).toBe("completed");
+    expect(printed).toContain("one");
+    expect((await view(id)).compute.pod.desired).toBe("running");
+  });
+});

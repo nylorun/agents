@@ -240,13 +240,19 @@ async function firstContact(ctx: TenantContext, id: string, podUid: string): Pro
  * it: what `computer.current` answers a harness, and what core's own managers check a held access
  * against. A restore, a reset or a lost volume's recovery gives the Agent a new pod name, and so a
  * new URL. Refused for a deleted one.
+ *
+ * A computer the Runtime suspended (idle, or stopped) answers a URL no access holds
+ * (`#suspended`), so the holder opens it again and the wake goes through `wakePod`: Substrate
+ * would otherwise wake it on the held access's first request, with no turn of the Runtime's
+ * wanting it running, no idle timer armed and no `sandbox.starting`, and it would run on unmanaged.
  */
 export async function currentComputerUrl(ctx: TenantContext, id: string): Promise<string> {
   const computers = computersOf(ctx);
   if (!computers) return fail(409, `Workspace ${id} is not a computer on this Runtime.`, { code: "workspace_unavailable" });
   const pod = (await ctx.store.tx((t) => t.environment(id)))?.pod;
   if (!pod || pod.desired === "deleted") return fail(404, `Workspace ${id} does not exist.`, { code: "not_found" });
-  return `${computers.gatewayUrl}/${pod.k8sName}`;
+  const url = `${computers.gatewayUrl}/${pod.k8sName}`;
+  return pod.desired === "running" ? url : `${url}#suspended`;
 }
 
 const opening = new Map<string, Promise<ComputerAccess>>();
