@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.69.1-beta
+
+### Patch Changes
+
+- bc37122: `computer-default` tag 2: the default computer image now carries Node 24, mise, the GitHub CLI, build tools, document and media tools (pandoc, poppler, LibreOffice, ImageMagick, ffmpeg, tesseract), common Python libraries and Playwright's Chromium, with a workspace's own installs under `/workspace` first on `PATH`. The docs say why a workspace's disk should stay small on Agent Substrate.
+- 441199b: A computer the Runtime suspended is woken by the Runtime again for the next command, also when the harness still holds an unexpired access to it: `computer.current` answers a URL no access holds while the computer isn't wanted running, so the harness opens it again. Before, Agent Substrate woke it on the held access's first request, and the computer ran with no idle timer, no `sandbox.starting` event and no metering until a later turn opened it.
+
 ## 0.69.0-beta
 
 ### Minor Changes
