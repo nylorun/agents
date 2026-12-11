@@ -179,6 +179,11 @@ export async function runDurable(options: {
    * set; the Harness API run sets it, since core serves it. Not hashed.
    */
   takeInputs?: boolean;
+  /**
+   * Summarize the history before the turn's first step (`turn.start.compact`): the session moved
+   * to another version of its agent at this turn's start. Not hashed.
+   */
+  compactFirst?: "agent_changed";
   /** The model the turn's calls use (`turn.start.model`), for the root and every child. */
   model?: ModelDescriptor;
   /** How the turn's files reach the model (`representFiles`), for the root and every child. */
@@ -450,6 +455,7 @@ export async function runDurable(options: {
         {
           delegation,
           ...(options.takeInputs ? { takeInputs } : {}),
+          ...(options.compactFirst ? { compactFirst: options.compactFirst } : {}),
           ...(options.yieldAfter ? { yieldAfter: options.yieldAfter } : {}),
           ...(options.loop ? { loop: options.loop } : {}),
         },

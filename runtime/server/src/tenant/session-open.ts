@@ -91,7 +91,7 @@ export async function putSession(
 }
 
 /** The agent version `ref` names: `404 agent_not_found` or `agent_version_not_found`. */
-async function versionOf(t: Tx, ref: string): Promise<AgentManifestRow> {
+export async function versionOf(t: Tx, ref: string): Promise<AgentManifestRow> {
   const parsed = parseAgentRef(ref) ?? fail(400, "agent is an agent's name, or name@version such as triage@3.");
   const version = await t.agentManifest(parsed.name, parsed.version);
   if (version) return version;
@@ -149,6 +149,60 @@ function checkWorkspaceOwner(workspace: Environment, ownerUserId: string, opaque
   });
 }
 
+/**
+ * What a session pins of agent version `version`: its loop manifest and its runtime, resolved now.
+ * Refuses a flow, a version using removed built-ins or kind `virtual`, a pod without pods, a
+ * harness placement the Tenant doesn't allow, and skills over the version's limit.
+ */
+export async function versionPinOf(
+  ctx: TenantContext,
+  t: Tx,
+  version: AgentManifestRow,
+): Promise<{
+  manifest: ReturnType<typeof loopManifestOf>;
+  recipe: Awaited<ReturnType<typeof resolvedRuntime>>;
+  runtime: SessionRuntime;
+  /** The sandbox spec a pod version's session keeps. */
+  sandbox?: ReturnType<typeof sandboxSpecOf>;
+}> {
+  const manifest = loopManifestOf(version.body);
+  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`).
+  if (isWorkflowManifest(manifest))
+    fail(409, `${version.name}@${version.version} is a flow, and a flow runs only as a tool an agent calls: no session opens on it.`, {
+      code: "agent_is_flow",
+      details: { agent: `${version.name}@${version.version}` },
+      fix: "Publish an agent whose subagent is the flow (a harness.tools entry whose agent is the flow), and open the session on it.",
+    });
+  const removed = removedBuiltinRefusal(version.body);
+  if (removed)
+    fail(409, `${version.name}@${version.version} uses built-ins this Runtime no longer serves. ${removed.message}`, {
+      code: "builtin_unavailable",
+      details: { fields: removed.fields },
+      fix: `Publish a version without them (${removed.fix}), and open the session on it.`,
+    });
+  const kind = runtimeOf(version.body).kind;
+  const virtual = virtualKindRefusal(kind);
+  if (virtual)
+    fail(409, `${version.name}@${version.version} has kind "virtual". ${virtual}`, {
+      code: VIRTUAL_KIND_REMOVED,
+      fix: "Publish a version with runtime.kind pod or none.",
+    });
+  const recipe = await resolvedRuntime(t, version);
+  if (kind === "pod") await requirePods(ctx.pods, `${version.name}@${version.version} runs in a pod, and its session`);
+  const config = await readSandboxConfig(t);
+  // Placement: where this session's harness may run, decided now and kept. A computer's harness
+  // runs in the harness container.
+  checkPlacement(config, kind, recipe.harness, ctx.pods?.computer !== undefined);
+  await checkSkillLimit(t, manifest, version, recipe.limits);
+  const runtime: SessionRuntime = {
+    kind: kind === "pod" ? "pod" : "none",
+    recipe,
+    agent: { name: version.name, version: version.version, hash: version.hash },
+  };
+  const sandbox = runtime.kind === "none" ? undefined : sandboxSpecOf(recipe, effectiveSandboxConfig(config).limits.idle);
+  return { manifest, recipe, runtime, ...(sandbox === undefined ? {} : { sandbox }) };
+}
+
 /** `putSession`'s work in transaction `t`. */
 async function openSessionIn(
   ctx: TenantContext,
@@ -184,40 +238,7 @@ async function openSessionIn(
   const names = agentNameGrantsOf(scope);
   if (names !== undefined && !agentNameGranted(names, version.name))
     fail(404, `No agent is named ${version.name}.`, { code: "agent_not_found" });
-  const manifest = loopManifestOf(version.body);
-  // A flow runs only as a tool an agent calls (Host feature `flows-as-tools`).
-  if (isWorkflowManifest(manifest))
-    fail(409, `${version.name}@${version.version} is a flow, and a flow runs only as a tool an agent calls: no session opens on it.`, {
-      code: "agent_is_flow",
-      details: { agent: `${version.name}@${version.version}` },
-      fix: "Publish an agent whose subagent is the flow (a harness.tools entry whose agent is the flow), and open the session on it.",
-    });
-  const removed = removedBuiltinRefusal(version.body);
-  if (removed)
-    fail(409, `${version.name}@${version.version} uses built-ins this Runtime no longer serves. ${removed.message}`, {
-      code: "builtin_unavailable",
-      details: { fields: removed.fields },
-      fix: `Publish a version without them (${removed.fix}), and open the session on it.`,
-    });
-  const kind = runtimeOf(version.body).kind;
-  const virtual = virtualKindRefusal(kind);
-  if (virtual)
-    fail(409, `${version.name}@${version.version} has kind "virtual". ${virtual}`, {
-      code: VIRTUAL_KIND_REMOVED,
-      fix: "Publish a version with runtime.kind pod or none.",
-    });
-  const recipe = await resolvedRuntime(t, version);
-  if (kind === "pod") await requirePods(ctx.pods, `${version.name}@${version.version} runs in a pod, and its session`);
-  const config = await readSandboxConfig(t);
-  // Placement: where this session's harness may run, decided now and kept. A computer's harness
-  // runs in the harness container.
-  checkPlacement(config, kind, recipe.harness, ctx.pods?.computer !== undefined);
-  await checkSkillLimit(t, manifest, version, recipe.limits);
-  const runtime: SessionRuntime = {
-    kind: kind === "pod" ? "pod" : "none",
-    recipe,
-    agent: { name: version.name, version: version.version, hash: version.hash },
-  };
+  const { manifest, recipe, runtime, sandbox } = await versionPinOf(ctx, t, version);
   // Where it runs: the workspace it names, or one of its own.
   let workspace: Environment;
   if (body.workspace === undefined) {
@@ -264,9 +285,7 @@ async function openSessionIn(
     runtime,
     metadata: body.metadata ?? {},
     ...(workspace.ownerUserId === undefined ? {} : { workspaceOwner: workspace.ownerUserId }),
-    ...(runtime.kind === "none"
-      ? {}
-      : { sandbox: sandboxSpecOf(recipe, effectiveSandboxConfig(config).limits.idle) }),
+    ...(sandbox === undefined ? {} : { sandbox }),
     ...(model === undefined ? {} : { model, modelSource: body.role === undefined ? ("manifest" as const) : ("role" as const) }),
     ...(body.role === undefined ? {} : { role: body.role }),
   };

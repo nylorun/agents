@@ -63,6 +63,7 @@ it happened. Every lifecycle has a start and an end event.
 | `flow.*`                                                  | A flow the agent called: its stages (`flow.stage_started`, `flow.stage_completed`, and `flow.stage_session_opened` when an agent stage opens its session), a Loop's iterations and its verifier's verdicts (`flow.loop_started`, `flow.loop_verified`). |
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
 | `session.model_changed`, `engine.diagnostic`              | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
+| `session.agent_changed`                                   | The session moved to another version of its agent at a turn's start (`from`, `to`). See [Move to another version](sessions.md#move-to-another-version). |
 | `workspace.attached`, `sandbox.*`                         | The session's workspace: the session opened in it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
 | `credential.missing`                                      | A sandbox command's request needed a variable the session's workspace has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
@@ -153,6 +154,8 @@ same `interaction`, `toolName` and `callId`.
 `message.user` carries the message as sent and its `delivery`, plus `removeTools` (see
 [Leave tools out of a turn](sessions.md#leave-tools-out-of-a-turn)) and `queuedMessageId` when
 the message waited in the session's queue.
+
+`turn.started` names the agent version the turn runs (`agent`: `{ name, version }`).
 
 `session.model_changed` is written when the session opens, when it chooses or clears its own model, and
 at a turn's start when the model its turns call changed: the session's

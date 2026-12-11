@@ -202,7 +202,7 @@ export interface CompactionInput {
   readonly executionId: string;
   readonly turnId: string;
   readonly stepId: string;
-  readonly trigger: "threshold" | "overflow";
+  readonly trigger: "threshold" | "overflow" | "agent_changed";
   readonly budget: ContextBudget | undefined;
   /** How the turn's files reach the model, for the estimate (`fileView`). */
   readonly files?: FileViewContext;

@@ -78,7 +78,7 @@ export interface TranscriptCompactionEntry {
   readonly turnId: string;
   readonly stepId: string;
   readonly summary: string;
-  readonly trigger: "threshold" | "overflow";
+  readonly trigger: "threshold" | "overflow" | "agent_changed";
   readonly tokensBefore: number;
   readonly tokensAfter: number;
   /**

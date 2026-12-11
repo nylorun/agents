@@ -38,6 +38,7 @@
         "gateway-credentials",
         "agent-folders",
         "session-model",
+        "session-agent",
         "model-host-identity",
         "credential-provider",
         "session-credentials",

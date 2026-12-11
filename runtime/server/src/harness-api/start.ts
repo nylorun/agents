@@ -295,7 +295,21 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
     // may not know the field.
     ...(current.role === undefined || harnessOf(current) !== HARNESS_ID ? {} : { role: current.role }),
     ...(segment.memory ? { memory: segment.memory } : {}),
+    // The turn starts on a version the session moved to: our harness summarizes the history first.
+    ...(compactsFirst(current) ? { compact: "agent_changed" as const } : {}),
   };
+}
+
+/** A turn's first segment, on a version the session moved to at its start, run by our harness. */
+function compactsFirst(s: Session): boolean {
+  const checkpoint = s.checkpoint as { segment?: number; turnId?: string } | undefined;
+  return (
+    s.agentChangedTurnId !== undefined &&
+    s.agentChangedTurnId === s.activeTurnId &&
+    checkpoint?.segment === 0 &&
+    checkpoint.turnId === s.activeTurnId &&
+    harnessOf(s) === HARNESS_ID
+  );
 }
 
 /** `{ mcp }` when there are facts, else nothing. */

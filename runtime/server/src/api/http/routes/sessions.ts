@@ -8,6 +8,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { z } from "zod";
 import {
+  PutSessionAgentRequestSchema,
   PutSessionModelRequestSchema,
   PutSessionRequestSchema,
   SESSION_STATUSES,
@@ -28,6 +29,7 @@ import {
   HistoryPage,
   SessionEvent,
   PutSessionModelRequest,
+  PutSessionAgentRequest,
   SandboxToolOutcome,
   SessionCommand,
   SessionItemsResponse,
@@ -50,6 +52,7 @@ import {
 } from "../../../tenant/session-open.js";
 import { deleteSession } from "../../../tenant/session-delete.js";
 import { chooseSessionModel, readSessionModel } from "../../../tenant/session-model.js";
+import { askSessionAgent } from "../../../tenant/session-agent.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
 import { TraceHeaders, tenantRoute, type RouteAccess } from "../define.js";
@@ -365,6 +368,34 @@ export function sessionRoutes(api: OpenAPIHono<TenantEnv>): void {
         200,
         await chooseSessionModel(c.env.tenant, c.req.param("sessionId")!, choice, accessOf(scope)),
       );
+    },
+  );
+
+  tenantRoute(
+    api,
+    APP_SESSIONS,
+    {
+      method: "put",
+      path: "/v1/sessions/{sessionId}/agent",
+      tags: ["Sessions"],
+      summary: "Move a session to another version of its agent",
+      description:
+        "Asks the session to move to another version of the agent it runs (`agent`: `name@n`, feature `session-agent`). The move waits for the session's next turn to start, never a turn in progress: that turn runs the new version, after the harness summarized the history before it, and `session.agent_changed` records the move. Its current version clears a move asked before. The session view's `nextAgent` names the move while it waits. When another session's turn holds the workspace's sandbox on other settings, or the turn's message asks for a variant the new version doesn't allow, that turn keeps the old version (`turn.version_kept`) and a later one moves. Only the application asks it, for itself or for a subject: a trusted issuer's token is refused.",
+      request: { params: sessionId, body: body(PutSessionAgentRequest) },
+      responses: {
+        200: json(SessionView, "The session, with the move it waits to make (`nextAgent`)"),
+        403: { description: "A trusted issuer's token (`scope_required`)" },
+        404: { description: "No such session, or no such version (`agent_version_not_found`)" },
+        409: { description: "The session runs no agent version, or is closed" },
+        422: { description: "A version of another agent, or one on another harness (`request_rejected`)" },
+      },
+    },
+    async (c) => {
+      const scope = c.get("scope");
+      if (scope.kind === "token")
+        fail(403, "A token caller cannot move a session to another version", { code: "scope_required" });
+      const { agent } = PutSessionAgentRequestSchema.parse(await readJson(c));
+      return jsonResponse(200, await askSessionAgent(c.env.tenant, c.req.param("sessionId")!, agent, accessOf(scope)));
     },
   );
 

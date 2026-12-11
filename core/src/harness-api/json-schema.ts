@@ -89,9 +89,11 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `request_connection`, which a v5 harness that calls none of them never sees. Revision 11:
  the claims' protocol 20 names (`sandbox.starting`, `sandbox.running`, `sandbox.stopped`,
  `sandbox.command_completed`, `file.export_skipped`, `file.export_failed`); core still accepts
- the old names, so a v5 harness that sends them is unchanged.
+ the old names, so a v5 harness that sends them is unchanged. Revision 12: `turn.start.compact`
+ (`agent_changed`), which the Runtime sends only to our own harness, and the compaction trigger
+ `agent_changed`.
  */
-const SCHEMA_REVISION = 11;
+const SCHEMA_REVISION = 12;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {
