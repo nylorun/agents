@@ -78,12 +78,24 @@ npx nylorun chat triage                    # a new session; send each line, prin
 ### Pinned version
 
 A session pins the agent version it opened on, both its harness section and its runtime
-section, and keeps it for its life: no publish moves it. A new version reaches the sessions
-opened after it; to move a conversation to it, open a new session. `"triage@3"` pins version 3;
-`"triage"` pins the latest when the session opens.
+section, and keeps it until it is asked to move: no publish moves it. `"triage@3"` pins version
+3; `"triage"` pins the latest when the session opens.
 
 The session's `agent` is `{ name, version, hash }`. `session.manifest()`
 (`GET /v1/sessions/{id}/manifest`) answers the version's harness section as the harness runs it.
+
+### Move to another version
+
+`PUT /v1/sessions/{id}/agent` with `{ "agent": "triage@4" }` asks the session to move to another
+version of its agent (Host feature `session-agent`). The move waits for the session's next turn
+to start, never a turn in progress, and the session's `nextAgent` names it meanwhile. That turn
+runs the new version: our harness first summarizes the history before it
+(`context.compacted`, `trigger: "agent_changed"`), so the new version starts from a summary
+rather than the old version's steps, and `session.agent_changed` records the move. Its current
+version clears a move asked before. When another session's turn holds the workspace's sandbox on
+other settings, or the message asks for a turn manifest the new version doesn't allow, that turn
+keeps the old version (`turn.version_kept`) and a later turn moves. Only the application asks,
+for itself or for a subject; a trusted issuer's token is refused.
 
 ### Workspace
 

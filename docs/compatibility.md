@@ -41,7 +41,7 @@ Studio ships only as the image `nylorun` pins.
 
 The current JSON Schemas are `/schemas/agent-manifest/v8.7.json`, `/schemas/agent-manifest/v9.json`,
 `/schemas/harness-manifest/v1.7.json`, `/schemas/runtime-manifest/v1.2.json`,
-`/schemas/harness-api/v5.11.json`, and under `/schemas/agent-folder/v1/`: `agent-md.6.json`,
+`/schemas/harness-api/v5.12.json`, and under `/schemas/agent-folder/v1/`: `agent-md.6.json`,
 `runtime.2.json`, `mcp.json`, `flow.json`, `agent-plugin-md.json`, and
 `agent-plugin-runtime.json`, all at `https://docs.nylorun.com`. Earlier ids stay served. See
 [Use with AI agents](ai-agents.md#json-schemas).

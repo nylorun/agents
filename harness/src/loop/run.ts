@@ -58,7 +58,7 @@ export async function execute(
     let overflowCompacted = false;
     /** Summarize older history into a compaction entry. */
     const compactHistory = async (
-      trigger: "threshold" | "overflow",
+      trigger: "threshold" | "overflow" | "agent_changed",
       stepId: string,
     ): Promise<boolean> => {
       const next = await compact({
@@ -71,7 +71,9 @@ export async function execute(
         ...(options.files === undefined ? {} : { files: options.files }),
         invoke: options.onModelCall,
         signal,
-        config: compaction,
+        // A move to another version keeps none of the old version's steps verbatim: only the
+        // new turn's own input follows the summary.
+        config: trigger === "agent_changed" ? { ...compaction, keepTokens: 1 } : compaction,
       });
       if (!next) return false;
       // The pinned text is re-pinned fresh by the next segment (the memory index).
@@ -160,7 +162,15 @@ export async function execute(
       // sets a lower one, before it is sent.
       const budget = contextBudget(invocation.state.transcript, options.model, compaction);
       const limit = compactionLimit(budget, compaction);
+      // The session moved to another version at this turn's start: its first step starts from a
+      // summary of the history, whatever its size.
       if (
+        internals.compactFirst &&
+        stepNumber === 1 &&
+        invocation.state.transcript.some((entry) => entry.turnId !== turnId)
+      )
+        await compactHistory(internals.compactFirst, stepId);
+      else if (
         limit !== undefined &&
         estimateTokens(invocation.state.transcript, turnId, options.files, compaction) > limit
       )

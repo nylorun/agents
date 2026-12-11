@@ -27,6 +27,7 @@ import {
   TenantStatusSchema,
   McpPreviewRequestSchema,
   PutSessionModelRequestSchema,
+  PutSessionAgentRequestSchema,
   SessionModelViewSchema,
   QueuedResponseSchema,
   MemoryVersionDetailSchema,
@@ -196,6 +197,7 @@ export const AcceptedResponse = named("AcceptedResponse", AcceptedResponseSchema
 export const QueuedResponse = named("QueuedResponse", QueuedResponseSchema);
 export const MemoryVersionDetail = named("MemoryVersionDetail", MemoryVersionDetailSchema);
 export const PutSessionModelRequest = named("PutSessionModelRequest", PutSessionModelRequestSchema);
+export const PutSessionAgentRequest = named("PutSessionAgentRequest", PutSessionAgentRequestSchema);
 export const SessionModelView = named("SessionModelView", SessionModelViewSchema);
 export const LiveEvent = named("LiveEvent", LiveEventSchema);
 

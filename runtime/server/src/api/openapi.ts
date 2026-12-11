@@ -221,6 +221,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "GET /v1/sessions/{sessionId}/model",
       "PUT /v1/sessions/{sessionId}/model",
       "DELETE /v1/sessions/{sessionId}/model",
+      "PUT /v1/sessions/{sessionId}/agent",
       "GET /v1/sessions/{sessionId}/usage",
       "GET /v1/sessions/{sessionId}/calls/model",
       "GET /v1/sessions/{sessionId}/calls/tool",

@@ -265,7 +265,7 @@ export interface ModelAdapterContext {
    * transcript edit.
    */
   readonly compaction?: {
-    readonly trigger: "threshold" | "overflow";
+    readonly trigger: "threshold" | "overflow" | "agent_changed";
     readonly tokensBefore: number;
     readonly keptTokens: number;
   };

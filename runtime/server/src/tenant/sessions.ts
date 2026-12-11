@@ -38,6 +38,7 @@ export async function sessionStateView(t: Tx, s: Session): Promise<Record<string
     // As its last turn started; a session that kept none yet (older, or opened before the
     // Tenant had a model) answers what its next turn would call.
     model: isWorkflowManifest(s.manifest) ? null : (s.modelRecord ?? (await sessionModelRecordOf(t, s)) ?? null),
+    ...(s.nextAgent ? { nextAgent: { name: s.nextAgent.name, version: s.nextAgent.version } } : {}),
     waits,
     error: s.error,
     uncertainEffects: uncertain.map((e) => ({

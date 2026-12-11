@@ -64,6 +64,11 @@ export interface ExecuteInternals {
    * for the root invocation only; an agent used as a tool never takes them.
    */
   readonly takeInputs?: (turnId: string, stepNumber: number) => Promise<readonly unknown[]>;
+  /**
+   * Summarize the history before a new turn's first step, whatever its size: the session moved to
+   * another version of its agent at the turn's start (`turn.start.compact`). Root invocation only.
+   */
+  readonly compactFirst?: "agent_changed";
 }
 
 /** Codes are curated: a child's provider error bodies never reach the parent's context. */

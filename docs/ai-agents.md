@@ -33,7 +33,7 @@ so an editor or a coding agent can check them. `nylorun init` maps the folder fi
 | [`/schemas/agent-manifest/v9.json`](https://docs.nylorun.com/schemas/agent-manifest/v9.json) | An agent manifest, schema 9: an agent as an Agent Plugin |
 | [`/schemas/harness-manifest/v1.7.json`](https://docs.nylorun.com/schemas/harness-manifest/v1.7.json) | The three-file format's `harness.manifest.json` |
 | [`/schemas/runtime-manifest/v1.2.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json) | The three-file format's `runtime.manifest.json` |
-| [`/schemas/harness-api/v5.11.json`](https://docs.nylorun.com/schemas/harness-api/v5.11.json) | The messages and bodies of [Harness API](build/harness-api.md) 5, for a harness of your own |
+| [`/schemas/harness-api/v5.12.json`](https://docs.nylorun.com/schemas/harness-api/v5.12.json) | The messages and bodies of [Harness API](build/harness-api.md) 5, for a harness of your own |
 
 Earlier ids stay served. A vendored plugin's `plugin.json` and `mcp.json` name the
 [Agent Plugins 1.0.0](https://agent-plugins.org) schemas instead. See

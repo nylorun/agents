@@ -199,6 +199,16 @@ export interface Session {
   /** The model role the session was opened with (`PUT /v1/sessions/{id}` `role`, Host feature `model-roles`). */
   role?: string;
   /**
+   * The version of its agent the session moves to at its next turn's start (`PUT
+   * /v1/sessions/{id}/agent`, Host feature `session-agent`). Absent when none is asked.
+   */
+  nextAgent?: { name: string; version: number };
+  /**
+   * The turn that started on a version the session moved to (`session.agent_changed`): its first
+   * segment asks the harness to summarize the history first (`turn.start.compact`).
+   */
+  agentChangedTurnId?: string;
+  /**
    * The model the session's turns call and why (`SessionModelRecord`, `tenant/session-model.ts`):
    * as the session opened or chose it, and at each segment's start since. Absent while the
    * Tenant has no model, and on a session opened before it was kept.

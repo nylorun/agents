@@ -27,7 +27,7 @@ events keep the names they were written under, and are read under the new ones.
   types it does not know. Upgrade a client that matches on event types, then send protocol 20.
 - **A harness** may still claim `environment.state`, `environment.exec`,
   `artifact.export.skipped` and `artifact.export.failed`; they are recorded under the new names.
-  The JSON Schema of Harness API 5 is published as `harness-api/v5.11.json`.
+  The JSON Schema of Harness API 5 is published as `harness-api/v5.12.json`.
 - **`@nylorun/core`** exports `LEGACY_EVENT_TYPES`, `currentEvent`, `currentEventType`,
   `protocol19Event` and `storedEventTypes`; `parseSessionEvent` reads an old name as its new
   type.

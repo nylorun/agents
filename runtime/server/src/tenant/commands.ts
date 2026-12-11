@@ -62,6 +62,7 @@ import { personHoldOf, settleToolRow, type ToolRow } from "../harness-api/tool-j
 import { connectionAnswerOf, questionAnswerOf } from "@nylorun/core/engine";
 import { accessOf } from "./auth.js";
 import { checkAgentTurn } from "./agents.js";
+import { moveAskedAgent } from "./session-agent.js";
 import { turnManifestOf, variantStore } from "./session.js";
 import { slimModelEffects } from "./slim.js";
 import { resolveMessageParts } from "../artifacts/parts.js";
@@ -463,7 +464,7 @@ export async function acceptMessage(
   const queued = waiting ?? (await t.countQueuedMessages(id));
   const takes = takesMessages(s);
   if (takes && queued === 0) {
-    const event = await beginMessageTurn(t, s, id, [message]);
+    const event = await beginMessageTurn(ctx, t, s, id, [message]);
     return { status: "accepted", turnId: s.activeTurnId!, cursor: event.cursor };
   }
   // The turn runs or waits, or earlier messages still wait: this one waits behind them.
@@ -632,6 +633,7 @@ async function turnMessage(
  * Writes each message's `message.user` and returns the last.
  */
 async function beginMessageTurn(
+  ctx: TenantContext,
   t: Tx,
   s: Session,
   id: string,
@@ -652,6 +654,8 @@ async function beginMessageTurn(
     });
   else {
     const request = turnManifestRequestOf(first.command);
+    // A move to another version asked for (`session-agent`) happens here, at the turn's start.
+    await moveAskedAgent(ctx, t, s, turnId, request);
     const resolved = turnManifestFor({ pinned: s.manifest, pinnedHash: s.manifestHash, request: request ?? {} });
     if (!resolved.ok) return fail(400, resolved.message);
     if (resolved.hash !== s.manifestHash) variantStore(s).put(resolved.hash, resolved.manifest);
@@ -715,6 +719,7 @@ async function beginMessageTurn(
   );
   await t.event(id, turnId, "turn.started", {
     ...(queuedMessageIds.length > 0 ? { queuedMessageIds } : {}),
+    ...(s.definition ? { agent: { name: s.definition.name, version: s.definition.version } } : {}),
     ...(cause ? { cause: { kind: cause.kind } } : {}),
   });
   return event!;
@@ -788,6 +793,7 @@ export async function startQueuedTurn(
     try {
       await checkAgentTurn(t, s, QUEUE_SCOPE, ctx);
       await beginMessageTurn(
+        ctx,
         t,
         s,
         id,

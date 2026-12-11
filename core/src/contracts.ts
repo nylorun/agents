@@ -3807,15 +3807,15 @@ export const ModelFailedPayloadSchema = z
   })
   .passthrough();
 /**
- * `context.compacted`: the harness summarized older history to fit the model's window
- *, and said so with the transcript edit that replaced it (`kind: "compaction"`,
+ * `context.compacted`: the harness summarized older history to fit the model's window, or
+ * because the session moved to another agent version (`trigger: "agent_changed"`), and said so with the transcript edit that replaced it (`kind: "compaction"`,
  * protocol 15). Token counts are the harness's estimates; `invocationId` and the model facts are
  * the last summary call's. Written once per compaction, when the segment's edit is recorded.
  */
 export const ContextCompactedPayloadSchema = z
   .object({
     invocationId: z.string().min(1).optional(),
-    trigger: z.enum(["threshold", "overflow"]),
+    trigger: z.enum(["threshold", "overflow", "agent_changed"]),
     tokensBefore: z.number().int().nonnegative(),
     tokensAfter: z.number().int().nonnegative(),
     ...modelOutcomeFacts,
@@ -4226,6 +4226,8 @@ export const InteractionRequestedPayloadSchema = z
 export const TurnStartedPayloadSchema = z
   .object({
     queuedMessageIds: z.array(z.string()).optional(),
+    /** The agent version the turn runs (Host feature `session-agent`). */
+    agent: z.object({ name: z.string(), version: z.number().int() }).strict().optional(),
     cause: z.object({ kind: z.string() }).passthrough().optional(),
   })
   .passthrough();
@@ -4540,20 +4542,33 @@ export type SessionModelRecord = z.infer<typeof SessionModelRecordSchema>;
  * was chosen or cleared) or changed (at a turn's start: a provider was connected or disconnected,
  * the Tenant's model changed), fallbacks included. `previous` is what it was, absent at the first.
  */
+/**
+ * `session.agent_changed` (Host feature `session-agent`): the session moved to another version of
+ * its agent, as asked, at the start of turn `turnId`. The turn runs the new version, after the
+ * harness summarized the history before it.
+ */
+export const SessionAgentChangedPayloadSchema = z
+  .object({
+    from: z.object({ name: z.string(), version: z.number().int() }).strict(),
+    to: z.object({ name: z.string(), version: z.number().int() }).strict(),
+  })
+  .passthrough();
+
 export const SessionModelPayloadSchema = SessionModelRecordSchema.extend({
   previous: SessionModelRecordSchema.optional(),
 }).passthrough();
 
 /**
- * `turn.version_kept`: a turn's first segment did not move the session to the version its Agent
- * runs now (`from` is the version the session keeps, `to` the Agent's). `variant_invalid`: the
- * turn manifest its message carried is no variant of that version, and the turn runs it on the
- * version it was accepted for, so the variant never widens what the turn may do. Send the message
- * again with a variant of the new version, or name the tools with `removeTools`.
+ * `turn.version_kept`: a turn's first segment did not move the session to the version it was
+ * asked to move to (`PUT /v1/sessions/{id}/agent`; `from` is the version the session keeps, `to`
+ * the one asked). `variant_invalid`: the turn manifest its message carried is no variant of that
+ * version, and the turn runs it on the version it was accepted for, so the variant never widens
+ * what the turn may do. `sandbox_busy`: another session's turn holds the workspace's sandbox on
+ * other settings. The move stays asked for, and a later turn makes it.
  */
 export const TurnVersionKeptPayloadSchema = z
   .object({
-    reason: z.enum(["variant_invalid"]),
+    reason: z.enum(["variant_invalid", "sandbox_busy"]),
     from: z.object({ name: z.string(), version: z.number().int() }).strict(),
     to: z.object({ name: z.string(), version: z.number().int() }).strict(),
     message: z.string(),
@@ -4628,6 +4643,7 @@ export const EVENT_CATALOG = {
   "turn.cancelled": { payload: TurnCancelledPayloadSchema, source: "api", version: 1, layer: "agent" },
   "turn.version_kept": { payload: TurnVersionKeptPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "session.model_changed": { payload: SessionModelPayloadSchema, source: "api", version: 1, layer: "runtime" },
+  "session.agent_changed": { payload: SessionAgentChangedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "message.queued": { payload: MessageQueuedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "queue.taken": { payload: QueueTakenPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "queue.failed": { payload: QueueFailedPayloadSchema, source: "api", version: 1, layer: "runtime" },
@@ -5118,6 +5134,14 @@ export type SessionModelChoice = z.infer<typeof SessionModelChoiceSchema>;
 
 /** `PUT /v1/sessions/{id}/model`: the model the session's next turns use. */
 export const PutSessionModelRequestSchema = SessionModelChoiceSchema;
+
+/**
+ * `PUT /v1/sessions/{id}/agent` (Host feature `session-agent`): the version of its agent the
+ * session moves to, `name@n`, at its next turn's start. Its current version clears a move asked
+ * before.
+ */
+export const PutSessionAgentRequestSchema = z.object({ agent: z.string().min(1).max(200) }).strict();
+export type PutSessionAgentRequest = z.infer<typeof PutSessionAgentRequestSchema>;
 export type PutSessionModelRequest = z.infer<typeof PutSessionModelRequestSchema>;
 
 /**
@@ -5522,6 +5546,11 @@ const sessionViewBase = z
      * has no model.
      */
     model: SessionModelRecordSchema.nullable(),
+    /**
+     * The version of its agent the session moves to at its next turn's start (Host feature
+     * `session-agent`); absent when none was asked.
+     */
+    nextAgent: z.object({ name: z.string(), version: z.number().int() }).strict().optional(),
     /** What the session waits on: interactions, approvals, timers. */
     waits: z.unknown().optional(),
     error: z.string().optional(),

@@ -39,7 +39,7 @@ const edit = { keep: z.number().int().min(0), entries: z.array(z.unknown()), len
  */
 export const CompactionFactsSchema = z
   .object({
-    trigger: z.enum(["threshold", "overflow"]),
+    trigger: z.enum(["threshold", "overflow", "agent_changed"]),
     tokensBefore: z.number().int().min(0),
     tokensAfter: z.number().int().min(0),
     summaryEffectIds: z.array(id).min(1),
@@ -442,6 +442,13 @@ export const TurnStartSchema = z
     role: z.string().min(1).max(64).optional(),
     /** The Agent's memory, when the version its session runs sets `harness.memory`. Absent for a flow. */
     memory: TurnMemorySchema.optional(),
+    /**
+     * Set at the first segment of a turn whose session moved to another version of its agent
+     * (`session.agent_changed`): the harness summarizes the history before the turn first, so the
+     * new version's turn starts from a summary rather than the old version's steps. Within v5,
+     * core sends it only to Nylorun's own harness (`nylorun`).
+     */
+    compact: z.literal("agent_changed").optional(),
     /** The segment's checkpoint; an agent's state has no transcript (`transcript.cursor`). */
     checkpoint: document,
     /**

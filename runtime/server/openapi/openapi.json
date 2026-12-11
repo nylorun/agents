@@ -38,6 +38,7 @@
         "gateway-credentials",
         "agent-folders",
         "session-model",
+        "session-agent",
         "model-host-identity",
         "credential-provider",
         "session-credentials",
@@ -9384,6 +9385,22 @@
             ],
             "additionalProperties": false
           },
+          "nextAgent": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false
+          },
           "waits": {},
           "error": {
             "type": "string"
@@ -9747,6 +9764,20 @@
         ],
         "additionalProperties": false
       },
+      "PutSessionAgentRequest": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "additionalProperties": false
+      },
       "SessionItemsResponse": {
         "type": "object",
         "properties": {
@@ -9802,6 +9833,9 @@
           },
           {
             "$ref": "#/components/schemas/SessionModelChangedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/SessionAgentChangedEvent"
           },
           {
             "$ref": "#/components/schemas/MessageQueuedEvent"
@@ -9926,6 +9960,7 @@
             "turn.cancelled": "#/components/schemas/TurnCancelledEvent",
             "turn.version_kept": "#/components/schemas/TurnVersionKeptEvent",
             "session.model_changed": "#/components/schemas/SessionModelChangedEvent",
+            "session.agent_changed": "#/components/schemas/SessionAgentChangedEvent",
             "message.queued": "#/components/schemas/MessageQueuedEvent",
             "queue.taken": "#/components/schemas/QueueTakenEvent",
             "queue.failed": "#/components/schemas/QueueFailedEvent",
@@ -10914,6 +10949,22 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "agent": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "additionalProperties": false
               },
               "cause": {
                 "type": "object",
@@ -12287,7 +12338,8 @@
               "reason": {
                 "type": "string",
                 "enum": [
-                  "variant_invalid"
+                  "variant_invalid",
+                  "sandbox_busy"
                 ]
               },
               "from": {
@@ -12635,6 +12687,228 @@
               "provider",
               "model",
               "source"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "schema",
+          "eventId",
+          "tenantId",
+          "sessionId",
+          "runId",
+          "turnId",
+          "incarnation",
+          "epoch",
+          "seq",
+          "cursor",
+          "time",
+          "schemaVersion",
+          "source",
+          "evidence",
+          "visibility",
+          "retention",
+          "type",
+          "payload"
+        ]
+      },
+      "SessionAgentChangedEvent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "nylorun.event/2"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "incarnation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "core",
+                  "model-gate",
+                  "tool-gate",
+                  "egress-gate",
+                  "sandboxes",
+                  "edge",
+                  "init",
+                  "controller",
+                  "loop",
+                  "supervisor",
+                  "harness",
+                  "evidence",
+                  "operator",
+                  "human",
+                  "api"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "measured",
+              "attested",
+              "claimed",
+              "asserted"
+            ]
+          },
+          "principal": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "subject",
+                  "flow-host",
+                  "core",
+                  "trigger"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "trace": {
+            "type": "object",
+            "properties": {
+              "traceId": {
+                "type": "string"
+              },
+              "spanId": {
+                "type": "string"
+              },
+              "parentSpanId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "traceId",
+              "spanId"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal",
+              "restricted"
+            ]
+          },
+          "retention": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "session.agent_changed"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "additionalProperties": false
+              },
+              "to": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "from",
+              "to"
             ],
             "additionalProperties": {}
           }
@@ -14947,7 +15221,8 @@
                 "type": "string",
                 "enum": [
                   "threshold",
-                  "overflow"
+                  "overflow",
+                  "agent_changed"
                 ]
               },
               "tokensBefore": {
@@ -34055,6 +34330,9 @@
                       "$ref": "#/components/schemas/SessionModelChangedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/SessionAgentChangedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/MessageQueuedEvent"
                     },
                     {
@@ -34920,6 +35198,141 @@
           },
           "409": {
             "description": "A turn is running or waits (`session_busy`)"
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{sessionId}/agent": {
+      "put": {
+        "tags": [
+          "Sessions API"
+        ],
+        "summary": "Move a session to another version of its agent",
+        "description": "Asks the session to move to another version of the agent it runs (`agent`: `name@n`, feature `session-agent`). The move waits for the session's next turn to start, never a turn in progress: that turn runs the new version, after the harness summarized the history before it, and `session.agent_changed` records the move. Its current version clears a move asked before. The session view's `nextAgent` names the move while it waits. When another session's turn holds the workspace's sandbox on other settings, or the turn's message asks for a variant the new version doesn't allow, that turn keeps the old version (`turn.version_kept`) and a later one moves. Only the application asks it, for itself or for a subject: a trusted issuer's token is refused.",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "application",
+          "subject"
+        ],
+        "x-nylorun-scopes": [
+          "sessions:own"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `20`"
+            },
+            "required": true,
+            "description": "The protocol version, `20`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The person an application key acts for"
+            },
+            "required": false,
+            "description": "The person an application key acts for",
+            "name": "Nylorun-Subject",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The subject's space-separated scopes; required with a subject"
+            },
+            "required": false,
+            "description": "The subject's space-separated scopes; required with a subject",
+            "name": "Nylorun-Scopes",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSessionAgentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, with the move it waits to make (`nextAgent`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid headers, path, body or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A trusted issuer's token (`scope_required`)"
+          },
+          "404": {
+            "description": "No such session, or no such version (`agent_version_not_found`)"
+          },
+          "409": {
+            "description": "The session runs no agent version, or is closed"
+          },
+          "422": {
+            "description": "A version of another agent, or one on another harness (`request_rejected`)"
           },
           "426": {
             "description": "`Nylorun-Protocol` missing or unsupported",

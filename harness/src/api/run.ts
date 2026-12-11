@@ -185,6 +185,8 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
       ...(start.options.yieldAfter ? { yieldAfter: start.options.yieldAfter } : {}),
       // Core answers the `inputs` effect: messages steered into the turn.
       takeInputs: true,
+      // The session moved to another version at this turn's start: summarize the history first.
+      ...(start.engine === "agent" && start.compact ? { compactFirst: start.compact } : {}),
       ...(start.model ? { model: start.model } : {}),
       files: filesOf(ctx, run, start, (start.manifest as AgentManifest).engine),
       loop: await agentLoopOf(ctx, run, sessionId, start),
@@ -352,7 +354,10 @@ function compactionOf(
   if (!ids?.length || entry?.kind !== "compaction") return undefined;
   if (JSON.stringify(start[0]) === JSON.stringify(entry)) return undefined;
   return {
-    trigger: entry.trigger === "overflow" ? "overflow" : "threshold",
+    trigger:
+      entry.trigger === "overflow" || entry.trigger === "agent_changed"
+        ? entry.trigger
+        : "threshold",
     tokensBefore: Math.max(0, Math.round(Number(entry.tokensBefore) || 0)),
     tokensAfter: Math.max(0, Math.round(Number(entry.tokensAfter) || 0)),
     summaryEffectIds: [...ids],

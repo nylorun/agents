@@ -101,7 +101,7 @@ export const TranscriptEntrySchema = z.discriminatedUnion("kind", [
     turnId: z.string(),
     stepId: z.string(),
     summary: z.string(),
-    trigger: z.enum(["threshold", "overflow"]),
+    trigger: z.enum(["threshold", "overflow", "agent_changed"]),
     tokensBefore: z.number(),
     tokensAfter: z.number(),
     files: z.array(z.string()).optional(),

@@ -78,7 +78,11 @@ function entryAt(value: unknown, index: number): TranscriptEntry {
       );
       requiredString(entry.stepId, `Transcript entry ${index} stepId`);
       if (typeof entry.summary !== "string") fail(`Transcript entry ${index} summary`);
-      if (entry.trigger !== "threshold" && entry.trigger !== "overflow")
+      if (
+        entry.trigger !== "threshold" &&
+        entry.trigger !== "overflow" &&
+        entry.trigger !== "agent_changed"
+      )
         fail(`Transcript entry ${index} trigger`);
       for (const key of ["tokensBefore", "tokensAfter"] as const)
         if (!Number.isInteger(entry[key]) || (entry[key] as number) < 0)

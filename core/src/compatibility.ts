@@ -279,6 +279,13 @@ export const OPTIONAL_HOST_FEATURES = [
   "gateway-credentials",
   "agent-folders",
   "session-model",
+  /**
+   * `PUT /v1/sessions/{id}/agent`: a session moves to another version of its agent at its next
+   * turn's start. The Runtime re-pins it there, the harness summarizes the history before the
+   * turn (`context.compacted` `trigger: "agent_changed"`), and `session.agent_changed` records the
+   * move. Each `turn.started` names the version the turn runs.
+   */
+  "session-agent",
   "model-host-identity",
   "credential-provider",
   "session-credentials",
