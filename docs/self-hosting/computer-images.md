@@ -1,25 +1,25 @@
 # Computer images
 
-Every workspace whose sandbox is of kind `pod` runs its commands and files on a **computer**: its
+Every session whose sandbox is of kind `pod` runs its commands and files on a **computer**: its
 own actor on Agent Substrate (or a pod on agent-sandbox, for a laptop or CI). The computer runs
-the image its workspace's or agent's settings name, pinned by digest, or the image map's `default`
+the image its session's or agent's computer settings name, pinned by digest, or the image map's `default`
 when they name none: `ghcr.io/nylorun/computer-default` where the chart's image map says so, else
 `python:3.13-slim`. You can also build your own with the recipe below.
 
-`computer-default` carries what most agents need, so their workspaces install little: Python 3.13
+`computer-default` carries what most agents need, so their sandboxes install little: Python 3.13
 with uv and numpy, pandas, matplotlib, openpyxl, python-docx, python-pptx and pypdf; Node 24 with
 npm, pnpm and yarn; mise for other runtimes and CLIs; the GitHub CLI; build tools; pandoc,
 poppler, qpdf, LibreOffice, ImageMagick, ffmpeg and tesseract; and Playwright's Chromium under
-`/opt/pw-browsers`. A workspace's own installs go under `/workspace` and come first on `PATH`:
+`/opt/pw-browsers`. A sandbox's own installs go under `/workspace` and come first on `PATH`:
 `/workspace/.venv` (a venv that also sees the image's Python libraries), `/workspace/.local` for
 `npm install -g`, and mise's tools and shims.
 
 ## Keep the disk small
 
-On Agent Substrate a workspace's `/workspace` is a durable directory: it is written whole at every
+On Agent Substrate a sandbox's `/workspace` is a durable directory: it is written whole at every
 suspend and read back at every wake, so its size adds to both. An image's layers are pulled once
-per node and shared by every computer on it. Put what many workspaces use in the image, and keep
-only each workspace's own files on its disk.
+per node and shared by every computer on it. Put what many sandboxes use in the image, and keep
+only each sandbox's own files on its disk.
 
 ## The image map
 
@@ -31,11 +31,11 @@ computer:
     default: ghcr.io/nylorun/computer-default:1@sha256:…
 ```
 
-A workspace or agent that names no image runs `default`; one that names `default` (or any other
+A session or agent that names no image runs `default`; one that names `default` (or any other
 name in the map) runs its reference. Point a name at a new digest and every computer moves to it
 at its next start, with no agent republished; point it back to roll back. A running computer
 keeps its image until it stops. With `prepull.enabled`, every image in the map is pre-pulled on
-every node. A reference by tag is pinned by digest per workspace the first time it runs, until
+every node. A reference by tag is pinned by digest per sandbox the first time it runs, until
 its image changes.
 
 ## What the Runtime adds
@@ -45,10 +45,10 @@ An image needs no engine. Around it, the Runtime adds:
 | Added | What |
 | --- | --- |
 | The computer agent at `/nylo` | A static binary in its own image (`ghcr.io/nylorun/computer`), mounted read-only, run as the container's first process. It serves commands and files to the harness and checks every ticket. With `computer.agent: engine`, the Runtime's engine serves them instead, from the Runtime image |
-| `/workspace` | The workspace's durable disk, `HOME` for every command. What a task installs there (with `npm`, `pip`, `uv`, `mise`) is still there after a suspend and in the workspace's disk versions |
+| `/workspace` | The sandbox's durable disk, `HOME` for every command. What a task installs there (with `npm`, `pip`, `uv`, `mise`) is still there after a suspend and in the sandbox's disk versions |
 | `/skills` | The session's skills, written by the Runtime |
 | Trust | Substrate's egress CA, added to the image's bundle in `/tmp/nylorun-trust.pem`, with `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `AWS_CA_BUNDLE` pointing at it |
-| Network | Only the hosts the workspace's or agent's `network.allowedHosts` names (and the Tenant's limits allow); `*` is every host, private networks and cloud metadata still blocked |
+| Network | Only the hosts the session's or agent's `network.allowedHosts` names (and the Tenant's limits allow); `*` is every host, private networks and cloud metadata still blocked |
 
 So a computer image is the tools a task needs, and nothing else.
 
