@@ -459,7 +459,7 @@ export interface SecretWrite {
 }
 
 /**
- * The secret write `raw` asks of workspace `id`. When the version its sandbox runs declares
+ * The secret write `raw` asks of sandbox `id`. When the version its sandbox runs declares
  * secret slots, the name must be one (`409 secret_not_in_manifest`), and the body is `{ value }`
  * (or `{ headers }` for a `headers` slot) with the binding from the slot; a full typed body is
  * accepted only when its binding is the slot's. Without slots (a sandbox no session has run in
@@ -519,7 +519,7 @@ async function parseSecretRequest(
     slots[name] ??
     fail(
       409,
-      `Sandbox ${id}'s agent version (${named}) declares no secret ${name}: add the slot to the version's runtime section and publish it, then open a session on the new version in this workspace.`,
+      `Sandbox ${id}'s agent version (${named}) declares no secret ${name}: add the slot to the version's runtime section and publish it, then move the session to the new version (PUT /v1/sessions/{id}/agent) or open a new session on it.`,
       { code: "secret_not_in_manifest", details: { declared: Object.keys(slots).sort() } },
     );
   const full = slotRequest(slot);
@@ -546,7 +546,7 @@ async function parseSecretRequest(
     };
     const { via: _s, ...slotBinding } = full;
     if (canonical(binding) !== canonical(slotBinding))
-      fail(409, `Secret ${name}'s type and binding come from workspace ${id}'s agent version: send only its value ({ "value": "…" }).`, {
+      fail(409, `Secret ${name}'s type and binding come from sandbox ${id}'s agent version: send only its value ({ "value": "…" }).`, {
         code: "secret_not_in_manifest",
       });
     prefixed(toolPrefix);
@@ -642,8 +642,8 @@ export function refuseVirtualAgent(agent: Pick<Environment, "id" | "kind">, pods
   if (agent.kind !== "virtual") return;
   fail(
     409,
-    `Sandbox ${agent.id} has kind "virtual", which was removed: every sandbox runs as a pod on Kubernetes. Open a new session in it on an agent version with runtime.kind "pod": its sandbox moves to a pod, keeping its id and vault${pods ? "" : `. This Runtime has no sandbox pods yet: ${ENABLE_PODS}`}.`,
-    { code: VIRTUAL_KIND_REMOVED, details: { agentId: agent.id, workspace: agent.id } },
+    `Sandbox ${agent.id} has kind "virtual", which was removed: every sandbox runs as a pod on Kubernetes. Move its session to an agent version with runtime.kind "pod" (PUT /v1/sessions/{id}/agent): its sandbox moves to a pod, keeping its id and vault${pods ? "" : `. This Runtime has no sandbox pods yet: ${ENABLE_PODS}`}.`,
+    { code: VIRTUAL_KIND_REMOVED, details: { sandbox: agent.id } },
   );
 }
 

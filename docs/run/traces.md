@@ -33,7 +33,7 @@ ids are the same on every read and export.
 
 | Span                                                | What it covers                                                                                                                                                                                                                                         |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `invoke_agent <agent>`                              | The turn, from its start to its end, named after the session's agent. The root of every other span. `gen_ai.agent.name` is the agent's name, `gen_ai.agent.id` the session's workspace, and `nylorun.manifest.version` the agent version the turn ran. |
+| `invoke_agent <agent>`                              | The turn, from its start to its end, named after the session's agent. The root of every other span. `gen_ai.agent.name` is the agent's name, `gen_ai.agent.id` the id of the session's sandbox, and `nylorun.manifest.version` the agent version the turn ran. |
 | `chat <model>`                                      | One model call, with the Model Gate's own start, end, usage, and cost.                                                                                                                                                                                 |
 | `execute_tool <tool>`                               | One tool call. `gen_ai.tool.name` is the name the model called it by, `nylorun.tool.server` and `nylorun.tool.identity` the MCP server and the tool's own name. An MCP call has the Tool Gate's own start and end.                                     |
 | `turn.paused`, `interaction.answered`               | A marker with no length, for each pause and answer.                                                                                                                                                                                                    |
@@ -43,8 +43,8 @@ Attribute names follow the OpenTelemetry GenAI semantic conventions; the rest ar
 When the harness reported other usage than the gate measured, the span carries
 `nylorun.usage.mismatch`.
 
-A trace holds no egress: the connections a sandbox opens are `workspace.egress` events on its
-workspace's stream, each naming the turns that were running. To see a turn's, read them around
+A trace holds no egress: the connections a sandbox opens are `sandbox.egress` events on the
+sandbox's stream, each naming the turns that were running. To see a turn's, read them around
 the turn:
 
 <!-- doc-test: typescript -->
@@ -53,15 +53,15 @@ the turn:
 import { createClient } from "@nylorun/agents";
 
 const client = await createClient();
-const egress = await client.workspaces.events("ws_123", {
-  types: ["workspace.egress"],
+const egress = await client.sandboxes.events("ses_123", {
+  types: ["sandbox.egress"],
   since: "2026-12-01T10:00:00Z",
   until: "2026-12-01T10:05:00Z",
 });
 for (const event of egress) console.log(event.type, event.payload);
 ```
 
-See [Workspaces](workspaces.md).
+See [Sandboxes](sandboxes.md#events).
 
 ### Content
 
@@ -103,7 +103,7 @@ cursor = page.cursor;
 | `sessionId`    | Only this session's turns, oldest first.                                                       |
 | `limit`        | At most this many turns, up to 500. Default 100.                                               |
 
-Each turn has `turnId`, `sessionId`, `agentId` (the session's workspace), `status` (`running`,
+Each turn has `turnId`, `sessionId`, `agent` (the name of the session's agent), `status` (`running`,
 `paused`, `completed`, `failed`, or `cancelled`), `startedAt`, `endedAt`, `changedAt`, `totals`
 (`steps`, `tokens`, `costUsd`, null until the turn ends), and `a2a` (`contextId` and `taskId`,
 when the session is an A2A context). The page's `cursor` is returned even when no turn changed,

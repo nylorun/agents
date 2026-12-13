@@ -38,8 +38,8 @@ instructions and the task, nothing of the parent's conversation, and only its
 final text (or its `.output()` result) comes back.
 
 The child is part of the parent's manifest, so one publish of the parent
-publishes both. Children run in the session's [workspace](../run/workspaces.md),
-with its sandbox and its vault's secrets, and keep their own tools, skills and
+publishes both. Children run on the session's [sandbox](../run/sandboxes.md),
+with its disk and its vault's secrets, and keep their own tools, skills and
 MCP servers. Several delegation calls in one model response run in parallel.
 
 An empty answer, a failure (with the child's last text marked as evidence), or
@@ -110,7 +110,7 @@ a subagent can use, and narrows it with `tools`, `disallowedTools`, `skills` and
 `mcpServers: {}` no servers. A server with a credential, or a skill the root
 gives secrets, stays the root's (`credential_unsupported` when a subagent names
 it). Its `description` is what the parent's model reads. It runs in the
-session's workspace, one level deep. The rules, and how files written for
+session's sandbox, one level deep. The rules, and how files written for
 Claude Code or Cursor read, are on
 [Agent manifests](agent-manifests.md#subagent-files).
 
@@ -144,8 +144,8 @@ const lead = Agent({ id: "lead", description: "Answers research questions." })
 
 The flow is part of its parent's manifest, so it is published with the parent.
 When the model calls it, the Runtime runs the flow in its own linked session, a
-fresh one for each call, and its agents run in theirs, all in the session's
-workspace. The flow's output comes back as the tool result, and a failed flow is
+fresh one for each call, and its agents run in theirs, all on the session's
+sandbox. The flow's output comes back as the tool result, and a failed flow is
 a failed tool result. Cancelling the parent cancels the flow. A call the tool
 policy holds inside the flow waits on the session of the flow's agent that made
 it, not on the parent.

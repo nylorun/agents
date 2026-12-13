@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1646" viewBox="0 0 1600 1646" role="img" aria-labelledby="title desc">
   <title id="title">How Nylorun works</title>
-  <desc id="desc">Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions and sessions run in workspaces, each with files, secrets, a /workspace disk and one sandbox pod. The harness runs each turn: model calls go through the Model Gate, MCP calls through the Tool Gate, and sandbox traffic through the Egress Gate.</desc>
+  <desc id="desc">Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions and each session runs on a sandbox of its own, with files, secrets, a /workspace disk and one pod. The harness runs each turn: model calls go through the Model Gate, MCP calls through the Tool Gate, and sandbox traffic through the Egress Gate.</desc>
   <style>
     text { font-family: Inter, "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #fafafa; }
     .heading { font-size: 29px; font-weight: 600; }
@@ -54,12 +54,12 @@
     <rect class="box" x="569" y="603" width="462" height="212" rx="14"/>
     <text class="title" x="598" y="659">Sessions</text>
     <text class="desc" x="598" y="709">Conversations, each pinned to</text>
-    <text class="desc" x="598" y="745">one agent version and run in</text>
-    <text class="desc" x="598" y="781">one workspace</text>
+    <text class="desc" x="598" y="745">one agent version, each on</text>
+    <text class="desc" x="598" y="781">a sandbox of its own</text>
   </g>
   <g>
     <rect class="box" x="1061" y="603" width="462" height="212" rx="14"/>
-    <text class="title" x="1090" y="659">Workspaces</text>
+    <text class="title" x="1090" y="659">Sandboxes</text>
     <text class="desc" x="1090" y="709">Files, secrets, a /workspace</text>
     <text class="desc" x="1090" y="745">disk and one sandbox pod</text>
     <rect class="pill" x="1340" y="631" width="154" height="42" rx="21"/>

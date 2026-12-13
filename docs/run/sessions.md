@@ -16,8 +16,8 @@ const session = await client.createSession({
 await session.input("Look up order demo-123", { idempotencyKey: crypto.randomUUID() });
 ```
 
-A session is one conversation: it runs one version of an [agent](agents.md), in a
-[workspace](workspaces.md), for one owner. Messages and answers go to it as commands, and its
+A session is one conversation: it runs one version of an [agent](agents.md), on a
+[sandbox](sandboxes.md) of its own, for one owner. Messages and answers go to it as commands, and its
 history is its [events](events.md).
 
 `createClient()` resolves a connection in this order:
@@ -55,7 +55,9 @@ that id is `409`.
 | Option        | Description                                                                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent`       | Required. The agent it runs: `"name"` (its latest version now) or `"name@n"`. See [Pinned version](#pinned-version).                                                                           |
-| `workspace`   | Where it runs: a workspace id, or a session id meaning that session's workspace. Left out, the session gets a workspace of its own. See [Workspace](#workspace).                               |
+| `keep`        | `true` keeps the session and its sandbox past the Tenant's [retention](sandboxes.md#retention-and-idle). Default `false`. `client.patchSession(id, { keep })` changes it.               |
+| `from`        | `{ session, version }`: its disk starts as a copy of another session's [disk version](sandboxes.md#disk-versions) (`version` may be `"latest"`).                                            |
+| `computer`    | Its sandbox's own [computer settings](sandboxes.md#the-sandboxs-own-computer-settings).                                                                                                       |
 | `metadata`    | Your own key-value pairs to filter and delete by. See [Metadata and filters](#metadata-and-filters).                                                                                           |
 | `ownerUserId` | Whose session it is, from your own sign-in. Default: the person a request acts for, else `application`. Acting for a person, it must be that person.                                           |
 | `info`        | Application data stored with the session.                                                                                                                                                      |
@@ -64,10 +66,10 @@ that id is `409`.
 | `message`     | A first message, sent once the session exists: it starts the first turn.                                                                                                                       |
 | `requestId`   | Request id sent with the `PUT`. Generated when omitted.                                                                                                                                        |
 
-`agent`, `workspace` and `role` are fixed once the session exists. From a terminal:
+`agent`, `from` and `role` are fixed once the session exists. From a terminal:
 
 ```sh
-npx nylorun sessions create --agent triage --workspace users/alice/triage --metadata ticket=T-1042 --message "Sort issue 117"
+npx nylorun sessions create --agent triage --metadata user=alice --metadata ticket=T-1042 --message "Sort issue 117"
 npx nylorun chat triage                    # a new session; send each line, print each reply
 ```
 
@@ -92,30 +94,24 @@ to start, never a turn in progress, and the session's `nextAgent` names it meanw
 runs the new version: our harness first summarizes the history before it
 (`context.compacted`, `trigger: "agent_changed"`), so the new version starts from a summary
 rather than the old version's steps, and `session.agent_changed` records the move. Its current
-version clears a move asked before. When another session's turn holds the workspace's sandbox on
-other settings, or the message asks for a turn manifest the new version doesn't allow, that turn
+version clears a move asked before. Its sandbox moves with it, on the same volume: a running pod
+is stopped first and the new version's setup runs. When a subagent's or flow's turn still runs on
+the sandbox, or the message asks for a turn manifest the new version doesn't allow, that turn
 keeps the old version (`turn.version_kept`) and a later turn moves. Only the application asks,
 for itself or for a subject; a trusted issuer's token is refused.
 
-### Workspace
+### Sandbox
 
-| `workspace`       | The session runs in                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Left out          | A workspace of its own (`ws_…`, `keep: false`), deleted with the session.                                           |
-| A workspace id    | That workspace, shared with the other sessions in it.                                                               |
-| A session id      | That session's workspace (a workspace with that id wins).                                                           |
-
-Sessions running at the same time in one workspace need the same sandbox settings, or the
-second is `409 workspace_sandbox_mismatch`. With no other turn running, the workspace is
-repointed to the new session's version and keeps `/workspace`. See
-[Sessions that share a workspace](workspaces.md#sessions-that-share-a-workspace). A session's
-`workspace` field names the workspace it runs in.
+Each session gets a [sandbox](sandboxes.md) of its own when it opens: a computer with its
+`/workspace` disk, its disk versions and its vault of secrets. The subagents it calls and the
+flows it runs open sessions of their own on that sandbox; their `sandboxOf` names the session
+that owns it, and a session's own is its id. `client.sandboxes.get(id)` reads it.
 
 ## Metadata and filters
 
-`metadata` holds your own string pairs, such as a ticket or a tenant of your app. The Runtime
-stores and filters on them and never reads them. Find sessions by agent, workspace, status and
-metadata:
+`metadata` holds your own string pairs, such as the user or the project a session serves. The
+Runtime stores and filters on them and never reads them: they are how your app groups sessions.
+Find sessions by agent, status and metadata:
 
 <!-- doc-test: typescript -->
 ```ts
@@ -124,16 +120,17 @@ import { createClient } from "@nylorun/agents";
 const client = await createClient();
 const { sessions } = await client.listSessions({ agent: "triage", metadata: { ticket: "T-1042" } });
 
-const page = await client.sessions.page({ workspace: "users/alice/triage", status: "paused", limit: 20 });
+const page = await client.sessions.page({ metadata: { user: "alice" }, status: "paused", limit: 20 });
 console.log(sessions.length, page.sessions, page.nextCursor);
 ```
 
 | Call                                                                                     | Does                                                                                               |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `client.listSessions({ agent?, workspace?, status?, metadata? })`                        | Every session that holds all the filters given.                                                    |
-| `client.sessions.page({ agent?, workspace?, status?, ownerUserId?, metadata?, limit?, cursor? })` | A page of them, newest first. `limit` defaults to 50.                                       |
+| `client.listSessions({ agent?, status?, metadata? })`                                    | Every session that holds all the filters given.                                                    |
+| `client.sessions.page({ agent?, status?, ownerUserId?, metadata?, limit?, cursor? })`    | A page of them, newest first. `limit` defaults to 50.                                              |
 
-The HTTP call is `GET /v1/sessions?agent=…&workspace=…&status=…&metadata.<key>=<value>`, with
+`client.patchSession(id, { metadata })` (`PATCH /v1/sessions/{id}`) replaces a session's
+metadata. The HTTP call is `GET /v1/sessions?agent=…&status=…&metadata.<key>=<value>`, with
 `limit` and `cursor` for pages. `agent` is the agent's name. Acting for a person, only that
 person's sessions. From a terminal, `nylorun sessions list --agent triage --metadata ticket=T-1042`.
 
@@ -233,11 +230,11 @@ A session holds at most the Runtime limit `sessionQueuedMessages` (100 by defaul
 [Runtime limits](limits.md)). One more message is `429 queue_full`.
 
 Queued messages never wait for good (Host feature `queue-recovery`). When the next turn's start
-is refused with `workspace_busy`, `workspace_unavailable` or `workspace_lost` (a disk copy holds
-the workspace, it was deleted, or its pod was lost), the Runtime tries the start again. Messages
+is refused with `sandbox_busy`, `sandbox_unavailable` or `sandbox_lost` (a disk copy holds
+the sandbox, it was deleted, or its pod was lost), the Runtime tries the start again. Messages
 that have waited past the Runtime limit `queuedStartMs` (15 minutes by default) are removed with
 `queue.failed` (`error.code` `queue.start_expired`, and the refusal's own code as
-`error.reason`). A refusal no retry changes, such as `workspace_sandbox_mismatch`, fails them at
+`error.reason`). A refusal no retry changes, such as `builtin_unavailable`, fails them at
 once (`queue.start_refused`), and the messages behind them are tried next.
 
 To be refused instead of queued, send `delivery: "reject"`. A busy session then answers
@@ -275,8 +272,8 @@ const { deleted, skipped } = await client.deleteSessions({ metadata: { ticket: "
 
 `session.delete()` (`DELETE /v1/sessions/{id}`, Host feature `session-delete`) deletes the
 session and its history: its events and items, turns, queued messages, commands and artifacts,
-and the sessions of flows it opened. The usage ledger keeps its model calls. Its workspace stays,
-unless the session made it for itself and no other session is left in it (`workspaceDeleted`).
+the sessions of flows and subagents it opened, and its sandbox with its disk, disk versions and
+secrets (`sandboxDeleted`). The usage ledger keeps its model calls.
 While a turn runs it is refused with `409 session_busy`: cancel the turn first. A session that
 is gone answers `deleted: false`.
 
@@ -285,24 +282,18 @@ every session you reach with all those entries, at least one, each the same way.
 turn runs is left and named in `skipped`. From a terminal, `nylorun sessions rm <id>` or
 `nylorun sessions rm --metadata ticket=T-1042`.
 
-Deleting a [workspace](workspaces.md#delete-a-workspace) deletes every session in it.
-
 ## Errors
 
 | Code                         | Status | When                                                                                                                                              |
 | ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent_not_found`            | `404`  | Open: no agent has that name, or a token's grants do not name it.                                                                                 |
 | `agent_version_not_found`    | `404`  | Open: the agent has no such version.                                                                                                              |
-| `workspace_not_found`        | `404`  | Open: no workspace or session you reach has that id. Acting for a person, also when the workspace's owner guard names someone else.             |
 | `unknown_role`               | `400`  | Open: the version declares no such role.                                                                                                          |
-| `workspace_owner_mismatch`   | `403`  | Open or turn start: the workspace's owner guard names another owner. See [Owner guard](workspaces.md#owner-guard).                               |
-| `workspace_not_granted`      | `403`  | Turn start: a trusted issuer's token no longer reaches the workspace.                                                                             |
-| `workspace_sandbox_mismatch` | `409`  | Open or turn start: another session's turn holds the workspace's sandbox with other settings.                                                     |
 | `builtin_unavailable`        | `409`  | Open or turn start: the version uses memory, triggers or `selfWake`, which are [not in this release](memory.md). Publish a version without them and open a new session. |
 | `agent_is_flow`              | `409`  | Open: the version is a flow, which runs only as a tool an agent calls.                                                                            |
-| `workspace_busy`             | `409`  | Turn start: a snapshot or restore is copying the workspace's disk. Retry after `Retry-After`.                                                     |
-| `workspace_unavailable`      | `409`  | Turn start: the workspace was deleted, or it runs a pod and the Runtime has no sandbox pods.                                                      |
-| `workspace_lost`             | `409`  | Turn start: the workspace's pod volume or node is gone. Reset the workspace.                                                                      |
+| `sandbox_busy`               | `409`  | Turn start: a snapshot or restore is copying the sandbox's disk. Retry after `Retry-After`.                                                       |
+| `sandbox_unavailable`        | `409`  | Turn start: the sandbox was deleted, or it runs a pod and the Runtime has no sandbox pods.                                                        |
+| `sandbox_lost`               | `409`  | Turn start: the sandbox's pod volume or node is gone. Reset the sandbox.                                                                          |
 | `placement_refused`          | `409`  | Open: the Tenant's placement keeps the session's harness off the host its sandbox needs.                                                          |
 | `limit_exceeded`             | `413`  | Open: a skill of the version holds more bytes than its skill limit allows.                                                                        |
 | `session_busy`               | `409`  | A message sent with `delivery: "reject"` while a turn runs or waits, or a delete while a turn runs.                                               |
@@ -320,7 +311,7 @@ Deleting a [workspace](workspaces.md#delete-a-workspace) deletes every session i
 | `session.cancel({ idempotencyKey, reason? })`                                | Cancel the active turn.                                                                                                                                       |
 | `session.history({ cursor?, agent?, limit? })`                               | Page canonical history. See [Events](events.md).                                                                                                              |
 | `session.observe({ cursor?, follow?, idleTimeoutMs? })`                      | Live events, reconnecting after `idleTimeoutMs` (45 s) without bytes.                                                                                         |
-| `session.inspect()`                                                          | Snapshot: `agent`, `workspace`, `metadata`, `ownerUserId`, `status`, `activeTurnId`, `waits`, `harness`, `manifestHash`, `queuedMessages`, `model`.          |
+| `session.inspect()`                                                          | Snapshot: `agent`, `sandboxOf`, `metadata`, `ownerUserId`, `status`, `activeTurnId`, `waits`, `harness`, `manifestHash`, `queuedMessages`, `model`.          |
 | `session.pending()`                                                          | Open interactions.                                                                                                                                            |
 | `session.usage({ turnId? })`                                                 | The session's recorded model usage. See [Models](models.md#a-sessions-usage-by-token-kind).                                                                   |
 | `session.toolCalls({ turnId?, limit?, cursor? })`                            | The session's tool calls: tool, input, status, sends, and timing.                                                                                             |
@@ -337,4 +328,4 @@ Deleting a [workspace](workspaces.md#delete-a-workspace) deletes every session i
 ## Next step
 
 - [Events](events.md): Read history and stream live progress.
-- [Workspaces](workspaces.md): Give sessions a shared sandbox, disk and secrets.
+- [Sandboxes](sandboxes.md): Each session's computer, disk and secrets.

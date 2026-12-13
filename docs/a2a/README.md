@@ -26,9 +26,8 @@ The Runtime serves every [agent](../run/agents.md) over
 binding, at `/v1/a2a/agents/{name}`: `name` runs the agent's latest version,
 and `name@n` (percent-encoded, `support%402`) version `n`. A context is one
 [session](../run/sessions.md) per caller, agent and `contextId`; a task is one
-turn of that session. Each context's session runs in a
-[workspace](../run/workspaces.md) of its own, unless the context's first
-message names one in `message.metadata.workspace`.
+turn of that session. Each context's session runs on a
+[sandbox](../run/sandboxes.md) of its own.
 
 Updates reach the caller as signed [push notifications](push.md), once the
 operator sets the Runtime's push secret, and a
@@ -50,25 +49,6 @@ client can call an agent.
 A caller sees only its own contexts and tasks: another subject's task answers
 as not found. The operations are on
 [Call an agent over A2A](../reference/runtime-api.md#call-an-agent-over-a2a).
-
-## Choose the workspace
-
-```ts
-const task = await a2a.send({
-  messageId: crypto.randomUUID(),
-  contextId: "ticket-4821",
-  parts: [{ text: "Pick up where the triage session left off." }],
-  metadata: { workspace: "ws_01jd0v9c8x4x5m2q7r3s6t8w9y" }, // a workspace id, or a session id
-});
-```
-
-`message.metadata.workspace` takes a workspace id, or a session id meaning
-that session's workspace, as `PUT /v1/sessions/{id}`'s `workspace` does. It
-applies only when the message opens the context: a context already open keeps
-its workspace. Without it, the context's session gets a workspace of its own
-(`keep: false`), deleted with the session. A workspace that does not exist,
-belongs to another owner, or runs a session with other sandbox settings is
-refused with `InvalidParamsError` naming `message.metadata.workspace`.
 
 ## Serve A2A from your server
 
@@ -94,7 +74,7 @@ partner's contexts open sessions on them as the subject `subject()` returns,
 with scope `sessions:own`. `a2a.fetch` is a web-standard handler;
 `toNodeListener()` mounts it on `node:http` or Express. The AG-UI handler, `createAgUiHandler()` from
 `@nylorun/agents/ag-ui`, takes the same `agents`; its `session` callback may
-answer the thread's `workspace` and `metadata`, sent as
+answer the thread's `metadata`, sent as
 `forwardedProps.nylorun.session`.
 
 ## Versions

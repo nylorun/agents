@@ -4,8 +4,8 @@
     "title": "Nylorun Management API",
     "version": "0.0.0",
     "x-nylorun-protocol": {
-      "min": 19,
-      "max": 20,
+      "min": 21,
+      "max": 21,
       "features": [
         "studio-principal",
         "artifacts",
@@ -16,7 +16,7 @@
         "harness-boundary",
         "session-queue",
         "usage-by-kind",
-        "workspaces",
+        "session-sandboxes",
         "session-pinned",
         "tenant-fixture-model",
         "transcript-events",
@@ -139,13 +139,10 @@
               "folder_invalid",
               "unknown_role",
               "unknown_skill",
-              "workspace_sandbox_mismatch",
-              "workspace_busy",
-              "workspace_lost",
-              "workspace_unavailable",
-              "workspace_owner_mismatch",
-              "workspace_not_granted",
-              "workspace_not_found",
+              "sandbox_mismatch",
+              "sandbox_busy",
+              "sandbox_lost",
+              "sandbox_unavailable",
               "agent_not_found",
               "agent_version_not_found",
               "agent_in_use",
@@ -516,7 +513,7 @@
                                 "from": {
                                   "type": "string",
                                   "enum": [
-                                    "agent.label"
+                                    "session.metadata"
                                   ]
                                 },
                                 "key": {
@@ -536,7 +533,7 @@
                                 "from": {
                                   "type": "string",
                                   "enum": [
-                                    "agent.id"
+                                    "session.id"
                                   ]
                                 }
                               },
@@ -790,17 +787,17 @@
             ],
             "additionalProperties": false
           },
-          "workspaces": {
+          "sandboxes": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "workspaceId": {
+                "sessionId": {
                   "type": "string"
                 }
               },
               "required": [
-                "workspaceId"
+                "sessionId"
               ],
               "additionalProperties": false
             }
@@ -813,7 +810,7 @@
           "model",
           "counts",
           "sandbox",
-          "workspaces"
+          "sandboxes"
         ],
         "additionalProperties": false
       },
@@ -843,7 +840,6 @@
             "type": "string",
             "enum": [
               "sessions",
-              "workspaces",
               "all"
             ]
           },
@@ -1053,7 +1049,7 @@
                             "from": {
                               "type": "string",
                               "enum": [
-                                "agent.label"
+                                "session.metadata"
                               ]
                             },
                             "key": {
@@ -1073,7 +1069,7 @@
                             "from": {
                               "type": "string",
                               "enum": [
-                                "agent.id"
+                                "session.id"
                               ]
                             }
                           },
@@ -2929,7 +2925,7 @@
                               "from": {
                                 "type": "string",
                                 "enum": [
-                                  "agent.label"
+                                  "session.metadata"
                                 ]
                               },
                               "key": {
@@ -2949,7 +2945,7 @@
                               "from": {
                                 "type": "string",
                                 "enum": [
-                                  "agent.id"
+                                  "session.id"
                                 ]
                               }
                             },
@@ -3142,7 +3138,7 @@
                             "from": {
                               "type": "string",
                               "enum": [
-                                "agent.label"
+                                "session.metadata"
                               ]
                             },
                             "key": {
@@ -3162,7 +3158,7 @@
                             "from": {
                               "type": "string",
                               "enum": [
-                                "agent.id"
+                                "session.id"
                               ]
                             }
                           },
@@ -3276,7 +3272,7 @@
                         "from": {
                           "type": "string",
                           "enum": [
-                            "agent.label"
+                            "session.metadata"
                           ]
                         },
                         "key": {
@@ -3296,7 +3292,7 @@
                         "from": {
                           "type": "string",
                           "enum": [
-                            "agent.id"
+                            "session.id"
                           ]
                         }
                       },
@@ -4038,7 +4034,7 @@
             ],
             "additionalProperties": false
           },
-          "workspace": {
+          "session": {
             "type": "string"
           },
           "complete": {
@@ -4084,7 +4080,7 @@
                 "credential": {
                   "type": "object",
                   "properties": {
-                    "workspace": {
+                    "session": {
                       "type": "string"
                     },
                     "name": {
@@ -4095,7 +4091,7 @@
                     }
                   },
                   "required": [
-                    "workspace",
+                    "session",
                     "name"
                   ],
                   "additionalProperties": false
@@ -4119,7 +4115,7 @@
         },
         "required": [
           "agent",
-          "workspace",
+          "session",
           "complete",
           "entries"
         ],
@@ -4136,14 +4132,14 @@
             "type": "string",
             "description": "`name` (its latest version) or `name@n` (version n)"
           },
-          "workspace": {
+          "session": {
             "type": "string",
-            "description": "A workspace id, such as `ws_01jd8x3k5v4m2q7r9t0w6y8z1a` or `users/alice/build`"
+            "minLength": 1
           }
         },
         "required": [
           "agent",
-          "workspace"
+          "session"
         ],
         "additionalProperties": false
       },
@@ -4268,9 +4264,9 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
           },
-          "workspace": {
+          "session": {
             "type": "string",
-            "description": "A workspace id, such as `ws_01jd8x3k5v4m2q7r9t0w6y8z1a` or `users/alice/build`"
+            "minLength": 1
           }
         },
         "required": [
@@ -4545,31 +4541,12 @@
               "enum": [
                 "agents:read",
                 "agents:publish",
-                "workspaces:read",
-                "workspaces:write",
                 "sessions:own",
                 "studio"
               ]
             }
           },
           "agents": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "*"
-                ]
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            ]
-          },
-          "workspaces": {
             "anyOf": [
               {
                 "type": "string",
@@ -4594,7 +4571,6 @@
         "required": [
           "scopes",
           "agents",
-          "workspaces",
           "via"
         ],
         "additionalProperties": false
@@ -4794,7 +4770,7 @@
         ],
         "additionalProperties": false
       },
-      "WorkspaceEventsExport": {
+      "SandboxEventsExport": {
         "type": "object",
         "properties": {
           "events": {
@@ -4805,7 +4781,7 @@
                 "schema": {
                   "type": "string",
                   "enum": [
-                    "nylorun.workspace-event/1"
+                    "nylorun.sandbox-event/1"
                   ]
                 },
                 "eventId": {
@@ -4814,7 +4790,7 @@
                 "tenantId": {
                   "type": "string"
                 },
-                "workspaceId": {
+                "sessionId": {
                   "type": "string"
                 },
                 "seq": {
@@ -4827,19 +4803,19 @@
                 "type": {
                   "type": "string",
                   "enum": [
-                    "workspace.created",
-                    "workspace.attached",
-                    "workspace.detached",
-                    "workspace.deleted",
-                    "workspace.running",
-                    "workspace.resumed",
-                    "workspace.suspended",
-                    "workspace.relaunched",
-                    "workspace.lost",
-                    "workspace.reset",
-                    "workspace.failed",
-                    "workspace.repointed",
-                    "workspace.egress"
+                    "sandbox.created",
+                    "sandbox.attached",
+                    "sandbox.detached",
+                    "sandbox.deleted",
+                    "sandbox.running",
+                    "sandbox.resumed",
+                    "sandbox.suspended",
+                    "sandbox.relaunched",
+                    "sandbox.lost",
+                    "sandbox.reset",
+                    "sandbox.failed",
+                    "sandbox.repointed",
+                    "sandbox.egress"
                   ]
                 },
                 "payload": {
@@ -4851,7 +4827,7 @@
                 "schema",
                 "eventId",
                 "tenantId",
-                "workspaceId",
+                "sessionId",
                 "seq",
                 "time",
                 "type",
@@ -4904,10 +4880,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5006,10 +4982,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5104,7 +5080,7 @@
           "Tenant"
         ],
         "summary": "Reset the Tenant",
-        "description": "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
+        "description": "Deletes its sessions, each with its sandbox and secrets (`sessions`), or all of it, agents included (`all`), after draining or cancelling the turns in progress. The Tenant stays open. `agents` and `workspaces` are older scopes (`400` with a `fix`).",
         "security": [
           {
             "managementKey": []
@@ -5118,10 +5094,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5216,7 +5192,7 @@
           "Tenant"
         ],
         "summary": "Get who the caller is",
-        "description": "The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a token caller also reaches every workspace whose owner guard is its subject). An application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no grants), or a trusted issuer's token (`via: issuer:<name>`).",
+        "description": "The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names); a subject reaches only its own sessions and their sandboxes. An application key (alone or acting for a subject), a management key (`via: management:<principalId>`, no scopes, no grants), or a trusted issuer's token (`via: issuer:<name>`).",
         "security": [
           {
             "applicationKey": []
@@ -5239,10 +5215,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -5374,10 +5350,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5486,10 +5462,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5589,10 +5565,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5684,10 +5660,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5784,10 +5760,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5901,10 +5877,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6004,10 +5980,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6117,10 +6093,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6231,10 +6207,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6326,10 +6302,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6428,10 +6404,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6539,10 +6515,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6651,10 +6627,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6763,10 +6739,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6864,10 +6840,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6963,10 +6939,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7074,10 +7050,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7223,10 +7199,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7343,10 +7319,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7425,13 +7401,13 @@
         }
       }
     },
-    "/v1/tenant/workspace-events": {
+    "/v1/tenant/sandbox-events": {
       "get": {
         "tags": [
           "Models"
         ],
-        "summary": "Export every workspace's events in safe transaction order",
-        "description": "Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
+        "summary": "Export every sandbox's events in safe transaction order",
+        "description": "Every session sandbox's lifecycle events (the events of `GET /v1/sessions/{sessionId}/sandbox/events`), each naming the session that owns the sandbox, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `sandbox.resumed` and ends at the same session's next `sandbox.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
         "security": [
           {
             "managementKey": []
@@ -7464,20 +7440,20 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)"
+              "description": "Only these event types, comma-separated (`sandbox.resumed,sandbox.suspended`)"
             },
             "required": false,
-            "description": "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)",
+            "description": "Only these event types, comma-separated (`sandbox.resumed,sandbox.suspended`)",
             "name": "types",
             "in": "query"
           },
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7488,7 +7464,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceEventsExport"
+                  "$ref": "#/components/schemas/SandboxEventsExport"
                 }
               }
             }
@@ -7588,10 +7564,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7682,10 +7658,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7782,10 +7758,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7893,10 +7869,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7996,10 +7972,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8093,8 +8069,8 @@
         "tags": [
           "Credential coverage"
         ],
-        "summary": "Check an agent's credentials in a workspace",
-        "description": "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential a session on it in workspace `workspace` would send: the workspace's secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
+        "summary": "Check an agent's credentials in a session",
+        "description": "For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`). No secret is read and no server is called.",
         "security": [
           {
             "managementKey": []
@@ -8108,10 +8084,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8168,7 +8144,7 @@
             }
           },
           "404": {
-            "description": "No such agent, version or workspace (`agent_not_found`, `agent_version_not_found`, `workspace_not_found`)",
+            "description": "No such agent, version or session (`agent_not_found`, `agent_version_not_found`, `not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8206,7 +8182,7 @@
           "MCP servers"
         ],
         "summary": "Preview an MCP server's tools",
-        "description": "Connects to the remote MCP server at `url` with the credential for that URL in the vault of workspace `workspace`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
+        "description": "Connects to the remote MCP server at `url` with the credential for that URL among the secrets of session `session`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection. It never calls a tool. Each tool comes with the name the model would call it (`modelName`, made with `name`), its annotations and its input schema's size. A server that answers `401` is `authRequired`, with its RFC 9728 protected-resource metadata when it publishes any: it needs a person's sign-in, so reach it through a gateway (`via`), or with a key. No credential value is in the answer.",
         "security": [
           {
             "managementKey": []
@@ -8220,10 +8196,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8280,7 +8256,7 @@
             }
           },
           "404": {
-            "description": "Not found (`not_found`)",
+            "description": "No such session",
             "content": {
               "application/json": {
                 "schema": {
@@ -8290,7 +8266,7 @@
             }
           },
           "409": {
-            "description": "The workspace's credential for the URL cannot be used",
+            "description": "The session's credential for the URL cannot be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -8351,10 +8327,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8453,10 +8429,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8575,10 +8551,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8739,10 +8715,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8834,10 +8810,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8939,10 +8915,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9039,10 +9015,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9150,10 +9126,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9250,10 +9226,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9361,10 +9337,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9461,10 +9437,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9573,10 +9549,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9673,10 +9649,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `20`"
+              "description": "The protocol version, `21`"
             },
             "required": true,
-            "description": "The protocol version, `20`",
+            "description": "The protocol version, `21`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9783,7 +9759,7 @@
     },
     {
       "name": "Credential coverage",
-      "description": "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`."
+      "description": "Which secret of a session's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`."
     },
     {
       "name": "MCP servers",
