@@ -300,9 +300,7 @@ export function createHarness(options: HarnessOptions): Harness {
         name: options.name ?? DEFAULT_HARNESS,
         version: options.version ?? "0",
         features:
-          options.features?.sandbox === undefined
-            ? {}
-            : { sandbox: options.features.sandbox },
+          options.features?.sandbox === undefined ? {} : { sandbox: options.features.sandbox },
       });
       renewEveryMs = hello.renewEveryMs;
       options.onHello?.(hello);
