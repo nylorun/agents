@@ -1,5 +1,23 @@
 # @nylorun/cli
 
+## 0.17.81-beta
+
+### Patch Changes
+
+- 23166d7: Refresh workspace dependencies and migrate the runtime's trace provider and span processors to OpenTelemetry SDK 3 to match the OTLP and Prometheus exporters.
+
+  The pi-ai 1.9.0 catalog no longer lists `groq/llama-3.1-8b-instant` or `anthropic/claude-sonnet-4-5`. If a tenant uses either ID, select an available model from the updated catalog.
+
+- Pin nylorun to the tested release.
+- Updated dependencies [23166d7]
+- Updated dependencies [708a18b]
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - nylorun@0.39.0-beta
+
 ## 0.17.80-beta
 
 ### Patch Changes

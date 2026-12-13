@@ -93,7 +93,7 @@ async function harnessChecks(stack, images, status) {
   for (const name of ["NYLORUN_GATES_TOKEN", "NYLORUN_OBJECT_STORE_SECRET_KEY", "NYLORUN_DATABASE_URL", "NYLORUN_KEYS_URL"])
     assert.equal(await printenv("harness", name), "", `the harness does not hold ${name}`);
 
-  // A session on an agent, in a workspace of its own: the harness runs its turn. Its sandbox,
+  // A session on an agent, with a sandbox of its own: the harness runs its turn. Its sandbox,
   // when it has one, is a pod on the Tenant's cluster; the pod suites (scripts/sandbox/) run those.
   const tenant = await stack.tenant();
   const stub = await startStubModel(stack, images.runtime);
