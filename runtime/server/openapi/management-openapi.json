@@ -4746,6 +4746,52 @@
               "costSplit"
             ],
             "additionalProperties": false
+          },
+          "promptParts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "instructions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tools": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "messages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "toolOutputs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "files": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "summary": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "context": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "instructions",
+              "tools",
+              "messages",
+              "toolOutputs",
+              "files",
+              "summary",
+              "context"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

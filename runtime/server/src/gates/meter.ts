@@ -20,6 +20,7 @@
 import { randomUUID } from "node:crypto";
 import { failure } from "../model/classify.js";
 import { attemptFacts } from "../model/retry.js";
+import { promptParts } from "./prompt-parts.js";
 import type {
   ModelBudgetRow,
   ModelUsageQuery,
@@ -205,6 +206,8 @@ export function usageRow(
   const producer = producerOf(outcome);
   const inputTokens = count(usage.inputTokens);
   const outputTokens = count(usage.outputTokens);
+  // What the input was made of: the call's parts, scaled to all the input the provider counted.
+  const parts = promptParts(request.call, inputTokens + count(usage.cachedTokens) + count(usage.cacheWriteTokens));
   return {
     id: randomUUID(),
     effectKey: request.effectId,
@@ -239,6 +242,7 @@ export function usageRow(
     ...costSplitColumns(outcome.evidence?.extras?.costSplit),
     // How many times the gate called the provider for this answer, and why again.
     ...attemptFacts(outcome.evidence?.extras?.attempts, outcome.evidence?.extras?.retries),
+    ...(parts ? { promptParts: parts } : {}),
   };
 }
 
