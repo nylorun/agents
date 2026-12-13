@@ -87,6 +87,8 @@ export function SessionSandboxPanel({
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState<{ message: string; fix?: string }>();
   const [notice, setNotice] = useState("");
+  // A change made inside a tab reads the sandbox again and keeps the tab, with its notice; the
+  // header's Refresh and its actions read every tab again.
   const { reload } = read;
   const changed = useCallback(() => {
     reload();
@@ -286,14 +288,14 @@ export function SessionSandboxPanel({
           </TabsPrimitive.Content>
           {s.kind === "none" ? null : (
             <TabsPrimitive.Content key={`disk:${revision}`} value="disk">
-              <SandboxDisk tenantId={tenantId} sandbox={s} onChanged={changed} />
+              <SandboxDisk tenantId={tenantId} sandbox={s} onChanged={reload} />
             </TabsPrimitive.Content>
           )}
           <TabsPrimitive.Content key={`activity:${revision}`} value="activity">
             <SandboxActivity tenantId={tenantId} sandbox={s} />
           </TabsPrimitive.Content>
           <TabsPrimitive.Content key={`secrets:${revision}`} value="secrets">
-            <SandboxSecrets tenantId={tenantId} sandbox={s} manifest={manifest?.manifest} onChanged={changed} />
+            <SandboxSecrets tenantId={tenantId} sandbox={s} manifest={manifest?.manifest} onChanged={reload} />
           </TabsPrimitive.Content>
         </TabsPrimitive.Root>
       ) : null}

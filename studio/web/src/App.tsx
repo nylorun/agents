@@ -1160,7 +1160,7 @@ function SessionView({
                     {ref.name} · v{ref.version}
                   </Button>
                 ));
-                if (event.type.startsWith("artifact.") && references.length)
+                if (event.type.startsWith("file.") && references.length)
                   return (
                     <div key={event.eventId} className="rounded border p-3">
                       <p className="text-xs text-muted-foreground">Artifact</p>

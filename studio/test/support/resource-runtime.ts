@@ -570,6 +570,27 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         model: null,
         uncertainEffects: [],
       });
+    // The other sessions the list holds read as views with no history.
+    const other = opened ? others.find((item) => item.id === decodeURIComponent(opened[1]!)) : undefined;
+    if (other && req.method === "GET")
+      return send(200, { ...other, harness: "nylorun", mcpSnapshot: null, mcpDiagnostics: [], model: null, uncertainEffects: [] });
+    const otherRead = /^\/v1\/sessions\/(s-ask|s-pod)\/(items|events|manifest)$/u.exec(path);
+    if (otherRead) {
+      const [, id, read] = otherRead;
+      if (read === "items") return send(200, { items: [], cursor: null });
+      if (read === "events") {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.flushHeaders();
+        return;
+      }
+      const item = others.find((entry) => entry.id === id)!;
+      return send(200, {
+        sessionId: id,
+        definition: { name: item.agent.name, version: item.agent.version },
+        manifest: { manifestSchemaVersion: 7, id: item.agent.name, instructions: ["Work."] },
+        manifestHash: "h",
+      });
+    }
     if (path === `/v1/sessions/${SESSION}/items`)
       return send(200, { items: [event], cursor: "c0" });
     if (path === `/v1/sessions/${SESSION}/events`) {

@@ -1089,7 +1089,7 @@ export const EnvironmentRecipeSchema = z
     lifecycle: EnvironmentLifecycleSchema,
     setup: z.array(EnvironmentSetupCommandSchema).optional(),
     files: z.array(EnvironmentFileSchema).optional(),
-    /** Plain variables, from the workspace's `computer`. */
+    /** Plain variables, from the sandbox's `computer`. */
     env: EnvironmentVariablesSchema.optional(),
     /** As the manifest set them: a limit left out is the Tenant's when it is checked. */
     limits: EnvironmentLimitsSchema.optional(),
