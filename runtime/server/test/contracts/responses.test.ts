@@ -196,13 +196,13 @@ it("Tenant settings", async () => {
   // What a catalog model reads, and what the operator may add (protocol 12).
   const groq = catalog.providers
     .find((provider) => provider.id === "groq")!
-    .models.find((model) => model.id === "llama-3.1-8b-instant")!;
+    .models.find((model) => model.id === "openai/gpt-oss-20b")!;
   expect(groq).toMatchObject({ inputs: ["text"], addableInputs: ["image", "pdf", "audio", "video"] });
   expect(
     await answer(ModelInputsViewSchema, "PUT", "/v1/tenant/models/inputs", {
-      body: { requestId: "i1", provider: "groq", model: "llama-3.1-8b-instant", inputs: ["image"] },
+      body: { requestId: "i1", provider: "groq", model: "openai/gpt-oss-20b", inputs: ["image"] },
     }),
-  ).toEqual({ provider: "groq", model: "llama-3.1-8b-instant", inputs: ["text", "image"] });
+  ).toEqual({ provider: "groq", model: "openai/gpt-oss-20b", inputs: ["text", "image"] });
   const added = await answer(HostModelCatalogSchema, "GET", "/v1/tenant/models");
   expect(
     added.providers.find((provider) => provider.id === "groq")!.models.find((model) => model.id === groq.id)!.inputs,
