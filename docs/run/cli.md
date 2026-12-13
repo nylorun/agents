@@ -19,7 +19,6 @@ version.
 | Group | Acts through | Credential |
 | --- | --- | --- |
 | [`agents`](#agents) | Runtime API | An application key, or `NYLORUN_TOKEN` |
-| [`workspaces`](#workspaces) | Runtime API | An application key, or `NYLORUN_TOKEN` |
 | [`sessions`](#sessions) | Runtime API | An application key, or `NYLORUN_TOKEN` |
 | [`artifacts`](#artifacts) | Runtime API | An application key, or `NYLORUN_TOKEN` |
 | [`tenant`](#tenant) | Management API | A management key |
@@ -53,7 +52,7 @@ npx nylorun chat triage
 | `init <path>` | `--description <text>`, `--example` | Writes `<path>/AGENT.md`, an agent folder named after the path's last segment, with its description and instructions. `--example` also writes `mcp.json` and a `README.md` that explains it. |
 | `check [<dir>...]` | `--fix`, `--explain`, `--json` | Compiles each agent folder (default `.`) offline, with the Runtime's compiler, and prints every problem by file, line, and column, then what each Agent Plugin under `plugins/` brings. Exits 1 when a folder does not compile. Reads no Runtime. |
 | `apply [<dir>...]` | `--dry-run`, `--if-match <n>`, `--watch`, `--save` | Plans, then publishes the agent each folder describes (default `.`) as its next version, with its files. |
-| `chat <agent>[@<n>]` | `--workspace <id\|session>`, `--session <id>`, `--message <text>`, `--owner <user>` | Talks to an agent: sends each line of standard input (or `--message` once) and prints each reply as it comes. |
+| `chat <agent>[@<n>]` | `--session <id>`, `--message <text>`, `--owner <user>` | Talks to an agent: sends each line of standard input (or `--message` once) and prints each reply as it comes. |
 | `export --folder <name>[@<version>]` | `--out <dir>` | Writes an agent folder from a published version's manifest (its latest, or `<version>`), and says whether it compiles back to the same manifest. |
 | `pull <name>[@<version>]` | `--out <dir>` | Writes the folder a version was published from, byte for byte. A version published as JSON or from TypeScript has none: use `export --folder`. |
 | `migrate v8 <agent.json>` | `--runtime <environment-manifest.json>`, `--name <name>`, `--out <dir>` | Writes the three manifest files from an agent manifest v7 (or a workflow manifest v3) and the environment manifest v1 its sessions ran in. Reads no Runtime. |
@@ -93,8 +92,6 @@ npx nylorun chat triage
 
 - `chat <agent>` opens a new session on the agent's latest version, `chat <agent>@<n>` on
   version `n`.
-- `--workspace` runs the new session in that workspace, or in that session's workspace (default:
-  a workspace of its own).
 - `--session <id>` uses that session, opening it with that id when it does not exist, so a
   conversation is kept across runs.
 - `--owner` sets the session's owner (default `--as`, else `$USER`).
@@ -124,7 +121,7 @@ Without `--tenant`, these variables point the API commands at a remote installat
 | Variables | Acts on |
 | --- | --- |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox`, and `tenant` |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `chat`, `export`, `pull`, `agents`, `workspaces`, `sessions`, and `artifacts` |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `chat`, `export`, `pull`, `agents`, `sessions`, and `artifacts` |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN` | The same, with your identity provider's token in place of the key: the person it names, with the scopes it grants |
 
 `NYLORUN_RUNTIME_URL` alone is an app's setting and names nothing.
@@ -132,7 +129,7 @@ Without `--tenant`, these variables point the API commands at a remote installat
 The Runtime API commands act for a person with `--as <subject>`, as `client.as(subject)` does:
 the Runtime limits the command to that person's own sessions and to the scopes given.
 `--scope <scope>` repeats; the default is `sessions:own`, and the scopes are `agents:read`,
-`agents:publish`, `workspaces:read`, `workspaces:write`, and `sessions:own`.
+`agents:publish`, and `sessions:own`.
 
 ## Input and exit codes
 
@@ -167,48 +164,17 @@ a session on one with `chat <name>` or `sessions create --agent <name>`. Every c
 
 See [Publishing agents](agents.md).
 
-## `workspaces`
-
-The Tenant's workspaces: where sessions run, each with an id, metadata, a vault, and a sandbox
-with its `/workspace` disk. A session opened without one gets a workspace of its own
-(`keep: false`), deleted with its last session. Every command takes `--tenant <name>` and
-`--as <subject>`.
-
-| Command | Flags | Notes |
-| --- | --- | --- |
-| `list` | `--metadata <key=value>` (repeats), `--keep` or `--no-keep`, `--state <state>`, `--limit <n>`, `--cursor <c>`, `--json` | Id, whether it is kept, kind, the agent version its sandbox runs, state, sessions, owner, and metadata. |
-| `get <id>` | | The workspace, as JSON. |
-| `create` | `--metadata <key=value>` (repeats), `--owner <user>`, `--no-keep` | A new workspace with an id the Runtime makes (`ws_…`). |
-| `put <id>` | `--metadata <key=value>` (repeats), `--owner <user>`, `--keep` or `--no-keep` | Creates it, or finds it and replaces its metadata, owner, or `keep`. |
-| `stop <id>` | | Stops its sandbox. |
-| `reset <id>` | | Resets its disk. |
-| `rm <id>` | | Deletes it with every session in it, its sandbox, files, and vault. Refused while a turn runs in it. |
-| `snapshot <id>` | | Keeps a version of its disk. |
-| `versions <id>` | | Its disk versions. |
-| `restore <id> <version\|latest>` | | Puts a version of its disk back. |
-| `delete-version <id> <version>` | | Deletes a disk version. |
-| `events <id>` | `--from <n>`, `--types <type,…>`, `--since <time>`, `--until <time>` | Its events as JSON: its lifecycle, and `workspace.egress` for every connection, naming the turns running. |
-| `secrets list <id>` | | Its secrets' names, types, and bindings; never a value. |
-| `secrets get <id> <name>` | | One secret, without its value. |
-| `secrets put <id> <name>` | `--via <url>`, `--tool-prefix <prefix>` | The value of a slot its agents declare, piped in on standard input. |
-| `secrets put <id> <name> <secret.json\|->` | `--via <url>`, `--tool-prefix <prefix>` | Creates or replaces a secret: `{"type": "bearer", …}`, or a slot's `{"headers": {…}}` or `{"value": …}`, read from a file or standard input. |
-| `secrets rm <id> <name>` | | Deletes a secret. |
-
-`--via` and `--tool-prefix` route a `bearer` or `headers` secret: where its requests go (over
-the slot's `via`) and the gateway's tool prefix. See [Workspaces](workspaces.md) and
-[Secrets and credentials](credentials.md).
-
 ## `sessions`
 
-The Tenant's sessions, each on an agent version in a workspace. Every command takes
+The Tenant's sessions, each on an agent version, on a sandbox of its own. Every command takes
 `--tenant <name>` and `--as <subject>`.
 
 | Command | Flags | Notes |
 | --- | --- | --- |
-| `list` | `--agent <name>`, `--workspace <id>`, `--status <status>`, `--owner <user>`, `--metadata <key=value>` (repeats), `--limit <n>`, `--cursor <c>`, `--json` | `--agent`: the sessions of that agent. `--workspace`: the sessions in that workspace. |
-| `create --agent <name>[@<n>]` | `--workspace <id\|session>`, `--metadata <key=value>` (repeats), `--owner <user>`, `--id <id>`, `--info <json>`, `--message <text>` | Opens a session on an agent (its latest version, or version `n`, kept for the session's life), in a workspace (an id, or a session's id for that session's workspace; default one of its own). `--message` sends its first message. Prints its id. |
-| `get <id>` | | The session: agent version, workspace, status, active turn, and what it waits for. |
-| `rm <id>` | | Deletes the session with its history. Refused while its turn runs. A workspace of its own goes with its last session. |
+| `list` | `--agent <name>`, `--status <status>`, `--owner <user>`, `--metadata <key=value>` (repeats), `--limit <n>`, `--cursor <c>`, `--json` | `--agent`: the sessions of that agent. `--metadata`: the sessions your app grouped by it (per user, per project). |
+| `create --agent <name>[@<n>]` | `--metadata <key=value>` (repeats), `--owner <user>`, `--id <id>`, `--keep`, `--from <session>[@<version\|latest>]`, `--info <json>`, `--message <text>` | Opens a session on an agent (its latest version, or version `n`, kept for the session's life), with a sandbox of its own. `--keep` keeps it past the Tenant's retention; `--from` starts its disk as a copy of another session's disk version. `--message` sends its first message. Prints its id. |
+| `get <id>` | | The session: agent version, the session whose sandbox it runs on, status, active turn, and what it waits for. |
+| `rm <id>` | | Deletes the session with its history, its sandbox and its secrets. Refused while its turn runs. |
 | `rm --metadata <key=value>...` | | Deletes every session with that metadata. |
 | `send <id> [<text>]` | `--data <json>`, `--file <artifact>[@<version>]` (repeats), `--idempotency-key <k>`, `--reject-if-busy` | Starts a turn with text, JSON data, or files (artifacts). While a turn runs, the message waits in the session's queue, or is refused with `--reject-if-busy`. |
 | `approve <id> <interaction>` | `--deny` | Approves, or denies, a held tool call. |
@@ -220,8 +186,20 @@ The Tenant's sessions, each on an agent version in a workspace. Every command ta
 | `calls <id>` | `--tool`, `--turn <id>`, `--limit <n>`, `--cursor <c>` | Model calls, or tool calls with `--tool`. |
 | `trace <id> <turn>` | | The turn's spans as OTLP JSON. |
 | `exec <id> -- <command>...` | `--timeout <s>` | Runs a command in the session's sandbox (bash) and exits with its exit code. |
+| `sandbox get <id>` | | Its sandbox: settings, state, the sessions on it, and its disk, as JSON. |
+| `sandbox computer <id> <computer.json\|->` | `--clear` | Changes the sandbox's own computer settings from its next start; `--clear` goes back to its agent version's. |
+| `sandbox stop <id>`, `sandbox reset <id>` | | Stops its computer (the disk is kept), or resets its disk to empty. |
+| `sandbox snapshot <id>`, `sandbox versions <id>` | | Keeps a version of its disk; lists its disk versions. |
+| `sandbox restore <id> <version\|latest>`, `sandbox delete-version <id> <version>` | | Puts a disk version back; deletes one. |
+| `sandbox events <id>` | `--from <n>`, `--types <type,…>`, `--since <time>`, `--until <time>` | Its sandbox's events as JSON: its lifecycle, and `sandbox.egress` for every connection, naming the turns running. |
+| `secrets list <id>`, `secrets get <id> <name>` | | Its secrets' names, types, and bindings; never a value. |
+| `secrets put <id> <name>` | `--via <url>`, `--tool-prefix <prefix>` | The value of a slot its agent version declares, piped in on standard input. |
+| `secrets put <id> <name> <secret.json\|->` | `--via <url>`, `--tool-prefix <prefix>` | Creates or replaces a secret: `{"type": "bearer", …}`, or a slot's `{"headers": {…}}` or `{"value": …}`, read from a file or standard input. |
+| `secrets rm <id> <name>` | | Deletes a secret. |
 
-See [Sessions](sessions.md).
+`--via` and `--tool-prefix` route a `bearer` or `headers` secret: where its requests go (over
+the slot's `via`) and the gateway's tool prefix. See [Sessions](sessions.md),
+[Sandboxes](sandboxes.md) and [Secrets and credentials](credentials.md).
 
 ## `artifacts`
 
@@ -249,7 +227,7 @@ The Management API of the Tenant, with a management key: the local Tenant `--ten
 
 | Command | Flags | Notes |
 | --- | --- | --- |
-| `reset` | `--sessions`, `--workspaces`, `--all`, `--yes` | Clears the Tenant's sessions, with the workspaces they made for themselves (the default); its workspaces, with their vaults, disks, and sessions; or all its data, agents included. The Project link and keys stay. See [Reset a Tenant](tenants.md#reset-a-tenant). |
+| `reset` | `--sessions`, `--all`, `--yes` | Clears the Tenant's sessions, each with its sandbox, disk and secrets (the default), or all its data, agents included. The Project link and keys stay. See [Reset a Tenant](tenants.md#reset-a-tenant). |
 | `keys put <id>` | `--management` | Creates application key `<id>` (a management key with `--management`, on the Runtime's machine only), or rotates it: the old key stops working. Prints the key once. |
 | `keys list` | `--json` | The Tenant's keys: id, role, when issued; never the keys. |
 | `keys rm <id>` | | Deletes the key; it stops working at once. |
@@ -267,12 +245,12 @@ The Management API of the Tenant, with a management key: the local Tenant `--ten
 | `calls` | `--after <cursor>`, `--limit <n>` | Every recorded model call, one JSON line each, until caught up. Prints the cursor to resume from on standard error. |
 | `budgets [get \| put <file\|->]` | | The model spend caps: scope `tenant`, `manifest` (with `id` an agent's name), or `turn`. `put` replaces them all. |
 | `tool-policy [get \| put <file\|->]` | | The [tool policy](tool-policy.md)'s rules. `put` replaces them all. |
-| `settings sandbox [get \| put <file\|->]` | | The workspaces' sandbox settings: limits, lifecycle, stop grace, placement. `put` takes `get`'s output back. |
+| `settings sandbox [get \| put <file\|->]` | | The sandboxes' settings: limits, lifecycle, stop grace, placement. `put` takes `get`'s output back. |
 | `settings artifacts [get \| put <file\|->]` | | The artifact store's limits. |
 | `settings skills [get \| put <file\|->]` | | The most bytes one skill may hold. |
 | `settings limits [get \| put <file\|->]` | | The [Runtime limits](limits.md): sizes, counts, and deadlines. |
-| `coverage --agent <name>[@<n>] --workspace <id>` | `--json` | Which secret of workspace `<id>`'s vault each MCP server of the agent would get in a session there. |
-| `mcp inspect <url>` | `--server <name>`, `--workspace <id>`, `--sse`, `--json` | Lists a remote MCP server's tools, with workspace `<id>`'s credential for `<url>` (none without it): model names, schema sizes, renames, or that it needs a person's sign-in. Calls no tool. |
+| `coverage --agent <name>[@<n>] --session <id>` | `--json` | Which secret of session `<id>`'s vault each MCP server of the agent would get. |
+| `mcp inspect <url>` | `--server <name>`, `--session <id>`, `--sse`, `--json` | Lists a remote MCP server's tools, with session `<id>`'s credential for `<url>` (none without it): model names, schema sizes, renames, or that it needs a person's sign-in. Calls no tool. |
 
 `budgets`, `tool-policy`, and `settings` are documents. `get` (the default) prints one as JSON.
 `put <file>`, or `put -` for standard input, checks the body against its schema before sending
@@ -335,22 +313,22 @@ A command that moved, or was removed, exits 2 naming what to use:
 | --- | --- |
 | `nylorun agent-manifests …` | `nylorun agents …` |
 | `nylorun apply --agent` | `nylorun apply`, then `nylorun chat <agent>` or `nylorun sessions create --agent <name>` |
-| `nylorun agents put`, `stop`, `reset`, `snapshot`, `restore`, `secrets`, `events`, `delete-version` | `nylorun workspaces …` |
+| `nylorun agents put`, `stop`, `reset`, `snapshot`, `restore`, `secrets`, `events`, `delete-version` | `nylorun sessions sandbox …` and `nylorun sessions secrets …` |
 | `nylorun agents pin`, `track` | Removed: a session keeps the version it opened on. Open one on a version with `sessions create --agent <name>@<n>`. |
-| `nylorun agents fork`, `restart` | Removed: a workspace's sandbox follows the version of the session that runs in it. |
+| `nylorun agents fork`, `restart` | Removed: a session's sandbox follows the version the session runs. |
 | `nylorun agents triggers`, `runs`, `memories` | Removed: memory and triggers are not in this release. |
-| `nylorun environments …` | `nylorun workspaces …` |
-| `nylorun sandbox ls\|rm` | `nylorun workspaces list\|rm` |
+| `nylorun environments …`, `nylorun workspaces …` | `nylorun sessions sandbox …` and `nylorun sessions secrets …`; group sessions with `--metadata` |
+| `nylorun sandbox ls\|rm` | `nylorun sessions list\|rm` |
 | `nylorun sandbox enable\|disable\|status` | `nylorun local sandbox …` |
 | `nylorun logs`, `ls`, `delete`, `telemetry` | `nylorun local …` |
-| `nylorun reset` | `nylorun local reset` (the local Tenant's data) or `nylorun tenant reset` (sessions or workspaces, through the Management API) |
+| `nylorun reset` | `nylorun local reset` (the local Tenant's data) or `nylorun tenant reset` (sessions, through the Management API) |
 | `nylorun key`, `keys` | `nylorun tenant keys put\|list\|rm` |
 | `nylorun mcp inspect <url>` | `nylorun tenant mcp inspect <url>` |
 | `nylorun configure` | `nylorun tenant models set` |
 | `nylorun access` | `nylorun tenant signing-keys list\|rotate\|revoke` |
-| `--environment` on `sessions create` | `--agent <name>` and `--workspace <id>` |
+| `--environment` or `--workspace` on `sessions create` | `--agent <name>`, `--metadata <key=value>` and `--from <session>` |
 | `--manifest` on `sessions` | `--agent <name>` |
-| `--environment` or `--agent` on `tenant mcp inspect` | `--workspace <id>` |
+| `--environment`, `--agent` or `--workspace` on `tenant mcp inspect` | `--session <id>` |
 
 `nylorun dev`, `serve`, `runtime`, and `env` were removed; each says what to do instead.
 

@@ -245,10 +245,11 @@ npx nylorun sessions secrets put ses_01 GITHUB_TOKEN
 ## Studio
 
 A session's **Agent** tab has a **Sandbox** view: its state, whether it is kept (or when an
-unused one is deleted), its agent version, what its tools get from its secrets, its disk and
-the sessions on it, with **Stop**, **Reset** and **Snapshot**. Its **Files**, **Disk**,
-**Activity** (its events) and **Secrets** (its secret slots; **Set value** asks only for the
-value) tabs sit beside it. See [Studio](studio.md).
+unused one is deleted), and **Stop compute** and **Reset disk…** in its ⋯. Its tabs are
+**Overview** (its agent version, what its tools get from its secrets, its disk and the sessions
+on it), **Files**, **Disk** (its disk versions; **Snapshot now**), **Activity** (its events) and
+**Secrets** (its secret slots; **Set value** asks only for the value). See
+[Studio](studio.md#a-sessions-sandbox).
 
 ## Next step
 
