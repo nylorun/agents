@@ -990,7 +990,7 @@ it("requests long prompt cache retention on Anthropic calls", async () => {
     }),
   );
   await piModel({
-    ...host({ provider: "anthropic", model: "claude-sonnet-4-5" }),
+    ...host({ provider: "anthropic", model: "claude-sonnet-4-6" }),
     settings: { attempts: 1 },
   })(
     {
