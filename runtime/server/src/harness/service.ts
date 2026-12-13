@@ -14,9 +14,9 @@ import {
   DEFAULT_HARNESS,
   HarnessApiError,
   type RequestHandler,
-  type WorkspaceCall,
-  type WorkspaceDiskCall,
-  type WorkspaceSession,
+  type SandboxToolCall,
+  type SandboxDiskCall,
+  type SandboxRequestSession,
 } from "@nylorun/core/harness-api";
 import type { SandboxManifest, SandboxToolName } from "@nylorun/core/define";
 import type { HarnessOptions } from "@nylorun/harness/api";
@@ -34,12 +34,12 @@ import { hostTuning, type EngineTuning } from "../tuning.js";
 
 /** Which request runs each sandbox tool. */
 const METHODS: Readonly<Record<SandboxToolName, string>> = {
-  bash: "workspace.exec",
-  read: "workspace.read",
-  grep: "workspace.read",
-  glob: "workspace.read",
-  write: "workspace.write",
-  edit: "workspace.write",
+  bash: "sandbox.exec",
+  read: "sandbox.read",
+  grep: "sandbox.read",
+  glob: "sandbox.read",
+  write: "sandbox.write",
+  edit: "sandbox.write",
 };
 
 export interface HarnessServiceOptions {
@@ -103,7 +103,7 @@ export function engineOptionsOf(
 }
 
 /** The SandboxManager's view of the session a sandbox request acts for. */
-function refOf(session: WorkspaceSession) {
+function refOf(session: SandboxRequestSession) {
   return {
     id: session.ownerId,
     activeTurnId: session.activeTurnId,
@@ -225,12 +225,12 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
 
   const serve: RequestHandler = async (method, params, signal) => {
     switch (method) {
-      case "workspace.read":
-      case "workspace.write":
-      case "workspace.exec": {
+      case "sandbox.read":
+      case "sandbox.write":
+      case "sandbox.exec": {
         if ("disk" in (params as object)) {
           // A disk version's read or write.
-          const call = params as WorkspaceDiskCall;
+          const call = params as SandboxDiskCall;
           const answer = await sandbox().disk(
             refOf(call.session),
             call.spec as SandboxManifest,
@@ -239,7 +239,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
           );
           return "code" in answer ? answer : toWireAnswer(answer);
         }
-        const call = params as WorkspaceCall;
+        const call = params as SandboxToolCall;
         if (METHODS[call.tool as SandboxToolName] !== method)
           throw new HarnessApiError("invalid", `${method} does not run ${call.tool}`);
         return sandbox().run(
@@ -250,14 +250,14 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
           signal
         );
       }
-      case "workspace.report":
+      case "sandbox.report":
         return sandbox().report();
-      case "workspace.sweep": {
+      case "sandbox.sweep": {
         const { now } = params as { now?: number };
         await sandbox().stopIdle(now);
-        return { workspaces: await sandbox().workspaces() };
+        return { sandboxes: await sandbox().workspaces() };
       }
-      case "workspace.remove": {
+      case "sandbox.remove": {
         const { keys, environmentIds, all } = params as { keys?: string[]; environmentIds?: string[]; all?: true };
         const workspaces = sandbox();
         if (all) {
@@ -266,7 +266,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
         }
         for (const key of keys ?? []) {
           if (!key.startsWith(workspacePrefix(tenantId)))
-            throw new HarnessApiError("invalid", `${key} is not a workspace of this Tenant`);
+            throw new HarnessApiError("invalid", `${key} is not a sandbox of this Tenant`);
           await workspaces.remove(key);
         }
         for (const id of environmentIds ?? []) await workspaces.removeSandbox(id);
@@ -288,7 +288,7 @@ export function startHarnessService(options: HarnessServiceOptions): HarnessServ
     // Our harness: its hello names our harness id.
     name: DEFAULT_HARNESS,
     ...(options.version ? { version: options.version } : {}),
-    features: { workspace: { backends: backends.map((backend) => backend.name) } },
+    features: { sandbox: { backends: backends.map((backend) => backend.name) } },
     ...engine,
     ...(sandboxTools ? { sandboxTools } : {}),
     onHello(answer) {

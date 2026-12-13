@@ -28,16 +28,16 @@ import type {
   TurnMemorySchema,
   TurnOutputSchema,
   TurnStartSchema,
-  WorkspaceCallSchema,
-  WorkspaceDiskCallSchema,
-  WorkspaceRecordSchema,
-  WorkspaceSessionSchema,
+  SandboxToolCallSchema,
+  SandboxDiskCallSchema,
+  HostedSandboxSchema,
+  SandboxRequestSessionSchema,
   coreMessages,
   coreRequests,
   harnessRequests,
 } from "./schema.js";
 
-export const HARNESS_API_VERSION = 5;
+export const HARNESS_API_VERSION = 6;
 
 /** Why core stopped a run. Matches the advance's abort kinds. */
 export const ABORT_REASONS = ["cancel", "shutdown", "deadline", "ownership.lost"] as const;
@@ -47,8 +47,8 @@ export type AbortReason = (typeof ABORT_REASONS)[number];
 export type ReleaseReason = z.infer<typeof ReleaseReasonSchema>;
 
 /**
- * Events a harness may claim: for a run it holds, or for a workspace request core sent it. A
- * `environment.state` claim carries the workspace's compute record, which core keeps. Our engine
+ * Events a harness may claim: for a run it holds, or for a sandbox request core sent it. A
+ * `environment.state` claim carries the sandbox's compute record, which core keeps. Our engine
  * claims `file.export_skipped` and `file.export_failed` when the turn-end save of its
  * outputs folder stores nothing (protocol 15), and `plan.updated` when the agent calls its
  * built-in `update_plan` tool, and `engine.diagnostic` when an agent's declarations leave it
@@ -160,19 +160,19 @@ export type OutcomeAnswer = z.infer<typeof OutcomeAnswerSchema>;
 /** Requests a harness sends to core, with their answers. */
 export type HarnessRequests = RequestTypes<typeof harnessRequests>;
 
-/** The session a workspace request acts for, and the Environment whose workspace it is. */
-export type WorkspaceSession = z.infer<typeof WorkspaceSessionSchema>;
+/** The session a sandbox request acts for, and the id of the sandbox it acts on. */
+export type SandboxRequestSession = z.infer<typeof SandboxRequestSessionSchema>;
 
-/** A workspace's compute record, as the harness keeps it. */
-export type WorkspaceRecord = z.infer<typeof WorkspaceRecordSchema>;
+/** A sandbox's compute record, as the harness keeps it. */
+export type HostedSandbox = z.infer<typeof HostedSandboxSchema>;
 
-/** A sandbox tool call core sends to the harness that serves workspaces. */
-export type WorkspaceCall = z.infer<typeof WorkspaceCallSchema>;
+/** A sandbox tool call core sends to the harness that serves sandboxes. */
+export type SandboxToolCall = z.infer<typeof SandboxToolCallSchema>;
 
-/** One operation on a workspace's disk. */
-export type WorkspaceDiskCall = z.infer<typeof WorkspaceDiskCallSchema>;
+/** One operation on a sandbox's disk. */
+export type SandboxDiskCall = z.infer<typeof SandboxDiskCallSchema>;
 
-/** Requests core sends to a harness that declared `workspace`, with their answers. */
+/** Requests core sends to a harness that declared `sandbox`, with their answers. */
 export type CoreRequests = RequestTypes<typeof coreRequests>;
 
 /** Messages core sends to a harness, without an answer. */

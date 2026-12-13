@@ -105,8 +105,8 @@ export interface HarnessOptions {
   readonly outputs?: Partial<OutputsConfig>;
   readonly name?: string;
   readonly version?: string;
-  /** What `hello` declares: `workspace` when this harness serves the Tenant's workspaces. */
-  readonly features?: { readonly workspace?: unknown };
+  /** What `hello` declares: `sandbox` when this harness serves the Tenant's sandboxes. */
+  readonly features?: { readonly sandbox?: unknown };
   /** Sees core's answer to `hello` (the Tenant, the sandbox backend preference). */
   onHello?(answer: ResultOf<"hello">): void;
   /** Sees every grant a run gets: when it is leased, and each renewal with a new run token. */
@@ -278,9 +278,9 @@ export function createHarness(options: HarnessOptions): Harness {
         name: options.name ?? DEFAULT_HARNESS,
         version: options.version ?? "0",
         features:
-          options.features?.workspace === undefined
+          options.features?.sandbox === undefined
             ? {}
-            : { workspace: options.features.workspace },
+            : { sandbox: options.features.sandbox },
       });
       renewEveryMs = hello.renewEveryMs;
       options.onHello?.(hello);

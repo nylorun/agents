@@ -331,7 +331,7 @@ async function i2(url, stack) {
 async function i3(url, stack) {
   const { key } = await hostTenant(stack);
   assert.equal(await status(url, "/v1/me", key), 200);
-  assert.equal(PROTOCOL, "20", "the checks' client sends Nylorun-Protocol 20");
+  assert.equal(PROTOCOL, "21", "the checks' client sends Nylorun-Protocol 21");
   const rejected = await request(url, "/v1/agents/too-new", {
     method: "PUT",
     key,
@@ -339,10 +339,12 @@ async function i3(url, stack) {
     body: { requestId: randomUUID(), manifestSchemaVersion: 8, name: "too-new", harness: {} },
   });
   assert.equal(rejected.status, 426, await rejected.text());
-  // The Host serves protocols 19 and 20: a protocol 18 request is a 426 too.
-  const older = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: "18" } });
-  assert.equal(older.status, 426, "a protocol 18 client");
+  // The Host serves protocol 21 only (sessions own their sandboxes): a protocol 20 request is a 426 too.
   for (const version of ["19", "20"]) {
+    const older = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: version } });
+    assert.equal(older.status, 426, `a protocol ${version} client`);
+  }
+  for (const version of ["21"]) {
     const served = await request(url, "/v1/agents", { key, headers: { [PROTOCOL_HEADER]: version } });
     assert.equal(served.status, 200, `a protocol ${version} client`);
   }

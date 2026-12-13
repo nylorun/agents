@@ -168,7 +168,7 @@ it("never serves a custom harness's session from our harness's hosts", async () 
     if ((params as { session?: unknown }).session !== undefined) asked.push(method);
     return { kind: "completed", output: { content: "ours" } };
   });
-  await ours.request("hello", { ...hello("nylorun"), features: { workspace: { backends: ["local"] } } });
+  await ours.request("hello", { ...hello("nylorun"), features: { sandbox: { backends: ["local"] } } });
   await acmeAgent(runtime);
   await openSession(runtime, "s-ours");
   expect((await openOn(runtime, "s-acme")).status).toBe(200);

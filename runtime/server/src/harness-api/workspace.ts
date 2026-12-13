@@ -6,11 +6,11 @@
  * - **In process** (`localWorkspace`): the Tenant's own SandboxManager, which its in-process
  *   harness also runs sandbox tools with.
  * - **Remote** (`remoteWorkspace`): the harness that declared `workspace` in its `hello` holds
- *   the workspaces. `bash` becomes `workspace.exec`, `read`/`grep`/`glob` `workspace.read`,
- *   `write`/`edit` `workspace.write`; a request is aborted when its HTTP client leaves. With no
+ *   the workspaces. `bash` becomes `sandbox.exec`, `read`/`grep`/`glob` `sandbox.read`,
+ *   `write`/`edit` `sandbox.write`; a request is aborted when its HTTP client leaves. With no
  *   such harness connected a tool call is `503 request_rejected`. The sweep asks the harness to
- *   stop idle workspaces and list them (`workspace.sweep`), decides which owners are gone, and
- *   removes theirs (`workspace.remove`); it also keeps the `sandboxes` table in step with the
+ *   stop idle workspaces and list them (`sandbox.sweep`), decides which owners are gone, and
+ *   removes theirs (`sandbox.remove`); it also keeps the `sandboxes` table in step with the
  *   list.
  * - **Computers**: a pod Agent's workspace when the Tenant's pod Agents are computers,
  *   through a SandboxManager on the computer backend (`sandbox/computer.ts`).
@@ -19,7 +19,7 @@
  *   and disk operations go there whatever serves the other workspaces; with the pod stopped or
  *   starting they are `409 sandbox_unavailable`.
  */
-import { HarnessApiError, type CoreMethod, type WorkspaceRecord } from "@nylorun/core/harness-api";
+import { HarnessApiError, type CoreMethod, type HostedSandbox } from "@nylorun/core/harness-api";
 import type { SandboxManifest, SandboxToolName } from "@nylorun/core/define";
 import type { SandboxManager, SandboxSessionRef } from "../sandbox/manager.js";
 import { fromWireAnswer, toWireOp, type DiskOp } from "../sandbox/disk-fs.js";
@@ -29,7 +29,7 @@ import type { SandboxToolOutcome } from "../sandbox/tools.js";
 import type { SessionStore } from "../store/types.js";
 import { fail } from "../tenant/http.js";
 import type { Logger } from "../tenant/types.js";
-import { NoWorkspaceHarness, type HarnessApiServer } from "./server.js";
+import { NoSandboxHarness, type HarnessApiServer } from "./server.js";
 
 /** The sandbox selection, as `GET /v1/tenant/sandbox` and Tenant status report it. */
 export type WorkspaceReport = SandboxSelectionReport & { readonly defaultImage: string };
@@ -77,12 +77,12 @@ export function localWorkspace(manager: SandboxManager): WorkspacePort {
 }
 
 const METHODS: Readonly<Record<SandboxToolName, CoreMethod>> = {
-  bash: "workspace.exec",
-  read: "workspace.read",
-  grep: "workspace.read",
-  glob: "workspace.read",
-  write: "workspace.write",
-  edit: "workspace.write",
+  bash: "sandbox.exec",
+  read: "sandbox.read",
+  grep: "sandbox.read",
+  glob: "sandbox.read",
+  write: "sandbox.write",
+  edit: "sandbox.write",
 };
 
 export interface RemoteWorkspaceOptions {
@@ -110,7 +110,7 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
     options.pod === undefined
       ? undefined
       : { pod: options.pod, ...(options.minEpoch === undefined ? {} : { minEpoch: options.minEpoch }) };
-  const unavailable = (error: NoWorkspaceHarness): never =>
+  const unavailable = (error: NoSandboxHarness): never =>
     error.pod === undefined
       ? fail(503, error.message, { code: "request_rejected" })
       : fail(409, error.message, { code: "sandbox_unavailable" });
@@ -123,14 +123,14 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
     try {
       return await options.server.workspace(method, params as never, signal);
     } catch (error) {
-      if (error instanceof NoWorkspaceHarness) return undefined;
+      if (error instanceof NoSandboxHarness) return undefined;
       throw error;
     }
   };
   const sweep = async (sessionExists: Exists, sandboxExists: Exists, now?: number) => {
-    const answer = await ask("workspace.sweep", now === undefined ? {} : { now });
+    const answer = await ask("sandbox.sweep", now === undefined ? {} : { now });
     if (!answer) return;
-    const { workspaces } = answer as { workspaces: WorkspaceRecord[] };
+    const { sandboxes: workspaces } = answer as { sandboxes: HostedSandbox[] };
     const gone: string[] = [];
     for (const record of workspaces) {
       const kept =
@@ -139,12 +139,12 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
           : await sandboxExists(record.environmentId);
       if (!kept) gone.push(record.key);
     }
-    if (gone.length > 0) await ask("workspace.remove", { keys: gone });
+    if (gone.length > 0) await ask("sandbox.remove", { keys: gone });
     // The `sandboxes` table follows the harness: what it no longer runs is stopped, what it
     // removed is gone.
     const listed = new Map(workspaces.map((record) => [record.key, record]));
     await store.tx(async (t) => {
-      for (const row of await t.listSandboxes<WorkspaceRecord>()) {
+      for (const row of await t.listSandboxes<HostedSandbox>()) {
         const record = listed.get(row.key);
         if (!record || gone.includes(row.key)) await t.delete("sandboxes", row.key);
         else if (record.state !== row.state) await t.put("sandboxes", row.key, { ...row, state: record.state });
@@ -166,9 +166,9 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
           target
         )) as unknown as SandboxToolOutcome;
       } catch (error) {
-        if (error instanceof NoWorkspaceHarness) return unavailable(error);
+        if (error instanceof NoSandboxHarness) return unavailable(error);
         if (error instanceof HarnessApiError && error.code === "unavailable" && !signal.aborted)
-          return fail(503, `The harness serving workspaces went away: ${error.message}`, {
+          return fail(503, `The harness serving sandboxes went away: ${error.message}`, {
             code: "request_rejected",
           });
         throw error;
@@ -177,7 +177,7 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
     async disk(session, sandbox, op, signal) {
       try {
         const answer = (await options.server.workspace(
-          "list" in op || "read" in op ? "workspace.read" : "workspace.write",
+          "list" in op || "read" in op ? "sandbox.read" : "sandbox.write",
           { session: sessionOf(session), spec: sandbox ?? {}, disk: toWireOp(op) as never },
           signal,
           target
@@ -186,12 +186,12 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
           ? { kind: "failed", code: String(answer.code), message: String(answer.message) }
           : fromWireAnswer(answer);
       } catch (error) {
-        if (error instanceof NoWorkspaceHarness) return unavailable(error);
+        if (error instanceof NoSandboxHarness) return unavailable(error);
         throw error;
       }
     },
     async report() {
-      const answer = await ask("workspace.report", {}).catch(() => undefined);
+      const answer = await ask("sandbox.report", {}).catch(() => undefined);
       if (answer) return answer as unknown as WorkspaceReport;
       return {
         preference: "auto",
@@ -205,14 +205,14 @@ export function remoteWorkspace(options: RemoteWorkspaceOptions): WorkspacePort 
     sweep: (pass) => sweep(pass.sessionExists, pass.sandboxExists, pass.now),
     async removeSandbox(environmentId) {
       // With no harness connected, the next sweep removes it: its resource is gone.
-      await ask("workspace.remove", { environmentIds: [environmentId] });
+      await ask("sandbox.remove", { environmentIds: [environmentId] });
       await store.tx(async (t) => {
-        for (const row of await t.listSandboxes<WorkspaceRecord>())
+        for (const row of await t.listSandboxes<HostedSandbox>())
           if (row.environmentId === environmentId) await t.delete("sandboxes", row.key);
       });
     },
     async removeAll() {
-      await ask("workspace.remove", { all: true });
+      await ask("sandbox.remove", { all: true });
     },
     async close() {},
   };

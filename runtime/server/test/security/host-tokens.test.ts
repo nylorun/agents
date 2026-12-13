@@ -91,7 +91,7 @@ function connect(bearer: string): Promise<{ status: number; channel?: HarnessCha
 }
 
 const hello = (channel: HarnessChannel) =>
-  channel.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: { workspace: { backends: ["local"] } } });
+  channel.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: { sandbox: { backends: ["local"] } } });
 
 beforeAll(async () => {
   fake = fakeSandboxes();

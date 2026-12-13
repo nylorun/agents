@@ -33,7 +33,7 @@ export interface HarnessClientOptions
     info(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
   };
-  /** Answers core's requests (`workspace.*`). */
+  /** Answers core's requests (`sandbox.*`). */
   readonly serve?: RequestHandler;
   /** The Tenant this connection is for (`Nylorun-Tenant`); absent, the Host's own. */
   readonly tenant?: string;

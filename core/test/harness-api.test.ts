@@ -137,12 +137,14 @@ describe("memory channel", () => {
   });
 });
 
-describe("Harness API 5", () => {
+describe("Harness API 6", () => {
   it("names features in hello, not capabilities, and declares no tools (protocol 15)", async () => {
     const { validateParams } = await import("../src/harness-api/index.js");
-    expect(HARNESS_API_VERSION).toBe(5);
+    expect(HARNESS_API_VERSION).toBe(6);
     const hello = { api: 4, name: "h", version: "0" };
-    expect(() => validateParams("hello", { ...hello, features: { workspace: true } })).not.toThrow();
+    // Harness API 6 (protocol 21): a harness serving sandboxes says `sandbox`, not `workspace`.
+    expect(() => validateParams("hello", { ...hello, features: { workspace: true } })).toThrow();
+    expect(() => validateParams("hello", { ...hello, features: { sandbox: true } })).not.toThrow();
     expect(() =>
       validateParams("hello", {
         ...hello,

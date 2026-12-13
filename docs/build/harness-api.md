@@ -22,23 +22,23 @@ app uses.
 | ------------------------------ | --------------------------------------------------------------------------------------- |
 | Transport (path and header)    | 1: path `/nylorun/harness/v1`, header `Nylorun-Harness-Api: 1`                          |
 | Messages (`HARNESS_API_VERSION`) | 5: `hello { api: 5 }`; core refuses any other                                         |
-| Runtime protocol               | 19, carried only by the Runtime and Management APIs, never by the Harness API          |
+| Runtime protocol               | 21, carried only by the Runtime and Management APIs, never by the Harness API          |
 
 Every message, body and document has a zod schema in `@nylorun/core/harness-api`, and the Runtime
 validates with the same schemas. The package also ships them as one JSON Schema document,
 `@nylorun/core/harness-api/schema.json`, whose `$id` is
-`https://docs.nylorun.com/schemas/harness-api/v5.12.json`. A harness in Python or Go validates
+`https://docs.nylorun.com/schemas/harness-api/v6.0.json`. A harness in Python or Go validates
 against that file. The package exports the harness id rule too: `HARNESS_ID_PATTERN`
 (`/^[a-z][a-z0-9-]{1,62}$/`), `isHarnessId(value)`, and `DEFAULT_HARNESS` (`"nylorun"`, the
 harness of a session whose agent version names no other).
 
 ## A turn, step by step
 
-1. **Join and connect.** A custom harness runs as the host of a workspace's pod: it exchanges the
+1. **Join and connect.** A custom harness runs as the host of a session's sandbox pod: it exchanges the
    join token mounted in the pod for a host token, then opens a WebSocket to core with it. See
    [§9 Pod host](../reference/harness-api.md#9-pod-host) and
    [§1 Transport](../reference/harness-api.md#1-transport).
-2. **Say hello and lease.** `hello { api: 5, name, version, features }`, then one `lease` per run
+2. **Say hello and lease.** `hello { api: 6, name, version, features }`, then one `lease` per run
    you can take; renew each lease every `renewEveryMs`. See
    [§2 Work](../reference/harness-api.md#2-work-hello-lease-renew-release).
 3. **Read the turn.** The lease answers the run grant and `TurnStart`: the turn's manifest (the
@@ -62,17 +62,21 @@ harness of a session whose agent version names no other).
 
 The Runtime builds each turn's trace from what you journal, so a harness does not instrument its
 own model or tool calls ([§4c](../reference/harness-api.md#4c-what-the-runtime-observes-for-you)).
-Serving the session's workspace files is optional
-([§10](../reference/harness-api.md#10-workspace-optional)).
+Serving sessions' sandbox files is optional
+([§10](../reference/harness-api.md#10-sandbox-optional)).
 
-## Agents, sessions and workspaces
+## Agents, sessions and sandboxes
 
-Protocol 19 changed no message of Harness API 5:
+Each session owns its sandbox (protocol 21). In Harness API 6:
 
 * `turn.start.agent.id` and `routing.sandbox.environmentId` carry the id of the session's
-  workspace. The field names are kept within Harness API 5.
-* `turn.start.definition { name, version }` names the agent version the session opened on. A
-  session never moves to another version.
+  sandbox (`sbx_…`); a subagent's turn carries the id of the sandbox it runs on, its root
+  session's.
+* A harness that serves sandboxes declares `features.sandbox` in `hello`, and core sends it
+  `sandbox.read`, `sandbox.write`, `sandbox.exec`, `sandbox.report`, `sandbox.sweep` and
+  `sandbox.remove`. Harness API 5 named them `workspace`; a `hello` naming `api: 5` is refused.
+* `turn.start.definition { name, version }` names the agent version the turn runs. A session moves
+  to another version only when asked (`PUT /v1/sessions/{id}/agent`), at its next turn.
 * `turn.start.memory`, `turn.start.agent.selfWake` and `turn.start.agent.triggers` are never set:
   memory, triggers and wakes are not in this release.
 * No harness gets a flow's turn: the Runtime runs every flow itself, as a tool an agent calls. The
@@ -82,7 +86,7 @@ Protocol 19 changed no message of Harness API 5:
 
 * Pause a turn itself. The tool policy's approvals work without it.
 * Run flows.
-* Receive another harness's workspace requests.
+* Receive another harness's sandbox requests.
 
 ## Next step
 

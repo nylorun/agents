@@ -8,7 +8,7 @@
  * no I/O.
  *
  * Three version numbers apply: the transport (path and header, 1), the messages
- * (`HARNESS_API_VERSION`, 5) and the Runtime protocol, which only the Runtime's own APIs carry.
+ * (`HARNESS_API_VERSION`, 6) and the Runtime protocol, which only the Runtime's own APIs carry.
  */
 export * from "./messages.js";
 export { HarnessApiError } from "./errors.js";

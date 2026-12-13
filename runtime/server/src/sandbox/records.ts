@@ -3,7 +3,7 @@
  * process the records are the Tenant's `sandboxes` table (`storeSandboxRecords`). A harness
  * process reaches no store: it keeps them in a file on its volume
  * (`fileSandboxRecords`), and core keeps its table in step from the harness's `sandbox.state`
- * claims and `workspace.sweep` answers.
+ * claims and `sandbox.sweep` answers.
  *
  * A sandbox's key is `<prefix><16 hex>` for a session's own sandbox and
  * `<prefix>sbx-<16 hex>` for a sandbox resource's, where the prefix names the Tenant: core and
@@ -12,13 +12,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { WorkspaceRecord } from "@nylorun/core/harness-api";
+import type { HostedSandbox } from "@nylorun/core/harness-api";
 import type { SessionStore } from "../store/types.js";
 
-export type SandboxState = WorkspaceRecord["state"];
+export type SandboxState = HostedSandbox["state"];
 
 /** A sandbox's compute record. */
-export type SandboxRecord = WorkspaceRecord;
+export type SandboxRecord = HostedSandbox;
 
 /** The SandboxManager's records port. */
 export interface SandboxRecords {
