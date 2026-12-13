@@ -187,7 +187,7 @@ function fakeDeepWiki(asked: { repoName: string; question: string }[]): Server {
 let hostRoot: string;
 let database: Awaited<ReturnType<typeof testDatabase>>;
 let runtime: EphemeralRuntime;
-/** The workspace's sandbox, a pod, in this process: no cluster in a unit test. */
+/** The session's sandbox, a pod, in this process: no cluster in a unit test. */
 let computers: LocalComputers;
 let podsRoot: string;
 const servers: Server[] = [];
@@ -253,10 +253,9 @@ it("declares no code the Runtime would have to call", () => {
 
 it("researches, writes, checks and publishes a brief in one turn", { timeout: 60_000 }, async () => {
   const client = createClient({ url: runtime.url, key: runtime.applicationKey });
-  // The writer's shell is the workspace's pod; the flow's child sessions run in the same workspace.
+  // The writer's shell is the session's sandbox, a pod; the flow's child sessions run on it.
   await client.agents.publish({ agent: createRepoBrief({ toolsUrl, mcpUrl }), runtime: { kind: "pod" } });
-  await client.workspaces.put("users/ada/repo-brief", { owner: "ada" });
-  const session = await client.createSession({ agent: "repo-brief", workspace: "users/ada/repo-brief", ownerUserId: "ada" });
+  const session = await client.createSession({ agent: "repo-brief", ownerUserId: "ada" });
   const own: { type: string; payload: any }[] = [];
   const events: { type: string; sessionId: string; payload: any }[] = [];
   const done = (async () => {

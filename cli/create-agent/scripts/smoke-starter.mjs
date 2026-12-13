@@ -253,8 +253,8 @@ try {
       await dev.line((line) => line.includes(SAVED), 120_000);
       const first = await saved("a helpful assistant");
       assert.equal(first.latest.manifest.runtime?.kind, "pod", "the agent has the starter's runtime section");
-      const workspace = await runtimeGet(runtimeUrl, key, `/v1/workspaces/${encodeURIComponent(first.session.workspace)}`);
-      assert.equal(workspace.keep, false, "the session runs in a workspace of its own");
+      const sandbox = await runtimeGet(runtimeUrl, key, `/v1/sessions/${encodeURIComponent(first.session.id)}/sandbox`);
+      assert.equal(sandbox.session, first.session.id, "the session owns its sandbox");
 
       // No model: the starter's .env names none (step 9 seeds the fixture model). The
       // Management API takes the project's management key, which `nylorun start` wrote too.
@@ -370,7 +370,7 @@ try {
         // The starter's own session now gets the fixture model's answer, and prints it.
         await runner.line((line) => line.includes("Hello from the fixture model."), 120_000);
         assert.equal((await readProject(project)).link.tenantId, tenantId, "the link is untouched");
-        // A session on the agent, in a workspace of its own; Studio's proxy names the owner.
+        // A session on the agent, with a sandbox of its own; Studio's proxy names the owner.
         const sessionId = `smoke-${Date.now()}`;
         const session = await tenantApi(`/v1/sessions/${sessionId}`, {
           method: "PUT",

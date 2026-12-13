@@ -79,8 +79,8 @@ Before each sandbox call, our harness puts each skill's files read-only under
 `/skills/<name>@<hash>/`, so the model can run a skill's scripts with `bash`.
 `<hash>` is 12 hex characters of the SHA-256 of the skill's file list, so each
 version of a skill has its own folder. A folder is written once and never
-replaced: sessions on different versions of an agent can share a workspace,
-and run turns at once, without changing each other's files. The instructions
+replaced: a session and its subagents, on different versions of an agent, can
+share a sandbox and run turns at once without changing each other's files. The instructions
 and `load_skill`'s `sandboxPath` give the folder. In a `SKILL.md`, name the
 skill's files by paths relative to its own folder, never `/skills/<name>/`. A
 [custom harness](harness.md) serves skills its own way, or not at all.
@@ -127,7 +127,7 @@ The Runtime announces this as the Host feature `person-started-skills`.
 ## Secrets for a skill's scripts
 
 A skill whose CLI needs a key, such as `gh` or `aws`, gets it from an
-`environment_secret` of the workspace the session runs in, without the value
+`environment_secret` of the session, without the value
 entering the sandbox: the sandbox's egress adds it to requests to the secret's
 `allowedHosts`. See [Secrets and credentials](../run/credentials.md). In an
 [agent folder](agent-manifests.md#skills), list the environment variables a
@@ -176,9 +176,9 @@ pr-bot/AGENT.md:6:14 error: harness.skills.open-pr.secrets "GH_TOKEN" is not a s
 pr-bot: 1 error
 ```
 
-Write the value into the workspace its sessions run in, before or after the
-first session opens there: `npx nylorun workspaces secrets put <workspace> GH_TOKEN`,
-with the value on standard input.
+Write the value into the session's secrets, before or after its first turn:
+`npx nylorun sessions secrets put <session> GH_TOKEN`, with the value on
+standard input.
 
 `secrets` in a skill's `SKILL.md` frontmatter is deprecated, since Agent Skills
 does not define it. An agent folder refuses it (`skill_secrets`), and
@@ -189,7 +189,7 @@ read it; `.skills()` emits a `DeprecationWarning`. A skill whose `secrets` is
 not a list of environment variable names is skipped with a warning.
 
 To install the CLI itself, give the pod runtime `setup` commands or input
-`files`, which run when the workspace's disk is made or reset. See
+`files`, which run when the sandbox's disk is made or reset. See
 [runtime.json](agent-manifests.md#runtimejson).
 
 `.plugin()` can also contribute skills from an Agent Plugin package. See

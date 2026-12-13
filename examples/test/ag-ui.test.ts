@@ -93,7 +93,7 @@ describe("the AG-UI example", () => {
   it("publishes the support agent its endpoint runs by name", async () => {
     const support = await client.agents.get("support");
     expect(support.name).toBe("support");
-    // No sandbox: each person's thread runs in a workspace of its own, with no pod.
+    // No sandbox: each person's thread is a session of its own, with no pod.
     expect(support.manifest.runtime?.kind ?? "none").toBe("none");
   });
 

@@ -48,9 +48,8 @@ refused with `400 builtin_unavailable`. See [Agent memory](../run/memory.md)
 and [Triggers](../run/triggers.md).
 
 Do not set a model on an agent in code. The Tenant chooses it, or an agent
-folder's `model`; see [Models](../run/models.md). A session gets its sandbox
-and secrets from the workspace it runs in; see
-[Workspaces](../run/workspaces.md).
+folder's `model`; see [Models](../run/models.md). Each session owns its sandbox
+and secrets; see [Sandboxes](../run/sandboxes.md).
 
 ## Compose
 
@@ -84,25 +83,21 @@ const client = createClient({
   key: process.env.NYLORUN_SERVER_KEY!,
 });
 
-// The person's workspace: their sandbox, /workspace disk and secrets, for their sessions only.
-const workspace = `users/${user.id}`;
-await client.workspaces.put(workspace, { owner: user.id });
-
 const asUser = client.as(user.id, { scopes: ["sessions:own"] });
 const session = await asUser.createSession({
   agent: "support",
-  workspace,
   ownerUserId: user.id,
+  // Group the person's sessions; list them with listSessions({ metadata: { user: user.id } }).
+  metadata: { user: user.id },
   message: "Where is order A-1001?",
 });
 console.log(session.id);
 ```
 
-The session runs the latest version of the agent `support`, in the person's
-workspace. `owner` is the workspace's owner guard, so only that person's
-sessions run in it, with its sandbox and secrets. A session that needs no
-shared disk or credentials can leave `workspace` out, and gets a workspace of
-its own. `as()` sends `Nylorun-Subject` and `Nylorun-Scopes`; the default
+The session runs the latest version of the agent `support`, on a sandbox of
+its own: its computer, `/workspace` disk and secrets. Its metadata groups the
+person's sessions. A new session can start its disk from another of theirs
+with `from: { session, version: "latest" }`. `as()` sends `Nylorun-Subject` and `Nylorun-Scopes`; the default
 scope is `sessions:own`.
 
 | Scope              | Allows                                                                                         |
@@ -110,8 +105,6 @@ scope is `sessions:own`.
 | `sessions:own`     | The person's own sessions.                                                                     |
 | `agents:read`      | Reading agents and their versions.                                                             |
 | `agents:publish`   | Publishing and deleting agents. A trusted issuer's token never carries it.                     |
-| `workspaces:read`  | Reading workspaces.                                                                            |
-| `workspaces:write` | Creating, changing and deleting workspaces, and writing their secrets.                         |
 
 Another person's session answers `404`. A route outside the scopes answers
 `403` (`scope_required`). See [Sessions](../run/sessions.md) and
@@ -131,16 +124,16 @@ const agui = createAgUiHandler({
   subject: (request) => userFrom(request),
   basePath: "/api/agui",
   scopes: ["sessions:own"],
-  session: (subject) => ({ workspace: `users/${subject}`, info: { plan: planOf(subject) } }),
+  session: (subject) => ({ metadata: { user: subject }, info: { plan: planOf(subject) } }),
 });
 
 export const handle = (request: Request) => agui.fetch(request);
 ```
 
 `agents` lists the agents the endpoint runs, by name or `name@n`; nothing else
-is reachable. Each thread is a session on that agent, in a workspace of its
-own unless `session` names one. `session` is called when a thread's session is
-created, and may answer its `workspace`, `metadata` and `info`.
+is reachable. Each thread is a session on that agent, with a sandbox of its
+own. `session` is called when a thread's session is created, and may answer its
+`metadata`, `keep` and `info`.
 `toNodeListener` from `@nylorun/agents/ag-ui` wraps `fetch` for `node:http`.
 Assistant text arrives whole.
 
@@ -165,8 +158,7 @@ export const handle = (request: Request) => a2a.fetch(request);
 `GetTask`, `ListTasks`, `CancelTask`, and push notification configs. There is
 no streaming: updates reach callers by push. Each agent's card is public, at
 `{basePath}/{agent}/.well-known/agent-card.json`; set `publicUrl` behind a
-proxy. A context's first message may name its workspace in
-`message.metadata.workspace`. The rules and extensions every agent follows over
+proxy. Each context is a session with a sandbox of its own. The rules and extensions every agent follows over
 A2A, and the client for calling one, are in [A2A](../a2a/README.md).
 
 ### Rules

@@ -13,16 +13,18 @@ const client = createClient({
   url: "http://127.0.0.1:8787",
   key: "server",
 });
-// Protocol 19: an agent is published as a version, and a session names it and, optionally, the
-// workspace it runs in.
+// Protocol 21: an agent is published as a version, and a session names it and owns its sandbox.
 await client.agents.publish({ agent, runtime: { kind: "pod", network: { allowedHosts: [] } } });
-await client.workspaces.put("users/local/web", { owner: "local" });
-const session = await client.createSession({ agent: "test", workspace: "users/local/web", ownerUserId: "local" });
+const session = await client.createSession({ agent: "test", ownerUserId: "local", metadata: { user: "local" } });
+await client.createSession({ agent: "test", ownerUserId: "local", from: { session: session.id, version: "latest" } });
+await client.sandboxes.get(session.id);
+// @ts-expect-error Protocol 21 removed workspaces: a session owns its sandbox.
+await client.createSession({ agent: "test", ownerUserId: "local", workspace: "users/local/web" });
 await client.createSession({ id: "web-1", agent: "test@1", ownerUserId: "local", info: { from: "types" } });
 await client.createSession({ agent: "test", message: "Say hello.", metadata: { ticket: "1" } });
-// @ts-expect-error Sessions name an agent and a workspace: there is no inline sandbox.
+// @ts-expect-error Sessions name an agent: there is no inline sandbox.
 await client.createSession({ agent: "test", ownerUserId: "local", sandbox: "virtual" });
-// @ts-expect-error Sessions name an agent and a workspace, not an Agent id and an Environment.
+// @ts-expect-error Sessions name an agent, not an Agent id and an Environment.
 await client.createSession({ agentId: agent.manifest.id, ownerUserId: "local", environment: "users/local/web" });
 // @ts-expect-error Agent manifests are agents in protocol 19: publish with client.agents.
 void client.agentManifests;

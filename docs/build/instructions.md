@@ -33,8 +33,8 @@ later folder, a Runtime plugin's tool as `nylorun__<tool>`
 
 The model reads the agent's instructions first, then the notes the harness
 writes for the session. Nothing is added to the agent manifest: the harness
-writes them at each turn from what the agent declares and the workspace the
-session runs in. Our harness writes, in this order:
+writes them at each turn from what the agent declares and the session's
+sandbox. Our harness writes, in this order:
 
 * the skills' usage and catalog, when the agent has skills;
 * a note on the sandbox and its `/workspace`, when the runtime section has a

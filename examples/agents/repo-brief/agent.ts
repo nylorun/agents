@@ -29,8 +29,8 @@ export type RepoBriefServices = Readonly<{ toolsUrl?: string; mcpUrl?: string }>
  * a tool of the tools service's MCP server `briefs`. The Runtime runs all of it from the
  * manifest: no code of this project runs during a session, so publish it with a runtime that has
  * a sandbox (`agents.publish({ agent, runtime: { kind: "pod" } })`) for the writer's shell, and
- * open a session on it (`createSession({ agent: id })`): the flow's sessions run in the same
- * workspace.
+ * open a session on it (`createSession({ agent: id })`): the flow's sessions run on its
+ * sandbox.
  */
 export function createRepoBrief({ toolsUrl = TOOLS_URL, mcpUrl = DEEPWIKI_MCP_URL }: RepoBriefServices = {}) {
   const triage = Agent({

@@ -37,13 +37,13 @@ Optional integration variables are loaded from `.env`. Interior Design uses `OPE
 
 ## Data analyst (sandbox)
 
-[`agents/release/analyst.ts`](./agents/release/analyst.ts) is a plain agent. The sandbox comes from the runtime section it is published with, not the agent: `src/main.ts` publishes it with one of kind `pod`. Every session runs in a workspace (one sandbox and one vault, with its own id): a workspace of its own unless it names one, so a person's sessions can share theirs:
+[`agents/release/analyst.ts`](./agents/release/analyst.ts) is a plain agent. The sandbox comes from the runtime section it is published with, not the agent: `src/main.ts` publishes it with one of kind `pod`. Every session owns its sandbox (its computer, `/workspace` disk and secrets). Tag a person's sessions with metadata, and start a new session's disk from their last one:
 
 ```ts
 const client = await createClient();
 await client.agents.publish({ agent: analyst, runtime: { kind: "pod" } });
-await client.workspaces.put("users/alice/analyst", { owner: "alice" });
-await client.createSession({ id: "alice-sales", agent: "analyst", workspace: "users/alice/analyst", ownerUserId: "alice" });
+await client.createSession({ id: "alice-sales", agent: "analyst", ownerUserId: "alice", metadata: { user: "alice" } });
+await client.createSession({ agent: "analyst", ownerUserId: "alice", metadata: { user: "alice" }, from: { session: "alice-sales", version: "latest" } });
 ```
 
 In Studio, pick the agent when you start the session. The model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` in a sandboxed shell with a persistent `/workspace`, kept with the workspace across its sessions. Every sandbox is a pod on the Tenant's Kubernetes cluster: run `npx nylorun local sandbox enable` once in `examples/` (with a local cluster such as `kind create cluster --name nylorun`), or start the contributor loop with `npm run dev -- --sandboxes`. Until then sessions on an agent with a sandbox are refused, and the error says what to run. `npx nylorun doctor sandbox` reports the cluster and the Tenant's limits. Try in Studio:
@@ -66,7 +66,7 @@ repo-brief → brief: triage → switch ┬ repo:    map(researcher) → paralle
 - The **loop** runs the writer until the editor passes the brief, at most twice. The writer follows the `repo-brief` **skill** ([`skills/repo-brief`](./agents/repo-brief/skills/repo-brief/SKILL.md)): it writes `/workspace/brief.md` and runs the skill's `scripts/check.sh` in the session's sandbox, and it dates the brief with `now`, a tool of the tools service's **remote MCP** server `clock`.
 - The last stage, the publisher, publishes the brief with `publish_brief`, a tool of the tools service's MCP server `briefs` ([`publish.ts`](./agents/repo-brief/publish.ts)), which stands in for your CMS; what it published is the flow's output.
 
-The writer's shell needs a sandbox, which its runtime section gives it, as for the [data analyst](#data-analyst-sandbox): open a session on the agent `repo-brief` (in Studio, pick it); the flow's session and its agents' sessions run in the same workspace. Then try `Brief me on modelcontextprotocol/typescript-sdk.` in Studio. [`test/repo-brief.test.ts`](./test/repo-brief.test.ts) runs the same turn against an in-process Runtime, with a stub model, a fake DeepWiki and the tools service's MCP servers.
+The writer's shell needs a sandbox, which its runtime section gives it, as for the [data analyst](#data-analyst-sandbox): open a session on the agent `repo-brief` (in Studio, pick it); the flow's session and its agents' sessions run on its sandbox. Then try `Brief me on modelcontextprotocol/typescript-sdk.` in Studio. [`test/repo-brief.test.ts`](./test/repo-brief.test.ts) runs the same turn against an in-process Runtime, with a stub model, a fake DeepWiki and the tools service's MCP servers.
 
 [`agents/repo-brief-folder/`](./agents/repo-brief-folder/) is the same agent and flow as an agent folder: 26 Markdown and JSON files. [`AGENT.md`](./agents/repo-brief-folder/AGENT.md) is the agent; its subagent [`agents/brief/`](./agents/repo-brief-folder/agents/brief/) is the flow, whose [`flow.json`](./agents/repo-brief-folder/agents/brief/flow.json) is the top of the tree and [`agents/research/flow.json`](./agents/repo-brief-folder/agents/brief/agents/research/flow.json) a sub-flow; both name their stages from the flow's one `agents/`, and the compiler nests them as the manifest needs. `npx nylorun check agents/repo-brief-folder` compiles it offline, and [`test/repo-brief-folder.test.ts`](./test/repo-brief-folder.test.ts) checks that it compiles to the manifest the TypeScript flow saves, apart from one instruction string per Markdown file and the agents' display names (a folder's `name` is its id). Its MCP servers reach the tools service at `http://localhost:3001`, `TOOLS_URL`'s default.
 
@@ -79,12 +79,12 @@ The writer's shell needs a sandbox, which its runtime section gives it, as for t
 - [`README.md`](./agents/triage/README.md) is kept with the version's source and is not part of the agent: changing only it publishes no new version.
 
 ```sh
-npm run triage                              # packFolder + agents.publishFolder, the workspace triage and a session
+npm run triage                              # packFolder + agents.publishFolder and a session
 npx nylorun check agents/triage             # compile it offline: every problem by file, line and column
 npx nylorun apply agents/triage --dry-run   # the plan and the compiled manifest, from the command line
 ```
 
-`npm run triage` ([`src/triage.ts`](./src/triage.ts), [`apply.ts`](./agents/triage/apply.ts)) publishes the folder, which the Runtime compiles and keeps as the version's source, makes the workspace `triage` and opens a session there; with `GITHUB_TOKEN` in `.env` it writes the token into the workspace's slot (else `npx nylorun workspaces secrets put triage GITHUB_TOKEN` with the token on standard input). Then try `Triage modelcontextprotocol/typescript-sdk#1` on the agent `triage`, in the workspace `triage`, in Studio. A typo is refused before anything is sent, named by file, line and column. [`test/triage.test.ts`](./test/triage.test.ts) checks both.
+`npm run triage` ([`src/triage.ts`](./src/triage.ts), [`apply.ts`](./agents/triage/apply.ts)) publishes the folder, which the Runtime compiles and keeps as the version's source, and opens a session on it; with `GITHUB_TOKEN` in `.env` it writes the token into the session's slot (else `npx nylorun sessions secrets put <session> GITHUB_TOKEN` with the token on standard input). Then try `Triage modelcontextprotocol/typescript-sdk#1` in that session, in Studio. A typo is refused before anything is sent, named by file, line and column. [`test/triage.test.ts`](./test/triage.test.ts) checks both.
 
 ## An agent in your web app (AG-UI)
 
@@ -107,7 +107,7 @@ const fetch = (request: Request) =>
   new URL(request.url).pathname === "/orders/mcp" ? tools(request) : agui.fetch(request);
 createServer(toNodeListener({ fetch })).listen(3000);
 await client.agents.publish({ agent: supportAgent("http://localhost:3000") }); // its MCP server's URL is this app's
-// Kind none: no sandbox. Each person's thread is a session on `support` in a workspace of its own.
+// Kind none: no sandbox. Each person's thread is a session of its own on `support`.
 ```
 
 Run it with the examples Tenant from `npm run dev` running:
@@ -160,12 +160,12 @@ Rules for a web backend:
   AG-UI events and nothing else; the handler calls the Runtime as each person
   (`client.as`), so people only reach their own threads, and any `Nylorun-*`
   header a browser sends is ignored.
-- Per-user keys (a user's GitHub token) go in that person's workspace
-  (`client.workspaces.secrets.put`), with `owner` set so only their
-  sessions may run in it ([Credentials](../docs/self-hosting/docker-compose.md#credentials)).
+- Per-user keys (a user's GitHub token) go in the secrets of that person's
+  sessions (`client.secrets.put`), opened with `ownerUserId` so only they reach
+  them ([Credentials](../docs/self-hosting/docker-compose.md#credentials)).
   Accounts that need the person's sign-in (their Drive) go through an MCP gateway
   ([Reaching a person's accounts](../docs/self-hosting/docker-compose.md#reaching-a-persons-accounts)).
-  A shared tool key is a secret of each workspace that needs it.
+  A shared tool key is a secret of each session that needs it.
 - The Runtime stays off the network: see
   [Serving people through an app server](../docs/self-hosting/docker-compose.md#serving-people-through-an-app-server).
 

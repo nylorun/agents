@@ -112,7 +112,7 @@ which are never part of the manifest.
 
 A plugin's URLs and headers are used as written: Agent Plugins expands no
 `${NAME}` placeholder, so no secret slot is derived from them. A server
-declared in TypeScript matches the workspace's secrets by URL. In an agent
+declared in TypeScript matches the session's secrets by URL. In an agent
 folder, give a plugin's server its slot in `AGENT.md`:
 `mcpServers: { github: { credential: GITHUB_TOKEN } }`.
 
