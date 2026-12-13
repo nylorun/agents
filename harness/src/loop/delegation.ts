@@ -16,6 +16,7 @@ import type { Invocation } from "./invocation.js";
 import { textFromOutput } from "./model/normalize.js";
 import { HostSuspension } from "./host-suspension.js";
 import type { LoopConfig } from "./config.js";
+import type { PromptTailHook } from "./model/project.js";
 
 /** How one agent used as a tool is built and journaled. Durable hosts supply their own. */
 export interface DelegationHost {
@@ -77,6 +78,8 @@ export interface ExecuteInternals {
   readonly pinnedAfterCompaction?: readonly string[];
   /** Turn start timestamp (ms since epoch) for deterministic cold-cache expiry checks. */
   readonly nowMs?: number;
+  /** Optional prompt tail hooks evaluated per model call without coupling the core loop to specific tools. */
+  readonly promptTails?: readonly PromptTailHook[];
 }
 
 /** Codes are curated: a child's provider error bodies never reach the parent's context. */

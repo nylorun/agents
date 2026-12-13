@@ -152,7 +152,12 @@ describe("planReminder", () => {
   it("ends the model call only when supplied via promptTails hook, and is never part of the transcript", () => {
     const transcript = [candidate("turn", plan()), ...bashSteps(PLAN_REMINDER_CALLS)];
     const plain = projectModelCall(request(transcript));
-    expect(JSON.stringify(plain.prompt)).not.toContain("Find the failing runs");
+    expect(plain.prompt.at(-1)?.kind).toBe("message");
+    expect(
+      plain.prompt.some(
+        (item) => item.kind === "context" && JSON.stringify(item.content).includes("you have made"),
+      ),
+    ).toBe(false);
 
     const call = projectModelCall(request(transcript), undefined, true, {
       promptTails: [planReminder],

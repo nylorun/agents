@@ -109,6 +109,17 @@ export async function execute(
         transcript: next,
       };
       await record();
+      if (invocation.delegated !== undefined && next[0]?.kind === "compaction") {
+        observe({
+          type: "subagent.compaction",
+          turnId,
+          stepId,
+          agent: invocation.delegated,
+          trigger: next[0].trigger,
+          tokensBefore: next[0].tokensBefore,
+          tokensAfter: next[0].tokensAfter,
+        });
+      }
       return true;
     };
     let arrivals: readonly InputEvent[] = [];
@@ -149,7 +160,18 @@ export async function execute(
           nextPromptGc?.coldBefore,
           compaction,
         );
-        if (coldPlan) nextPromptGc = { ...(nextPromptGc ?? {}), ...coldPlan };
+        if (coldPlan) {
+          nextPromptGc = { ...(nextPromptGc ?? {}), ...coldPlan };
+          observe({
+            type: "context.injected",
+            turnId,
+            kind: "prompt_gc",
+            source: "cold_cache_gc",
+            ...(coldPlan.coldSavedTokens !== undefined
+              ? { summary: `Saved ~${coldPlan.coldSavedTokens} tokens` }
+              : {}),
+          });
+        }
       }
       invocation.state = {
         ...invocation.state,
@@ -238,6 +260,16 @@ export async function execute(
               promptGc: { ...(invocation.state.promptGc ?? {}), ...maskPlan },
             };
             await record();
+            observe({
+              type: "context.injected",
+              turnId,
+              stepId,
+              kind: "prompt_gc",
+              source: "observation_masking",
+              ...(maskPlan.maskedSavedTokens !== undefined
+                ? { summary: `Saved ~${maskPlan.maskedSavedTokens} tokens` }
+                : {}),
+            });
             estimated = estimateTokens(
               invocation.state.transcript,
               turnId,
@@ -279,6 +311,7 @@ export async function execute(
         observe,
         output: agent.output,
         maskMinToolChars: compaction.maskMinToolChars,
+        ...(internals.promptTails?.length ? { promptTails: internals.promptTails } : {}),
       });
       signal.throwIfAborted();
       // The prompt did not fit: compact once and ask again with the same inputs.
@@ -341,6 +374,20 @@ export async function execute(
         return finish({ status: "completed", output: output });
       }
       const plan = result.output.plan;
+      for (const item of plan.immediateResults) {
+        if (item.kind === "failed") {
+          observe({
+            type: "tool.validation_failed",
+            turnId,
+            stepId,
+            callId: item.callId,
+            toolName: item.toolName,
+            code: item.code,
+            message: item.message,
+            ...(item.details?.issues ? { issues: item.details.issues } : {}),
+          });
+        }
+      }
       const calls: SavedToolCall[] = plan.executable.map((entry) => {
         const reference = agent.registry.reference(entry.definition);
         definitions.set(entry.invocationId, agent.registry.restore(reference));

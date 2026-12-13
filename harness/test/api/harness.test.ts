@@ -496,18 +496,29 @@ describe("a harness", () => {
     harnesses.push(harness);
     await harness.start();
 
-    const pendingOffers: Promise<void>[] = [];
     for (let i = 1; i <= DEFAULT_MAX_RUNS + 1; i += 1) {
-      pendingOffers.push(core.offer(start(), `t_cap_${i}`));
+      void core.offer(start(), `t_cap_${i}`);
     }
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    for (let t = 0; t < 100 && releaseAll.length < DEFAULT_MAX_RUNS; t += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     expect(harness.runs).toBe(DEFAULT_MAX_RUNS);
     expect(releaseAll).toHaveLength(DEFAULT_MAX_RUNS);
 
     for (const done of releaseAll.splice(0)) done();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    for (let t = 0; t < 100 && releaseAll.length < 1; t += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(releaseAll).toHaveLength(1);
     for (const done of releaseAll.splice(0)) done();
-    await Promise.all(pendingOffers);
+    for (
+      let t = 0;
+      t < 100 && (core.outputs.length < DEFAULT_MAX_RUNS + 1 || harness.runs > 0);
+      t += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(core.outputs).toHaveLength(DEFAULT_MAX_RUNS + 1);
     expect(harness.runs).toBe(0);
   });
 
@@ -529,7 +540,7 @@ describe("a harness", () => {
     harnesses.push(harness);
     await harness.start();
 
-    const firstOffer = core.offer(start(), "t_drain_1");
+    void core.offer(start(), "t_drain_1");
     await entered;
     const drainPromise = harness.drain(500);
     // New offers made after drain begins must not be leased.
@@ -538,7 +549,6 @@ describe("a harness", () => {
     expect(harness.runs).toBe(1);
     finishFirst();
     await drainPromise;
-    await firstOffer;
     expect(core.outputs[0]).toMatchObject(["turn.completed", { output: "finished cleanly" }]);
     expect(core.outputs).toHaveLength(1);
 
@@ -567,7 +577,9 @@ describe("a harness", () => {
     await harness2.drain(40);
     expect(aborted).toEqual(["shutdown"]);
     expect(
-      core2.calls.some(([method, params]) => method === "lease.release" && params.reason === "shutdown"),
+      core2.calls.some(
+        ([method, params]) => method === "lease.release" && params.reason === "shutdown",
+      ),
     ).toBe(true);
   });
 
@@ -641,36 +653,62 @@ describe("a harness", () => {
     let scoutStep = 0;
     await harnessFor(
       core,
-      executors(async (effect) => {
-        if (effect.purpose === "summary") {
-          return { output: [{ type: "text", text: "## Anchored Facts & Constraints\nK\n\n## Recent Progress & Next Steps\nD" }] };
-        }
-        if (effect.agent?.id === "scout") {
-          scoutStep += 1;
-          if (scoutStep === 1) {
+      executors(
+        async (effect) => {
+          if (effect.purpose === "summary") {
             return {
-              output: [{ type: "tool-call", id: "sc_1", name: "fetch_data", args: { text: "payload" } }],
-              usage: { inputTokens: 160, outputTokens: 20, totalTokens: 180 },
-              evidence: { extras: { contextWindow: 8_192, maxOutputTokens: 256 } },
+              output: [
+                {
+                  type: "text",
+                  text: "## Anchored Facts & Constraints\nK\n\n## Recent Progress & Next Steps\nD",
+                },
+              ],
             };
           }
-          return { output: [{ type: "text", text: "Scout finished cleanly." }] };
-        }
-        rootStep += 1;
-        if (rootStep === 1) {
-          return {
-            output: [{ type: "tool-call", id: "bad_args", name: "ping", args: { count: "wrong" } as never }],
-          };
-        }
-        if (rootStep === 2) {
-          return {
-            output: [{ type: "tool-call", id: "del_1", name: "scout", args: { task: "Check scout logs." } }],
-          };
-        }
-        return { output: [{ type: "text", text: "All finished." }] };
-      }, {
-        tool: async () => ({ kind: "completed", output: "ROW ".repeat(150) }),
-      }),
+          if (effect.agent?.id === "scout") {
+            scoutStep += 1;
+            if (scoutStep === 1) {
+              return {
+                output: [
+                  { type: "tool-call", id: "sc_1", name: "fetch_data", args: { text: "payload" } },
+                ],
+                usage: { inputTokens: 160, outputTokens: 20, totalTokens: 180 },
+                evidence: { extras: { contextWindow: 8_192, maxOutputTokens: 256 } },
+              };
+            }
+            return { output: [{ type: "text", text: "Scout finished cleanly." }] };
+          }
+          rootStep += 1;
+          if (rootStep === 1) {
+            return {
+              output: [
+                {
+                  type: "tool-call",
+                  id: "bad_args",
+                  name: "ping",
+                  args: { count: "wrong" } as never,
+                },
+              ],
+            };
+          }
+          if (rootStep === 2) {
+            return {
+              output: [
+                {
+                  type: "tool-call",
+                  id: "del_1",
+                  name: "scout",
+                  args: { task: "Check scout logs." },
+                },
+              ],
+            };
+          }
+          return { output: [{ type: "text", text: "All finished." }] };
+        },
+        {
+          tool: async () => ({ kind: "completed", output: "ROW ".repeat(150) }),
+        },
+      ),
     );
 
     const cp = createDurableCheckpoint({
@@ -695,7 +733,9 @@ describe("a harness", () => {
     );
 
     const eventIndices = core.calls
-      .map(([method, params], index) => (method === "event" ? { index, type: params.type, payload: params.payload } : null))
+      .map(([method, params], index) =>
+        method === "event" ? { index, type: params.type, payload: params.payload } : null,
+      )
       .filter((x): x is { index: number; type: string; payload: any } => x !== null);
     const completedIndex = core.calls.findIndex(([method]) => method === "turn.completed");
     expect(completedIndex).toBeGreaterThan(0);
@@ -707,7 +747,9 @@ describe("a harness", () => {
       eventIndices.some((c) => c.type === "context.injected" && c.payload.kind === "pinned"),
     ).toBe(true);
     expect(
-      eventIndices.some((c) => c.type === "context.injected" && c.payload.kind === "message_context"),
+      eventIndices.some(
+        (c) => c.type === "context.injected" && c.payload.kind === "message_context",
+      ),
     ).toBe(true);
     expect(
       eventIndices.some(

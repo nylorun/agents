@@ -61,6 +61,7 @@ import {
   assistantMessage,
   modelFailed,
   modelOutcomeFacts,
+  reasoningSummary,
 } from "../tenant/transcript.js";
 import { abortKind } from "../tenant/worker.js";
 import { redactTokens } from "./redact.js";
@@ -620,7 +621,7 @@ export async function recordOutcome(
         ? modelOutcomeFacts(effectId, effect, await t.modelUsageOf(effectId))
         : undefined;
     if (failed) await t.event(s.id, request.turnId, "model.failed", { ...failed, ...facts }, writer);
-    if (transcript)
+    if (transcript) {
       await t.event(
         s.id,
         request.turnId,
@@ -628,6 +629,17 @@ export async function recordOutcome(
         { ...transcript, ...facts } as EventPayload<"message.assistant">,
         writer
       );
+      const reasoning = reasoningSummary(request, value);
+      if (reasoning) {
+        await t.event(
+          s.id,
+          request.turnId,
+          "reasoning.summary",
+          reasoning as EventPayload<"reasoning.summary">,
+          writer
+        );
+      }
+    }
     return { status: "completed" as const, outcome: effect.outcome };
   });
 }

@@ -1308,6 +1308,7 @@ each option left out is the engine's own default, listed with `createHarness` in
 
 | Setting | Engine default | What it sets |
 | --- | --- | --- |
+| `engine.maxRuns` | 64 | Runs held at once by a harness process |
 | `engine.transcriptCacheMb` | 256 | The transcript cache's budget, in MiB |
 | `engine.artifactPageBytes` | 32 KiB | The most bytes one `read_artifact` page holds |
 | `engine.skillReadBytes` | 10 MiB | The most bytes of one skill file read into the model's context |

@@ -16,7 +16,6 @@ import { outputSchemaInstruction } from "@nylorun/core/engine";
 import { summaryPrompt } from "../compaction/index.js";
 import { maskedToolOutput, type PromptGcState } from "../compaction/mask.js";
 import { contextItemsOf } from "../step/step-context.js";
-import { planReminder } from "./plan-reminder.js";
 import {
   FILES_MESSAGE_HEADER,
   fileKeyOf,
@@ -25,10 +24,12 @@ import {
   type LiveFile,
 } from "./files.js";
 
+export type PromptTailHook = (request: ModelRequest) => string | undefined;
+
 export interface ProjectModelCallOptions {
   readonly promptGc?: PromptGcState;
   readonly maskMinToolChars?: number;
-  readonly omitPlanReminder?: boolean;
+  readonly promptTails?: readonly PromptTailHook[];
 }
 
 /**
@@ -116,7 +117,7 @@ export function projectModelCall(
       !(isMessageContext && projectedTurnInputContext)
         ? projectContext(request.context)
         : []),
-      ...(options?.omitPlanReminder ? [] : projectPlanReminder(request)),
+      ...projectPromptTails(request, options?.promptTails),
     ]),
     tools: Object.freeze(
       request.configuration.tools.map((tool): ModelCallTool =>
@@ -186,12 +187,18 @@ export function schemaInstruction(schema: NonNullable<ModelRequest["outputSchema
   return outputSchemaInstruction(schema);
 }
 
-/** The reminder to keep the plan, last, when the turn's plan has fallen behind (`planReminder`). */
-function projectPlanReminder(request: ModelRequest): readonly PromptItem[] {
-  const reminder = planReminder(request);
-  return reminder === undefined
-    ? []
-    : [freezeItem({ kind: "context", role: "user", content: [textPart(reminder)] })];
+/** Generic non-persisted prompt tail messages injected by plugins via `PromptTailHook`. */
+function projectPromptTails(
+  request: ModelRequest,
+  hooks?: readonly PromptTailHook[],
+): readonly PromptItem[] {
+  if (!hooks || hooks.length === 0) return [];
+  const items: PromptItem[] = [];
+  for (const hook of hooks) {
+    const text = hook(request);
+    if (text) items.push(freezeItem({ kind: "context", role: "user", content: [textPart(text)] }));
+  }
+  return items;
 }
 
 function projectContext(context: ContextSnapshot): readonly PromptItem[] {

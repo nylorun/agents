@@ -1,6 +1,6 @@
 # The engine's own tools
 
-The tools, and the text the model reads with them, that the engine adds to an agent beside the agent's own: sandbox, skills, artifacts, memory, plan, connections, wakes, the session's MCP tools, tool search, media reads and the outputs folder. Each is named and described in `@nylorun/core/engine` and run here, most of them through the host's effect seam. In a turn whose `nylorun` server lists `update_plan`, `ask` or `request_connection`, the Runtime serves that tool itself (a `runtime` call), with the definition the server lists, and our engine only offers it (`withRuntimeServerFacts`, `@nylorun/core/engine`; `../api/run.ts`).
+The tools, and the text the model reads with them, that the engine adds to an agent beside the agent's own: sandbox, skills, artifacts, memory, plan, connections, the session's MCP tools, tool search, media reads and the outputs folder. Each is named and described in `@nylorun/core/engine` and run here, most of them through the host's effect seam. In a turn whose `nylorun` server lists `update_plan`, `ask` or `request_connection`, the Runtime serves that tool itself (a `runtime` call), with the definition the server lists, and our engine only offers it (`withRuntimeServerFacts`, `@nylorun/core/engine`; `../api/run.ts`).
 
 ## Interface
 
@@ -8,10 +8,9 @@ The tools, and the text the model reads with them, that the engine adds to an ag
 - `read_artifact` and `save_artifact`: `artifactToolsFor`, `artifactInstructions`, `isArtifactTool`, `runArtifactTool`, `ArtifactToolOptions`, `ArtifactToolContext` (`artifacts.ts`).
 - `load_skill` and `read_skill_resource`: `skillCatalogText`, `formatSkillCatalog`, `skillFolderNote`, `skillTools`, `isSkillTool`, `runSkillTool`, `sandboxSkillsOf`, `sandboxPluginsOf`, `definitionFileChunks`, `mountSkills`, `SkillToolContext`, `SkillFiles` (`skills.ts`).
 - `memory`: `memoryTool`, `memoryIndexBlock` (`memory.ts`).
-- `update_plan`: `planTool`, `isPlanTool`, `planOf`, `runPlanTool`, `cut`, `PLAN_UPDATED`, `PlanToolContext` (`plan.ts`).
+- `update_plan`: `planTool`, `isPlanTool`, `planOf`, `runPlanTool`, `cut`, `PLAN_UPDATED`, `planReminder`, `PLAN_REMINDER_CALLS`, `PlanToolContext` (`plan.ts`).
 - `request_connection`: `connectionTool`, `isConnectionTool`, `connectedIn`, `runConnectionTool` (`connection.ts`).
 - `ask`: `isAskTool`, `runAskTool` (`ask.ts`).
-- `schedule_wake`: `wakeTool` (`wake.ts`).
 - The session's MCP tools: `mcpToolSet`, `mcpToolName`, `mcpToolNames`, `mcpToolKey`, `mcpToolConfigOf`, `DEFAULT_MCP_TOOL_CONFIG`, `MODEL_TOOL_NAME_MAX`, `McpToolSet`, `McpLayout`, `McpRenamedTool`, `McpToolConfig` (`mcp.ts`, re-exported from `@nylorun/core/engine`).
 - `tool_search` and `tool_call`: `runToolSearch`, `rank`, `tokens`, `isToolSearch`, `TOOL_SEARCH_TOOL`, `TOOL_CALL_TOOL`, `deferredToolsNote`, `deferredToolsTools`, `DeferredServerNote` (`tool-search.ts`).
 - Result shaping: `shapeToolOutcome`, `StepBudget`, `spillKey`, `resultBytes`, `mayNeedShaping`, `previewOf`, `cutMessage`, `toolResultConfigOf`, `DEFAULT_TOOL_RESULT_CONFIG`, `ShapeContext`, `Stored`, `ToolResultConfig` (`results.ts`).

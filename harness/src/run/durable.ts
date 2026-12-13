@@ -19,8 +19,14 @@ import {
   withPersonStartedSkills,
 } from "../tools/person-started.js";
 import type { FileContext } from "../loop/model/files.js";
+import type { PromptTailHook } from "../loop/model/project.js";
 import type { AgentManifest } from "@nylorun/core/define";
-import type { ExecutionInput, ExecutionState, RunResult } from "../types/execution.js";
+import type {
+  ExecutionEvent,
+  ExecutionInput,
+  ExecutionState,
+  RunResult,
+} from "../types/execution.js";
 import type { JsonObject, JsonValue } from "@nylorun/core/define";
 import type { Implementations } from "@nylorun/core/define";
 import type { EffectOutcome } from "@nylorun/core/contracts";
@@ -206,6 +212,10 @@ export async function runDurable(options: {
   files?: FileContext;
   /** The loop's settings (compaction, a failed child's partial output). Default `DEFAULT_LOOP_CONFIG`. */
   loop?: LoopConfig;
+  /** Optional observer for execution trace events emitted by the loop. */
+  onEvent?: (event: ExecutionEvent) => void | Promise<void>;
+  /** Prompt-tail hooks evaluated against each step's request without mutating core state. */
+  promptTails?: readonly PromptTailHook[];
 }): Promise<DurableResult> {
   // `hostedDefinition` checks the manifest against AgentManifestSchema (`agentFrom`).
   const { manifest, checkpoint, host } = options;
@@ -496,6 +506,7 @@ export async function runDurable(options: {
           onModelCall: modelCall(),
           ...(options.model === undefined ? {} : { model: options.model }),
           ...(options.files === undefined ? {} : { files: options.files }),
+          ...(options.onEvent ? { onEvent: options.onEvent } : {}),
         },
         {
           delegation,
@@ -505,6 +516,7 @@ export async function runDurable(options: {
           ...(options.loop ? { loop: options.loop } : {}),
           ...(options.pinned !== undefined ? { pinnedAfterCompaction: options.pinned } : {}),
           ...(checkpoint.startedAt !== undefined ? { nowMs: checkpoint.startedAt } : {}),
+          ...(options.promptTails?.length ? { promptTails: options.promptTails } : {}),
         },
       ),
     );

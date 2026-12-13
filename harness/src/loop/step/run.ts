@@ -10,7 +10,7 @@ import { HarnessError, isHarnessError, isModelFailureOutcome } from "@nylorun/co
 import { copyJson } from "@nylorun/core/define";
 import type { ObserveEmit } from "../observe.js";
 import { StepContext } from "./step-context.js";
-import { liveFilesOf, projectModelCall } from "../model/project.js";
+import { liveFilesOf, projectModelCall, type PromptTailHook } from "../model/project.js";
 import { representFiles } from "../model/files.js";
 import { structuredAnswer } from "../model/json-answer.js";
 import { resolveModelRequest } from "./resolve.js";
@@ -41,6 +41,7 @@ export async function runStep(input: {
   info?: unknown;
   output?: TurnOutputContract;
   maskMinToolChars?: number;
+  promptTails?: readonly PromptTailHook[];
 }): Promise<StepRunResult> {
   let requestedModelId: string | undefined;
   let modelInvocationId: string | undefined;
@@ -100,9 +101,25 @@ export async function runStep(input: {
       input.agent.files,
       input.signal,
     );
+    const tailTexts: string[] = [];
+    for (const hook of input.promptTails ?? []) {
+      const text = hook(request);
+      if (text) {
+        tailTexts.push(text);
+        input.observe(() => ({
+          type: "context.injected",
+          turnId: input.turnId,
+          stepId: input.stepId,
+          kind: "plan_reminder",
+          bytes: new TextEncoder().encode(text).byteLength,
+          summary: text.slice(0, 160),
+        }));
+      }
+    }
     const call = projectModelCall(request, files, readable, {
       promptGc: input.state.promptGc,
       ...(input.maskMinToolChars === undefined ? {} : { maskMinToolChars: input.maskMinToolChars }),
+      ...(tailTexts.length ? { promptTails: tailTexts.map((text) => () => text) } : {}),
     });
     const invocationId = createId("invocation");
     modelInvocationId = invocationId;

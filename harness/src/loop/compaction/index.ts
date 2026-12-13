@@ -376,7 +376,6 @@ export async function compact(
     const baseCall = projectModelCall(prefixRequest, represented, readable, {
       promptGc: input.prefix.promptGc,
       maskMinToolChars: config.maskMinToolChars,
-      omitPlanReminder: true,
     });
     const askText = `${PREFIX_INSTRUCTION}\n\n${FORMAT}`;
     const estTokens = Math.ceil(

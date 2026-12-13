@@ -570,6 +570,8 @@ export const HostTuningSchema = z
      */
     engine: z
       .strictObject({
+        /** Runs held at once by a harness process (default 64). */
+        maxRuns: positiveInt().optional(),
         /** The transcript cache's budget, in MiB. */
         transcriptCacheMb: positiveInt().optional(),
         /** The most bytes one `read_artifact` page holds. */
