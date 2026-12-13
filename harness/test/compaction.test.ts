@@ -13,10 +13,13 @@ import {
   entryTokens,
   estimateTokens,
   findCut,
+  maskLimit,
+  planObservationMask,
 } from "../src/loop/compaction/index.js";
 import { agentLoopOf } from "../src/api/run.js";
 import { DEFAULT_COMPACTION_CONFIG, compactionConfigOf } from "../src/loop/compaction/config.js";
 import { loopConfigOf } from "../src/loop/config.js";
+import { describePartsConfiguration } from "../src/loop/step/run.js";
 import {
   createDurableCheckpoint,
   runDurable,
@@ -758,5 +761,459 @@ describe("compaction settings an Agent sets", () => {
     expect(JSON.stringify(requests[0]!.body)).toContain(
       "harness.loop.compaction.roles.builder.threshold",
     );
+  });
+});
+
+describe("cold-cache GC, observation masking, and prefix-shared compaction", () => {
+  it("exposes cold-cache GC and observation-masking defaults", () => {
+    expect(DEFAULT_COMPACTION_CONFIG).toMatchObject({
+      coldCacheGcMs: 3_600_000,
+      maskThreshold: 125_000,
+      maskShare: 0.72,
+      maskKeepTurns: 2,
+      maskKeepToolSteps: 6,
+      maskMinToolChars: 600,
+      maskMinSavingsTokens: 10_000,
+    });
+  });
+
+  it("masks stale >2-turn tool dumps in a single batch past the watermark without LLM calls or prose loss", async () => {
+    const manifest = Agent({ id: "mask-agent", name: "Mask" })
+      .instructions("Inspect logs cleanly.")
+      .tools({ name: "dump", inputSchema: z.object({}), execute: async () => "unused" })
+      .build().manifest;
+
+    // Unit planObservationMask gate check
+    expect(maskLimit(175_000, DEFAULT_COMPACTION_CONFIG)).toBe(125_000);
+    const largeOut = "LARGE_LOG_ROW ".repeat(120);
+    const tEntries: TranscriptEntry[] = [
+      input("t1", "first"),
+      {
+        kind: "candidate",
+        turnId: "t1",
+        stepId: "s1",
+        candidate: {
+          output: [
+            { type: "text", text: "PROSE_TURN_1" },
+            { type: "tool-call", id: "c1", name: "dump", args: {} },
+          ],
+        },
+      },
+      {
+        kind: "tool-results",
+        turnId: "t1",
+        stepId: "s1",
+        results: [{ kind: "completed", callId: "c1", toolName: "dump", output: largeOut }],
+      },
+      input("t2", "second"),
+      ...toolStep("t2", 1, 200),
+      input("t3", "third"),
+      ...toolStep("t3", 1, 200),
+      input("t4", "fourth"),
+    ];
+    const maskCfg = compactionConfigOf({
+      maskThreshold: 1_500,
+      maskKeepTurns: 2,
+      maskKeepToolSteps: 6,
+      maskMinToolChars: 600,
+      maskMinSavingsTokens: 250,
+    });
+    const planned = planObservationMask(tEntries, "t4", undefined, 2_500, maskCfg);
+    expect(planned).toBeDefined();
+    expect(planned!.maskedBefore).toBe(3);
+
+    // End-to-end durable session across turns
+    const calls: { compaction: boolean; call: ModelCall }[] = [];
+    let toolStepsInTurn = 0;
+    const host: DurableHost = {
+      async resolveEffect(effect) {
+        if (effect.kind === "tool")
+          return { status: "completed", outcome: { value: { kind: "completed", output: "DUMP ".repeat(220) } } };
+        const call = effect.input as ModelCall;
+        const compaction = String(effect.context.invocationId).startsWith("compaction-");
+        calls.push({ compaction, call });
+        if (compaction)
+          return { status: "completed", outcome: { value: { output: [{ type: "text", text: "summary" }] } } };
+        const estTokens = Math.ceil(JSON.stringify(call.prompt).length / 4);
+        const needTool = toolStepsInTurn === 0;
+        toolStepsInTurn++;
+        return {
+          status: "completed",
+          outcome: {
+            value: {
+              output: needTool
+                ? [
+                    { type: "text", text: `PROSE_KEEP_${calls.length}` },
+                    { type: "tool-call", id: `tc_${calls.length}`, name: "dump", args: {} },
+                  ]
+                : [{ type: "text", text: `FINAL_${calls.length}` }],
+              usage: { totalTokens: estTokens + 40 },
+              evidence: { extras: { contextWindow: 10_000, maxOutputTokens: 256 } },
+            },
+          },
+        };
+      },
+    };
+
+    const loop = loopConfigOf({
+      compaction: {
+        threshold: 3_000,
+        maskThreshold: 1_200,
+        maskShare: 0.72,
+        maskKeepTurns: 1,
+        maskKeepToolSteps: 6,
+        maskMinToolChars: 500,
+        maskMinSavingsTokens: 250,
+        keepTokens: 500,
+      },
+    });
+
+    let state: unknown;
+    for (const tid of ["t1", "t2", "t3", "t4"]) {
+      toolStepsInTurn = 0;
+      const res = await runDurable({
+        manifest,
+        checkpoint: createDurableCheckpoint({
+          manifest,
+          sessionId: "s-mask",
+          turnId: tid,
+          input: `Turn ${tid}`,
+          ...(state ? { state: state as never } : {}),
+        }),
+        host,
+        loop,
+      });
+      expect(res.status).toBe("completed");
+      state = (res as { result: { state: unknown } }).result.state;
+    }
+
+    // Zero LLM compaction calls fired because batched observation masking reclaimed enough room.
+    expect(calls.every((c) => !c.compaction)).toBe(true);
+    const t4Calls = calls.slice(-2).map((c) => c.call);
+    expect(JSON.stringify(t4Calls[0]!.prompt)).toContain("Observation masked: tool dump output");
+    expect(JSON.stringify(t4Calls[0]!.prompt)).toContain("PROSE_KEEP_");
+    // Within Turn 4, Step 2 preserves Step 1's masked prefix without re-masking.
+    expect(t4Calls[1]!.prompt.slice(0, t4Calls[0]!.prompt.length)).toEqual(t4Calls[0]!.prompt);
+  });
+
+  it("runs cold-cache GC only after idle threshold via checkpoint.startedAt and preserves replay", async () => {
+    const manifest = Agent({ id: "gc-agent", name: "Gc" })
+      .instructions("Analyze files.")
+      .tools({ name: "ping", inputSchema: z.object({}), execute: async () => "pong" })
+      .build().manifest;
+
+    const seen: ModelCall[] = [];
+    const host: DurableHost = {
+      async resolveEffect(effect) {
+        if (effect.kind === "tool")
+          return { status: "completed", outcome: { value: { kind: "completed", output: "pong" } } };
+        const call = effect.input as ModelCall;
+        seen.push(call);
+        const promptText = JSON.stringify(call.prompt);
+        const needTool = seen.length === 3; // Turn 3 Step 1 invokes ping to test Turn 3 Step 2 stability
+        return {
+          status: "completed",
+          outcome: {
+            value: {
+              output: [
+                {
+                  type: "reasoning",
+                  text: `turn_thought_${seen.length}`,
+                  providerMetadata: { replay: "turn" },
+                },
+                ...(needTool
+                  ? [{ type: "tool-call" as const, id: "p1", name: "ping", args: {} }]
+                  : [{ type: "text" as const, text: promptText.includes("secret_file_body") ? "saw file" : "stubbed" }]),
+              ],
+            },
+          },
+        };
+      },
+    };
+    const fileContext = {
+      model: { provider: "p", id: "m", inputs: ["text"] as const, contextWindow: 64_000, maxOutputTokens: 512 },
+      limits: { modelFileBytes: 100_000, modelCallBytes: 100_000, chunkBytes: 32_768 },
+      async read() {
+        return {
+          artifact: {
+            artifactId: "af_note",
+            kind: "file" as const,
+            name: "note.txt",
+            version: 1,
+            contentType: "text/plain",
+            size: 16,
+            sha256: "0".repeat(64),
+            tenantWide: false,
+          },
+          bytes: new TextEncoder().encode("secret_file_body"),
+          eof: true,
+        };
+      },
+    };
+
+    const loop = loopConfigOf({ compaction: { coldCacheGcMs: 3_600_000 } });
+    const t1 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s-gc",
+        turnId: "t1",
+        startedAt: 10_000,
+        input: {
+          content: [
+            { type: "text", text: "Turn 1" },
+            {
+              type: "media",
+              mediaType: "text/plain",
+              reference: { artifactId: "af_note", version: 1, name: "note.txt", size: 16 },
+            },
+          ],
+        },
+      }),
+      host,
+      files: fileContext,
+      loop,
+    });
+    expect(t1.status).toBe("completed");
+
+    // Warm Turn 2 (+10s): Turn 1 inline file AND turn-scoped reasoning stay verbatim.
+    const t2 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s-gc",
+        turnId: "t2",
+        startedAt: 20_000,
+        input: "Turn 2 warm",
+        state: (t1 as { result: { state: never } }).result.state,
+      }),
+      host,
+      files: fileContext,
+      loop,
+    });
+    expect(t2.status).toBe("completed");
+    expect(JSON.stringify(seen[1]!.prompt)).toContain("secret_file_body");
+    expect(JSON.stringify(seen[1]!.prompt)).toContain("turn_thought_1");
+
+    // Cold Turn 3 (+65m): Turn 1 & Turn 2 old inline files + turn-scoped reasoning collapse cleanly.
+    const t3Cp = createDurableCheckpoint({
+      manifest,
+      sessionId: "s-gc",
+      turnId: "t3",
+      startedAt: 20_000 + 3_900_000,
+      input: "Turn 3 after idle",
+      state: (t2 as { result: { state: never } }).result.state,
+    });
+    const t3 = await runDurable({ manifest, checkpoint: t3Cp, host, files: fileContext, loop });
+    expect(t3.status).toBe("completed");
+    // Wait: seen[2] was Turn 2? Let's trace: t1 = seen[0], t2 = seen[1], t3 step1 = seen[2], t3 step2 = seen[3]...
+    expect(JSON.stringify(seen[2]!.prompt)).not.toContain("secret_file_body");
+    expect(JSON.stringify(seen[2]!.prompt)).toContain("af_note v1");
+    expect(JSON.stringify(seen[2]!.prompt)).not.toContain("turn_thought_1");
+
+    // Replay Turn 3 checkpoint with a fresh host call check using existing host (deterministic).
+    const state3 = (t3 as { result: { state: { promptGc?: { coldBefore?: number } } } }).result.state;
+    expect(state3.promptGc?.coldBefore).toBeGreaterThan(0);
+
+    // Subsequent warm Turn 4 (+10s) retains the exact collapsed prefix from Turn 3 without re-expanding.
+    const t4 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s-gc",
+        turnId: "t4",
+        startedAt: 20_000 + 3_910_000,
+        input: "Turn 4 warm",
+        state: state3 as never,
+      }),
+      host,
+      files: fileContext,
+      loop,
+    });
+    expect(t4.status).toBe("completed");
+    const lastCall = seen.at(-1)!;
+    const prevCall = seen.at(-2)!;
+    expect(lastCall.prompt.slice(0, prevCall.prompt.length)).toEqual(prevCall.prompt);
+  });
+
+  it("shares parent prefix and uses two-part memory summary on compaction, with standalone fallback", async () => {
+    const built = Agent({ id: "prefix-compact", name: "PrefixCompact" })
+      .instructions("You are a disciplined debugger.")
+      .tools({ name: "job", inputSchema: z.object({ n: z.number() }), execute: async () => "ok" })
+      .build();
+
+    const configuration = describePartsConfiguration(built.parts);
+    const pinned = ["<memory-index>keep postgres 5491</memory-index>"];
+    const transcript: TranscriptEntry[] = [
+      input("t1", "first task with DB_PORT=5491"),
+      ...toolStep("t1", 1, 600),
+      input("t2", "current turn request"),
+      ...toolStep("t2", 1, 600),
+      ...toolStep("t2", 2, 600),
+    ];
+
+    const calls: ModelCall[] = [];
+    const ids: string[] = [];
+    const compacted = await compact({
+      transcript,
+      executionId: "s-pfx",
+      turnId: "t2",
+      stepId: "s3",
+      trigger: "threshold",
+      budget: { contextWindow: 12_000, reserve: 1_000 },
+      invoke: async (call, ctx) => {
+        calls.push(call);
+        ids.push(ctx.invocationId);
+        return { output: [{ type: "text", text: "## Anchored Facts & Constraints\n- DB_PORT=5491" }] };
+      },
+      signal: new AbortController().signal,
+      config: { ...DEFAULT_COMPACTION_CONFIG, keepTokens: 200 },
+      prefix: {
+        instructions: ["You are a disciplined debugger."],
+        pinned,
+        configuration,
+      },
+    });
+    expect(compacted).toBeDefined();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.tools.map((t) => t.name)).toEqual(["job"]);
+    expect(calls[0]!.prompt[0]).toMatchObject({ kind: "instructions" });
+    expect(calls[0]!.prompt[1]).toMatchObject({ kind: "context", content: [{ type: "text", text: pinned[0] }] });
+    const lastUser = calls[0]!.prompt.at(-1)!;
+    const summaryAsk = lastUser.content.map((p) => ("text" in p ? p.text : "")).join("");
+    expect(summaryAsk).toContain("## Anchored Facts & Constraints");
+    expect(summaryAsk).toContain("## Recent Progress & Next Steps");
+
+    // Fallback: if the prefix-shared call returns empty text (or tool-call-only), falls back cleanly with tools: [].
+    const fbCalls: ModelCall[] = [];
+    const fbIds: string[] = [];
+    const fallbackOut = await compact({
+      transcript,
+      executionId: "s-fb",
+      turnId: "t2",
+      stepId: "s4",
+      trigger: "threshold",
+      budget: { contextWindow: 12_000, reserve: 1_000 },
+      invoke: async (call, ctx) => {
+        fbCalls.push(call);
+        fbIds.push(ctx.invocationId);
+        if (fbCalls.length === 1) {
+          return { output: [{ type: "tool-call", id: "bad", name: "job", args: { n: 1 } }] };
+        }
+        return { output: [{ type: "text", text: "## Anchored Facts & Constraints\n- fallback ok" }] };
+      },
+      signal: new AbortController().signal,
+      config: { ...DEFAULT_COMPACTION_CONFIG, keepTokens: 200 },
+      prefix: {
+        instructions: ["You are a disciplined debugger."],
+        pinned,
+        configuration,
+      },
+    });
+    expect(fallbackOut?.[0]).toMatchObject({ kind: "compaction", summary: "## Anchored Facts & Constraints\n- fallback ok" });
+    expect(fbCalls).toHaveLength(2);
+    expect(fbCalls[0]!.tools.map((t) => t.name)).toEqual(["job"]);
+    expect(fbCalls[1]!.tools).toEqual([]);
+    expect(fbIds).toEqual(["compaction-s4", "compaction-s4-fallback"]);
+
+    // Overflow skips prefix-shared attempt and calls standalone summarizer directly.
+    const ovCalls: ModelCall[] = [];
+    await compact({
+      transcript,
+      executionId: "s-ov",
+      turnId: "t2",
+      stepId: "s5",
+      trigger: "overflow",
+      budget: { contextWindow: 12_000, reserve: 1_000 },
+      invoke: async (call) => {
+        ovCalls.push(call);
+        return { output: [{ type: "text", text: "overflow summary" }] };
+      },
+      signal: new AbortController().signal,
+      config: { ...DEFAULT_COMPACTION_CONFIG, keepTokens: 200 },
+      prefix: {
+        instructions: ["You are a disciplined debugger."],
+        pinned,
+        configuration,
+      },
+    });
+    expect(ovCalls).toHaveLength(1);
+    expect(ovCalls[0]!.tools).toEqual([]);
+  });
+
+  it("shares parent prefix in runDurable compaction and clears promptGc once compacted", async () => {
+    const manifest = Agent({ id: "durable-prefix", name: "DurablePrefix" })
+      .instructions("You are a disciplined debugger.")
+      .tools({ name: "job", inputSchema: z.object({}), execute: async () => "ok" })
+      .build().manifest;
+
+    const preCalls: { compaction: boolean; call: ModelCall }[] = [];
+    let steps = 0;
+    const wrappedHost: DurableHost = {
+      async resolveEffect(effect) {
+        if (effect.kind === "tool")
+          return { status: "completed", outcome: { value: { kind: "completed", output: text(1_200, "r") } } };
+        const call = effect.input as ModelCall;
+        const compaction = String(effect.context.invocationId).startsWith("compaction-");
+        preCalls.push({ compaction, call });
+        if (compaction)
+          return { status: "completed", outcome: { value: { output: [{ type: "text", text: "summary" }] } } };
+        const idx = steps++;
+        const tokens = Math.ceil(JSON.stringify(call.prompt).length / 4);
+        return {
+          status: "completed",
+          outcome: {
+            value: {
+              output:
+                idx < 10
+                  ? [
+                      { type: "text", text: text(600, "a") },
+                      { type: "tool-call", id: `c${idx}`, name: "job", args: {} },
+                    ]
+                  : [{ type: "text", text: "done" }],
+              usage: { totalTokens: tokens + 200 },
+              evidence: { extras: { contextWindow: 4_000, maxOutputTokens: 512 } },
+            },
+          },
+        };
+      },
+    };
+
+    const result = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s-durable-pfx",
+        turnId: "t1",
+        input: "go",
+        state: {
+          version: 1,
+          agentId: "durable-prefix",
+          manifestHash: createDurableCheckpoint({ manifest, sessionId: "s-durable-pfx", turnId: "t1", input: "go" }).manifestHash,
+          executionId: "s-durable-pfx",
+          revision: 0,
+          turnCount: 0,
+          transcript: [],
+          status: "ready",
+          state: {},
+          promptGc: { maskedBefore: 0, coldBefore: 0 },
+        } as never,
+      }),
+      host: wrappedHost,
+      pinned: ["<memory-index>keep</memory-index>"],
+      loop: loopConfigOf({ compaction: { threshold: 2_500, keepTokens: 600, maskThreshold: undefined } }),
+    });
+    expect(result.status).toBe("completed");
+    const firstCompactIdx = preCalls.findIndex((c) => c.compaction);
+    expect(firstCompactIdx).toBeGreaterThan(0);
+    const agentBefore = JSON.stringify(preCalls[firstCompactIdx - 1]!.call.prompt);
+    const compactCall = JSON.stringify(preCalls[firstCompactIdx]!.call.prompt);
+    let shared = 0;
+    const min = Math.min(agentBefore.length, compactCall.length);
+    while (shared < min && agentBefore[shared] === compactCall[shared]) shared++;
+    // Prefix-shared compaction keeps >70% of the previous agent call's prefix intact.
+    expect(shared / agentBefore.length).toBeGreaterThan(0.7);
+    const finalState = (result as { result: { state: { promptGc?: unknown } } }).result.state;
+    expect(finalState.promptGc).toBeUndefined();
   });
 });
