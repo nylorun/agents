@@ -10,7 +10,13 @@
  * it itself: a `turn.start` with `engine: "flow"`, which the schema still allows and no Runtime of
  * this version sends, fails with `execution.invalid-input`.
  */
-import { startedSkillsOf, withPersonStartedSkills } from "../tools/person-started.js";
+import {
+  startedSkillsCatalogBlock,
+  startedSkillsOf,
+  withPersonStartedSkills,
+} from "../tools/person-started.js";
+import { planReminder } from "../tools/plan.js";
+import type { ExecutionEvent } from "../types/execution.js";
 import {
   fromBase64,
   type CompactionFacts,
@@ -19,6 +25,7 @@ import {
   withTranscript,
   type HarnessChannel,
   type OutputMethod,
+  type ParamsOf,
   type TurnOutput,
   type TurnStatus,
 } from "@nylorun/core/harness-api";
@@ -65,6 +72,19 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
   let transcript: readonly unknown[] = [];
   let output: TurnOutput;
   let after: readonly unknown[] | undefined;
+  const pendingClaims: Promise<unknown>[] = [];
+  const claimEvent = (type: ParamsOf<"event">["type"], payload: Record<string, unknown>) => {
+    const claim = ctx.channel
+      .request("event", {
+        runId,
+        sessionId,
+        turnId: run.grant.turnId,
+        type,
+        payload,
+      })
+      .catch(() => undefined);
+    pendingClaims.push(claim);
+  };
   try {
     if (start.engine === "flow")
       throw new HarnessError(
@@ -116,13 +136,11 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
     // The triggers the agent sets up itself: the version declares `harness.engine.triggers`,
     // for the root agent only.
     const triggers = start.engine === "agent" && start.agent?.triggers === true;
-    // Skills only a person starts: the root's turn offers those its input names, a subagent none.
-    const started = startedSkillsOf(checkpoint.input);
     // The Runtime's own tools keep our engine's names and order, with the definitions the turn's
     // `nylorun` server lists, so the Runtime decides what the model reads of them.
     const engineTools = (agent: AgentManifest) => {
       const projected = engineToolsFor(
-        withPersonStartedSkills(agent, agent.id === rootId ? started : undefined),
+        agent.id === rootId ? agent : withPersonStartedSkills(agent, undefined),
         start.agent,
         ctx.engine,
         memory && {
@@ -168,6 +186,38 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
           payload: diagnostic,
         })
         .catch(() => undefined);
+    const isFreshStart =
+      start.engine === "agent" && checkpoint.segment === 0 && start.outcomes.length === 0;
+    if (isFreshStart) {
+      if (memory?.index !== undefined && (!checkpoint.state?.pinned || memory.refresh === true)) {
+        const pinnedBlock = memoryIndexBlock({ index: memory.index, truncated: memory.truncated });
+        claimEvent("context.injected", {
+          kind: "pinned",
+          source: "memory.index",
+          bytes: Buffer.byteLength(pinnedBlock, "utf8"),
+        });
+      }
+      const messageContext = messageContextItemsOf(checkpoint.input);
+      if (messageContext.length > 0) {
+        claimEvent("context.injected", {
+          kind: "message_context",
+          count: messageContext.length,
+          bytes: Buffer.byteLength(JSON.stringify(messageContext), "utf8"),
+        });
+      }
+      const startedSkills = startedSkillsOf(checkpoint.input);
+      const startedCatalog = startedSkillsCatalogBlock(
+        start.manifest as AgentManifest,
+        startedSkills,
+      );
+      if (startedCatalog !== undefined) {
+        claimEvent("context.injected", {
+          kind: "skills",
+          count: startedSkills.size,
+          bytes: Buffer.byteLength(startedCatalog, "utf8"),
+        });
+      }
+    }
     const host = apiHost(ctx.channel, ctx.executors, run, ctx.engine, mcp);
     const result: EngineResult = await runDurable({
       manifest: start.manifest as AgentManifest,
@@ -190,6 +240,38 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
       ...(start.model ? { model: start.model } : {}),
       files: filesOf(ctx, run, start, (start.manifest as AgentManifest).engine),
       loop: await agentLoopOf(ctx, run, sessionId, start),
+      promptTails: [planReminder],
+      onEvent(event: ExecutionEvent) {
+        if (event.type === "context.injected") {
+          claimEvent("context.injected", {
+            kind: event.kind,
+            ...(event.stepId ? { stepId: event.stepId } : {}),
+            ...(event.source ? { source: event.source } : {}),
+            ...(event.count !== undefined ? { count: event.count } : {}),
+            ...(event.bytes !== undefined ? { bytes: event.bytes } : {}),
+            ...(event.summary ? { summary: event.summary } : {}),
+            ...(event.agent ? { agent: event.agent } : {}),
+          });
+        } else if (event.type === "tool.validation_failed") {
+          claimEvent("tool.validation_failed", {
+            callId: event.callId,
+            toolName: event.toolName,
+            code: event.code,
+            message: event.message,
+            stepId: event.stepId,
+            ...(event.issues ? { issues: event.issues } : {}),
+            ...(event.agent ? { agent: event.agent } : {}),
+          });
+        } else if (event.type === "subagent.compaction") {
+          claimEvent("subagent.compaction", {
+            agent: event.agent,
+            trigger: event.trigger,
+            tokensBefore: event.tokensBefore,
+            tokensAfter: event.tokensAfter,
+            stepId: event.stepId,
+          });
+        }
+      },
     });
     // Our engine's outputs folder: saved before the turn ends, while the run is held, for
     // a root agent that declares nothing or declares `engine.outputs`.
@@ -224,6 +306,7 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
     await ctx.channel.request("lease.release", { runId, reason: kind }).catch(() => undefined);
     return;
   }
+  await Promise.allSettled(pendingClaims);
   const status = output.status;
   const settled = await ctx.channel
     .request(status ? METHODS[status] : "turn.failed", output)
@@ -426,4 +509,17 @@ export async function agentLoopOf(
       .catch(() => undefined);
   const compaction = { ...base.compaction, ...own, ...forRole };
   return Object.freeze({ ...base, compaction: Object.freeze(compaction) });
+}
+
+function messageContextItemsOf(input: unknown): readonly unknown[] {
+  if (!input || typeof input !== "object") return [];
+  const item = input as {
+    kind?: unknown;
+    messages?: unknown;
+    metadata?: { context?: unknown };
+  };
+  if (item.kind === "messages" && Array.isArray(item.messages)) {
+    return item.messages.flatMap((entry) => messageContextItemsOf(entry));
+  }
+  return Array.isArray(item.metadata?.context) ? item.metadata.context : [];
 }

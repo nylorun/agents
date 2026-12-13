@@ -5,10 +5,28 @@ import {
   type EffectTarget,
   type ModelDescriptor,
 } from "@nylorun/core/harness-api";
-import { engineFeaturesOf, type EngineTool } from "@nylorun/core/engine";
+import {
+  engineFeaturesOf,
+  LOAD_SKILL_TOOL,
+  pluginSkills,
+  READ_SKILL_RESOURCE_TOOL,
+  type EngineTool,
+} from "@nylorun/core/engine";
+import {
+  hasPersonStartedSkills,
+  startedSkillsCatalogBlock,
+  startedSkillsOf,
+  withPersonStartedSkills,
+} from "../tools/person-started.js";
 import type { FileContext } from "../loop/model/files.js";
+import type { PromptTailHook } from "../loop/model/project.js";
 import type { AgentManifest } from "@nylorun/core/define";
-import type { ExecutionInput, ExecutionState, RunResult } from "../types/execution.js";
+import type {
+  ExecutionEvent,
+  ExecutionInput,
+  ExecutionState,
+  RunResult,
+} from "../types/execution.js";
 import type { JsonObject, JsonValue } from "@nylorun/core/define";
 import type { Implementations } from "@nylorun/core/define";
 import type { EffectOutcome } from "@nylorun/core/contracts";
@@ -16,7 +34,7 @@ import type { AgentRef, ModelAdapter } from "@nylorun/core/define";
 import type { DelegationHost } from "../loop/delegation.js";
 import type { AgentDefinition } from "../definition/agent-definition.js";
 import { AgentManifestSchema, checkMemoryCall } from "@nylorun/core/contracts";
-import { agentFrom, withStoredHttpTarget } from "@nylorun/core/define";
+import { agentFrom, isModelFailureOutcome, withStoredHttpTarget } from "@nylorun/core/define";
 import { TOOL_CALL_TOOL } from "../tools/tool-search.js";
 import type { McpToolSet } from "../tools/mcp.js";
 import { definitionFor } from "../definition/agent-definition.js";
@@ -43,6 +61,8 @@ export interface DurableCheckpoint {
   readonly input: ExecutionInput;
   readonly state?: ExecutionState;
   readonly info?: JsonObject;
+  /** Turn start timestamp (ms since epoch) supplied by the host for idle cache GC. */
+  readonly startedAt?: number;
 }
 export interface HostEffect {
   readonly effectId: string;
@@ -123,6 +143,7 @@ export function createDurableCheckpoint(input: {
   state?: ExecutionState;
   info?: JsonObject;
   segment?: number;
+  startedAt?: number;
 }): DurableCheckpoint {
   AgentManifestSchema.parse(input.manifest);
   return {
@@ -135,6 +156,7 @@ export function createDurableCheckpoint(input: {
     input: input.input,
     ...(input.state ? { state: input.state } : {}),
     ...(input.info ? { info: input.info } : {}),
+    ...(input.startedAt === undefined ? {} : { startedAt: input.startedAt }),
   };
 }
 /** Deterministic reconstruction uses individually journaled effects, never a replayable whole loop.
@@ -162,8 +184,8 @@ export async function runDurable(options: {
   /**
    * Text to keep at the head of the conversation (`ExecutionState.pinned`): the memory index
    * block (`memoryIndexBlock`). The state keeps what it pinned at the session's first
-   * turn, and after a compaction takes this; without it, the state drops its pinned text. Not
-   * hashed.
+   * turn, and compaction refreshes it synchronously with this value; without it, the state
+   * drops its pinned text. Not hashed.
    */
   pinned?: readonly string[];
   /**
@@ -190,6 +212,10 @@ export async function runDurable(options: {
   files?: FileContext;
   /** The loop's settings (compaction, a failed child's partial output). Default `DEFAULT_LOOP_CONFIG`. */
   loop?: LoopConfig;
+  /** Optional observer for execution trace events emitted by the loop. */
+  onEvent?: (event: ExecutionEvent) => void | Promise<void>;
+  /** Prompt-tail hooks evaluated against each step's request without mutating core state. */
+  promptTails?: readonly PromptTailHook[];
 }): Promise<DurableResult> {
   // `hostedDefinition` checks the manifest against AgentManifestSchema (`agentFrom`).
   const { manifest, checkpoint, host } = options;
@@ -307,6 +333,7 @@ export async function runDurable(options: {
     });
   };
   const sessionTools = options.mcp?.tools ?? [];
+  const started = activeStartedSkills(checkpoint.input, checkpoint.state);
   /** Rebuild one agent from its manifest with every tool routed through host effects. */
   const hostedDefinition = (agent: AgentManifest, ref?: AgentRef): AgentDefinition => {
     const hostedTool = hostedTools(agent, ref);
@@ -318,6 +345,16 @@ export async function runDurable(options: {
     // Deferred tools stay out of the model's list; `tool_call` runs them.
     const owned = mine.filter((tool) => !tool.deferred);
     const deferred = new Map(mine.filter((tool) => tool.deferred).map((tool) => [tool.name, tool]));
+    const allowedSkillNames = hasPersonStartedSkills(agent)
+      ? new Set([
+          ...Object.keys(
+            withPersonStartedSkills(agent, ref === undefined ? started : undefined).skills ?? {},
+          ),
+          ...pluginSkills((agent.engine?.plugins ?? []).map((plugin) => plugin.name)).map(
+            (skill) => skill.name,
+          ),
+        ])
+      : undefined;
     const tools: Record<string, any> = {};
     // Agents used as tools are rebuilt from their manifest body; the engine runs them. An
     // author's code tool names no target, and an HTTP tool of a manifest saved before names its
@@ -334,13 +371,18 @@ export async function runDurable(options: {
         );
       else if (!tool.agent) tools[tool.name] = hostedTool(tool);
     // Our engine's own tools and the session's run as host effects too.
-    for (const tool of owned)
+    for (const tool of owned) {
+      const baseName = tool.effectName ?? tool.name;
       tools[tool.name] =
         tool.name === TOOL_CALL_TOOL
           ? deferredToolCall(tool, deferred, hostedTool)
           : tool.target?.kind === "runtime" && tool.target.operation === "memory"
             ? checkedMemoryTool(hostedTool(tool))
-            : hostedTool(tool);
+            : allowedSkillNames &&
+                (baseName === LOAD_SKILL_TOOL || baseName === READ_SKILL_RESOURCE_TOOL)
+              ? checkedSkillTool(hostedTool(tool), allowedSkillNames)
+              : hostedTool(tool);
+    }
     const implementations: Implementations = { tools };
     return definitionFor(
       agentFrom(agent, implementations, {
@@ -352,16 +394,13 @@ export async function runDurable(options: {
       }),
     );
   };
-  /** The root agent's summary calls, in the order they were made: a compaction edit names them. */
+  /** The root agent's summary calls, in the order they completed: a compaction edit names them. */
   const summaries: string[] = [];
   const modelCall =
     (ref?: AgentRef): ModelAdapter =>
     async (call, ctx) => {
       const identity = scoped(ref, ctx.invocationId);
-      // A compaction of an agent used as a tool lives in our state, not the session's transcript.
-      if (ctx.compaction && !ref)
-        summaries.push(effectIdOf(checkpoint.turnId, checkpoint.segment, "model", identity));
-      return (
+      const outcome = (
         await effect(
           "model",
           call,
@@ -374,6 +413,10 @@ export async function runDurable(options: {
           },
         )
       ).value as any;
+      // Only successful root summary calls belong in the transcript's compaction edit.
+      if (ctx.compaction && !ref && !isModelFailureOutcome(outcome))
+        summaries.push(effectIdOf(checkpoint.turnId, checkpoint.segment, "model", identity));
+      return outcome;
     };
   const delegation: DelegationHost = {
     child: (delegate, ref) => ({
@@ -431,26 +474,39 @@ export async function runDurable(options: {
   // Manifest reconstruction must retain definition identity, including schemas and instructions.
   if (hosted.hash !== checkpoint.manifestHash)
     throw new HarnessError("execution.incompatible", "Reconstructed definition hash mismatch");
+  const initialState = withPinned(
+    withLayout(
+      checkpoint.state ?? initializeExecutionState(hosted, { executionId: checkpoint.sessionId }),
+      options.mcp,
+    ),
+    options.pinned,
+  );
+  const extraBlocks: string[] = [];
+  if (
+    options.refreshPinned === true &&
+    checkpoint.state?.pinned !== undefined &&
+    options.pinned !== undefined &&
+    options.pinned.length > 0 &&
+    !sameBlocks(latestMemoryPinnedOf(checkpoint.state), options.pinned)
+  )
+    extraBlocks.push(...options.pinned);
+  const startedCatalog = startedSkillsCatalogBlock(manifest, started);
+  if (startedCatalog !== undefined) extraBlocks.push(startedCatalog);
+  const turnInput =
+    extraBlocks.length > 0 ? withTurnPinnedBlocks(checkpoint.input, extraBlocks) : checkpoint.input;
   try {
     const result = await withDeterministicIds(`${checkpoint.turnId}_${checkpoint.segment}`, () =>
       execute(
         hosted,
         {
-          state: withPinned(
-            withLayout(
-              checkpoint.state ??
-                initializeExecutionState(hosted, { executionId: checkpoint.sessionId }),
-              options.mcp,
-            ),
-            options.pinned,
-            options.refreshPinned === true,
-          ),
-          input: checkpoint.input,
+          state: initialState,
+          input: turnInput,
           info: checkpoint.info,
           signal: options.signal,
           onModelCall: modelCall(),
           ...(options.model === undefined ? {} : { model: options.model }),
           ...(options.files === undefined ? {} : { files: options.files }),
+          ...(options.onEvent ? { onEvent: options.onEvent } : {}),
         },
         {
           delegation,
@@ -458,6 +514,9 @@ export async function runDurable(options: {
           ...(options.compactFirst ? { compactFirst: options.compactFirst } : {}),
           ...(options.yieldAfter ? { yieldAfter: options.yieldAfter } : {}),
           ...(options.loop ? { loop: options.loop } : {}),
+          ...(options.pinned !== undefined ? { pinnedAfterCompaction: options.pinned } : {}),
+          ...(checkpoint.startedAt !== undefined ? { nowMs: checkpoint.startedAt } : {}),
+          ...(options.promptTails?.length ? { promptTails: options.promptTails } : {}),
         },
       ),
     );
@@ -487,21 +546,111 @@ function withLayout(state: ExecutionState, mcp: McpToolSet | undefined): Executi
 }
 
 /**
- * The state with the text our engine keeps at the head of the conversation: what it pinned
- * before, or `pinned` when it has none (the session's first turn, or after a compaction) or
- * `refresh` asks for it again.
+ * Keeps `state.pinned` stable after first pin so earlier turns keep their prompt prefix;
+ * dropped only when pinned context is removed (`pinned === undefined`) or refreshed at compaction.
  */
-function withPinned(
-  state: ExecutionState,
-  pinned: readonly string[] | undefined,
-  refresh = false,
-): ExecutionState {
+function withPinned(state: ExecutionState, pinned: readonly string[] | undefined): ExecutionState {
   if (pinned === undefined) {
     if (state.pinned === undefined) return state;
     const { pinned: _dropped, ...rest } = state;
     return rest;
   }
-  return state.pinned === undefined || refresh ? { ...state, pinned: [...pinned] } : state;
+  return state.pinned === undefined ? { ...state, pinned: [...pinned] } : state;
+}
+
+const STARTED_SKILLS_PREFIX = "Skills started by the person for this turn:";
+
+function sameBlocks(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function latestMemoryPinnedOf(state: ExecutionState): readonly string[] {
+  for (let index = state.transcript.length - 1; index >= 0; index--) {
+    const entry = state.transcript[index]!;
+    if (entry.kind !== "input") continue;
+    if (entry.event.kind !== "user-message" && entry.event.kind !== "interrupt") continue;
+    const pinned = (entry.event.metadata as { pinned?: unknown } | undefined)?.pinned;
+    if (!Array.isArray(pinned)) continue;
+    const memoryBlocks = pinned.filter(
+      (item): item is string =>
+        typeof item === "string" && item.length > 0 && !item.startsWith(STARTED_SKILLS_PREFIX),
+    );
+    if (memoryBlocks.length > 0) return memoryBlocks;
+  }
+  return state.pinned ?? [];
+}
+
+function activeStartedSkills(
+  input: ExecutionInput,
+  state: ExecutionState | undefined,
+): ReadonlySet<string> {
+  const fromInput = startedSkillsOf(input);
+  if (fromInput.size > 0) return fromInput;
+  const activeTurnId = state?.plan?.turnId ?? state?.turn?.turnId;
+  if (!activeTurnId || !state) return fromInput;
+  const names = new Set<string>();
+  for (const entry of state.transcript) {
+    if (entry.kind !== "input" || entry.turnId !== activeTurnId) continue;
+    if (entry.event.kind !== "user-message" && entry.event.kind !== "interrupt") continue;
+    for (const name of startedSkillsOf(entry.event)) names.add(name);
+  }
+  return names;
+}
+
+function attachPinnedMetadata<T extends { readonly metadata?: JsonObject }>(
+  message: T,
+  blocks: readonly string[],
+): T {
+  const existing = Array.isArray((message.metadata as { pinned?: unknown } | undefined)?.pinned)
+    ? (message.metadata as { pinned: readonly unknown[] }).pinned.filter(
+        (item): item is string => typeof item === "string",
+      )
+    : [];
+  return {
+    ...message,
+    metadata: { ...(message.metadata ?? {}), pinned: [...existing, ...blocks] },
+  };
+}
+
+function withTurnPinnedBlocks(input: ExecutionInput, blocks: readonly string[]): ExecutionInput {
+  if (typeof input === "string") return { text: input, metadata: { pinned: [...blocks] } };
+  if ("kind" in input) {
+    if (input.kind === "messages" && input.messages.length > 0) {
+      const last = input.messages.at(-1)!;
+      const updated =
+        typeof last === "string"
+          ? { text: last, metadata: { pinned: [...blocks] } }
+          : attachPinnedMetadata(last, blocks);
+      return { ...input, messages: [...input.messages.slice(0, -1), updated] };
+    }
+    if (input.kind === "user-message" || input.kind === "interrupt")
+      return attachPinnedMetadata(input, blocks);
+    return input;
+  }
+  return attachPinnedMetadata(input, blocks);
+}
+
+/**
+ * `load_skill` / `read_skill_resource`: checks that the requested skill is active for this
+ * agent and turn before sending a host effect.
+ */
+function checkedSkillTool(
+  run: ReturnType<HostedTool>,
+  allowed: ReadonlySet<string>,
+): ReturnType<HostedTool> {
+  return {
+    ...run,
+    async execute(args: unknown, ctx: unknown) {
+      const name = (args as { name?: unknown } | undefined)?.name;
+      if (typeof name !== "string" || !allowed.has(name))
+        return {
+          kind: "failed",
+          code: "tool.invalid-arguments",
+          message: `Skill '${typeof name === "string" ? name : ""}' is not available for this turn.`,
+        };
+      return run.execute(args, ctx);
+    },
+  };
 }
 
 /**

@@ -27,6 +27,7 @@ Runs one turn of an agent: it takes the saved state, builds and sends each model
 - A `HostSuspension` is control leaving the loop, not a failure: the state keeps the effect `pending` or `uncertain` (`host-suspension.ts`, `run.ts`).
 - An `approve`, `respond` or `settle` input with no paused operation fails `execution.invalid-input` (`run.ts`).
 - One compaction and one retry happen per context overflow, and the allowance returns after a step succeeds (`run.ts`).
+- Cold-cache cleanup advances `promptGc.coldBefore` once at turn start when the idle gap exceeds `coldCacheGcMs`, and batched observation masking advances `promptGc.maskedBefore` before triggering full summarization (`run.ts`, `compaction/mask.ts`).
 - A delegated agent's interaction call settles as unsupported, never as a pause (`delegation.ts`, `INTERACTION_UNSUPPORTED`).
 - A failed child's partial output reaches its parent cut to `DEFAULT_PARTIAL_OUTPUT_CHARS` (4,000) (`config.ts`).
 - A `record` failure rethrows as `execution.record-failed`, and no later record runs (`run.ts`).

@@ -4115,6 +4115,51 @@ export const DelegationPayloadSchema = z
     callId: z.string().optional(),
   })
   .passthrough();
+/** Context or prompt management injection during a turn. */
+export const ContextInjectedPayloadSchema = z
+  .object({
+    kind: z.enum(["pinned", "message_context", "skills", "plan_reminder", "prompt_gc"]),
+    turnId: z.string().optional(),
+    stepId: z.string().optional(),
+    source: z.string().optional(),
+    count: z.number().int().nonnegative().optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    summary: z.string().optional(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Model tool call rejected at step sealing before reaching any tool executor. */
+export const ToolValidationFailedPayloadSchema = z
+  .object({
+    callId: z.string(),
+    toolName: z.string(),
+    code: z.string().min(1),
+    message: z.string(),
+    stepId: z.string().optional(),
+    issues: z.array(z.unknown()).optional(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Summarized reasoning block emitted alongside an assistant step when the model provides reasoning. */
+export const ReasoningSummaryPayloadSchema = z
+  .object({
+    invocationId: z.string().min(1),
+    summary: z.string().min(1),
+    blockCount: z.number().int().positive(),
+    chars: z.number().int().positive(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Compaction performed inside an isolated subagent delegation. */
+export const SubagentCompactionPayloadSchema = z
+  .object({
+    agent: AgentRefSchema.passthrough(),
+    trigger: z.enum(["threshold", "overflow", "agent_changed"]),
+    tokensBefore: z.number().int().nonnegative(),
+    tokensAfter: z.number().int().nonnegative(),
+    stepId: z.string().optional(),
+  })
+  .passthrough();
 const TRANSCRIPT_PAYLOADS = {
   "message.assistant": AssistantMessagePayloadSchema,
   "model.failed": ModelFailedPayloadSchema,
@@ -4705,6 +4750,30 @@ export const EVENT_CATALOG = {
     version: 1,
     layer: "agent",
     visibility: "internal",
+  },
+  "context.injected": {
+    payload: ContextInjectedPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "tool.validation_failed": {
+    payload: ToolValidationFailedPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "reasoning.summary": {
+    payload: ReasoningSummaryPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "subagent.compaction": {
+    payload: SubagentCompactionPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
   },
 } as const satisfies Record<
   string,

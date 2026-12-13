@@ -1,13 +1,24 @@
 /**
  * Skills only a person starts (Host feature `person-started-skills`): a skill with
- * `disableModelInvocation: true` is left out of what the model sees (its catalog, `load_skill`'s
- * names and what `load_skill` serves) unless the turn's input names it in `metadata.skill`, which
- * the Runtime sets from the message's `skill`. An agent used as a tool never gets one: a person
- * starts a skill for the root agent's turn.
+ * `disableModelInvocation: true` is kept out of the system instructions and `load_skill`'s schema
+ * so prompt prefixes stay stable across turns, served only when the turn's input names it in
+ * `metadata.skill` via a turn-local context block and runtime argument check.
  */
 import type { AgentManifest } from "@nylorun/core/define";
+import {
+  formatSkillCatalog,
+  LOAD_SKILL_TOOL,
+  READ_SKILL_RESOURCE_TOOL,
+  skillTools,
+} from "@nylorun/core/engine";
+import type { DurableSessionTool } from "../run/durable.js";
 
 const NONE: ReadonlySet<string> = new Set();
+
+/** True when `agent` declares at least one skill that only a person starts. */
+export function hasPersonStartedSkills(agent: Pick<AgentManifest, "skills">): boolean {
+  return Object.values(agent.skills ?? {}).some((skill) => skill.disableModelInvocation === true);
+}
 
 /** The skills a person started for a turn: `metadata.skill` of its input, or of each queued message. */
 export function startedSkillsOf(input: unknown): ReadonlySet<string> {
@@ -38,4 +49,52 @@ export function withPersonStartedSkills<T extends Pick<AgentManifest, "skills">>
   const kept = Object.fromEntries(Object.entries(skills).filter(([, skill]) => shown(skill)));
   const { skills: _, ...rest } = agent;
   return (Object.keys(kept).length === 0 ? rest : { ...rest, skills: kept }) as T;
+}
+
+/** Turn-local catalog block for person-started skills activated on the current turn. */
+export function startedSkillsCatalogBlock(
+  agent: Pick<AgentManifest, "skills">,
+  started: ReadonlySet<string>,
+): string | undefined {
+  if (started.size === 0 || !agent.skills) return undefined;
+  const matched = Object.values(agent.skills).filter(
+    (skill) => skill.disableModelInvocation === true && started.has(skill.name),
+  );
+  if (matched.length === 0) return undefined;
+  return [
+    "Skills started by the person for this turn:",
+    "",
+    formatSkillCatalog(matched.map(({ name, description }) => ({ name, description }))),
+  ].join("\n");
+}
+
+/**
+ * Replaces `name`'s enum/const in `load_skill` and `read_skill_resource` with a generic string
+ * schema (and ensures the skill tools exist) so tool definitions remain identical across turns
+ * without advertising person-started skill names before they are started.
+ */
+export function stableSkillTools(
+  agent: Pick<AgentManifest, "skills">,
+  tools: readonly DurableSessionTool[],
+): DurableSessionTool[] {
+  const allSkills = Object.values(agent.skills ?? {});
+  const baseline = skillTools(allSkills);
+  const relax = (tool: DurableSessionTool): DurableSessionTool => {
+    if (tool.name !== LOAD_SKILL_TOOL && tool.name !== READ_SKILL_RESOURCE_TOOL) return tool;
+    const props = tool.inputSchema.properties;
+    if (!props || typeof props !== "object") return tool;
+    return {
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: { ...props, name: { type: "string", minLength: 1 } },
+      },
+    };
+  };
+  const next = tools.map(relax);
+  const existing = new Set(next.map((tool) => tool.name));
+  for (const candidate of baseline) {
+    if (!existing.has(candidate.name)) next.push(relax(candidate));
+  }
+  return next;
 }

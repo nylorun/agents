@@ -426,7 +426,7 @@ for (const gate of ["in-process", "http"] as const)
     ]);
     expect(JSON.stringify(history)).not.toContain(PNG.toString("base64"));
 
-    // The next turn names the image by its reference line, and sends no bytes (protocol 12).
+    // Warm turns keep earlier turns' inline files intact so earlier prompt prefixes stay cacheable.
     const next = await realFetch(`${runtime.url}/v1/sessions/s1/commands`, {
       method: "POST",
       headers: json,
@@ -435,7 +435,7 @@ for (const gate of ["in-process", "http"] as const)
     expect(next.status, await next.clone().text()).toBe(200);
     expect(await settle(runtime, "s1")).toBe("completed");
     expect(requests).toHaveLength(2);
-    expect(requests[1]).not.toContain(PNG.toString("base64"));
+    expect(requests[1]).toContain(PNG.toString("base64"));
     expect(requests[1]).toContain(`[Uploaded artifact \\"room.png\\" · ${artifact.artifactId} v1 · read_artifact to view]`);
 
     // Any file is accepted (protocol 15): the harness reads text into the call, and writes a
@@ -674,4 +674,45 @@ it("copies an artifact into the sandbox with read_artifact's path, for a command
   ]);
   expect(completed[0]!.payload.output).toMatchObject({ artifactId: artifact.artifactId, path: "/workspace/in/data.csv", size: 8 });
   expect(JSON.stringify(completed[1]!.payload.output)).toContain("1,2");
+});
+
+it("keeps uploaded text files inline across warm turns and collapses them after cold cache expiry", async () => {
+  let virtualNowMs = Date.UTC(2026, 11, 13, 10, 0, 0);
+  const prompts: unknown[] = [];
+  const runtime = await boot({
+    turnClock: () => virtualNowMs,
+    modelProvider: async (effect) => {
+      const call = effect.input as { prompt?: unknown };
+      prompts.push(call.prompt);
+      return { output: [{ type: "text", text: "ok" }] };
+    },
+  });
+  await openSession(runtime, "s1", "ada", "env-s1");
+  const { artifact } = await uploaded(
+    await upload(runtime, "name=notes.txt&sessionId=s1", "COLD_GC_MARKER\n".repeat(40)),
+  );
+  const send = async (id: string, content: unknown) => {
+    const res = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ type: "message", requestId: id, idempotencyKey: id, ...(typeof content === "string" ? { content } : { parts: content }) }),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await settle(runtime, "s1")).toBe("completed");
+  };
+
+  await send("m1", [
+    { type: "text", text: "Turn 1: read notes.txt" },
+    { type: "file", artifactId: artifact.artifactId },
+  ]);
+  virtualNowMs += 10_000;
+  await send("m2", "Turn 2 warm");
+  virtualNowMs += 3_900_000;
+  await send("m3", "Turn 3 after idle");
+
+  expect(prompts).toHaveLength(3);
+  expect(JSON.stringify(prompts[0])).toContain("COLD_GC_MARKER");
+  expect(JSON.stringify(prompts[1])).toContain("COLD_GC_MARKER");
+  expect(JSON.stringify(prompts[2])).not.toContain("COLD_GC_MARKER");
+  expect(JSON.stringify(prompts[2])).toContain(artifact.artifactId);
 });

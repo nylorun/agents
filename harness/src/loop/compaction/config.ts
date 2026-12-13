@@ -7,7 +7,7 @@
 export interface CompactionConfig {
   /**
    * Compact before a model call whose estimate passes this many tokens, when that is lower than the
-   * model's window minus the reply reserve. Absent: only the window's line.
+   * model's window minus the reply reserve. Defaults to 175_000.
    */
   readonly threshold?: number;
   /** The kept tail is at most this many tokens... */
@@ -38,10 +38,28 @@ export interface CompactionConfig {
   readonly summaryShare: number;
   /** Characters per token for the heuristic estimate; the reserve absorbs its error. */
   readonly charsPerToken: number;
+  /** Idle gap before expired inline files and turn-scoped reasoning collapse to stubs; 0 disables. */
+  readonly coldCacheGcMs: number;
+  /**
+   * Mask stale tool outputs before a model call past this many tokens when lower than `maskShare`
+   * of the compaction limit. Default `125_000`; `undefined` falls back to `maskShare` alone.
+   */
+  readonly maskThreshold?: number;
+  /** Share of the compaction limit above which batched observation masking triggers. */
+  readonly maskShare: number;
+  /** Number of prior turns (besides the active turn) whose tool outputs stay unmasked. */
+  readonly maskKeepTurns: number;
+  /** Number of most recent tool-result steps kept unmasked. */
+  readonly maskKeepToolSteps: number;
+  /** Minimum JSON output length before a completed tool result is masked. */
+  readonly maskMinToolChars: number;
+  /** Minimum estimated token reduction required to commit a masking batch. */
+  readonly maskMinSavingsTokens: number;
 }
 
 /** Compaction when the harness sets none. */
 export const DEFAULT_COMPACTION_CONFIG: CompactionConfig = Object.freeze({
+  threshold: 175_000,
   keepTokens: 20_000,
   keepShare: 0.3,
   reserveTokens: 8_192,
@@ -56,6 +74,13 @@ export const DEFAULT_COMPACTION_CONFIG: CompactionConfig = Object.freeze({
   minSummaryTokens: 256,
   summaryShare: 0.8,
   charsPerToken: 4,
+  coldCacheGcMs: 3_600_000,
+  maskThreshold: 125_000,
+  maskShare: 0.72,
+  maskKeepTurns: 2,
+  maskKeepToolSteps: 6,
+  maskMinToolChars: 600,
+  maskMinSavingsTokens: 10_000,
 });
 
 /** `set` over the defaults. */

@@ -91,9 +91,10 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `sandbox.command_completed`, `file.export_skipped`, `file.export_failed`); core still accepts
  the old names, so a v5 harness that sends them is unchanged. Revision 12: `turn.start.compact`
  (`agent_changed`), which the Runtime sends only to our own harness, and the compaction trigger
- `agent_changed`.
+ `agent_changed`. Revision 13: additive `HARNESS_CLAIMS` `context.injected`,
+ `tool.validation_failed`, and `subagent.compaction`.
  */
-const SCHEMA_REVISION = 12;
+const SCHEMA_REVISION = 13;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

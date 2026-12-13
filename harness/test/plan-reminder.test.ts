@@ -5,7 +5,7 @@ import type {
   TranscriptEntry,
 } from "@nylorun/core/define";
 import { projectModelCall } from "../src/loop/model/project.js";
-import { PLAN_REMINDER_CALLS, planReminder } from "../src/loop/model/plan-reminder.js";
+import { PLAN_REMINDER_CALLS, planReminder } from "../src/tools/plan.js";
 import { toolCalls } from "./fixtures.js";
 
 const PLAN = {
@@ -149,9 +149,19 @@ describe("planReminder", () => {
     ).toContain('"Next one" as pending');
   });
 
-  it("ends the model call, after the conversation, and is never part of the transcript", () => {
+  it("ends the model call only when supplied via promptTails hook, and is never part of the transcript", () => {
     const transcript = [candidate("turn", plan()), ...bashSteps(PLAN_REMINDER_CALLS)];
-    const call = projectModelCall(request(transcript));
+    const plain = projectModelCall(request(transcript));
+    expect(plain.prompt.at(-1)?.kind).toBe("message");
+    expect(
+      plain.prompt.some(
+        (item) => item.kind === "context" && JSON.stringify(item.content).includes("you have made"),
+      ),
+    ).toBe(false);
+
+    const call = projectModelCall(request(transcript), undefined, true, {
+      promptTails: [planReminder],
+    });
     const last = call.prompt[call.prompt.length - 1]!;
     expect(last).toMatchObject({ kind: "context", role: "user" });
     expect(JSON.stringify(last.content)).toContain("Find the failing runs");

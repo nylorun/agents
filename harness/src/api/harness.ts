@@ -8,6 +8,7 @@
 import {
   DEFAULT_HARNESS,
   HARNESS_API_VERSION,
+  HarnessApiError,
   type AbortReason,
   type HarnessChannel,
   type ResultOf,
@@ -26,6 +27,8 @@ import { TranscriptCache } from "./transcript-cache.js";
 import { loopConfigOf } from "../loop/config.js";
 import type { CompactionConfig } from "../loop/compaction/config.js";
 
+/** Runs held at once when the harness sets none. */
+export const DEFAULT_MAX_RUNS = 64;
 /** The transcript cache's budget when the harness sets none, in MiB. */
 export const DEFAULT_TRANSCRIPT_CACHE_MB = 256;
 /** How soon a `lease` request that failed is sent again, by default. */
@@ -44,7 +47,7 @@ export interface HarnessOptions {
   readonly channel: HarnessChannel;
   readonly executors: HarnessExecutors;
   readonly logger?: HarnessLogger;
-  /** Runs held at once. Default: no limit. */
+  /** Runs held at once. Default `DEFAULT_MAX_RUNS` (64). */
   readonly maxRuns?: number;
   /** Byte budget of the transcript cache, in MiB. Default `DEFAULT_TRANSCRIPT_CACHE_MB` (256). */
   readonly transcriptCacheMb?: number;
@@ -118,9 +121,16 @@ export interface HarnessOptions {
   onStart?(grant: RunGrant, start: TurnStart): void;
 }
 
+const LOST_RENEW_CODES = new Set(["ownership_lost", "run_not_held", "turn_cancelled"]);
+
 export interface Harness {
   /** Says `hello` and starts leasing. Resolves once `hello` is answered. */
   start(): Promise<void>;
+  /**
+   * Stops leasing new work, waits up to `waitMs` for active runs to finish naturally, and aborts
+   * any remaining stragglers with `shutdown` (`lease.release`). Resolves once all runs settle.
+   */
+  drain(waitMs?: number): Promise<void>;
   /**
    * Stops leasing, aborts the runs with `shutdown`, and waits for them to give their leases
    * back, at most `waitMs` (default: as long as they take). A run that ignores its abort is
@@ -141,7 +151,7 @@ interface Live extends HarnessRun {
 
 export function createHarness(options: HarnessOptions): Harness {
   const { channel, executors } = options;
-  const maxRuns = options.maxRuns ?? Infinity;
+  const maxRuns = options.maxRuns ?? DEFAULT_MAX_RUNS;
   const cache = new TranscriptCache(
     (options.transcriptCacheMb ?? DEFAULT_TRANSCRIPT_CACHE_MB) * 1024 * 1024,
   );
@@ -170,6 +180,7 @@ export function createHarness(options: HarnessOptions): Harness {
   let renewEveryMs: number | undefined;
   let stopped = false;
   let waiting = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const abort = (run: Live, kind: AbortReason, message?: string) => {
     if (!run.controller.signal.aborted)
@@ -188,6 +199,9 @@ export function createHarness(options: HarnessOptions): Harness {
   });
 
   channel.onClose(() => {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+    leasing.abort(new RunAbort("shutdown", "The Harness API connection closed"));
     for (const run of live.values()) abort(run, "shutdown", "The Harness API connection closed");
   });
 
@@ -207,11 +221,15 @@ export function createHarness(options: HarnessOptions): Harness {
           }
         },
         (error: unknown) => {
-          if (!run.controller.signal.aborted)
-            options.logger?.warn("harness lease renewal failed", {
-              runId: run.runId,
-              message: error instanceof Error ? error.message : String(error),
-            });
+          if (run.controller.signal.aborted) return;
+          if (error instanceof HarnessApiError && LOST_RENEW_CODES.has(error.code)) {
+            abort(run, "ownership.lost", error.message);
+            return;
+          }
+          options.logger?.warn("harness lease renewal failed", {
+            runId: run.runId,
+            message: error instanceof Error ? error.message : String(error),
+          });
         },
       );
     }, renewEveryMs);
@@ -263,7 +281,11 @@ export function createHarness(options: HarnessOptions): Harness {
         options.logger?.warn("harness lease failed", {
           message: error instanceof Error ? error.message : String(error),
         });
-        setTimeout(lease, leaseRetryMs).unref?.();
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          lease();
+        }, leaseRetryMs);
+        retryTimer.unref?.();
       },
     );
   };
@@ -286,8 +308,33 @@ export function createHarness(options: HarnessOptions): Harness {
       options.onHello?.(hello);
       lease();
     },
+    async drain(waitMs = Infinity) {
+      stopped = true;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      leasing.abort(new RunAbort("shutdown", ABORT_MESSAGES.shutdown));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...finished]),
+        ...(Number.isFinite(waitMs)
+          ? [new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]
+          : []),
+      ]);
+      clearTimeout(timer);
+      if (live.size > 0) {
+        for (const run of live.values()) abort(run, "shutdown");
+        let settleTimer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          Promise.allSettled([...finished]),
+          new Promise((resolve) => (settleTimer = setTimeout(resolve, 50))),
+        ]);
+        clearTimeout(settleTimer);
+      }
+    },
     async stop(waitMs = Infinity) {
       stopped = true;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
       leasing.abort(new RunAbort("shutdown", ABORT_MESSAGES.shutdown));
       for (const run of live.values()) abort(run, "shutdown");
       let timer: ReturnType<typeof setTimeout> | undefined;

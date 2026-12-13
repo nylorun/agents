@@ -16,6 +16,7 @@ import type { Invocation } from "./invocation.js";
 import { textFromOutput } from "./model/normalize.js";
 import { HostSuspension } from "./host-suspension.js";
 import type { LoopConfig } from "./config.js";
+import type { PromptTailHook } from "./model/project.js";
 
 /** How one agent used as a tool is built and journaled. Durable hosts supply their own. */
 export interface DelegationHost {
@@ -69,6 +70,16 @@ export interface ExecuteInternals {
    * another version of its agent at the turn's start (`turn.start.compact`). Root invocation only.
    */
   readonly compactFirst?: "agent_changed";
+  /**
+   * Latest pinned context blocks supplied by the host for this segment.
+   * Applied synchronously when compaction replaces the transcript so remaining steps in
+   * the segment keep the pinned blocks and the next segment does not bust the cache prefix.
+   */
+  readonly pinnedAfterCompaction?: readonly string[];
+  /** Turn start timestamp (ms since epoch) for deterministic cold-cache expiry checks. */
+  readonly nowMs?: number;
+  /** Optional prompt tail hooks evaluated per model call without coupling the core loop to specific tools. */
+  readonly promptTails?: readonly PromptTailHook[];
 }
 
 /** Codes are curated: a child's provider error bodies never reach the parent's context. */

@@ -10,11 +10,12 @@ import { HarnessError, isHarnessError, isModelFailureOutcome } from "@nylorun/co
 import { copyJson } from "@nylorun/core/define";
 import type { ObserveEmit } from "../observe.js";
 import { StepContext } from "./step-context.js";
-import { liveFilesOf, projectModelCall } from "../model/project.js";
+import { liveFilesOf, projectModelCall, type PromptTailHook } from "../model/project.js";
 import { representFiles } from "../model/files.js";
 import { structuredAnswer } from "../model/json-answer.js";
 import { resolveModelRequest } from "./resolve.js";
 import { sealStep, type SealedStepOutput } from "./seal.js";
+import { describeConfiguration } from "./describe.js";
 import { ModelConfigurationDraft } from "./model-configuration.js";
 import { createId } from "../../utils/ids.js";
 export interface StepRunResult {
@@ -39,6 +40,8 @@ export async function runStep(input: {
   signal: AbortSignal;
   info?: unknown;
   output?: TurnOutputContract;
+  maskMinToolChars?: number;
+  promptTails?: readonly PromptTailHook[];
 }): Promise<StepRunResult> {
   let requestedModelId: string | undefined;
   let modelInvocationId: string | undefined;
@@ -53,6 +56,7 @@ export async function runStep(input: {
     toolResults: Object.freeze([...input.toolResults]),
     transcript: Object.freeze([...input.state.transcript]),
     ...(input.state.pinned ? { pinned: Object.freeze([...input.state.pinned]) } : {}),
+    ...(input.state.promptGc ? { promptGc: input.state.promptGc } : {}),
   });
   const configuration = new ModelConfigurationDraft();
   const context = new StepContext(stepInput, configuration);
@@ -93,11 +97,30 @@ export async function runStep(input: {
     // and inlined here, the rest goes as its reference or a note.
     const readable = input.agent.files?.artifactReads !== false;
     const files = await representFiles(
-      liveFilesOf(request, readable),
+      liveFilesOf(request, readable, { promptGc: input.state.promptGc }),
       input.agent.files,
       input.signal,
     );
-    const call = projectModelCall(request, files, readable);
+    const tailTexts: string[] = [];
+    for (const hook of input.promptTails ?? []) {
+      const text = hook(request);
+      if (text) {
+        tailTexts.push(text);
+        input.observe(() => ({
+          type: "context.injected",
+          turnId: input.turnId,
+          stepId: input.stepId,
+          kind: "plan_reminder",
+          bytes: new TextEncoder().encode(text).byteLength,
+          summary: text.slice(0, 160),
+        }));
+      }
+    }
+    const call = projectModelCall(request, files, readable, {
+      promptGc: input.state.promptGc,
+      ...(input.maskMinToolChars === undefined ? {} : { maskMinToolChars: input.maskMinToolChars }),
+      ...(tailTexts.length ? { promptTails: tailTexts.map((text) => () => text) } : {}),
+    });
     const invocationId = createId("invocation");
     modelInvocationId = invocationId;
     input.observe(() => ({
@@ -199,6 +222,20 @@ function snapshotConfiguration(
   configuration: ModelConfigurationSnapshot,
 ): ObserveModelConfigurationSnapshot {
   return copyJson(configuration);
+}
+
+/** Snapshot the parts' model configuration without executing a step (e.g. prefix-shared compaction). */
+export function describePartsConfiguration(
+  parts: readonly DefinitionPart[],
+): ModelConfigurationSnapshot {
+  const draft = new ModelConfigurationDraft();
+  parts.forEach((part, order) => {
+    const tools = [...(part.tools ?? []), ...(part.sessionTools ?? [])];
+    const instructions = [...(part.instructions ?? []), ...(part.sessionInstructions ?? [])];
+    if (tools.length) draft.setTools(part.id, order, part.id, tools);
+    if (instructions.length) draft.setInstructions(part.id, order, part.id, instructions);
+  });
+  return describeConfiguration(draft.snapshot());
 }
 
 /**

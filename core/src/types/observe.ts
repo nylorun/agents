@@ -278,6 +278,35 @@ export type ObserveEvent =
       readonly code: string;
       readonly scope: string;
       readonly attributes: { readonly message: string };
+    }
+  | {
+      readonly type: "context.injected";
+      readonly turnId: string;
+      readonly stepId?: string;
+      readonly kind: "pinned" | "message_context" | "skills" | "plan_reminder" | "prompt_gc";
+      readonly source?: string;
+      readonly count?: number;
+      readonly bytes?: number;
+      readonly summary?: string;
+    }
+  | {
+      readonly type: "tool.validation_failed";
+      readonly turnId: string;
+      readonly stepId: string;
+      readonly callId: string;
+      readonly toolName: string;
+      readonly code: string;
+      readonly message: string;
+      readonly issues?: readonly unknown[];
+    }
+  | {
+      readonly type: "subagent.compaction";
+      readonly turnId: string;
+      readonly stepId: string;
+      readonly agent: AgentRef;
+      readonly trigger: "threshold" | "overflow" | "agent_changed";
+      readonly tokensBefore: number;
+      readonly tokensAfter: number;
     };
 
 export type Observer = (event: ObserveEvent) => void | Promise<void>;

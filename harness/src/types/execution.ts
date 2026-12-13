@@ -1,5 +1,6 @@
 import type { ModelAdapter } from "@nylorun/core/define";
 import type { ModelDescriptor } from "@nylorun/core/harness-api";
+import type { PromptGcState } from "../loop/compaction/mask.js";
 import type { FileContext } from "../loop/model/files.js";
 import type { InputEvent, MessageInput, TranscriptEntry } from "@nylorun/core/define";
 import type { ObserveEvent } from "@nylorun/core/define";
@@ -111,6 +112,10 @@ export interface ExecutionState {
    * the same. A compaction drops it, and the next segment pins the index of that moment.
    */
   readonly pinned?: readonly string[];
+  /** Timestamp of the most recent completed model step (ms since epoch), for idle cache expiry cleanup. */
+  readonly lastModelCallAt?: number;
+  /** Monotonic prompt cleanup boundaries for cold-cache collapse and observation masking. */
+  readonly promptGc?: PromptGcState;
 }
 
 export type ExecutionEvent = (

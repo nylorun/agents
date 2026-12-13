@@ -976,3 +976,35 @@ it("rethrows a cancellation during the call instead of reporting a failure", asy
     piModel(host())(call, { signal: controller.signal }),
   ).rejects.toThrow();
 });
+
+it("requests long prompt cache retention on Anthropic calls", async () => {
+  let body = "";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: unknown, options?: { body?: unknown }) => {
+      body = String(options?.body ?? (url instanceof Request ? await url.text() : ""));
+      return new Response(JSON.stringify({ error: { message: "stop here" } }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+  await piModel({
+    ...host({ provider: "anthropic", model: "claude-sonnet-4-6" }),
+    settings: { attempts: 1 },
+  })(
+    {
+      ...call,
+      prompt: [
+        { kind: "instructions", role: "system", content: [{ type: "text", text: "Be helpful." }] },
+        ...call.prompt,
+      ],
+    },
+    { signal: signal() },
+  );
+  const parsed = JSON.parse(body) as {
+    system?: { cache_control?: Record<string, unknown> }[];
+  };
+  expect(parsed.system?.[0]?.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+});
+
