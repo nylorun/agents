@@ -4,7 +4,7 @@ The independent OSS **Runtime Host** consumes `@nylorun/harness/run` and
 `@nylorun/core/contracts`. Cloud installs published `@nylorun/harness` from npm
 and does not import this package. Every Tenant serves two APIs on one URL: the
 **Runtime API** for developers (agents, sessions with AG-UI and
-A2A, workspaces and their secrets, artifacts), whose client is `@nylorun/agents`, and the
+A2A, each session's sandbox and secrets, artifacts), whose client is `@nylorun/agents`, and the
 **Management API** for operators (`/v1/tenant/*`), whose client is `@nylorun/admin`.
 
 Requires Node 24+. Build from the repository root:
@@ -44,7 +44,7 @@ database (`tenant_<id>` schemas), or by a pre-release build of one Tenant per da
 (`schema_version` tables), is refused: this release starts fresh on a new database. Restate runs one advance of a session at a time, delivers its wakes and holds
 its timers and the Tenant's sweep (Durable Session Execution), and journals no effect:
 checkpoints, effects, events and the outbox are the Session Store's, and a wake or a
-workspace sandbox's reconcile is written to the outbox in the transaction that causes it, so a commit
+sandbox's reconcile is written to the outbox in the transaction that causes it, so a commit
 never loses it; every session's events are relayed from the record to
 its own S2 stream, which history and SSE read (Durable Streams). One image runs every **service**,
 and `--service` picks what a process runs: `core` serves the Runtime API, the
@@ -56,7 +56,7 @@ them. A local Tenant packs `core,loop` into the `runtime` container and
 api|worker|all` is the deprecated name of `--service core`, `loop` and
 `core,loop`.
 
-`harness` runs alone: agent turns and workspaces, apart from core. With `NYLORUN_HARNESS=remote`, core runs no turn itself and opens the
+`harness` runs alone: agent turns and sandboxes, apart from core. With `NYLORUN_HARNESS=remote`, core runs no turn itself and opens the
 Harness API listener (`NYLORUN_HARNESS_LISTEN_HOST`, `NYLORUN_HARNESS_LISTEN_PORT`,
 default 4200, `NYLORUN_HARNESS_ALLOWED_HOSTS`), which accepts only
 `NYLORUN_HARNESS_TOKEN`; `in-process` (the default outside Compose) runs turns in
@@ -65,7 +65,7 @@ core's process. A `harness` process needs `NYLORUN_HARNESS_URL`,
 `/harness`), answers `/health` on `127.0.0.1:4300`, and refuses to start with a
 database, Restate, keys or gates credential in its environment. A local Tenant
 runs it in the `harness` container, on a network with only the runtime and the
-gateway ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#the-harness-agent-turns-mcp-servers-and-workspaces)).
+gateway ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#the-harness-agent-turns-mcp-servers-and-sandboxes)).
 
 The container is configured by its environment, which a local Tenant's Compose file
 sets: `NYLORUN_DATABASE_URL` (required), `NYLORUN_RESTATE_INGRESS_URL`,
@@ -102,7 +102,7 @@ is refused with `409 run_stale`. A `gates` process needs only
 (`NYLORUN_GATES_LISTEN_HOST`, `NYLORUN_GATES_LISTEN_PORT`, default 4100, and
 `NYLORUN_GATES_ALLOWED_HOSTS`) and the Host's `tenant/` directory, which it
 never writes; it serves the database's one Tenant. A session's MCP servers
-get their credentials from the vault of its workspace only: a `bearer` token
+get their credentials from the vault of its sandbox only (its root session's, for a subagent): a `bearer` token
 or a `headers` map per URL, sent to an MCP gateway instead when it has `via`,
 with the session owner in its identity header
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)); the credential resolver is gone
@@ -222,8 +222,8 @@ https://cdn.jsdelivr.net/npm/@nylorun/runtime@<version>/dist/management-openapi.
 ```
 
 Each document has described tags, in the order a developer uses them. The Runtime API's are
-grouped (`x-tagGroups`): Agents (Agents, Definition files, Workspaces), Sessions (Sessions API,
-AG-UI, A2A), Artifacts and Service (health, readiness, `/v1/me`, the JWKS and the
+grouped (`x-tagGroups`): Agents (Agents, Definition files), Sessions (Sessions API,
+Session sandboxes, AG-UI, A2A), Artifacts and Service (health, readiness, `/v1/me`, the JWKS and the
 document; the `/openapi.json` alias is served but not listed). The Management API's are
 Tenant, Application keys, Models, Credential coverage, MCP servers, Signing keys and Settings. Each operation's
 `security` says which credentials it takes (application key and trusted issuer's token in
@@ -262,9 +262,9 @@ code during a session: a definition with a tool that would (`tool({ run })`, a f
 stage) is refused, and so is an HTTP tool (`400 http_tools_removed`: HTTP tools are no longer
 supported). Your services are reached as tools through remote MCP servers, whose URLs must be
 reachable from the Runtime. Each URL gets a
-credential in the vault of the workspace a session runs in (`PUT
-/v1/workspaces/{id}/secrets/{name}`), the operator previews an MCP server's tools
-(`POST /v1/tenant/mcp/preview` with `workspace`),
+credential in the session's vault (`PUT
+/v1/sessions/{id}/secrets/{name}`), the operator previews an MCP server's tools
+(`POST /v1/tenant/mcp/preview` with `session`),
 and the manifest says which tools are enabled, and which to defer (a hint the harness
 follows; [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers)). Which calls wait for a
 person, or are refused, is the Tenant's tool policy, which names an MCP tool by `server` and
@@ -284,10 +284,10 @@ read from Durable Streams (S2). An advance owns its session through a lease with
 an epoch; a Worker that takes over after a crash marks in-flight model effects
 `uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
-A session whose agent version has a runtime of kind `pod` runs in its workspace's sandbox, its
-spec pinned on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
+A session whose agent version has a runtime of kind `pod` runs in its own sandbox (its root
+session's, for a subagent or a flow), its spec pinned on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
 (protocol 15), and runs the calls in it. The agent declares nothing, and no tool name is
-reserved: each call names what runs it. The Tenant owns each workspace; backend names are
+reserved: each call names what runs it. The Tenant owns each sandbox; backend names are
 prefixed `nylorun-<tenant-id>-`.
 
 ## Local Project workflow
@@ -333,79 +333,74 @@ Hosts advertising `session-delete` serve `DELETE /v1/sessions/{id}` (`session.de
 commands and artifacts) and the sessions of flows it opened; the usage ledger keeps its model
 calls, so the Tenant's usage and budgets do not change. A turn running refuses it
 (`409 session_busy`: cancel the turn first), and a session that is gone answers
-`deleted: false`. Its workspace stays, unless the session made it for itself (`keep: false`)
-and was the last session in it. Object store bytes and the session's stream are deleted after
+`deleted: false`. Its sandbox, with its disk, disk versions and secrets, goes with it. Object store bytes and the session's stream are deleted after
 the commit through a deletion outbox the Tenant sweep retries, so a failed delete is tried again
 rather than lost; until its stream is gone, a session with the same id is not opened again
 (`409 session_busy`, with `Retry-After`).
 
-## Protocol 19: agents, sessions and workspaces
+<a id="protocol-19-agents-sessions-and-workspaces"></a>
 
-A Host speaks protocol 19 only: a protocol 16–18 client gets `426`, and `/health` reports the
-range it serves. Agents made from manifests, their moves, fork and restart, and the triggers,
-runs, memories and webhooks routes are gone. Under protocol 19:
+## Protocol 21: sessions own their sandboxes
+
+A Host speaks protocol 21 only: a client of protocol 20 or earlier gets `426`, and `/health`
+reports the range it serves. Under protocol 21:
 
 - **Agents are definitions** at `/v1/agents/{name}`: publish (`PUT`), versions, source, diff and
   delete. A publish moves no
   session; `agents` on a version counts the sessions that pinned it, and a delete is refused while
   one does (`409 agent_in_use`). A version's `runtime.lifecycle.deleteAfter` is ignored, with
   the warning `lifecycle_delete_after_ignored`.
-- **Workspaces** at `/v1/workspaces`: `POST` (a new `ws_` id, once per `idempotencyKey`), `PUT
-  /{id}` (get or create), `GET` (filters `metadata.<key>`, `keep`, `state`; `limit` pages),
-  `GET`, `PATCH` (`metadata`, `keep`, `owner`) and `DELETE /{id}`, which deletes every session in
-  it with its history and the files uploaded into it (`409 workspace_busy` while a turn runs).
-  Stop, reset, events, snapshot, restore, disk versions and secrets are under
-  `/v1/workspaces/{id}`. A secret write in a workspace whose sandbox runs no version with secret
-  slots takes a typed body, or `{ value }` for a plain variable (`environment_variable`).
-- **Sessions** open with `PUT /v1/sessions/{id}` `{ agent: "name" | "name@n", workspace?,
-  metadata?, ownerUserId?, info?, role? }` and pin that version for their life. `workspace` names
-  a workspace, or a session meaning its workspace (a workspace with the id wins); left out, the
-  session gets a workspace of its own (`keep: false`), deleted with its last session or by the
-  Tenant's retention. Reads carry `agent`, `workspace` and `metadata` in place of `agentId` and
-  `manifest`; `GET /v1/sessions` filters on `agent`, `workspace`, `status` and
-  `metadata.<key>`, and `DELETE /v1/sessions?metadata.<key>=<value>` deletes every match.
-- **A workspace's sandbox follows its sessions.** Sessions running at once need the same sandbox
-  settings (kind, image, resources, network, setup, files, harness): another session's turn on
-  other settings is `409 workspace_sandbox_mismatch`, with the sessions and a `fix`. With no
-  turn running, the workspace is repointed to the session's version and keeps `/workspace`; a
-  setup that differs runs again on it, so setup must be idempotent. Storage is fixed once the
-  workspace has a volume.
-- **Files**: `POST /v1/artifacts?workspace=` uploads into a workspace, and `GET
-  /v1/artifacts?workspace=` lists a workspace's files, uploads and session outputs alike.
+- **Sessions** open with `PUT /v1/sessions/{id}` `{ agent: "name" | "name@n", keep?, from?,
+  computer?, metadata?, ownerUserId?, info?, role? }` and pin that version for their life. Each
+  session owns a sandbox (`sbx_…`): its computer, `/workspace` disk, disk versions and vault.
+  `from: { session, version }` (`version` a number or `"latest"`) starts its disk from another
+  session's disk version; `keep: true` keeps it past the Tenant's retention. `PATCH
+  /v1/sessions/{id}` changes `metadata` and `keep`. Reads carry `agent`, `sandbox`, `keep` and
+  `metadata`; `GET /v1/sessions` filters on `agent`, `status` and `metadata.<key>`, and `DELETE
+  /v1/sessions?metadata.<key>=<value>` deletes every match, each with its sandbox.
+- **A session's sandbox** is under `/v1/sessions/{id}/sandbox`: `GET`, `PATCH { computer }` (the
+  session's own computer settings, from its next start), `events`, `stop`, `reset`, `snapshot`,
+  `restore`, `versions` and `DELETE versions/{v}`; disk work waits until no turn runs
+  (`409 sandbox_busy`). Its secrets are under `/v1/sessions/{id}/secrets/{name}`; a secret write
+  for a session whose version declares no secret slots takes a typed body, or `{ value }` for a
+  plain variable (`environment_variable`).
+- **Subagents and flows run on their root session's sandbox.** Those running at once need the
+  same sandbox settings (kind, image, resources, network, setup, files, harness): another
+  turn on other settings is `409 sandbox_mismatch`, with the sessions and a `fix`. With no turn
+  running, the sandbox is repointed to the session's version and keeps `/workspace`; a setup
+  that differs runs again on it, so setup must be idempotent. Storage is fixed once the sandbox
+  has a volume.
+- **Files**: `POST /v1/artifacts?sessionId=` uploads into a session, and `GET
+  /v1/artifacts?sessionId=` lists a session's files, uploads and outputs alike.
 - **Deleting an agent** is refused while a session pins one of its versions (`409 agent_in_use`).
 - **A2A and AG-UI** name an agent: `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` (or
-  `name@n`, percent-encoded). Each A2A context and AG-UI thread opens a session on it in a
-  workspace of its own, guarded for its subject, unless its first message names one: A2A's
-  `message.metadata.workspace`, AG-UI's `forwardedProps.nylorun.session.workspace` (which also
-  takes `metadata`). A card shows the latest version, or the one `name@n` names.
+  `name@n`, percent-encoded). Each A2A context and AG-UI thread opens a session on it, with a
+  sandbox of its own, for its subject; AG-UI's `forwardedProps.nylorun.session` sets its
+  `metadata`, `keep` and `info`. A card shows the latest version, or the one `name@n` names.
 - **Scopes**: `agents:read` reads agents and `agents:publish` publishes and deletes them;
-  `workspaces:read` reads workspaces and `workspaces:write` creates, changes and deletes them and
-  writes their secrets; `sessions:own` is unchanged. `agents:write` and `agent-manifests:write`
-  are refused with their new names.
+  `sessions:own` reaches a subject's own sessions, with their sandboxes and secrets.
+  `workspaces:read`, `workspaces:write`, `agents:write` and `agent-manifests:write` are refused
+  with their new names.
 - **Token grants**: in the identity file, `agents` names the agents a token opens sessions on
-  (`*` or names), and `workspaces` holds the workspace grants (`p/*` prefixes and ids, as
-  `agents` did). A file whose `agents` holds an id or a prefix, or that has `agents` without
-  `workspaces`, stops the boot rather than being misread. A token caller also reaches every
-  workspace whose owner guard is its subject: the workspaces its sessions made for themselves,
-  and those it creates outside its grants, which are guarded for it. `GET /v1/me` reports
-  `agents` and `workspaces`.
-- **Events**: a workspace's stream (`GET /v1/workspaces/{id}/events`) and the Management API's
-  `GET /v1/tenant/workspace-events` (in place of `/v1/tenant/agent-events`) carry
-  `workspace.*` events: `workspace.created`, `.attached`, `.detached`, `.deleted`, the sandbox's
+  (`*` or names). A file with a `workspaces` key, or whose `agents` holds an id or a prefix,
+  stops the boot rather than being misread. `GET /v1/me` reports `agents`.
+- **Events**: a sandbox's stream (`GET /v1/sessions/{id}/sandbox/events`) and the Management
+  API's `GET /v1/tenant/sandbox-events` carry `sandbox.*` events, each naming the `sessionId`
+  that owns the sandbox: `sandbox.created`, `.attached`, `.detached`, `.deleted`, the pod's
   `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`,
-  `.repointed` (`{from, to, kept}`) and `workspace.egress` (`workspaceId`).
-- **Management API**: `POST /v1/tenant/reset` takes `sessions` (with the workspaces sessions
-  made for themselves), `workspaces` (with every session in them) or `all`; `agents` is refused
-  with a `fix`. `POST /v1/tenant/credential-coverage` takes `{agent: name | name@n, workspace}`
-  and answers per workspace vault; `POST /v1/tenant/mcp/preview` takes `workspace` in place of
-  `agentId`; `GET /v1/tenant` lists `workspaces` in place of `agents`.
+  `.repointed` (`{from, to, kept}`) and `sandbox.egress`.
+- **Management API**: `POST /v1/tenant/reset` takes `sessions` (each with its sandbox) or
+  `all`; `agents` and `workspaces` are refused with a `fix`. `POST
+  /v1/tenant/credential-coverage` takes `{agent: name | name@n, session}` and answers from that
+  session's vault; `POST /v1/tenant/mcp/preview` takes `session`; `GET /v1/tenant` lists
+  `sandboxes`, each with its `sessionId`.
 
 ## Turns
 
 Hosts advertising `turns` keep a turn index, written with the events that change each turn, and
 serve it as a change feed: `GET /v1/turns?changedAfter=<cursor>&limit=<1..500>` pages the turns a
 caller may see in the order they changed (a turn again each time it changes), each with its
-session, workspace (`agentId`), status, start and end, last change, totals and A2A context and task. Pass the
+session, agent, status, start and end, last change, totals and A2A context and task. Pass the
 page's `cursor` as `changedAfter` to read on; `sessionId` reads one session's turns. An application
 key reads the whole Tenant, a subject only its own sessions'. The A2A endpoint answers `ListTasks`
 from the same index.
