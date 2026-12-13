@@ -162,8 +162,8 @@ export async function runDurable(options: {
   /**
    * Text to keep at the head of the conversation (`ExecutionState.pinned`): the memory index
    * block (`memoryIndexBlock`). The state keeps what it pinned at the session's first
-   * turn, and after a compaction takes this; without it, the state drops its pinned text. Not
-   * hashed.
+   * turn, and compaction refreshes it synchronously with this value; without it, the state
+   * drops its pinned text. Not hashed.
    */
   pinned?: readonly string[];
   /**
@@ -458,6 +458,7 @@ export async function runDurable(options: {
           ...(options.compactFirst ? { compactFirst: options.compactFirst } : {}),
           ...(options.yieldAfter ? { yieldAfter: options.yieldAfter } : {}),
           ...(options.loop ? { loop: options.loop } : {}),
+          ...(options.pinned !== undefined ? { pinnedAfterCompaction: options.pinned } : {}),
         },
       ),
     );
@@ -488,7 +489,7 @@ function withLayout(state: ExecutionState, mcp: McpToolSet | undefined): Executi
 
 /**
  * The state with the text our engine keeps at the head of the conversation: what it pinned
- * before, or `pinned` when it has none (the session's first turn, or after a compaction) or
+ * before, or `pinned` when it has none (the session's first turn, or if unset) or
  * `refresh` asks for it again.
  */
 function withPinned(

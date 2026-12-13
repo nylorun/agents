@@ -243,15 +243,14 @@ export async function compact(
       (entry.event.kind === "user-message" || entry.event.kind === "interrupt"),
   );
   const tail = [...request, ...transcript.slice(cut)];
-  // The files the summarized part named stay readable by their reference lines (protocol 12).
-  const files = [
-    ...new Set([
-      ...(previous?.files ?? []),
-      ...older
-        .filter((entry) => !request.includes(entry))
-        .flatMap((entry) => filesOf(entry, readable).map(({ line }) => line)),
-    ]),
-  ];
+  // The files the summarized part named stay readable by their reference lines (protocol 12),
+  // kept at one entry per artifact id with its highest seen version.
+  const files = dedupeFileLines([
+    ...(previous?.files ?? []),
+    ...older
+      .filter((entry) => !request.includes(entry))
+      .flatMap((entry) => filesOf(entry, readable).map(({ line }) => line)),
+  ]);
   const keptTokens = tail.reduce((sum, entry) => sum + entryTokens(entry, config), 0);
   const reserve = input.budget?.reserve ?? config.reserveTokens;
   const maxOutputTokens = Math.max(
@@ -483,4 +482,33 @@ function clipped(value: JsonValue | undefined, clip: number): string {
   return text.length <= clip
     ? text
     : `${text.slice(0, clip)}… [${text.length - clip} more characters]`;
+}
+
+const ARTIFACT_LINE_VERSION = / · ([^\s·\]]+) v(\d+)(?: · read_artifact to view)?\]$/;
+
+function dedupeFileLines(lines: readonly string[]): string[] {
+  const result: string[] = [];
+  const positions = new Map<string, { index: number; version: number }>();
+  for (const line of lines) {
+    const match = ARTIFACT_LINE_VERSION.exec(line);
+    if (!match) {
+      const rawKey = `raw:${line}`;
+      if (!positions.has(rawKey)) {
+        positions.set(rawKey, { index: result.length, version: 0 });
+        result.push(line);
+      }
+      continue;
+    }
+    const key = `artifact:${match[1]!}`;
+    const version = Number(match[2]!);
+    const existing = positions.get(key);
+    if (!existing) {
+      positions.set(key, { index: result.length, version });
+      result.push(line);
+    } else if (version >= existing.version) {
+      result[existing.index] = line;
+      existing.version = version;
+    }
+  }
+  return result;
 }

@@ -15,7 +15,8 @@ Keeps a long conversation inside the model's context: estimates what the transcr
 ## Rules
 
 - The kept tail is at most `keepTokens` and at most `keepShare` of the context window (`config.ts`).
-- Compaction starts at `threshold` when that is lower than the window less the reply reserve; without it, only at the window's line (`config.ts`).
+- Compaction starts at `threshold` (`175,000` by default) when that is lower than the window less the reply reserve; without `threshold`, only at the window's line (`config.ts`).
+- Compacted session file references are deduplicated by artifact id, keeping the highest version (`index.ts`).
 - The reply reserve is `reserveTokens` when the model reports no output limit, held under `maxReserveTokens` and `maxReserveShare` of the window (`config.ts`).
 - One summary call takes at least `minChunkTokens` of history, and a summary has at least `minSummaryTokens` and at most `summaryShare` of the reserve (`config.ts`).
 - Tool inputs and results are clipped to `clipChars` in the summarizer's input (`config.ts`).

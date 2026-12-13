@@ -20,7 +20,7 @@
 - Effect ids come from stable names — `effectIdOf(turnId, segment, kind, identity)` — never from call order, so a replay lines up (`durable.ts`).
 - An effect the host leaves `pending` or `uncertain` ends the segment as `waiting` or `uncertain`; the resumed segment reads recorded outcomes and never runs an effect twice (`durable.ts`).
 - No continuation survives a suspension: the checkpoint is the segment's start and the host's journal is the rest (`durable.ts`).
-- Pinned text stays at the head of the conversation and is replaced only with `refreshPinned` (`durable.ts`).
+- Pinned text stays at the head of the conversation, refreshes synchronously at compaction boundaries, and is replaced across turns with `refreshPinned` (`durable.ts`).
 - An author's code tool names no `target`, and an HTTP tool of a manifest saved before names `http`: the record fails either call to the model, saying why (`durable.ts`).
 - `yieldAfter` ends the segment at a step or millisecond count and the result is `yielded` (`durable.ts`).
 

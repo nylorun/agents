@@ -76,9 +76,15 @@ export async function execute(
         config: trigger === "agent_changed" ? { ...compaction, keepTokens: 1 } : compaction,
       });
       if (!next) return false;
-      // The pinned text is re-pinned fresh by the next segment (the memory index).
-      const { pinned: _pinned, ...state } = invocation.state;
-      invocation.state = { ...state, transcript: next };
+      // Refresh pinned text synchronously at the compaction boundary so later steps in this
+      // segment retain it and the next segment keeps the same prompt prefix.
+      invocation.state = {
+        ...invocation.state,
+        ...(internals.pinnedAfterCompaction !== undefined
+          ? { pinned: [...internals.pinnedAfterCompaction] }
+          : {}),
+        transcript: next,
+      };
       await record();
       return true;
     };

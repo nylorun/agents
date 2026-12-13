@@ -7,7 +7,7 @@
 export interface CompactionConfig {
   /**
    * Compact before a model call whose estimate passes this many tokens, when that is lower than the
-   * model's window minus the reply reserve. Absent: only the window's line.
+   * model's window minus the reply reserve. Defaults to 175_000.
    */
   readonly threshold?: number;
   /** The kept tail is at most this many tokens... */
@@ -42,6 +42,7 @@ export interface CompactionConfig {
 
 /** Compaction when the harness sets none. */
 export const DEFAULT_COMPACTION_CONFIG: CompactionConfig = Object.freeze({
+  threshold: 175_000,
   keepTokens: 20_000,
   keepShare: 0.3,
   reserveTokens: 8_192,

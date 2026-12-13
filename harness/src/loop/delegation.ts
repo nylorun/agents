@@ -69,6 +69,12 @@ export interface ExecuteInternals {
    * another version of its agent at the turn's start (`turn.start.compact`). Root invocation only.
    */
   readonly compactFirst?: "agent_changed";
+  /**
+   * Latest pinned context blocks supplied by the host for this segment.
+   * Applied synchronously when compaction replaces the transcript so remaining steps in
+   * the segment keep the pinned blocks and the next segment does not bust the cache prefix.
+   */
+  readonly pinnedAfterCompaction?: readonly string[];
 }
 
 /** Codes are curated: a child's provider error bodies never reach the parent's context. */

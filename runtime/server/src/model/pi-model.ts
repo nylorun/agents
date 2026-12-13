@@ -223,7 +223,7 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
         : {}),
       // The session id keys the provider's prompt cache and session affinity.
       sessionId: call.executionId,
-      cacheRetention: "short" as const,
+      cacheRetention: "long" as const,
       ...(Object.keys(perCall).length > 0 ? { headers: perCall } : {}),
       // With the Host's identity: where Agent Platform runs the call.
       ...(stored.authType === "host_identity" && stored.credential.env ? { env: stored.credential.env } : {}),

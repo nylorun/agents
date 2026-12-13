@@ -611,7 +611,11 @@ describe("compaction in the turn loop", () => {
     const seg1Count = turn2.modelCalls.length;
     const seg2 = await runDurable({
       manifest,
-      checkpoint: seg1.checkpoint,
+      checkpoint: {
+        ...seg1.checkpoint,
+        segment: seg1.checkpoint.segment + 1,
+        input: { kind: "continue" },
+      },
       host: turn2.host,
       pinned: ["<memory-index>fresh</memory-index>"],
     });
