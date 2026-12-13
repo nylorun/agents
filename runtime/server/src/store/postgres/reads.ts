@@ -62,39 +62,18 @@ const sessionFields = {
   lastTurnId: sql<string | null>`${sessions.body}->>'lastTurnId'`,
   createdAt: sessions.createdAt,
 };
-/** Rows whose Agent id an Agent grant (`*`, an id, or a `p/*` prefix) reaches; none reach nothing. */
-function grantsWhere(column: typeof sessions.agentId | typeof turns.agentId, grants: readonly string[]): SQL {
-  if (grants.includes("*")) return sql`true`;
-  if (grants.length === 0) return sql`false`;
-  return or(
-    ...grants.map((grant) =>
-      grant.endsWith("/*") ? sql`starts_with(${column}, ${grant.slice(0, -1)})` : eq(column, grant),
-    ),
-  )!;
-}
+/** The sessions `access` reaches: its owner's, and for a token caller on the agents it names. */
 function accessWhere(access: ReadAccess): SQL | undefined {
-  if (access.token !== undefined) {
-    const names = access.token.names;
-    return and(
-      access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
-      names === undefined
-        ? undefined
-        : names.includes("*")
-          ? undefined
-          : names.length === 0
-            ? sql`false`
-            : inArray(sessions.manifestName, [...names]),
-      access.agents === undefined
-        ? undefined
-        : or(
-            grantsWhere(sessions.agentId, access.agents),
-            access.owner === undefined ? undefined : sql`${sessions.body}->>'workspaceOwner' = ${access.owner}`,
-          ),
-    );
-  }
+  const names = access.token?.names;
   return and(
     access.owner === undefined ? undefined : eq(sessions.ownerUserId, access.owner),
-    access.agents === undefined ? undefined : grantsWhere(sessions.agentId, access.agents),
+    names === undefined
+      ? undefined
+      : names.includes("*")
+        ? undefined
+        : names.length === 0
+          ? sql`false`
+          : inArray(sessions.manifestName, [...names]),
   );
 }
 /** A row's cost by token kind, when the adapter kept it (migration 0037). */
@@ -262,7 +241,6 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const cursor = readCursor(tenantId, "artifacts", {
           sessionId: filters.sessionId ?? null,
           kind: filters.kind ?? null,
-          ...(filters.workspaceId === undefined ? {} : { workspaceId: filters.workspaceId }),
           labels: Object.entries(filters.labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
         });
         const key = keyOf(cursor.decode(page.cursor), 2, true);
@@ -273,7 +251,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
           .from(artifacts)
           .where(
             and(
-              access.owner === undefined && access.agents === undefined && access.token === undefined
+              access.owner === undefined && access.token === undefined
                 ? undefined
                 : exists(
                     tx.select({ id: sessions.id })
@@ -284,7 +262,6 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 ? undefined
                 : eq(artifacts.sessionId, filters.sessionId),
               filters.kind === undefined ? undefined : eq(artifacts.kind, filters.kind),
-              filters.workspaceId === undefined ? undefined : eq(artifacts.workspaceId, filters.workspaceId),
               // A file stored only for the model is never listed.
               isNull(artifacts.audience),
               // Labels are a flat string map serialized by JSON.stringify. Match its exact
@@ -329,7 +306,6 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
               filters.agentId === undefined ? undefined : eq(sessions.agentId, filters.agentId),
               filters.status === undefined ? undefined : eq(sessions.status, filters.status),
               filters.manifest === undefined ? undefined : eq(sessions.manifestName, filters.manifest),
-              filters.workspaceId === undefined ? undefined : eq(sessions.workspaceId, filters.workspaceId),
               filters.metadata === undefined
                 ? undefined
                 : sql`nylorun.doc(${sessions.body}) -> 'metadata' @> ${JSON.stringify(filters.metadata)}::jsonb`,
@@ -357,7 +333,6 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
         const [row] = await tx
           .select({
             sessionId: sessions.id,
-            agentId: sessions.agentId,
             definition: sql<{ name: string; version: number } | null>`${sessions.body}->'definition'`,
             manifestHash: sql<string>`${sessions.body}->>'manifestHash'`,
             manifest: sql<Record<string, unknown>>`${sessions.body}->'manifest'`,
@@ -522,9 +497,7 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
               access.owner === undefined ? undefined : eq(turns.ownerUserId, access.owner),
               access.token !== undefined
                 ? exists(tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, turns.sessionId), accessWhere(access))))
-                : access.agents === undefined
-                  ? undefined
-                  : grantsWhere(turns.agentId, access.agents),
+                : undefined,
             ),
           )
           .orderBy(asc(turns.txid), asc(turns.sessionId), asc(turns.turnId))

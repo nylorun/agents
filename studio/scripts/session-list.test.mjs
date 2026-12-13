@@ -49,8 +49,8 @@ test("loadSessions reads every page when the Runtime offers session reads", asyn
         const item = (id) => ({
           id,
           agent: { name: "orders", version: 2, hash: "h" },
-          workspace: "ws_1",
-          metadata: {},
+          sandboxOf: id,
+          metadata: { team: "a" },
           ownerUserId: "u",
           status: "idle",
           activeTurnId: null,
@@ -69,7 +69,8 @@ test("loadSessions reads every page when the Runtime offers session reads", asyn
   assert.deepEqual(cursors, [undefined, "next"]);
   assert.deepEqual(sessions[1], {
     session: "s2",
-    workspace: "ws_1",
+    sandboxOf: "s2",
+    metadata: { team: "a" },
     agent: "orders@2",
     ownerUserId: "u",
     status: "idle",
@@ -83,11 +84,11 @@ test("loadSessions falls back to the plain list, with no times, without session 
     hostFeatures: async () => [],
     sessions: { page: async () => assert.fail("no pages without the feature") },
     listSessions: async () => ({
-      sessions: [{ id: "s1", workspace: "ws_1", agent: null, ownerUserId: "u", status: "idle", activeTurnId: null }],
+      sessions: [{ id: "s1", sandboxOf: "s1", metadata: {}, agent: null, ownerUserId: "u", status: "idle", activeTurnId: null }],
     }),
   };
   assert.deepEqual(await loadSessions(client), [
-    { session: "s1", workspace: "ws_1", agent: null, ownerUserId: "u", status: "idle", createdAt: null, lastEventAt: null },
+    { session: "s1", sandboxOf: "s1", metadata: {}, agent: null, ownerUserId: "u", status: "idle", createdAt: null, lastEventAt: null },
   ]);
 });
 
@@ -100,42 +101,33 @@ test("shortTime shows the time today, the day this year, and the date before", (
   assert.equal(fullTime(new Date(2026, 9, 16, 9, 5, 7).toISOString()), "2026-10-16 09:05:07");
 });
 
-test("the sessions list filters by agent name, workspace and status, read from the query", () => {
+test("the sessions list filters by agent name, status and metadata, read from the query", () => {
   const sessions = [
-    { session: "a", agent: "triage@2", workspace: "ws_1", status: "idle" },
-    { session: "b", agent: "triage@3", workspace: "ws_2", status: "waiting" },
-    { session: "c", agent: "review@1", workspace: "ws_1", status: "idle" },
-    { session: "d", agent: null, workspace: "ws_3", status: "failed" },
+    { session: "a", agent: "triage@2", sandboxOf: "a", metadata: { user: "ann" }, status: "idle" },
+    { session: "b", agent: "triage@3", sandboxOf: "b", metadata: { user: "bob" }, status: "waiting" },
+    { session: "c", agent: "review@1", sandboxOf: "c", metadata: { user: "ann" }, status: "idle" },
+    { session: "d", agent: null, sandboxOf: "d", metadata: {}, status: "failed" },
   ];
   const ids = (filter) => filterSessions(sessions, filter).map((s) => s.session);
   assert.deepEqual(ids({}), ["a", "b", "c", "d"]);
   assert.deepEqual(ids({ agent: "triage" }), ["a", "b"]);
-  assert.deepEqual(ids({ workspace: "ws_1" }), ["a", "c"]);
+  assert.deepEqual(ids({ metadata: "user=ann" }), ["a", "c"]);
+  assert.deepEqual(ids({ metadata: "user" }), []);
   assert.deepEqual(ids({ agent: "triage", status: "waiting" }), ["b"]);
-  assert.deepEqual(sessionFilter("?agent=triage&workspace=&status=idle&x=1"), { agent: "triage", status: "idle" });
+  assert.deepEqual(sessionFilter("?agent=triage&metadata=&status=idle&x=1"), { agent: "triage", status: "idle" });
+  assert.deepEqual(sessionFilter("?metadata=user%3Dann&opened=1"), { metadata: "user=ann", opened: true });
   assert.equal(sessionsPath(), "/sessions");
   assert.equal(sessionsPath({ agent: "team/triage", status: "idle" }), "/sessions?agent=team%2Ftriage&status=idle");
+  assert.equal(sessionsPath({ metadata: "user=ann", opened: true }), "/sessions?metadata=user%3Dann&opened=1");
 });
 
-test("the Workspace filter is every workspace, the kept ones, or one by id", () => {
+test("the sessions subagents and flows opened show only when asked", () => {
   const sessions = [
-    { session: "a", agent: "triage@2", workspace: "team/build", status: "idle" },
-    { session: "b", agent: "triage@3", workspace: "ws_own", status: "idle" },
-    { session: "c", agent: "review@1", workspace: "kept", status: "idle" },
+    { session: "a", agent: "triage@2", sandboxOf: "a", metadata: {}, status: "idle" },
+    { session: "a.sub", agent: "helper@1", sandboxOf: "a", metadata: {}, status: "idle" },
   ];
-  const kept = new Set(["team/build"]);
-  const ids = (filter) => filterSessions(sessions, filter, kept).map((s) => s.session);
-  assert.deepEqual(ids({ workspaces: "kept" }), ["a"]);
-  // A workspace may be named "kept": `?workspace=` names one, `?workspaces=kept` the kept ones.
-  assert.deepEqual(ids({ workspace: "kept" }), ["c"]);
-  assert.deepEqual(filterSessions(sessions, { workspaces: "kept" }).map((s) => s.session), []);
-  assert.deepEqual(sessionFilter("?workspaces=kept"), { workspaces: "kept" });
-  assert.deepEqual(sessionFilter("?workspaces=other"), {});
-  // One workspace wins over the kept ones.
-  assert.deepEqual(sessionFilter("?workspace=team%2Fbuild&workspaces=kept"), { workspace: "team/build" });
-  assert.equal(sessionsPath({ workspaces: "kept" }), "/sessions?workspaces=kept");
-  assert.equal(sessionsPath({ workspace: "team/build", workspaces: "kept" }), "/sessions?workspace=team%2Fbuild");
-  assert.equal(sessionsPath({ agent: "triage", workspaces: "kept", status: "idle" }), "/sessions?agent=triage&workspaces=kept&status=idle");
+  assert.deepEqual(filterSessions(sessions, {}).map((s) => s.session), ["a"]);
+  assert.deepEqual(filterSessions(sessions, { opened: true }).map((s) => s.session), ["a", "a.sub"]);
 });
 
 test("a session's status reads as busy, waiting on a person, failed, done or idle", () => {

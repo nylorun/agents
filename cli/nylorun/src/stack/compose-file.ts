@@ -68,7 +68,7 @@ function walKeepSize(): string {
  * CONNECT with the egress token, to the hosts the sandbox spec allows). The two HTTP listeners
  * accept that address as a Host.
  *
- * The harness (`harness: "remote"`, the default) runs every agent turn and workspace in
+ * The harness (`harness: "remote"`, the default) runs every agent turn and sandbox in
  * its own container: the runtime image with `--service harness`, connected to core's Harness
  * API (`ws://runtime:4200/nylorun/harness/v1`) with NYLORUN_HARNESS_TOKEN, its only
  * credential, and calling models and remote MCP servers through the gateway with each run's
@@ -270,7 +270,7 @@ ${healthcheck("gateway")}    restart: unless-stopped
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
       # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
-      # Agent turns, MCP servers and workspaces run in the harness container, which connects to
+      # Agent turns, MCP servers and sandboxes run in the harness container, which connects to
       # this listener with NYLORUN_HARNESS_TOKEN. NYLORUN_HARNESS=in-process in .env rolls back.
       NYLORUN_HARNESS: \${NYLORUN_HARNESS:-remote}
       NYLORUN_HARNESS_LISTEN_PORT: "4200"
@@ -394,13 +394,13 @@ const RESTATE_UI = `    networks: [store, default]
 `;
 
 /**
- * The harness service: agent turns and workspaces, apart from core.
+ * The harness service: agent turns and sandboxes, apart from core.
  * It holds the harness token only; models and remote MCP servers are reached through the
  * gateway with each run's token. Healthy once connected to core's Harness API.
  */
 function harnessService(project: string): string {
   return `
-  harness: # agent turns and workspaces; holds only the harness token; not published
+  harness: # agent turns and sandboxes; holds only the harness token; not published
     image: \${NYLORUN_RUNTIME_IMAGE:?run nylorun start}
     container_name: ${project}-harness
     labels: *tenant
@@ -416,7 +416,7 @@ function harnessService(project: string): string {
       NYLORUN_HARNESS_ROOT: /harness
       NYLORUN_TUNING: \${NYLORUN_TUNING:-} # Host tuning, as the runtime has it
     volumes:
-      # The Tenant's workspaces; nothing else.
+      # The sessions' sandbox disks; nothing else.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/tenant/sandboxes:/harness/sandboxes
     networks: [harness]
     healthcheck: # healthy once connected to core's Harness API

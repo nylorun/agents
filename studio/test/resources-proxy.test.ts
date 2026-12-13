@@ -52,13 +52,11 @@ test(
       },
       async (base) => {
         const reads = [
-          "/v1/workspaces?limit=50&metadata.project=build&cursor=c",
-          "/v1/workspaces/team%2Fa",
-          "/v1/workspaces/team%2Fa/events?from=2",
-          "/v1/workspaces/team%2Fa/secrets",
+          "/v1/sessions/team%2Fa/sandbox",
+          "/v1/sessions/team%2Fa/sandbox/events?from=2",
+          "/v1/sessions/team%2Fa/secrets",
           "/v1/agents/triage/versions",
           "/v1/artifacts?sessionId=s1",
-          "/v1/artifacts?workspace=team%2Fa",
           "/v1/artifacts/a",
           "/v1/artifacts/a/versions/3/tree",
           "/v1/artifacts/a/versions/3/diff?from=2",
@@ -68,9 +66,11 @@ test(
         for (const path of [
           "/v1/sandboxes?limit=50",
           "/v1/sandboxes/a",
-          "/v1/workspaces/a/files",
+          "/v1/workspaces?limit=50",
+          "/v1/workspaces/a",
+          "/v1/sessions/a/sandbox/files",
           "/v1/environments/team%2Fa",
-          "/v1/workspaces/a/snapshot",
+          "/v1/sessions/a/sandbox/snapshot",
           "/v1/agent-manifests/triage/versions",
           "/v1/agents/a/memories",
           "/v1/artifacts/a/versions",
@@ -83,11 +83,12 @@ test(
             (await fetch(base + "/v1/sandboxes/a", { method })).status,
             404,
           );
-        // Workspace writes and publishes need Studio's origin; a request without one never reaches Runtime.
+        // Session and sandbox writes and publishes need Studio's origin; a request without one
+        // never reaches Runtime.
         for (const [method, path] of [
-          ["DELETE", "/v1/workspaces/a"],
-          ["PUT", "/v1/workspaces/a"],
-          ["PATCH", "/v1/workspaces/a"],
+          ["PATCH", "/v1/sessions/a"],
+          ["PUT", "/v1/sessions/a/secrets/x"],
+          ["POST", "/v1/sessions/a/sandbox/reset"],
           ["PUT", "/v1/agents/a"],
           ["DELETE", "/v1/sessions/s1"],
         ])

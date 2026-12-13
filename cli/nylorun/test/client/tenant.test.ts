@@ -182,16 +182,14 @@ describe("nylorun status and tenant on a remote installation", { timeout: 20_000
     expect(all.code).toBe(2);
     expect(all.stderr).toContain("pass --yes");
     expect((await nylorun(["tenant", "reset", "--all", "--yes"], host.url)).code).toBe(0);
-    expect((await nylorun(["tenant", "reset", "--workspaces"], host.url)).code).toBe(0);
     expect(host.requests.filter((r) => r.url === "/v1/tenant/reset").map((r) => r.body.scope)).toEqual([
       "sessions",
       "all",
-      "workspaces",
     ]);
-    for (const old of ["--environments", "--agents"]) {
+    for (const old of ["--environments", "--agents", "--workspaces"]) {
       const refused = await nylorun(["tenant", "reset", old], host.url);
       expect(refused.code).toBe(2);
-      expect(refused.stderr).toContain(`${old} is --workspaces`);
+      expect(refused.stderr).toContain(`${old} was removed`);
     }
     for (const args of [["tenant", "reset", "--all", "--sessions"], ["tenant", "reset", "--everything"]])
       expect((await nylorun(args, host.url)).code).toBe(2);

@@ -666,7 +666,7 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
 
 /**
  * `DELETE /v1/agents/{name}`: deletes every version, refused while a session pins one
- * (`409 agent_in_use`): a workspace names no agent.
+ * (`409 agent_in_use`): a sandbox names no agent.
  */
 export async function deleteAgentManifest(ctx: TenantContext, name: string): Promise<{ name: string; deleted: boolean }> {
   return ctx.store.tx(async (t) => {

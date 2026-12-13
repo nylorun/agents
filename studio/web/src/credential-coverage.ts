@@ -1,11 +1,9 @@
 /**
  * What Studio makes of a credential coverage (`POST /v1/tenant/credential-coverage
- * { agent, workspace }`, protocol 19): what each MCP server of an agent version would get from a
- * workspace's vault, how each entry reads, and which workspaces a Studio session may run in. No
- * React here, so `node --test` covers it.
+ * { agent, session }`, protocol 21): what each MCP server of an agent version would get from a
+ * session's secrets, and how each entry reads. No React here, so `node --test` covers it.
  */
 import type { ManagementClient } from "@nylorun/admin/client";
-import type { WorkspaceView } from "@nylorun/agents";
 
 export type Coverage = Awaited<ReturnType<ManagementClient["coverage"]>>;
 export type CoverageEntry = Coverage["entries"][number];
@@ -44,15 +42,4 @@ export function coverageCredentialLabel(entry: CoverageEntry): string | undefine
   const credential = entry.credential;
   if (entry.status !== "covered" || !credential) return undefined;
   return credential.via ? `${credential.name} via ${credential.via}` : credential.name;
-}
-
-/**
- * Why a Studio session may not run in this workspace, or undefined when it may: its owner guard
- * names another owner than Studio's (the Runtime would refuse the session with
- * `workspace_owner_mismatch`).
- */
-export function agentUnavailable(agent: Pick<WorkspaceView, "owner">, owner: string): string | undefined {
-  return agent.owner !== null && agent.owner !== owner
-    ? `Only ${agent.owner}'s sessions may run in it`
-    : undefined;
 }

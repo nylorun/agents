@@ -1,5 +1,5 @@
 /**
- * Local backend: the workspace of the pod sandbox the engine runs in. The pod is the
+ * Local backend: the sandbox of the pod sandbox the engine runs in. The pod is the
  * boundary (its own user, no capabilities, a read-only root, a NetworkPolicy that lets it reach
  * only the Harness API, the gates and egress-gate), so commands run as plain child processes:
  * `/bin/sh -c <command>` in `/workspace`, its own process group, killed whole on a timeout or a
@@ -7,7 +7,7 @@
  * gets `HTTPS_PROXY`/`HTTP_PROXY` with the sandbox's current egress token as the proxy password
  * (`proxyEnv`), and nothing of the engine's own environment (`NYLORUN_*`).
  *
- * One pod holds one sandbox: every key opens the same `/workspace`. Removing a workspace is the
+ * One pod holds one sandbox: every key opens the same `/workspace`. Removing a sandbox is the
  * sandbox's reset or delete (a new volume), so `remove` and `list` do nothing here.
  */
 import { spawn } from "node:child_process";

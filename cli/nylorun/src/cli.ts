@@ -27,7 +27,7 @@ Agents:
                                       publish the agent each folder describes (its AGENT.md, or
                                       its agent.manifest.json), with its files (Runtime API);
                                       --watch plans again on each change
-  chat <agent>[@<n>] [--workspace <id>] [--session <id>] [--message <text>]
+  chat <agent>[@<n>] [--session <id>] [--message <text>]
                                       talk to an agent: send each line, print each reply
   migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]
                                       write the three manifest files from an agent manifest v7
@@ -51,14 +51,10 @@ Groups, each with its own --help:
   agents        list | get | versions | diff | rm
                                       the Tenant's agents: named, versioned definitions
                                       (Runtime API)
-  workspaces    list | get | create | put | stop | reset | rm | snapshot | restore |
-                versions | delete-version | events | secrets
-                                      where sessions run: metadata, a vault and a sandbox with
-                                      its disk (Runtime API)
   sessions      list | create | get | rm | send | approve | respond | cancel | watch | history
-                usage | calls | trace | exec
-                                      the Tenant's sessions, each on an agent version in a
-                                      workspace (Runtime API)
+                usage | calls | trace | exec | sandbox | secrets
+                                      the Tenant's sessions, each on an agent version with a
+                                      sandbox and secrets of its own (Runtime API)
   artifacts     list | get | upload | download | tree | diff | zip | link | rm
                                       the Tenant's file artifacts (Runtime API)
   tenant        reset | keys | signing-keys | models | usage | calls | budgets | tool-policy |
@@ -71,7 +67,7 @@ A command acts on the local Tenant --tenant names, else the linked project's, el
 project) the default Tenant; NYLORUN_HOME sets its Host root (default
 ~/.nylorun/tenants/<name>). Without --tenant, NYLORUN_RUNTIME_URL names a remote installation:
 with NYLORUN_MANAGEMENT_KEY for status, doctor sandbox and tenant; with NYLORUN_SERVER_KEY, or an
-identity provider's token in NYLORUN_TOKEN, for apply, agents, workspaces, sessions and
+identity provider's token in NYLORUN_TOKEN, for apply, agents, sessions and
 artifacts.
 The Runtime API groups act for a person with --as <subject> [--scope <scope>]...`;
 
@@ -97,9 +93,11 @@ const MOVED: Record<string, string> = {
   delete: "nylorun delete moved: nylorun local delete",
   telemetry: "nylorun telemetry moved: nylorun local telemetry",
   reset:
-    "nylorun reset moved: nylorun local reset deletes a local Tenant's volumes; nylorun tenant reset clears its sessions or workspaces through the Management API",
+    "nylorun reset moved: nylorun local reset deletes a local Tenant's volumes; nylorun tenant reset clears its sessions through the Management API",
   environments:
-    "nylorun environments is nylorun workspaces: a workspace is where sessions run, with its sandbox and vault. Environment manifests are the runtime section of an agent (nylorun migrate v8).",
+    "nylorun environments was removed: each session owns its sandbox (nylorun sessions sandbox, nylorun sessions secrets). Environment manifests are the runtime section of an agent (nylorun migrate v8).",
+  workspaces:
+    "nylorun workspaces was removed: each session owns its sandbox and secrets. Use nylorun sessions sandbox <command> <session> and nylorun sessions secrets <command> <session>, and group sessions with --metadata <key=value>.",
   "agent-manifests": "nylorun agent-manifests is nylorun agents: agents are the named, versioned definitions (list, get, versions, diff, rm).",
   key: "nylorun key moved: nylorun tenant keys put|list|rm",
   keys: "nylorun keys is nylorun tenant keys put|list|rm",
@@ -113,10 +111,10 @@ const MOVED: Record<string, string> = {
 };
 
 const SANDBOX_MOVED: Record<string, string> = {
-  ls: "nylorun sandbox ls moved: nylorun workspaces list",
-  list: "nylorun sandbox ls moved: nylorun workspaces list",
-  rm: "nylorun sandbox rm moved: nylorun workspaces rm <id>",
-  delete: "nylorun sandbox rm moved: nylorun workspaces rm <id>",
+  ls: "nylorun sandbox ls moved: nylorun sessions list (each session owns its sandbox)",
+  list: "nylorun sandbox ls moved: nylorun sessions list (each session owns its sandbox)",
+  rm: "nylorun sandbox rm moved: nylorun sessions rm <session> (its sandbox goes with it)",
+  delete: "nylorun sandbox rm moved: nylorun sessions rm <session> (its sandbox goes with it)",
 };
 
 const LOCAL_UI_REMOVED =
@@ -215,7 +213,6 @@ async function main() {
     command === "pull" ||
     command === "chat" ||
     command === "agents" ||
-    command === "workspaces" ||
     command === "sessions" ||
     command === "artifacts"
   ) {
@@ -228,7 +225,6 @@ async function main() {
       pull: async () => (await import("./client/convert.js")).pullCommand,
       chat: async () => (await import("./client/chat.js")).chatCommand,
       agents: async () => (await import("./client/agents.js")).agentsCommand,
-      workspaces: async () => (await import("./client/workspaces.js")).workspacesCommand,
       sessions: async () => (await import("./client/sessions.js")).sessionsCommand,
       artifacts: async () => (await import("./client/artifacts.js")).artifactsCommand,
     }[command];

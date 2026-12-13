@@ -1,14 +1,13 @@
 /**
- * Credentials for skills in an Agent's vault (protocol 16),
+ * Credentials for skills in a session's secrets (protocol 21: its sandbox's vault),
  * through the Runtime against an in-memory sandboxes service: a second secret for a host is
- * refused at write, and the owner guard keeps another owner's sessions off an Agent that serves
- * secrets; a pod
+ * refused at write, and another owner's session has a sandbox and secrets of its own; a pod
  * turn's commands see each `environment_secret` as `nylorun_managed` and each
  * `environment_variable` as its value; the vault releases the real header only for a bound host,
  * read afresh after a rotation. With an outside credential provider, the variables it names
- * for the Agent's owner are set to the value it gives (a stand-in or a plain value), never
- * over the vault's own; the variables it names for the session, those its workspace can't use
- * included, are set to the stand-in, never over one already set. egress-gate's use of the
+ * for the session's owner are set to the value it gives (a stand-in or a plain value), never
+ * over the vault's own; the variables it names for the session, those it can't use included,
+ * are set to the stand-in, never over one already set. egress-gate's use of the
  * release is `gates/egress-credentials`, and of the provider `gates/egress-provider`.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
@@ -39,9 +38,9 @@ let runtime: Awaited<ReturnType<typeof startTestTenant>>;
 let fake: FakeSandboxes;
 let listener: HarnessListener;
 let tenantId: string;
-/** Ada's pod Agent, guarded for her sessions. */
-const ENV = "creds";
-let created: { status: number; body: any };
+/** Ada's session, on the pod agent, and its sandbox's id. */
+const SESSION = "creds-ada";
+let ENV: string;
 
 /** One bash call per turn that prints what a skill's CLI would read, then a text answer. */
 const podModel: ModelProvider = async (effect) => {
@@ -57,7 +56,7 @@ const coreModel: ModelProvider = async () => ({ output: [{ type: "text", text: "
  * The outside credential provider: it names VERCEL_TOKEN (the stand-in), STRIPE_API_KEY
  * with a stand-in of its own and VERCEL_TEAM with a plain value, and REGION, which the
  * vault sets. For each session it names SESSION_TOKEN, and NPM_TOKEN, REGION and VERCEL_TEAM as
- * ones the session's workspace can't use.
+ * ones the session can't use.
  */
 const providerAsks: { agentId: string; owner: string | undefined }[] = [];
 const sessionAsks: string[] = [];
@@ -118,14 +117,13 @@ async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => 
 }
 
 async function secret(name: string, body: Record<string, unknown>) {
-  return call("PUT", `/v1/workspaces/${ENV}/secrets/${name}`, body);
+  return call("PUT", `/v1/sessions/${SESSION}/secrets/${name}`, body);
 }
 
 const open = (id: string, owner: string) =>
   call("PUT", `/v1/sessions/${id}`, {
     requestId: `open-${id}`,
     agent: "bot",
-    workspace: ENV,
     ownerUserId: owner,
   });
 
@@ -160,12 +158,9 @@ beforeAll(async () => {
     manifestOf(agent, { runtime: { kind: "pod" } }),
   );
 
-  created = await until(
-    "created",
-    () => call("PUT", `/v1/workspaces/${ENV}`, { owner: "app:ada" }),
-    (reply) => reply.status !== 409,
-  );
-  expect(created.status, JSON.stringify(created.body)).toBe(200);
+  const opened = await until("opened", () => open(SESSION, "app:ada"), (reply) => reply.status !== 409);
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+  ENV = (await call("GET", `/v1/sessions/${SESSION}/sandbox`)).body.id;
   for (const [name, body] of [
     ["GH_TOKEN", { type: "environment_secret", value: SECRET, allowedHosts: ["api.github.com", "GitHub.com"] }],
     ["REGION", { type: "environment_variable", value: "eu-west-1" }],
@@ -182,7 +177,7 @@ afterAll(async () => {
 
 describe("credentials for skills", { timeout: 90_000 }, () => {
   it("lists a secret and a variable, never a value", async () => {
-    const listed = (await call("GET", `/v1/workspaces/${ENV}/secrets`)).body;
+    const listed = (await call("GET", `/v1/sessions/${SESSION}/secrets`)).body;
     expect(JSON.stringify(listed)).not.toContain(SECRET);
     expect(JSON.stringify(listed)).not.toContain("eu-west-1");
     const byName = Object.fromEntries((listed.secrets as any[]).map((entry) => [entry.name, entry]));
@@ -208,17 +203,16 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       inject: { header: "X-Api-Key", format: "{value}" },
     });
     expect(other.status, JSON.stringify(other.body)).toBe(200);
-    expect((await call("DELETE", `/v1/workspaces/${ENV}/secrets/BAO_KEY`)).status).toBe(200);
-    expect(((await call("GET", `/v1/workspaces/${ENV}/secrets`)).body.secrets as { name: string }[]).map((item) => item.name)).toEqual([
+    expect((await call("DELETE", `/v1/sessions/${SESSION}/secrets/BAO_KEY`)).status).toBe(200);
+    expect(((await call("GET", `/v1/sessions/${SESSION}/secrets`)).body.secrets as { name: string }[]).map((item) => item.name)).toEqual([
       "GH_TOKEN",
       "REGION",
     ]);
   });
 
   it("runs a pod turn with the sentinel and the variable; the gateway releases the header for a bound host only", async () => {
-    // A session on the pod version points the workspace's sandbox at it: its pod is made.
-    expect((await open("creds-ada", "app:ada")).status).toBe(200);
-    const view = await until("the workspace's pod", async () => (await call("GET", `/v1/workspaces/${ENV}`)).body, (body) =>
+    // A session on the pod version gets a pod for its sandbox.
+    const view = await until("the sandbox's pod", async () => (await call("GET", `/v1/sessions/${SESSION}/sandbox`)).body, (body) =>
       body.compute?.pod?.volumeGeneration !== undefined);
     const name = podName(tenantId, ENV, view.compute.pod.volumeGeneration);
     await until("the pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
@@ -251,7 +245,7 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       expect(done.status).toBe("completed");
       // The vault's secret and variable, and the provider's variables as the stand-in, its own
       // stand-in and a plain value, never over the vault's REGION; the session's variable and the
-      // one its workspace can't use as the stand-in, never over REGION or VERCEL_TEAM.
+      // one it can't use as the stand-in, never over REGION or VERCEL_TEAM.
       expect(await readFile(join(workspace, "env.txt"), "utf8")).toBe(
         "nylorun_managed eu-west-1 nylorun_managed sk_test_nylorun_managed team_ada nylorun_managed nylorun_managed\n",
       );
@@ -276,7 +270,7 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       value: `Bearer ${SECRET}`,
       credentialId,
       name: "GH_TOKEN",
-      source: "workspace",
+      source: "session",
     });
     expect(await gateway((v) => v.environmentSecretBound(ENV, "github.com"))).toBe(true);
     expect(await gateway((v) => v.environmentSecretBound(ENV, "gist.github.com"))).toBe(false);
@@ -292,14 +286,13 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
       value: `Bearer ${ROTATED}`,
       credentialId,
       name: "GH_TOKEN",
-      source: "workspace",
+      source: "session",
     });
 
-    // Another owner's session cannot open on the Agent that serves Ada's secrets.
-    const refused = await open("creds-bao", "app:bao");
-    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
-    expect(refused.body.code).toBe("workspace_owner_mismatch");
-    // Ada's second session opens on it too.
-    expect((await open("creds-ada-2", "app:ada")).status).toBe(200);
+    // Another owner's session on the same agent has a sandbox of its own, with none of Ada's secrets.
+    expect((await open("creds-bao", "app:bao")).status).toBe(200);
+    const bao = (await call("GET", "/v1/sessions/creds-bao/sandbox")).body;
+    expect(bao.id).not.toBe(ENV);
+    expect((await call("GET", "/v1/sessions/creds-bao/secrets")).body.secrets).toEqual([]);
   });
 });

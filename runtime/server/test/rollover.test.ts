@@ -58,8 +58,7 @@ async function open(model: ModelProvider, rollover: { steps?: number; ms?: numbe
     agent: Agent({ id: "writer", name: "Writer" }).instructions("Write.").build(),
     runtime: { kind: "pod" },
   });
-  await client.workspaces.put("env-s1");
-  const session = await client.createSession({ id: "s1", agent: "writer", workspace: "env-s1", ownerUserId: "ada" });
+  const session = await client.createSession({ id: "s1", agent: "writer", ownerUserId: "ada" });
   return { runtime, session };
 }
 

@@ -1,6 +1,6 @@
 /**
- * Fixtures for the subject suites (Host feature `subject-headers`): a Tenant with one agent and
- * one workspace, and a `call` that sends the application key as itself or acting for a subject with
+ * Fixtures for the subject suites (Host feature `subject-headers`): a Tenant with one agent, and
+ * a `call` that sends the application key as itself or acting for a subject with
  * `Nylorun-Subject` and `Nylorun-Scopes`.
  */
 import { SCOPES_HEADER, SUBJECT_HEADER } from "@nylorun/core/compatibility";
@@ -78,18 +78,16 @@ export async function startSubjectTenant(
     return { status: response.status, body, text };
   }
   const agent = Agent({ id: "bot", name: "Bot" }).build();
-  // The agent `bot`, and workspace `bot`, which no owner guard holds.
+  // The agent `bot`.
   const saved = await call("PUT", "/v1/agents/bot", { body: manifestOf(agent) });
   if (saved.status !== 200)
     throw new Error(`publishing the agent failed: ${saved.status} ${saved.text}`);
-  const made = await call("PUT", "/v1/workspaces/bot", { body: {} });
-  if (made.status !== 200) throw new Error(`making the workspace failed: ${made.status} ${made.text}`);
   return { runtime, call, close: () => runtime.close() };
 }
 
 export type SubjectTenant = Awaited<ReturnType<typeof startSubjectTenant>>;
 
-/** A session owned by `as.subject`, created while acting for it: agent `bot` in workspace `bot` unless `extra` names others. */
+/** A session owned by `as.subject`, created while acting for it: agent `bot` unless `extra` names another. */
 export async function createSession(
   tenant: SubjectTenant,
   id: string,
@@ -101,7 +99,6 @@ export async function createSession(
     body: {
       requestId: `put-${id}`,
       agent: "bot",
-      workspace: "bot",
       ownerUserId: as.subject,
       ...extra,
     },
@@ -109,18 +106,17 @@ export async function createSession(
 }
 
 /**
- * A workspace guarded for `as.subject` (`owner`), with one bearer credential in its vault,
- * created with the application key alone: only `as.subject`'s sessions may run in it. Its id is
- * `env-<subject>`, unless `id` names another. `agent` is the agent its sessions open on: `bot`
- * (of kind `none`), or `bot-pod` (kind `pod`), published here.
+ * A session owned by `as.subject`, with one bearer credential in its sandbox's secrets, opened
+ * and filled with the application key alone. Its id is `own-<subject>`, unless `id` names
+ * another. `agent` is the agent it opens on: `bot` (of kind `none`), or `bot-pod` (kind `pod`),
+ * published here.
  */
-export async function createEnvironment(
+export async function createOwnedSession(
   tenant: SubjectTenant,
   as: As,
   options: { id?: string; url?: string; kind?: "pod" | "none" } = {}
-): Promise<{ environmentId: string; secretName: string; agent: string }> {
-  const environmentId = options.id ?? `env-${as.subject.replace(/[^A-Za-z0-9._-]/g, "-")}`;
-  const path = `/v1/workspaces/${encodeURIComponent(environmentId)}`;
+): Promise<{ sessionId: string; secretName: string; agent: string }> {
+  const sessionId = options.id ?? `own-${as.subject.replace(/[^A-Za-z0-9._-]/g, "-")}`;
   let manifest = "bot";
   if (options.kind === "pod") {
     manifest = "bot-pod";
@@ -130,31 +126,21 @@ export async function createEnvironment(
     });
     if (saved.status !== 200) throw new Error(`publishing the agent failed: ${saved.status} ${saved.text}`);
   }
-  const environment = await tenant.call("PUT", path, {
+  const opened = await tenant.call("PUT", `/v1/sessions/${encodeURIComponent(sessionId)}`, {
+    body: { requestId: `open-${sessionId}`, agent: manifest, ownerUserId: as.subject },
+  });
+  if (opened.status !== 200) throw new Error(`opening a session failed: ${opened.status} ${opened.text}`);
+  const secret = await tenant.call("PUT", `/v1/sessions/${encodeURIComponent(sessionId)}/secrets/token`, {
     body: {
-      requestId: `env-${environmentId}`,
-      owner: as.subject,
+      requestId: `secret-${sessionId}`,
+      type: "bearer",
+      url: options.url ?? "https://mcp.example.com/tools",
+      value: `secret-of-${as.subject}`,
     },
   });
-  if (environment.status !== 200)
-    throw new Error(
-      `creating a workspace failed: ${environment.status} ${environment.text}`
-    );
-  const secret = await tenant.call(
-    "PUT",
-    `${path}/secrets/token`,
-    {
-      body: {
-        requestId: `secret-${environmentId}`,
-        type: "bearer",
-        url: options.url ?? "https://mcp.example.com/tools",
-        value: `secret-of-${as.subject}`,
-      },
-    }
-  );
   if (secret.status !== 200)
     throw new Error(`creating a secret failed: ${secret.status} ${secret.text}`);
-  return { environmentId, secretName: "token", agent: manifest };
+  return { sessionId, secretName: "token", agent: manifest };
 }
 
 /** Waits until the session reaches one of `statuses`, read with the application key. */

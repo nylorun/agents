@@ -12,7 +12,7 @@ function runtime(features: readonly string[] = HOST_PROTOCOL.features) {
       if (url.pathname === "/health")
         return Response.json({ status: "ok", service: "nylorun-runtime", protocol: { ...HOST_PROTOCOL, features } });
       requests.push({ method: init?.method ?? "GET", path: url.pathname });
-      return Response.json({ id: "s 1", deleted: true, workspaceDeleted: false });
+      return Response.json({ id: "s 1", deleted: true, sandboxDeleted: true });
     },
   });
   return { client, requests };
@@ -20,7 +20,7 @@ function runtime(features: readonly string[] = HOST_PROTOCOL.features) {
 
 it("deletes a session", async () => {
   const { client, requests } = runtime();
-  expect(await client.session("s 1").delete()).toEqual({ id: "s 1", deleted: true, workspaceDeleted: false });
+  expect(await client.session("s 1").delete()).toEqual({ id: "s 1", deleted: true, sandboxDeleted: true });
   expect(requests).toEqual([{ method: "DELETE", path: "/v1/sessions/s%201" }]);
 });
 

@@ -152,7 +152,7 @@ test("proxy allows /health for SDK compatibility checks", async () => {
   );
 });
 
-test("proxy forwards workspace and agent reads and same-origin writes on the Runtime API, as they are", async () => {
+test("proxy forwards session sandbox and agent reads and same-origin writes on the Runtime API, as they are", async () => {
   const seen: { path: string; body: string; headers: Record<string, string | string[] | undefined> }[] = [];
   await withUpstream(
     async (req, res) => {
@@ -179,30 +179,28 @@ test("proxy forwards workspace and agent reads and same-origin writes on the Run
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
       try {
-        const workspace = { requestId: "r", owner: "alice", metadata: { team: "a" } };
-        assert.equal((await send("PUT", "/v1/workspaces/team%2Fbuild", workspace)).status, 200);
-        assert.equal((await send("PATCH", "/v1/workspaces/team%2Fbuild", { keep: false })).status, 200);
+        const patch = { requestId: "r", keep: true, metadata: { team: "a" } };
+        assert.equal((await send("PATCH", "/v1/sessions/s%2F1", patch)).status, 200);
+        assert.equal((await send("PATCH", "/v1/sessions/s%2F1/sandbox", { computer: null })).status, 200);
         const secret = { requestId: "r", type: "bearer", url: "https://mcp.example.com/mcp", value: "tok" };
-        assert.equal((await send("PUT", "/v1/workspaces/team%2Fbuild/secrets/github", secret)).status, 200);
-        assert.equal((await send("POST", "/v1/workspaces/team%2Fbuild/stop", {})).status, 200);
-        assert.equal((await send("POST", "/v1/workspaces/team%2Fbuild/reset", {})).status, 200);
-        assert.equal((await send("POST", "/v1/workspaces/team%2Fbuild/snapshot", {})).status, 200);
-        assert.equal((await send("POST", "/v1/workspaces/team%2Fbuild/restore", { requestId: "r", version: 2 })).status, 200);
-        assert.equal((await send("DELETE", "/v1/workspaces/team%2Fbuild/versions/2")).status, 200);
-        assert.equal((await send("DELETE", "/v1/workspaces/team%2Fbuild/secrets/github")).status, 200);
-        assert.equal((await send("DELETE", "/v1/workspaces/team%2Fbuild")).status, 200);
+        assert.equal((await send("PUT", "/v1/sessions/s%2F1/secrets/github", secret)).status, 200);
+        assert.equal((await send("POST", "/v1/sessions/s%2F1/sandbox/stop", {})).status, 200);
+        assert.equal((await send("POST", "/v1/sessions/s%2F1/sandbox/reset", {})).status, 200);
+        assert.equal((await send("POST", "/v1/sessions/s%2F1/sandbox/snapshot", {})).status, 200);
+        assert.equal((await send("POST", "/v1/sessions/s%2F1/sandbox/restore", { requestId: "r", version: 2 })).status, 200);
+        assert.equal((await send("DELETE", "/v1/sessions/s%2F1/sandbox/versions/2")).status, 200);
+        assert.equal((await send("DELETE", "/v1/sessions/s%2F1/secrets/github")).status, 200);
+        assert.equal((await send("DELETE", "/v1/sessions/s%2F1")).status, 200);
         assert.equal((await send("DELETE", "/v1/sessions/s1", undefined, origin, { "if-match": "9" })).status, 200);
         const manifest = { requestId: "r", manifestSchemaVersion: 8, name: "triage", harness: {} };
         assert.equal((await send("PUT", "/v1/agents/triage?dryRun=true", manifest, origin, { "if-match": "2" })).status, 200);
         assert.equal((await send("PUT", "/v1/agents/triage", manifest, origin, { "if-match": "2" })).status, 200);
         for (const path of [
-          "/v1/workspaces",
-          "/v1/workspaces?limit=50&state=failing&keep=true&metadata.team=a",
-          "/v1/workspaces/team%2Fbuild",
-          "/v1/workspaces/team%2Fbuild/events?from=2",
-          "/v1/workspaces/team%2Fbuild/versions",
-          "/v1/workspaces/team%2Fbuild/secrets",
-          "/v1/workspaces/team%2Fbuild/secrets/github",
+          "/v1/sessions/s%2F1/sandbox",
+          "/v1/sessions/s%2F1/sandbox/events?from=2&types=sandbox.egress",
+          "/v1/sessions/s%2F1/sandbox/versions",
+          "/v1/sessions/s%2F1/secrets",
+          "/v1/sessions/s%2F1/secrets/github",
           "/v1/agents",
           "/v1/agents/triage",
           "/v1/agents/triage/versions",
@@ -212,26 +210,24 @@ test("proxy forwards workspace and agent reads and same-origin writes on the Run
         assert.deepEqual(
           seen.map((entry) => entry.path),
           [
-            "PUT /v1/workspaces/team%2Fbuild",
-            "PATCH /v1/workspaces/team%2Fbuild",
-            "PUT /v1/workspaces/team%2Fbuild/secrets/github",
-            "POST /v1/workspaces/team%2Fbuild/stop",
-            "POST /v1/workspaces/team%2Fbuild/reset",
-            "POST /v1/workspaces/team%2Fbuild/snapshot",
-            "POST /v1/workspaces/team%2Fbuild/restore",
-            "DELETE /v1/workspaces/team%2Fbuild/versions/2",
-            "DELETE /v1/workspaces/team%2Fbuild/secrets/github",
-            "DELETE /v1/workspaces/team%2Fbuild",
+            "PATCH /v1/sessions/s%2F1",
+            "PATCH /v1/sessions/s%2F1/sandbox",
+            "PUT /v1/sessions/s%2F1/secrets/github",
+            "POST /v1/sessions/s%2F1/sandbox/stop",
+            "POST /v1/sessions/s%2F1/sandbox/reset",
+            "POST /v1/sessions/s%2F1/sandbox/snapshot",
+            "POST /v1/sessions/s%2F1/sandbox/restore",
+            "DELETE /v1/sessions/s%2F1/sandbox/versions/2",
+            "DELETE /v1/sessions/s%2F1/secrets/github",
+            "DELETE /v1/sessions/s%2F1",
             "DELETE /v1/sessions/s1",
             "PUT /v1/agents/triage?dryRun=true",
             "PUT /v1/agents/triage",
-            "GET /v1/workspaces",
-            "GET /v1/workspaces?limit=50&state=failing&keep=true&metadata.team=a",
-            "GET /v1/workspaces/team%2Fbuild",
-            "GET /v1/workspaces/team%2Fbuild/events?from=2",
-            "GET /v1/workspaces/team%2Fbuild/versions",
-            "GET /v1/workspaces/team%2Fbuild/secrets",
-            "GET /v1/workspaces/team%2Fbuild/secrets/github",
+            "GET /v1/sessions/s%2F1/sandbox",
+            "GET /v1/sessions/s%2F1/sandbox/events?from=2&types=sandbox.egress",
+            "GET /v1/sessions/s%2F1/sandbox/versions",
+            "GET /v1/sessions/s%2F1/secrets",
+            "GET /v1/sessions/s%2F1/secrets/github",
             "GET /v1/agents",
             "GET /v1/agents/triage",
             "GET /v1/agents/triage/versions",
@@ -242,9 +238,9 @@ test("proxy forwards workspace and agent reads and same-origin writes on the Run
         assert.equal(seen[10]!.headers["if-match"], undefined);
         assert.equal(seen[11]!.headers["if-match"], "2");
         assert.equal(seen[12]!.headers["if-match"], "2");
-        // The owner guard is the operator's: a workspace write is not a session's owner.
-        assert.deepEqual(JSON.parse(seen[0]!.body), workspace);
-        assert.deepEqual(JSON.parse(seen[1]!.body), { keep: false });
+        // A change to a session is not its opening: no owner is added.
+        assert.deepEqual(JSON.parse(seen[0]!.body), patch);
+        assert.deepEqual(JSON.parse(seen[1]!.body), { computer: null });
         assert.deepEqual(JSON.parse(seen[2]!.body), secret);
         // A delete sends no body.
         assert.equal(seen[10]!.body, "");
@@ -255,25 +251,27 @@ test("proxy forwards workspace and agent reads and same-origin writes on the Run
           assert.equal(headers["nylorun-scopes"], undefined);
         }
         const count = seen.length;
-        // Another origin may not change a workspace, an agent or a session.
-        assert.equal((await send("PUT", "/v1/workspaces/a", {}, "https://evil.example")).status, 403);
-        assert.equal((await send("PATCH", "/v1/workspaces/a", {}, "https://evil.example")).status, 403);
-        assert.equal((await send("DELETE", "/v1/workspaces/a", undefined, "https://evil.example")).status, 403);
-        assert.equal((await send("POST", "/v1/workspaces/a/restore", { version: 1 }, "https://evil.example")).status, 403);
+        // Another origin may not change a session, its sandbox, its secrets or an agent.
+        assert.equal((await send("PATCH", "/v1/sessions/a", {}, "https://evil.example")).status, 403);
+        assert.equal((await send("PUT", "/v1/sessions/a/secrets/x", {}, "https://evil.example")).status, 403);
+        assert.equal((await send("POST", "/v1/sessions/a/sandbox/restore", { version: 1 }, "https://evil.example")).status, 403);
         assert.equal((await send("DELETE", "/v1/sessions/s1", undefined, "https://evil.example")).status, 403);
         assert.equal((await send("PUT", "/v1/agents/m", { name: "m" }, "https://evil.example")).status, 403);
-        // Nothing else under a workspace or an agent, and no protocol 16–18 route.
+        // Nothing else under a session's sandbox or an agent, and no workspace (protocol 19–20)
+        // or protocol 16–18 route.
         for (const [method, path] of [
-          ["POST", "/v1/workspaces/a"],
-          ["POST", "/v1/workspaces/a/secrets/x"],
-          ["POST", "/v1/workspaces/a/files"],
-          ["GET", "/v1/workspaces/a/files"],
-          ["GET", "/v1/workspaces/a/versions/1"],
-          ["DELETE", "/v1/workspaces/a/versions"],
-          ["DELETE", "/v1/workspaces/a/versions/latest"],
-          ["POST", "/v1/workspaces/a/versions"],
-          ["POST", "/v1/workspaces/a/fork"],
-          ["POST", "/v1/workspaces/a/restart"],
+          ["POST", "/v1/sessions/a/secrets/x"],
+          ["POST", "/v1/sessions/a/sandbox"],
+          ["GET", "/v1/sessions/a/sandbox/versions/1"],
+          ["DELETE", "/v1/sessions/a/sandbox"],
+          ["DELETE", "/v1/sessions/a/sandbox/versions/latest"],
+          ["POST", "/v1/sessions/a/sandbox/fork"],
+          ["GET", "/v1/workspaces"],
+          ["GET", "/v1/workspaces/a"],
+          ["PUT", "/v1/workspaces/a"],
+          ["PATCH", "/v1/workspaces/a"],
+          ["DELETE", "/v1/workspaces/a"],
+          ["PUT", "/v1/workspaces/a/secrets/x"],
           // An agent is published, never deleted, from Studio.
           ["DELETE", "/v1/agents/m"],
           ["POST", "/v1/agents/m"],
@@ -317,7 +315,7 @@ test("proxy forwards workspace and agent reads and same-origin writes on the Run
   );
 });
 
-test("proxy opens a session as Studio's owner, on the agent and in the workspace the request names", async () => {
+test("proxy opens a session as Studio's owner, on the agent, disk and keep the request names", async () => {
   const bodies: unknown[] = [];
   await withUpstream(
     async (req, res) => {
@@ -340,11 +338,11 @@ test("proxy opens a session as Studio's owner, on the agent and in the workspace
         const opened = await fetch(`http://127.0.0.1:${address.port}/_studio/runtime/v1/sessions/s1`, {
           method: "PUT",
           headers: { origin, "content-type": "application/json" },
-          body: JSON.stringify({ requestId: "r", agent: "triage@2", workspace: "team/build", ownerUserId: "alice" }),
+          body: JSON.stringify({ requestId: "r", agent: "triage@2", keep: true, from: { session: "s0", version: "latest" }, ownerUserId: "alice" }),
         });
         assert.equal(opened.status, 200);
         assert.deepEqual(bodies, [
-          { requestId: "r", agent: "triage@2", workspace: "team/build", ownerUserId: "local-developer" },
+          { requestId: "r", agent: "triage@2", keep: true, from: { session: "s0", version: "latest" }, ownerUserId: "local-developer" },
         ]);
       } finally {
         studio.close();
@@ -398,7 +396,7 @@ test("proxy forwards a same-origin MCP tool preview and refuses one from another
   );
 });
 
-test("proxy forwards an agent's credential coverage check in a workspace", async () => {
+test("proxy forwards an agent's credential coverage check in a session", async () => {
   const seen: { path: string; body: string; headers: Record<string, string | string[] | undefined> }[] = [];
   await withUpstream(
     async (req, res) => {
@@ -406,7 +404,7 @@ test("proxy forwards an agent's credential coverage check in a workspace", async
       for await (const chunk of req) body += chunk;
       seen.push({ path: `${req.method} ${req.url}`, body, headers: { ...req.headers } });
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ agent: { name: "triage", version: 1 }, workspace: "team/build", complete: true, entries: [] }));
+      res.end(JSON.stringify({ agent: { name: "triage", version: 1 }, session: "s1", complete: true, entries: [] }));
     },
     async (upstreamUrl) => {
       const origin = "http://127.0.0.1:4161";
@@ -421,13 +419,13 @@ test("proxy forwards an agent's credential coverage check in a workspace", async
       const post = (body: unknown, from = origin) =>
         fetch(url, { method: "POST", headers: { origin: from, "content-type": "application/json" }, body: JSON.stringify(body) });
       try {
-        const checked = await post({ agent: "triage", workspace: "team/build" });
+        const checked = await post({ agent: "triage", session: "s1" });
         assert.equal(checked.status, 200);
         assert.equal(seen[0]!.path, "POST /v1/tenant/credential-coverage");
-        assert.deepEqual(JSON.parse(seen[0]!.body), { agent: "triage", workspace: "team/build" });
+        assert.deepEqual(JSON.parse(seen[0]!.body), { agent: "triage", session: "s1" });
         assert.equal(seen[0]!.headers.authorization, "Bearer server-secret");
         assert.equal(seen[0]!.headers["nylorun-subject"], undefined);
-        assert.equal((await post({ agent: "triage", workspace: "team/build" }, "https://evil.example")).status, 403);
+        assert.equal((await post({ agent: "triage", session: "s1" }, "https://evil.example")).status, 403);
         assert.equal((await fetch(url)).status, 404);
         assert.equal(seen.length, 1);
       } finally {
@@ -532,7 +530,7 @@ test("proxy forwards a session's pinned manifest, usage, tool calls and turn tra
   );
 });
 
-test("proxy streams a same-origin attachment upload into a session or workspace that exists, with its type and length", async () => {
+test("proxy streams a same-origin attachment upload into a session that exists, with its type and length", async () => {
   const seen: { line: string; body: Buffer; headers: Record<string, string | string[] | undefined> }[] = [];
   await withUpstream(
     async (req, res) => {
@@ -540,7 +538,7 @@ test("proxy streams a same-origin attachment upload into a session or workspace 
       for await (const chunk of req) chunks.push(chunk as Buffer);
       seen.push({ line: `${req.method} ${req.url}`, body: Buffer.concat(chunks), headers: { ...req.headers } });
       if (req.method === "GET")
-        return req.url === "/v1/sessions/s1" || req.url === "/v1/workspaces/w1"
+        return req.url === "/v1/sessions/s1"
           ? (res.writeHead(200, { "content-type": "application/json" }), res.end("{}"))
           : (res.writeHead(404, { "content-type": "application/json" }), res.end("{}"));
       res.writeHead(201, { "content-type": "application/json" });
@@ -582,8 +580,8 @@ test("proxy streams a same-origin attachment upload into a session or workspace 
         // Refused before anything is forwarded.
         assert.equal((await post("?name=a.png", new Uint8Array([1]))).status, 400);
         assert.equal((await post("?sessionId=s1", new Uint8Array([1]))).status, 400);
-        // A session or a workspace, not both.
-        assert.equal((await post("?name=a.png&sessionId=s1&workspace=w1", new Uint8Array([1]))).status, 400);
+        // A workspace (protocol 19–20) is no place for an upload.
+        assert.equal((await post("?name=a.png&workspace=w1", new Uint8Array([1]))).status, 400);
         assert.equal(
           (await fetch(`${base}?name=a.png&sessionId=s1`, { method: "POST", headers: { origin: "https://evil.example" }, body: new Uint8Array([1]) })).status,
           403,
@@ -609,12 +607,6 @@ test("proxy streams a same-origin attachment upload into a session or workspace 
         const missing = await post("?name=a.png&sessionId=s-missing", new Uint8Array([1]));
         assert.equal(missing.status, 404);
         assert.deepEqual(seen.slice(count).map((s) => s.line), ["GET /v1/sessions/s-missing"]);
-        // Into a workspace that exists.
-        assert.equal((await post("?name=a.txt&workspace=w1", new Uint8Array([1]))).status, 201);
-        assert.deepEqual(seen.slice(count + 1).map((s) => s.line), [
-          "GET /v1/workspaces/w1",
-          "POST /v1/artifacts?name=a.txt&workspace=w1",
-        ]);
       } finally {
         studio.close();
         await once(studio, "close");
@@ -708,7 +700,7 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
           duplex: "half",
         } as RequestInit);
         assert.equal(unsized.status, 411);
-        assert.equal((await put("/v1/workspaces/a", JSON.stringify({ owner: "m" }), folderType)).status, 415);
+        assert.equal((await put("/v1/sessions/a/secrets/x", JSON.stringify({ value: "m" }), folderType)).status, 415);
         assert.equal((await put("/v1/agents/triage", JSON.stringify(folder), { "content-type": "text/plain" })).status, 415);
         for (const [method, path] of [
           ["GET", `/v1/files/sha256:${sha}`],
@@ -880,7 +872,7 @@ test("a JSON write past the default request body is read up to the Tenant's requ
       const address = studio.address();
       assert.ok(address && typeof address === "object");
       const put = (labels: Record<string, string>) =>
-        fetch(`http://127.0.0.1:${address.port}/_studio/runtime/v1/workspaces/big`, {
+        fetch(`http://127.0.0.1:${address.port}/_studio/runtime/v1/sessions/big`, {
           method: "PUT",
           headers: { origin, "content-type": "application/json" },
           body: JSON.stringify({ requestId: "r", metadata: labels }),
@@ -888,11 +880,11 @@ test("a JSON write past the default request body is read up to the Tenant's requ
       try {
         // Within the default: no question to the Runtime.
         assert.equal((await put({ a: "small" })).status, 200);
-        assert.deepEqual(seen, ["PUT /v1/workspaces/big"]);
+        assert.deepEqual(seen, ["PUT /v1/sessions/big"]);
         // Past it: the Tenant's limit decides.
         const big = { a: "x".repeat(1536 * 1024) };
         assert.equal((await put(big)).status, 200);
-        assert.deepEqual(seen.slice(1), ["GET /v1/tenant/limits", "PUT /v1/workspaces/big"]);
+        assert.deepEqual(seen.slice(1), ["GET /v1/tenant/limits", "PUT /v1/sessions/big"]);
         limit = 1024 * 1024;
         assert.equal((await put(big)).status, 413);
       } finally {

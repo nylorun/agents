@@ -32,7 +32,7 @@
  * Third, port 443 of a host a running session's variable from the provider lists
  * (`/v1/session/variables`): terminated like a bound secret, the gate sets the variable's header
  * with the value the provider gives for that session and host. A host only a variable the
- * session's workspace can't use lists (its `unavailable`) is terminated too: a request that sends
+ * session's sandbox can't use lists (its `unavailable`) is terminated too: a request that sends
  * that variable's stand-in in its header is refused, naming the variable (`credential.missing`),
  * and any other is sent on as it is when the host is allowed otherwise (`network.allow`, the
  * provider's hosts, or a variable the session may use), else refused as a host outside
@@ -421,8 +421,8 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
   }
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
-   * value may be set on `host` (`true`), or only one its workspace can't use (`"unavailable"`),
-   * inside the Tenant's ceiling: only on 443, where the gate terminates TLS. The workspace's own
+   * value may be set on `host` (`true`), or only one its sandbox can't use (`"unavailable"`),
+   * inside the Tenant's ceiling: only on 443, where the gate terminates TLS. The sandbox's own
    * secret for the host still wins when the request is released.
    */
   async function sessionKeyed(
@@ -484,7 +484,7 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
     const notAllowed = `${host} is not in this sandbox's network.allow`;
     const reachable = provided || keyed === true || egressAllows(host, sandbox.allow);
     if (!reachable && keyed !== "unavailable") return refuse(403, "host_not_allowed", { sandboxId }, notAllowed);
-    // A host only a variable the session's workspace can't use lists, and nothing else allows:
+    // A host only a variable the session's sandbox can't use lists, and nothing else allows:
     // terminated to read each request's header, and fenced, so nothing is sent to it.
     const fence: EgressFence | undefined = reachable
       ? undefined
@@ -648,7 +648,7 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
   const decideRoute = egressDecideHandler({
     ...(options.keysToken ? { token: options.keysToken } : {}),
     sandboxes: { live: (sandboxId) => sandboxes.live(sandboxId) },
-    // The egress sends no request here: a host keyed only for a variable the workspace can't use
+    // The egress sends no request here: a host keyed only for a variable the sandbox can't use
     // is refused and named (`HEADERS_UNSEEN`).
     release: (sandboxId, host) =>
       options.credentials

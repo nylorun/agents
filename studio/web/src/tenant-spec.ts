@@ -377,7 +377,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
                 label: "Harness",
                 state: harness.mode === "in-process" ? "In-process" : "Remote",
                 tone: (harness.connected > 0 ? "ok" : "warn") as Tone,
-                detail: `${harness.connected} connected · workspace ${harness.workspace ? "on" : "off"}`,
+                detail: `${harness.connected} connected · sandbox files ${harness.workspace ? "on" : "off"}`,
               },
             ]
           : []),
@@ -409,7 +409,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
     {
       title: "Holds",
       rows: [
-        { label: "Workspaces", state: String(status.workspaces.length), tone: "idle", detail: "" },
+        { label: "Sandboxes", state: String(status.sandboxes.length), tone: "idle", detail: "" },
         {
           label: "Sessions",
           state: String(status.counts.sessions),

@@ -57,7 +57,7 @@ import {
   type EventWriter,
 } from "@nylorun/core/contracts";
 
-/** The sandbox state types, whose claims carry the workspace's compute record. */
+/** The sandbox state types, whose claims carry the sandbox's compute record. */
 const SANDBOX_STATE_TYPES: ReadonlySet<string> = new Set(["sandbox.starting", "sandbox.running", "sandbox.stopped"]);
 import { isOwnershipLost } from "../store/ownership.js";
 import { harnessOf, ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
@@ -441,7 +441,7 @@ export function createHarnessApiServer(
   /**
    * A `sandbox.*` event the harness claims: for a run it holds (the run's session, or the
    * session owning its sandbox), or a session one of its workspace requests acts for. A
-   * `sandbox.state` record becomes the workspace's `sandboxes` row. Claims are best effort, as
+   * `sandbox.state` record becomes the sandbox's `sandboxes` row. Claims are best effort, as
    * the events of core's own SandboxManager are: a session gone since is skipped. One past the
    * Tenant's `recordEntryBytes` is refused (`limit_exceeded`).
    */

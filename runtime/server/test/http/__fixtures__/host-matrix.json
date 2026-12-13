@@ -74,8 +74,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -86,7 +86,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -177,8 +177,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -189,7 +189,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -280,8 +280,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -292,7 +292,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -383,8 +383,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -395,7 +395,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -486,8 +486,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -498,7 +498,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -589,8 +589,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -601,7 +601,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -692,8 +692,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -704,7 +704,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -795,8 +795,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -807,7 +807,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -898,8 +898,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -910,7 +910,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1001,8 +1001,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1013,7 +1013,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1104,8 +1104,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1116,7 +1116,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1207,8 +1207,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1219,7 +1219,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1343,8 +1343,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1355,7 +1355,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1446,8 +1446,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1458,7 +1458,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1549,8 +1549,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1561,7 +1561,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1652,8 +1652,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1664,7 +1664,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1755,8 +1755,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1767,7 +1767,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1858,8 +1858,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1870,7 +1870,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1961,8 +1961,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 19,
-        "max": 20,
+        "min": 21,
+        "max": 21,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1973,7 +1973,7 @@
           "harness-boundary",
           "session-queue",
           "usage-by-kind",
-          "workspaces",
+          "session-sandboxes",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",

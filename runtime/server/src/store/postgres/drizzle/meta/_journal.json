@@ -435,6 +435,13 @@
       "when": 1796815097266,
       "tag": "0061_workspace_computer",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797178742362,
+      "tag": "0062_sandbox_session",
+      "breakpoints": true
     }
   ]
 }

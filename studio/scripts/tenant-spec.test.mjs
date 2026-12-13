@@ -65,7 +65,7 @@ const status = {
   path: "/var/lib/nylorun",
   checks: { store: true, scheduler: true, model: false, schema: true },
   model: { configured: false },
-  workspaces: [{ workspaceId: "a" }, { workspaceId: "b" }],
+  sandboxes: [{ sessionId: "a" }, { sessionId: "b" }],
   counts: { sessions: 8, runningSessions: 1, uncertainEffects: 2 },
   sandbox: { backend: "local", retained: 1 },
   harness: { mode: "in-process", connected: 3, workspace: true },
@@ -83,7 +83,7 @@ test("the status reads as its checks, what runs it, and what it holds", () => {
   const model = groups[0].rows[2];
   assert.deepEqual([model.state, model.tone, model.detail, model.tab], ["Failing", "error", "No model set", "models"]);
   assert.deepEqual(groups[1].rows.map((row) => row.label), ["Harness", "Sandbox", "Event streams"]);
-  assert.equal(groups[1].rows[0].detail, "3 connected · workspace on");
+  assert.equal(groups[1].rows[0].detail, "3 connected · sandbox files on");
   assert.equal(groups[1].rows[2].detail, "Relay active · 0 pending · lag 0 B · generation 3");
   assert.deepEqual(groups[2].rows.map((row) => [row.state, row.tone]), [["2", "idle"], ["8", "idle"], ["2", "warn"]]);
 });

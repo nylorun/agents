@@ -8,8 +8,6 @@ import type { Transport } from "./http.js";
 export type SessionPageOptions = {
   /** The agent's name the sessions run. */
   agent?: string;
-  /** The workspace they run in. */
-  workspace?: string;
   status?: SessionListItem["status"];
   ownerUserId?: string;
   /** Every one of these metadata entries. */

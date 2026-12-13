@@ -66,12 +66,11 @@ export function tightest(usage: readonly ArtifactUsage[]): ArtifactUsage & { rea
 
 /** Whose artifacts a total counts: `The Tenant's artifacts`, or `Agent <id>'s artifacts`. */
 export function totalSubject(total: ArtifactTotal): string {
-  return total.environmentId === undefined ? "The Tenant's artifacts" : `Workspace ${total.environmentId}'s artifacts`;
+  return total.environmentId === undefined ? "The Tenant's artifacts" : `Sandbox ${total.environmentId}'s artifacts`;
 }
 
-/** The Environment a session's artifacts belong to, if it names one. */
 /**
- * The workspace an artifact of session `sessionId` is in (`artifacts.workspace_id`, for uploads
+ * The sandbox an artifact of session `sessionId` is in (`artifacts.workspace_id`, for uploads
  * and outputs alike); `null` without a session.
  */
 export async function workspaceOfSession(t: Tx, sessionId: string | null): Promise<string | null> {

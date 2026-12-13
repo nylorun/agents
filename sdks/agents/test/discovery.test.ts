@@ -33,12 +33,12 @@ it("shares authenticated, abortable discovery for Studio and application clients
   });
   expect(await client.agents.list({ signal: controller.signal })).toEqual([]);
   expect(
-    await client.listSessions({ workspace: "a/b", signal: controller.signal }),
+    await client.listSessions({ agent: "a/b", signal: controller.signal }),
   ).toEqual({ sessions: [] });
   expect(calls.map((c) => c.url)).toEqual([
     "http://localhost:8787/health",
     "http://localhost:8787/v1/agents",
-    "http://localhost:8787/v1/sessions?workspace=a%2Fb",
+    "http://localhost:8787/v1/sessions?agent=a%2Fb",
   ]);
   for (const call of calls.slice(1)) {
     const headers = new Headers(call.init?.headers);

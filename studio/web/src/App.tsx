@@ -15,7 +15,7 @@ import { Agents } from "@/components/agent-definitions";
 import { Sessions } from "@/components/sessions";
 import { NewSessionProvider } from "@/components/new-session";
 import { useAgentCatalog } from "@/resources/agents";
-import { SessionWorkspacePanel } from "@/components/session-workspace";
+import { SessionSandboxPanel } from "@/components/session-sandbox";
 import { Artifacts, SessionArtifacts } from "@/components/artifacts";
 import { artifactReferences } from "@/resources/artifacts";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -81,13 +81,13 @@ import {
   tenantHref,
   tenantScope,
 } from "@/proxy-client";
-import { loadSessions, sessionFilter } from "@/session-list";
+import { loadSessions } from "@/session-list";
 import { STUDIO_OWNER, loadSessionDefinition, newSessionTarget } from "@/session-open";
 import {
   agentRoute,
   legacyRedirect as legacyRedirectOf,
+  sessionPath,
   sessionRoute,
-  workspacePath,
   workspaceRoute,
 } from "@/agent-path";
 import { rejectionOf } from "@/resources/reads";
@@ -453,10 +453,10 @@ function OpenTenant({ tenant }: { tenant: StudioTenantInfo }) {
   );
 }
 
-/** Where the route is: which page, and the id or name it names (or, on the sessions, the workspace). */
+/** Where the route is: which page, and the id or name it names. */
 type Place =
   | { page: "agents"; name?: string }
-  | { page: "sessions"; id?: string; workspace?: string }
+  | { page: "sessions"; id?: string }
   | { page: "tenant" }
   | { page: "artifacts" }
   | { page: "not-found"; what: RouteNotFoundProps["what"]; segment: string };
@@ -467,15 +467,12 @@ function placeOf(pathname: string, search: string): Place {
   if (agent) return agent.kind === "agent" ? { page: "agents", name: agent.id } : { page: "agents" };
   const workspace = workspaceRoute(pathname);
   if (workspace?.kind === "invalid") return { page: "not-found", what: "workspace", segment: workspace.segment };
-  // `legacyRedirect` sends the workspaces to the sessions list.
+  // `legacyRedirect` sends the workspaces (protocol 19–20) to the sessions.
   if (workspace) return { page: "sessions" };
   const session = sessionRoute(pathname);
   if (session?.kind === "invalid") return { page: "not-found", what: "session", segment: session.segment };
   if (session?.kind === "session") return { page: "sessions", id: session.id };
-  if (session) {
-    const picked = sessionFilter(search).workspace;
-    return picked === undefined ? { page: "sessions" } : { page: "sessions", workspace: picked };
-  }
+  if (session) return { page: "sessions" };
   if (/^\/tenant\/?$/u.test(pathname)) return { page: "tenant" };
   if (/^\/artifacts\/?$/u.test(pathname)) return { page: "artifacts" };
   return { page: "not-found", what: "page", segment: pathname };
@@ -488,11 +485,11 @@ const PAGE_TITLES = {
   artifacts: "Artifacts",
 } as const;
 
-/** The header's place: the page, then the agent open on it, or the workspace the sessions are filtered on. */
+/** The header's place: the page, then the agent open on it. */
 function Breadcrumb({ place }: Readonly<{ place: Place }>) {
   if (place.page === "not-found") return <strong className="max-w-64 shrink-0 truncate">Nylorun Studio</strong>;
   const title = PAGE_TITLES[place.page];
-  const item = place.page === "agents" ? place.name : place.page === "sessions" ? place.workspace : undefined;
+  const item = place.page === "agents" ? place.name : undefined;
   // A session's id is in the header beside it, with its status.
   const nested = item !== undefined || (place.page === "sessions" && place.id !== undefined);
   if (!nested) return <strong className="max-w-64 shrink-0 truncate">{title}</strong>;
@@ -514,10 +511,10 @@ function Breadcrumb({ place }: Readonly<{ place: Place }>) {
 }
 
 /**
- * The dashboard's frame and the page its route names: the sessions (`/sessions`, filtered on a
- * workspace with `?workspace=<id>` or `?workspaces=kept`, and `/sessions/<id>`), the agents
- * (`/agents`, `/agents/<name>`), the Tenant and its artifacts. The routes Studio used before,
- * `/workspaces` and `/workspaces/<id>` among them, redirect.
+ * The dashboard's frame and the page its route names: the sessions (`/sessions`, filtered with
+ * `?agent=`, `?status=` and `?metadata=`, and `/sessions/<id>`), the agents (`/agents`,
+ * `/agents/<name>`), the Tenant and its artifacts. The routes Studio used before, `/workspaces`
+ * and `/workspaces/<id>` among them, redirect.
  */
 function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
   const location = useLocation();
@@ -545,7 +542,7 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
       setConnection((c) => ({ ...c, status: "Offline" }));
     }
   }, [tenant.id]);
-  // The sessions, the agents and the workspaces, whose states a turn changes.
+  // The sessions and the agents, whose states a turn changes.
   const refresh = useCallback(async () => {
     reloadCatalog();
     await loadList();
@@ -560,7 +557,6 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
     catalog.status === "Ready" &&
     catalog.manifests.length === 0 &&
     catalog.manifestsError === "" &&
-    catalog.agents.length === 0 &&
     connection.sessions.length === 0;
   // Until the first agent is published, look for it every few seconds.
   useEffect(() => {
@@ -639,7 +635,7 @@ function RouteSwitch({ tenant }: { tenant: StudioTenantInfo }) {
           ) : place.page === "not-found" ? (
             <RouteNotFound what={place.what} segment={place.segment} />
           ) : place.page === "sessions" && place.id !== undefined ? (
-            <SessionWorkspace key={place.id} sessionId={place.id} tenantId={tenant.id} refresh={refresh} />
+            <SessionPage key={place.id} sessionId={place.id} tenantId={tenant.id} refresh={refresh} />
           ) : place.page === "sessions" ? (
             waiting ? (
               <TenantOverview tenant={tenant} waitingForAgents />
@@ -706,7 +702,8 @@ type SessionLoad =
   | { kind: "loading" }
   | {
       kind: "ready";
-      workspace: string;
+      /** The session whose sandbox it runs on: its own id, or the session that opened it. */
+      sandboxOf: string;
       definition: AgentManifest;
       pinned: PinnedManifestState;
       hasSandbox: boolean;
@@ -716,11 +713,11 @@ type SessionLoad =
 
 /**
  * A session's page (`/sessions/<id>`): opens the session by reading it. Only Studio's own "New
- * session" creates one, on the agent and in the workspace its navigation state names: a PUT with
- * Studio's parameters would answer 409 for a session an application created with another owner,
- * agent or info. What it runs is the loop manifest it pinned.
+ * session" creates one, on the agent its navigation state names: a PUT with Studio's parameters
+ * would answer 409 for a session an application created with another owner, agent or info. What
+ * it runs is the loop manifest it pinned.
  */
-function SessionWorkspace({
+function SessionPage({
   sessionId,
   tenantId,
   refresh,
@@ -732,42 +729,36 @@ function SessionWorkspace({
   const location = useLocation();
   const target = newSessionTarget(location.state);
   const targetAgent = target?.agent;
-  const targetWorkspace = target?.workspace;
   const [load, setLoad] = useState<SessionLoad>({ kind: "loading" });
   useEffect(() => {
     const abort = new AbortController();
     const sdk = studioClient(tenantId);
     void (async () => {
-      // The workspace the session runs in.
-      let workspace: string;
+      // The session whose sandbox it runs on.
+      let sandboxOf: string;
       try {
-        workspace = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
+        sandboxOf = (await sdk.session(sessionId).inspect(abort.signal)).sandboxOf;
       } catch (cause) {
         if ((cause as { status?: unknown }).status !== 404) throw cause;
         if (targetAgent === undefined) {
           if (!abort.signal.aborted) setLoad({ kind: "not-found" });
           return;
         }
-        await sdk.createSession({
-          id: sessionId,
-          agent: targetAgent,
-          ...(targetWorkspace === undefined ? {} : { workspace: targetWorkspace }),
-          ownerUserId: STUDIO_OWNER,
-        });
-        workspace = (await sdk.session(sessionId).inspect(abort.signal)).workspace;
-        // The sidebar and the lists show the new session and its workspace.
+        await sdk.createSession({ id: sessionId, agent: targetAgent, ownerUserId: STUDIO_OWNER });
+        sandboxOf = (await sdk.session(sessionId).inspect(abort.signal)).sandboxOf;
+        // The sidebar and the lists show the new session.
         void refresh();
       }
       const [{ definition, pinned }, hasSandbox] = await Promise.all([
-        loadSessionDefinition(sdk, sessionId, workspace, abort.signal),
-        // A workspace that cannot be read, such as a deleted one, counts as a sandbox.
-        sdk.workspaces.get(workspace, { signal: abort.signal }).then(
+        loadSessionDefinition(sdk, sessionId, abort.signal),
+        // A sandbox that cannot be read, such as one being deleted, counts as one.
+        sdk.sandboxes.get(sessionId, { signal: abort.signal }).then(
           (found) => found.kind !== "none",
           () => true,
         ),
       ]);
       if (!abort.signal.aborted)
-        setLoad({ kind: "ready", workspace, definition, pinned, hasSandbox });
+        setLoad({ kind: "ready", sandboxOf, definition, pinned, hasSandbox });
     })().catch((cause: unknown) => {
       if (abort.signal.aborted) return;
       const rejection = rejectionOf(cause);
@@ -778,7 +769,7 @@ function SessionWorkspace({
       });
     });
     return () => abort.abort();
-  }, [tenantId, sessionId, targetAgent, targetWorkspace, refresh]);
+  }, [tenantId, sessionId, targetAgent, refresh]);
 
   if (load.kind === "loading")
     return <p className="p-8 text-muted-foreground">Opening the session…</p>;
@@ -808,7 +799,7 @@ function SessionWorkspace({
   return (
     <SessionView
       agent={load.definition}
-      workspace={load.workspace}
+      sandboxOf={load.sandboxOf}
       pinned={load.pinned}
       hasSandbox={load.hasSandbox}
       sessionId={sessionId}
@@ -820,7 +811,7 @@ function SessionWorkspace({
 
 function SessionView({
   agent,
-  workspace,
+  sandboxOf,
   pinned,
   hasSandbox,
   sessionId,
@@ -829,8 +820,8 @@ function SessionView({
 }: {
   /** What the session runs: the loop manifest it pinned. */
   agent: AgentManifest;
-  /** The workspace it runs in. */
-  workspace: string;
+  /** The session whose sandbox it runs on: its own id, or the session that opened it. */
+  sandboxOf: string;
   pinned: PinnedManifestState;
   hasSandbox: boolean;
   sessionId: string;
@@ -849,7 +840,7 @@ function SessionView({
   const [sending, setSending] = useState(false);
   const [activeTab, setActiveTab] = useState<InspectorTab>("events");
   const [agentView, setAgentView] = useState<AgentTabView>("version");
-  const [filesView, setFilesView] = useState<FilesTabView>("workspace");
+  const [filesView, setFilesView] = useState<FilesTabView>("sandbox");
   const [eventsView, setEventsView] = useState<EventsTabView>(defaultEventsView(isWorkflow));
   // The turn the Trace view shows; none means the latest.
   const [traceTurn, setTraceTurn] = useState<string | undefined>();
@@ -1132,13 +1123,15 @@ function SessionView({
             ) : null}
           </HeaderSlot>
           <HeaderSlot side="end">
-            <Link
-              className="hidden max-w-56 truncate whitespace-nowrap text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline lg:inline"
-              to={workspacePath(workspace)}
-              title={workspace}
-            >
-              Workspace: {workspace}
-            </Link>
+            {sandboxOf !== sessionId ? (
+              <Link
+                className="hidden max-w-56 truncate whitespace-nowrap text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline lg:inline"
+                to={sessionPath(sandboxOf)}
+                title={`Runs on session ${sandboxOf}'s sandbox`}
+              >
+                Opened by {sandboxOf}
+              </Link>
+            ) : null}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -1397,16 +1390,16 @@ function SessionView({
             >
               <ViewSwitch label="Agent views">
                 <ViewOption value="version">Version</ViewOption>
-                <ViewOption value="workspace">Workspace</ViewOption>
+                <ViewOption value="sandbox">Sandbox</ViewOption>
               </ViewSwitch>
               <TabsPrimitive.Content value="version" className={inspectorPanel}>
                 <AgentManifestPanel agent={agent} pinned={pinned} hasSandbox={hasSandbox} />
               </TabsPrimitive.Content>
-              <TabsPrimitive.Content value="workspace" className={inspectorPanel}>
-                <SessionWorkspacePanel
+              <TabsPrimitive.Content value="sandbox" className={inspectorPanel}>
+                <SessionSandboxPanel
                   tenantId={tenantId}
                   sessionId={sessionId}
-                  workspace={workspace}
+                  sandboxOf={sandboxOf}
                   {...((pinned.kind === "pinned" || pinned.kind === "agent") && pinned.version
                     ? { version: pinned.version }
                     : {})}
@@ -1421,14 +1414,14 @@ function SessionView({
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               <ViewSwitch label="Files views">
-                <ViewOption value="workspace">Workspace</ViewOption>
+                <ViewOption value="sandbox">Sandbox</ViewOption>
                 <ViewOption value="session">This session</ViewOption>
               </ViewSwitch>
-              <TabsPrimitive.Content value="workspace" className={inspectorPanel}>
+              <TabsPrimitive.Content value="sandbox" className={inspectorPanel}>
                 <SessionArtifacts
                   tenantId={tenantId}
                   sessionId={sessionId}
-                  workspace={workspace}
+                  sandboxOf={sandboxOf}
                   revision={artifactRevision}
                 />
               </TabsPrimitive.Content>

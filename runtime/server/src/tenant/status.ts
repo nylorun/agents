@@ -100,12 +100,14 @@ export async function buildTenantStatus(ctx: TenantStatusContext): Promise<Tenan
     ctx.streamsStatus?.(),
   ]);
 
-  // The Tenant's workspaces; a pod being deleted is none.
-  const workspaces = rows
-    .filter((row) => row.pod?.desired !== "deleted")
-    .map((row) => row.id)
+  // The Tenant's sandboxes by the session that owns each; a pod being deleted is none.
+  const live = rows.filter((row) => row.pod?.desired !== "deleted");
+  const owners = await ctx.store.tx((t) => t.sandboxSessions(live.map((row) => row.id)));
+  const sandboxes = live
+    .map((row) => owners.get(row.id))
+    .filter((sessionId): sessionId is string => sessionId !== undefined)
     .sort()
-    .map((workspaceId) => ({ workspaceId }));
+    .map((sessionId) => ({ sessionId }));
 
   return {
     tenant: ctx.envelope,
@@ -117,7 +119,7 @@ export async function buildTenantStatus(ctx: TenantStatusContext): Promise<Tenan
       schema: health.ok,
     },
     model: modelView,
-    workspaces,
+    sandboxes,
     counts: {
       sessions: counts.sessions,
       runningSessions: counts.runningSessions,

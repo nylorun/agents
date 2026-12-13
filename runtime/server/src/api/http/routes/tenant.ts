@@ -76,7 +76,6 @@ import { drainDeletions } from "../../../tenant/deletions.js";
 import { clearObservers } from "../../../tenant/session-streams.js";
 import { MODEL_INPUTS_SETTING, readAddedInputs, usesFixtureModel, writeAddedInputs } from "../../../tenant/model-setting.js";
 import { resetTenant } from "../../../tenant/reset.js";
-import { deleteSessionWorkspaces } from "../../../tenant/workspaces.js";
 import { clearWork, drain } from "../../../tenant/scheduler.js";
 import { buildTenantStatus, harnessStatusOf, seedTenantConfig } from "../../../tenant/status.js";
 import {
@@ -218,23 +217,24 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Tenant"],
       summary: "Reset the Tenant",
       description:
-        "Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress. The Tenant stays open. `agents` is protocol 18's scope (`400` with a `fix`).",
+        "Deletes its sessions, each with its sandbox and secrets (`sessions`), or all of it, agents included (`all`), after draining or cancelling the turns in progress. The Tenant stays open. `agents` and `workspaces` are older scopes (`400` with a `fix`).",
       request: { body: body(ResetTenantRequest) },
       responses: { 200: json(ResetTenantResponse, "Reset") },
     },
     async (c) => {
       const ctx = c.env.tenant;
       const raw = await readJson(c);
-      if ((raw as { scope?: unknown } | null)?.scope === "agents")
-        fail(400, "scope agents is protocol 18's: in protocol 19 agents are definitions, and sessions run in workspaces.", {
+      const old = (raw as { scope?: unknown } | null)?.scope;
+      if (old === "agents" || old === "workspaces")
+        fail(400, `scope ${String(old)} is gone: agents are definitions, and each session owns its sandbox.`, {
           code: "request_rejected",
-          fix: 'Reset "workspaces" to delete every workspace with its sessions, or "sessions" to delete the sessions.',
+          fix: 'Reset "sessions" to delete every session with its sandbox, or "all".',
         });
       const request = ResetTenantRequestSchema.parse(raw);
       await drain(ctx, request.activeWork, hostTuning().tenant.drainTimeoutMs);
       // A sessions reset moves the Tenant to a new basin generation, so a session created
       // again with the same id, during or after the reset, starts in an empty basin at 0.
-      const reset = (scope: "sessions" | "agents" | "all") =>
+      const reset = (scope: "sessions" | "all") =>
         resetTenant(
           {
             store: ctx.store,
@@ -249,15 +249,7 @@ export function tenantRoutes(api: OpenAPIHono<TenantEnv>): void {
           },
           scope,
         );
-      if (request.scope === "workspaces") {
-        // Every session runs in a workspace: its sessions, then the workspaces.
-        await reset("sessions");
-        await reset("agents");
-      } else {
-        await reset(request.scope);
-        // The workspaces sessions made for themselves go with them.
-        if (request.scope === "sessions") await deleteSessionWorkspaces(ctx);
-      }
+      await reset(request.scope);
       await tenantReset(ctx);
       // Reset leaves the Tenant open for new work.
       ctx.closing = false;

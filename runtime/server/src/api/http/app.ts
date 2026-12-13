@@ -3,7 +3,7 @@
  * request as the `tenant` binding. Every route is declared once (`define.ts`) in `routes/`,
  * `../ag-ui/` and `../a2a/`. A request no route matches exactly is authenticated like any other,
  * then answered `404 Route not found`. Agents are definitions at `/v1/agents/{name}`, and
- * sessions run in workspaces at `/v1/workspaces/{id}`.
+ * each session owns its sandbox at `/v1/sessions/{id}/sandbox`.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
@@ -27,7 +27,7 @@ import { tenantRoutes } from "./routes/tenant.js";
 import { coverageRoutes } from "./routes/coverage.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { agentDefinitionRoutes } from "./routes/agent-definitions.js";
-import { workspaceRoutes } from "./routes/workspaces.js";
+import { sandboxRoutes } from "./routes/sandbox.js";
 
 export type TenantBindings = NodeBindings & { readonly tenant: TenantContext };
 export type TenantEnv = {
@@ -74,10 +74,11 @@ function build(): OpenAPIHono<TenantEnv> {
     pathSegments(c.env.incoming);
     await next();
   });
+  // Before the session routes: `/v1/sessions/{id}/sandbox/{tool}` would take its paths.
+  sandboxRoutes(api);
   sessionRoutes(api);
   fileRoutes(api);
   agentDefinitionRoutes(api);
-  workspaceRoutes(api);
   artifactRoutes(api);
   tenantRoutes(api);
   keyRoutes(api);

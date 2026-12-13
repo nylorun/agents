@@ -83,7 +83,7 @@ function route(url: string, init?: RequestInit): Response | undefined {
   if (method === "POST" && path === "/v1/tenant/credential-coverage")
     return json({
       agent: { name: String(body.agent).split("@")[0], version: 2 },
-      workspace: body.workspace,
+      session: body.session,
       complete: false,
       entries: [
         {
@@ -93,7 +93,7 @@ function route(url: string, init?: RequestInit): Response | undefined {
           url: "https://mcp.github.test/",
           required: false,
           status: "covered",
-          credential: { workspace: body.workspace, name: "GITHUB" },
+          credential: { session: body.session, name: "GITHUB" },
           message: "Sends GITHUB.",
         },
         {
@@ -351,22 +351,23 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
 });
 
 describe("nylorun tenant coverage", () => {
-  it("posts the agent and the workspace and prints a summary and a table, else JSON", async () => {
+  it("posts the agent and the session and prints a summary and a table, else JSON", async () => {
     const deps = await remote();
-    expect(await tenantCommand(deps, ["coverage", "--agent", "support", "--workspace", "users/u1/support"])).toBe(0);
+    expect(await tenantCommand(deps, ["coverage", "--agent", "support", "--session", "u1-support"])).toBe(0);
     expect(deps.lines.splice(0)).toEqual([
-      "support@2 in workspace users/u1/support: 1 of 2 missing",
+      "support@2 in session u1-support: 1 of 2 missing",
       "STATUS   KIND  NAME     URL                       SECRET",
       "covered  mcp   github   https://mcp.github.test/  GITHUB",
       "missing  http  billing  https://billing.test/     (required)",
     ]);
-    expect(await tenantCommand(deps, ["coverage", "--agent", "support@2", "--workspace", "w1", "--json"])).toBe(0);
-    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ workspace: "w1", complete: false });
+    expect(await tenantCommand(deps, ["coverage", "--agent", "support@2", "--session", "s1", "--json"])).toBe(0);
+    expect(JSON.parse(deps.lines.join("\n"))).toMatchObject({ session: "s1", complete: false });
     expect(sent(deps).map((r) => r.body)).toEqual([
-      { requestId: expect.any(String), agent: "support", workspace: "users/u1/support" },
-      { requestId: expect.any(String), agent: "support@2", workspace: "w1" },
+      { requestId: expect.any(String), agent: "support", session: "u1-support" },
+      { requestId: expect.any(String), agent: "support@2", session: "s1" },
     ]);
     await expect(tenantCommand(deps, ["coverage", "--agent", "support"])).rejects.toMatchObject({ exitCode: 2 });
+    await expect(tenantCommand(deps, ["coverage", "--agent", "support", "--workspace", "w1"])).rejects.toMatchObject({ exitCode: 2 });
   });
 });
 

@@ -51,7 +51,7 @@ export function auditSummary(event: Pick<TenantEvent, "type" | "payload">): stri
       return `Signed in to Studio ${{ loopback: "on this machine", token: "with a login link", forwarded: "through the sign-in proxy" }[String(p.method)] ?? String(p.method)}${text(p.subject) ? ` as ${String(p.subject)}` : ""}`;
     case "session.deleted": {
       const linked = Array.isArray(p.linked) ? p.linked.length : 0;
-      return `Deleted session ${String(p.sessionId)}${linked > 0 ? ` and ${linked} flow ${linked === 1 ? "session" : "sessions"}` : ""}${p.workspaceDeleted === true && text(p.workspaceId) ? `, with its workspace ${String(p.workspaceId)}` : ""}`;
+      return `Deleted session ${String(p.sessionId)}${linked > 0 ? ` and ${linked} flow ${linked === 1 ? "session" : "sessions"}` : ""}${p.sandboxDeleted === true ? ", with its sandbox" : ""}`;
     }
     default:
       return "—";

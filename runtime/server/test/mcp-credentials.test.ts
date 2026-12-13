@@ -13,7 +13,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Agent, createClient, type AgentsClient } from "@nylorun/agents";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
-import { deploy, writeSecret, type AgentSource, type DeployOptions } from "./support/agents.js";
+import { deploy, writeDeployedSecrets, writeSecret, type AgentSource, type DeployOptions, sessionFor } from "./support/agents.js";
 import { setToolPolicy } from "./support/tool-policy.js";
 
 const APP = "mcp-credentials-app-key-aaaaaaaaaa";
@@ -200,9 +200,11 @@ async function run(workspace: string, tool: string, owner = "u:ada") {
   const session = await client.createSession({
     id: `cred-${sessions}`,
     agent: agentOf[workspace] ?? workspace,
-    workspace,
     ownerUserId: owner,
   });
+  // Secrets `register` kept under another id than the agent's name.
+  if ((agentOf[workspace] ?? workspace) !== workspace)
+    await writeDeployedSecrets(runtime.url, runtime.headers(), `cred-${sessions}`, workspace);
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -455,7 +457,7 @@ describe("a 401 at discovery", () => {
 
 describe("the secret routes", () => {
   it("list a headers credential's names, via and identity header, never a value", async () => {
-    const listed = await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, {
+    const listed = await fetch(`${runtime.url}/v1/sessions/${await sessionFor(runtime.url, runtime.headers(), "vendor")}/secrets`, {
       headers: runtime.headers(),
     }).then((response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>);
     expect(listed.secrets).toContainEqual(
@@ -482,11 +484,11 @@ describe("the secret routes", () => {
       ["nylorun", { headers: { "nylorun-agent-id": "x" } }],
       ["identity", { identity: { header: "content-type" } }],
     ] as const) {
-      const refused = await writeSecret(runtime.url, runtime.headers(), "vendor", key, { ...body, ...change } as never);
+      const refused = await writeSecret(runtime.url, runtime.headers(), await sessionFor(runtime.url, runtime.headers(), "vendor"), key, { ...body, ...change } as never);
       expect(refused.status, key).toBe(400);
     }
     expect(
-      ((await fetch(`${runtime.url}/v1/workspaces/vendor/secrets`, { headers: runtime.headers() }).then((response) =>
+      ((await fetch(`${runtime.url}/v1/sessions/${await sessionFor(runtime.url, runtime.headers(), "vendor")}/secrets`, { headers: runtime.headers() }).then((response) =>
         response.json(),
       )) as { secrets: { name: string }[] }).secrets.map((item) => item.name),
     ).toEqual(["vendor"]);
@@ -588,8 +590,8 @@ describe("a gateway's tool prefix (#494)", () => {
   });
 
   it("shows the prefix on the secret, never on the Agent's manifest slot", async () => {
-    const secrets = (agent: string) =>
-      fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
+    const secrets = async (agent: string) =>
+      fetch(`${runtime.url}/v1/sessions/${await sessionFor(runtime.url, runtime.headers(), agent)}/secrets`, { headers: runtime.headers() }).then(
         (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
       );
     for (const agent of ["prefixed", "prefixed-slot"])
@@ -603,7 +605,7 @@ describe("a gateway's tool prefix (#494)", () => {
   });
 
   it("refuses a prefix without via", async () => {
-    const refused = await writeSecret(runtime.url, runtime.headers(), "prefixed", "nowhere", {
+    const refused = await writeSecret(runtime.url, runtime.headers(), await sessionFor(runtime.url, runtime.headers(), "prefixed"), "nowhere", {
       type: "headers",
       url: "https://nowhere.test/mcp",
       headers: { "x-api-key": "k" },
@@ -614,8 +616,8 @@ describe("a gateway's tool prefix (#494)", () => {
 });
 
 describe("routing the installation binds, naming the folder declares (secret-routing)", () => {
-  const secrets = (agent: string) =>
-    fetch(`${runtime.url}/v1/workspaces/${agent}/secrets`, { headers: runtime.headers() }).then(
+  const secrets = async (agent: string) =>
+    fetch(`${runtime.url}/v1/sessions/${await sessionFor(runtime.url, runtime.headers(), agent)}/secrets`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<{ secrets: Record<string, unknown>[] }>,
     );
 
@@ -643,7 +645,7 @@ describe("routing the installation binds, naming the folder declares (secret-rou
     expect((await secrets("routed-override")).secrets).toEqual([
       expect.objectContaining({ name: "x", via: prefixing.url, toolPrefix: "x-" }),
     ]);
-    const one = await fetch(`${runtime.url}/v1/workspaces/routed-folder/secrets/x`, { headers: runtime.headers() }).then(
+    const one = await fetch(`${runtime.url}/v1/sessions/${await sessionFor(runtime.url, runtime.headers(), "routed-folder")}/secrets/x`, { headers: runtime.headers() }).then(
       (response) => response.json() as Promise<Record<string, unknown>>,
     );
     expect(one).toMatchObject({ name: "x", type: "headers", binding: { url: X_URL }, via: prefixing.url, toolPrefix: "x-" });
@@ -661,8 +663,8 @@ describe("routing the installation binds, naming the folder declares (secret-rou
         secrets: { x: { type: "headers", url: X_URL }, PLAIN: { type: "environment_variable" } },
       },
     });
-    const write = (name: string, body: Record<string, unknown>) =>
-      writeSecret(runtime.url, runtime.headers(), "routed-refusals", name, body as never);
+    const write = async (name: string, body: Record<string, unknown>) =>
+      writeSecret(runtime.url, runtime.headers(), await sessionFor(runtime.url, runtime.headers(), "routed-refusals"), name, body as never);
     const headers = { type: "headers", url: X_URL, headers: { "x-k": "k" } };
     expect((await write("PLAIN", { type: "environment_variable", value: "v", via: prefixing.url })).status).toBe(400);
     expect((await write("x", { ...headers, toolPrefix: "x-" })).status).toBe(400);

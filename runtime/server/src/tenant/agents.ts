@@ -1,11 +1,11 @@
 /**
- * Workspaces' sandboxes and vaults (the store's `Environment`, keyed by the workspace's id), and
- * the checks every turn start makes on the workspace a session runs in. A workspace's own create,
- * read, list, change and delete are `workspaces.ts`; how its sandbox follows its sessions'
- * versions is `workspace-sandbox.ts`.
+ * Session sandboxes and vaults (the store's `Environment`, keyed by the sandbox's id), and
+ * the checks every turn start makes on the sandbox a session runs on. A sandbox is made with its
+ * session (`session-open.ts`) and read and changed through it (`sandboxes.ts`); how it follows
+ * its session's version is `session-sandbox.ts`.
  *
  * - **One sandbox, one vault.** Kind `pod` (a pod on the Tenant's cluster, Host feature
- *   `sandbox-pods`) or `none` (no compute). Kind `virtual` was removed: a workspace saved with it
+ *   `sandbox-pods`) or `none` (no compute). Kind `virtual` was removed: a sandbox saved with it
  *   still reads, runs nothing (`409 virtual_sandbox_removed`) until a session on a pod version
  *   repoints it. Each has one vault (`vault/service.ts`), created and deleted with it in one
  *   transaction.
@@ -17,19 +17,18 @@
  *   only the value, the binding comes from the slot, and a name it does not declare is
  *   `409 secret_not_in_manifest`; without slots, `{ value }` is a plain variable
  *   (`secretRequestFor`).
- * - **Parallel turns.** Sessions in one workspace run their turns at the same time and share its
- *   `/workspace`; one turn per session stays. Disk work (snapshot, restore, stop, reset) waits
+ * - **Parallel turns.** A session and its subagents and flows run their turns at the same time
+ *   on its sandbox and share its `/workspace`; one turn per session stays. Disk work (snapshot, restore, stop, reset) waits
  *   until no turn runs, and a turn waits while a seed copies a disk.
  * - **Lifecycle.** `POST .../stop` suspends a pod (the volume is kept; the next turn starts it),
  *   `POST .../reset` gives it a new pod on a new volume. A lost pod refuses turns until a reset.
- *   The Tenant's `lifecycle.deleteAfter` deletes a `keep: false` workspace unused for that long
- *   (the Tenant sweep, `sweepUnusedAgents`). Deleting a pod workspace keeps its row
+ *   The Tenant's `lifecycle.deleteAfter` deletes a `keep: false` session's sandbox unused for
+ *   that long (the Tenant sweep, `sweepUnusedAgents`). Deleting a pod sandbox keeps its row
  *   (`desired: deleted`, invisible here) until its Sandbox is gone; its vault goes at once.
- * - **Lifecycle events** go to the workspace's own stream in the record (`Tx.agentEvent`,
- *   `record/agent.ts`, read as `workspace.*`).
+ * - **Lifecycle events** go to the sandbox's own stream in the record (`Tx.agentEvent`,
+ *   `record/agent.ts`, read as `sandbox.*`).
  */
 import {
-  agentGranted,
   PutAgentSecretRequestSchema,
   PutAgentSecretValueRequestSchema,
   type AgentAttention,
@@ -37,14 +36,11 @@ import {
   type EnvironmentRecipe,
   type EnvironmentSecretSlot,
   type PutAgentSecretRequest,
-  type WorkspaceEvent,
-  type WorkspaceEventType,
   VIRTUAL_KIND_REMOVED,
 } from "@nylorun/core/contracts";
 import { isWorkflowManifest, parseSandboxDuration, removedBuiltinRefusal } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
-import { asWorkspaceEvent, storedTypesOf } from "../record/index.js";
-import type { DeletionItem, Environment, AgentEventsQuery, SandboxPodState, Tx } from "../store/types.js";
+import type { DeletionItem, Environment, SandboxPodState, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { podName } from "../sandbox/pods/name.js";
 import { CRASHED, SETUP_FAILED } from "../sandbox/pods/lifecycle.js";
@@ -56,50 +52,16 @@ import { secretRequestIssues, type StorageLimits } from "./limits.js";
 import { readRuntimeLimits } from "./runtime-limits.js";
 import { harnessOf, sessionOf, type AuthScope, type Session, type TenantContext } from "./context.js";
 import { fail, failRetryLater, HttpError } from "./http.js";
-import { deleteWorkspace } from "./session-delete.js";
+import { deleteSandbox } from "./session-delete.js";
 import type { VaultActor } from "../vault/service.js";
 import { principalOf } from "./audit.js";
 import { hostTuning } from "../tuning.js";
 import { queueBlobDeletions } from "./deletions.js";
-import { pointWorkspace, type SessionRuntime } from "./workspace-sandbox.js";
-
-/**
- * The workspace grants that limit `scope` (a token caller's `workspaces`), or undefined when it
- * reaches every workspace. Its `agents` name agents (`agentNameGrantsOf`).
- */
-export function agentGrantsOf(scope: AuthScope): readonly string[] | undefined {
-  if (scope.kind !== "token") return undefined;
-  const grants = scope.workspaces ?? [];
-  return grants === "*" ? undefined : [...grants];
-}
+import { pointSandbox, type SessionRuntime } from "./session-sandbox.js";
 
 /** The agents (names) a token caller may open sessions on; undefined for every one. */
 export function agentNameGrantsOf(scope: AuthScope): readonly string[] | undefined {
   return scope.kind === "token" && scope.agents !== "*" ? [...scope.agents] : undefined;
-}
-
-/**
- * Whether `scope` reaches workspace `workspace`: its grants, or, for a token caller, the
- * workspace's owner guard names its subject (a workspace a session made for it).
- */
-export function reachesWorkspace(scope: AuthScope, workspace: Pick<Environment, "id" | "ownerUserId">): boolean {
-  const grants = agentGrantsOf(scope);
-  if (grants === undefined || agentGranted(grants, workspace.id)) return true;
-  return scope.kind === "token" && workspace.ownerUserId === scope.subject;
-}
-
-/**
- * Refuses (the 404 of a missing one) workspace `id` when the caller's grants miss it and, for a
- * token caller, its owner guard does not name the caller's subject.
- */
-export async function assertReachesIn(ctx: TenantContext, scope: AuthScope, id: string): Promise<void> {
-  const grants = agentGrantsOf(scope);
-  if (grants === undefined || agentGranted(grants, id)) return;
-  if (scope.kind === "token") {
-    const row = await ctx.store.tx((t) => liveEnvironment(t, id));
-    if (row && reachesWorkspace(scope, row)) return;
-  }
-  notFound();
 }
 
 /** The subject a request acts for, when it acts for one. */
@@ -117,17 +79,7 @@ export function vaultActorOf(scope: AuthScope): VaultActor {
   return { actor: actorOf(scope), principal: principalOf(scope) };
 }
 
-const notFound = (): never => fail(404, "Agent not found");
-
-/** The Agent, when `grants` reach it; otherwise the 404 of a missing one. */
-function reachable(grants: readonly string[] | undefined, id: string): void {
-  if (grants !== undefined && !agentGranted(grants, id)) notFound();
-}
-
-/** Refuses (the 404 of a missing one) Agent `id` when the caller's grants miss it. */
-export function assertReaches(scope: AuthScope, id: string): void {
-  reachable(agentGrantsOf(scope), id);
-}
+const notFound = (): never => fail(404, "Sandbox not found");
 
 /** A pod Agent being deleted is no longer an Agent, here. */
 function live(row: Environment | undefined): Environment | undefined {
@@ -154,9 +106,9 @@ export function podState(pod: SandboxPodState): string {
 const STATE_RANK: readonly AgentState[] = ["paused", "failing", "input_required", "working", "sleeping"];
 
 /**
- * A workspace's state, from its desired state, its compute and its sessions, and every state that
+ * A sandbox's state, from its desired state, its compute and its sessions, and every state that
  * holds with the session behind it (`attention`), highest first. A session waits on a person while
- * it is paused (an approval or an interaction) or uncertain, and the workspace while a required
+ * it is paused (an approval or an interaction) or uncertain, and the sandbox while a required
  * secret of the version its sandbox runs has no value (`unsetSecrets`: a tool would fail when it
  * is called); a session's last turn failed while it is `failed`; a turn runs while it is
  * `running`, `runnable` or `waiting`.
@@ -241,14 +193,6 @@ export async function fileErrors(t: Tx, files: EnvironmentRecipe["files"]): Prom
   return errors;
 }
 
-/** Refuses an owner guard a caller acting for a person may not set. */
-export function checkGuard(scope: AuthScope, asked: string | null | undefined, current?: string): void {
-  const subject = subjectOf(scope);
-  if (subject === undefined || asked === undefined) return;
-  if (asked === null ? (current !== undefined && current !== subject) : asked !== subject)
-    fail(403, "A request acting for a person may set owner only to that person.");
-}
-
 /** Asks for a pod's reconcile once the transaction commits (the sandbox signal outbox). */
 export function reconcileAfter(t: Tx, id: string): Promise<void> {
   return t.signalSandbox(id, { kind: "reconcile" });
@@ -318,14 +262,14 @@ async function wantRunning(t: Tx, environment: PodEnvironment, now: string): Pro
  * running, or not running yet.
  */
 export async function wakePod(ctx: TenantContext, id: string): Promise<boolean> {
-  if (!ctx.pods) fail(409, `Workspace ${id} runs on a pod, and this Runtime has no sandbox pods.`, { code: "workspace_unavailable" });
+  if (!ctx.pods) fail(409, `Sandbox ${id} runs on a pod, and this Runtime has no sandbox pods.`, { code: "sandbox_unavailable" });
   return ctx.store.tx(async (t) => {
     const environment = await liveEnvironment(t, id, { lock: true });
     const pod = environment?.pod;
     if (!environment || !pod) return false;
     if (pod.observed === "lost")
-      fail(409, `Workspace ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset or restore it.`, {
-        code: "workspace_lost",
+      fail(409, `Sandbox ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset or restore it.`, {
+        code: "sandbox_lost",
       });
     const now = new Date().toISOString();
     if (pod.desired !== "running" || pod.observed === "failed") {
@@ -344,7 +288,7 @@ export function diskHeld(environment: Environment, now = Date.now()): boolean {
 /** Refused while a snapshot or restore copies the disk (a pending seed does not count). */
 export function refuseDiskCopy(environment: Environment): void {
   if (diskHeld(environment) && environment.diskOp!.kind !== "seed")
-    failRetryLater(`Workspace ${environment.id}'s disk is being copied (${environment.diskOp!.kind}). Try again shortly.`, "workspace_busy");
+    failRetryLater(`Sandbox ${environment.id}'s disk is being copied (${environment.diskOp!.kind}). Try again shortly.`, "sandbox_busy");
 }
 
 /** Refused while a session that names Environment `id` has a turn running. */
@@ -353,7 +297,7 @@ async function refuseBusy(t: Tx, id: string): Promise<void> {
     (session) => session.activeTurnId !== null,
   );
   if (busy)
-    failRetryLater(`Workspace ${id} has a turn running. Cancel it, or wait for it to end.`, "workspace_busy");
+    failRetryLater(`Sandbox ${id} has a turn running. Cancel it, or wait for it to end.`, "sandbox_busy");
 }
 
 /**
@@ -392,11 +336,11 @@ export async function deleteIn(
 }
 
 /**
- * Deletes workspaces that have gone unused too long: no turn, recipe change, secret write, stop
+ * Deletes sandboxes that have gone unused too long: no turn, recipe change, secret write, stop
  * or reset since. Run by the Tenant sweep; one with a turn running, or its disk being copied,
  * waits for the next sweep. Only the Tenant's retention deletes one (its `lifecycle.deleteAfter`,
- * `PUT /v1/tenant/sandbox`): a workspace with `keep: false` is deleted with every session in it
- * and their history (`deleteWorkspace`). An agent version's own `lifecycle.deleteAfter` is ignored.
+ * `PUT /v1/tenant/sandbox`): a sandbox with `keep: false` is deleted with every session on it
+ * and their history (`deleteSandbox`). An agent version's own `lifecycle.deleteAfter` is ignored.
  */
 export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): Promise<void> {
   const { rows, retention } = await ctx.store.tx(async (t) => ({
@@ -409,17 +353,17 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
     retentionMs !== undefined && !environment.keep && Date.parse(environment.lastUsedAt) + retentionMs <= now;
   for (const candidate of rows.filter((environment) => live(environment) !== undefined && retained(environment))) {
     try {
-      const deleted = await deleteWorkspace(ctx, candidate.id, "sweep", { reason: "deleteAfter", due: retained });
+      const deleted = await deleteSandbox(ctx, candidate.id, "sweep", { reason: "deleteAfter", due: retained });
       if (deleted.deleted)
-        ctx.config.logger.info("workspace deleted after the Tenant's lifecycle.deleteAfter", {
-          workspaceId: candidate.id,
+        ctx.config.logger.info("sandbox deleted after the Tenant's lifecycle.deleteAfter", {
+          sandboxId: candidate.id,
           sessions: deleted.sessions,
         });
     } catch (error) {
       // Busy (a turn runs, or its disk is being copied): the next sweep tries again.
       if (error instanceof HttpError && error.status === 409) continue;
-      ctx.config.logger.warn("workspace deleteAfter failed", {
-        workspaceId: candidate.id,
+      ctx.config.logger.warn("sandbox deleteAfter failed", {
+        sandboxId: candidate.id,
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -430,7 +374,7 @@ export async function sweepUnusedAgents(ctx: TenantContext, now = Date.now()): P
 async function podEnvironment(t: Tx, id: string): Promise<PodEnvironment> {
   const environment = (await liveEnvironment(t, id, { lock: true })) ?? notFound();
   if (!environment.pod)
-    return fail(400, `Workspace ${id} is of kind ${environment.kind}: only a pod workspace stops and resets`);
+    return fail(400, `Sandbox ${id} is of kind ${environment.kind}: only a pod sandbox stops and resets`);
   return environment as PodEnvironment;
 }
 
@@ -518,9 +462,9 @@ export interface SecretWrite {
  * The secret write `raw` asks of workspace `id`. When the version its sandbox runs declares
  * secret slots, the name must be one (`409 secret_not_in_manifest`), and the body is `{ value }`
  * (or `{ headers }` for a `headers` slot) with the binding from the slot; a full typed body is
- * accepted only when its binding is the slot's. Without slots (a workspace no session has run in
+ * accepted only when its binding is the slot's. Without slots (a sandbox no session has run in
  * yet, or a version that declares none), a typed body, or `{ value }`, which is an
- * `environment_variable` (a plain variable in the sandbox) until a session binds the workspace to
+ * `environment_variable` (a plain variable in the sandbox) until a session binds the sandbox to
  * a version that declares the name with another type: then it moves into that slot
  * (`VaultService.fillEnvironmentSecretSlots`, from `putSession`). Either way a
  * `bearer` or `headers` slot's write may add this installation's routing (Host feature
@@ -566,7 +510,7 @@ async function parseSecretRequest(
   name: string,
   raw: unknown,
 ): Promise<SecretWrite> {
-  // A workspace has the slots of the version its sandbox runs.
+  // A sandbox has the slots of the version its sandbox runs.
   const environment = await ctx.store.tx((t) => liveEnvironment(t, id));
   const slots = environment?.applied.secrets;
   if (!environment || slots === undefined) return { request: unslottedRequest(name, raw), viaFromSlot: false };
@@ -575,7 +519,7 @@ async function parseSecretRequest(
     slots[name] ??
     fail(
       409,
-      `Workspace ${id}'s agent version (${named}) declares no secret ${name}: add the slot to the version's runtime section and publish it, then open a session on the new version in this workspace.`,
+      `Sandbox ${id}'s agent version (${named}) declares no secret ${name}: add the slot to the version's runtime section and publish it, then open a session on the new version in this workspace.`,
       { code: "secret_not_in_manifest", details: { declared: Object.keys(slots).sort() } },
     );
   const full = slotRequest(slot);
@@ -648,11 +592,10 @@ function slotRequest(slot: EnvironmentSecretSlot): Record<string, unknown> {
 }
 
 /**
- * `POST /v1/workspaces/{id}/stop`: suspends a workspace's pod. Its volume is kept, and the next
+ * `POST /v1/sessions/{id}/sandbox/stop`: suspends a sandbox's pod. Its volume is kept, and the next
  * turn of a session in it starts it again. Refused during a turn.
  */
 export async function stopAgent(ctx: TenantContext, id: string, scope: AuthScope): Promise<void> {
-  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
     const environment = await podEnvironment(t, id);
     await refuseBusy(t, id);
@@ -670,13 +613,12 @@ export async function stopAgent(ctx: TenantContext, id: string, scope: AuthScope
 }
 
 /**
- * `POST /v1/workspaces/{id}/reset`: a new pod on a new, empty volume (the next volume
+ * `POST /v1/sessions/{id}/sandbox/reset`: a new pod on a new, empty volume (the next volume
  * generation), with a new join token and the recipe applied; the old Sandbox and volume are
  * deleted. Leaves `lost` and `failed`. Refused during a turn, and while an earlier reset's
  * Sandbox is still being deleted.
  */
 export async function resetAgent(ctx: TenantContext, id: string, scope: AuthScope): Promise<void> {
-  await assertReachesIn(ctx, scope, id);
   // A missing Environment is a 404, and one of another kind a 400, with or without sandbox pods.
   await ctx.store.tx((t) => podEnvironment(t, id));
   await requirePods(ctx.pods, "Resetting a pod Agent");
@@ -686,33 +628,9 @@ export async function resetAgent(ctx: TenantContext, id: string, scope: AuthScop
     refuseDiskCopy(environment);
     const pod = environment.pod;
     if (pod.retiring !== undefined)
-      failRetryLater(`Workspace ${id} is still deleting its previous volume. Try again shortly.`, "workspace_busy");
+      failRetryLater(`Sandbox ${id} is still deleting its previous volume. Try again shortly.`, "sandbox_busy");
     await newVolume(ctx, t, environment);
   });
-}
-
-/**
- * `GET /v1/workspaces/{id}/events`: the workspace's lifecycle stream. The store keeps it under
- * the Agent event names; it is read as the workspace's (`asWorkspaceEvent`), and `types` are
- * workspace event types.
- */
-export async function agentEventsOf(
-  ctx: TenantContext,
-  id: string,
-  scope: AuthScope,
-  query: AgentEventsQuery = {},
-): Promise<{ events: WorkspaceEvent[] }> {
-  await assertReachesIn(ctx, scope, id);
-  const types = query.types ? storedTypesOf(query.types as WorkspaceEventType[]) : undefined;
-  // One read returns at most the Tenant's Runtime limit `environmentEventItems`; `from` reads on.
-  const stored = await ctx.store.tx(async (t) =>
-    t.agentEvents(id, {
-      ...query,
-      ...(types === undefined ? {} : { types }),
-      limit: (await readRuntimeLimits(t)).environmentEventItems,
-    }),
-  );
-  return { events: stored.flatMap((event) => asWorkspaceEvent(event) ?? []) };
 }
 
 /**
@@ -724,15 +642,18 @@ export function refuseVirtualAgent(agent: Pick<Environment, "id" | "kind">, pods
   if (agent.kind !== "virtual") return;
   fail(
     409,
-    `Workspace ${agent.id} has kind "virtual", which was removed: every sandbox runs as a pod on Kubernetes. Open a new session in it on an agent version with runtime.kind "pod": its sandbox moves to a pod, keeping its id and vault${pods ? "" : `. This Runtime has no sandbox pods yet: ${ENABLE_PODS}`}.`,
+    `Sandbox ${agent.id} has kind "virtual", which was removed: every sandbox runs as a pod on Kubernetes. Open a new session in it on an agent version with runtime.kind "pod": its sandbox moves to a pod, keeping its id and vault${pods ? "" : `. This Runtime has no sandbox pods yet: ${ENABLE_PODS}`}.`,
     { code: VIRTUAL_KIND_REMOVED, details: { agentId: agent.id, workspace: agent.id } },
   );
 }
 
-/** Records the attachment on the session's log and on the Environment's stream. */
-export async function recordAttachment(t: Tx, sessionId: string, agentId: string) {
-  await t.event(sessionId, null, "workspace.attached", { workspaceId: agentId, agentId });
-  await t.agentEvent(agentId, "agent.attached", { sessionId });
+/**
+ * Records the attachment on the session's log (`sandbox.attached`, naming the session that owns
+ * the sandbox) and on the sandbox's stream.
+ */
+export async function recordAttachment(t: Tx, sessionId: string, sandboxId: string, sandboxOf: string) {
+  await t.event(sessionId, null, "sandbox.attached", { sandboxOf });
+  await t.agentEvent(sandboxId, "agent.attached", { sessionId });
 }
 
 /**
@@ -742,8 +663,8 @@ export async function recordAttachment(t: Tx, sessionId: string, agentId: string
  * do not stop it. Holds the Environment row's lock until the transaction ends, so a turn
  * start and disk work on one Environment are decided one after the other.
  *
- * A pod Environment must also be usable: not lost (`workspace_lost`), on a Runtime with
- * sandbox pods (`workspace_unavailable`). A stopped or failed pod is asked to run again, with
+ * A pod Environment must also be usable: not lost (`sandbox_lost`), on a Runtime with
+ * sandbox pods (`sandbox_unavailable`). A stopped or failed pod is asked to run again, with
  * its recipe applied, after the commit. A computer is not: it wakes on the run's
  * first command; only a failed one is asked to run, and a running one's turn counts as use.
  *
@@ -777,22 +698,15 @@ export async function checkAgentTurn(
         details: { sessionId: session.id, fields: removed.fields },
       });
   }
-  // The session runs in a workspace, whose sandbox follows its version.
+  // The session runs on a sandbox, whose sandbox follows its version.
   if (session.runtime !== undefined && ctx !== undefined)
     return checkWorkspaceTurn(t, session, session.runtime, scope, ctx);
   const id = session.environmentId;
   if (id === undefined) return;
-  const grants = agentGrantsOf(scope);
-  if (grants !== undefined && !agentGranted(grants, id))
-    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
   const environment = await liveEnvironment(t, id, { lock: true });
   if (!environment)
-    return fail(409, `Workspace ${id} was deleted. Create it again to continue this session.`, {
-      code: "workspace_unavailable",
-    });
-  if (environment.ownerUserId !== undefined && environment.ownerUserId !== session.ownerUserId)
-    fail(403, `Workspace ${id} is for another owner's sessions (its owner guard).`, {
-      code: "workspace_owner_mismatch",
+    return fail(409, `Session ${session.id}'s sandbox was deleted: open a new session to continue.`, {
+      code: "sandbox_unavailable",
     });
   // The harness the turn would run on: a pod about to wake runs its recipe's. A
   // session never moves to another harness: its state is that harness's. An Environment's
@@ -802,7 +716,7 @@ export async function checkAgentTurn(
   const waking = environment.pod !== undefined && (environment.pod.desired !== "running" || environment.pod.observed === "failed");
   const runs = waking ? environment.recipe.harness : environment.applied.harness;
   if (!isWorkflowManifest(session.manifest) && runs !== harnessOf(session))
-    fail(409, `Workspace ${id} runs the ${runs} harness, and this session runs ${harnessOf(session)}: open a new session to run on it.`, {
+    fail(409, `Session ${session.id}'s sandbox runs the ${runs} harness, and the session runs ${harnessOf(session)}: open a new session.`, {
       code: "harness_mismatch",
       details: { harness: harnessOf(session), agentHarness: runs },
     });
@@ -813,10 +727,9 @@ export async function checkAgentTurn(
 
 /**
  * A turn start's checks on a protocol 19 session, in the command's transaction after the session
- * row lock: its workspace still exists, a token caller's grants reach it, its owner guard admits
- * the session's owner, and its sandbox runs the session's version's settings, or is repointed to
- * them when no other session in it has a turn (`pointWorkspace`). A session on a version with no
- * sandbox wakes nothing.
+ * row lock: its sandbox still exists, and runs the session's version's settings, or is repointed
+ * to them when no other session on it has a turn (`pointSandbox`). A session on a version with
+ * no sandbox wakes nothing.
  */
 async function checkWorkspaceTurn(
   t: Tx,
@@ -828,17 +741,11 @@ async function checkWorkspaceTurn(
   const id = session.workspaceId ?? session.environmentId ?? session.agentId;
   let workspace = await liveEnvironment(t, id, { lock: true });
   if (!workspace)
-    return fail(409, `Workspace ${id} was deleted: this session has nowhere to run.`, {
-      code: "workspace_unavailable",
+    return fail(409, `Session ${session.id}'s sandbox was deleted: it has nowhere to run.`, {
+      code: "sandbox_unavailable",
       fix: "Open a new session.",
     });
-  if (!reachesWorkspace(scope, workspace))
-    fail(403, `This token does not reach workspace ${id}.`, { code: "workspace_not_granted" });
-  if (workspace.ownerUserId !== undefined && workspace.ownerUserId !== session.ownerUserId)
-    fail(403, `Workspace ${id} is for another owner's sessions (its owner guard).`, {
-      code: "workspace_owner_mismatch",
-    });
-  workspace = await pointWorkspace(ctx, t, workspace, session, runtime);
+  workspace = await pointSandbox(ctx, t, workspace, session, runtime);
   if (runtime.kind === "none") return;
   await wakeForTurn(t, workspace, ctx);
 }
@@ -855,12 +762,12 @@ export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantC
   const pod = environment.pod;
   if (!pod) return;
   if (!ctx?.pods)
-    fail(409, `Workspace ${id} runs on a pod, and this Runtime has no sandbox pods: ${ENABLE_PODS}.`, {
-      code: "workspace_unavailable",
+    fail(409, `Sandbox ${id} runs on a pod, and this Runtime has no sandbox pods: ${ENABLE_PODS}.`, {
+      code: "sandbox_unavailable",
     });
   if (pod.observed === "lost")
-    fail(409, `Workspace ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset it to continue.`, {
-      code: "workspace_lost",
+    fail(409, `Sandbox ${id}'s pod was lost (${pod.reason ?? "its volume is gone"}). Reset it to continue.`, {
+      code: "sandbox_lost",
     });
   const now = new Date().toISOString();
   // A computer wakes on its first command: its run goes to the harness container,
@@ -877,20 +784,6 @@ export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantC
     await wantRunning(t, environment as PodEnvironment, now);
     await reconcileAfter(t, id);
   } else await t.updateEnvironmentPod(id, { lastActiveAt: now }, now);
-}
-
-/** A sessions reset detaches every session from its Environment: each one's stream says so. */
-export async function detachAllSessions(t: Tx): Promise<void> {
-  for (const environment of await t.listEnvironments()) {
-    const sessions = await t.sessionsOnEnvironment(environment.id);
-    if (sessions.length === 0) continue;
-    await t.environment(environment.id, { lock: true });
-    for (const session of sessions)
-      await t.agentEvent(environment.id, "agent.detached", {
-        sessionId: session.id,
-        reason: "reset",
-      });
-  }
 }
 
 /**
@@ -971,7 +864,7 @@ async function awaitComputerSeed(ctx: TenantContext, id: string, signal: AbortSi
     const environment = await ctx.store.tx((t) => t.environment(id));
     if (!environment?.diskSeed || environment.diskSeed.written || environment.kind !== "pod") return;
     void runPendingSeed(ctx, id);
-    if (Date.now() > deadline) failRetryLater(`Workspace ${id}'s disk is still being copied.`, "workspace_busy");
+    if (Date.now() > deadline) failRetryLater(`Sandbox ${id}'s disk is still being copied.`, "sandbox_busy");
     if (signal.aborted) throw signal.reason;
     await new Promise((resolve) => setTimeout(resolve, hostTuning().pods.enginePollMs));
   }

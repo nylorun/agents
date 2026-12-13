@@ -157,16 +157,16 @@ function lastUserMessage(
 
 /**
  * `forwardedProps.nylorun.session`: the options a thread's session is created with: `info`,
- * `workspace` (a workspace id, or a session id meaning its workspace) and `metadata`.
+ * `metadata` and `keep`.
  */
 function sessionOptions(
   input: RunAgentInput,
   scope: AuthScope
-): { info?: Record<string, unknown>; workspace?: string; metadata?: Record<string, string> } {
+): { info?: Record<string, unknown>; metadata?: Record<string, string>; keep?: boolean } {
   const raw = (input.forwardedProps as { nylorun?: { session?: unknown } } | undefined)
     ?.nylorun?.session;
   if (raw === undefined) return {};
-  const parsed = PutSessionRequestSchema.pick({ info: true, workspace: true, metadata: true })
+  const parsed = PutSessionRequestSchema.pick({ info: true, metadata: true, keep: true })
     .strict()
     .safeParse(raw);
   if (!parsed.success)

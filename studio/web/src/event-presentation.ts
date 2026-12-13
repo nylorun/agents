@@ -65,7 +65,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "file.created": "File created",
   "file.version_created": "File version",
   "file.deleted": "File deleted",
-  "workspace.attached": "Workspace attached",
+  "sandbox.attached": "Sandbox attached",
   "session.model_changed": "Model changed",
 };
 

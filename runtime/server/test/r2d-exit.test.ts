@@ -1,18 +1,17 @@
 /**
- * The end-to-end test of workspaces (Environments in protocol 11, Agents in protocol 16–18), the
- * lines a Runtime without a cluster can run, end to end over the Runtime API the way an app
- * would, with the SDK (`@nylorun/agents`):
+ * The end-to-end test of a session's sandbox and secrets (protocol 21), the lines a Runtime
+ * without a cluster can run, end to end over the Runtime API the way an app would, with the SDK
+ * (`@nylorun/agents`):
  *
- * - the app publishes its agents, makes workspace `users/alice/web` with Alice as its owner and
- *   writes her GitHub token and the team's npm token into it;
- * - one of her sessions writes into the workspace; a new session in it finds it, and the shell
- *   sees each secret only as the sentinel `nylorun_managed`;
- * - Bob's session in her workspace is refused by the owner guard (an application key's `403`,
- *   the opaque `404` acting for Bob), and setting the guard later stops his next turn;
+ * - the app publishes its agents, opens Alice's session, kept and tagged with her in its
+ *   metadata, and writes her GitHub token and the team's npm token into its secrets;
+ * - one turn writes into the sandbox's disk; the next finds it, and the shell sees each secret
+ *   only as the sentinel `nylorun_managed`;
+ * - acting for Bob, her session and its secrets are the `404` of a missing one;
  * - a second credential for `github.com` is refused at the write;
- * - a `kind: none` agent runs an MCP-only agent with its key in a workspace, and a rotated key
- *   works on the next request;
- * - the Tenant's `lifecycle.deleteAfter` removes an unused, unkept workspace and its vault.
+ * - a `kind: none` agent runs an MCP-only agent with its key, and a rotated key works on the next
+ *   request;
+ * - the Tenant's `lifecycle.deleteAfter` removes an unused, unkept session's sandbox and its vault.
  *
  * The pod lines (a push through egress-gate with Alice's token, an image change at the next
  * wake with the disk intact) run in the full tier's kind job.
@@ -79,23 +78,20 @@ async function api(method: string, path: string, body?: unknown, headers: Record
   return { status: response.status, text, body: (text ? JSON.parse(text) : {}) as Record<string, any> };
 }
 
-let sessions = 0;
-/** Opens a session of `agent` in workspace `workspace` for `owner`, runs `script`, and waits. */
-async function run(agent: string, workspace: string, owner: string, ...script: Step[]) {
+let messages = 0;
+/** Sends `script` to session `id` (opened on `agent` for `owner` when new), and waits for the turn. */
+async function run(id: string, open: { agent: string; owner: string; keep?: boolean } | undefined, ...script: Step[]) {
   steps = [...script];
   results = [];
-  sessions += 1;
-  const session = await client.createSession({
-    id: `r2d-${sessions}`,
-    agent,
-    workspace,
-    ownerUserId: owner,
-  });
-  await session.input("go", { idempotencyKey: `m-${sessions}` });
+  messages += 1;
+  const session = open
+    ? await client.createSession({ id, agent: open.agent, ownerUserId: open.owner, ...(open.keep ? { keep: true } : {}) })
+    : client.session(id);
+  await session.input("go", { idempotencyKey: `m-${messages}` });
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     const view = await session.inspect();
-    if (["idle", "completed", "failed", "uncertain", "cancelled"].includes(view.status))
+    if (view.activeTurnId === null && ["idle", "completed", "failed", "uncertain", "cancelled"].includes(view.status))
       return { status: view.status, results: [...results], session };
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -129,7 +125,7 @@ beforeAll(async () => {
 
   runtime = await startTestTenant({ applicationKey: APP, modelProvider: model });
   client = createClient({ url: runtime.url, key: runtime.applicationKey });
-  const coder = Agent({ id: "coder" }).instructions("Write and review code in the workspace.").build();
+  const coder = Agent({ id: "coder" }).instructions("Write and review code in /workspace.").build();
   const network = { allowedHosts: ["github.com", "registry.npmjs.org"] };
   await client.agents.publish({ agent: coder, name: "web", runtime: { kind: "pod", network } });
   // No runtime section: its sessions' sandbox is of kind none.
@@ -143,39 +139,37 @@ afterAll(async () => {
   if (server?.listening) await new Promise((resolve) => server.close(resolve));
 });
 
-describe("workspaces' vaults and sandboxes, end to end", { timeout: 60_000 }, () => {
-  it("an app makes Alice's workspace and writes her GitHub token and the team npm token into it", async () => {
-    const workspace = await client.workspaces.put("users/alice/web", {
-      metadata: { user: "alice" },
-      owner: "alice",
-    });
-    expect(workspace).toMatchObject({
-      id: "users/alice/web",
+describe("a session's sandbox and secrets, end to end", { timeout: 60_000 }, () => {
+  it("an app opens Alice's session and writes her GitHub token and the team npm token into it", async () => {
+    const session = await client.createSession({
+      id: "alice-web",
+      agent: "web",
+      ownerUserId: "alice",
       metadata: { user: "alice" },
       keep: true,
-      owner: "alice",
-      sandboxAgent: null,
     });
-    await client.workspaces.secrets.put("users/alice/web", "GH_TOKEN", {
+    expect(await session.inspect()).toMatchObject({ metadata: { user: "alice" } });
+    expect(await client.sandboxes.get("alice-web")).toMatchObject({ session: "alice-web", keep: true, kind: "pod" });
+    await client.secrets.put("alice-web", "GH_TOKEN", {
       type: "environment_secret",
       value: GH_TOKEN,
       allowedHosts: ["github.com"],
       inject: { header: "Authorization", format: "Basic {base64:x-access-token:{value}}" },
     });
-    await client.workspaces.secrets.put("users/alice/web", "NPM_TOKEN", {
+    await client.secrets.put("alice-web", "NPM_TOKEN", {
       type: "environment_secret",
       value: NPM_TOKEN,
       allowedHosts: ["registry.npmjs.org"],
     });
-    const listed = await api("GET", "/v1/workspaces/users%2Falice%2Fweb/secrets");
+    const listed = await api("GET", "/v1/sessions/alice-web/secrets");
     expect(listed.status).toBe(200);
     expect(listed.body.secrets.map((secret: { name: string }) => secret.name)).toEqual(["GH_TOKEN", "NPM_TOKEN"]);
     // Write-only: no value in any answer.
     for (const secret of [GH_TOKEN, NPM_TOKEN]) expect(listed.text).not.toContain(secret);
   });
 
-  it("one of her sessions writes into the workspace; a new one in it finds it, and the shell sees only the sentinel", async () => {
-    const coder = await run("web", "users/alice/web", "alice", {
+  it("one turn writes into the sandbox; the next finds it, and the shell sees only the sentinel", async () => {
+    const coder = await run("alice-web", undefined, {
       name: "write",
       args: { path: "app/README.md", content: "cloned by the coder\n" },
     });
@@ -183,9 +177,8 @@ describe("workspaces' vaults and sandboxes, end to end", { timeout: 60_000 }, ()
     expect(coder.results.map((result) => result.status)).toEqual(["completed"]);
 
     const reviewer = await run(
-      "web",
-      "users/alice/web",
-      "alice",
+      "alice-web",
+      undefined,
       { name: "read", args: { path: "app/README.md" } },
       { name: "bash", args: { command: 'echo "token=$GH_TOKEN npm=$NPM_TOKEN"' } },
     );
@@ -196,51 +189,29 @@ describe("workspaces' vaults and sandboxes, end to end", { timeout: 60_000 }, ()
       expect(result.text).not.toContain(GH_TOKEN);
       expect(result.text).not.toContain(NPM_TOKEN);
     }
-    const view = await client.session(reviewer.session.id).inspect();
-    expect(view).toMatchObject({ workspace: "users/alice/web", agent: { name: "web", version: 1 } });
-    // The workspace's sandbox follows the version its sessions run.
-    expect(await client.workspaces.get("users/alice/web")).toMatchObject({
+    // The sandbox follows the version the session runs.
+    expect(await client.sandboxes.get("alice-web")).toMatchObject({
       kind: "pod",
-      sandboxAgent: { name: "web", version: 1 },
-      sandbox: { network: { allowedHosts: ["github.com", "registry.npmjs.org"] }, harness: "nylorun" },
+      agent: { name: "web", version: 1 },
+      recipe: { network: { allowedHosts: ["github.com", "registry.npmjs.org"] }, harness: "nylorun" },
     });
   });
 
-  it("Bob's session is refused by the owner guard; acting for Bob it is the 404 of a missing one", async () => {
-    const asApp = await api("PUT", "/v1/sessions/bob-1", {
-      requestId: "bob-1",
-      agent: "web",
-      workspace: "users/alice/web",
-      ownerUserId: "bob",
-    });
-    expect(asApp.status, asApp.text).toBe(403);
-    expect(asApp.body.code).toBe("workspace_owner_mismatch");
-    const asBob = await api(
-      "PUT",
-      "/v1/sessions/bob-2",
-      { requestId: "bob-2", agent: "web", workspace: "users/alice/web", ownerUserId: "bob" },
-      { "nylorun-subject": "bob", "nylorun-scopes": "sessions:own" },
-    );
-    expect(asBob.status, asBob.text).toBe(404);
-  });
-
-  it("a guard set later stops another owner's next turn", async () => {
-    await client.workspaces.put("teams/shared");
-    const bob = await run("web", "teams/shared", "bob", { name: "bash", args: { command: "true" } });
-    expect(bob.status).toBe("completed");
-    await client.workspaces.patch("teams/shared", { owner: "alice" });
-    const refused = await api("POST", `/v1/sessions/${bob.session.id}/commands`, {
-      requestId: "again",
-      idempotencyKey: "again",
-      type: "message",
-      content: "again",
-    });
-    expect(refused.status, refused.text).toBe(403);
-    expect(refused.body.code).toBe("workspace_owner_mismatch");
+  it("acting for Bob, her session and its secrets are the 404 of a missing one", async () => {
+    const bob = { "nylorun-subject": "bob", "nylorun-scopes": "sessions:own" };
+    for (const [method, path, body] of [
+      ["GET", "/v1/sessions/alice-web"],
+      ["GET", "/v1/sessions/alice-web/sandbox"],
+      ["GET", "/v1/sessions/alice-web/secrets"],
+      ["PUT", "/v1/sessions/alice-web/secrets/GH_TOKEN", { type: "environment_variable", value: "x" }],
+    ] as const) {
+      const reply = await api(method, path, body, bob);
+      expect(reply.status, `${method} ${path}`).toBe(404);
+    }
   });
 
   it("a second credential for github.com is refused at the write", async () => {
-    const refused = await api("PUT", "/v1/workspaces/users%2Falice%2Fweb/secrets/GITHUB_ALT", {
+    const refused = await api("PUT", "/v1/sessions/alice-web/secrets/GITHUB_ALT", {
       type: "environment_secret",
       value: "ghp_other",
       allowedHosts: ["api.github.com", "github.com"],
@@ -253,42 +224,25 @@ describe("workspaces' vaults and sandboxes, end to end", { timeout: 60_000 }, ()
   });
 
   it("a kind none agent runs an MCP-only agent with its key, and a rotated key works on the next request", async () => {
-    const none = await client.workspaces.put("users/alice/linear", { owner: "alice" });
-    expect(none).toMatchObject({ kind: "none", sandbox: null });
-    await client.workspaces.secrets.put("users/alice/linear", "linear", {
-      type: "bearer",
-      url: linearUrl,
-      value: LINEAR_KEY,
-    });
-    const first = await run("triage", "users/alice/linear", "alice", {
-      name: "linear__issues",
-      args: { team: "web" },
-    });
+    await client.createSession({ id: "alice-linear", agent: "triage", ownerUserId: "alice" });
+    expect(await client.sandboxes.get("alice-linear")).toMatchObject({ kind: "none", recipe: null });
+    await client.secrets.put("alice-linear", "linear", { type: "bearer", url: linearUrl, value: LINEAR_KEY });
+    const first = await run("alice-linear", undefined, { name: "linear__issues", args: { team: "web" } });
     expect(first.status, JSON.stringify(first.results)).toBe("completed");
     expect(first.results).toEqual([{ status: "completed", text: expect.stringContaining("issues of web") }]);
 
     // The server now takes only the new key; the app rotates it.
     linearKey = LINEAR_ROTATED;
-    await client.workspaces.secrets.put("users/alice/linear", "linear", {
-      type: "bearer",
-      url: linearUrl,
-      value: LINEAR_ROTATED,
-    });
-    const second = await run("triage", "users/alice/linear", "alice", {
-      name: "linear__issues",
-      args: { team: "api" },
-    });
+    await client.secrets.put("alice-linear", "linear", { type: "bearer", url: linearUrl, value: LINEAR_ROTATED });
+    const second = await run("alice-linear", undefined, { name: "linear__issues", args: { team: "api" } });
     expect(second.status, JSON.stringify(second.results)).toBe("completed");
     expect(second.results[0]!.text).toContain("issues of api");
     expect(linearSeen.at(-1)).toBe(`Bearer ${LINEAR_ROTATED}`);
   });
 
-  it("the Tenant's lifecycle.deleteAfter removes an unused, unkept workspace and its vault", async () => {
-    await client.workspaces.put("users/alice/scratch", { keep: false });
-    await client.workspaces.secrets.put("users/alice/scratch", "REGION", {
-      type: "environment_variable",
-      value: "eu-west-1",
-    });
+  it("the Tenant's lifecycle.deleteAfter removes an unused, unkept session's sandbox and its vault", async () => {
+    await client.createSession({ id: "alice-scratch", agent: "triage", ownerUserId: "alice" });
+    await client.secrets.put("alice-scratch", "REGION", { type: "environment_variable", value: "eu-west-1" });
     const set = await api("PUT", "/v1/tenant/sandbox", { lifecycle: { deleteAfter: "1s" } }, runtime.managementHeaders());
     expect(set.status, set.text).toBe(200);
     try {
@@ -297,11 +251,9 @@ describe("workspaces' vaults and sandboxes, end to end", { timeout: 60_000 }, ()
     } finally {
       await api("PUT", "/v1/tenant/sandbox", {}, runtime.managementHeaders());
     }
-    const gone = await api("GET", "/v1/workspaces/users%2Falice%2Fscratch");
-    expect(gone.status).toBe(404);
-    const secrets = await api("GET", "/v1/workspaces/users%2Falice%2Fscratch/secrets");
-    expect(secrets.status).toBe(404);
+    expect((await api("GET", "/v1/sessions/alice-scratch/sandbox")).status).toBe(404);
+    expect((await api("GET", "/v1/sessions/alice-scratch/secrets")).status).toBe(404);
     // A kept one, unused as long, stays.
-    expect((await client.workspaces.get("users/alice/web")).id).toBe("users/alice/web");
+    expect((await client.sandboxes.get("alice-web")).session).toBe("alice-web");
   });
 });

@@ -43,8 +43,8 @@ export type EgressCredentialRelease =
       readonly credentialId: string;
       /** The secret's or the variable's name, for the request's `egress.request` event. */
       readonly name?: string;
-      /** Where the value came from: the workspace's vault (the default) or the credential provider. */
-      readonly source?: "workspace" | "provider";
+      /** Where the value came from: the sandbox's vault (the default) or the credential provider. */
+      readonly source?: "session" | "provider";
       /** The session whose variable it is, for a value from the credential provider. */
       readonly sessionId?: string;
     }
@@ -61,7 +61,7 @@ export type EgressRequestHeaders = Readonly<Record<string, string | readonly str
 /**
  * In place of a request's headers when they can't be read: the keys provider's decide route on
  * Agent Substrate, whose egress asks for a keyed host's header without the request. A host keyed
- * only for a variable the workspace can't use is then taken to send its stand-in, since nothing
+ * only for a variable the sandbox can't use is then taken to send its stand-in, since nothing
  * else reaches it (`sandbox/pods/keys.ts`).
  */
 export const HEADERS_UNSEEN = "unseen" as const;
@@ -81,7 +81,7 @@ export interface EgressCredentials {
    * Whether a session running on the sandbox has a variable from the credential provider whose
    * value may be set on `host` (on 443, inside the Tenant's egress ceiling): `true`, the gate lets
    * it through, terminates TLS for it and sets the value as for a bound secret. `"unavailable"`
-   * when only a variable the session's workspace can't use lists `host`: the gate terminates TLS to
+   * when only a variable the session's sandbox can't use lists `host`: the gate terminates TLS to
    * read each request's header, refuses one that sends its stand-in, and sends nothing on unless
    * `host` is allowed otherwise. Absent: never.
    */
@@ -267,7 +267,7 @@ export function credentialTerminator(options: {
           ...(req.method ? { method: req.method } : {}),
           ...(response.statusCode === undefined ? {} : { status: response.statusCode }),
           durationMs: Date.now() - started,
-          credential: { source: release.source ?? "workspace", ...(release.name ? { name: release.name } : {}) },
+          credential: { source: release.source ?? "session", ...(release.name ? { name: release.name } : {}) },
           ...(tls ? { tls } : {}),
         });
       }

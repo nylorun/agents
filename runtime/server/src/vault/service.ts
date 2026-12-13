@@ -235,7 +235,7 @@ export type AuthorizeResult =
       headers: Record<string, string>;
       /**
        * The credential provider's reason it had none, as its `404 not_found` gave it
-       * (`vault/sources.ts`): absent for the workspace's own vault and a provider that gave none.
+       * (`vault/sources.ts`): absent for the sandbox's own vault and a provider that gave none.
        */
       reason?: CredentialMissingReason;
       /** The vault the provider named with `reason`. */
@@ -258,11 +258,11 @@ export type AuthorizeResult =
       /** The header that names the session owner; `sessionCredentials` adds it. */
       identity?: CredentialIdentity;
       /**
-       * Where the credential came from: the workspace's own vault, or the outside credential
+       * Where the credential came from: the sandbox's own vault, or the outside credential
        * provider (`vault/sources.ts`).
        */
-      source?: "workspace" | "provider";
-      /** The workspace credential's name, for the request's `egress.request` event. */
+      source?: "session" | "provider";
+      /** The sandbox credential's name, for the request's `egress.request` event. */
       name?: string;
       /**
        * A provider's credential the server refused: forgets the kept answer, so the next
@@ -677,7 +677,7 @@ export class VaultService {
     host: string;
   }): Promise<
     | { status: "none" }
-    | { status: "released"; header: string; value: string; credentialId: string; name: string; source: "workspace" }
+    | { status: "released"; header: string; value: string; credentialId: string; name: string; source: "session" }
     | { status: "refused"; reason: "ambiguous" | "unreadable" }
   > {
     const found = await this.store.tx((t) => environmentSecretsFor(t, input.environmentId, input.host));
@@ -699,7 +699,7 @@ export class VaultService {
       value: renderInjectFormat(inject.format, payload.value),
       credentialId: row.id,
       name: row.name,
-      source: "workspace",
+      source: "session",
     };
   }
 
@@ -808,7 +808,7 @@ export class VaultService {
       ...routingOf(binding, decided.slot),
       ...(row.type === "workload" ? { workload: true as const } : {}),
       ...(binding.identity === undefined ? {} : { identity: binding.identity }),
-      source: "workspace",
+      source: "session",
       name: row.name,
     };
   }
@@ -816,13 +816,15 @@ export class VaultService {
   // --- coverage --------------------------------------------------------------------
 
   /**
-   * What a session in workspace `environmentId` would send for each URL `manifest` (its agent
-   * version's loop manifest) names (`credentialNeeds`), decided as `authorize` decides a call:
-   * the credential of the workspace's vault bound to the URL. Reads no secret, writes no audit row.
+   * What session `sessionId`, on sandbox `environmentId`, would send for each URL `manifest` (its
+   * agent version's loop manifest) names (`credentialNeeds`), decided as `authorize` decides a
+   * call: the credential of the sandbox's vault bound to the URL. Reads no secret, writes no audit
+   * row.
    */
   async coverage(
     manifest: AgentManifest | WorkflowManifest,
     environmentId: string,
+    sessionId: string,
   ): Promise<Pick<CredentialCoverage, "complete" | "entries">> {
     return this.store.tx(async (t) => {
       const credentials: { row: UserCredentialRow; url?: string; slot?: EnvironmentSecretSlot }[] = [];
@@ -842,10 +844,10 @@ export class VaultService {
           url = normalizeVaultUrl(need.url);
         } catch (error) {
           if (!(error instanceof VaultError)) throw error;
-          return coverageEntry(need, need.url, undefined, environmentId, error.message);
+          return coverageEntry(need, need.url, undefined, error.message);
         }
         const bound = credentials.find((item) => item.url === url);
-        return coverageEntry(need, url, bound && coverageCredential(environmentId, bound.row, bound.slot), environmentId);
+        return coverageEntry(need, url, bound && coverageCredential(sessionId, bound.row, bound.slot));
       });
       return {
         complete: entries.every((entry) => entry.status === "covered"),
@@ -1266,9 +1268,9 @@ function bindingUrl(row: VaultCredentialRow): string | undefined {
 }
 
 /** Where a credential is, for coverage, with the `via` in force (`routingOf`): never its value. */
-function coverageCredential(environmentId: string, row: UserCredentialRow, slot?: EnvironmentSecretSlot): CoverageCredential {
+function coverageCredential(sessionId: string, row: UserCredentialRow, slot?: EnvironmentSecretSlot): CoverageCredential {
   const { via } = routingOf(credentialBinding(row), slot);
-  return { workspace: environmentId, name: row.name, ...(via === undefined ? {} : { via }) };
+  return { session: sessionId, name: row.name, ...(via === undefined ? {} : { via }) };
 }
 
 /** One coverage entry, with the sentence that says what the session would do. */
@@ -1276,15 +1278,14 @@ function coverageEntry(
   need: CredentialNeed,
   url: string,
   credential: CoverageCredential | undefined,
-  environmentId: string,
   invalid?: string,
 ): CredentialCoverageEntry {
-  const where = `Workspace ${environmentId} holds no credential for this URL`;
+  const where = "The session's secrets hold no credential for this URL";
   const message =
     invalid !== undefined
       ? `No credential can be bound to this URL (${invalid}).`
       : credential !== undefined
-        ? `Sends '${credential.name}' from workspace ${credential.workspace}${credential.via ? ` through ${credential.via}` : ""}.`
+        ? `Sends '${credential.name}' from session ${credential.session}'s secrets${credential.via ? ` through ${credential.via}` : ""}.`
         : `${where}: the server is called without one, which only a public server accepts.`;
   return {
     kind: need.kind,

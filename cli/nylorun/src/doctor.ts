@@ -154,7 +154,7 @@ export async function doctorStack(options: {
         local.harness.mode === "in-process"
           ? "- in-process (NYLORUN_HARNESS=in-process in .env)"
           : local.harness.healthy
-            ? `✓ ${local.harness.state} · remote (agent turns, MCP servers, workspaces)`
+            ? `✓ ${local.harness.state} · remote (agent turns, MCP servers, sandboxes)`
             : `✗ ${local.harness.state}: turns do not run; see nylorun local logs harness`,
       ]);
       if (local.tenant)

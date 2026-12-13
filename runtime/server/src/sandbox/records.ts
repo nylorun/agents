@@ -5,7 +5,7 @@
  * (`fileSandboxRecords`), and core keeps its table in step from the harness's `sandbox.state`
  * claims and `workspace.sweep` answers.
  *
- * A workspace's key is `<prefix><16 hex>` for a session's own workspace and
+ * A sandbox's key is `<prefix><16 hex>` for a session's own sandbox and
  * `<prefix>sbx-<16 hex>` for a sandbox resource's, where the prefix names the Tenant: core and
  * a harness compute the same keys from the Tenant id.
  */
@@ -17,7 +17,7 @@ import type { SessionStore } from "../store/types.js";
 
 export type SandboxState = WorkspaceRecord["state"];
 
-/** A workspace's compute record. */
+/** A sandbox's compute record. */
 export type SandboxRecord = WorkspaceRecord;
 
 /** The SandboxManager's records port. */
@@ -29,7 +29,7 @@ export interface SandboxRecords {
   count(): Promise<number>;
 }
 
-/** The workspace key prefix of the Tenant `scope`. */
+/** The sandbox key prefix of the Tenant `scope`. */
 export function workspacePrefix(scope: string): string {
   return `nylorun-${scope}-`;
 }

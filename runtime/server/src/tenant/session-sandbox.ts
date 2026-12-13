@@ -1,35 +1,34 @@
 /**
- * A workspace's sandbox follows its sessions (protocol 19). Each session pins its agent version's
- * runtime when it opens (`Session.runtime`): its kind and its recipe, resolved against the
- * Tenant's limits then. Sessions in one workspace share its sandbox and `/workspace`, so:
+ * A session's sandbox follows its agent version (protocol 19; the session owns it since protocol
+ * 21). Each session pins its agent version's runtime when it opens (`Session.runtime`): its kind
+ * and its recipe, resolved against the Tenant's limits then. The subagents and flows a session
+ * opens run on its sandbox and share its `/workspace`, so:
  *
  * - **The same sandbox settings** (kind, image, resources, network, setup, files and harness):
- *   the session runs in the sandbox as it is.
- * - **Other settings, while another session in the workspace has a turn** (running, or waiting on
- *   an approval or a question): `409 workspace_sandbox_mismatch`, naming those sessions and the
- *   settings that differ, with what to do.
- * - **Other settings, with no other turn:** the workspace is repointed. Its sandbox runs the
- *   session's recipe from the next start, on the same volume: `/workspace` is kept, and a setup
- *   that differs runs again on it (the engine's setup marker). A running pod is stopped, so the
- *   turn starts it on the new recipe; a workspace with no sandbox yet gets its pod.
- * - **Storage** is fixed once a workspace has a volume: a version with other storage runs in
- *   another workspace (`409 workspace_sandbox_mismatch`).
+ *   the session runs on the sandbox as it is.
+ * - **Other settings, while another session on the sandbox has a turn** (running, or waiting on
+ *   an approval or a question): `409 sandbox_mismatch`, naming those sessions and the settings
+ *   that differ, with what to do.
+ * - **Other settings, with no other turn:** the sandbox is repointed. It runs the session's recipe
+ *   from the next start, on the same volume: `/workspace` is kept, and a setup that differs runs
+ *   again on it (the engine's setup marker). A running pod is stopped, so the turn starts it on
+ *   the new recipe; a sandbox with no pod yet gets its pod.
+ * - **Storage** is fixed once a sandbox has a volume (`409 sandbox_mismatch`).
  * - **A version with no sandbox** (`kind: none`) never conflicts: it runs with no sandbox tools.
- *   It leaves a workspace that has a pod as it is; a workspace with no sandbox follows it as
- *   it would follow a version with the same sandbox settings, so its secret slots apply.
+ *   It leaves a sandbox that has a pod as it is; a sandbox with no pod follows it as it would
+ *   follow a version with the same sandbox settings, so its secret slots apply.
  *
  * Settings that do not restart a sandbox (idle, limits, secret slots) follow the session that
  * repointed it, or the session that starts a turn when no other session has one.
  *
- * Checked when a session opens and at every turn start, under the workspace's row lock.
+ * Checked when a session opens and at every turn start, under the sandbox's row lock.
  *
- * A workspace may hold its own computer settings (`computer`: image, network, setup, variables).
- * Each one it holds replaces the version's in every session's recipe before the comparison, so
- * sessions on versions that differ only there share the computer with no repoint. A change to
- * them (`setWorkspaceComputer`) is the workspace's recipe from its computer's next start: a
- * running computer is not stopped.
+ * A session may hold its own computer settings (`computer`: image, network, setup, variables),
+ * kept on its sandbox. Each one it holds replaces the version's in the recipe before the
+ * comparison. A change to them (`setSandboxComputer`) is the sandbox's recipe from its computer's
+ * next start: a running computer is not stopped.
  */
-import type { AgentVersionPin, EnvironmentKind, EnvironmentRecipe, WorkspaceComputer } from "@nylorun/core/contracts";
+import type { AgentVersionPin, EnvironmentKind, EnvironmentRecipe, SandboxComputer } from "@nylorun/core/contracts";
 import { canonical } from "../store/canonical.js";
 import type { Environment, SandboxAgent, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
@@ -50,15 +49,15 @@ export interface SessionRuntime {
   readonly agent: SandboxAgent;
 }
 
-/** The settings two sessions in one workspace must share: a change restarts the sandbox. */
+/** The settings two sessions on one sandbox must share: a change restarts the sandbox. */
 const SANDBOX_FIELDS = ["image", "resources", "network", "setup", "files", "harness"] as const;
 /** What follows the session without a restart. Variables are read at each turn start. */
 const SOFT_FIELDS = ["lifecycle", "limits", "secrets", "env"] as const;
-/** What a workspace's own `computer` may replace. */
+/** What a session's own `computer` may replace. */
 const COMPUTER_FIELDS = ["image", "network", "setup", "env"] as const;
 
-/** `recipe` with the settings workspace `computer` holds in place of the version's. */
-export function withComputer(recipe: EnvironmentRecipe, computer: WorkspaceComputer | undefined): EnvironmentRecipe {
+/** `recipe` with the settings `computer` holds in place of the version's. */
+export function withComputer(recipe: EnvironmentRecipe, computer: SandboxComputer | undefined): EnvironmentRecipe {
   if (!computer) return recipe;
   const out: EnvironmentRecipe = { ...recipe };
   if (computer.image !== undefined) out.image = computer.image;
@@ -76,7 +75,7 @@ export function withComputer(recipe: EnvironmentRecipe, computer: WorkspaceCompu
 }
 
 /** Refuses `computer` hosts outside the Tenant's network limit, as a version's are refused. */
-export async function checkComputer(t: Tx, computer: WorkspaceComputer | null | undefined): Promise<void> {
+export async function checkComputer(t: Tx, computer: SandboxComputer | null | undefined): Promise<void> {
   const hosts = computer?.network?.allowedHosts ?? [];
   if (hosts.length === 0) return;
   const ceiling = effectiveSandboxConfig(await readSandboxConfig(t)).limits.network;
@@ -89,11 +88,11 @@ export async function checkComputer(t: Tx, computer: WorkspaceComputer | null | 
 }
 
 /**
- * Sets workspace `workspace`'s (locked, live) own computer settings, `null` clearing them. A
- * workspace with a pod gets the recipe they make with the version it runs, from its computer's
+ * Sets sandbox `workspace`'s (locked, live) own computer settings, `null` clearing them. A
+ * sandbox with a pod gets the recipe they make with the version it runs, from its computer's
  * next start; its running computer is not stopped. One with no pod takes them with its first.
  */
-export async function setWorkspaceComputer(t: Tx, workspace: Environment, computer: WorkspaceComputer | null): Promise<void> {
+export async function setSandboxComputer(t: Tx, workspace: Environment, computer: SandboxComputer | null): Promise<void> {
   await checkComputer(t, computer);
   const now = new Date().toISOString();
   const patch: Parameters<Tx["updateEnvironment"]>[1] = { computer };
@@ -125,10 +124,10 @@ const pinOf = (agent: SandboxAgent | undefined): AgentVersionPin | null =>
   agent ? { name: agent.name, version: agent.version } : null;
 
 /**
- * Points workspace `workspace` (locked, live) at session `session`'s runtime, or refuses: see the
- * module comment. Returns the workspace as it is now.
+ * Points sandbox `workspace` (locked, live) at session `session`'s runtime, or refuses: see the
+ * module comment. Returns the sandbox as it is now.
  */
-export async function pointWorkspace(
+export async function pointSandbox(
   ctx: TenantContext,
   t: Tx,
   workspace: Environment,
@@ -137,7 +136,7 @@ export async function pointWorkspace(
 ): Promise<Environment> {
   // A version with no sandbox never repoints a pod.
   if (runtime.kind === "none" && workspace.kind !== "none") return workspace;
-  // The workspace's own computer settings win over the version's.
+  // The session's own computer settings win over the version's.
   if (runtime.kind === "pod" && workspace.computer)
     runtime = { ...runtime, recipe: withComputer(runtime.recipe, workspace.computer) };
   const others = await runningOthers(t, workspace.id, session.id);
@@ -174,20 +173,19 @@ export async function pointWorkspace(
     fail(
       409,
       storage
-        ? `Workspace ${workspace.id} has a volume of ${workspace.recipe.storage ?? "the Tenant's default size"}, and ${runtime.agent.name}@${runtime.agent.version} asks for ${runtime.recipe.storage ?? "the Tenant's default size"}: a volume keeps its size.`
-        : `Workspace ${workspace.id}'s sandbox runs ${describe(workspace.sandboxAgent)} for session${others.length === 1 ? "" : "s"} ${others.map((other) => other.sessionId).join(", ")}, and ${runtime.agent.name}@${runtime.agent.version} needs other sandbox settings (${differs.join(", ")}).`,
+        ? `The sandbox has a volume of ${workspace.recipe.storage ?? "the Tenant's default size"}, and ${runtime.agent.name}@${runtime.agent.version} asks for ${runtime.recipe.storage ?? "the Tenant's default size"}: a volume keeps its size.`
+        : `The sandbox runs ${describe(workspace.sandboxAgent)} for session${others.length === 1 ? "" : "s"} ${others.map((other) => other.sessionId).join(", ")}, and ${runtime.agent.name}@${runtime.agent.version} needs other sandbox settings (${differs.join(", ")}).`,
       {
-        code: "workspace_sandbox_mismatch",
+        code: "sandbox_mismatch",
         details: {
-          workspace: workspace.id,
           agent: { name: runtime.agent.name, version: runtime.agent.version },
           sandboxAgent: pinOf(workspace.sandboxAgent),
           running: others,
           differs: storage ? ["storage"] : differs,
         },
         fix: storage
-          ? "Open the session in a new workspace: leave workspace out, or create one for it."
-          : "Wait for those turns to end, or cancel them (POST /v1/sessions/{id}/commands {\"type\":\"cancel\"}), then send again; or open this session in another workspace.",
+          ? "Open a new session: its sandbox gets a new volume."
+          : "Wait for those turns to end, or cancel them (POST /v1/sessions/{id}/commands {\"type\":\"cancel\"}), then send again.",
       },
     );
   await repoint(ctx, t, workspace, runtime);
@@ -198,7 +196,7 @@ function describe(agent: SandboxAgent | undefined): string {
   return agent ? `${agent.name}@${agent.version}` : "another version";
 }
 
-/** The other sessions in workspace `id` with a turn, a flow's sessions under `sessionId` aside. */
+/** The other sessions on sandbox `id` with a turn, a flow's sessions under `sessionId` aside. */
 async function runningOthers(
   t: Tx,
   id: string,
@@ -214,7 +212,7 @@ async function runningOthers(
 
 /**
  * Points `workspace` (locked) at `runtime`'s recipe, keeping its volume: a pod runs it from its
- * next start (a running one is stopped now), and a workspace with no sandbox yet gets a pod.
+ * next start (a running one is stopped now), and a sandbox with no pod yet gets one.
  */
 async function repoint(ctx: TenantContext, t: Tx, workspace: Environment, runtime: SessionRuntime): Promise<void> {
   const now = new Date().toISOString();
@@ -222,7 +220,7 @@ async function repoint(ctx: TenantContext, t: Tx, workspace: Environment, runtim
   const version = workspace.version + 1;
   const from = workspace.sandboxAgent;
   if (workspace.kind !== "pod" || !workspace.pod) {
-    await requirePods(ctx.pods, `${runtime.agent.name}@${runtime.agent.version} runs in a pod, and its workspace`);
+    await requirePods(ctx.pods, `${runtime.agent.name}@${runtime.agent.version} runs in a pod, and its sandbox`);
     await t.updateEnvironment(
       id,
       { kind: "pod", recipe: runtime.recipe, applied: runtime.recipe, version, appliedVersion: version, sandboxAgent: runtime.agent },
@@ -256,7 +254,7 @@ async function repoint(ctx: TenantContext, t: Tx, workspace: Environment, runtim
       await revokeHost(t, id, epoch);
     }
   }
-  await t.workspaceEvent(id, "workspace.repointed", {
+  await t.sandboxRecord(id, "workspace.repointed", {
     from: pinOf(from),
     to: pinOf(runtime.agent)!,
     kept: true,

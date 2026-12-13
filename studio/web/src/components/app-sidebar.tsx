@@ -100,7 +100,7 @@ function TenantNavigation({
 /** How many recent sessions the sidebar lists. */
 const RECENT_SESSIONS = 8;
 
-/** The page the route names, and the agent, workspace or session open on it. */
+/** The page the route names, and the agent or session open on it. */
 export type SidebarPlace = {
   page?: "agents" | "sessions" | "tenant" | "artifacts";
   id?: string;
@@ -121,8 +121,8 @@ function GroupNote({ children, loading = false }: Readonly<{ children: string; l
 /**
  * Studio's navigation: the Tenant at the top, then New session and two groups. **Sessions** lists
  * the most recent sessions, each with its status, and how many wait on a person; **Agents** each
- * agent with its latest version. Each group's name opens its page. Workspaces are a filter of the
- * sessions list, not an item of their own.
+ * agent with its latest version. Each group's name opens its page. Sessions are grouped by their
+ * metadata, a filter of the sessions list.
  */
 export function AppSidebar({
   connection,

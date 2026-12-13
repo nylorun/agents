@@ -2,7 +2,7 @@
  * `egress.request`: one session event per model call, and per outbound request that carries a
  * credential (an MCP server's, or one egress-gate set on a sandbox's request). It names the host,
  * the method, the answer's status and how long it took, where the credential came from (the
- * workspace's vault or the outside credential provider) and, when the gate could read it from its
+ * sandbox's vault or the outside credential provider) and, when the gate could read it from its
  * socket, the TLS version, key exchange group and cipher. Never a header value, a path or a body.
  *
  * TLS facts come from the socket the request went on: for `https.request` (MCP servers through

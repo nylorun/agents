@@ -34,7 +34,7 @@ Agents and workspaces:
 - `resolvedRuntime`, `idleMsOf` (`agent-versions.ts`): a version's runtime resolved against the
   Tenant's limits.
 - `putWorkspace`, `patchWorkspace`, `getWorkspace`, `listWorkspaces`, `deleteWorkspace`
-  (`workspaces.ts`): where sessions run; `pointWorkspace`, `sandboxDifferences`
+  (`workspaces.ts`): where sessions run; `pointSandbox`, `sandboxDifferences`
   (`workspace-sandbox.ts`): how a workspace's sandbox follows its sessions' versions.
 - `stopAgent`, `resetAgent`, `checkAgentTurn`, `wakeForTurn`, `agentEventsOf` (`agents.ts`): a
   workspace's sandbox and vault, the checks a turn start makes on it, and its lifecycle stream.

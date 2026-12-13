@@ -1,5 +1,5 @@
 /**
- * Deleting sessions and workspaces with their history.
+ * Deleting sessions and their sandboxes with their history.
  *
  * - **A session** (`DELETE /v1/sessions/{id}`, Host feature `session-delete`) goes with
  *   everything that is its alone: its commands, effects, queued messages, turn index, booked
@@ -7,20 +7,21 @@
  *   events and items) is queued for deletion (`deletions.ts`). The sessions of flows it opened
  *   (linked sessions) go with it. The model usage ledger keeps its calls, so the Tenant's usage
  *   and budgets do not change. Refused while one of them has a turn running.
- * - **Its workspace** stays unless it was the session's own (`keep: false`) and no other
- *   session is left in it: then it is deleted too (`workspaceDeleted`).
- * - **A workspace** (`deleteWorkspace`) is deleted with every session in it and the files
- *   uploaded into it, refused while any of them has a turn running.
+ * - **Its sandbox** goes with it (`sandboxDeleted`): its disk, disk versions and secrets. A
+ *   protocol 19–20 workspace the session ran in stays unless it was the session's own
+ *   (`keep: false`) and no other session is left in it.
+ * - **A sandbox** (`deleteSandbox`, the Tenant sweep's retention) is deleted with every session
+ *   on it and the files uploaded into it, refused while any of them has a turn running.
  *
  * Everything in Postgres goes in one transaction; Object store keys and streams are deleted
  * after the commit, through the deletion outbox.
  */
-import type { DeleteSessionResponse, DeleteWorkspaceResponse } from "@nylorun/core/contracts";
+import type { DeleteSessionResponse } from "@nylorun/core/contracts";
 import type { DeletionItem, Environment, StoredSession, Tx } from "../store/types.js";
 import { collectContent } from "../artifacts/folders.js";
 import { apiActor } from "./audit.js";
 import { accessOf } from "./auth.js";
-import { assertReachesIn, deleteIn, liveEnvironment, refuseDiskCopy, vaultActorOf } from "./agents.js";
+import { deleteIn, liveEnvironment, refuseDiskCopy, vaultActorOf } from "./agents.js";
 import { lockedSession, type AuthScope, type Session, type TenantContext } from "./context.js";
 import { drainDeletions, queueBlobDeletions, queueStreamDeletion } from "./deletions.js";
 import { fail } from "./http.js";
@@ -29,7 +30,7 @@ const CANCEL_FIX =
   'Cancel the running turn first (POST /v1/sessions/{id}/commands {"type":"cancel"}), or wait for it to end, then delete again.';
 
 /** `409 session_busy`: sessions with a turn running are not deleted. */
-function refuseRunning(busy: readonly string[], what: string, code: "session_busy" | "workspace_busy"): void {
+function refuseRunning(busy: readonly string[], what: string, code: "session_busy" | "sandbox_busy"): void {
   if (busy.length === 0) return;
   fail(409, `${what} has a turn running in session ${busy.join(", ")}: it is not deleted while a turn runs.`, {
     code,
@@ -71,7 +72,7 @@ async function deleteSessionsIn(t: Tx, ctx: TenantContext, sessions: readonly Se
     }
     await t.deleteSessionRows(session.id);
     items.push(await queueStreamDeletion(t, session.id));
-    // Its workspace's stream says it left (under the workspace's lock, which orders it).
+    // Its workspace's stream says it left (under the sandbox's lock, which orders it).
     const workspaceId = session.workspaceId ?? session.environmentId;
     if (workspaceId !== undefined && (await t.environment(workspaceId, { lock: true })))
       await t.agentEvent(workspaceId, "agent.detached", { sessionId: session.id, reason: "delete" });
@@ -109,12 +110,14 @@ export async function deleteSession(
       "session_busy",
     );
     const items = await deleteSessionsIn(t, ctx, tree);
-    // Its own workspace goes with it once no session is left in it.
-    const workspaceId = root.workspaceId ?? root.environmentId;
+    // Its sandbox goes with it: the one it owns, or a protocol 19–20 workspace of its own once
+    // no session is left in it.
+    const sandboxId = root.workspaceId ?? root.environmentId;
     let workspace: Environment | undefined;
-    if (workspaceId !== undefined) {
-      const found = await liveEnvironment(t, workspaceId, { lock: true });
-      if (found && !found.keep && (await t.sessionsInWorkspace(workspaceId)).length === 0) {
+    if (sandboxId !== undefined) {
+      const found = await liveEnvironment(t, sandboxId, { lock: true });
+      const owned = found !== undefined && (found.sessionId === id || !found.keep);
+      if (found && owned && (await t.sessionsInWorkspace(sandboxId)).length === 0) {
         refuseDiskCopy(found);
         items.push(...(await deleteIn(ctx, t, found, vaultActorOf(scope), "delete")));
         workspace = found;
@@ -125,38 +128,36 @@ export async function deleteSession(
       {
         sessionId: id,
         linked: tree.filter((session) => session.id !== id).map((session) => session.id),
-        ...(workspaceId === undefined ? {} : { workspaceId }),
-        workspaceDeleted: workspace !== undefined,
+        sandboxDeleted: workspace !== undefined,
       },
       apiActor(scope),
     );
     return { items, workspace };
   });
-  if (!done) return { id, deleted: false, workspaceDeleted: false };
+  if (!done) return { id, deleted: false, sandboxDeleted: false };
   await drainDeletions(ctx, { keys: done.items });
   if (done.workspace) await ctx.sandbox.removeSandbox(done.workspace.id);
-  return { id, deleted: true, workspaceDeleted: done.workspace !== undefined };
+  return { id, deleted: true, sandboxDeleted: done.workspace !== undefined };
 }
 
 /**
- * Deletes workspace `id` with every session in it and their history, its vault, its disk and its
- * versions. Refused while a session in it has a turn running (`409 workspace_busy`), or while its
+ * Deletes sandbox `id` with every session on it and their history, its vault, its disk and its
+ * versions. Refused while a session on it has a turn running (`409 sandbox_busy`), or while its
  * disk is being copied. `reason` is what its stream records (`agent.deleted`).
  */
-export async function deleteWorkspace(
+export async function deleteSandbox(
   ctx: TenantContext,
   id: string,
   scope: AuthScope | "sweep",
   options: {
     reason?: "delete" | "deleteAfter";
-    /** Checked under the workspace's lock: false leaves it (`deleted: false`). */
+    /** Checked under the sandbox's lock: false leaves it (`deleted: false`). */
     due?: (workspace: Environment) => boolean;
   } = {},
-): Promise<DeleteWorkspaceResponse> {
-  if (scope !== "sweep") await assertReachesIn(ctx, scope, id);
+): Promise<{ id: string; deleted: boolean; sessions: number }> {
   const done = await ctx.store.tx(async (t) => {
     if (!(await liveEnvironment(t, id))) return undefined;
-    // Sessions before their workspace, as a turn start locks them.
+    // Sessions before their sandbox, as a turn start locks them.
     const trees: StoredSession<Session>[] = [];
     const seen = new Set<string>();
     const lockSessions = async () => {
@@ -176,12 +177,12 @@ export async function deleteWorkspace(
     const all = [...new Map(trees.map((session) => [session.id, session])).values()];
     refuseRunning(
       all.filter((session) => session.activeTurnId !== null).map((session) => session.id),
-      `Workspace ${id}`,
-      "workspace_busy",
+      `Sandbox ${id}`,
+      "sandbox_busy",
     );
     refuseDiskCopy(workspace);
     const items = await deleteSessionsIn(t, ctx, all);
-    // Files uploaded into it with no session (protocol 19) go with it too.
+    // Files uploaded into a protocol 19–20 workspace with no session go with it too.
     for (const artifact of await t.listArtifacts({ workspaceId: id }))
       items.push(...(await queueBlobDeletions(t, await t.deleteArtifact(artifact.id))));
     items.push(

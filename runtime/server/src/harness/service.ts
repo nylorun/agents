@@ -6,7 +6,7 @@
  *
  * It learns its Tenant from core's answer to `hello`, and only then creates its SandboxManager: workspace keys are scoped by the Tenant. The manager
  * keeps its compute records in `<sandboxes>/records.json` and claims its events from core
- * (`event`): for the run that made the call, or the workspace request core sent.
+ * (`event`): for the run that made the call, or the sandbox request core sent.
  */
 import { fromWireOp, toWireAnswer, type WireDiskOp } from "../sandbox/disk-fs.js";
 import { join } from "node:path";
@@ -102,7 +102,7 @@ export function engineOptionsOf(
   ) as Pick<HarnessOptions, Exclude<keyof EngineTuning, RuntimeEngineKey>>;
 }
 
-/** The SandboxManager's view of the session a workspace request acts for. */
+/** The SandboxManager's view of the session a sandbox request acts for. */
 function refOf(session: WorkspaceSession) {
   return {
     id: session.ownerId,

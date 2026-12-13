@@ -216,7 +216,7 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       runtime: { kind: "pod" },
       secrets: { notes: { requestId: "k", type: "bearer", url: mcpUrl, value: MCP_TOKEN } },
     });
-    const opened = await openSession(runtime.url, headers, "s1", { agent: "bot", workspace: "ws/s1", ownerUserId: OWNER });
+    const opened = await openSession(runtime.url, headers, "s1", { agent: "bot", ownerUserId: OWNER });
     expect(opened.ok, await opened.clone().text()).toBe(true);
 
     cleanups.push(() => dropSlot(runtime.tenantId, slot), () => dropSlot(runtime.tenantId, copy));

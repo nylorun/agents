@@ -101,7 +101,7 @@ export interface AgentManifestFromAgent {
   readonly loop?: JsonObject;
   /**
    * The agent's memory (`harness.memory`): refused at publish (`builtin_unavailable`) until
-   * memory comes back as a workspace feature.
+   * memory comes back.
    */
   readonly memory?: AgentMemorySettings;
 }

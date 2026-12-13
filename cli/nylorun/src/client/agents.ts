@@ -3,10 +3,10 @@
  * manifests, with a harness and a runtime section), through the Runtime API. They are published
  * with `nylorun apply` (`apply.ts`), which composes them from a folder's files; these commands
  * read, compare and delete them. Sessions run them (`nylorun sessions create`, `nylorun chat`),
- * in workspaces (`workspaces.ts`).
+ * each with a sandbox of its own (`sandboxes.ts`).
  *
- * Before protocol 19, `nylorun agents` was the Tenant's Agents, made from a manifest; those are
- * workspaces now, and their verbs here are refused with where they went.
+ * Before protocol 19, `nylorun agents` was the Tenant's Agents, made from a manifest; their
+ * sandboxes are each session's own now, and their verbs here are refused with where they went.
  */
 import type { AgentManifestView } from "@nylorun/agents";
 import { parseAgentManifestRef } from "@nylorun/core/contracts";
@@ -38,8 +38,8 @@ nylorun chat <name> or nylorun sessions create --agent <name>.
 
 ${runtimeFlagsUsage}`;
 
-/** The verbs of the Agents of protocol 16–18, which are workspaces now. */
-const WORKSPACE_VERBS = new Set([
+/** The verbs of the Agents of protocol 16–18, whose sandboxes are each session's own now. */
+const SANDBOX_VERBS = new Set([
   "put",
   "stop",
   "reset",
@@ -58,14 +58,16 @@ const WORKSPACE_VERBS = new Set([
 ]);
 
 /** What an Agent verb of protocol 16–18 says now. */
-function workspaceVerbMoved(verb: string): string {
+function sandboxVerbMoved(verb: string): string {
   if (verb === "pin" || verb === "track")
     return `nylorun agents ${verb} was removed: a session keeps the version it opened on. Open one on a version with nylorun sessions create --agent <name>@<n>.`;
   if (verb === "fork" || verb === "restart")
-    return `nylorun agents ${verb} was removed: a workspace's sandbox follows the version of the session that runs in it.`;
+    return `nylorun agents ${verb} was removed: a session's sandbox follows the version the session runs.`;
   if (verb === "triggers" || verb === "runs" || verb === "memories")
     return `nylorun agents ${verb} was removed: memory and triggers are not served.`;
-  return `Agents are definitions now; this is nylorun workspaces ${verb}.`;
+  if (verb === "secrets") return "Agents are definitions now; this is nylorun sessions secrets, by session.";
+  if (verb === "put") return "Agents are definitions now: publish one with nylorun apply <dir>, and open a session on it with nylorun sessions create.";
+  return `Agents are definitions now; this is nylorun sessions sandbox ${verb}, by session.`;
 }
 
 /** The harness that runs a manifest's loop, as the list prints it. */
@@ -163,7 +165,7 @@ export async function agentsCommand(deps: StackDeps, args: readonly string[]): P
   }
   if (sub === "save" || sub === "publish")
     throw usageError("Publish an agent with nylorun apply <dir>: it composes the folder and the files it names.");
-  if (sub !== undefined && WORKSPACE_VERBS.has(sub)) throw usageError(workspaceVerbMoved(sub));
+  if (sub !== undefined && SANDBOX_VERBS.has(sub)) throw usageError(sandboxVerbMoved(sub));
   const command = sub !== undefined && Object.hasOwn(COMMANDS, sub) ? COMMANDS[sub] : undefined;
   if (!command) throw usageError(sub ? `Unknown agents command ${sub}.\n${agentsUsage}` : agentsUsage);
   return command(deps, rest);

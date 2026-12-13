@@ -21,9 +21,10 @@ commit.
 - `encodeCursor`, `decodeCursor` (`cursor.ts:8`, `cursor.ts:13`): `base64url("<sessionId>:<seq>")`.
 - `buildAgentEvent`, `appendAgentEvent`, `AgentRecordWriter`, `AgentAppendInput` (`agent.ts`): the
   Agent's lifecycle stream, `nylorun.agent-event/1` (`agent.ts:1`).
-- `buildWorkspaceEvent`, `appendWorkspaceEvent`, `asWorkspaceEvent`, `isWorkspaceEventType`,
-  `storedTypesOf`, `WorkspaceAppendInput` (`workspace.ts`): a workspace's lifecycle stream,
-  `nylorun.workspace-event/1`, kept in the same table as an Agent's (`workspace.ts:1`).
+- `buildSandboxRecord`, `appendSandboxRecord`, `asSandboxEvent`, `isSandboxEventType`,
+  `sandboxIdOf`, `storedTypesOf`, `SandboxAppendInput` (`sandbox.ts`): a session's sandbox's
+  lifecycle stream, read as `nylorun.sandbox-event/1`, kept in the same table as an Agent's
+  (`sandbox.ts:1`).
 - `buildTenantEvent`, `appendTenantEvent`, `TenantRecordWriter`, `TenantAppendInput` (`tenant.ts`):
   the Tenant's audit stream (`tenant.ts:1`).
 
@@ -42,10 +43,10 @@ commit.
   (`append.ts:2`, `core/src/utils/runtime-limits.ts:362`).
 - A cursor names the last event a client saw, and its `seq` is both the per-session sequence and
   the S2 sequence number of `sessions/<sessionId>` (`cursor.ts:1`).
-- A workspace's own events (`workspace.created`, `workspace.repointed`) are written as themselves;
-  what its sandbox shares with an Agent's is written as the Agent's event and read as the
-  workspace's, so a read shows only `workspace.*` events (`workspace.ts:1`).
-- Agent, workspace and Tenant events are numbered from 0 per Agent or workspace id and per Tenant,
+- A sandbox's own events are stored under their protocol 19 names (`workspace.created`,
+  `workspace.repointed`); what it shares with an Agent's is stored as the Agent's event; a read
+  renames both, so it shows only `sandbox.*` events (`sandbox.ts:1`).
+- Agent, sandbox and Tenant events are numbered from 0 per Agent or sandbox id and per Tenant,
   are written under their own row lock, and stay in the record: none is published to the stream
   relay (`agent.ts:1`, `tenant.ts:1`).
 - Other folders import `index.ts`, never this module's own files, and
@@ -55,7 +56,7 @@ commit.
 
 - Inserts into `nylorun_streams.session_events` and `nylorun_streams.session_log_heads` through the
   store's `RecordWriter` (`../store/postgres/record-writer.ts`), and the Agent and Tenant
-  equivalents (`workspace_events`, which holds Agent and workspace events, and `tenant_events`).
+  equivalents (`workspace_events`, which holds Agent and sandbox events, and `tenant_events`).
 - Nothing here calls the network, reads a file or appends to S2.
 
 ## Verification

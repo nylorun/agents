@@ -6,7 +6,6 @@ export function readAccess(scope: AuthScope): ReadAccess {
   const access = accessOf(scope);
   return {
     ...(access ? { owner: access.owner } : {}),
-    ...(access?.agents ? { agents: [...access.agents] } : {}),
     ...(access?.token ? { token: access.token.names ? { names: [...access.token.names] } : {} } : {}),
   };
 }

@@ -10,7 +10,6 @@ import { testIssuer, type TestIssuer } from "./support/issuer.js";
 import { startTestTenant } from "./support/tenant.js";
 import {
   APP,
-  createEnvironment,
   startSubjectTenant,
   type SubjectTenant,
 } from "./security/subjects.js";
@@ -20,7 +19,7 @@ let tenant: SubjectTenant;
 let issuer: TestIssuer;
 /** Reaches only the agent `other`. */
 let elsewhere: TestIssuer;
-/** Opens sessions on `bot`, in the workspaces `people/{person}` and `shared/*`. */
+/** Opens sessions on `bot` only. */
 let granted: TestIssuer;
 
 const mint = (subject: string, ttlSeconds?: number) =>
@@ -70,7 +69,6 @@ beforeAll(async () => {
     name: "granted",
     iss: "https://granted.test",
     agents: ["bot"],
-    workspaces: ["people/{person}", "shared/*"],
   });
   tenant = await startSubjectTenant({
     issuers: createTrustedIssuers([...issuer.configs, ...elsewhere.configs, ...granted.configs]),
@@ -130,62 +128,37 @@ describe("with a trusted issuer's token", () => {
     expect(result.status).toBe(404);
   });
 
-  it("runs in the workspaces its grants name, refuses info and the removed session options", async () => {
+  it("opens its session with metadata and keep, and refuses info and the removed session options", async () => {
     const token = await granted.sign("app:xia", "sessions:own", { claims: { person: "xia" } });
-    const xia = { subject: "app:xia", scopes: ["sessions:own"] } as const;
-    const { environmentId: workspace } = await createEnvironment(tenant, xia, { id: "people/xia" });
-    const inWorkspace = (id: string, session: Record<string, unknown> = {}) => ({
-      forwardedProps: { nylorun: { session: { workspace: id, ...session } } },
+    const withSession = (session: Record<string, unknown>) => ({
+      forwardedProps: { nylorun: { session } },
     });
-    const info = await run(
-      tenant.runtime.url,
-      "bot",
-      input("x0", "m0", inWorkspace(workspace, { info: { plan: "pro" } })),
-      bearer(token)
-    );
+    const info = await run(tenant.runtime.url, "bot", input("x0", "m0", withSession({ info: { plan: "pro" } })), bearer(token));
     expect(info.status).toBe(403);
-    // The removed session options are refused, not ignored: vaults (protocol 11), and an
-    // Environment (protocol 16).
-    for (const session of [{ vaultIds: ["vlt_x"] }, { environment: workspace }]) {
-      const removed = await run(
-        tenant.runtime.url,
-        "bot",
-        input("x0", "m0", { forwardedProps: { nylorun: { session } } }),
-        bearer(token)
-      );
+    // The removed session options are refused, not ignored: vaults (protocol 11), an
+    // Environment (protocol 16) and a workspace (protocol 21).
+    for (const session of [{ vaultIds: ["vlt_x"] }, { environment: "people/xia" }, { workspace: "people/xia" }]) {
+      const removed = await run(tenant.runtime.url, "bot", input("x0", "m0", withSession(session)), bearer(token));
       expect(removed.status, JSON.stringify(session)).toBe(400);
     }
-    const first = await run(tenant.runtime.url, "bot", input("x1", "m1", inWorkspace(workspace)), bearer(token));
+    const first = await run(
+      tenant.runtime.url,
+      "bot",
+      input("x1", "m1", withSession({ metadata: { project: "web" }, keep: true })),
+      bearer(token)
+    );
     expect(first.status, first.text).toBe(200);
     const id = sessionIdFor("app:xia", "bot", "x1");
     expect((await tenant.call("GET", `/v1/sessions/${id}`)).body).toMatchObject({
       agent: { name: "bot" },
-      workspace,
+      metadata: { project: "web" },
       ownerUserId: "app:xia",
     });
+    expect((await tenant.call("GET", `/v1/sessions/${id}/sandbox`)).body).toMatchObject({ keep: true });
     // A later run continues the same session.
     expect((await run(tenant.runtime.url, "bot", input("x1", "m2"), bearer(token))).status).toBe(200);
     // An agent its grants miss is refused.
     expect((await run(tenant.runtime.url, "other", input("x1", "m3"), bearer(token))).status).toBe(404);
-    // A workspace the token's grants miss is refused.
-    const { environmentId: ungranted } = await createEnvironment(
-      tenant,
-      { subject: "app:yan", scopes: ["sessions:own"] },
-      { id: "people/yan" }
-    );
-    const missed = await run(tenant.runtime.url, "bot", input("x2", "m1", inWorkspace(ungranted)), bearer(token));
-    expect(missed.status).toBe(404);
-    // So is one the grants reach but guarded for another owner: the 404 of one that does not exist.
-    const { environmentId: foreign } = await createEnvironment(
-      tenant,
-      { subject: "app:yan", scopes: ["sessions:own"] },
-      { id: "shared/yan" }
-    );
-    const guarded = await run(tenant.runtime.url, "bot", input("x3", "m1", inWorkspace(foreign)), bearer(token));
-    expect(guarded.status).toBe(404);
-    const nobody = await run(tenant.runtime.url, "bot", input("x4", "m1", inWorkspace("shared/nobody")), bearer(token));
-    expect(nobody.status).toBe(404);
-    expect(guarded.text.replaceAll(foreign, "<id>")).toBe(nobody.text.replaceAll("shared/nobody", "<id>"));
   });
 });
 

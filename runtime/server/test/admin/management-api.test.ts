@@ -52,7 +52,7 @@ async function startHost() {
     (
       await fetch(`${runtime.url}${path}`, {
         method,
-        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: "20" },
+        headers: { authorization: `Bearer ${key}`, [PROTOCOL_HEADER]: "21" },
       })
     ).status;
   return { ...runtime, admin, managementKey, status };
@@ -144,7 +144,7 @@ describe("the Management API's groups", () => {
     expect((await host.admin.models.setInputs({ ...model, inputs: [] })).inputs).toEqual(["text", "image"]);
   });
 
-  it("checks credential coverage of an agent in a workspace, and has no vault routes (protocol 11)", async () => {
+  it("checks credential coverage of an agent in a session's sandbox, and has no vault routes (protocol 11)", async () => {
     const host = await startHost();
     const url = "https://mcp.example.com/mcp";
     const runtimeApi = async (method: string, path: string, body: unknown) => {
@@ -152,7 +152,7 @@ describe("the Management API's groups", () => {
         method,
         headers: {
           authorization: `Bearer ${host.applicationKey}`,
-          [PROTOCOL_HEADER]: "20",
+          [PROTOCOL_HEADER]: "21",
           "content-type": "application/json",
         },
         body: JSON.stringify(body),
@@ -160,27 +160,28 @@ describe("the Management API's groups", () => {
       expect(response.status, await response.clone().text()).toBe(200);
     };
     const agent = Agent({ id: "linear-bot" }).instructions("Triage.").mcp({ linear: { type: "streamable-http", url } }).build();
-    // The agent `linear-bot` and two workspaces: one with the server's credential in its vault.
+    // The agent `linear-bot` and two sessions on it: one with the server's credential in its secrets.
     await runtimeApi("PUT", "/v1/agents/linear-bot", manifestOf(agent));
-    await runtimeApi("PUT", "/v1/workspaces/tools", { requestId: "tools" });
-    await runtimeApi("PUT", "/v1/workspaces/bare", { requestId: "bare" });
-    await runtimeApi("PUT", "/v1/workspaces/tools/secrets/linear", { type: "bearer", url, value: "secret" });
+    await runtimeApi("PUT", "/v1/sessions/tools", { requestId: "tools", agent: "linear-bot" });
+    await runtimeApi("PUT", "/v1/sessions/bare", { requestId: "bare", agent: "linear-bot" });
+    await runtimeApi("PUT", "/v1/sessions/tools/secrets/linear", { type: "bearer", url, value: "secret" });
 
-    expect(await host.admin.coverage({ agent: "linear-bot", workspace: "tools" })).toMatchObject({
+    expect(await host.admin.coverage({ agent: "linear-bot", session: "tools" })).toMatchObject({
       agent: { name: "linear-bot", version: 1 },
-      workspace: "tools",
+      session: "tools",
       complete: true,
-      entries: [{ kind: "mcp", name: "linear", status: "covered", credential: { workspace: "tools", name: "linear" } }],
+      entries: [{ kind: "mcp", name: "linear", status: "covered", credential: { session: "tools", name: "linear" } }],
     });
-    expect(await host.admin.coverage({ agent: "linear-bot@1", workspace: "bare" })).toMatchObject({
-      workspace: "bare",
+    expect(await host.admin.coverage({ agent: "linear-bot@1", session: "bare" })).toMatchObject({
+      session: "bare",
       complete: false,
       entries: [{ status: "missing" }],
     });
-    expect(await refusal(host.admin.coverage({ agent: "linear-bot", workspace: "missing" }))).toMatchObject({
+    expect(await refusal(host.admin.coverage({ agent: "linear-bot", session: "nobody" }))).toMatchObject({
       status: 404,
     });
-    // The protocol 18 body, naming an Agent, is refused.
+    // The protocol 20 body, naming a workspace, and the protocol 18 one, naming an Agent, are refused.
+    expect(await refusal(host.admin.coverage({ agent: "linear-bot", workspace: "tools" } as never))).toMatchObject({ status: 400 });
     expect(await refusal(host.admin.coverage({ agentId: "tools" } as never))).toMatchObject({ status: 400 });
     // Application keys never reach coverage; the vault routes and the old paths are gone.
     expect(await host.status(host.applicationKey, "POST", "/v1/tenant/credential-coverage")).toBe(403);

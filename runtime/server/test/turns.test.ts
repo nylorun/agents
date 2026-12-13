@@ -211,7 +211,7 @@ describe("the turn index", () => {
     const log = await fromLog("t-life");
     expect(log.map((turn) => turn.status)).toEqual(["completed", "failed", "cancelled"]);
     expect(indexed.body.turns).toEqual(
-      log.map((turn) => ({ ...turn, agentId: "bot", a2a: null })),
+      log.map((turn) => ({ ...turn, agent: "bot", a2a: null })),
     );
     // The end facts' totals (the in-process provider meters nothing).
     expect(indexed.body.turns[0].totals).toEqual({ steps: 0, tokens: 0, costUsd: 0 });
@@ -234,7 +234,7 @@ describe("the turn index", () => {
     const after = await eventually({ sessionId: "t-pause", changedAfter: before.body.cursor }, (rows) => rows[0]?.status === "completed");
     expect(after.body.turns).toEqual([expect.objectContaining({ turnId: sent.turnId, status: "completed" })]);
     expect((await turns({ sessionId: "t-pause" })).body.turns).toEqual(
-      (await fromLog("t-pause")).map((turn) => ({ ...turn, agentId: "guarded", a2a: null })),
+      (await fromLog("t-pause")).map((turn) => ({ ...turn, agent: "guarded", a2a: null })),
     );
   });
 });
@@ -421,6 +421,10 @@ describe("the backfill migration", () => {
         UPDATE nylorun_streams.session_events e SET type = r.old, body = jsonb_set(e.body::jsonb, '{type}', to_jsonb(r.old))::json
         FROM renamed r WHERE e.session_id = r.session_id AND e.seq = r.seq`);
       for (const statement of backfill.statements) if (statement.trim()) await tx.execute(sql.raw(statement));
+      // Protocol 21's migration then names each turn's agent, as the live index does.
+      const agents = shippedMigrations().find((migration) => migration.tag === "0062_sandbox_session")!;
+      for (const statement of agents.statements)
+        if (statement.includes(`UPDATE "nylorun"."turns"`)) await tx.execute(sql.raw(statement));
     });
     expect(await read()).toEqual(live);
   });

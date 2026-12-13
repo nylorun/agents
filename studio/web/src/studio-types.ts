@@ -40,8 +40,13 @@ export type AgentManifest = StudioDefinition;
 /** One row of the Tenant's session list (`GET /v1/sessions`). */
 export type SessionSummary = {
   session: string;
-  /** The workspace the session runs in. */
-  workspace: string;
+  /**
+   * The session whose sandbox it runs on: its own id, or, for a subagent or a flow's session,
+   * the session that opened it.
+   */
+  sandboxOf: string;
+  /** Its metadata: how an application groups its sessions (by user, by project). */
+  metadata: Readonly<Record<string, string>>;
   /** The agent version it pinned (`name@n`), or null before it pinned one. */
   agent: string | null;
   ownerUserId: string;

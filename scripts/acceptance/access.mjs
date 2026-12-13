@@ -9,16 +9,16 @@
  * @nylorun/core, @nylorun/agents, @nylorun/admin and nylorun.
  *
  * A1  three subjects (admin, builder, member) on one Tenant, each acting
- *     through `app.as(...)`: a session on the agent `desk` (kind `none`) in the
- *     person's own workspace (owner-guarded, with a bearer secret; made with the
- *     application key) and a turn that pauses for approval of an MCP tool, which
- *     the Runtime then calls on a service of this script, and completes
+ *     through `app.as(...)`: a session on the agent `desk` (kind `none`), owned
+ *     by the person, with a bearer secret in its own sandbox, and a turn that
+ *     pauses for approval of an MCP tool, which the Runtime then calls on a
+ *     service of this script, and completes
  * A2  concurrent event streams: each subject receives only its own events
  * A3  every Tenant route, called by each subject against the others'
  *     resources, answers the 404 or 403 of the scope and owner tables (another
- *     owner's workspace: readable, unchangeable without `workspaces:write`, and
- *     no session of the caller's may run in it; agents: readable, deleted only
- *     with `agents:publish`; the Management API,
+ *     owner's session, its sandbox and its secrets: the opaque 404, and no
+ *     session of the caller's may start on a copy of its disk; agents:
+ *     readable, deleted only with `agents:publish`; the Management API,
  *     `/v1/tenant/*`: `403 key_role_mismatch` for every subject), and no body
  *     names another subject's session ids; the management key acts for no subject
  *     and reaches no Runtime API route
@@ -35,7 +35,7 @@ import { withResetTenant } from "../lib/stack-tenant.mjs";
 
 // No subject scope reaches the Management API (`tenant:settings` is retired, protocol 8).
 const SUBJECTS = {
-  admin: ["agents:publish", "sessions:own", "workspaces:write"],
+  admin: ["agents:publish", "sessions:own"],
   builder: ["agents:publish", "sessions:own"],
   member: ["agents:read", "sessions:own"],
 };
@@ -82,24 +82,22 @@ function subjectHeaders(as) {
 }
 
 /**
- * Each subject's own workspace (the app's to make, owner-guarded to the person, with a bearer
- * secret), session on the agent `desk` in it and approved turn.
+ * Each subject's session on the agent `desk` (owned by the person, with a bearer secret in its
+ * sandbox, written for the person) and approved turn.
  */
 async function a1(runtime, tenant, app) {
   const people = {};
   for (const [role, scopes] of Object.entries(SUBJECTS)) {
     const name = `app:${role}`;
     const client = app.as(name, { scopes });
-    const workspaceId = `users/${role}/desk`;
-    await app.workspaces.put(workspaceId, { owner: name, metadata: { role } });
-    await app.workspaces.secrets.put(workspaceId, "token", {
+    const id = `sess-${role}-${randomUUID().slice(0, 8)}`;
+    await client.createSession({ id, agent: "desk", metadata: { role }, ownerUserId: name });
+    await client.secrets.put(id, "token", {
       type: "bearer",
       url: "https://mcp.example.com/tools",
       value: `secret-${role}`,
     });
-    const id = `sess-${role}-${randomUUID().slice(0, 8)}`;
-    await client.createSession({ id, agent: "desk", workspace: workspaceId, ownerUserId: name });
-    people[role] = { role, name, scopes, client, sessionId: id, workspaceId };
+    people[role] = { role, name, scopes, client, sessionId: id };
   }
   return people;
 }
@@ -125,30 +123,13 @@ async function runTurns(runtime, tenant, people) {
 }
 
 /**
- * Every route `caller` might call on `other`'s resources, and what it must answer. An
- * application key acting for a subject reaches every workspace (the app decides who uses which):
- * it reads another owner's, changes one only with `workspaces:write` (a caller with it is not sent
- * the changes), and opens no session in one another owner guards (the 404).
+ * Every route `caller` might call on `other`'s resources, and what it must answer: another
+ * owner's session, its sandbox and its secrets are the opaque 404 of a missing session, and no
+ * session of the caller's may start on a copy of its disk.
  */
 function crossRoutes(caller, other) {
   const s = `/v1/sessions/${other.sessionId}`;
-  const e = `/v1/workspaces/${encodeURIComponent(other.workspaceId)}`;
   const command = (body) => ({ requestId: randomUUID(), idempotencyKey: randomUUID(), ...body });
-  const writes = caller.scopes.includes("workspaces:write")
-    ? []
-    : [
-        ["PUT", e, 403, { requestId: randomUUID(), metadata: { taken: "yes" } }],
-        ["PATCH", e, 403, { requestId: randomUUID(), metadata: { taken: "yes" } }],
-        ["DELETE", e, 403],
-        ["POST", `${e}/stop`, 403, {}],
-        [
-          "PUT",
-          `${e}/secrets/token`,
-          403,
-          { requestId: randomUUID(), type: "bearer", url: "https://mcp.example.com/tools", value: "x" },
-        ],
-        ["DELETE", `${e}/secrets/token`, 403],
-      ];
   return [
     ["GET", s, 404],
     ["GET", `${s}/items`, 404],
@@ -157,17 +138,29 @@ function crossRoutes(caller, other) {
     ["POST", `${s}/commands`, 404, command({ type: "approve", interactionId: "i", approved: true })],
     ["POST", `${s}/commands`, 404, command({ type: "respond", interactionId: "i", value: 1 })],
     ["POST", `${s}/commands`, 404, command({ type: "cancel" })],
-    // Another owner's workspace: its view lists none of that owner's sessions to the caller, and
-    // its secrets list names and bindings, never a value.
-    ["GET", e, 200],
-    ["GET", `${e}/secrets`, 200],
-    ...writes,
-    // The owner guard: a session of the caller's on it is the opaque 404.
+    ["PATCH", s, 404, { metadata: { taken: "yes" } }],
+    ["GET", `${s}/sandbox`, 404],
+    ["GET", `${s}/sandbox/events`, 404],
+    ["POST", `${s}/sandbox/stop`, 404, {}],
+    ["GET", `${s}/secrets`, 404],
     [
       "PUT",
-      `/v1/sessions/sess-${caller.role}-on-${other.role}-${randomUUID().slice(0, 8)}`,
+      `${s}/secrets/token`,
       404,
-      { requestId: randomUUID(), agent: "desk", workspace: other.workspaceId, ownerUserId: caller.name },
+      { requestId: randomUUID(), type: "bearer", url: "https://mcp.example.com/tools", value: "x" },
+    ],
+    ["DELETE", `${s}/secrets/token`, 404],
+    // A session of the caller's on a copy of the other's disk: the same 404.
+    [
+      "PUT",
+      `/v1/sessions/sess-${caller.role}-from-${other.role}-${randomUUID().slice(0, 8)}`,
+      404,
+      {
+        requestId: randomUUID(),
+        agent: "desk",
+        from: { session: other.sessionId, version: "latest" },
+        ownerUserId: caller.name,
+      },
     ],
   ];
 }
@@ -177,7 +170,7 @@ function crossRoutes(caller, other) {
  * API (`/v1/tenant/*`): `403 key_role_mismatch`, whatever its scopes.
  */
 const SCOPED = [
-  ["GET", "/v1/workspaces", { admin: 200, builder: 200, member: 200 }],
+  ["GET", "/v1/sessions", { admin: 200, builder: 200, member: 200 }],
   ["GET", "/v1/agents", { admin: 200, builder: 200, member: 200 }],
   ["GET", "/v1/agents/desk", { admin: 200, builder: 200, member: 200 }],
   // Deleting an agent needs agents:publish, and one a session pins stays (`agent_in_use`).
@@ -233,7 +226,6 @@ async function a3(runtime, tenant, people) {
       const reply = await call(caller, "PUT", `/v1/sessions/${other.sessionId}`, {
         requestId: randomUUID(),
         agent: "desk",
-        workspace: caller.workspaceId,
         ownerUserId: caller.name,
       });
       assert.equal(reply.status, 404, `${caller.role} PUT ${other.role}'s session`);
@@ -246,16 +238,11 @@ async function a3(runtime, tenant, people) {
       [caller.sessionId],
       `${caller.role} lists only its session`,
     );
-    // Every workspace is listed (the application key reaches them all), each with only the
-    // caller's own sessions: `clean` checks no other subject's session id is in the body.
-    const workspaces = await call(caller, "GET", "/v1/workspaces");
-    assert.equal(workspaces.status, 200, workspaces.text);
-    clean(workspaces, "GET /v1/workspaces");
-    assert.deepEqual(
-      JSON.parse(workspaces.text).workspaces.flatMap((workspace) => workspace.sessions.map((s) => s.id)),
-      [caller.sessionId],
-      `${caller.role} sees only its own session in the workspaces`,
-    );
+    clean(sessions, "GET /v1/sessions");
+    // Its own sandbox lists only its own session.
+    const sandbox = await call(caller, "GET", `/v1/sessions/${caller.sessionId}/sandbox`);
+    assert.equal(sandbox.status, 200, sandbox.text);
+    clean(sandbox, "GET its sandbox");
     // A retired scope still parses and grants nothing: `tenant:settings` reaches no setting.
     const retired = await call(
       { name: caller.name, scopes: [...caller.scopes, "tenant:settings"] },
@@ -284,19 +271,25 @@ async function a3(runtime, tenant, people) {
   const onRuntime = await call(undefined, "GET", "/v1/sessions", undefined, managementKey);
   assert.equal(onRuntime.status, 403, `a management key on the Runtime API: ${onRuntime.text}`);
   assert.equal(JSON.parse(onRuntime.text).code, "key_role_mismatch");
-  const workspacesWithManagement = await call(undefined, "GET", "/v1/workspaces", undefined, managementKey);
-  assert.equal(workspacesWithManagement.status, 403, workspacesWithManagement.text);
-  assert.equal(JSON.parse(workspacesWithManagement.text).code, "key_role_mismatch");
+  const sandboxWithManagement = await call(
+    undefined,
+    "GET",
+    `/v1/sessions/${people.admin.sessionId}/sandbox`,
+    undefined,
+    managementKey,
+  );
+  assert.equal(sandboxWithManagement.status, 403, sandboxWithManagement.text);
+  assert.equal(JSON.parse(sandboxWithManagement.text).code, "key_role_mismatch");
   checked += 4;
-  // Every session is still there for its owner, every workspace, unchanged, with its secret, for
-  // the app, and the agent its sessions run.
+  // Every session is still there for its owner, unchanged, with its secret, also for the app,
+  // and the agent its sessions run.
   for (const person of everyone) {
     assert.equal((await call(person, "GET", `/v1/sessions/${person.sessionId}`)).status, 200);
-    const workspace = await app.workspaces.get(person.workspaceId);
-    assert.deepEqual(workspace.metadata, { role: person.role });
-    assert.equal(workspace.owner, person.name);
+    const view = await app.session(person.sessionId).inspect();
+    assert.deepEqual(view.metadata, { role: person.role });
+    assert.equal(view.ownerUserId, person.name);
     assert.deepEqual(
-      (await app.workspaces.secrets.list(person.workspaceId)).map((secret) => secret.name),
+      (await app.secrets.list(person.sessionId)).map((secret) => secret.name),
       ["token"],
     );
   }

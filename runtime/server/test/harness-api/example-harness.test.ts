@@ -71,14 +71,14 @@ const agent = Agent({ id: "bot", name: "Bot" }).instructions("Answer briefly.").
 
 /** The pod workspaces the example runs, each with an agent of its own name naming `minimal`. */
 const PODS = ["text", "box"] as const;
-type Examples = Record<(typeof PODS)[number], ReturnType<typeof runExample>>;
+type Examples = Record<string, ReturnType<typeof runExample>>;
 
 /**
  * A Runtime with a gates service on 127.0.0.1, its fixture model on, sandbox pods on an
  * in-memory sandboxes service, our harness connected over a loopback WebSocket, agent `bot` (on
  * ours), and pod workspaces `text` and `box` (on `minimal`), each with the example as its pod's host.
  */
-async function start(): Promise<Started & { examples: Examples; tokens: () => Promise<string[]> }> {
+async function start(): Promise<Started & { examples: Examples; attach: (sessionId: string) => Promise<void>; tokens: () => Promise<string[]> }> {
   // The gates service, and the run tokens the gate requires.
   vi.stubEnv("NYLORUN_TEST_MODEL_GATE", "http");
   const fake = fakeSandboxes();
@@ -102,38 +102,41 @@ async function start(): Promise<Started & { examples: Examples; tokens: () => Pr
   expect(seeded.status).toBe(200);
 
   await deploy(runtime.url, server, agent);
-  const root = await mkdtemp(join(tmpdir(), "nylorun-example-pods-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  const examples = {} as Examples;
-  for (const id of PODS) {
+  for (const id of PODS)
     await deploy(runtime.url, server, agent, {
       id,
       name: id,
       harness: "minimal",
       runtime: { kind: "pod", image: "harness-minimal:dev" },
     });
-    // A session on the pod agent gives the workspace its pod, which the fake runs at once; the
-    // example is its entrypoint, with the pod's join token.
-    await open(runtime, `pod-${id}`, id);
-    const made = (await api(runtime, "GET", `/v1/workspaces/${id}`)).body;
-    const name = podName(runtime.tenantId, id, made.compute.pod!.volumeGeneration);
-    const podUid = await until(async () => fake.podUid(name), (uid) => uid !== undefined, `the pod of ${id}`);
-    const joinFile = join(root, `${id}.join`);
+  const root = await mkdtemp(join(tmpdir(), "nylorun-example-pods-"));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const examples: Examples = {};
+  /**
+   * Runs the example in session `sessionId`'s pod, which the fake runs at once: the example is its
+   * entrypoint, with the pod's join token.
+   */
+  const attach = async (sessionId: string) => {
+    const made = (await api(runtime, "GET", `/v1/sessions/${sessionId}/sandbox`)).body;
+    const name = podName(runtime.tenantId, made.id, made.compute.pod!.volumeGeneration);
+    const podUid = await until(async () => fake.podUid(name), (uid) => uid !== undefined, `the pod of ${sessionId}`);
+    const joinFile = join(root, `${sessionId}.join`);
     await writeFile(joinFile, fake.joinToken(name)!);
     const pod = podHost({
-      sandboxId: id,
+      sandboxId: made.id,
       podUid: podUid!,
       joinFile,
       harnessUrl: listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, ""),
-      root: join(root, id),
+      root: join(root, sessionId),
     });
-    examples[id] = runExample(listener.url, runtime.gate!.url, pod);
-    await examples[id].start();
-    cleanups.push(() => examples[id].stop());
-  }
+    examples[sessionId] = runExample(listener.url, runtime.gate!.url, pod);
+    await examples[sessionId].start();
+    cleanups.push(() => examples[sessionId]!.stop());
+  };
   return Object.assign(runtime, {
     examples,
-    tokens: () => Promise.all(PODS.map((id) => examples[id].token())),
+    attach,
+    tokens: () => Promise.all(Object.values(examples).map((example) => example.token())),
   });
 }
 
@@ -173,10 +176,18 @@ async function say(runtime: Started, session: string, content: string, n: number
   );
 }
 
-/** Opens session `id` on agent `on` in workspace `on`: `bot` runs on ours, `text` and `box` on the example. */
-async function open(runtime: Started, id: string, on: "bot" | (typeof PODS)[number] = "bot") {
-  const opened = await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, workspace: on, ownerUserId: "u" });
+/**
+ * Opens session `id` on agent `on`: `bot` runs on ours, `text` and `box` on the example, in the
+ * session's own pod.
+ */
+async function open(
+  runtime: Started & { attach: (sessionId: string) => Promise<void> },
+  id: string,
+  on: "bot" | (typeof PODS)[number] = "bot",
+) {
+  const opened = await api(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `s-${id}`, agent: on, ownerUserId: "u" });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+  if (on !== "bot") await runtime.attach(id);
 }
 
 it("completes fixture turns on the example beside ours, each harness serving its own sessions", async () => {
@@ -189,7 +200,6 @@ it("completes fixture turns on the example beside ours, each harness serving its
   const first = await say(runtime, "s1", "fixture:text", 1);
   expect(first.find((item) => item.type === "turn.completed")?.payload).toMatchObject({
     output: "fixture ok",
-    agentId: "text",
     totals: { steps: 1 },
   });
   const assistant = first.find((item) => item.type === "message.assistant");
@@ -367,7 +377,7 @@ it("replays a model outcome after a restart mid-command, and never settles the i
   const before = await calls(runtime, "r", "model", turnId);
   expect(before.length).toBeGreaterThan(0);
 
-  await runtime.examples.box.restart();
+  await runtime.examples.r!.restart();
   await until(
     async () => {
       const all = await items(runtime, "r");

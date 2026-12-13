@@ -149,20 +149,12 @@ const publish = (url, key, name, { description, runtime } = {}) =>
     },
   }).then(ok);
 
-/** Makes (or finds) the workspace `workspaceId`. */
-const putWorkspace = (url, key, workspaceId) =>
-  request(url, `/v1/workspaces/${encodeURIComponent(workspaceId)}`, {
-    method: "PUT",
-    key,
-    body: { requestId: randomUUID() },
-  }).then(ok);
-
-/** Opens session `sessionId` on `agent`, in `workspace` or in a workspace of its own. */
-const putSession = (url, key, sessionId, agent, workspace) =>
+/** Opens session `sessionId` on `agent`, with its own sandbox. */
+const putSession = (url, key, sessionId, agent) =>
   request(url, `/v1/sessions/${sessionId}`, {
     method: "PUT",
     key,
-    body: { requestId: randomUUID(), agent, ...(workspace === undefined ? {} : { workspace }), ownerUserId: "acceptance" },
+    body: { requestId: randomUUID(), agent, ownerUserId: "acceptance" },
   }).then(ok);
 
 /** The published agents' latest versions, by name. */
@@ -270,24 +262,18 @@ async function i1(url, stack, adminKey) {
     key: managementKey,
     body: { requestId: randomUUID(), sandbox: { backend: "auto" } },
   }).then(ok);
-  // An agent, a workspace with its vault, and a session on the agent in the workspace are the
-  // Runtime API's, with the application key.
+  // An agent, a session on it and the session's secrets are the Runtime API's, with the
+  // application key.
   await publish(url, key, "installation-agent", { runtime: { kind: "none" } });
-  const workspace = "acceptance/installation";
-  const path = `/v1/workspaces/${encodeURIComponent(workspace)}`;
-  await putWorkspace(url, key, workspace);
-  await putSession(url, key, "sess-installation", "installation-agent", workspace);
+  const path = "/v1/sessions/sess-installation";
+  await putSession(url, key, "sess-installation", "installation-agent");
   await request(url, `${path}/secrets/ACCEPTANCE_TOKEN`, {
     method: "PUT",
     key,
     body: { requestId: randomUUID(), type: "environment_variable", value: "not-a-secret" },
   }).then(ok);
   assert.deepEqual([...(await manifests(url, key)).keys()], ["installation-agent"]);
-  assert.deepEqual(
-    (await runtimeGet(url, key, "/v1/workspaces")).workspaces.map((w) => [w.id, w.kind]),
-    [[workspace, "none"]],
-  );
-  assert.equal(await status(url, "/v1/sessions/sess-installation", key), 200);
+  assert.equal((await runtimeGet(url, key, `${path}/sandbox`)).kind, "none");
   assert.equal(await status(url, path, key), 200);
   assert.deepEqual(
     (await runtimeGet(url, key, `${path}/secrets`)).secrets.map((secret) => secret.name),
@@ -548,9 +534,9 @@ async function i4(stack) {
   assert.equal((await manifests(url, key)).get("restart-agent")?.description, "restart-agent-description");
   const restored = await runtimeGet(url, key, "/v1/sessions/sess-restart");
   assert.equal(restored.agent?.name, "restart-agent", "the session keeps its agent version");
-  assert.equal(await status(url, `/v1/workspaces/${encodeURIComponent(restored.workspace)}`, key), 200, "and its workspace");
+  assert.equal(await status(url, "/v1/sessions/sess-restart/sandbox", key), 200, "and its sandbox");
   assert.equal((await stack.operateStatus()).tenant.id, id, "the same Tenant after a restart");
-  pass("I4", "a Tenant restart restores sessions, their workspaces and agents");
+  pass("I4", "a Tenant restart restores sessions, their sandboxes and agents");
 
   // The Runtime records the migrations it applied in Drizzle's journal,
   // nylorun.__drizzle_migrations (runtime/server/src/store/postgres/migrate.ts). A migration this

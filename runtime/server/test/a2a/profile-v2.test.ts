@@ -574,15 +574,30 @@ describe("a queued task while the session stream lags behind the record", () => 
   });
 });
 
-describe("a queued task whose turn the workspace refuses to start", () => {
-  /** Holds workspace `agent`'s disk as a snapshot does (`workspace_busy`), or lets it go. */
-  const copying = (agent: string, on: boolean) =>
-    withTestSessionStore(runtime, (store) =>
+describe("a queued task whose turn the sandbox refuses to start", () => {
+  /** The sandbox of context `contextId`'s session with `disked`. */
+  const sandboxOf = async (contextId: string) => {
+    const sessionId = contextSessionId("u:org:ada", "disked", contextId);
+    const view = await fetch(`${runtime.url}/v1/sessions/${sessionId}/sandbox`, { headers: runtime.headers() });
+    return ((await view.json()) as { id: string }).id;
+  };
+  /** Holds the disk of context `contextId`'s sandbox as a snapshot does (`sandbox_busy`), or lets it go. */
+  const copying = async (contextId: string, on: boolean) => holdDisk(await sandboxOf(contextId), on);
+  /** The sandboxes whose disk the test holds. */
+  const heldDisks = new Set<string>();
+  /** Lets every held disk go. */
+  const freeDisks = async () => {
+    for (const sandboxId of [...heldDisks]) await holdDisk(sandboxId, false);
+  };
+  const holdDisk = async (sandboxId: string, on: boolean) => {
+    if (on) heldDisks.add(sandboxId);
+    else heldDisks.delete(sandboxId);
+    await withTestSessionStore(runtime, (store) =>
       store.tx(async (t) => {
-        await t.environment(agent, { lock: true });
+        await t.environment(sandboxId, { lock: true });
         const now = new Date();
         await t.updateEnvironment(
-          agent,
+          sandboxId,
           {
             diskOp: on
               ? { kind: "snapshot", startedAt: now.toISOString(), until: new Date(now.getTime() + 600_000).toISOString() }
@@ -592,6 +607,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
         );
       })
     );
+  };
   const limits = (queuedStartMs: number) => withTestSessionStore(runtime, (store) => setLimits(store, { queuedStartMs }));
   const getTask = async (id: string) => (await rpc("GetTask", { id }, { agent: "disked" })).body.result;
   const itemsOf = async (contextId: string) => {
@@ -604,7 +620,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
 
   /**
    * A task that runs in a new context, a second message queued behind it with a push config, and
-   * the workspace's disk held when the first ends: the second's start is refused, and it waits.
+   * its sandbox's disk held when the first ends: the second's start is refused, and it waits.
    */
   async function refused(path: string) {
     let release!: () => void;
@@ -613,8 +629,8 @@ describe("a queued task whose turn the workspace refuses to start", () => {
     const first = (
       await rpc(
         "SendMessage",
-        // The context's session runs in the workspace `disked`, whose disk the test holds.
-        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        // The context's session runs in a sandbox of its own, whose disk the test holds.
+        { message: message("Go", { contextId }), configuration: { returnImmediately: true } },
         { agent: "disked" }
       )
     ).body.result.task;
@@ -629,7 +645,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       )
     ).body.result.task;
     expect(queued.status.state).toBe("TASK_STATE_SUBMITTED");
-    await copying("disked", true);
+    await copying(contextId, true);
     release();
     await until(() => getTask(first.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
     return { first, queued, contextId };
@@ -643,13 +659,13 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_SUBMITTED");
       expect((await itemsOf(contextId)).map((item) => item.type)).not.toContain("queue.failed");
-      await copying("disked", false);
+      await freeDisks();
       const done = await until(() => getTask(queued.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
       expect(done.history[0].parts).toEqual([{ text: "And then this" }]);
       await until(() => states(path), (seen) => seen.includes("TASK_STATE_COMPLETED"));
       expect(states(path)[0]).toBe("TASK_STATE_WORKING");
     } finally {
-      await copying("disked", false);
+      await freeDisks();
     }
   });
 
@@ -668,10 +684,10 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       const event = items.find((item) => item.type === "queue.failed");
       expect(event?.payload).toMatchObject({
         queuedMessageIds: [queued.id.split(".").at(-1)],
-        error: { code: "queue.start_expired", reason: "workspace_busy" },
+        error: { code: "queue.start_expired", reason: "sandbox_busy" },
       });
       // Once the disk is free again, nothing starts: the message is gone from the queue.
-      await copying("disked", false);
+      await freeDisks();
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_FAILED");
       expect((await itemsOf(contextId)).filter((item) => item.type === "queue.taken")).toEqual([]);
@@ -679,7 +695,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       const cancel = await rpc("CancelTask", { id: queued.id }, { agent: "disked" });
       expect(cancel.body.error.code).toBe(-32002);
     } finally {
-      await copying("disked", false);
+      await freeDisks();
       await limits(15 * 60_000);
     }
   });
@@ -696,7 +712,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       expect((await rpc("CancelTask", { id: queued.id }, { agent: "disked" })).body.result.status.state).toBe(
         "TASK_STATE_CANCELED"
       );
-      await copying("disked", false);
+      await freeDisks();
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect((await getTask(queued.id)).status.state).toBe("TASK_STATE_CANCELED");
       const items = await itemsOf(contextId);
@@ -711,7 +727,7 @@ describe("a queued task whose turn the workspace refuses to start", () => {
       expect(after.status.state).toBe("TASK_STATE_WORKING");
       await until(() => getTask(after.id), (task) => task.status.state === "TASK_STATE_COMPLETED");
     } finally {
-      await copying("disked", false);
+      await freeDisks();
     }
   });
 
@@ -722,8 +738,8 @@ describe("a queued task whose turn the workspace refuses to start", () => {
     const first = (
       await rpc(
         "SendMessage",
-        // The context's session runs in the workspace `disked`, whose disk the test holds.
-        { message: message("Go", { contextId, metadata: { workspace: "disked" } }), configuration: { returnImmediately: true } },
+        // The context's session runs in a sandbox of its own, whose disk the test holds.
+        { message: message("Go", { contextId }), configuration: { returnImmediately: true } },
         { agent: "disked" }
       )
     ).body.result.task;

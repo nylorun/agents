@@ -158,8 +158,8 @@ describe("Transport headers and compatibility", () => {
               ? {}
               : {
                   protocol: {
-                    min: 21,
-                    max: 21,
+                    min: PROTOCOL_VERSION + 1,
+                    max: PROTOCOL_VERSION + 1,
                     features: [...PROTOCOL_FEATURES],
                   },
                 },
@@ -171,7 +171,7 @@ describe("Transport headers and compatibility", () => {
             JSON.stringify({
               status: "rejected",
               code: "protocol_unsupported",
-              protocol: { min: 21, max: 21, features: [...PROTOCOL_FEATURES] },
+              protocol: { min: PROTOCOL_VERSION + 1, max: PROTOCOL_VERSION + 1, features: [...PROTOCOL_FEATURES] },
             }),
             { status: 426, headers: { "content-type": "application/json" } },
           );

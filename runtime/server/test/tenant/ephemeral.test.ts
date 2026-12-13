@@ -94,9 +94,9 @@ it("runs a turn on a Tenant in its database, ends its own pool and removes its H
   const { store, envelope } = await openTenantDatabase({ sql: testPool(), create: { name: "unused" } });
   try {
     expect(envelope.id).toBe(runtime.tenantId);
-    const session = await store.tx((t) => t.get<{ agentId: string }>("sessions", "s1"));
-    // Its workspace: one of its own, made when it opened.
-    expect(session?.agentId).toMatch(/^ws_/);
+    const session = await store.tx((t) => t.get<{ workspaceId?: string }>("sessions", "s1"));
+    // Its sandbox: one of its own, made when it opened.
+    expect(session?.workspaceId).toMatch(/^sbx_/);
   } finally {
     await store.close();
   }
@@ -168,8 +168,8 @@ it("creates its Tenant once, as a Host does, and serves it again on the same dat
   expect(admin.status).toBe(401);
 });
 
-it("speaks protocols 19 and 20 by default: its range, its routes, and 426 to a protocol 18 client", async () => {
-  const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-19-"));
+it("speaks protocol 21 by default: its range, its routes, and 426 to a protocol 20 client", async () => {
+  const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-21-"));
   roots.push(hostRoot);
   const runtime = await startEphemeralRuntime({
     hostRoot,
@@ -178,20 +178,16 @@ it("speaks protocols 19 and 20 by default: its range, its routes, and 426 to a p
   });
   closers.push(runtime);
   const health = (await (await fetch(`${runtime.url}/health`)).json()) as { protocol: { min: number; max: number; features: string[] } };
-  expect(health.protocol).toMatchObject({ min: 19, max: 20 });
-  expect(health.protocol.features).toContain("workspaces");
-  expect(health.protocol.features).not.toContain("agents");
+  expect(health.protocol).toMatchObject({ min: 21, max: 21 });
+  expect(health.protocol.features).toContain("session-sandboxes");
+  expect(health.protocol.features).not.toContain("workspaces");
   const headers = (protocol: number) => ({
     authorization: `Bearer ${runtime.applicationKey}`,
     [PROTOCOL_HEADER]: String(protocol),
     "content-type": "application/json",
   });
-  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(18) })).status).toBe(426);
-  const created = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PATCH", headers: headers(19), body: "{}" });
-  expect(created.status).toBe(404);
-  const put = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PUT", headers: headers(19), body: "{}" });
-  expect(put.status, await put.clone().text()).toBe(200);
-  const patched = await fetch(`${runtime.url}/v1/workspaces/w1`, { method: "PATCH", headers: headers(19), body: JSON.stringify({ keep: false }) });
-  expect(((await patched.json()) as { keep: boolean }).keep).toBe(false);
-  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(19) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/sessions`, { headers: headers(20) })).status).toBe(426);
+  // Protocol 21 has no workspaces: a session owns its sandbox.
+  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(21) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(21) })).status).toBe(404);
 });

@@ -87,95 +87,83 @@
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces": {
+  "PATCH /v1/sessions/missing": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces?metadata.project=acme": {
+  "PATCH /v1/sessions/s1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces?limit=1": {
+  "GET /v1/sessions/missing/sandbox": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces": {
+  "PATCH /v1/sessions/missing/sandbox": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "PUT /v1/workspaces/team%2Fagent-missing": {
+  "GET /v1/sessions/missing/sandbox/events": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "PATCH /v1/workspaces/team%2Fagent-missing": {
+  "POST /v1/sessions/missing/sandbox/stop": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/team%2Fagent-missing": {
+  "POST /v1/sessions/missing/sandbox/reset": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/team%2Fagent-missing/events": {
+  "POST /v1/sessions/missing/sandbox/snapshot": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces/team%2Fagent-missing/stop": {
+  "POST /v1/sessions/missing/sandbox/restore": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces/team%2Fagent-missing/reset": {
+  "GET /v1/sessions/missing/sandbox/versions": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces/team%2Fagent-missing/snapshot": {
+  "DELETE /v1/sessions/missing/sandbox/versions/1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces/team%2Fagent-missing/restore": {
+  "GET /v1/sessions/s1/sandbox": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/team%2Fagent-missing/versions": {
+  "GET /v1/sessions/s1/sandbox/events": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "DELETE /v1/workspaces/team%2Fagent-missing/versions/1": {
+  "POST /v1/sessions/s1/sandbox/stop": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "DELETE /v1/workspaces/team%2Fagent-missing": {
+  "GET /v1/sessions/s1/sandbox/versions": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/agent-1": {
+  "GET /v1/sessions/s1/secrets": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/agent-1/events": {
+  "GET /v1/sessions/s1/secrets/missing": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/workspaces/agent-1/stop": {
+  "PUT /v1/sessions/s1/secrets/token": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/agent-1/versions": {
+  "DELETE /v1/sessions/s1/secrets/missing": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/workspaces/agent-1/secrets": {
-    "status": 204,
-    "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-  },
-  "GET /v1/workspaces/agent-1/secrets/missing": {
-    "status": 204,
-    "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-  },
-  "PUT /v1/workspaces/agent-1/secrets/token": {
-    "status": 204,
-    "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-  },
-  "DELETE /v1/workspaces/agent-1/secrets/missing": {
+  "GET /v1/sessions/missing/secrets": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
@@ -287,7 +275,7 @@
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/tenant/workspace-events": {
+  "GET /v1/tenant/sandbox-events": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
@@ -388,10 +376,6 @@
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
   "GET /v1/ag-ui/anything": {
-    "status": 204,
-    "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-  },
-  "PATCH /v1/sessions/s1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },

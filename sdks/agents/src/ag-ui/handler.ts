@@ -8,7 +8,7 @@
  * The same threads are reachable directly from a browser with a trusted issuer's token (through
  * the operator's proxy): each thread is one session per subject, agent and thread on both paths.
  * The path's agent is an agent's name (`client.agents`, protocol 19), or `name@n` for a version:
- * the thread's session runs that agent, in a workspace of its own unless the host names one.
+ * the thread's session runs that agent, with a sandbox of its own.
  * Agents are named by their name, or `name@n` URL-encoded.
  */
 import { parseSubjectHeaders, type SubjectScope } from "@nylorun/core/contracts";
@@ -24,11 +24,8 @@ const PASSED_HEADERS = ["content-type", "cache-control", "x-accel-buffering"];
 /** Per-session parameters the host may add, set when the thread's session is created, on its first run; later runs keep them. */
 export interface AgUiSessionOptions {
   info?: Record<string, unknown>;
-  /**
-   * Where the session runs: a workspace id, or a session id meaning that session's workspace.
-   * Default: a workspace of its own.
-   */
-  workspace?: string;
+  /** `true` keeps the session and its sandbox past the Tenant's retention. */
+  keep?: boolean;
   /** The session's metadata. */
   metadata?: Record<string, string>;
 }
@@ -47,7 +44,7 @@ export interface AgUiHandlerOptions {
   client?: AgentsClient | Promise<AgentsClient>;
   /** What each subject may do through this endpoint. Default `["sessions:own"]`. */
   scopes?: readonly SubjectScope[];
-  /** Optional per-session parameters: the `info`, `workspace` and `metadata` of the thread's session. */
+  /** Optional per-session parameters: the `info`, `keep` and `metadata` of the thread's session. */
   session?(
     subject: string,
     agentId: string
@@ -191,11 +188,11 @@ export function createAgUiHandler(options: AgUiHandlerOptions): AgUiHandler {
           ? { ...(body.forwardedProps as Record<string, unknown>) }
           : {};
       delete forwarded.nylorun;
-      // The session's agent is the path's; its `info`, workspace and metadata are the host's to add.
-      const { info, workspace, metadata } = (await options.session?.(subject, agentId)) ?? {};
+      // The session's agent is the path's; its `info`, keep and metadata are the host's to add.
+      const { info, keep, metadata } = (await options.session?.(subject, agentId)) ?? {};
       const session = {
         ...(info === undefined ? {} : { info }),
-        ...(workspace === undefined ? {} : { workspace }),
+        ...(keep === undefined ? {} : { keep }),
         ...(metadata === undefined ? {} : { metadata }),
       };
       if (Object.keys(session).length > 0) forwarded.nylorun = { session };

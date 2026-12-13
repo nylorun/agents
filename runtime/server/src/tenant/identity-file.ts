@@ -15,11 +15,10 @@
  *     # Optional, with their defaults:
  *     subject: "{sub}"                           # scalar claims only
  *     scopes: { claim: scope }                   # or { fixed: [sessions:own, agents:read] }
- *     allowedScopes: [agents:read, sessions:own, workspaces:write]   # add studio to grant it
+ *     allowedScopes: [agents:read, sessions:own] # add studio to grant it
  *     agents: [support, "*"]                     # the agents its tokens open sessions on
- *     workspaces: ["{org_id}/*"]                 # the workspaces they reach besides their own
- *     # A protocol 16–18 file (agents holding Agent ids or p/* prefixes, agents:write) is
- *     # refused with what to change, never misread.
+ *     # An older file (agents holding Agent ids or p/* prefixes, agents:write, workspaces or
+ *     # workspaces:*) is refused with what to change, never misread.
  *     jwksFetch:                                 # how the JWKS is fetched and cached
  *       timeoutMs: 5000                          # one fetch
  *       maxBytes: 262144                         # the largest JWKS read
@@ -33,7 +32,6 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import {
   ISSUER_SCOPES,
-  isAgentGrant,
   isAgentNameGrant,
   RENAMED_SCOPES,
   TIMER_MAX_MS,
@@ -111,11 +109,6 @@ export interface TrustedIssuerConfig {
    * its tokens may open sessions on: `*`, or names.
    */
   readonly agents?: readonly string[];
-  /**
-   * Protocol 19: workspace grant templates (the grammar of protocol 16–18's `agents`), such as
-   * `{org_id}/*`: the workspaces its tokens reach besides those whose owner guard is their subject.
-   */
-  readonly workspaces?: readonly string[];
   /** How its JWKS is fetched; each setting left out is its default (`JWKS_FETCH_DEFAULTS`). */
   readonly jwksFetch?: Partial<JwksFetchSettings>;
 }
@@ -230,11 +223,6 @@ const IssuerEntrySchema = z
     allowedScopes: z.array(IssuerScopeSchema).min(1).default([...DEFAULT_ALLOWED_SCOPES]),
     // A rendered grant must be a grant: checked here with a sample value per claim.
     agents: grants("an agent grant", isAgentNameGrant, "must render to * or an agent's name, as support"),
-    workspaces: grants(
-      "a workspace grant",
-      isAgentGrant,
-      "must render to *, a workspace id or a prefix ending in /*, as {org_id}/*",
-    ),
     jwksFetch: z
       .object({
         // A fetch is timed with a JavaScript timer.
@@ -317,25 +305,24 @@ export function parseIdentityFile(
       (entry as { scopes?: unknown } | null)?.scopes,
     ]);
     if (scopesNamed.includes('"sandboxes:write"'))
-      return fail(`${where}: sandboxes:write: renamed workspaces:write (environments:write in protocol 11, agents:write in protocol 16)`);
+      return fail(`${where}: sandboxes:write: renamed sessions:own (its tokens reach their subject's sessions and sandboxes)`);
     // Protocol 16 renamed these: refused, never read as no grants.
     if (entry && typeof entry === "object" && "environments" in entry)
-      return fail(`${where}: environments: Environments are workspaces in protocol 19: move the grants to workspaces`);
+      return fail(`${where}: environments: removed: its tokens reach their subject's own sessions and sandboxes`);
     if (scopesNamed.includes('"environments:write"'))
-      return fail(`${where}: environments:write: renamed workspaces:write (agents:write in protocol 16)`);
+      return fail(`${where}: environments:write: renamed sessions:own`);
     const has = (key: string) => !!entry && typeof entry === "object" && key in entry;
     for (const [old, now] of Object.entries(RENAMED_SCOPES))
       if (scopesNamed.includes(`"${old}"`))
-        return fail(`${where}: ${old}: renamed ${now} in protocol 19, where agents:* scopes name agents (definitions)`);
+        return fail(`${where}: ${old}: renamed ${now} (agents:* scopes name agents, definitions; sessions:own reaches sessions and their sandboxes)`);
+    // Protocol 21 removed workspaces: a token reaches its subject's own sessions.
+    if (has("workspaces"))
+      return fail(
+        `${where}: workspaces: removed: its tokens reach their subject's own sessions and their sandboxes, on the agents agents names. Delete the key.`,
+      );
     const agents = (entry as { agents?: unknown }).agents;
-    if (has("agents") && !has("workspaces"))
-      return fail(
-        `${where}: agents: in protocol 19 agents names the agents its tokens open sessions on, and workspaces the workspaces they reach: move the grants of protocol 16–18 (ids, p/*) to workspaces, and set agents to agent names or *`,
-      );
     if (Array.isArray(agents) && agents.some((grant) => typeof grant === "string" && grant.includes("/")))
-      return fail(
-        `${where}: agents: an agent's name has no /: in protocol 19 the grants of protocol 16–18 (ids, p/*) go in workspaces`,
-      );
+      return fail(`${where}: agents: an agent's name has no /: name agents, or *`);
     const parsed = IssuerEntrySchema.safeParse(entry);
     if (!parsed.success) return fail(`${where}: ${issueText(parsed.error.issues)}`);
     ignored(where, unknownKeys(entry, ENTRY_KEYS));
@@ -371,7 +358,6 @@ export function parseIdentityFile(
       scopes: value.scopes,
       allowedScopes: [...new Set(value.allowedScopes)],
       ...(value.agents ? { agents: [...new Set(value.agents)] } : {}),
-      workspaces: [...new Set(value.workspaces ?? [])],
     });
   });
   return issuers;

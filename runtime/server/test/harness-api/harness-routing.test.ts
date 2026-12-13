@@ -41,23 +41,23 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
   return { status: response.status, body: (await response.json().catch(() => undefined)) as any };
 }
 
-/** Opens session `id` on agent `agent` (default `acme-mini`) in workspace `workspace`. */
-async function openOn(runtime: Started, id: string, workspace: string, agent = "acme-mini") {
-  return call(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `session-${id}`, agent, workspace, ownerUserId: "u" });
+/** Opens session `id` on agent `agent` (default `acme-mini`), with its own sandbox. */
+async function openOn(runtime: Started, id: string, agent = "acme-mini") {
+  return call(runtime, "PUT", `/v1/sessions/${id}`, { requestId: `session-${id}`, agent, ownerUserId: "u" });
 }
 
-/** Pod workspace env-acme and agent `name`, run by harness `harness`. */
+/** Pod agent `name`, run by harness `harness`. */
 const acmeAgent = (runtime: Started, harness = "acme-mini", name = harness) =>
-  deployCustom(runtime.url, server, plain, { id: "env-acme", harness, name });
+  deployCustom(runtime.url, server, plain, { harness, name });
 
 it("pins each session's harness, and gives its runs only to that harness", async () => {
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
   await acmeAgent(runtime);
-  // The session points the workspace's pod at the custom harness, whose host then says hello.
-  expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
+  // The session points its sandbox's pod at the custom harness, whose host then says hello.
+  expect((await openOn(runtime, "s-acme")).status).toBe(200);
   const ours = attach(runtime);
-  const acme = attachHost(runtime, "env-acme", cleanups);
+  const acme = attachHost(runtime, (await call(runtime, "GET", "/v1/sessions/s-acme/sandbox")).body.id, cleanups);
   await ours.request("hello", hello("nylorun"));
   await acme.request("hello", hello("acme-mini"));
 
@@ -104,29 +104,13 @@ it("keys placement by the harness id: '*' with no hosts refuses a harness the ma
   ).toBe(200);
   await acmeAgent(runtime);
   await openSession(runtime, "s-ours");
-  const refused = await openOn(runtime, "s-acme", "env-acme");
+  const refused = await openOn(runtime, "s-acme");
   expect(refused.status).toBe(409);
   // A custom harness runs in its pod: the host it needs is the sandbox.
   expect(refused.body).toMatchObject({
     code: "placement_refused",
     details: { harness: "acme-mini", host: "sandbox", allowed: [] },
   });
-});
-
-it("keeps each session's harness when a session on another harness's version repoints the workspace", async () => {
-  const runtime = await boot({ harness: "remote", pods: pods() });
-  cleanups.push(() => runtime.close());
-  await acmeAgent(runtime);
-  expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
-  await deployCustom(runtime.url, server, plain, { id: "env-next", harness: "acme-next", name: "acme-next" });
-  // No turn runs in it: the workspace follows the new session's version.
-  expect((await openOn(runtime, "s-next", "env-acme", "acme-next")).status).toBe(200);
-  expect((await call(runtime, "GET", "/v1/workspaces/env-acme")).body).toMatchObject({
-    sandboxAgent: { name: "acme-next" },
-    sandbox: { harness: "acme-next" },
-  });
-  expect((await call(runtime, "GET", "/v1/sessions/s-next")).body).toMatchObject({ harness: "acme-next" });
-  expect((await call(runtime, "GET", "/v1/sessions/s-acme")).body).toMatchObject({ harness: "acme-mini" });
 });
 
 it("needs an image for a pod Agent whose harness is not ours: the image is the harness", () => {
@@ -174,7 +158,7 @@ it("saves a custom harness only on a pod with an image", async () => {
   }
 });
 
-it("never serves a custom harness's session from our harness's workspaces", async () => {
+it("never serves a custom harness's session from our harness's hosts", async () => {
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
   const ours = attach(runtime);
@@ -187,11 +171,11 @@ it("never serves a custom harness's session from our harness's workspaces", asyn
   await ours.request("hello", { ...hello("nylorun"), features: { workspace: { backends: ["local"] } } });
   await acmeAgent(runtime);
   await openSession(runtime, "s-ours");
-  expect((await openOn(runtime, "s-acme", "env-acme")).status).toBe(200);
+  expect((await openOn(runtime, "s-acme")).status).toBe(200);
   const read = await call(runtime, "POST", "/v1/sessions/s-acme/sandbox/read", { path: "/workspace/note.txt" });
-  // Only the pod's host serves its workspace, and none is connected: the request is refused,
+  // Only the pod's host serves its sandbox, and none is connected: the request is refused,
   // never sent to ours.
   expect(read.status).toBe(409);
-  expect(read.body).toMatchObject({ code: "workspace_unavailable" });
+  expect(read.body).toMatchObject({ code: "sandbox_unavailable" });
   expect(asked).toEqual([]);
 });

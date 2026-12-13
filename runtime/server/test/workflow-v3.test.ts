@@ -127,11 +127,10 @@ describe("workflow manifest v3, end to end", { timeout: 30_000 }, () => {
 
     // Leaves are embedded: only the caller is published.
     expect((await result.client.agents.list()).map((manifest) => manifest.name)).toEqual([CALLER]);
-    // Each leaf's session runs in the caller's workspace, on the caller's version.
-    const { workspace } = await result.client.session("desk-session").inspect();
+    // Each leaf's session runs on the caller's sandbox, on the caller's version.
     for (const { sessionId } of linked(result.events))
       expect(await result.client.session(sessionId).inspect()).toMatchObject({
-        workspace,
+        sandboxOf: "desk-session",
         agent: { name: CALLER, version: 1 },
         status: "completed",
       });

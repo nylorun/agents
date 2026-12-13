@@ -135,7 +135,7 @@ async function start(
     id: "env-s1",
     ...(runtimeSection ? { runtime: runtimeSection } : {}),
   });
-  const session = await openSession(runtime.url, serverHeaders, "s1", { agent: (manifest as { id: string }).id, workspace: "env-s1", ownerUserId: "ada" });
+  const session = await openSession(runtime.url, serverHeaders, "s1", { agent: (manifest as { id: string }).id, ownerUserId: "ada" });
   expect(session.ok, await session.clone().text()).toBe(true);
   const message = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
     method: "POST",

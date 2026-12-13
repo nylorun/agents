@@ -1,5 +1,5 @@
 /**
- * What the Runtime API commands (`apply`, `agents`, `workspaces`, `sessions`, `artifacts`)
+ * What the Runtime API commands (`apply`, `agents`, `sessions`, `artifacts`)
  * share: their flags, the `@nylorun/agents` client of the installation `target.ts` picks, acting
  * for a subject with `--as`, and how they read input and print output.
  */
@@ -60,7 +60,7 @@ export async function runtimeClient(
   if (scopes && subject === undefined) throw usageError("--scope needs --as <subject>.");
   for (const scope of scopes ?? []) {
     if (RENAMED_SCOPES[scope] !== undefined)
-      throw usageError(`${scope} is ${RENAMED_SCOPES[scope]} now: agents are definitions, and workspaces are where sessions run.`);
+      throw usageError(`${scope} is ${RENAMED_SCOPES[scope]} now: agents are definitions, and each session owns its sandbox.`);
     if (!(SUBJECT_SCOPES as readonly string[]).includes(scope))
       throw usageError(`Unknown scope ${scope}: one of ${SUBJECT_SCOPES.join(", ")}.`);
   }

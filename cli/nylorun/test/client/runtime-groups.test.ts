@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROTOCOL_FEATURES, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
-import { workspacesCommand } from "../../src/client/workspaces.js";
 import { applyCommand } from "../../src/client/apply.js";
 import { artifactsCommand } from "../../src/client/artifacts.js";
 import { migrateCommand } from "../../src/client/migrate.js";
@@ -259,8 +258,9 @@ describe("nylorun sessions", () => {
         "create",
         "--agent",
         "support@2",
-        "--workspace",
-        "users/u1/support",
+        "--keep",
+        "--from",
+        "s0@3",
         "--metadata",
         "ticket=7",
         "--owner",
@@ -275,7 +275,8 @@ describe("nylorun sessions", () => {
     expect(bodyOf(deps, "/v1/sessions/s1")).toEqual({
       requestId: expect.any(String),
       agent: "support@2",
-      workspace: "users/u1/support",
+      keep: true,
+      from: { session: "s0", version: 3 },
       metadata: { ticket: "7" },
       ownerUserId: "u1",
       info: { ticket: 7 },
@@ -314,7 +315,7 @@ describe("nylorun sessions", () => {
               {
                 id: "s1",
                 agent: { name: "support", version: 2, hash: "h" },
-                workspace: "ws_1",
+                sandboxOf: "s1",
                 metadata: {},
                 ownerUserId: "u1",
                 status: "idle",
@@ -329,11 +330,16 @@ describe("nylorun sessions", () => {
         : undefined,
     );
     expect(
-      await sessionsCommand(deps, ["list", "--agent", "support", "--workspace", "ws_1", "--metadata", "ticket=7", "--limit", "1"]),
+      await sessionsCommand(deps, ["list", "--agent", "support", "--metadata", "ticket=7", "--limit", "1"]),
     ).toBe(0);
-    expect(calls(deps)).toEqual(["GET /v1/sessions?limit=1&agent=support&workspace=ws_1&metadata.ticket=7"]);
-    expect(deps.lines[0]).toMatch(/^ID +AGENT +WORKSPACE +OWNER +STATUS +LAST EVENT$/);
-    expect(deps.lines[1]).toMatch(/^s1 +support@2 +ws_1 +u1 +idle +2026-10-14T00:00:00\.000Z$/);
+    expect(calls(deps)).toEqual(["GET /v1/sessions?limit=1&agent=support&metadata.ticket=7"]);
+    expect(deps.lines[0]).toMatch(/^ID +AGENT +SANDBOX OF +OWNER +STATUS +LAST EVENT$/);
+    expect(deps.lines[1]).toMatch(/^s1 +support@2 +s1 +u1 +idle +2026-10-14T00:00:00\.000Z$/);
+    // Protocol 21 has no workspaces: group sessions by metadata.
+    await expect(sessionsCommand(deps, ["list", "--workspace", "ws_1"])).rejects.toMatchObject({
+      exitCode: 2,
+      message: expect.stringContaining("--metadata"),
+    });
     expect(deps.errors).toEqual(["More: --cursor c2"]);
   });
 
@@ -357,13 +363,14 @@ describe("nylorun sessions", () => {
   it("acts for a subject with --as, and sends NYLORUN_TOKEN in place of the key", async () => {
     const handle: Handler = (method, path) => (path === "/v1/sessions/s1" ? json({ id: "s1", status: "idle" }) : undefined);
     const deps = await remote(handle);
-    await sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", "sessions:own", "--scope", "workspaces:write"]);
+    await sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", "sessions:own", "--scope", "agents:read"]);
     const headers = headersOf(deps, "/v1/sessions/s1");
     expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
     expect(headers.get("nylorun-subject")).toBe("user:7");
-    expect(headers.get("nylorun-scopes")).toBe("sessions:own workspaces:write");
+    expect(headers.get("nylorun-scopes")).toBe("sessions:own agents:read");
     for (const [old, now] of [
-      ["agents:write", "workspaces:write"],
+      ["agents:write", "sessions:own"],
+      ["workspaces:write", "sessions:own"],
       ["agent-manifests:write", "agents:publish"],
     ])
       await expect(sessionsCommand(deps, ["get", "s1", "--as", "user:7", "--scope", old!])).rejects.toMatchObject({
@@ -377,8 +384,8 @@ describe("nylorun sessions", () => {
 
   it("rm deletes one session, or every session with that metadata", async () => {
     const deps = await remote((method, path) => {
-      if (method === "DELETE" && path === "/v1/sessions/s1") return json({ id: "s1", deleted: true, workspaceDeleted: true });
-      if (method === "DELETE" && path === "/v1/sessions/s0") return json({ id: "s0", deleted: false, workspaceDeleted: false });
+      if (method === "DELETE" && path === "/v1/sessions/s1") return json({ id: "s1", deleted: true, sandboxDeleted: true });
+      if (method === "DELETE" && path === "/v1/sessions/s0") return json({ id: "s0", deleted: false, sandboxDeleted: false });
       if (method === "DELETE" && path === "/v1/sessions?metadata.ticket=7")
         return json({ deleted: ["s2", "s3"], skipped: [{ id: "s4", code: "session_busy" }] });
       return undefined;
@@ -387,7 +394,7 @@ describe("nylorun sessions", () => {
     expect(await sessionsCommand(deps, ["rm", "s0"])).toBe(1);
     expect(await sessionsCommand(deps, ["rm", "--metadata", "ticket=7"])).toBe(0);
     expect(calls(deps)).toEqual(["DELETE /v1/sessions/s1", "DELETE /v1/sessions/s0", "DELETE /v1/sessions?metadata.ticket=7"]);
-    expect(deps.lines).toEqual(["Deleted session s1, and its own workspace.", "Deleted 2 sessions."]);
+    expect(deps.lines).toEqual(["Deleted session s1, with its sandbox and secrets.", "Deleted 2 sessions."]);
     expect(deps.errors).toEqual(["No session s0.", "  skipped s4 (session_busy)"]);
   });
 
@@ -402,19 +409,22 @@ describe("nylorun sessions", () => {
   });
 });
 
-describe("nylorun workspaces", () => {
-  it("secrets put reads a typed secret from a file; restore puts a disk version back", async () => {
+describe("nylorun sessions sandbox and secrets", () => {
+  it("secrets put reads a typed secret from a file; sandbox restore puts a disk version back", async () => {
     const dir = await temporaryDir();
     await writeFile(join(dir, "secret.json"), JSON.stringify({ type: "bearer", value: "t0k", url: "https://mcp.test/" }));
     const deps = await remote((method, path) => {
-      if (method === "PUT" && path === "/v1/workspaces/users%2Fu1/secrets/linear") return json({ name: "linear" });
-      if (method === "POST" && path === "/v1/workspaces/users%2Fu1/restore") return json({ agentId: "users/u1", restored: 4, status: "done" });
+      if (method === "PUT" && path === "/v1/sessions/s1/secrets/linear") return json({ name: "linear" });
+      if (method === "POST" && path === "/v1/sessions/s1/sandbox/restore") return json({ sessionId: "s1", restored: 4, status: "done" });
+      if (method === "GET" && path === "/v1/sessions/s1/sandbox") return json({ id: "sbx_1", session: "s1" });
       return undefined;
     });
-    expect(await workspacesCommand(deps, ["secrets", "put", "users/u1", "linear", join(dir, "secret.json")])).toBe(0);
+    expect(await sessionsCommand(deps, ["secrets", "put", "s1", "linear", join(dir, "secret.json")])).toBe(0);
     expect(bodyOf(deps, "/secrets/linear")).toMatchObject({ type: "bearer", value: "t0k" });
-    expect(await workspacesCommand(deps, ["restore", "users/u1", "latest"])).toBe(0);
+    expect(await sessionsCommand(deps, ["sandbox", "restore", "s1", "latest"])).toBe(0);
     expect(bodyOf(deps, "/restore")).toMatchObject({ version: "latest" });
+    expect(await sessionsCommand(deps, ["sandbox", "get", "s1"])).toBe(0);
+    expect(calls(deps).at(-1)).toBe("GET /v1/sessions/s1/sandbox");
   });
 });
 

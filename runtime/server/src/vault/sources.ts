@@ -1,10 +1,10 @@
 /**
- * Where a session's MCP credential comes from: the vault of the workspace the session runs in,
+ * Where a session's MCP credential comes from: the vault of the sandbox the session runs on,
  * and, for a URL that vault has no credential for, the outside credential provider when the Host
  * asks it for sessions' credentials (`NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`, Host feature
- * `session-credentials`). The workspace's own credential always wins. The provider's `none` sends
+ * `session-credentials`). The sandbox's own credential always wins. The provider's `none` sends
  * the request without one; a provider that fails refuses it (`credential_unavailable`). OSS holds
- * no OAuth client: a person's own keys live in a workspace's vault or with the provider.
+ * no OAuth client: a person's own keys live in a sandbox's vault or with the provider.
  *
  * Both authorize sites call this: the gateway (`gates/tenant-vaults.ts`, remote MCP servers in
  * the gates service) and the Tenant (`tenant/effects.ts`, the in-process MCP pool
@@ -39,7 +39,7 @@ export interface SessionCredentialSource {
 export const CREDENTIAL_UNAVAILABLE = "credential_unavailable";
 
 /**
- * The credential of one request made for `session`: the answer of its workspace's vault
+ * The credential of one request made for `session`: the answer of its sandbox's vault
  * (`VaultService.authorize`), else the provider's (`source`), when it asks sessions'. A credential
  * with an identity header gets the session owner's subject in it, from the session row: the run
  * token names no owner, so neither the model nor the manifest can change it. A session whose owner

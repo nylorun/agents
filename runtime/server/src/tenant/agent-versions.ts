@@ -1,6 +1,6 @@
 /**
  * An agent version's runtime as a session pins it when it opens (`resolvedRuntime`), and how long
- * a workspace's pod idles. A session keeps the version it pinned: no turn moves it to another.
+ * a sandbox's pod idles. A session keeps the version it pinned: no turn moves it to another.
  */
 import type { EnvironmentRecipe } from "@nylorun/core/contracts";
 import { runtimeOf } from "@nylorun/core/define";

@@ -1,5 +1,5 @@
 // What the network invariant and the red-team suite share (S10): a Tenant with sandboxes
-// enabled on a cluster, one pod workspace made through the Runtime API and
+// enabled on a cluster, one session's pod sandbox made through the Runtime API and
 // joined, a busybox
 // probe pod in the sandbox namespace (under the same NetworkPolicy as every sandbox pod), and
 // tokens minted by the gateway's keys service, as core mints them at join.
@@ -99,8 +99,7 @@ export async function withPodSandbox({ name, context, hostAddress, step }, fn) {
       assert.ok(host && ports.harness && ports.gates && ports.egress, "enable records the host address and pod-facing ports");
       const tenant = await stack.tenant();
 
-      step(`a session on agent net-one (network.allowedHosts ${ALLOWED_HOST}) in workspace net/one`);
-      const sandboxId = "net/one";
+      step(`a session on agent net-one (network.allowedHosts ${ALLOWED_HOST}), with its own sandbox`);
       const put = async (path, body) => {
         const response = await fetch(`${stack.runtimeUrl}${path}`, {
           method: "PUT",
@@ -115,9 +114,13 @@ export async function withPodSandbox({ name, context, hostAddress, step }, fn) {
         harness: {},
         runtime: { kind: "pod", network: { allowedHosts: [ALLOWED_HOST] } },
       });
-      await put(`/v1/workspaces/${encodeURIComponent(sandboxId)}`, {});
-      // The first session with a sandbox gives the workspace its pod.
-      await put("/v1/sessions/net-one", { requestId: "net-one", agent: "net-one", workspace: sandboxId });
+      // The session's sandbox gets its pod; its id is the `sbx` claim of the pod's tokens.
+      await put("/v1/sessions/net-one", { requestId: "net-one", agent: "net-one" });
+      const sandboxResponse = await fetch(`${stack.runtimeUrl}/v1/sessions/net-one/sandbox`, {
+        headers: runtimeHeaders(tenant.key),
+      });
+      assert.ok(sandboxResponse.ok, `GET the session's sandbox: ${sandboxResponse.status}`);
+      const sandboxId = (await sandboxResponse.json()).id;
 
       step("wait for the sandbox pod to run and its engine to join");
       // The row the join wrote: the pod that joined and the host epoch its tokens carry.

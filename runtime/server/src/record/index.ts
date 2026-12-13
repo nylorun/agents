@@ -23,13 +23,18 @@ export {
   type AgentRecordWriter,
 } from "./agent.js";
 export {
-  appendWorkspaceEvent,
-  asWorkspaceEvent,
-  buildWorkspaceEvent,
-  isWorkspaceEventType,
+  appendSandboxRecord,
+  asSandboxEvent,
+  buildSandboxRecord,
+  isSandboxEventType,
+  sandboxIdOf,
   storedTypesOf,
-  type WorkspaceAppendInput,
-} from "./workspace.js";
+  SANDBOX_RECORD_SCHEMA,
+  type SandboxAppendInput,
+  type SandboxRecord,
+  type SandboxRecordPayload,
+  type SandboxRecordType,
+} from "./sandbox.js";
 export {
   appendTenantEvent,
   buildTenantEvent,

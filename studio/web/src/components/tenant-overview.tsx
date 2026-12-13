@@ -28,7 +28,7 @@ export function TenantOverview({
         {waitingForAgents ? <p>No agents yet.</p> : null}
         <p>
           Publish an agent with <code className="font-mono">nylorun apply</code>, then open a
-          session on it. Agents, sessions and their workspaces appear here as you use them. See
+          session on it. Agents, sessions and their sandboxes appear here as you use them. See
           the{" "}
           <a
             className="text-primary underline underline-offset-4"

@@ -73,7 +73,7 @@ describe("a flow is a tool an agent calls", { timeout: 30_000 }, () => {
     // The same flow as the agent's subagent: published, and run as its tool.
     await deploy(runtime.url, headers, lead);
     const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-    const session = await client.createSession({ id: "lead-1", agent: "lead", workspace: "lead", ownerUserId: "user-1" });
+    const session = await client.createSession({ id: "lead-1", agent: "lead", ownerUserId: "user-1" });
     await session.input("go", { idempotencyKey: "m1" });
     let output: unknown;
     for await (const event of session.observe({ follow: true }))

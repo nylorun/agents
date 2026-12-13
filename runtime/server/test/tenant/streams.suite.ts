@@ -270,15 +270,12 @@ export function tenantStreamsSuite(
         manifest = Agent({ id: "bot", name: "Bot" }).build().manifest
       ) {
         const agent = (await deploy(node.url, headers, manifest as AgentSource)).id;
-        expect(
-          (
-            await call(`${node.url}/v1/sessions/${sessionId}`, "PUT", {
-              requestId: `session-${sessionId}`,
-              agent,
-              ownerUserId: "ada",
-            })
-          ).ok
-        ).toBe(true);
+        const response = await call(`${node.url}/v1/sessions/${sessionId}`, "PUT", {
+          requestId: `session-${sessionId}`,
+          agent,
+          ownerUserId: "ada",
+        });
+        expect(response.ok, `${response.status} ${await response.clone().text()}`).toBe(true);
       }
 
       async function command(

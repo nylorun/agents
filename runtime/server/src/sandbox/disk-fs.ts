@@ -195,7 +195,7 @@ export async function putDisk(roots: DiskRoots, puts: readonly DiskPut[]): Promi
   }
 }
 
-/** One disk operation, as core asks it of the workspace that holds the disk. */
+/** One disk operation, as core asks it of the sandbox that holds the disk. */
 export type DiskOp =
   | { readonly list: { readonly maxEntries: number } }
   | { readonly read: { readonly path: string; readonly offset: number; readonly length: number } }

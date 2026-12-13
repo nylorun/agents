@@ -162,7 +162,7 @@ export async function turnEventsOf(
 export interface ListCaller {
   readonly ctx: TenantContext;
   readonly access: SessionAccess;
-  /** The agent (`name` or `name@n`), whose sessions run in many workspaces. */
+  /** The agent (`name` or `name@n`), whose sessions it lists. */
   readonly agentId: string;
 }
 
@@ -201,7 +201,7 @@ export async function listTasks(
   const { turns, total } = await ctx.store.tx((t) =>
     t.listTurns({
       ownerUserId: owner,
-      agentName: parseAgentRef(agentId)?.name ?? agentId,
+      agent: parseAgentRef(agentId)?.name ?? agentId,
       a2a: true,
       ...(params.contextId === undefined
         ? {}

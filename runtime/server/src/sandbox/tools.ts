@@ -44,7 +44,7 @@ export function quote(value: string): string {
 }
 
 /**
- * An absolute path inside the sandbox. Relative paths are relative to the workspace; on a backend
+ * An absolute path inside the sandbox. Relative paths are relative to the sandbox; on a backend
  * whose workspace is not `/workspace`, `/workspace/…` still names it.
  */
 export function resolveSandboxPath(path: string, workspace: string = SANDBOX_WORKSPACE): string {

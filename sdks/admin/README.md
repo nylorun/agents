@@ -63,8 +63,8 @@ Management keys are issued on the Tenant's machine only:
 | `admin.tenant` | `status()`, `seed(request)`, `reset(request)` | `GET /v1/tenant`, `PUT /v1/tenant/config/seed`, `POST /v1/tenant/reset` |
 | `admin.keys` | `list()`, `put(id)`, `delete(id)` | `/v1/tenant/keys…` |
 | `admin.models` | `catalog()`, `providers()`, `get()`, `put(request)`, `select(request)`, `setInputs(request)`, `usage(query)`, `budgets.get()`, `budgets.put(request)` | `/v1/tenant/models`, `/providers`, `/model`, `/model/selection`, `/models/inputs`, `/usage`, `/budgets` |
-| `admin.coverage` | called directly: `admin.coverage({ agent, workspace })`, an agent (`name` or `name@n`) and a workspace's id | `POST /v1/tenant/credential-coverage` |
-| `admin.mcp` | `preview({ url, type?, name?, workspace? })` | `POST /v1/tenant/mcp/preview` |
+| `admin.coverage` | called directly: `admin.coverage({ agent, session })`, an agent (`name` or `name@n`) and a session's id | `POST /v1/tenant/credential-coverage` |
+| `admin.mcp` | `preview({ url, type?, name?, session? })` | `POST /v1/tenant/mcp/preview` |
 | `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
 | `admin.signingKeys` | `list()`, `rotate({ force? })`, `revoke(kid)` | `/v1/tenant/signing-keys…` |
 | `admin.settings` | `sandbox.get()`, `sandbox.put(request)`, `artifacts.get()`, `artifacts.put(request)`, `skills.get()`, `skills.put(request)`, `limits.get()`, `limits.put(request)` | `/v1/tenant/sandbox`, `/v1/tenant/artifacts`, `/v1/tenant/skills`, `/v1/tenant/limits` |
@@ -85,26 +85,26 @@ await admin.keys.delete("backend"); // true when it existed
 ```
 
 Credentials for MCP servers and skills are not the Management
-API's: each workspace has one vault, whose secrets the app writes on the
-Runtime API (`client.workspaces.secrets.put` in
-[`@nylorun/agents`](../agents/README.md), `PUT /v1/workspaces/{id}/secrets/{name}`)
+API's: each session's sandbox has one vault, whose secrets the app writes on the
+Runtime API (`client.secrets.put` in
+[`@nylorun/agents`](../agents/README.md), `PUT /v1/sessions/{id}/secrets/{name}`)
 and never reads back. See "MCP servers" in
 [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), with
 gateway recipes.
 
-`admin.coverage` says what a session of an agent version in a workspace would
-send for each of the version's MCP servers, from the workspace's vault, before
-any session starts: `covered` (with the secret's name and `via`) or `missing`.
+`admin.coverage` says what a session on an agent version would
+send for each of the version's MCP servers, from that session's secrets, before
+its first turn: `covered` (with the secret's name and `via`) or `missing`.
 It reads no secret and calls no server (Host feature `credential-coverage`).
 
 ```ts
-const coverage = await admin.coverage({ agent: "triage", workspace: "projects/acme" });
+const coverage = await admin.coverage({ agent: "triage", session: "acme-triage" });
 if (!coverage.complete)
   for (const entry of coverage.entries) if (entry.status !== "covered") console.log(entry.name, entry.message);
 ```
 
-`admin.mcp.preview` shows what a server offers with a workspace's credential
-for its URL (none without `workspace`), before an agent names it: the
+`admin.mcp.preview` shows what a server offers with a session's credential
+for its URL (none without `session`), before an agent names it: the
 Runtime connects, lists the tools within 15 s and calls none. Each tool has the
 name the model would call it (made with `name`, default from the URL's host),
 its annotations and its input schema's size. A server that answers `401` comes
@@ -112,16 +112,16 @@ back with `authRequired` and its RFC 9728 protected-resource metadata; one that
 cannot be listed rejects with `mcp_preview_failed` (`details.failure`).
 
 ```ts
-const preview = await admin.mcp.preview({ url: "https://mcp.linear.app/mcp", name: "linear", workspace: "projects/acme" });
+const preview = await admin.mcp.preview({ url: "https://mcp.linear.app/mcp", name: "linear", session: "acme-triage" });
 for (const tool of preview.tools) console.log(tool.modelName, tool.schemaBytes);
 if (preview.authRequired) console.log("needs a sign-in:", preview.authRequired.resourceMetadata);
 ```
 
 `admin.settings.sandbox` reads and replaces the Tenant's settings for its
-workspaces' sandboxes (Tenant setting `environments.config`): `limits`
+sessions' sandboxes (Tenant setting `environments.config`): `limits`
 (`network`, `resources`, `defaultResources`, `idle`, `environments`, the most
-workspaces), `lifecycle.deleteAfter` (the retention of the workspaces sessions
-made for themselves), the pods' `lifecycle.stopGrace` and `placement` (`engine.images`
+sandboxes), `lifecycle.deleteAfter` (the retention of sessions not kept, with
+their sandboxes), the pods' `lifecycle.stopGrace` and `placement` (`engine.images`
 is retired: no image carries the engine). `get()` and `put()` answer
 the backend report with the settings twice: `config` is what the Tenant set, in
 exactly the shape `put()` takes and with no defaults, and `effective` is the
@@ -139,12 +139,11 @@ const saved = await admin.settings.sandbox.put({ ...config, limits: { ...config.
 console.log(saved.effective.limits.idle, saved.effective.limits.resources.memoryMiB);
 ```
 
-`admin.tenant.reset({ scope })` takes `sessions` (with the workspaces sessions
-made for themselves), `workspaces` (with their vaults, disks and sessions) or
-`all` (agents included).
+`admin.tenant.reset({ scope })` takes `sessions` (each with its sandbox, disk
+and secrets) or `all` (agents included).
 
-`admin.tenant.exportWorkspaceEvents({ after?, types? })` pages every
-workspace's events (`GET /v1/tenant/workspace-events`) until it is caught up.
+`admin.tenant.exportSandboxEvents({ after?, types? })` pages every session
+sandbox's events (`GET /v1/tenant/sandbox-events`) until it is caught up.
 
 `admin.models.usage({ scope, id?, period? })` totals the Tenant's model calls
 for the Tenant, the sessions of one agent (`scope: "manifest"`, `id` its name)
@@ -170,7 +169,7 @@ or effect outcome in the record), `modelCallBytes`, `modelFileBytes`,
 harness writes, a count). The Runtime's own: request bodies and inline files
 (`requestBodyBytes`, `inlineFileBytes`), `messageParts`, page sizes (`pageItems`,
 `exportPageItems`, `environmentEventItems`), `a2aWaitMs`, `errorExcerptChars`,
-`traceContentBytes`, a workspace's metadata, an agent's setup and input files
+`traceContentBytes`, a session's metadata, an agent's setup and input files
 (`environmentLabels`, `environmentSetupCommands`, `environmentFiles`,
 `environmentFilesPerEntry`, `environmentSecretSlots`, `setupCommandChars`,
 `setupCommandMs`, `setupOutputChars`, `setupReasonChars`, `setupCommandExcerptChars`,

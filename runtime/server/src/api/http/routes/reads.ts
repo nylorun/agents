@@ -3,18 +3,17 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import {
   SESSION_STATUSES,
-  WORKSPACE_EVENT_TYPES,
+  SANDBOX_EVENT_TYPES,
   type AgentEvent,
   type AgentEventType,
-  type WorkspaceEvent,
-  type WorkspaceEventType,
+  type SandboxEventType,
 } from "@nylorun/core/contracts";
 import {
   SessionManifestView,
   SessionUsageTotals,
   ModelCallsPage,
   ModelCallExportPage,
-  WorkspaceEventsExport,
+  SandboxEventsExport,
   TurnEndsExport,
   ToolCallsPage,
   TurnTrace,
@@ -27,7 +26,7 @@ import { readRuntimeLimits } from "../../../tenant/runtime-limits.js";
 import type { SessionFilters } from "../../../reads/types.js";
 import type { TenantEnv } from "../app.js";
 import { tenantRoute } from "../define.js";
-import { asWorkspaceEvent, storedTypesOf } from "../../../record/index.js";
+import { asSandboxEvent, sandboxIdOf, storedTypesOf, type SandboxRecord } from "../../../record/index.js";
 import { jsonResponse } from "../respond.js";
 
 /** A page's `limit`, held to the Tenant's Runtime limit `pageItems` (`pageSize`). */
@@ -80,8 +79,8 @@ export async function sessionPage(
   ctx: TenantEnv["Bindings"]["tenant"],
   scope: TenantEnv["Variables"]["scope"],
   query: Record<string, string>,
-  /** Filters beside the query's: the workspace, and metadata. */
-  more: Pick<SessionFilters, "workspaceId" | "metadata"> = {},
+  /** Filters beside the query's: metadata. */
+  more: Pick<SessionFilters, "metadata"> = {},
 ) {
   const { limit, cursor, ...filters } = parseQuery(sessionPageQuery, query);
   if (limit === undefined) return fail(400, "Pagination requires limit");
@@ -302,51 +301,56 @@ export function readRoutes(api: OpenAPIHono<TenantEnv>): void {
       return jsonResponse(200, await readStoreOf(c.env.tenant).exportTurnEnds(q.after, limit));
     },
   );
-  const agentEventsQuery = exportQuery
+  const sandboxEventsQuery = exportQuery
     .extend({
       types: z
         .string()
         .optional()
         .meta({
-          description: "Only these event types, comma-separated (`workspace.resumed,workspace.suspended`)",
+          description: "Only these event types, comma-separated (`sandbox.resumed,sandbox.suspended`)",
         }),
     })
     .strict();
-  // Every workspace's lifecycle events, for an operator's meter or audit:
+  // Every sandbox's lifecycle events, for an operator's meter or audit:
   // a management key, as itself.
   tenantRoute(
     api,
     { credentials: ["management"], scopes: "never" },
     {
       method: "get",
-      path: "/v1/tenant/workspace-events",
+      path: "/v1/tenant/sandbox-events",
       tags: ["Tenant"],
-      summary: "Export every workspace's events in safe transaction order",
+      summary: "Export every sandbox's events in safe transaction order",
       description:
-        "Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
-      request: { query: agentEventsQuery },
+        "Every session sandbox's lifecycle events (the events of `GET /v1/sessions/{sessionId}/sandbox/events`), each naming the session that owns the sandbox, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none. A sandbox's awake time starts at `sandbox.resumed` and ends at the same session's next `sandbox.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. `next` is bound to `types`: read on with the same filter.",
+      request: { query: sandboxEventsQuery },
       responses: {
         200: {
           description: "A resumable page of events",
-          content: { "application/json": { schema: WorkspaceEventsExport } },
+          content: { "application/json": { schema: SandboxEventsExport } },
         },
         400: { description: "An unknown event type, or a cursor read with other types (`invalid_request`, `cursor_invalid`)" },
       },
     },
     async (c) => {
-      const q = parseQuery(agentEventsQuery, c.req.query());
+      const q = parseQuery(sandboxEventsQuery, c.req.query());
       const types = q.types?.split(",").map((type) => type.trim()).filter(Boolean);
-      const known: readonly string[] = WORKSPACE_EVENT_TYPES;
+      const known: readonly string[] = SANDBOX_EVENT_TYPES;
       const unknown = types?.find((type) => !known.includes(type));
-      if (unknown !== undefined) fail(400, `types: ${unknown} is not a workspace event type`);
+      if (unknown !== undefined) fail(400, `types: ${unknown} is not a sandbox event type`);
       const limit = await pageSize(c.env.tenant, q.limit, { fallback: EXPORT_PAGE_DEFAULT, name: "exportPageItems" });
-      // The stream stores them under their Agent names (`record/workspace.ts`).
-      const stored = types?.length ? storedTypesOf(types as WorkspaceEventType[]) : undefined;
+      // The stream stores them under their older names (`record/sandbox.ts`).
+      const stored = types?.length ? storedTypesOf(types as SandboxEventType[]) : undefined;
       const page = await readStoreOf(c.env.tenant).exportAgentEvents(q.after, stored as AgentEventType[] | undefined, limit);
-      const events = page.events as (AgentEvent | WorkspaceEvent)[];
+      const events = page.events as (AgentEvent | SandboxRecord)[];
+      const ids = [...new Set(events.map(sandboxIdOf))];
+      const owners = await c.env.tenant.store.tx((t) => t.sandboxSessions(ids));
       return jsonResponse(200, {
         ...page,
-        events: events.flatMap((event) => asWorkspaceEvent(event) ?? []),
+        events: events.flatMap((event) => {
+          const sessionId = owners.get(sandboxIdOf(event));
+          return sessionId === undefined ? [] : (asSandboxEvent(event, sessionId) ?? []);
+        }),
       });
     },
   );

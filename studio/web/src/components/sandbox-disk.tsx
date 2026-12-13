@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
-import type { WorkspaceView as AgentView } from "@nylorun/agents";
+import type { SandboxView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { date, otherSessionsNote } from "@/components/workspaces";
+import { date } from "@/components/sandbox-parts";
+import { othersOnItNote } from "@/sandbox-list";
 import { useArtifactSelection } from "@/components/artifacts";
-import { ArtifactSheet } from "@/components/workspace-files";
+import { ArtifactSheet } from "@/components/sandbox-files";
 import {
   ActionMenu,
   EmptyRow,
@@ -31,30 +32,30 @@ const bytes = (n: number) =>
         : `${(n / 1024 ** 3).toFixed(2)} GiB`;
 
 /**
- * A workspace's disk versions (Host feature `environment-disk-versions`): keep one between turns
+ * A session's disk versions (Host feature `environment-disk-versions`): keep one between turns
  * (the toolbar's ⋯), and from each row's ⋯ browse its files, put it back or delete it. The
- * versions are versions of one folder artifact the workspace owns, read through `/v1/artifacts`;
+ * versions are versions of one folder artifact its sandbox owns, read through `/v1/artifacts`;
  * a row opens it in the artifact inspector on the right.
  */
-export function WorkspaceDisk({
+export function SandboxDisk({
   tenantId,
-  agent,
+  sandbox,
   onChanged,
 }: {
   tenantId: string;
-  agent: AgentView;
+  sandbox: SandboxView;
   onChanged: () => void;
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
-  const id = agent.id;
+  const id = sandbox.session;
   const selection = useArtifactSelection("disk");
-  const load = useCallback((signal: AbortSignal) => sdk.workspaces.versions(id, { signal }), [sdk, id]);
+  const load = useCallback((signal: AbortSignal) => sdk.sandboxes.versions(id, { signal }), [sdk, id]);
   const read = useRead(load);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const operation = agent.disk?.operation ?? undefined;
-  const others = otherSessionsNote(agent);
+  const operation = sandbox.disk?.operation ?? undefined;
+  const others = othersOnItNote(sandbox);
 
   async function run(work: () => Promise<string | undefined>) {
     setActing(true);
@@ -74,7 +75,7 @@ export function WorkspaceDisk({
   }
   const snapshot = () =>
     run(async () => {
-      const kept = await sdk.workspaces.snapshot(id);
+      const kept = await sdk.sandboxes.snapshot(id);
       return kept.unchanged
         ? `The disk had not changed: version ${kept.version} is the latest.`
         : `Kept version ${kept.version}: ${kept.files.toLocaleString()} entries, ${bytes(kept.bytes)} (${bytes(kept.storedBytes)} stored) in ${kept.durationMs} ms.`;
@@ -84,14 +85,14 @@ export function WorkspaceDisk({
       if (
         !window.confirm(
           `Restore version ${version} of ${id}'s disk? ${
-            agent.kind === "pod"
+            sandbox.kind === "pod"
               ? "The pod gets a new volume seeded with it; the next turn waits for it."
-              : "The workspace is replaced with it."
+              : "The disk is replaced with it."
           } What the disk holds now is lost unless a version keeps it.${others}`,
         )
       )
         return undefined;
-      const restored = await sdk.workspaces.restore(id, version);
+      const restored = await sdk.sandboxes.restore(id, version);
       return restored.status === "done"
         ? `Restored version ${restored.restored}.`
         : `Restoring version ${restored.restored}: the next turn waits until the new volume is seeded.`;
@@ -99,7 +100,7 @@ export function WorkspaceDisk({
   const remove = (version: number) =>
     run(async () => {
       if (!window.confirm(`Delete version ${version} of ${id}'s disk? This cannot be undone.`)) return undefined;
-      await sdk.workspaces.deleteVersion(id, version);
+      await sdk.sandboxes.deleteVersion(id, version);
       if (selection.id && selection.version === version) selection.update({ selected: null, version: null, file: null });
       return `Deleted version ${version}.`;
     });

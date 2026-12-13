@@ -5,8 +5,8 @@
  * and whether the vault holds a value), and a trigger's schedule in words. No React here, so
  * `scripts/agent-spec.test.mjs` runs it without a browser.
  */
-import type { AgentSecretView, WorkspaceView as AgentView } from "@nylorun/agents";
-import type { WorkspaceTab } from "@/agent-path";
+import type { AgentSecretView, SandboxView } from "@nylorun/agents";
+import type { SandboxTab } from "@/agent-path";
 import { SANDBOX_TOOLS, manifestView, pluginText, type PluginLabel } from "./manifest/model.ts";
 import { isWorkflowManifest, type WorkflowManifest } from "./workflow/types.ts";
 
@@ -31,7 +31,7 @@ export type SpecRow = {
   /** The part of the manifest it comes from, as the panel shows it. */
   json: unknown;
   /** The tab that holds it, when one does: the panel links there. */
-  tab?: WorkspaceTab;
+  tab?: SandboxTab;
 };
 
 export type SpecSection = {
@@ -102,9 +102,9 @@ export type VaultRow = {
   rotatedAt?: string;
 };
 
-/** The secret slots a workspace's sandbox declares: those of the agent version it was last pointed at. */
-function slotsOf(agent: Pick<AgentView, "sandbox">, held: ReadonlyMap<string, unknown>) {
-  const declared = isRecord(agent.sandbox?.secrets) ? (agent.sandbox.secrets as Record<string, unknown>) : {};
+/** The secret slots a session's sandbox declares: those of the agent version it was last pointed at. */
+function slotsOf(sandbox: Pick<SandboxView, "recipe">, held: ReadonlyMap<string, unknown>) {
+  const declared = isRecord(sandbox.recipe?.secrets) ? (sandbox.recipe.secrets as Record<string, unknown>) : {};
   return Object.entries(declared).map(([name, slot]) => ({
     name,
     type: isRecord(slot) && typeof slot.type === "string" ? slot.type : "environment_secret",
@@ -114,18 +114,18 @@ function slotsOf(agent: Pick<AgentView, "sandbox">, held: ReadonlyMap<string, un
 }
 
 /**
- * The Vault's rows: each slot the agent version its sandbox was last pointed at declares, with
- * its binding and whether the vault holds a value; then any secret the vault holds that no slot
+ * The Secrets rows: each slot the agent version its sandbox was last pointed at declares, with
+ * its binding and whether the session's secrets hold a value; then any secret held that no slot
  * declares, which can only be deleted.
  */
 export function vaultRows(
-  agent: Pick<AgentView, "sandbox">,
+  sandbox: Pick<SandboxView, "recipe">,
   secrets: readonly AgentSecretView[],
   harness?: unknown,
 ): VaultRow[] {
-  const declared = isRecord(agent.sandbox?.secrets) ? (agent.sandbox.secrets as Record<string, unknown>) : {};
+  const declared = isRecord(sandbox.recipe?.secrets) ? (sandbox.recipe.secrets as Record<string, unknown>) : {};
   const held = new Map(secrets.map((secret) => [secret.name, secret]));
-  const slots = slotsOf(agent, held);
+  const slots = slotsOf(sandbox, held);
   const rows: VaultRow[] = slots.map((slot) => {
     const binding = isRecord(declared[slot.name]) ? (declared[slot.name] as Json) : {};
     const secret = held.get(slot.name);
@@ -274,7 +274,7 @@ function harnessSections(harness: Json, add: Add): void {
               : `Code${tool.description ? ` · ${tool.description}` : ""}`,
         // Approval's note, when there is one, takes the place of the credential's, as before.
         ...notes(fromPlugin(tool.plugin), tool.approval ? "each call waits for approval" : typeof raw.credential === "string" && `uses ${raw.credential}`),
-        ...(typeof raw.credential === "string" ? { tab: "vault" as const } : {}),
+        ...(typeof raw.credential === "string" ? { tab: "secrets" as const } : {}),
         json: raw,
       };
     }),
@@ -293,7 +293,7 @@ function harnessSections(harness: Json, add: Add): void {
         mono: true,
         value: skill.description ?? skill.files.join(", "),
         ...notes(fromPlugin(skill.plugin), reads.length > 0 && `reads ${reads.join(", ")}`),
-        ...(reads.length ? { tab: "vault" as const } : {}),
+        ...(reads.length ? { tab: "secrets" as const } : {}),
         json: skills[skill.name] ?? skill,
       };
     }),
@@ -316,7 +316,7 @@ function harnessSections(harness: Json, add: Add): void {
           server.approval && "each call waits for approval",
           typeof raw.credential === "string" && `uses ${raw.credential}`,
         ),
-        ...(typeof raw.credential === "string" ? { tab: "vault" as const } : {}),
+        ...(typeof raw.credential === "string" ? { tab: "secrets" as const } : {}),
         json: raw,
       };
     }),
@@ -344,13 +344,13 @@ type Limits = {
 /** What the runtime section rows read: the Agent's runtime, or a manifest version's. */
 type RuntimeInput = {
   kind: string;
-  runtime: Pick<NonNullable<AgentView["sandbox"]>, "image" | "resources" | "storage" | "network" | "lifecycle" | "setup" | "files">;
+  runtime: Pick<NonNullable<SandboxView["recipe"]>, "image" | "resources" | "storage" | "network" | "lifecycle" | "setup" | "files">;
   /** The version's runtime section, for its triggers and self-wake. */
   doc: Json;
   slots: { name: string; type: string; required: boolean; set?: boolean }[];
   limits?: Limits;
-  /** The workspace it describes: its compute state becomes a note. */
-  agent?: Pick<AgentView, "compute">;
+  /** The sandbox it describes: its compute state becomes a note. */
+  agent?: Pick<SandboxView, "compute">;
 };
 
 /** The runtime section: compute, lifecycle, network, setup, vault slots, triggers and limits. */
@@ -452,7 +452,7 @@ function runtimeSections({ kind, runtime, doc, slots, limits, agent }: RuntimeIn
             ? { note: binding.description }
             : {}
           : { note: slot.set ? "Set" : "Not set", tone: slot.set ? ("ok" as const) : ("warn" as const) }),
-        tab: "vault" as const,
+        tab: "secrets" as const,
         json: { [slot.name]: declared[slot.name] ?? { type: slot.type } },
       };
     }),

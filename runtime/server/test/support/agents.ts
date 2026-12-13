@@ -1,8 +1,9 @@
 /**
- * Agents and workspaces over the Runtime API, for tests: publish a loop manifest (what an SDK
+ * Agents and their sessions over the Runtime API, for tests: publish a loop manifest (what an SDK
  * builder makes: agent manifest v7's shape, or a workflow manifest v3) as an agent manifest v8
- * with a runtime section at `/v1/agents/{name}`, and make a workspace (`/v1/workspaces/{id}`), so
- * a session can open on the agent in it (`PUT /v1/sessions/{id}` with `agent` and `workspace`).
+ * with a runtime section at `/v1/agents/{name}`, and open sessions on it (`PUT /v1/sessions/{id}`
+ * with `agent`). Each session has a sandbox of its own (protocol 21), so the secrets a test gives
+ * `deploy` are kept here and written into each session's sandbox as `openSession` opens it.
  */
 import { expect } from "vitest";
 import { harnessSectionOf, lowerManifestV9 } from "@nylorun/core/define";
@@ -134,27 +135,81 @@ export async function storeVersion(tenant: StoredTenant, manifest: AgentManifest
   );
 }
 
+/** What `deploy` was given for an agent, for each session `openSession` opens on it, by URL and id. */
+interface Deployed {
+  /** Deployed under the agent's own name: sessions on the agent get its secrets. */
+  readonly byName?: boolean;
+  /** The agent's name, when `deploy` made it. */
+  readonly agent?: string;
+  readonly owner?: string;
+  readonly labels?: Record<string, string>;
+  readonly secrets: Map<string, SecretBody>;
+}
+const deployed = new Map<string, Deployed>();
+const deployedKey = (url: string, id: string) => `${url}|${id.split("@")[0]}`;
+
 /**
- * `PUT /v1/workspaces/{id}` with the owner and the labels as metadata: the status and the answer.
- * The manifest is the sessions' to name.
+ * Sessions opened on an agent `deploy` kept secrets for, by any path (`openSession`, the SDK's
+ * `createSession`, a raw `PUT /v1/sessions/{id}`), get those secrets in their sandbox before the
+ * open returns: `fetch` is wrapped once, for this test file, to write them with the caller's own
+ * headers. Only an agent deployed under its own name is matched; `writeDeployedSecrets` writes
+ * those of another id.
+ */
+let wrapped = false;
+function writeSecretsOnOpen(): void {
+  if (wrapped) return;
+  wrapped = true;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await original(input, init);
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const match = /^(.*)\/v1\/sessions\/([^/?]+)$/.exec(url);
+    if (!match || (init?.method ?? "GET").toUpperCase() !== "PUT" || response.status !== 200 || typeof init?.body !== "string")
+      return response;
+    let agent: unknown;
+    try {
+      agent = (JSON.parse(init.body) as { agent?: unknown }).agent;
+    } catch {
+      return response;
+    }
+    const kept = typeof agent === "string" ? deployed.get(deployedKey(match[1]!, agent)) : undefined;
+    if (!kept?.byName || kept.secrets.size === 0) return response;
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    for (const [name, secret] of kept.secrets) {
+      const written = await original(`${match[1]}/v1/sessions/${match[2]}/secrets/${encodeURIComponent(name)}`, {
+        method: "PUT",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(secret),
+      });
+      if (written.status !== 200) throw new Error(`writing deployed secret ${name} failed: ${await written.text()}`);
+    }
+    return response;
+  };
+}
+// Wrapped as this module loads, before any test makes a client that keeps `fetch`.
+writeSecretsOnOpen();
+
+/**
+ * Notes an agent's owner and labels for the sessions a test opens on it (each session has
+ * its own sandbox): a 200 with what was kept. The manifest is the sessions' to name.
  */
 export async function writeAgent(
   url: string,
-  headers: Record<string, string>,
+  _headers: Record<string, string>,
   id: string,
   body: PutAgentRequest,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const sent = {
-    ...(body.requestId === undefined ? {} : { requestId: body.requestId }),
+  const prior = deployed.get(deployedKey(url, id));
+  deployed.set(deployedKey(url, id), {
+    ...(prior?.byName ? { byName: true } : {}),
     ...(body.owner === undefined ? {} : { owner: body.owner }),
-    ...(body.labels === undefined ? {} : { metadata: body.labels }),
-  };
-  const response = await fetch(`${url}/v1/workspaces/${encodeURIComponent(id)}`, {
-    method: "PUT",
-    headers,
-    body: JSON.stringify(sent),
+    ...(body.labels === undefined ? {} : { labels: body.labels }),
+    secrets: prior?.secrets ?? new Map(),
   });
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  return {
+    status: 200,
+    body: { id, ...(body.owner === undefined ? {} : { owner: body.owner }), labels: body.labels ?? {} },
+  };
 }
 
 /** `writeAgent`, expecting a 200; the Agent. */
@@ -174,7 +229,7 @@ export interface DeployOptions extends ManifestOptions {
   id?: string;
   owner?: string;
   labels?: Record<string, string>;
-  /** Secrets to write into the Agent's vault once it exists, by name. */
+  /** Secrets to write into each session's sandbox as `openSession` opens it, by name. */
   secrets?: Record<string, SecretBody>;
   /**
    * Insert the version into this Tenant's store (`storeVersion`) rather than save it: for a
@@ -184,9 +239,9 @@ export interface DeployOptions extends ManifestOptions {
 }
 
 /**
- * Saves `source` as an agent manifest and makes an Agent from it (tracking the manifest), with
- * `secrets` written into its vault: what a test needs before `PUT /v1/sessions/{id}` names the
- * Agent. Both calls are get-or-create, so a test may deploy the same agent again.
+ * Saves `source` as an agent manifest, and keeps `secrets` for the sessions `openSession` opens
+ * on it: what a test needs before `PUT /v1/sessions/{id}` names the agent. A test may deploy the
+ * same agent again.
  */
 export async function deploy(
   url: string,
@@ -202,52 +257,112 @@ export async function deploy(
     ...(options.owner === undefined ? {} : { owner: options.owner }),
     ...(options.labels === undefined ? {} : { labels: options.labels }),
   });
+  const key = deployedKey(url, options.id ?? manifest.name);
+  deployed.set(key, {
+    ...deployed.get(key)!,
+    agent: manifest.name,
+    ...((options.id ?? manifest.name) === manifest.name ? { byName: true } : {}),
+  });
   for (const [name, body] of Object.entries(options.secrets ?? {})) await putSecret(url, headers, agent.id, name, body);
   return agent;
 }
 
-/** `PUT /v1/workspaces/{id}/secrets/{name}`: the status and the answer. */
+/**
+ * `PUT /v1/sessions/{id}/secrets/{name}`: the status and the answer. `id` may name an agent
+ * `deploy` made rather than a session: the secret is then kept for the sessions opened on it
+ * (a 200 with `{ kept: true }`).
+ */
 export async function writeSecret(
   url: string,
   headers: Record<string, string>,
-  agentId: string,
+  sessionId: string,
   name: string,
   body: SecretBody,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(
-    `${url}/v1/workspaces/${encodeURIComponent(agentId)}/secrets/${encodeURIComponent(name)}`,
+    `${url}/v1/sessions/${encodeURIComponent(sessionId)}/secrets/${encodeURIComponent(name)}`,
     { method: "PUT", headers, body: JSON.stringify(body) },
   );
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  const answer = (await response.json()) as Record<string, unknown>;
+  const agent = deployed.get(deployedKey(url, sessionId));
+  if (response.status === 404 && agent !== undefined) {
+    agent.secrets.set(name, body);
+    return { status: 200, body: { name, kept: true } };
+  }
+  return { status: response.status, body: answer };
 }
 
 /** `writeSecret`, expecting a 200. */
 export async function putSecret(
   url: string,
   headers: Record<string, string>,
-  agentId: string,
+  sessionId: string,
   name: string,
   body: SecretBody,
 ): Promise<Record<string, unknown>> {
-  const written = await writeSecret(url, headers, agentId, name, body);
+  const written = await writeSecret(url, headers, sessionId, name, body);
   expect(written.status, JSON.stringify(written.body)).toBe(200);
   return written.body;
 }
 
 /**
- * `PUT /v1/sessions/{id}` on agent `agent` for `ownerUserId`: the response. `workspace` (default
- * the same id, as `deploy` makes it) is where it runs.
+ * `PUT /v1/sessions/{id}` on agent `agent` for `ownerUserId`: the response. When it opens, the
+ * secrets `deploy` kept for the agent are written into the session's sandbox.
  */
-export function openSession(
+export async function openSession(
   url: string,
   headers: Record<string, string>,
   id: string,
-  body: { agent: string; workspace?: string; ownerUserId: string; info?: Record<string, unknown>; requestId?: string },
+  body: {
+    agent: string;
+    ownerUserId: string;
+    info?: Record<string, unknown>;
+    requestId?: string;
+    metadata?: Record<string, string>;
+    keep?: boolean;
+  },
 ): Promise<Response> {
-  body = { workspace: body.agent, ...body };
-  return fetch(`${url}/v1/sessions/${encodeURIComponent(id)}`, {
+  const response = await fetch(`${url}/v1/sessions/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers,
     body: JSON.stringify({ requestId: `open-${id}`, ...body }),
   });
+  if (response.status !== 200) return response;
+  // Under its own name, the wrapped `fetch` wrote them already.
+  if (!deployed.get(deployedKey(url, body.agent))?.byName) await writeDeployedSecrets(url, headers, id, body.agent);
+  return response;
+}
+
+/** Writes the secrets `deploy` kept for `agent` into session `sessionId`'s sandbox. */
+export async function writeDeployedSecrets(
+  url: string,
+  headers: Record<string, string>,
+  sessionId: string,
+  agent: string,
+): Promise<void> {
+  for (const [name, secret] of deployed.get(deployedKey(url, agent))?.secrets ?? []) {
+    const written = await fetch(
+      `${url}/v1/sessions/${encodeURIComponent(sessionId)}/secrets/${encodeURIComponent(name)}`,
+      { method: "PUT", headers, body: JSON.stringify(secret) },
+    );
+    expect(written.status, await written.clone().text()).toBe(200);
+  }
+}
+
+/**
+ * A session on what `deploy` made as `id` (its agent, with the secrets kept for `id` written into
+ * its sandbox), opened once per URL and id: where a test reads and writes those secrets now that
+ * each session has its own. Its id.
+ */
+export async function sessionFor(url: string, headers: Record<string, string>, id: string): Promise<string> {
+  const sessionId = `secrets-${id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  const agent = deployed.get(deployedKey(url, id))?.agent ?? id;
+  const opened = await fetch(`${url}/v1/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PUT",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ requestId: `open-${sessionId}`, agent, ownerUserId: "application" }),
+  });
+  expect(opened.status, await opened.clone().text()).toBe(200);
+  if (!deployed.get(deployedKey(url, id))?.byName) await writeDeployedSecrets(url, headers, sessionId, id);
+  return sessionId;
 }

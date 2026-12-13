@@ -270,7 +270,7 @@ it("refuses a body past the per-file cap mid-stream and stores nothing; then the
   expect(view.usedBytes).toBe(1000);
 });
 
-it("holds a workspace's artifacts to its version's limits, within the Tenant's", async () => {
+it("holds a sandbox's artifacts to its version's limits, within the Tenant's", async () => {
   const runtime = await boot();
   const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
   const save = (name: string, limits: RuntimeSection["limits"]) =>
@@ -283,9 +283,9 @@ it("holds a workspace's artifacts to its version's limits, within the Tenant's",
   );
   expect((await save("small", { artifacts: { fileBytes: 600, totalBytes: 1000 } })).status).toBe(200);
   await putAgent(runtime.url, json, "small", {} as never);
-  // The workspace takes the limits of the version a session in it runs.
+  // The session's sandbox takes the limits of the version the session runs.
   expect((await open(runtime.url, json, "s1", { agent: "small", ownerUserId: "ada" })).ok).toBe(true);
-  const small = (await (await fetch(`${runtime.url}/v1/workspaces/small`, { headers: json })).json()) as { limits: unknown };
+  const small = (await (await fetch(`${runtime.url}/v1/sessions/s1/sandbox`, { headers: json })).json()) as { limits: unknown };
   expect(small.limits).toEqual({
     artifacts: { fileBytes: 600, totalBytes: 1000 },
     skills: { totalBytes: 2 * 1024 ** 3 },
@@ -297,7 +297,7 @@ it("holds a workspace's artifacts to its version's limits, within the Tenant's",
   await openSession(runtime, "s2", "ada", "plain");
   await openSession(runtime, "s3");
 
-  // Past the workspace's file limit, then its total: 600 and 400 fit, one more byte does not.
+  // Past the sandbox's file limit, then its total: 600 and 400 fit, one more byte does not.
   const big = await upload(runtime, "name=a.bin&sessionId=s1", new Uint8Array(601));
   expect(big.status).toBe(413);
   expect(await big.json()).toMatchObject({ code: "limit_exceeded", details: { limitBytes: 600 } });
@@ -306,27 +306,27 @@ it("holds a workspace's artifacts to its version's limits, within the Tenant's",
   const full = await upload(runtime, "name=c.bin&sessionId=s1", new Uint8Array(1));
   expect(full.status).toBe(413);
   expect(await full.json()).toMatchObject({
-    message: "Workspace small's artifacts hold 1000 of 1000 bytes; delete some first",
+    message: expect.stringMatching(/^Sandbox sbx_\w+'s artifacts hold 1000 of 1000 bytes; delete some first$/),
     details: { limitBytes: 1000 },
   });
 
-  // Another workspace, one of kind none and the Tenant's own artifacts: the Tenant's limits.
+  // Another session's sandbox, one of kind none and the Tenant's own artifacts: the Tenant's limits.
   await uploaded(await upload(runtime, "name=d.bin&sessionId=s2", new Uint8Array(601)));
   await uploaded(await upload(runtime, "name=e.bin&sessionId=s3", new Uint8Array(601)));
   await uploaded(await upload(runtime, "name=f.bin", new Uint8Array(601)));
 
-  // A Tenant that lowers its limit lowers it for every workspace, whatever its version says.
+  // A Tenant that lowers its limit lowers it for every sandbox, whatever its version says.
   await fetch(`${runtime.url}/v1/tenant/artifacts`, {
     method: "PUT",
     headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
     body: JSON.stringify({ limits: { fileBytes: 100 } }),
   });
-  const viewed = (await (await fetch(`${runtime.url}/v1/workspaces/small`, { headers: auth })).json()) as {
+  const viewed = (await (await fetch(`${runtime.url}/v1/sessions/s1/sandbox`, { headers: auth })).json()) as {
     limits: unknown;
-    sandbox: { limits?: unknown };
+    recipe: { limits?: unknown };
   };
   expect(viewed.limits).toMatchObject({ artifacts: { fileBytes: 100, totalBytes: 1000 }, skills: { totalBytes: 2 * 1024 ** 3 } });
-  expect(viewed.sandbox.limits).toEqual({ artifacts: { fileBytes: 600, totalBytes: 1000 } });
+  expect(viewed.recipe.limits).toEqual({ artifacts: { fileBytes: 600, totalBytes: 1000 } });
   expect((await upload(runtime, "name=g.bin&sessionId=s2", new Uint8Array(101))).status).toBe(413);
 });
 

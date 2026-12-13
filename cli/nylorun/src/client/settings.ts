@@ -24,7 +24,7 @@ export const settingsUsage = `  budgets [get | put <file|->] [--tenant <name>]
   tool-policy [get | put <file|->] [--tenant <name>]
                                       the Tool Gate's rules; put replaces them all
   settings sandbox [get | put <file|->] [--tenant <name>]
-                                      the workspaces' sandboxes: limits, stop grace, retention,
+                                      the sessions' sandboxes: limits, stop grace, retention,
                                       placement; put takes get's output back
   settings artifacts [get | put <file|->] [--tenant <name>]
                                       the artifact store's limits
@@ -32,10 +32,10 @@ export const settingsUsage = `  budgets [get | put <file|->] [--tenant <name>]
                                       the most bytes one skill may hold
   settings limits [get | put <file|->] [--tenant <name>]
                                       the Runtime limits: sizes, counts and deadlines (record
-                                      entries, request bodies, workspaces, model calls, tools)
-  coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]
-                                      which secret of workspace <id>'s vault each MCP server of
-                                      the agent would get in a session there`;
+                                      entries, request bodies, sandboxes, model calls, tools)
+  coverage --agent <name>[@<n>] --session <id> [--tenant <name>] [--json]
+                                      which of session <id>'s secrets each MCP server of the
+                                      agent would get in that session`;
 
 const usageError = (message = `Usage:\n${settingsUsage}`) => new CliError(message, 2);
 
@@ -133,29 +133,29 @@ export async function settingsCommand(deps: StackDeps, args: readonly string[]):
   throw usageError(usageLinesOf(settingsUsage, "settings"));
 }
 
-const COVERAGE_USAGE = "nylorun tenant coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]";
+const COVERAGE_USAGE = "nylorun tenant coverage --agent <name>[@<n>] --session <id> [--tenant <name>] [--json]";
 
 /**
- * `nylorun tenant coverage`: which secret of workspace `--workspace`'s vault each remote MCP
- * server of agent version `--agent` would get in a session there. It reads no secret and calls
+ * `nylorun tenant coverage`: which of session `--session`'s secrets each remote MCP server of
+ * agent version `--agent` would get in that session. It reads no secret and calls
  * no server.
  */
 export async function coverageCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
-  if (args.includes("--environment"))
-    throw usageError("--environment was removed: pass the agent, --agent <name>, and the workspace whose vault its sessions use, --workspace <id>.");
-  const flags = parseStackFlags(args, { booleans: ["--json"], values: ["--tenant", "--agent", "--workspace"] }, COVERAGE_USAGE);
+  if (args.includes("--environment") || args.includes("--workspace"))
+    throw usageError("Pass the agent, --agent <name>, and the session whose secrets it would use, --session <id>: each session owns its sandbox and secrets.");
+  const flags = parseStackFlags(args, { booleans: ["--json"], values: ["--tenant", "--agent", "--session"] }, COVERAGE_USAGE);
   const agent = flags.values.get("--agent");
-  const workspace = flags.values.get("--workspace");
-  if (flags.rest.length || agent === undefined || workspace === undefined) throw usageError(`Usage: ${COVERAGE_USAGE}`);
+  const session = flags.values.get("--session");
+  if (flags.rest.length || agent === undefined || session === undefined) throw usageError(`Usage: ${COVERAGE_USAGE}`);
   const admin = managementClient(deps, await connect(deps, "management", flags.values.get("--tenant")));
-  const coverage = await admin.coverage({ agent, workspace });
+  const coverage = await admin.coverage({ agent, session });
   if (flags.booleans.has("--json")) {
     printJson(deps, coverage);
     return 0;
   }
   const missing = coverage.entries.filter((entry) => entry.status === "missing").length;
   deps.out(
-    `${coverage.agent.name}@${coverage.agent.version} in workspace ${coverage.workspace}: ${
+    `${coverage.agent.name}@${coverage.agent.version} in session ${coverage.session}: ${
       coverage.complete ? "every credential is covered" : `${missing} of ${coverage.entries.length} missing`
     }`,
   );

@@ -92,7 +92,7 @@ describe("a flow agent as a subagent, end to end", { timeout: 30_000 }, () => {
     const flow = await client.session(flowSession).inspect();
     // It runs in the parent's workspace, on the parent's agent version; its loop is the flow's.
     const parent = await session.inspect();
-    expect(flow).toMatchObject({ workspace: parent.workspace, agent: { name: "lead", version: 1 }, status: "completed" });
+    expect(flow).toMatchObject({ agent: { name: "lead", version: 1 }, status: "completed" });
     const pinned = (await (
       await fetch(`${tenant.url}/v1/sessions/${flowSession}/manifest`, { headers: tenant.headers() })
     ).json()) as { manifest: { id: string; kind?: string } };

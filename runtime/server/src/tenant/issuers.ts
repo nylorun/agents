@@ -359,10 +359,9 @@ export async function verifyIssuerToken(
     issuer: config.name,
     subject,
     scopes: scopesOf(config, payload),
-    // The agents' names it opens sessions on, and the workspaces it reaches besides its own: `*`
-    // reaches every one; no grant reaches none.
+    // The agents' names it opens sessions on and reaches its subject's sessions of: `*` reaches
+    // every one; no grant reaches none.
     agents: render(config.agents ?? []),
-    workspaces: render(config.workspaces ?? []),
     expiresAt: payload.exp! * 1000,
     tokenId: jti,
     ...(verdict.kid !== undefined ? { keyId: verdict.kid } : {}),

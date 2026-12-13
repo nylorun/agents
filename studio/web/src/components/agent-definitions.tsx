@@ -7,10 +7,11 @@ import { cn } from "@/lib/utils";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import type { AgentCatalog } from "@/resources/agents";
-import { agentPath, sessionPath, workspacePath, type AgentView } from "@/agent-path";
+import { agentPath, sessionPath, type AgentView } from "@/agent-path";
 import type { SessionSummary } from "@/studio-types";
 import { agentRefParts, lastActivity, sessionTone, sortSessions } from "@/session-list";
-import { isFlowManifest, manifestNameOf, stateLabel } from "@/workspace-list";
+import { isFlowManifest } from "@/sandbox-list";
+import { labelsOf } from "@/metadata-form";
 import { flowOf, manifestSpec } from "@/agent-spec";
 import { ManifestSpec } from "@/components/manifest-spec";
 import { withPolicyNotes } from "@/tenant-spec";
@@ -18,8 +19,7 @@ import { useToolRules } from "@/resources/tool-policy";
 import { fullTime, shortTime } from "@/time-format";
 import { Button } from "@/components/ui/button";
 import { ReadState } from "@/components/resource-layout";
-import { NewWorkspaceSheet } from "@/components/workspaces";
-import { useNewSession, useStartSession } from "@/components/new-session";
+import { useNewSession } from "@/components/new-session";
 import { UploadFolder } from "@/components/folder-upload";
 import { ManifestSource } from "@/components/manifest-source";
 import { ViewOption, ViewSwitch } from "@/components/view-switch";
@@ -39,7 +39,6 @@ import {
   menuCellClass,
   rowClass,
 } from "@/components/data-table";
-import { STATUS_DOT } from "@/lib/status";
 
 /** What runs a manifest's Agents: `pod`, or `none` without a runtime section (`virtual` saved before it was removed). */
 const kindOf = (manifest: Pick<AgentManifestView, "manifest">) => manifest.manifest.runtime?.kind ?? "none";
@@ -54,18 +53,14 @@ const fromFolder = (source: NonNullable<AgentManifestView["source"]>) =>
 /** The pane's views: the version as a readable spec, the folder it was published from, its sessions. */
 type PaneView = AgentView;
 
-/** An Agent's state as a dot: darkest when it fails or needs input. */
-const stateDot = (state: string) =>
-  state === "failing" || state === "input_required" ? STATUS_DOT.attention : STATUS_DOT.running;
 
 type Kind = "any" | "pod" | "none";
 type Type = "any" | "agent" | "flow";
 type Use = "any" | "used" | "unused";
 
 /**
- * The Tenant's agents (protocol 19, `/agents`): one line each with its latest version, the kind
- * of sandbox its sessions get, how many workspaces' sandboxes were last pointed at it and when it
- * was published, searched and filtered on top. An agent is not edited here: its folder is
+ * The Tenant's agents (protocol 21, `/agents`): one line each with its latest version, the kind
+ * of sandbox its sessions get, how many sessions run it and when it was published, searched and filtered on top. An agent is not edited here: its folder is
  * published from its repository (`nylorun apply`) or uploaded (Upload folder). A row opens the
  * agent beside the list (`/agents/<name>?version=<n>`), as a readable spec or, with
  * `&view=source`, the folder it was published from.
@@ -93,13 +88,13 @@ export function Agents({
   const [kind, setKind] = useState<Kind>("any");
   const [type, setType] = useState<Type>("any");
   const [use, setUse] = useState<Use>("any");
-  const [creating, setCreating] = useState<{ name: string; version: number }>();
-  const startSession = useStartSession();
   const newSession = useNewSession();
   const manifests = [...catalog.manifests].sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map<string, number>();
-  for (const agent of catalog.agents)
-    counts.set(manifestNameOf(agent), (counts.get(manifestNameOf(agent)) ?? 0) + 1);
+  for (const session of sessions) {
+    const name = agentRefParts(session.agent)?.name;
+    if (name !== undefined) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
   const needle = search.trim().toLowerCase();
   const shown = manifests.filter(
     (m) =>
@@ -145,7 +140,7 @@ export function Agents({
             onChange={setType}
           />
           <FilterMenu
-            label="Workspaces"
+            label="Sessions"
             value={use}
             options={[
               { value: "any", label: "Any" },
@@ -172,7 +167,7 @@ export function Agents({
               {wide ? <th className={headClass}>Description</th> : null}
               <th className={`${headClass} w-20`}>Latest</th>
               <th className={`${headClass} w-28`}>Kind</th>
-              <th className={`${headClass} w-20 text-right`}>Workspaces</th>
+              <th className={`${headClass} w-20 text-right`}>Sessions</th>
               {wide ? <th className={`${headClass} w-36`}>Saved</th> : null}
               <th className={`${headClass} w-12`}>
                 <span className="sr-only">Actions</span>
@@ -259,10 +254,6 @@ export function Agents({
                             label: `New session on v${manifest.version}…`,
                             onSelect: () => newSession({ agent: manifest.name, version: manifest.version }),
                           },
-                          {
-                            label: `New workspace from v${manifest.version}…`,
-                            onSelect: () => setCreating({ name: manifest.name, version: manifest.version }),
-                          },
                           { label: "Copy name", onSelect: () => void navigator.clipboard.writeText(manifest.name) },
                         ]}
                       />
@@ -285,23 +276,8 @@ export function Agents({
           sessions={sessions}
           onVersion={(v) => open(selected, v)}
           onView={(v) => open(selected, version, v)}
-          onCreate={(v) => setCreating({ name: selected, version: v })}
           onStart={(v) => newSession({ agent: selected, version: v })}
           onClose={() => open()}
-        />
-      ) : null}
-      {creating ? (
-        <NewWorkspaceSheet
-          tenantId={tenantId}
-          manifests={catalog.manifests}
-          manifest={creating.name}
-          version={creating.version}
-          onClose={() => setCreating(undefined)}
-          onCreated={(agent, ref) => {
-            setCreating(undefined);
-            catalog.reload();
-            startSession({ agent: ref, workspace: agent.id });
-          }}
         />
       ) : null}
     </div>
@@ -310,7 +286,7 @@ export function Agents({
 
 /**
  * One manifest beside the list: a version (its latest unless `version` names one), its
- * description, the Agents made from it, and two views of the version: **Spec**, the version as a
+ * description, and three views of the version: **Spec**, the version as a
  * readable spec, its harness section then its runtime section, one line each (a line opens its
  * part of the manifest), and **Source**, the agent folder it was saved from.
  */
@@ -323,7 +299,6 @@ function ManifestPane({
   sessions,
   onVersion,
   onView,
-  onCreate,
   onStart,
   onClose,
 }: Readonly<{
@@ -335,7 +310,6 @@ function ManifestPane({
   sessions: readonly SessionSummary[];
   onVersion: (version: number) => void;
   onView: (view: PaneView) => void;
-  onCreate: (version: number) => void;
   /** Opens the new-session picker on that version. */
   onStart: (version: number) => void;
   onClose: () => void;
@@ -350,7 +324,6 @@ function ManifestPane({
   const read = useRead(loadVersion);
   const shown = read.data;
   const [json, setJson] = useState(false);
-  const agents = catalog.agents.filter((agent) => manifestNameOf(agent) === name);
   const latest = versions.data?.latest;
   // Each tool the policy may decide calls of notes its rules, which the Tool policy tab edits.
   const rules = useToolRules(tenantId);
@@ -392,7 +365,6 @@ function ManifestPane({
             shown
               ? [
                   { label: `New session on v${shown.version}…`, onSelect: () => onStart(shown.version) },
-                  { label: `New workspace from v${shown.version}…`, onSelect: () => onCreate(shown.version) },
                   { label: json ? "Hide JSON" : "View JSON", onSelect: () => setJson((on) => !on) },
                   { label: "Copy name", onSelect: () => void navigator.clipboard.writeText(name) },
                 ]
@@ -434,25 +406,6 @@ function ManifestPane({
             <>
               <div className="space-y-3 px-5 pt-4 pb-1">
                 {shown.manifest.description ? <p className="text-sm">{shown.manifest.description}</p> : null}
-                <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-                  <span className="mr-1 text-muted-foreground">Workspaces</span>
-                  {agents.length ? (
-                    agents.map((agent) => (
-                      <Link
-                        key={agent.id}
-                        to={workspacePath(agent.id)}
-                        title={`${agent.id} · ${stateLabel(agent.state)} · its sandbox runs v${agent.sandboxAgent?.version ?? "—"}`}
-                        className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs hover:bg-muted"
-                      >
-                        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", stateDot(agent.state))} />
-                        <span className="truncate font-mono">{agent.id}</span>
-                        <span className="text-muted-foreground">v{agent.sandboxAgent?.version ?? "—"}</span>
-                      </Link>
-                    ))
-                  ) : (
-                    <span className="text-muted-foreground">None yet</span>
-                  )}
-                </div>
               </div>
               {json ? (
                 <div className="px-5 pt-3">
@@ -515,7 +468,7 @@ function AgentSessions({
           <tr>
             <th className={headClass}>Session</th>
             <th className={`${headClass} w-16`}>Version</th>
-            <th className={`${headClass} w-[28%]`}>Workspace</th>
+            <th className={`${headClass} w-[28%]`}>Metadata</th>
             <th className={`${headClass} w-24`}>Status</th>
           </tr>
         </thead>
@@ -535,10 +488,8 @@ function AgentSessions({
                   </Link>
                 </td>
                 <td className={`${cellClass} tabular-nums`}>v{agentRefParts(session.agent)?.version}</td>
-                <td className={`${cellClass} font-mono text-xs`} title={session.workspace}>
-                  <Link to={workspacePath(session.workspace)} className="underline-offset-4 hover:underline">
-                    {session.workspace}
-                  </Link>
+                <td className={`${cellClass} font-mono text-xs text-muted-foreground`}>
+                  {labelsOf(session.metadata).join(" · ") || "—"}
                 </td>
                 <td className={cellClass}>
                   <StatusDot tone={sessionTone(session.status)}>{session.status}</StatusDot>

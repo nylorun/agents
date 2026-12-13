@@ -8,8 +8,8 @@
 //
 // - `nylorun apply` on a folder of three files (`agent.manifest.json`, `harness.manifest.json`,
 //   `runtime.manifest.json`, a pod) publishes one agent, `triage`, version 1;
-// - a session the developer opens on it, `triage-inbox`, gets a workspace of its own and runs a
-//   turn whose `bash` runs in that workspace's pod (/workspace);
+// - a session the developer opens on it, `triage-inbox`, gets a sandbox of its own and runs a
+//   turn whose `bash` runs in that sandbox's pod (/workspace);
 // - an agent whose MCP server names a credential the runtime section declares no slot for is
 //   refused at publish: `nylorun apply` exits 1 naming the gap and publishes nothing, and the API
 //   answers `422 manifest_inconsistent` with the gap;
@@ -134,11 +134,11 @@ try {
       `the published version holds both sections: runtime ${saved.manifest?.runtime?.kind}, version ${saved.version}`,
     );
 
-    step("the session triage-inbox, in a workspace of its own, runs a turn on its pod");
-    const opened = await ok("PUT", "/v1/sessions/triage-inbox", { requestId: randomUUID(), agent: "triage", ownerUserId: "t2-exit" });
-    const workspacePath = `/v1/workspaces/${encodeURIComponent(opened.workspace)}`;
-    const made = await ok("GET", workspacePath);
-    check(made.kind === "pod" && made.keep === false && made.sandboxAgent?.name === "triage", `the session's workspace ${made.id} has a ${made.kind} for ${made.sandboxAgent?.name}@${made.sandboxAgent?.version}`);
+    step("the session triage-inbox, with its own sandbox, runs a turn on its pod");
+    await ok("PUT", "/v1/sessions/triage-inbox", { requestId: randomUUID(), agent: "triage", ownerUserId: "t2-exit" });
+    const sandboxPath = "/v1/sessions/triage-inbox/sandbox";
+    const made = await ok("GET", sandboxPath);
+    check(made.kind === "pod" && made.keep === false && made.agent?.name === "triage", `the session's sandbox ${made.id} has a ${made.kind} for ${made.agent?.name}@${made.agent?.version}`);
     const requestId = randomUUID();
     await ok("POST", "/v1/sessions/triage-inbox/commands", {
       type: "message",
@@ -157,15 +157,15 @@ try {
     check(end?.type === "turn.completed", `the turn ended ${end?.type}`);
     const ran = items.find((item) => item.type === "tool.completed" && item.payload?.toolName === "bash");
     const stdout = String(ran?.payload?.output?.stdout ?? "");
-    const pod = (await ok("GET", workspacePath)).compute?.pod;
+    const pod = (await ok("GET", sandboxPath)).compute?.pod;
     check(
       stdout.includes("triage-pod:/workspace:") && pod !== undefined,
-      `bash ran in the workspace's pod, in /workspace: ${JSON.stringify(stdout.trim())}`,
+      `bash ran in the sandbox's pod, in /workspace: ${JSON.stringify(stdout.trim())}`,
     );
     const session = await ok("GET", "/v1/sessions/triage-inbox");
     check(
-      session.workspace === opened.workspace && session.agent?.name === "triage" && session.agent?.version === 1,
-      `the session runs in ${session.workspace}, pinned to ${session.agent?.name}@${session.agent?.version}`,
+      session.sandboxOf === "triage-inbox" && session.agent?.name === "triage" && session.agent?.version === 1,
+      `the session runs on its own sandbox, pinned to ${session.agent?.name}@${session.agent?.version}`,
     );
 
     step("an agent whose MCP server needs an undeclared secret is refused at publish");
@@ -199,7 +199,7 @@ try {
     const screen = await studio.get(`/tenants/${tenant.id}/agents`);
     check(screen.status === 200, `Studio serves the Agents screen (${screen.status})`);
 
-    // Its own workspace, and its pod, go with it.
+    // Its sandbox, and its pod, go with it.
     await api("DELETE", "/v1/sessions/triage-inbox");
     if (failed) await stack.logs().catch(() => {});
   });

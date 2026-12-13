@@ -31,7 +31,7 @@ export interface StackPaths {
   identity: string;
   /** The Tenant directory: home, sandboxes, logs. */
   tenant: string;
-  /** The Tenant directory's parts the harness container mounts: workspaces. */
+  /** The Tenant directory's parts the harness container mounts: the sandbox disks. */
   harness: { sandboxes: string };
   /** The keys directory, mounted only into the gateway. */
   keys: string;

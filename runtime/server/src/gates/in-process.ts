@@ -59,9 +59,9 @@ export function callFiles(
 }
 
 /**
- * Who makes a call, from the Tenant's store: the Agent its session runs on, with its labels, and
- * the session's owner when it is a person. The session is the loop's own in process, and the run
- * token's over HTTP; the request's `agentId` names the manifest's agent, not the Agent.
+ * Who makes a call, from the Tenant's store: the session that owns the sandbox its session runs
+ * on (itself, or a subagent's root), with its metadata, and its owner when it is a person. The
+ * session is the loop's own in process, and the run token's over HTTP.
  */
 export function callCaller(
   store: SessionStore,
@@ -69,12 +69,13 @@ export function callCaller(
   return (request) =>
     store.tx(async (t) => {
       const session = await t.get<Session>("sessions", request.sessionId);
-      const agent = session && (await t.environment(session.agentId));
-      if (!session || !agent) return undefined;
+      if (!session) return undefined;
+      const owner = session.sandboxOf === undefined ? session : await t.get<Session>("sessions", session.sandboxOf);
+      if (!owner) return undefined;
       return {
-        agentId: agent.id,
-        labels: agent.metadata,
-        ...(isSubject(session.ownerUserId) ? { owner: session.ownerUserId } : {}),
+        sessionId: owner.id,
+        metadata: owner.metadata ?? {},
+        ...(isSubject(owner.ownerUserId) ? { owner: owner.ownerUserId } : {}),
       };
     });
 }
@@ -211,7 +212,7 @@ export function inProcessModelGate(options: InProcessModelGateOptions): ModelGat
       authType === "provider"
         ? { source: "provider", name: provider }
         : authType === "api_key" || authType === "oauth"
-          ? { source: "workspace", name: provider }
+          ? { source: "session", name: provider }
           : undefined;
     options.report(
       request.sessionId,

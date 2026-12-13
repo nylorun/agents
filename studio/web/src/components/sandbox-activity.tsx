@@ -1,17 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  WORKSPACE_EVENT_TYPES,
-  type WorkspaceEvent as AgentEvent,
-  type WorkspaceEventType as AgentEventType,
-  type WorkspaceView as AgentView,
+  SANDBOX_EVENT_TYPES,
+  type SandboxEvent as AgentEvent,
+  type SandboxEventType as AgentEventType,
+  type SandboxView,
 } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import { sessionPath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { ReadState } from "@/components/resource-layout";
-import { EgressRow, egressOf } from "@/components/workspace-egress";
+import { EgressRow, egressOf } from "@/components/sandbox-egress";
 import {
   ActionMenu,
   CodeBlock,
@@ -31,11 +31,11 @@ import {
   type MenuAction,
 } from "@/components/data-table";
 
-/** The workspace's events: all of them, its lifecycle, or the connections its sandbox opened. */
+/** The sandbox's events: all of them, its lifecycle, or the connections it opened. */
 type View = "any" | "lifecycle" | "connections";
 
-/** Every type but egress: what happened to the workspace itself. */
-const LIFECYCLE_TYPES: readonly AgentEventType[] = WORKSPACE_EVENT_TYPES.filter((type) => type !== "workspace.egress");
+/** Every type but egress: what happened to the sandbox itself. */
+const LIFECYCLE_TYPES: readonly AgentEventType[] = SANDBOX_EVENT_TYPES.filter((type) => type !== "sandbox.egress");
 
 /** What an event says, on one line. */
 function detailOf(event: AgentEvent): string {
@@ -59,14 +59,14 @@ function sessionOf(event: AgentEvent): string | undefined {
 }
 
 /**
- * What happened to the workspace, newest first: its lifecycle (made, repointed, started,
- * stopped, its disk kept and put back) and every connection its sandbox opened through
- * egress-gate. A connection is the workspace's: the turns listed were running when it opened. A
- * row opens the event.
+ * What happened to a session's sandbox, newest first: its lifecycle (made, repointed, started,
+ * stopped, its disk kept and put back) and every connection it opened through egress-gate. A
+ * connection is the sandbox's: the turns listed were running when it opened. A row opens the
+ * event.
  */
-export function WorkspaceActivity({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
+export function SandboxActivity({ tenantId, sandbox }: { tenantId: string; sandbox: SandboxView }) {
   const [view, setView] = useState<View>("any");
-  return <ActivityTable key={view} tenantId={tenantId} id={agent.id} view={view} onView={setView} />;
+  return <ActivityTable key={view} tenantId={tenantId} id={sandbox.session} view={view} onView={setView} />;
 }
 
 function ActivityTable({
@@ -88,11 +88,11 @@ function ActivityTable({
       const from = accumulated.current.reduce((n, e) => Math.max(n, e.seq + 1), 0);
       const types =
         view === "connections"
-          ? (["workspace.egress"] as const)
+          ? (["sandbox.egress"] as const)
           : view === "lifecycle"
             ? LIFECYCLE_TYPES
             : undefined;
-      const next = await sdk.workspaces.events(id, { from, ...(types ? { types } : {}), signal });
+      const next = await sdk.sandboxes.events(id, { from, ...(types ? { types } : {}), signal });
       signal.throwIfAborted();
       accumulated.current = Array.from(new Map([...accumulated.current, ...next].map((e) => [e.seq, e])).values()).sort(
         (a, b) => b.seq - a.seq,

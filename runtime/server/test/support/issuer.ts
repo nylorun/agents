@@ -35,11 +35,6 @@ export async function testIssuer(
     agents?: readonly string[];
     /** `maxLifetime`, e.g. `15m`. */
     maxLifetime?: string;
-    /**
-     * Workspace grant templates over signed claims, such as `{team}/*` or `bot`: the workspaces
-     * its tokens reach. Default `[]`: only the workspaces its subject owns.
-     */
-    workspaces?: readonly string[];
   } = {},
 ): Promise<TestIssuer> {
   const name = options.name ?? "test";
@@ -65,7 +60,6 @@ ${pem
     scopes: { claim: scp }
     allowedScopes: [${ISSUER_SCOPES.join(", ")}]
     agents: [${agents.map((agent) => JSON.stringify(agent)).join(", ")}]
-    workspaces: [${(options.workspaces ?? []).map((grant) => JSON.stringify(grant)).join(", ")}]
     maxLifetime: ${options.maxLifetime ?? "15m"}
 `;
   const configs = parseIdentityFile(file, "test identity file");

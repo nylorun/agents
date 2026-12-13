@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
-import type { WorkspaceView as AgentView } from "@nylorun/agents";
+import type { SandboxView } from "@nylorun/agents";
 import { Plus, X } from "lucide-react";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf, useRead } from "@/resources/reads";
@@ -44,26 +44,27 @@ type Panel = { name: string; mode: "view" | "edit" };
 type HeaderRow = { name: string; value: string };
 
 /**
- * The Agent's vault: one row for each slot its manifest version declares, and whether the vault
- * holds a value for it. Everything but the value (its type, where it may go, how it is sent)
- * is the manifest's, so setting one takes only the value. A secret no slot declares (an Agent
- * made before its manifest declared slots) can only be deleted.
+ * A session's secrets: one row for each slot the agent version its sandbox was last pointed at
+ * declares, and whether the session holds a value for it. Everything but the value (its type,
+ * where it may go, how it is sent) is the version's, so setting one takes only the value. A
+ * secret no slot declares (written before its version declared slots) can only be deleted. Its
+ * subagents and flows use the same secrets.
  */
-export function WorkspaceVault({
+export function SandboxSecrets({
   tenantId,
-  agent,
+  sandbox,
   manifest,
   onChanged,
 }: {
   tenantId: string;
-  agent: AgentView;
+  sandbox: SandboxView;
   /** The manifest version it runs, for what uses each slot. */
   manifest?: unknown;
   onChanged: () => void;
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
-  const id = agent.id;
-  const load = useCallback((signal: AbortSignal) => sdk.workspaces.secrets.list(id, { signal }), [sdk, id]);
+  const id = sandbox.session;
+  const load = useCallback((signal: AbortSignal) => sdk.secrets.list(id, { signal }), [sdk, id]);
   const read = useRead(load);
   const [search, setSearch] = useState("");
   const [value, setValue] = useState<"any" | "set" | "unset">("any");
@@ -72,7 +73,7 @@ export function WorkspaceVault({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const harness = (manifest as { harness?: unknown } | undefined)?.harness;
-  const rows = vaultRows(agent, read.data ?? [], harness);
+  const rows = vaultRows(sandbox, read.data ?? [], harness);
   const types = [...new Set(rows.map((row) => row.type))];
   const needle = search.trim().toLowerCase();
   const shown = rows.filter(
@@ -82,11 +83,11 @@ export function WorkspaceVault({
       (needle === "" || row.name.toLowerCase().includes(needle) || row.uses.join(" ").toLowerCase().includes(needle)),
   );
   async function remove(row: VaultRow) {
-    if (!window.confirm(`Delete ${row.name} from ${id}'s vault? Its tools can no longer use it.`)) return;
+    if (!window.confirm(`Delete ${row.name} from session ${id}'s secrets? Its tools can no longer use it.`)) return;
     setError("");
     setNotice("");
     try {
-      await sdk.workspaces.secrets.delete(id, row.name);
+      await sdk.secrets.delete(id, row.name);
       setPanel(undefined);
       setNotice(`Deleted ${row.name}.`);
       read.reload();
@@ -152,7 +153,7 @@ export function WorkspaceVault({
         <tbody>
           {read.data && shown.length === 0 ? (
             <EmptyRow columns={5}>
-              {rows.length === 0 ? "Its manifest version declares no vault slots." : "No slots match these filters."}
+              {rows.length === 0 ? "Its agent version declares no secret slots." : "No slots match these filters."}
             </EmptyRow>
           ) : null}
           {shown.map((row) => (
@@ -190,11 +191,11 @@ export function WorkspaceVault({
           actions={actions(open, true)}
           onClose={() => setPanel(undefined)}
           onSave={async (body) => {
-            const written = await sdk.workspaces.secrets.put(id, open.name, body);
+            const written = await sdk.secrets.put(id, open.name, body);
             if (leaks(written, "headers" in body ? Object.values(body.headers) : [body.value]))
               throw new Error("The Runtime returned the secret.");
             setPanel(undefined);
-            setNotice(`Saved ${open.name}. It is encrypted in the vault, and never shown again.`);
+            setNotice(`Saved ${open.name}. It is encrypted with the session's secrets, and never shown again.`);
             read.reload();
             onChanged();
           }}
@@ -338,7 +339,7 @@ function SlotPanel({
             </label>
           )}
           <p className="text-xs text-muted-foreground">
-            It is encrypted in the Agent's vault and never shown again.
+            It is encrypted with the session's secrets and never shown again.
             {row.type === "environment_secret" ? " Commands in the sandbox see a placeholder; the value goes only where the manifest says." : ""}
           </p>
           {error ? (

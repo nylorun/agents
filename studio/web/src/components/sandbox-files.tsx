@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { WorkspaceView as AgentView } from "@nylorun/agents";
+import type { SandboxView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { useRead } from "@/resources/reads";
 import { sessionPath } from "@/agent-path";
@@ -58,16 +58,23 @@ type Row = {
 };
 
 /**
- * The workspace's files: what its sessions made and were sent, and what was uploaded into it
- * (`GET /v1/artifacts?workspace=<id>`), and the input files the agent version its sandbox was last
- * pointed at copies in. A row opens the artifact's inspector on the right.
+ * A sandbox's files: what the sessions on it (its session, its subagents' and its flows') made
+ * and were sent (`GET /v1/artifacts?sessionId=` for each), and the input files the agent version
+ * it was last pointed at copies in. A row opens the artifact's inspector on the right.
  */
-export function WorkspaceFiles({ tenantId, agent }: { tenantId: string; agent: AgentView }) {
+export function SandboxFiles({ tenantId, sandbox }: { tenantId: string; sandbox: SandboxView }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const navigate = useNavigate();
-  const selection = useArtifactSelection("agent");
-  const id = agent.id;
-  const load = useCallback((signal: AbortSignal) => sdk.artifacts.list({ workspace: id, signal }), [sdk, id]);
+  const selection = useArtifactSelection("sandbox");
+  const ids = useMemo(
+    () => [...new Set([sandbox.session, ...sandbox.sessions.map((session) => session.id)])],
+    [sandbox.session, sandbox.sessions],
+  );
+  const load = useCallback(
+    async (signal: AbortSignal) =>
+      (await Promise.all(ids.map((sessionId) => sdk.artifacts.list({ sessionId, signal })))).flat(),
+    [sdk, ids],
+  );
   const read = useRead(load);
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<"any" | Row["source"]>("any");
@@ -85,7 +92,7 @@ export function WorkspaceFiles({ tenantId, agent }: { tenantId: string; agent: A
         updatedAt: a.updatedAt,
       }))
       .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")),
-    ...(agent.sandbox?.files ?? []).flatMap((file, index) =>
+    ...(sandbox.recipe?.files ?? []).flatMap((file, index) =>
       "artifactId" in file
         ? [
             {
@@ -127,7 +134,7 @@ export function WorkspaceFiles({ tenantId, agent }: { tenantId: string; agent: A
         <FilterMenu
           label="Session"
           value={session}
-          options={[{ value: "any", label: "Any" }, ...agent.sessions.map((s) => ({ value: s.id, label: s.id }))]}
+          options={[{ value: "any", label: "Any" }, ...ids.map((id) => ({ value: id, label: id }))]}
           onChange={setSession}
         />
         <ToolbarCount>
@@ -150,7 +157,7 @@ export function WorkspaceFiles({ tenantId, agent }: { tenantId: string; agent: A
         <tbody>
           {!read.pending && shown.length === 0 ? (
             <EmptyRow columns={6}>
-              {rows.length === 0 ? "No files yet: its sessions made none, and none was uploaded." : "No files match these filters."}
+              {rows.length === 0 ? "No files yet: its sessions made none, and none was sent." : "No files match these filters."}
             </EmptyRow>
           ) : null}
           {shown.map((row) => (

@@ -623,7 +623,7 @@ describe("stop, logs, status", () => {
     const { deps } = await started();
     await runStackCommand("status", [], deps);
     expect(deps.lines).toContain(
-      'Harness     running, healthy, remote, 1 connected (agent turns, MCP servers and workspaces; "nylorun local logs harness")',
+      'Harness     running, healthy, remote, 1 connected (agent turns, MCP servers and sandboxes; "nylorun local logs harness")',
     );
     expect(deps.lines).toContain("Restate UI  not published (nylorun start --restate-ui)");
   });

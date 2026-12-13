@@ -109,7 +109,7 @@ describe("protected resource metadata", () => {
     expect(reply.body).toEqual({
       resource: runtime.url,
       authorization_servers: [ISS],
-      scopes_supported: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
+      scopes_supported: ["agents:read", "sessions:own"],
       bearer_methods_supported: ["header"],
       resource_name: "Nylorun Runtime API",
     });
@@ -225,8 +225,7 @@ issuers:
       jwks: "https://idp.test/certs",
       subject: "{sub}",
       scopes: { claim: "scope" },
-      allowedScopes: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
-      workspaces: [],
+      allowedScopes: ["agents:read", "sessions:own"],
     });
     expect(warnings).toEqual([
       "identity.yaml: the file: ignored `version`, which the identity file does not define",

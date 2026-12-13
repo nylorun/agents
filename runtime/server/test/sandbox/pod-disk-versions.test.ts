@@ -1,5 +1,5 @@
 /**
- * Disk versions of a pod workspace against an in-memory sandboxes service: a snapshot copies the
+ * Disk versions of a pod sandbox against an in-memory sandboxes service: a snapshot copies the
  * volume through the pod's engine (`/workspace` and `/harness`, not the engine's own files); a
  * restore gives the pod a new volume, seeded from the version once its engine connects, and turns
  * wait for it; a lost volume with a version is recovered from the latest one instead of refusing
@@ -61,7 +61,12 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
+/** Each test's sandbox, by a key of its own: the session that owns it. */
+const owner = (key: string) => `open-${key.replaceAll("/", "-")}`;
+const path = (key: string) => `/v1/sessions/${encodeURIComponent(owner(key))}/sandbox`;
+/** The sandbox id of each key's owner session, as `createPod` read it. */
+const sandboxIds = new Map<string, string>();
+const sbx = (key: string) => sandboxIds.get(key)!;
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work in the sandbox.").build();
 /** Publishes agent `name`, bot's loop on `section`: its version. */
@@ -80,7 +85,7 @@ async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => 
 const view = async (id: string) => (await call("GET", path(id))).body;
 const events = async (id: string) =>
   ((await call("GET", `${path(id)}/events`)).body.events as { type: string; payload: any }[]).map((event) => event.type);
-const reconcile = (id: string) => runtime.handle.worker!.sandbox!(id, "reconcile", new AbortController().signal);
+const reconcile = (key: string) => runtime.handle.worker!.sandbox!(sbx(key), "reconcile", new AbortController().signal);
 
 let messages = 0;
 async function message(sessionId: string) {
@@ -92,11 +97,9 @@ async function message(sessionId: string) {
     content: "go",
   });
 }
-/** The agent each workspace's sessions run. */
-const agentOf = new Map<string, string>();
-/** Opens session `id` in workspace `workspace`, on its agent. */
-async function open(id: string, workspace: string) {
-  return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent: agentOf.get(workspace), workspace, ownerUserId: "app:ada" });
+/** Opens key `key`'s owner session on agent `agent`, with a sandbox of its own. */
+async function open(key: string, agent: string) {
+  return call("PUT", `/v1/sessions/${owner(key)}`, { requestId: owner(key), agent, ownerUserId: "app:ada" });
 }
 async function settled(sessionId: string): Promise<any> {
   return until("session settles", async () => (await call("GET", `/v1/sessions/${sessionId}`)).body, (body) =>
@@ -104,23 +107,21 @@ async function settled(sessionId: string): Promise<any> {
 }
 
 /**
- * Makes workspace `id`, opens a session on pod agent `manifest` in it (which gives it its pod) and
+ * Opens key `key`'s owner session on pod agent `manifest` (which gives its sandbox its pod) and
  * waits until the fake runs the pod.
  */
-async function createPod(id: string, manifest: string) {
-  agentOf.set(id, manifest);
-  const created = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
-  expect(created.status, JSON.stringify(created.body)).toBe(200);
-  const opened = await open(`open-${manifest}`, id);
+async function createPod(key: string, manifest: string) {
+  const opened = await open(key, manifest);
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-  const pointed = await view(id);
-  const name = podName(tenantId, id, pointed.compute.pod.volumeGeneration);
+  const pointed = await view(key);
+  sandboxIds.set(key, pointed.id);
+  const name = podName(tenantId, pointed.id, pointed.compute.pod.volumeGeneration);
   await until("the pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
   return { name, view: pointed };
 }
 
-async function joinAs(id: string, name: string, podUid = fake.podUid(name)!) {
-  return hosts.join({ sandboxId: id, podUid, joinToken: fake.joinToken(name)! });
+async function joinAs(key: string, name: string, podUid = fake.podUid(name)!) {
+  return hosts.join({ sandboxId: sbx(key), podUid, joinToken: fake.joinToken(name)! });
 }
 
 beforeAll(async () => {
@@ -151,8 +152,9 @@ afterAll(async () => {
   await runtime?.close();
 });
 
-/** A pod's engine on fresh directories: its workspace and `/harness`. */
-async function engine(id: string, name: string) {
+/** A pod's engine on fresh directories: its `/workspace` and `/harness`, for key `key`'s sandbox. */
+async function engine(key: string, name: string) {
+  const id = sbx(key);
   const workspace = await mkdtemp(join(tmpdir(), "nylorun-disk-ws-"));
   const harnessRoot = await mkdtemp(join(tmpdir(), "nylorun-disk-harness-"));
   // The join token is mounted outside the volume (`NYLORUN_SANDBOX_JOIN_FILE`).
@@ -190,7 +192,7 @@ async function engine(id: string, name: string) {
   };
 }
 
-describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
+describe("disk versions of a pod sandbox", { timeout: 90_000 }, () => {
   it("snapshots through the engine, restores on a new seeded volume, and recovers a lost volume", async () => {
     await save("disk-pod", { kind: "pod" });
     const { name } = await createPod("disk/pod", "disk-pod");
@@ -198,9 +200,8 @@ describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
     let second: Awaited<ReturnType<typeof engine>> | undefined;
     let third: Awaited<ReturnType<typeof engine>> | undefined;
     try {
-      expect((await open("disk-pod-s1", "disk/pod")).status).toBe(200);
-      expect((await message("disk-pod-s1")).status).toBe(200);
-      expect((await settled("disk-pod-s1")).status).toBe("completed");
+      expect((await message(owner("disk/pod"))).status).toBe(200);
+      expect((await settled(owner("disk/pod"))).status).toBe("completed");
       await writeFile(join(first.workspace, "notes.txt"), "v1\n");
       await mkdir(join(first.harnessRoot, "codex"), { recursive: true });
       await writeFile(join(first.harnessRoot, "codex", "state.json"), "{}\n");
@@ -223,8 +224,8 @@ describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
       await first.stop();
 
       // A turn waits for the seed.
-      expect((await message("disk-pod-s1")).status).toBe(200);
-      const next = podName(tenantId, "disk/pod", 1);
+      expect((await message(owner("disk/pod"))).status).toBe(200);
+      const next = podName(tenantId, sbx("disk/pod"), 1);
       await until("the new pod runs", async () => fake.podUid(next), (uid) => uid !== undefined);
       second = await engine("disk/pod", next);
       expect(second.host.seeded).toBe(true);
@@ -233,7 +234,7 @@ describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
       expect(await readFile(join(second.workspace, "from-pod.txt"), "utf8")).toBe("pod\n");
       expect(await readFile(join(second.harnessRoot, "codex", "state.json"), "utf8")).toBe("{}\n");
       expect(await readFile(join(second.harnessRoot, "volume-id"), "utf8")).toBe(`${next}\n`);
-      expect((await settled("disk-pod-s1")).status).toBe("completed");
+      expect((await settled(owner("disk/pod"))).status).toBe("completed");
 
       // A lost volume with a version: a new volume seeded from the latest, no reset needed.
       fake.losePvc(next);
@@ -243,7 +244,7 @@ describe("disk versions of a pod workspace", { timeout: 90_000 }, () => {
       expect(recovered.compute.pod.observed).not.toBe("lost");
       await second.stop();
       second = undefined;
-      const last = podName(tenantId, "disk/pod", 2);
+      const last = podName(tenantId, sbx("disk/pod"), 2);
       await until("the third pod runs", async () => fake.podUid(last), (uid) => uid !== undefined);
       third = await engine("disk/pod", last);
       await until("seeded again", () => view("disk/pod"), (body) => body.disk.operation === null);

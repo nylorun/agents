@@ -16,7 +16,7 @@
  */
 import type { TenantComputers } from "../sandbox/computer.js";
 import type { SessionHistory } from "./history.js";
-import { DEFAULT_HARNESS, agentGranted, agentNameGranted } from "@nylorun/core/contracts";
+import { DEFAULT_HARNESS, agentNameGranted } from "@nylorun/core/contracts";
 import type {
   IssuerScope,
   SessionModelChoice,
@@ -124,25 +124,25 @@ export interface Session {
   mcpSnapshot?: McpSnapshot;
   mcpDiagnostics?: readonly McpDiagnostic[];
   /**
-   * The Agent's environment the session runs on: since protocol 16 always its Agent's id. Its
-   * sandbox is the session's (the id keys the workspace) and its vault holds the session's
-   * credentials. It outlives the session.
+   * The sandbox the session runs on (the store's Environment), by its id: its own, or for a
+   * subagent's or a flow's session the sandbox of the session that opened it. Its vault holds
+   * the session's secrets. The same id as `workspaceId`, the name it had before protocol 21.
    */
   environmentId?: string;
-  /** The workspace the session runs in: its Agent's id, as `environmentId`, in protocol 16–18. */
+  /** The sandbox's id under its protocol 19–20 name: the store's `sessions.workspace_id` column. */
   workspaceId?: string;
   /**
-   * Protocol 19: the runtime of the agent version it pinned when it opened, resolved then (its
-   * kind, recipe and version). Its workspace's sandbox follows it (`workspace-sandbox.ts`).
+   * Protocol 21: the session that owns the sandbox it runs on: its own id, or the root session of
+   * the subagents and flows that run on it. Absent on a session opened before.
    */
-  runtime?: import("./workspace-sandbox.js").SessionRuntime;
+  sandboxOf?: string;
+  /**
+   * Protocol 19: the runtime of the agent version it pinned when it opened, resolved then (its
+   * kind, recipe and version). Its sandbox follows it (`session-sandbox.ts`).
+   */
+  runtime?: import("./session-sandbox.js").SessionRuntime;
   /** Protocol 19: the developer's key-value pairs, which the Runtime filters on and never reads. */
   metadata?: Record<string, string>;
-  /**
-   * Protocol 19: the owner guard of its workspace when it opened, when it had one. A token caller
-   * whose subject it names reaches the session without a grant on the workspace.
-   */
-  workspaceOwner?: string;
   /** The Agent's recipe version when the session last pinned (shown, never enforced). */
   environmentVersion?: number;
   /**
@@ -235,13 +235,8 @@ export type AuthScope =
       subject: string;
       /** The issuer's scopes the token holds, which may add `studio`. */
       scopes: ReadonlySet<IssuerScope>;
-      /** The agents it may open sessions on: `*`, else names; empty reaches none. */
+      /** The agents it may open sessions on and reach sessions of: `*`, else names; empty reaches none. */
       agents: readonly string[] | "*";
-      /**
-       * The workspaces it reaches (`*`, else ids and `p/*` prefixes), besides those whose owner
-       * guard is its subject. Absent reaches none but those.
-       */
-      workspaces?: readonly string[] | "*";
       expiresAt: number;
       /** The token's `jti`, or a hash of it. */
       tokenId: string;
@@ -270,7 +265,7 @@ export interface TenantContext {
    */
   readonly mcp?: McpPool;
   /**
-   * The workspace feature: the Tenant's SandboxManager with an in-process harness,
+   * The sandbox feature: the Tenant's SandboxManager with an in-process harness,
    * else the harness that serves workspaces (`harness-api/workspace.ts`).
    */
   readonly sandbox: WorkspacePort;
@@ -353,7 +348,7 @@ export interface TenantContext {
   abortLocal(sessionId: string, turnId?: string): void;
   /**
    * Sandbox pods: the sandboxes service and the Runtime image pods copy the engine from.
-   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `workspace_unavailable`.
+   * Absent without a cluster (`nylorun local sandbox enable`): kind `pod` is `sandbox_unavailable`.
    */
   readonly pods?: TenantPods;
   /**
@@ -384,37 +379,21 @@ export interface TenantContext {
 
 /**
  * What a request acting for a person may reach: that person's sessions, and, for a token
- * caller, only sessions on the Agents its grants reach (ids and `p/*` prefixes). Undefined means
- * the whole Tenant.
+ * caller, only sessions on the agents its grants name. Undefined means the whole Tenant.
  */
 export interface SessionAccess {
   readonly owner: string;
-  /** The workspaces whose sessions it reaches (ids and `p/*` prefixes); undefined: every one. */
-  readonly agents?: readonly string[];
-  /**
-   * A token caller: the agents whose sessions it reaches, by name (undefined: every one); and it
-   * reaches a session in a workspace whose owner guard was its subject.
-   */
+  /** A token caller: the agents whose sessions it reaches, by name (undefined: every one). */
   readonly token?: { readonly names?: readonly string[] };
 }
 
-/** Whether `access` reaches sessions on Agent `agentId`. */
-export function reachesAgent(access: SessionAccess | undefined, agentId: string): boolean {
-  return access?.agents === undefined || agentGranted(access.agents, agentId);
-}
-
 /**
- * Whether `access` reaches session `session` (its owner checked apart): its Agent's grants, or in
- * protocol 19 its agent's name and its workspace's grants or owner guard.
+ * Whether `access` reaches session `session` (its owner checked apart): for a token caller, the
+ * agent it runs is one its grants name.
  */
-export function reachesSession(
-  access: SessionAccess | undefined,
-  session: Pick<Session, "agentId" | "definition" | "workspaceOwner">,
-): boolean {
-  if (access?.token === undefined) return reachesAgent(access, session.agentId);
-  const names = access.token.names;
-  if (names !== undefined && !agentNameGranted(names, session.definition?.name ?? "")) return false;
-  return reachesAgent(access, session.agentId) || session.workspaceOwner === access.owner;
+export function reachesSession(access: SessionAccess | undefined, session: Pick<Session, "definition">): boolean {
+  const names = access?.token?.names;
+  return names === undefined || agentNameGranted(names, session.definition?.name ?? "");
 }
 
 /**

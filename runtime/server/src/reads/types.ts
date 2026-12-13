@@ -16,19 +16,14 @@ import type { TurnRow } from "../store/types.js";
 
 export type ReadAccess = {
   owner?: string;
-  /** The workspaces whose sessions it reaches (ids and `p/*` prefixes); undefined: every one. */
-  agents?: readonly string[];
-  /**
-   * A token caller: the agents whose sessions it reaches, by name (undefined: every one); and it
-   * reaches sessions in workspaces whose owner guard was `owner` when they opened.
-   */
+  /** A token caller: the agents whose sessions it reaches, by name (undefined: every one). */
   token?: { names?: readonly string[] };
 };
 /**
- * A session list row as the store reads it: the sessions route adds its agent version, workspace
- * and metadata (`sessionPageView`).
+ * A session list row as the store reads it: the sessions route adds its agent version, the
+ * session whose sandbox it runs on and metadata (`sessionPageView`).
  */
-export type SessionRow = Omit<SessionListItem, "agent" | "workspace" | "metadata"> & { agentId: string };
+export type SessionRow = Omit<SessionListItem, "agent" | "sandboxOf" | "metadata"> & { agentId: string };
 export type SessionRowPage = { sessions: SessionRow[]; nextCursor: string | null };
 export type SessionFilters = {
   agentId?: string;
@@ -36,8 +31,6 @@ export type SessionFilters = {
   /** Sessions that pinned a version of this agent manifest. */
   manifest?: string;
   ownerUserId?: string;
-  /** Sessions in this workspace (protocol 19). */
-  workspaceId?: string;
   /** Sessions with every pair of this metadata (protocol 19). */
   metadata?: Record<string, string>;
 };
@@ -46,8 +39,6 @@ export type PageOptions = { limit: number; cursor?: string };
 export type TurnChangeRows = { turns: TurnRow[]; cursor: string; hasMore: boolean };
 export type ArtifactFilters = {
   sessionId?: string;
-  /** Artifacts in this workspace (protocol 19). */
-  workspaceId?: string;
   kind?: ArtifactKind;
   labels: Record<string, string>;
 };

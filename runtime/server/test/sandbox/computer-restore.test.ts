@@ -30,7 +30,7 @@ let fake: FakeSandboxes;
 let gateway: Server;
 /** Every command each computer ran, by sandbox name. */
 const ran = new Map<string, string[]>();
-/** Each computer's workspace on this machine, by sandbox name. */
+/** Each computer's `/workspace` folder on this machine, by pod name. */
 const workspaces = new Map<string, string>();
 
 /** The command the next turn's one `bash` call runs, and what the last one printed. */
@@ -62,7 +62,8 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
+/** Session `id`'s sandbox. */
+const path = (id: string) => `/v1/sessions/${encodeURIComponent(id)}/sandbox`;
 const view = async (id: string) => (await call("GET", path(id))).body;
 
 async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => boolean, ms = 20_000): Promise<T> {
@@ -174,15 +175,14 @@ afterAll(async () => {
 
 describe("a computer restored mid-session", { timeout: 90_000 }, () => {
   it("sends the session's next bash to the new volume, not the last one", async () => {
-    const id = "restore/one";
+    const id = "restore-s1";
     await saveManifest(runtime.url, headers, manifestOf(bot, { name: "restore-one", runtime: { kind: "pod" } }));
-    const made = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
-    expect(made.status, JSON.stringify(made.body)).toBe(200);
-    const opened = await call("PUT", "/v1/sessions/restore-s1", { requestId: "open-restore-s1", agent: "restore-one", workspace: id, ownerUserId: "app:ada" });
+    const opened = await call("PUT", "/v1/sessions/restore-s1", { requestId: "open-restore-s1", agent: "restore-one", ownerUserId: "app:ada" });
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    const sandboxId = (await view(id)).id as string;
 
     // The first turn opens the computer through the harness, which keeps its access.
-    const first = podName(runtime.handle.envelope.id, id, 0);
+    const first = podName(runtime.handle.envelope.id, sandboxId, 0);
     command = "echo one > first.txt";
     expect(await turn("restore-s1")).toBe("completed");
     expect(readFileSync(join(workspaces.get(first)!, "first.txt"), "utf8")).toBe("one\n");
@@ -195,7 +195,7 @@ describe("a computer restored mid-session", { timeout: 90_000 }, () => {
     await until("seeded", () => view(id), (body) => body.disk.operation === null, 30_000);
 
     // The same session's next bash reaches the restored volume, with the version's file on it.
-    const next = podName(runtime.handle.envelope.id, id, 1);
+    const next = podName(runtime.handle.envelope.id, sandboxId, 1);
     const before = ran.get(first)?.length ?? 0;
     command = "echo two > second.txt; cat first.txt";
     expect(await turn("restore-s1")).toBe("completed");
@@ -208,11 +208,9 @@ describe("a computer restored mid-session", { timeout: 90_000 }, () => {
 
 describe("a computer stopped between turns", { timeout: 90_000 }, () => {
   it("is woken by the Runtime for the next turn's bash, not reached through the harness's held access", async () => {
-    const id = "stop/one";
+    const id = "stop-s1";
     await saveManifest(runtime.url, headers, manifestOf(bot, { name: "stop-one", runtime: { kind: "pod" } }));
-    const made = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
-    expect(made.status, JSON.stringify(made.body)).toBe(200);
-    const opened = await call("PUT", "/v1/sessions/stop-s1", { requestId: "open-stop-s1", agent: "stop-one", workspace: id, ownerUserId: "app:ada" });
+    const opened = await call("PUT", "/v1/sessions/stop-s1", { requestId: "open-stop-s1", agent: "stop-one", ownerUserId: "app:ada" });
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
 
     command = "echo one > first.txt";
@@ -222,7 +220,7 @@ describe("a computer stopped between turns", { timeout: 90_000 }, () => {
     await until("suspended", () => view(id), (body) => body.compute.pod.observed === "suspended");
 
     // Within the held access's ticket: the bash must still go through the Runtime's wake, so the
-    // workspace is wanted running again (and its idle timer armed), not woken behind its back.
+    // sandbox is wanted running again (and its idle timer armed), not woken behind its back.
     command = "cat first.txt";
     expect(await turn("stop-s1")).toBe("completed");
     expect(printed).toContain("one");

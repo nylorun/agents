@@ -1,9 +1,9 @@
 /**
- * Pod workspaces in the Runtime against an in-memory sandboxes service (`fake-sandboxes.ts`): a
- * pod made when a session on a pod version first opens in the workspace, join → host token, a
+ * Session sandboxes' pods in the Runtime against an in-memory sandboxes service (`fake-sandboxes.ts`): a
+ * pod made when a session on a pod version opens, join → host token, a
  * turn whose harness runs in the pod (its own engine, the `local` backend, over the Harness API
  * listener with a host token), relaunch, stop, idle, a pod repointed to a new version at its next
- * start, PVC loss → `workspace.lost`, reset, delete.
+ * start, PVC loss → `sandbox.lost`, reset, delete.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -62,10 +62,15 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
     return { status: response.status, body: text };
   }
 }
-const path = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
+/** Each test's sandbox, by a key of its own: the session that owns it opens on agent `manifestName(key)`. */
+const owner = (key: string) => `open-${manifestName(key)}`;
+const path = (key: string) => `/v1/sessions/${encodeURIComponent(owner(key))}/sandbox`;
+/** The sandbox id of each key's owner session, as `createPod` read it. */
+const sandboxIds = new Map<string, string>();
+const sbx = (key: string) => sandboxIds.get(key)!;
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work in the sandbox.").build();
-/** The agent a workspace's sessions run here: the workspace id with `-` for `/`. */
+/** The agent a key's session runs here: the key with `-` for `/`. */
 const manifestName = (id: string) => id.replaceAll("/", "-");
 /** Saves agent manifest `name`: bot's loop on `section`. */
 const save = (name: string, section: RuntimeSection) =>
@@ -83,7 +88,7 @@ async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => 
 const view = async (id: string) => (await call("GET", path(id))).body;
 const events = async (id: string) =>
   ((await call("GET", `${path(id)}/events`)).body.events as { type: string; payload: any }[]).map((event) => event.type);
-const reconcile = (id: string) => runtime.handle.worker!.sandbox!(id, "reconcile", new AbortController().signal);
+const reconcile = (key: string) => runtime.handle.worker!.sandbox!(sbx(key), "reconcile", new AbortController().signal);
 
 let messages = 0;
 async function message(sessionId: string) {
@@ -95,9 +100,9 @@ async function message(sessionId: string) {
     content: "go",
   });
 }
-/** Opens session `id` in workspace `workspace`, on the agent its sessions run (`manifestName`). */
-async function open(id: string, workspace: string, agent = manifestName(workspace)) {
-  return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent, workspace, ownerUserId: "app:ada" });
+/** Opens session `id` on `agent`, with a sandbox of its own. */
+async function open(id: string, agent: string) {
+  return call("PUT", `/v1/sessions/${id}`, { requestId: `open-${id}`, agent, ownerUserId: "app:ada" });
 }
 async function settled(sessionId: string): Promise<any> {
   return until("session settles", async () => (await call("GET", `/v1/sessions/${sessionId}`)).body, (body) =>
@@ -105,24 +110,23 @@ async function settled(sessionId: string): Promise<any> {
 }
 
 /**
- * Publishes a pod agent for workspace `id`, makes the workspace, opens a session on the agent in
- * it (which gives it its pod) and waits until the fake runs the pod.
+ * Publishes a pod agent for `key`, opens its owner session on it (which gives the session's
+ * sandbox its pod) and waits until the fake runs the pod.
  */
-async function createPod(id: string, section: Omit<RuntimeSection, "kind"> = {}) {
-  const saved = await save(manifestName(id), { kind: "pod", ...section });
+async function createPod(key: string, section: Omit<RuntimeSection, "kind"> = {}) {
+  const saved = await save(manifestName(key), { kind: "pod", ...section });
   expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-  const created = await until("created", () => call("PUT", path(id), {}), (reply) => reply.status !== 409);
-  expect(created.status, JSON.stringify(created.body)).toBe(200);
-  const opened = await open(`open-${manifestName(id)}`, id);
+  const opened = await open(owner(key), manifestName(key));
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-  const pointed = await view(id);
-  const name = podName(tenantId, id, pointed.compute.pod.volumeGeneration);
+  const pointed = await view(key);
+  sandboxIds.set(key, pointed.id);
+  const name = podName(tenantId, pointed.id, pointed.compute.pod.volumeGeneration);
   await until("the pod runs", async () => fake.podUid(name), (uid) => uid !== undefined);
   return { name, view: pointed };
 }
 
-async function joinAs(id: string, name: string, podUid = fake.podUid(name)!) {
-  return hosts.join({ sandboxId: id, podUid, joinToken: fake.joinToken(name)! });
+async function joinAs(key: string, name: string, podUid = fake.podUid(name)!) {
+  return hosts.join({ sandboxId: sbx(key), podUid, joinToken: fake.joinToken(name)! });
 }
 
 beforeAll(async () => {
@@ -143,7 +147,7 @@ beforeAll(async () => {
     hosts: async () => runtime.handle.hostAuthority?.(),
     logger: { info: () => undefined, warn: () => undefined },
   });
-  // Agent `bot`, of kind none, and workspace `bot`.
+  // Agent `bot`, of kind none.
   await deploy(runtime.url, headers, bot);
   expect(
     (await call("PUT", "/v1/tenant/sandbox", { requestId: "cfg", limits: { idle: "2s" } })).status,
@@ -155,7 +159,7 @@ afterAll(async () => {
   await runtime?.close();
 });
 
-describe("pod workspaces", { timeout: 90_000 }, () => {
+describe("session sandboxes' pods", { timeout: 90_000 }, () => {
   it("reports the cluster", async () => {
     const tenant = (await call("GET", "/v1/tenant/sandbox")).body;
     expect(tenant.cluster).toEqual({
@@ -173,15 +177,15 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     const { name, view: created } = await createPod("join/one", { image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } });
     expect(created).toMatchObject({
       kind: "pod",
-      sandboxAgent: { name: "join-one", version: 1 },
-      sandbox: { image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } },
+      agent: { name: "join-one", version: 1 },
+      recipe: { image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } },
       compute: { state: "creating", pod: { desired: "running", volumeGeneration: 0 } },
     });
     const put = fake.calls.find((item) => item.method === "PUT" && item.name === name)!;
-    expect(put.spec).toMatchObject({ mode: "Running", image: "node:24-slim", harnessImage: "nylorun-runtime:test", env: { NYLORUN_SANDBOX_ID: "join/one" } });
+    expect(put.spec).toMatchObject({ mode: "Running", image: "node:24-slim", harnessImage: "nylorun-runtime:test", env: { NYLORUN_SANDBOX_ID: sbx("join/one") } });
     expect(put.spec!.joinToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    await expect(hosts.join({ sandboxId: "join/one", podUid: fake.podUid(name)!, joinToken: "wrong" })).rejects.toBeInstanceOf(HostAuthError);
+    await expect(hosts.join({ sandboxId: sbx("join/one"), podUid: fake.podUid(name)!, joinToken: "wrong" })).rejects.toBeInstanceOf(HostAuthError);
     // A token copied to another pod is refused: the UID must be the Sandbox's current pod.
     await expect(joinAs("join/one", name, "another-pod")).rejects.toMatchObject({ status: 401 });
     const first = await joinAs("join/one", name);
@@ -189,7 +193,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     expect((await hosts.renew(first.hostToken)).epoch).toBe(1);
     await until("observed running", () => view("join/one"), (body) => body.compute.pod.observed === "running");
     // The join is what made it running: its awake time starts there.
-    expect(await events("join/one")).toEqual(["workspace.created", "workspace.repointed", "workspace.attached", "workspace.resumed", "workspace.running"]);
+    expect(await events("join/one")).toEqual(["sandbox.created", "sandbox.repointed", "sandbox.attached", "sandbox.resumed", "sandbox.running"]);
 
     // Relaunch: a new pod on the same volume joins; the old pod's tokens stop working.
     const uid = fake.relaunch(name);
@@ -197,7 +201,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     expect(second.epoch).toBe(2);
     await expect(hosts.renew(first.hostToken)).rejects.toMatchObject({ status: 401 });
     await expect(hosts.verify(first.hostToken)).rejects.toBeInstanceOf(HostAuthError);
-    expect((await events("join/one")).at(-1)).toBe("workspace.relaunched");
+    expect((await events("join/one")).at(-1)).toBe("sandbox.relaunched");
   });
 
   it("runs a turn in the pod's engine, never in the Runtime's harness", async () => {
@@ -207,7 +211,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     const joinFile = join(harnessRoot, "join-token");
     await writeFile(joinFile, fake.joinToken(name)!);
     const host = podHost(
-      { sandboxId: "run/one", podUid: fake.podUid(name)!, joinFile, httpUrl: listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, ""), blocked: [] },
+      { sandboxId: sbx("run/one"), podUid: fake.podUid(name)!, joinFile, httpUrl: listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, ""), blocked: [] },
       { info: () => undefined, warn: () => undefined },
     );
     let service: HarnessService | undefined;
@@ -225,13 +229,12 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
       });
       await service.client.ready;
       expect(host.epoch).toBeGreaterThan(0);
-      expect((await open("pod-s1", "run/one")).status).toBe(200);
-      expect((await message("pod-s1")).status).toBe(200);
-      const done = await settled("pod-s1");
+      expect((await message(owner("run/one"))).status).toBe(200);
+      const done = await settled(owner("run/one"));
       expect(done.status).toBe("completed");
       expect(await readFile(join(workspace, "from-pod.txt"), "utf8")).toBe("pod\n");
-      // The sandbox tool route reaches the pod's workspace too.
-      const read = await call("POST", "/v1/sessions/pod-s1/sandbox/read", { path: "from-pod.txt" });
+      // The sandbox tool route reaches the pod's /workspace too.
+      const read = await call("POST", `/v1/sessions/${owner("run/one")}/sandbox/read`, { path: "from-pod.txt" });
       expect(read.status, JSON.stringify(read.body)).toBe(200);
       expect(JSON.stringify(read.body)).toContain("pod");
     } finally {
@@ -240,61 +243,10 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
       await rm(workspace, { recursive: true, force: true });
       await rm(harnessRoot, { recursive: true, force: true });
     }
-    // With the pod gone, its workspace is unavailable rather than served elsewhere.
-    const refused = await call("POST", "/v1/sessions/pod-s1/sandbox/read", { path: "from-pod.txt" });
+    // With the pod gone, its sandbox is unavailable rather than served elsewhere.
+    const refused = await call("POST", `/v1/sessions/${owner("run/one")}/sandbox/read`, { path: "from-pod.txt" });
     expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("workspace_unavailable");
-  });
-
-  it("runs two sessions' turns at once in one pod's engine, their commands side by side", async () => {
-    const { name } = await createPod("run/two");
-    const workspace = await mkdtemp(join(tmpdir(), "nylorun-pod-ws-"));
-    const harnessRoot = await mkdtemp(join(tmpdir(), "nylorun-pod-harness-"));
-    const joinFile = join(harnessRoot, "join-token");
-    await writeFile(joinFile, fake.joinToken(name)!);
-    const host = podHost(
-      { sandboxId: "run/two", podUid: fake.podUid(name)!, joinFile, httpUrl: listener.url.replace(/^ws/, "http").replace(/\/nylorun.*$/, ""), blocked: [] },
-      { info: () => undefined, warn: () => undefined },
-    );
-    // a's command waits for the file b's command writes: it ends only if they run at once.
-    const commands: Record<string, string> = {
-      "pod-a": "for i in $(seq 1 200); do [ -f go ] && break; sleep 0.05; done; [ -f go ] && echo a > a.txt",
-      "pod-b": "echo b > b.txt; touch go",
-    };
-    const twoModel: ModelProvider = async (effect) => {
-      const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
-      if (prompt.at(-1)?.kind === "tool-result") return { output: [{ type: "text", text: "done" }] };
-      return { output: [{ type: "tool-call", id: `call-${effect.turnId}`, name: "bash", args: { command: commands[effect.sessionId]! } }] };
-    };
-    let service: HarnessService | undefined;
-    try {
-      service = startHarnessService({
-        url: listener.url,
-        token: () => host.token(),
-        paths: { sandboxes: join(harnessRoot, "sandboxes") },
-        modelGate: providerModelGate(twoModel),
-        toolGate: {},
-        sandboxBackends: [localBackend({ workspace, env: { PATH: process.env.PATH }, proxyEnv: () => host.proxyEnv() })],
-        logger: { info: () => undefined, warn: () => undefined },
-        name: "pod",
-        backoff: { minMs: 50, maxMs: 200 },
-      });
-      await service.client.ready;
-      expect((await open("pod-a", "run/two")).status).toBe(200);
-      expect((await open("pod-b", "run/two")).status).toBe(200);
-      expect((await message("pod-a")).status).toBe(200);
-      // The second session's turn starts while the first runs.
-      expect((await message("pod-b")).status).toBe(200);
-      expect((await settled("pod-a")).status).toBe("completed");
-      expect((await settled("pod-b")).status).toBe("completed");
-      expect(await readFile(join(workspace, "a.txt"), "utf8")).toBe("a\n");
-      expect(await readFile(join(workspace, "b.txt"), "utf8")).toBe("b\n");
-    } finally {
-      host.stop();
-      await service?.stop(1_000);
-      await rm(workspace, { recursive: true, force: true });
-      await rm(harnessRoot, { recursive: true, force: true });
-    }
+    expect(refused.body.code).toBe("sandbox_unavailable");
   });
 
   it("stops on request and when idle, and asks the pod to run again at the next turn", async () => {
@@ -306,69 +258,58 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     await until("suspended", () => view("idle/one"), (body) => body.compute.pod.observed === "suspended");
     expect((await view("idle/one")).compute.state).toBe("stopped");
     expect(fake.calls.filter((item) => item.name === name).at(-1)?.spec?.mode).toBe("Suspended");
-    expect(await events("idle/one")).toContain("workspace.suspended");
+    expect(await events("idle/one")).toContain("sandbox.suspended");
     // The next turn start asks for Running again.
-    expect((await open("idle-s1", "idle/one")).status).toBe(200);
-    expect((await message("idle-s1")).status).toBe(200);
+    expect((await message(owner("idle/one"))).status).toBe(200);
     await until("resumed", async () => fake.podUid(name), (uid) => uid !== undefined);
-    await call("POST", "/v1/sessions/idle-s1/commands", { type: "cancel", requestId: "c-idle", idempotencyKey: "c-idle" });
-    await settled("idle-s1");
+    await call("POST", `/v1/sessions/${owner("idle/one")}/commands`, { type: "cancel", requestId: "c-idle", idempotencyKey: "c-idle" });
+    await settled(owner("idle/one"));
 
     // Idle (the Tenant's limits.idle is 2 s): suspended with reason idle.
     const { name: other } = await createPod("idle/two");
     await until("idle suspended", () => view("idle/two"), (body) => body.compute.pod.desired === "suspended", 30_000);
     const types = await events("idle/two");
-    expect(types).toContain("workspace.suspended");
+    expect(types).toContain("sandbox.suspended");
     await until("pod gone", async () => fake.podUid(other), (uid) => uid === undefined);
   });
 
-  it("repoints a pod to a session's new version at its next start, on the same volume; its storage is fixed", async () => {
+  it("repoints a pod to the session's new version at its next turn, on the same volume", async () => {
     const { name } = await createPod("recipe/one", { storage: "5GiB" });
     await joinAs("recipe/one", name);
     // The Tenant's limits.idle (2s) is the most a version may ask for: refused at publish.
     expect((await save("recipe-one", { kind: "pod", storage: "5GiB", lifecycle: { idle: "1h" } })).status).toBe(400);
-    // A version with other storage does not fit the workspace's volume.
-    const newer = await save("recipe-one", { kind: "pod", storage: "10GiB" });
-    expect(newer.status, JSON.stringify(newer.body)).toBe(200);
-    const storage = await open("recipe-s0", "recipe/one", "recipe-one@2");
-    expect(storage.status).toBe(409);
-    expect(storage.body).toMatchObject({ code: "workspace_sandbox_mismatch", details: { differs: ["storage"] } });
-    expect(await view("recipe/one")).toMatchObject({ sandboxAgent: { name: "recipe-one", version: 1 }, sandbox: { storage: "5GiB" } });
-    // A new image: a session on it repoints the workspace, and the pod stops to start on it.
+    // A new image: the session moves to it, and its next turn repoints the pod onto it.
     const image = await save("recipe-one", { kind: "pod", storage: "5GiB", image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } });
     expect(image.status, JSON.stringify(image.body)).toBe(200);
     const before = fake.calls.filter((item) => item.method === "PUT" && item.name === name).length;
-    expect((await open("recipe-s1", "recipe/one", "recipe-one@3")).status).toBe(200);
-    expect(await view("recipe/one")).toMatchObject({ sandboxAgent: { name: "recipe-one", version: 3 } });
-    await until("suspended", () => view("recipe/one"), (body) => body.compute.pod.observed === "suspended");
-    // The next turn start applies it: the same pod name (same volume), the new image.
-    expect((await message("recipe-s1")).status).toBe(200);
+    const moved = await call("PUT", `/v1/sessions/${owner("recipe/one")}/agent`, { agent: "recipe-one@2" });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect((await message(owner("recipe/one"))).status).toBe(200);
+    // The turn's start repoints it: the pod restarts on the new image.
     await until(
       "the pod runs again",
       async () => fake.calls.filter((item) => item.method === "PUT" && item.name === name).slice(before),
-      (calls) => calls.some((item) => item.spec?.mode === "Running"),
+      (calls) => calls.some((item) => item.spec?.mode === "Running" && item.spec?.image === "node:24-slim"),
+      40_000,
     );
-    const running = fake.calls.filter((item) => item.method === "PUT" && item.name === name).slice(before);
-    expect(running.filter((item) => item.spec?.mode === "Running").every((item) => item.spec?.image === "node:24-slim")).toBe(true);
     expect(await view("recipe/one")).toMatchObject({
-      sandboxAgent: { name: "recipe-one", version: 3 },
-      sandbox: { storage: "5GiB", image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } },
+      agent: { name: "recipe-one", version: 2 },
+      recipe: { storage: "5GiB", image: "node:24-slim", network: { allowedHosts: ["pypi.org"] } },
     });
-    expect(await events("recipe/one")).toContain("workspace.repointed");
-    await call("POST", "/v1/sessions/recipe-s1/commands", { type: "cancel", requestId: "c-recipe", idempotencyKey: "c-recipe" });
-    await settled("recipe-s1");
+    expect(await events("recipe/one")).toContain("sandbox.repointed");
+    await call("POST", `/v1/sessions/${owner("recipe/one")}/commands`, { type: "cancel", requestId: "c-recipe", idempotencyKey: "c-recipe" });
+    await settled(owner("recipe/one"));
   });
 
   it("stops and resets only a pod: kind none is a 400", async () => {
     const id = "kinds/none";
     expect((await save(manifestName(id), { kind: "none" })).status).toBe(200);
-    expect((await call("PUT", path(id), {})).status).toBe(200);
-    // A session on a version with no sandbox gives the workspace none.
-    expect((await open("kinds-none-s1", id)).status).toBe(200);
+    // A session on a version with no sandbox gets a sandbox of kind none.
+    expect((await open(owner(id), manifestName(id))).status).toBe(200);
     for (const action of ["stop", "reset"]) {
       const refused = await call("POST", `${path(id)}/${action}`);
       expect(refused.status, action).toBe(400);
-      expect(refused.body.message).toContain("only a pod workspace stops and resets");
+      expect(refused.body.message).toContain("only a pod sandbox stops and resets");
     }
   });
 
@@ -378,11 +319,11 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     const cleanups: (() => unknown)[] = [];
     const drains = async () =>
       ((await call("GET", `${path("drain/one")}/events`)).body.events as { type: string; payload: any }[]).filter(
-        (event) => event.type === "workspace.suspended" && event.payload?.reason === "drain",
+        (event) => event.type === "sandbox.suspended" && event.payload?.reason === "drain",
       ).length;
     try {
       // Running with its engine connected: the sweep leaves it alone.
-      attachHost(runtime, "drain/one", cleanups);
+      attachHost(runtime, sbx("drain/one"), cleanups);
       await until("running", async () => (await view("drain/one")).compute.pod.observed, (observed) => observed === "running");
       // Let the start's last polls finish: from here only a timer or a signal reconciles it.
       await new Promise((resolve) => setTimeout(resolve, 8_000));
@@ -392,13 +333,13 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 3_000));
       expect(await drains()).toBe(0);
       // The restored engine redials with its host token (no join): that asks for a reconcile.
-      attachHost(runtime, "drain/one", cleanups);
+      attachHost(runtime, sbx("drain/one"), cleanups);
       await until("the drain recorded", drains, (n) => n === 1, 2_000);
       // Another connect, or another reconcile, records nothing new.
-      attachHost(runtime, "drain/one", cleanups);
+      attachHost(runtime, sbx("drain/one"), cleanups);
       await reconcile("drain/one");
       expect(await drains()).toBe(1);
-      expect(await events("drain/one")).not.toContain("workspace.failed");
+      expect(await events("drain/one")).not.toContain("sandbox.failed");
     } finally {
       for (const cleanup of cleanups) await cleanup();
     }
@@ -413,20 +354,19 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     expect(lost.compute.pod).toMatchObject({ observed: "lost", reason: "The Agent's volume is gone" });
     expect(lost.state).toBe("failing");
     expect(lost.compute.pod.hostEpoch).toBeGreaterThan(joined.epoch);
-    expect(await events("lost/one")).toContain("workspace.lost");
+    expect(await events("lost/one")).toContain("sandbox.lost");
     await expect(hosts.renew(joined.hostToken)).rejects.toBeInstanceOf(HostAuthError);
-    expect((await open("lost-s1", "lost/one")).status).toBe(200);
-    const refused = await message("lost-s1");
-    expect(refused.body.code).toBe("workspace_lost");
+    const refused = await message(owner("lost/one"));
+    expect(refused.body.code).toBe("sandbox_lost");
 
     const reset = await call("POST", `${path("lost/one")}/reset`);
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
     expect(reset.body.compute.pod).toMatchObject({ volumeGeneration: 1, observed: "creating" });
-    const next = podName(tenantId, "lost/one", 1);
+    const next = podName(tenantId, sbx("lost/one"), 1);
     await until("new pod", async () => fake.podUid(next), (uid) => uid !== undefined);
     await until("old Sandbox deleted", async () => fake.sandboxes.has(name), (has) => !has);
     expect(fake.joinToken(next)).not.toBe(fake.joinToken(name));
-    expect((await events("lost/one")).at(-1)).toBe("workspace.reset");
+    expect((await events("lost/one")).at(-1)).toBe("sandbox.reset");
     expect((await joinAs("lost/one", next)).epoch).toBeGreaterThan(lost.compute.pod.hostEpoch);
   });
 
@@ -438,20 +378,19 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     fake.refuseTemplate(name, why);
     expect((await call("POST", `${path("refused/one")}/stop`)).status).toBe(200);
     await until("suspended", () => view("refused/one"), (body) => body.compute.pod.observed === "suspended");
-    expect((await open("refused-s1", "refused/one")).status).toBe(200);
-    expect((await message("refused-s1")).status).toBe(200);
+    expect((await message(owner("refused/one"))).status).toBe(200);
     // No wait for the ready deadline, no reset by hand: a new volume, the next generation.
-    const next = podName(tenantId, "refused/one", 1);
+    const next = podName(tenantId, sbx("refused/one"), 1);
     await until("new pod", async () => fake.podUid(next), (uid) => uid !== undefined);
     await until("old Sandbox deleted", async () => fake.sandboxes.has(name), (has) => !has);
     const reset = (await call("GET", `${path("refused/one")}/events`)).body.events.findLast(
-      (item: { type: string }) => item.type === "workspace.reset",
+      (item: { type: string }) => item.type === "sandbox.reset",
     );
     expect(reset.payload).toMatchObject({ volumeGeneration: 1, reason: "template" });
     expect((await view("refused/one")).compute.pod.volumeGeneration).toBe(1);
     expect((await joinAs("refused/one", next)).epoch).toBeGreaterThan(joined.epoch);
-    await call("POST", "/v1/sessions/refused-s1/commands", { type: "cancel", requestId: "c-refused", idempotencyKey: "c-refused" });
-    await settled("refused-s1");
+    await call("POST", `/v1/sessions/${owner("refused/one")}/commands`, { type: "cancel", requestId: "c-refused", idempotencyKey: "c-refused" });
+    await settled(owner("refused/one"));
   });
 
   it("fails a new volume its Sandbox refuses again, instead of making another", async () => {
@@ -460,26 +399,25 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     fake.refuseTemplate(name, "its volumes would change (adds skills)");
     // The new volume's Sandbox refuses too, from its first PUT: set before it can be made, so its
     // first status can't come back ready.
-    const next = podName(tenantId, "refused/twice", 1);
+    const next = podName(tenantId, sbx("refused/twice"), 1);
     fake.refuseTemplate(next, "its volumes would change (adds more)");
     expect((await call("POST", `${path("refused/twice")}/stop`)).status).toBe(200);
     await until("suspended", () => view("refused/twice"), (body) => body.compute.pod.observed === "suspended");
-    expect((await open("refused-s2", "refused/twice")).status).toBe(200);
-    expect((await message("refused-s2")).status).toBe(200);
+    expect((await message(owner("refused/twice"))).status).toBe(200);
     await until("new Sandbox", async () => fake.sandboxes.has(next), (has) => has);
     await reconcile("refused/twice");
     const failed = await until("failed", () => view("refused/twice"), (body) => body.compute.pod.observed === "failed");
     expect(failed.compute.pod).toMatchObject({ volumeGeneration: 1 });
     expect(failed.compute.pod.reason).toContain("RepointRefused");
-    expect((await events("refused/twice")).filter((type) => type === "workspace.reset")).toHaveLength(1);
-    await call("POST", "/v1/sessions/refused-s2/commands", { type: "cancel", requestId: "c-refused2", idempotencyKey: "c-refused2" });
-    await settled("refused-s2");
+    expect((await events("refused/twice")).filter((type) => type === "sandbox.reset")).toHaveLength(1);
+    await call("POST", `/v1/sessions/${owner("refused/twice")}/commands`, { type: "cancel", requestId: "c-refused2", idempotencyKey: "c-refused2" });
+    await settled(owner("refused/twice"));
   });
 
   it("is lost when a pod joins from a replaced volume (a deleted claim recreated empty)", async () => {
     const { name } = await createPod("lost/volume");
     const join = (podUid: string, volumeId: string) =>
-      hosts.join({ sandboxId: "lost/volume", podUid, joinToken: fake.joinToken(name)!, volumeId });
+      hosts.join({ sandboxId: sbx("lost/volume"), podUid, joinToken: fake.joinToken(name)!, volumeId });
     const first = await join(fake.podUid(name)!, "vol-aaaa");
     // A relaunch on the same volume joins.
     const same = await join(fake.relaunch(name), "vol-aaaa");
@@ -488,7 +426,7 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     await expect(join(fake.relaunch(name), "vol-bbbb")).rejects.toMatchObject({ status: 401 });
     const lost = await view("lost/volume");
     expect(lost.compute.pod).toMatchObject({ observed: "lost", reason: "The sandbox's volume was replaced: its files are gone" });
-    expect(await events("lost/volume")).toContain("workspace.lost");
+    expect(await events("lost/volume")).toContain("sandbox.lost");
     await expect(hosts.renew(same.hostToken)).rejects.toBeInstanceOf(HostAuthError);
     await until("the Sandbox is deleted", async () => fake.sandboxes.has(name), (has) => !has);
   });
@@ -504,10 +442,9 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
 
   it("deletes the Sandbox, then the row", async () => {
     const { name } = await createPod("gone/one");
-    expect((await call("DELETE", path("gone/one"))).body).toMatchObject({ id: "gone/one", deleted: true });
+    expect((await call("DELETE", `/v1/sessions/${owner("gone/one")}`)).body).toMatchObject({ deleted: true, sandboxDeleted: true });
     expect((await call("GET", path("gone/one"))).status).toBe(404);
     await until("Sandbox deleted", async () => fake.sandboxes.has(name), (has) => !has);
-    await until("created again", () => call("PUT", path("gone/one"), {}), (reply) => reply.status === 200);
   });
 
   it("places sessions as the Tenant allows, and needs the sandboxes service up", async () => {
@@ -515,22 +452,22 @@ describe("pod workspaces", { timeout: 90_000 }, () => {
     expect(
       (await call("PUT", "/v1/tenant/sandbox", { requestId: "p1", limits: { idle: "2s" }, placement: { nylorun: { hosts: ["harness-container"] } } })).status,
     ).toBe(200);
-    const refused = await open("place-s1", "place/one");
+    const refused = await open("place-s1", "place-one");
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe("placement_refused");
     expect(
       (await call("PUT", "/v1/tenant/sandbox", { requestId: "p2", limits: { idle: "2s" }, placement: { "*": { hosts: ["sandbox"] } } })).status,
     ).toBe(200);
-    const plain = await open("place-s2", "bot", "bot");
+    const plain = await open("place-s2", "bot");
     expect(plain.body.code).toBe("placement_refused");
-    expect((await open("place-s3", "place/one")).status).toBe(200);
+    expect((await open("place-s3", "place-one")).status).toBe(200);
     expect((await call("PUT", "/v1/tenant/sandbox", { requestId: "p3", limits: { idle: "2s" } })).status).toBe(200);
     fake.down = true;
     try {
       await new Promise((resolve) => setTimeout(resolve, 5_100)); // the readiness cache
-      const down = await open("place-s4", "place/one");
+      const down = await open("place-s4", "place-one");
       expect(down.status).toBe(409);
-      expect(down.body.code).toBe("workspace_unavailable");
+      expect(down.body.code).toBe("sandbox_unavailable");
     } finally {
       fake.down = false;
     }

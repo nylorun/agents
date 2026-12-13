@@ -1173,10 +1173,11 @@ export const AgentAttentionSchema = z
 export type AgentAttention = z.infer<typeof AgentAttentionSchema>;
 
 
-/** `POST /v1/agents/{id}/snapshot`: a new version of the Agent's disk. */
-export const AgentSnapshotSchema = z
+/** `POST /v1/sessions/{id}/sandbox/snapshot`: a new version of the sandbox's disk. */
+export const SandboxSnapshotSchema = z
   .object({
-    agentId: z.string(),
+    /** The session that owns the sandbox. */
+    sessionId: z.string(),
     artifactId: z.string(),
     version: z.number().int().positive(),
     format: z.string(),
@@ -1192,18 +1193,19 @@ export const AgentSnapshotSchema = z
     createdAt: z.string(),
   })
   .strict();
-export type AgentSnapshot = z.infer<typeof AgentSnapshotSchema>;
-/** `POST /v1/agents/{id}/restore`: which version of its disk to put back. */
-export const RestoreAgentRequestSchema = z
+export type SandboxSnapshot = z.infer<typeof SandboxSnapshotSchema>;
+/** `POST /v1/sessions/{id}/sandbox/restore`: which version of its disk to put back. */
+export const RestoreSandboxRequestSchema = z
   .object({
     requestId: RequestIdSchema.optional(),
     version: z.union([z.number().int().positive(), z.literal("latest")]),
   })
   .strict();
-export type RestoreAgentRequest = z.infer<typeof RestoreAgentRequestSchema>;
-export const AgentRestoreSchema = z
+export type RestoreSandboxRequest = z.infer<typeof RestoreSandboxRequestSchema>;
+export const SandboxRestoreSchema = z
   .object({
-    agentId: z.string(),
+    /** The session that owns the sandbox. */
+    sessionId: z.string(),
     restored: z.number().int().positive(),
     /**
      * `done` once the version is back; `pending` while a pod's new volume is
@@ -1213,11 +1215,12 @@ export const AgentRestoreSchema = z
     volumeGeneration: z.number().int().nonnegative().optional(),
   })
   .strict();
-export type AgentRestore = z.infer<typeof AgentRestoreSchema>;
-/** `GET /v1/agents/{id}/versions`: its disk versions, newest first. */
-export const AgentDiskVersionsSchema = z
+export type SandboxRestore = z.infer<typeof SandboxRestoreSchema>;
+/** `GET /v1/sessions/{id}/sandbox/versions`: its disk versions, newest first. */
+export const SandboxDiskVersionsSchema = z
   .object({
-    agentId: z.string(),
+    /** The session that owns the sandbox. */
+    sessionId: z.string(),
     /** The folder artifact that holds them (read trees, files and diffs through `/v1/artifacts`). */
     artifactId: z.string().nullable(),
     latest: z.number().int().positive().nullable(),
@@ -1232,7 +1235,7 @@ export const AgentDiskVersionsSchema = z
     ),
   })
   .strict();
-export type AgentDiskVersions = z.infer<typeof AgentDiskVersionsSchema>;
+export type SandboxDiskVersions = z.infer<typeof SandboxDiskVersionsSchema>;
 
 
 /** A turn that was running on an Agent when one of its connections opened. */
@@ -3071,21 +3074,32 @@ export type ModelInput = z.infer<typeof ModelInputSchema>;
 export const CUSTOM_MODEL_SETTING_DEFAULTS = Object.freeze({ contextWindow: 32_768, maxTokens: 8_192 });
 /**
  * Where a custom endpoint's per-call header takes its value from the call (#493): one of the
- * calling Agent's labels (`key`, such as `org`), the Agent's id, or the session's owner when it
- * is a person. A call whose source has no value sends no header.
+ * calling session's metadata values (`key`, such as `org`), the session's id, or its owner when
+ * it is a person. A subagent's call reads the session that owns its sandbox. A call whose source
+ * has no value sends no header. Settings saved before protocol 21 named the session's sandbox
+ * `agent` (`agent.label`, `agent.id`): they read as `session.metadata` and `session.id`.
  */
-export const ModelCallHeaderSourceSchema = z.discriminatedUnion("from", [
-  z.object({ from: z.literal("agent.label"), key: z.string().min(1) }).strict(),
-  z.object({ from: z.literal("agent.id") }).strict(),
-  z.object({ from: z.literal("session.owner") }).strict(),
-]);
+export const ModelCallHeaderSourceSchema = z.preprocess(
+  (value) => {
+    if (!value || typeof value !== "object") return value;
+    const from = (value as { from?: unknown }).from;
+    if (from === "agent.label") return { ...value, from: "session.metadata" };
+    if (from === "agent.id") return { ...value, from: "session.id" };
+    return value;
+  },
+  z.discriminatedUnion("from", [
+    z.object({ from: z.literal("session.metadata"), key: z.string().min(1) }).strict(),
+    z.object({ from: z.literal("session.id") }).strict(),
+    z.object({ from: z.literal("session.owner") }).strict(),
+  ]),
+);
 export type ModelCallHeaderSource = z.infer<typeof ModelCallHeaderSourceSchema>;
 /**
  * What the Runtime cannot learn from a custom OpenAI-compatible endpoint:
  * its context window and output limit (default `CUSTOM_MODEL_SETTING_DEFAULTS`), whether it
  * reasons, what it reads (`inputs`; default text only) and pi-ai `compat` settings
  * (`thinkingFormat`, `thinkingTokenBudgetField`, `chatTemplateKwargs`, …). `headers` are sent on
- * every call and `callHeaders` resolved per call from the calling Agent, for a gateway that
+ * every call and `callHeaders` resolved per call from the calling session, for a gateway that
  * attributes or budgets each call (#493): they are settings, never secrets, and read back as such,
  * so neither may set `authorization`.
  */
@@ -6145,10 +6159,10 @@ export const ArtifactViewSchema = z
     /** The session it belongs to; absent for a Tenant-wide artifact an application made. */
     sessionId: z.string().optional(),
     /**
-     * The Agent whose disk versions it holds; absent otherwise. Such an artifact
-     * changes only through `/v1/agents/{id}/snapshot` and its versions routes.
+     * The sandbox whose disk versions it holds (`SandboxView.id`); absent otherwise. Such an
+     * artifact changes only through `/v1/sessions/{id}/sandbox/snapshot` and its versions routes.
      */
-    agentId: z.string().optional(),
+    sandboxId: z.string().optional(),
     latestVersion: z.number().int().positive(),
     labels: z.record(z.string(), z.string()).optional(),
     /**
@@ -6399,8 +6413,6 @@ const sessionListItemBase = sessionSummaryBase
 export const SessionManifestViewSchema = z
   .object({
     sessionId: z.string(),
-    /** The Agent the session runs on. */
-    agentId: z.string(),
     /** The agent manifest version it pinned; `null` for a session closed by protocol 16. */
     definition: z.object({ name: z.string(), version: z.number().int().positive() }).strict().nullable(),
     manifestHash: z.string(),
@@ -6540,7 +6552,8 @@ export const TurnSummarySchema = z
   .object({
     turnId: z.string(),
     sessionId: z.string(),
-    agentId: z.string(),
+    /** The agent its session runs: its name (protocol 21). */
+    agent: z.string(),
     status: TurnStatusSchema,
     startedAt: z.string(),
     endedAt: z.string().nullable(),
@@ -6715,6 +6728,8 @@ export type AgentVersionPin = z.infer<typeof AgentVersionPinSchema>;
 /** `GET` and `PATCH /v1/sessions/{id}/sandbox`, and its stop and reset (protocol 21). */
 export const SandboxViewSchema = z
   .object({
+    /** Its id (`sbx_…`): what its pod and its volumes are named from, for an operator. */
+    id: z.string(),
     /** The session that owns it. */
     session: z.string(),
     /** See `AGENT_STATES`: an open set. */

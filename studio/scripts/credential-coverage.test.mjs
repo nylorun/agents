@@ -6,7 +6,6 @@ import {
   coverageEntryLabel,
   coverageStatusLabel,
   coverageTone,
-  agentUnavailable,
 } from "../web/src/credential-coverage.ts";
 
 const entry = (fields) => ({
@@ -23,7 +22,7 @@ const entry = (fields) => ({
 test("reads an entry: an MCP server without a credential warns, a failing call is an error", () => {
   const covered = entry({
     status: "covered",
-    credential: { agentId: "team/build", name: "tickets" },
+    credential: { session: "s1", name: "tickets" },
   });
   const publicServer = entry({});
   const httpTool = entry({ kind: "http", name: "refund_order", serverName: "billing", required: true, agentId: "researcher" });
@@ -40,27 +39,21 @@ test("reads an entry: an MCP server without a credential warns, a failing call i
   assert.equal(coverageEntryLabel(httpTool), "HTTP tool refund_order · researcher");
   assert.equal(coverageEntryLabel(stage), "HTTP stage open_pr");
   assert.deepEqual(
-    coverageCounts({ agentId: "x", complete: false, entries: [covered, publicServer, httpTool, stage] }),
+    coverageCounts({ session: "x", complete: false, entries: [covered, publicServer, httpTool, stage] }),
     { covered: 1, warn: 1, error: 2 },
   );
 });
 
 test("names the secret a covered entry sends, and its gateway", () => {
   assert.equal(
-    coverageCredentialLabel(entry({ status: "covered", credential: { agentId: "e", name: "tickets" } })),
+    coverageCredentialLabel(entry({ status: "covered", credential: { session: "e", name: "tickets" } })),
     "tickets",
   );
   assert.equal(
     coverageCredentialLabel(
-      entry({ status: "covered", credential: { agentId: "e", name: "gh", via: "https://gw.example/gh" } }),
+      entry({ status: "covered", credential: { session: "e", name: "gh", via: "https://gw.example/gh" } }),
     ),
     "gh via https://gw.example/gh",
   );
   assert.equal(coverageCredentialLabel(entry({})), undefined);
-});
-
-test("an Agent guarded for another owner cannot carry Studio's session", () => {
-  assert.equal(agentUnavailable({ owner: null }, "local-developer"), undefined);
-  assert.equal(agentUnavailable({ owner: "local-developer" }, "local-developer"), undefined);
-  assert.match(agentUnavailable({ owner: "alice" }, "local-developer"), /alice/);
 });

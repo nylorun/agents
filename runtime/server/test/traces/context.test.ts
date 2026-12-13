@@ -83,7 +83,7 @@ async function boot(options: { model: ModelProvider; manifest: Loop; sandbox?: b
     id: agent,
     ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
   });
-  await put("/v1/sessions/s1", { requestId: "s1", agent: options.manifest.id ?? "bot", workspace: agent, ownerUserId: "u" });
+  await put("/v1/sessions/s1", { requestId: "s1", agent: options.manifest.id ?? "bot", ownerUserId: "u" });
   const store = await openTestSessionStore({ root: runtime.root, tenantId: runtime.tenantId });
   const key = await traceKey(store).finally(() => store.close());
   return { runtime, frames, key };

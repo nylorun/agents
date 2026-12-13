@@ -2,7 +2,7 @@
  * Agents (`/v1/agents/{name}`): versions published with `If-Match` and a dry-run plan by
  * section; the checks between the harness and runtime sections (`422 manifest_inconsistent`);
  * a delete refused while a session pins a version; and secret slots, written by value into the
- * workspace a session on the version runs in.
+ * secrets of a session on the version.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -39,7 +39,7 @@ async function call(method: string, path: string, body?: unknown, headers: Recor
 }
 
 const manifests = (name: string, rest = "") => `/v1/agents/${name}${rest}`;
-const workspaces = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`;
+const secrets = (sessionId: string) => `/v1/sessions/${sessionId}/secrets`;
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Work.").build();
 /** A manifest named `name` running `bot` on a pod with `runtime`'s fields. */
 const box = (name = "box", runtime: Record<string, unknown> = {}, top: Partial<AgentManifestV8> = {}): AgentManifestV8 => ({
@@ -47,12 +47,11 @@ const box = (name = "box", runtime: Record<string, unknown> = {}, top: Partial<A
   ...top,
 });
 
-function open(id: string, agent: string, workspace?: string): Promise<Reply> {
+function open(id: string, agent: string): Promise<Reply> {
   return call("PUT", `/v1/sessions/${id}`, {
     requestId: `open-${id}`,
     agent,
     ownerUserId: "app:ada",
-    ...(workspace === undefined ? {} : { workspace }),
   });
 }
 
@@ -186,13 +185,13 @@ describe("the checks between the sections", () => {
       runtime: { kind: "none", secrets: { LINEAR_KEY: { type: "bearer", url: "https://mcp.linear.app/mcp", required: true } } },
     });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    // Without a runtime section, kind none: a session on it runs in a workspace with no sandbox.
+    // Without a runtime section, kind none: a session on it has a sandbox with no computer.
     const bare = await call("PUT", manifests("bare"), { manifestSchemaVersion: 8, name: "bare", harness: { instructions: ["Hi."] } });
     expect(bare.status).toBe(200);
     const session = await open("bare-s1", "bare");
     expect(session.status, JSON.stringify(session.body)).toBe(200);
-    const workspace = await call("GET", workspaces(session.body.workspace));
-    expect(workspace.body).toMatchObject({ kind: "none", sandbox: null, compute: { state: "ready" } });
+    const sandbox = await call("GET", "/v1/sessions/bare-s1/sandbox");
+    expect(sandbox.body).toMatchObject({ kind: "none", recipe: null, compute: { state: "ready" } });
   });
 
   it("refuses schedule, at and webhook triggers, and selfWake", async () => {
@@ -235,26 +234,25 @@ describe("secret slots", () => {
         },
       }),
     );
-    // The workspace takes the slots of the version a session points its sandbox at.
-    expect((await call("PUT", workspaces("slotted/one"), {})).status).toBe(200);
-    const opened = await open("slotted-s1", "slotted", "slotted/one");
+    // The sandbox takes the slots of the version its session runs.
+    const opened = await open("slotted-s1", "slotted");
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-    const written = await call("PUT", `${workspaces("slotted/one")}/secrets/GH_TOKEN`, { value: "ghp_example" });
+    const written = await call("PUT", `${secrets("slotted-s1")}/GH_TOKEN`, { value: "ghp_example" });
     expect(written.status, JSON.stringify(written.body)).toBe(200);
     expect(written.body).toMatchObject({ name: "GH_TOKEN", type: "environment_secret", binding: { allowedHosts: ["api.github.com"] } });
-    expect((await call("PUT", `${workspaces("slotted/one")}/secrets/MODE`, { value: "fast" })).status).toBe(200);
-    const undeclared = await call("PUT", `${workspaces("slotted/one")}/secrets/OTHER`, { value: "x" });
+    expect((await call("PUT", `${secrets("slotted-s1")}/MODE`, { value: "fast" })).status).toBe(200);
+    const undeclared = await call("PUT", `${secrets("slotted-s1")}/OTHER`, { value: "x" });
     expect(undeclared.status).toBe(409);
     expect(undeclared.body).toMatchObject({ code: "secret_not_in_manifest", details: { declared: ["GH_TOKEN", "MODE"] } });
     // A full body is accepted only with the slot's own binding.
     expect(
-      (await call("PUT", `${workspaces("slotted/one")}/secrets/GH_TOKEN`, {
+      (await call("PUT", `${secrets("slotted-s1")}/GH_TOKEN`, {
         type: "environment_secret",
         value: "ghp_rotated",
         allowedHosts: ["api.github.com"],
       })).status,
     ).toBe(200);
-    const widened = await call("PUT", `${workspaces("slotted/one")}/secrets/GH_TOKEN`, {
+    const widened = await call("PUT", `${secrets("slotted-s1")}/GH_TOKEN`, {
       type: "environment_secret",
       value: "ghp_rotated",
       allowedHosts: ["api.github.com", "evil.example.com"],
@@ -263,10 +261,11 @@ describe("secret slots", () => {
     expect(widened.body.code).toBe("secret_not_in_manifest");
   });
 
-  it("keeps typed writes in a workspace whose version declares no slots", async () => {
-    expect((await call("PUT", workspaces("slotless/one"), {})).status).toBe(200);
+  it("keeps typed writes in a session whose version declares no slots", async () => {
+    await call("PUT", manifests("slotless"), box("slotless"));
+    expect((await open("slotless-s1", "slotless")).status).toBe(200);
     expect(
-      (await call("PUT", `${workspaces("slotless/one")}/secrets/ANY`, { type: "environment_variable", value: "x" })).status,
+      (await call("PUT", `${secrets("slotless-s1")}/ANY`, { type: "environment_variable", value: "x" })).status,
     ).toBe(200);
   });
 });

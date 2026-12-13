@@ -79,13 +79,14 @@ export function previewServerName(url: string): string {
 /** Lists the server's tools as an agent's session would see them; never calls one. */
 export async function previewMcpServer(
   body: McpPreviewRequest,
+  sandboxId: string | undefined,
   options: McpPreviewOptions,
 ): Promise<McpPreview> {
   const request = McpPreviewRequestSchema.parse(body);
   const type = request.type ?? "streamable-http";
   const name = request.name ?? previewServerName(request.url);
   const server = { name, type, url: request.url } as McpServerManifest;
-  const authorized = await credentialFor(options.vault, request);
+  const authorized = await credentialFor(options.vault, request, request.session === undefined ? undefined : sandboxId);
   const secrets =
     authorized.status === "authorized" ? credentialSecrets(authorized.headers) : [];
   const credentialSent = authorized.status === "authorized";
@@ -164,22 +165,23 @@ export async function previewMcpServer(
 }
 
 /**
- * The credential of workspace `workspace`'s vault for the URL; none without a workspace (a preview
- * without a credential). A workspace that does not exist is a 404.
+ * The credential for the URL among the secrets of sandbox `sandboxId` (session `request.session`'s);
+ * none without a session (a preview without a credential).
  */
 async function credentialFor(
   vault: McpPreviewOptions["vault"],
   request: McpPreviewRequest,
+  sandboxId: string | undefined,
 ): Promise<AuthorizeResult> {
-  if (request.workspace === undefined)
+  if (sandboxId === undefined)
     return { status: "unauthenticated", url: request.url, headers: {} };
-  // The 404 of a missing workspace, before any request leaves.
-  await vault.listEnvironmentSecrets(request.workspace);
-  const result = await vault.authorize({ environmentId: request.workspace, url: request.url });
+  // The 404 of a deleted sandbox, before any request leaves.
+  await vault.listEnvironmentSecrets(sandboxId);
+  const result = await vault.authorize({ environmentId: sandboxId, url: request.url });
   if (result.status !== "refused") return result;
   throw new HttpError(
     409,
-    `Workspace ${request.workspace}'s credential for this URL cannot be used (${result.reason})`,
+    `Session ${request.session}'s credential for this URL cannot be used (${result.reason})`,
     { code: "request_rejected", details: { reason: result.reason, credentialIds: result.credentialIds } },
   );
 }

@@ -294,7 +294,7 @@ describe("a server's 401 at discovery through the gate", () => {
       status: "authorized",
       url: target,
       headers: { authorization: `Bearer ${TOKEN}` },
-      source: "workspace",
+      source: "session",
     }));
     expect(entry).toMatchObject({ outcome: "failed", message: "MCP server returned 401" });
     expect(entry.credential).toEqual({ kind: "mcp", url, sent: true });

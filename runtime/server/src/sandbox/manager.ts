@@ -5,7 +5,7 @@
  * call, stopped after its idle timeout, reattached on the next call. Each session's calls on a
  * workspace run in the order it sends them, and different sessions' calls run at the same time
  *: the sessions of one Environment run their turns at once. Opening, stopping and removing
- * a workspace run alone: a stop or removal waits for the calls running, and calls that come after
+ * a sandbox run alone: a stop or removal waits for the calls running, and calls that come after
  * it wait for it.
  *
  * The manager keeps no timers and reaches no store: it keeps its compute records through a
@@ -69,12 +69,12 @@ import { hostTuning } from "../tuning.js";
 export type { SandboxRecord, SandboxRecords, SandboxState } from "./records.js";
 
 export interface SandboxSessionRef {
-  /** The session whose log records the workspace's events: the owning session. */
+  /** The session whose log records the sandbox's events: the owning session. */
   readonly id: string;
   readonly activeTurnId: string | null;
   /**
    * The sandbox resource the owning session is attached to. Its workspace is keyed by this id,
-   * so every session attached to it shares the files; absent, the workspace is the session's.
+   * so every session attached to it shares the files; absent, the sandbox is the session's.
    */
   readonly environmentId?: string;
   /**
@@ -93,7 +93,7 @@ export interface SandboxSessionRef {
 
 /** What `emit` gets with an event besides its payload. */
 export interface SandboxEventMeta {
-  /** With `sandbox.state`: the workspace's record as it is now. */
+  /** With `sandbox.state`: the sandbox's record as it is now. */
   readonly record?: SandboxRecord;
   /** The `claim` of the call that caused the event; absent for an idle stop. */
   readonly claim?: string;
@@ -226,7 +226,7 @@ export class SandboxManager {
     return sessionWorkspaceKey(this.options.scope, sessionId);
   }
 
-  /** The workspace key of sandbox resource `environmentId` (`sandboxWorkspaceKey`). */
+  /** The sandbox key of sandbox resource `environmentId` (`sandboxWorkspaceKey`). */
   sandboxKeyOf(environmentId: string): string {
     return sandboxWorkspaceKey(this.options.scope, environmentId);
   }
@@ -299,7 +299,7 @@ export class SandboxManager {
     return task;
   }
 
-  /** The workspace's handle, opened once for the calls that need it at the same time. */
+  /** The sandbox's handle, opened once for the calls that need it at the same time. */
   private async handleOf(live: Live, session: SandboxSessionRef, spec: SandboxSpec): Promise<SandboxHandle> {
     if (live.handle) return live.handle;
     const opening = (live.opening ??= this.open(live, session, spec).finally(() => {
@@ -313,7 +313,7 @@ export class SandboxManager {
   /**
    * The bytes of one file in the session's sandbox, for our engine's `save_artifact` and its
    * outputs folder (`files.read`), in the same queue as its tool calls: `missing` when there is no such file, a failed outcome when the sandbox
-   * cannot open or the file is larger than `maxBytes`. Relative paths resolve in the workspace.
+   * cannot open or the file is larger than `maxBytes`. Relative paths resolve in the sandbox.
    */
   async readBytes(
     session: SandboxSessionRef,
@@ -354,7 +354,7 @@ export class SandboxManager {
   /**
    * Writes `body` to one file of the session's sandbox, as it comes, for our engine's
    * `read_artifact` with `path` (protocol 15), in the same queue as its tool calls: its folders
-   * are made first, and a file there is replaced. Relative paths resolve in the workspace.
+   * are made first, and a file there is replaced. Relative paths resolve in the sandbox.
    */
   async writeBytes(
     session: SandboxSessionRef,
@@ -394,7 +394,7 @@ export class SandboxManager {
   /**
    * The files under directory `dir` of the session's sandbox, for our engine's outputs folder
    * (`files.list`, protocol 15), in the same queue as its tool calls. `missing` when the sandbox was never created (nothing is
-   * started to look) or `dir` is not a directory. Relative paths resolve in the workspace.
+   * started to look) or `dir` is not a directory. Relative paths resolve in the sandbox.
    */
   async listFiles(
     session: SandboxSessionRef,
@@ -544,7 +544,7 @@ export class SandboxManager {
   }
 
   /**
-   * The workspace's handle, opened when there is none. A start that fails is recorded as stopped
+   * The sandbox's handle, opened when there is none. A start that fails is recorded as stopped
    * and answered as a failed outcome: nothing ran yet, so it is definite, not uncertain.
    */
   private async started(
@@ -763,7 +763,7 @@ export class SandboxManager {
     await this.remove(this.sandboxKeyOf(environmentId));
   }
 
-  /** Deletes the workspace `key`, its files and its record, after any command queued on it. */
+  /** Deletes the sandbox `key`, its files and its record, after any command queued on it. */
   async remove(key: string): Promise<void> {
     const live = this.live.get(key);
     if (live) {

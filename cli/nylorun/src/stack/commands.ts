@@ -995,7 +995,7 @@ export interface StackStatus {
   /** The gateway container (the Model Gate), in the combined packing. */
   gateway: { state: string; healthy: boolean };
   /**
-   * Where agent turns, MCP servers and workspaces run: `remote`, the harness container,
+   * Where agent turns, MCP servers and sandboxes run: `remote`, the harness container,
    * or `in-process`, the runtime container (`NYLORUN_HARNESS` in .env). `connected` counts the
    * harnesses attached to the Tenant, as the Runtime reports them.
    */
@@ -1116,7 +1116,7 @@ async function status(deps: StackDeps, args: readonly string[]): Promise<number>
       result.harness.mode === "remote"
         ? `Harness     ${result.harness.state}, remote${
             result.harness.connected === undefined ? "" : `, ${result.harness.connected} connected`
-          } (agent turns, MCP servers and workspaces; "nylorun local logs harness")`
+          } (agent turns, MCP servers and sandboxes; "nylorun local logs harness")`
         : `Harness     in-process (NYLORUN_HARNESS=in-process in .env: turns run in the runtime container)`,
     );
     out(

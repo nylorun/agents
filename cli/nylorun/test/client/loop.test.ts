@@ -180,16 +180,17 @@ const sse = (events: unknown[]) =>
   });
 
 describe("nylorun chat", () => {
-  it("--message opens a session on the agent in a workspace, sends it, and prints the reply of that turn", async () => {
+  it("--message opens a session on the agent, sends it, and prints the reply of that turn", async () => {
     const dir = await temporaryDir();
     let sessionId = "";
     const deps = await remote(dir, (method, path, init) => {
       if (method === "PUT" && path.startsWith("/v1/sessions/chat-")) {
         sessionId = decodeURIComponent(path.slice("/v1/sessions/".length));
-        expect(JSON.parse(String(init!.body))).toMatchObject({ agent: "support@2", workspace: "ws_1", ownerUserId: "ada" });
+        expect(JSON.parse(String(init!.body))).toMatchObject({ agent: "support@2", ownerUserId: "ada" });
+        expect(JSON.parse(String(init!.body))).not.toHaveProperty("workspace");
         return json({ id: sessionId }, 201);
       }
-      if (method === "GET" && /^\/v1\/sessions\/chat-[^/]+$/.test(path)) return json({ id: sessionId, workspace: "ws_1" });
+      if (method === "GET" && /^\/v1\/sessions\/chat-[^/]+$/.test(path)) return json({ id: sessionId, sandboxOf: sessionId });
       if (method === "POST" && path.endsWith("/commands")) {
         expect(JSON.parse(String(init!.body))).toMatchObject({ type: "message", content: "Where is my invoice?" });
         return json({ status: "accepted", turnId: "t2", cursor: "c1", requestId: "r1" });
@@ -204,11 +205,11 @@ describe("nylorun chat", () => {
       return undefined;
     });
     expect(
-      await chatCommand(deps, ["support@2", "--workspace", "ws_1", "--owner", "ada", "--message", "Where is my invoice?"]),
+      await chatCommand(deps, ["support@2", "--owner", "ada", "--message", "Where is my invoice?"]),
     ).toBe(0);
     expect(deps.lines).toEqual(["It was sent on Monday."]);
     expect(deps.errors).toEqual([
-      `Session ${sessionId} on agent support@2 in workspace ws_1 (continue it with --session ${sessionId}).`,
+      `Session ${sessionId} on agent support@2 (continue it with --session ${sessionId}).`,
       "[get_order]",
     ]);
   });
