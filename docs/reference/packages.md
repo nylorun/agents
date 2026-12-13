@@ -2,8 +2,8 @@
 
 What each folder of this repository publishes, and the versions of this release. Upgrade every Nylorun package together: see [Compatibility](../compatibility.md).
 
-This release speaks Runtime protocol 19 and Harness API 5. A Runtime of this
-release answers a protocol 16–18 client with `426`.
+This release speaks Runtime protocol 21 and Harness API 6. A Runtime of this
+release answers a client of protocol 20 or earlier with `426`.
 
 | Package | Version | Folder | Role | Depends on |
 | --- | --- | --- | --- | --- |

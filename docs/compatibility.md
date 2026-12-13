@@ -24,10 +24,10 @@ Studio ships only as the image `nylorun` pins.
 
 ## What this release speaks
 
-- **Runtime protocols 19 and 20.** Protocol 20 renamed session events; a protocol 19 client
-  reads them under their old names (see [Migration notes](upgrading/migration.md#session-event-names-protocol-20)).
-  A protocol 16, 17, or 18 client gets `426` (`protocol_unsupported`), with the range the
-  Runtime serves in the body. Upgrade the Runtime, `@nylorun/agents`, `@nylorun/admin`, Studio,
+- **Runtime protocol 21.** Sessions own their sandboxes (see
+  [Migration notes](upgrading/migration.md#sessions-own-their-sandboxes-protocol-21)). A client of
+  protocol 20 or earlier gets `426` (`protocol_unsupported`), with the range the Runtime serves
+  in the body. Upgrade the Runtime, `@nylorun/agents`, `@nylorun/admin`, Studio,
   and the CLI together.
 - **Agent manifest schemas 8 and 9.** Version 9, an agent as an Agent Plugin, needs the Host
   feature `agent-manifest-v9`. Version 7 and older are refused; `nylorun migrate v8` rewrites a

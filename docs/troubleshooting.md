@@ -47,7 +47,7 @@ Run `npx nylorun tenant keys list` to see the Tenant's keys.
 
 ## `426` or an incompatible Runtime
 
-This Runtime serves protocol 19 only. A client of protocol 16, 17, or 18 (an older
+This Runtime serves protocol 21 only. A client of protocol 20 or earlier (an older
 `@nylorun/agents`, `@nylorun/admin`, Studio, or `nylorun`) gets
 `426 protocol_unsupported`, with the range the Runtime serves in the body. Upgrade the client.
 
