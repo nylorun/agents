@@ -43,8 +43,9 @@ commit.
   (`append.ts:2`, `core/src/utils/runtime-limits.ts:362`).
 - A cursor names the last event a client saw, and its `seq` is both the per-session sequence and
   the S2 sequence number of `sessions/<sessionId>` (`cursor.ts:1`).
-- A sandbox's own events are stored under their protocol 19 names (`workspace.created`,
-  `workspace.repointed`); what it shares with an Agent's is stored as the Agent's event; a read
+- A sandbox's own events are stored under their older names (`workspace.created`,
+  `workspace.repointed`, from protocol 19), so rows written before protocol 21 read the same;
+  what it shares with an Agent's is stored as the Agent's event; a read
   renames both, so it shows only `sandbox.*` events (`sandbox.ts:1`).
 - Agent, sandbox and Tenant events are numbered from 0 per Agent or sandbox id and per Tenant,
   are written under their own row lock, and stay in the record: none is published to the stream
@@ -56,7 +57,7 @@ commit.
 
 - Inserts into `nylorun_streams.session_events` and `nylorun_streams.session_log_heads` through the
   store's `RecordWriter` (`../store/postgres/record-writer.ts`), and the Agent and Tenant
-  equivalents (`workspace_events`, which holds Agent and sandbox events, and `tenant_events`).
+  equivalents (`workspace_events`, the table that holds Agent and sandbox events, and `tenant_events`).
 - Nothing here calls the network, reads a file or appends to S2.
 
 ## Verification

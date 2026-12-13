@@ -42,7 +42,7 @@ tools with the effect that runs each call, what it requires, and its instruction
 - `runtimeToolOf` returns a tool only when one of the six plugins has it (`index.ts`), so a model
   name that is not a plugin's tool is not mapped.
 - An instruction section is keyed `_` (when any tool is on), `<tool>` (when that tool is on), or
-  `memory.view` (memory the agent may read but not change); the sandbox's fills `{workspace}`,
+  `memory.view` (memory the agent may read but not change); the sandbox's fills `{workspace}` (its working directory),
   `{tools}` and `{network}` from the turn (`builtins.ts`).
 - `nylorun` is reserved as a server name: a folder's own `mcp.json` in an `agent-folder/3` or later
   folder may not use it (`server_reserved`, `core/src/folder/compile.ts`).
