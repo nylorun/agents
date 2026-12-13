@@ -112,21 +112,17 @@ let offered: string[] = [];
 /** Every tool result in the model's last prompt. */
 let results: Seen[] = [];
 let calls = 0;
-/** The user message of the turn's files the call ends with, after the conversation (protocol 12). */
-const filesMessage = (prompt: ModelCall["prompt"]) => {
-  const last = prompt.at(-1);
-  const first = last?.content[0];
-  return last?.kind === "message" && first?.type === "text" && first.text === "Files for this turn:"
-    ? last
-    : undefined;
+/** User messages carrying anchored media attachments (`FILES_MESSAGE_HEADER`). */
+const isFilesMessage = (item: ModelCall["prompt"][number]): boolean => {
+  const first = item.content[0];
+  return item.kind === "message" && item.role === "user" && first?.type === "text" && first.text === "Files for this turn:";
 };
+const filesMessages = (prompt: ModelCall["prompt"]) => prompt.filter(isFilesMessage);
 /**
- * The turn's files: the media of that message, each labelled with the reference line its tool
- * result holds. A text file is inlined there, and a file the model does not read is a note
- * (protocol 15): neither is media.
+ * The turn's files: media attached beside tool results, each labelled with its reference line.
  */
 const turnFiles = (prompt: ModelCall["prompt"]): Seen["media"] =>
-  (filesMessage(prompt)?.content.filter((part) => part.type === "media") ?? []) as Seen["media"];
+  filesMessages(prompt).flatMap((item) => item.content.filter((part) => part.type === "media")) as Seen["media"];
 const seenOf = (
   item: Extract<ModelCall["prompt"][number], { kind: "tool-result" }>,
   files: Seen["media"],
@@ -147,7 +143,7 @@ const model: ModelProvider = async (effect: { input: unknown }) => {
   lastPrompt = input.prompt;
   offered = input.tools.map((tool) => tool.name);
   const files = turnFiles(input.prompt);
-  const conversation = filesMessage(input.prompt) ? input.prompt.slice(0, -1) : input.prompt;
+  const conversation = input.prompt.filter((item) => !isFilesMessage(item));
   results = conversation.flatMap((item) => (item.kind === "tool-result" ? [seenOf(item, files)] : []));
   const last = conversation.at(-1);
   const next = brain(last?.kind === "tool-result" ? seenOf(last, files) : undefined);
@@ -512,9 +508,9 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
     const notes = await upload("/v1/artifacts?name=brief.md", "# Brief", "text/markdown");
     await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
-    // The model reads it once more with read_artifact; the turn's calls carry it inlined.
+    // The model reads it once more with read_artifact; the turn's calls carry it inlined inside the user message.
     expect((await turn("named-4", [notes], { artifactId: notes })).payload).toMatchObject({ content: "# Brief" });
-    expect(JSON.stringify(filesMessage(lastPrompt!))).toContain(
+    expect(JSON.stringify(lastPrompt!)).toContain(
       JSON.stringify('<file name="brief.md" type="text/markdown">\n# Brief\n</file>').slice(1, -1),
     );
   });

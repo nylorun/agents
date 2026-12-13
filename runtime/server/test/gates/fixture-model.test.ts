@@ -32,6 +32,19 @@ describe("fixture model", () => {
     expect(first).toMatchObject({
       output: [{ type: "tool-call", name: "read_artifact", args: { artifactId: "af_1", path: "in/room.jpg" } }],
     });
+    const inlineUploaded = {
+      kind: "message" as const,
+      role: "user" as const,
+      content: [
+        { type: "text" as const, text: 'fixture:tool read_artifact {"artifactId":"af_1","path":"in/room.jpg"}' },
+        { type: "text" as const, text: '[Uploaded artifact "notes.txt" · af_2 v1 · read_artifact to view]' },
+        { type: "text" as const, text: '<file name="notes.txt" type="text/plain">\nhi\n</file>' },
+      ],
+    };
+    const inlineFirst = await fixtureAnswer(call([inlineUploaded], tools));
+    expect(inlineFirst).toMatchObject({
+      output: [{ type: "tool-call", name: "read_artifact", args: { artifactId: "af_1", path: "in/room.jpg" } }],
+    });
     const second = await fixtureAnswer(
       call(
         [

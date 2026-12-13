@@ -64,6 +64,9 @@ export const HARNESS_CLAIMS = [
   "file.export_failed",
   "plan.updated",
   "engine.diagnostic",
+  "context.injected",
+  "tool.validation_failed",
+  "subagent.compaction",
   // Their protocol 19 names, which a harness built before protocol 20 claims; core records each
   // under its current name.
   "environment.state",

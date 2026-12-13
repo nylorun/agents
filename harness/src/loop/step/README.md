@@ -12,7 +12,7 @@ A step is one model call and the tool calls it asks for. This folder builds the 
 - `canonicalizeCalls`, `canonicalizeOutput`, `memoryAliasCall`, `candidateFromCanonical`, `CanonicalCall` (`canonicalize.ts`): the model's calls made canonical, a memory call's alias resolved.
 - `sealStep`, `SealedToolCall`, `ExecutablePlanEntry`, `InternalToolPlan`, `SealedStepOutput` (`seal.ts`): the checked plan of a step.
 - `SlotDraft`, `slotOwner`, `slotKey`, `checkedSlot`, `checkedReason`, `withOrder`, `SlotOwner`, `SlotDeclaration` (`slot-assembly.ts`): the slots an agent's parts fill.
-- `StepContext`, `messageContextOf` (`step-context.ts`): the context a step's messages and tools carry.
+- `StepContext`, `messageContextOf`, `contextItemsOf` (`step-context.ts`): the context a step's messages and tools carry.
 
 ## Rules
 

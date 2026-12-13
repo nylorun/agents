@@ -439,8 +439,15 @@
     {
       "idx": 62,
       "version": "7",
-      "when": 1797178742362,
-      "tag": "0062_sandbox_session",
+      "when": 1797181165556,
+      "tag": "0062_model_usage_prompt_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797192139224,
+      "tag": "0063_sandbox_session",
       "breakpoints": true
     }
   ]

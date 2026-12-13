@@ -109,6 +109,8 @@ export type StartTestTenantOptions = Partial<TenantConfig> & {
   traces?: TenantOpenHooks["traces"];
   /** Wraps the Tenant's `fs` Object store (to watch what it is asked to store). */
   wrapBlobs?: (blobs: BlobStore) => BlobStore;
+  /** Optional clock (ms since epoch) stamped on new turn checkpoints. */
+  turnClock?: TenantOpenHooks["turnClock"];
 };
 
 /**
@@ -280,6 +282,7 @@ export async function startTestTenant(
     ...(options.wrapBlobs
       ? { blobs: options.wrapBlobs(createFsBlobStore({ root: paths.blobs })) }
       : {}),
+    ...(options.turnClock ? { turnClock: options.turnClock } : {}),
     createKekIfMissing: true,
   };
   if (options.vaultKek === null) {

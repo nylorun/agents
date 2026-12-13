@@ -91,7 +91,8 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `sandbox.command_completed`, `file.export_skipped`, `file.export_failed`); core still accepts
  the old names, so a v5 harness that sends them is unchanged. Revision 12: `turn.start.compact`
  (`agent_changed`), which the Runtime sends only to our own harness, and the compaction trigger
- `agent_changed`.
+ `agent_changed`. Revision 13: additive `HARNESS_CLAIMS` `context.injected`,
+ `tool.validation_failed`, and `subagent.compaction`.
 
  Harness API 6 (protocol 21) starts again at revision 0: a harness serving sandboxes declares
  `features.sandbox` (was `workspace`), core sends it `sandbox.read`, `sandbox.write`,

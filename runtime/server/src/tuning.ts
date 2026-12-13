@@ -76,6 +76,7 @@ const group = <T extends Record<string, z.ZodType>>(shape: T) => z.strictObject(
 /** A partial engine option group: each number validated, the rest left to `createHarness`. */
 const enginePart = <T extends Record<string, z.ZodType>>(shape: T) => z.strictObject(shape).partial().optional();
 const positiveInt = () => z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const nonNegativeInt = () => z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveShare = () => z.number().gt(0).max(1);
 
 export const HostTuningSchema = z
@@ -569,6 +570,8 @@ export const HostTuningSchema = z
      */
     engine: z
       .strictObject({
+        /** Runs held at once by a harness process (default 64). */
+        maxRuns: positiveInt().optional(),
         /** The transcript cache's budget, in MiB. */
         transcriptCacheMb: positiveInt().optional(),
         /** The most bytes one `read_artifact` page holds. */
@@ -584,6 +587,14 @@ export const HostTuningSchema = z
         /** How much of a value a flow's failure message quotes. */
         flowValueChars: positiveInt().optional(),
         compaction: enginePart({
+          threshold: positiveInt(),
+          coldCacheGcMs: nonNegativeInt(),
+          maskThreshold: positiveInt(),
+          maskShare: positiveShare(),
+          maskKeepTurns: nonNegativeInt(),
+          maskKeepToolSteps: nonNegativeInt(),
+          maskMinToolChars: positiveInt(),
+          maskMinSavingsTokens: positiveInt(),
           keepTokens: positiveInt(),
           keepShare: positiveShare(),
           reserveTokens: positiveInt(),

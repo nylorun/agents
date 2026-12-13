@@ -94,14 +94,15 @@ describe("a skill only a person starts", () => {
     await s.input("Review my design.", { idempotencyKey: "m1" });
     expect(await settle(runtime, s.id)).toBe("completed");
     const first = model.seen[0]!;
-    expect(first.skills).toContain('"notes"');
     expect(first.skills).not.toContain('"review"');
+    expect(first.prompt[0]?.content?.[0]?.text).toContain("<name>notes</name>");
+    expect(first.prompt[0]?.content?.[0]?.text).not.toContain("<name>review</name>");
     expect(first.text).not.toContain("Review a design with fresh eyes.");
     // The model asked for it anyway: load_skill never ran it.
     expect((await toolOutcomes(runtime, s.id)).filter((outcome) => outcome.toolName === "load_skill")).toEqual([]);
   });
 
-  it("is offered for the turn whose message names it, with a note that the person started it, and only then", async () => {
+  it("is offered for the turn whose message names it, with a note that the person started it, and keeps tools/system stable", async () => {
     const model = scripted({ root: [{ name: "load_skill", args: { name: "review" } }] });
     const runtime = await boot(model.provider);
     const s = await session(runtime, Agent({ id: "bot", instructions: "Help." }).skills(skillsFolder()).build());
@@ -110,15 +111,17 @@ describe("a skill only a person starts", () => {
     const [loaded] = await toolOutcomes(runtime, s.id);
     expect(loaded.output).toMatchObject({ name: "review", content: "Run the review.\n" });
     expect(model.seen[0]!.text).toContain("The person started the skill review for this turn");
+    expect(model.seen[0]!.text).toContain("Review a design with fresh eyes.");
+    expect(model.seen[0]!.prompt[0]?.content?.[0]?.text).not.toContain("<name>review</name>");
+    expect(model.seen[0]!.skills).not.toContain('"review"');
 
-    expect(model.seen[0]!.skills).toContain('"review"');
-
-    // The next turn, named by no message, keeps it from the model again.
+    // The next turn, named by no message, keeps tools and system byte-identical and refuses review again.
     const before = model.seen.length;
     await s.input("And again.", { idempotencyKey: "m2" });
     expect(await settle(runtime, s.id)).toBe("completed");
     const next = model.seen[before]!;
-    expect(next.skills).not.toContain('"review"');
+    expect(next.skills).toBe(model.seen[0]!.skills);
+    expect(next.prompt[0]).toEqual(model.seen[0]!.prompt[0]);
     expect((await toolOutcomes(runtime, s.id)).filter((outcome) => outcome.toolName === "load_skill")).toHaveLength(1);
   });
 
@@ -146,9 +149,10 @@ describe("a skill only a person starts", () => {
     await s.input("Review my design.", { idempotencyKey: "m1", skill: "review" });
     expect(await settle(runtime, s.id)).toBe("completed");
     const child = model.seen.find((call) => call.agent === "helper")!;
-    expect(child.skills).toContain('"notes"');
+    expect(child.prompt[0]?.content?.[0]?.text).toContain("<name>notes</name>");
+    expect(child.prompt[0]?.content?.[0]?.text).not.toContain("<name>review</name>");
     expect(child.skills).not.toContain('"review"');
-    expect(model.seen.find((call) => call.agent === "root")!.skills).toContain('"review"');
+    expect(model.seen.find((call) => call.agent === "root")!.text).toContain("Review a design with fresh eyes.");
     expect((await toolOutcomes(runtime, s.id)).filter((outcome) => outcome.toolName === "load_skill")).toEqual([]);
   });
 });

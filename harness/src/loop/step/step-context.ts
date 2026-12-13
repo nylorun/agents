@@ -43,7 +43,7 @@ export function messageContextOf(
   return undefined;
 }
 
-function contextItemsOf(event: InputEvent): readonly ContextItem[] | undefined {
+export function contextItemsOf(event: InputEvent): readonly ContextItem[] | undefined {
   if (event.kind !== "user-message" && event.kind !== "interrupt") return undefined;
   const context = (event.metadata as { context?: unknown } | undefined)?.context;
   if (!Array.isArray(context) || context.length === 0) return undefined;

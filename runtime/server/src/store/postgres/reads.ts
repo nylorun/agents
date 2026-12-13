@@ -26,7 +26,7 @@ import type {
   SessionManifestView,
   SessionUsageTotals,
 } from "@nylorun/core/contracts";
-import { currentEvent } from "@nylorun/core/contracts";
+import { currentEvent, PromptPartsSchema, type PromptParts } from "@nylorun/core/contracts";
 import { isArtifactId } from "@nylorun/core/compatibility";
 import type { ReadAccess, ReadStore, SessionRow } from "../../reads/types.js";
 import { readCursor } from "../../reads/cursor.js";
@@ -115,7 +115,14 @@ function publicCall(row: ModelUsageRow): ModelCall {
       costKnown: row.costKnown,
       costSplit: costSplitOf(row),
     },
+    promptParts: promptPartsOf(row.promptParts),
   };
+}
+
+/** The row's estimated input parts, when the gate kept them and they still read as such. */
+function promptPartsOf(value: unknown): PromptParts | null {
+  const parsed = PromptPartsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 /** A tool row's body, as the effect journal writes it (`harness-api/tool-journal.ts`). */
 interface ToolRowBody {

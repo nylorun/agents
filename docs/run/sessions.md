@@ -173,7 +173,7 @@ content under the same key answers `409`. A message also takes:
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `delivery`    | What a message to a busy session does: `queue` (the default), `reject` or `steer`. See [Messages while a turn runs](#messages-while-a-turn-runs).     |
 | `removeTools` | The tools the message's turn may not use. See [Leave tools out of a turn](#leave-tools-out-of-a-turn).                                                |
-| `context`     | Facts for this message's turn only (Host feature `message-context`): the model reads them after the history on every call of that turn, and later turns leave them out. |
+| `context`     | Facts for this message (Host feature `message-context`): the model reads them anchored beside that message so prompt prefixes stay stable across steps and turns. |
 | `skill`       | A skill of the agent a person starts with this message (Host feature `person-started-skills`); an unknown name is `400 unknown_skill`.               |
 
 ### Leave tools out of a turn

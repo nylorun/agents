@@ -183,6 +183,8 @@ export type TenantOpenHooks = {
   credentialProvider?: CredentialProvider;
   /** How the trace route makes spans: the Host's `OTEL_*` resource and content opt-ins. */
   traces?: TraceOptions;
+  /** Optional clock (ms since epoch) used for new turn timestamps. */
+  turnClock?: () => number;
 } & OpenedTenant;
 
 function validateConfig(config: TenantConfig): void {
@@ -467,6 +469,7 @@ export class TenantRuntime implements TenantHandle {
           sweepHooks.add(hook);
           return () => sweepHooks.delete(hook);
         },
+        ...(hooks.turnClock ? { turnClock: hooks.turnClock } : {}),
       };
       // What a commit asks of the execution goes without the request waiting; a send that
       // fails is the sweep's to send again, so it is only a warning here.

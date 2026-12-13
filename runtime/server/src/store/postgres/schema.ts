@@ -750,6 +750,11 @@ export const modelUsage = nylorun.table(
     attempts: integer(),
     /** Each retry before the answer: `{ attempt, delayMs, error }` (migration 0047); null when none. */
     retries: jsonText(),
+    /**
+     * What the call's input was made of, estimated by the gate (`PromptParts`, migration 0062);
+     * null on rows written before, and when the provider reported no input.
+     */
+    promptParts: jsonText(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
@@ -1383,6 +1388,7 @@ export type ModelUsageWrite = Omit<
   | "costOutputUsd"
   | "attempts"
   | "retries"
+  | "promptParts"
 > & {
   tokensReported?: boolean | null;
   costKnown?: boolean | null;
@@ -1395,6 +1401,7 @@ export type ModelUsageWrite = Omit<
   costOutputUsd?: number | null;
   attempts?: number | null;
   retries?: unknown;
+  promptParts?: unknown;
 };
 
 /**

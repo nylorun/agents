@@ -244,4 +244,110 @@ describe("the skill text and tools", () => {
       enum: ["notes", "triage"],
     });
   });
+
+  it("keeps tools and system instructions identical across turns with person-started skills", async () => {
+    const { Agent } = await import("@nylorun/core/define");
+    const { createDurableCheckpoint, runDurable } = await import("../src/run/index.js");
+    const { engineToolsFor } = await import("../src/tools/engine-tools.js");
+    const { DEFAULT_SANDBOX_TOOL_LIMITS } = await import("../src/tools/sandbox.js");
+
+    const base = Agent({ id: "bot", instructions: "Help." }).build().manifest;
+    const manifest = {
+      ...base,
+      skills: {
+        notes,
+        review: {
+          name: "review",
+          description: "Review with fresh eyes.",
+          disableModelInvocation: true as const,
+          files: { "SKILL.md": hash("f") },
+        },
+      },
+    };
+    const calls: { tools: unknown; system: unknown; prompt: unknown[] }[] = [];
+    const effects: HostEffect[] = [];
+    const makeHost = (
+      nextToolCalls: { id: string; name: string; args: Record<string, unknown> }[],
+    ) => {
+      let step = 0;
+      return {
+        async resolveEffect(effect: HostEffect) {
+          if (effect.kind === "model") {
+            const call = effect.input as { tools: unknown; prompt: unknown[] };
+            calls.push({ tools: call.tools, system: call.prompt[0], prompt: call.prompt });
+            const output =
+              step++ === 0 && nextToolCalls.length > 0
+                ? nextToolCalls.map((c) => ({ type: "tool-call", ...c }))
+                : [{ type: "text", text: "done" }];
+            return { status: "completed" as const, outcome: { value: { output } } };
+          }
+          effects.push(effect);
+          return {
+            status: "completed" as const,
+            outcome: { value: { kind: "completed", output: "ok" } },
+          };
+        },
+      };
+    };
+    const options = {
+      artifactPageBytes: 1024,
+      sandboxTools: DEFAULT_SANDBOX_TOOL_LIMITS,
+      skillReadBytes: 1024,
+    };
+
+    const r1 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s1",
+        turnId: "t1",
+        input: "Turn 1",
+      }),
+      host: makeHost([{ id: "c1", name: "load_skill", args: { name: "review" } }]) as never,
+      engineTools: (agent) => engineToolsFor(agent, undefined, options),
+    });
+    expect(r1.status).toBe("completed");
+    expect(effects).toEqual([]);
+    const state1 = (r1 as { result: { state: unknown } }).result.state;
+
+    const r2 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s1",
+        turnId: "t2",
+        state: state1 as never,
+        input: { text: "Turn 2", metadata: { skill: "review" } },
+      }),
+      host: makeHost([{ id: "c2", name: "load_skill", args: { name: "review" } }]) as never,
+      engineTools: (agent) => engineToolsFor(agent, undefined, options),
+    });
+    expect(r2.status).toBe("completed");
+    expect(effects).toHaveLength(1);
+    const state2 = (r2 as { result: { state: unknown } }).result.state;
+
+    const r3 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s1",
+        turnId: "t3",
+        state: state2 as never,
+        input: "Turn 3",
+      }),
+      host: makeHost([{ id: "c3", name: "load_skill", args: { name: "review" } }]) as never,
+      engineTools: (agent) => engineToolsFor(agent, undefined, options),
+    });
+    expect(r3.status).toBe("completed");
+    expect(effects).toHaveLength(1);
+
+    const turnCalls = [calls[0]!, calls[2]!, calls[4]!];
+    for (const call of turnCalls) {
+      expect(call.tools).toEqual(turnCalls[0]!.tools);
+      expect(call.system).toEqual(turnCalls[0]!.system);
+      expect(JSON.stringify(call.tools)).not.toContain("review");
+      expect(JSON.stringify(call.system)).not.toContain("<name>review</name>");
+    }
+    expect(JSON.stringify(calls[2]!.prompt)).toContain("Review with fresh eyes.");
+  });
 });

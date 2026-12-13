@@ -422,7 +422,7 @@ describe("the backfill migration", () => {
         FROM renamed r WHERE e.session_id = r.session_id AND e.seq = r.seq`);
       for (const statement of backfill.statements) if (statement.trim()) await tx.execute(sql.raw(statement));
       // Protocol 21's migration then names each turn's agent, as the live index does.
-      const agents = shippedMigrations().find((migration) => migration.tag === "0062_sandbox_session")!;
+      const agents = shippedMigrations().find((migration) => migration.tag === "0063_sandbox_session")!;
       for (const statement of agents.statements)
         if (statement.includes(`UPDATE "nylorun"."turns"`)) await tx.execute(sql.raw(statement));
     });

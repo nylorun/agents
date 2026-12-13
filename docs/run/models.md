@@ -451,6 +451,15 @@ for (const call of calls) console.log(call.startedAt, call.endedAt, call.usage?.
 | `modelTimeMs` | The calls' durations, added up.                                                                                                                |
 | `timedCalls`  | How many calls `modelTimeMs` counts.                                                                                                           |
 
+Each model call also says what its input was made of (`promptParts`), in tokens: `instructions`
+(the system prompt, with the skills' descriptions), `tools` (the tool definitions), `messages` (what
+the user and the model said, with the model's tool calls), `toolOutputs`, `files` (files and
+images), `summary` (a compaction's summary of earlier history) and `context` (other context the
+harness added). Providers report one input total, so the Runtime estimates the parts from the call
+it sent (by characters, a file or image at a fixed size) and scales them to that total: they add up
+to the call's uncached, cached and cache-write input. It is `null` on calls recorded before the
+Runtime kept it.
+
 The routes are `GET /v1/sessions/{id}/usage` and `GET /v1/sessions/{id}/calls/model` (each with
 an optional `turnId`). Studio's session **Usage** tab shows this ledger. See
 [Read a session's recorded model usage](../reference/runtime-api.md#read-a-sessions-recorded-model-usage).

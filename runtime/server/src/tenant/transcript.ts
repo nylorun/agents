@@ -80,6 +80,41 @@ export function assistantMessage(request: HostEffect, value: unknown) {
   };
 }
 
+const REASONING_SUMMARY_MAX_CHARS = 2000;
+
+/**
+ * `reasoning.summary` for a completed model effect when the candidate includes non-empty
+ * `{ type: "reasoning", text }` blocks.
+ */
+export function reasoningSummary(request: HostEffect, value: unknown) {
+  const invocationId = (request.context as { invocationId?: unknown })
+    ?.invocationId;
+  if (typeof invocationId !== "string") return undefined;
+  const blocks = Array.isArray((value as { output?: unknown } | null)?.output)
+    ? (value as { output: unknown[] }).output
+    : [];
+  const texts: string[] = [];
+  for (const block of blocks as Record<string, unknown>[]) {
+    if (block?.type === "reasoning" && typeof block.text === "string") {
+      const trimmed = block.text.trim();
+      if (trimmed) texts.push(trimmed);
+    }
+  }
+  if (texts.length === 0) return undefined;
+  const joined = texts.join("\n\n");
+  const summary =
+    joined.length > REASONING_SUMMARY_MAX_CHARS
+      ? `${joined.slice(0, REASONING_SUMMARY_MAX_CHARS - 3)}...`
+      : joined;
+  return {
+    invocationId,
+    summary,
+    blockCount: texts.length,
+    chars: joined.length,
+    ...agentOf(request),
+  };
+}
+
 /**
  * `context.compacted` for a compaction a harness reported with its transcript edit (protocol
  * 15): its facts, the last summary call's step and model facts, and the agent. Every summary

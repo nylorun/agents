@@ -290,7 +290,7 @@ describe("projectModelCall", () => {
     });
   });
 
-  it("names a result's files by reference lines, and sends this turn's after the conversation (protocol 12)", () => {
+  it("names a result's files by reference lines inline, and anchors its media immediately after the result", () => {
     const reference = { artifactId: "af_1", version: 1, name: "shot.png", size: 10 };
     const line =
       '[Tool files__screenshot returned artifact "shot.png" · af_1 v1 · read_artifact to view]';
@@ -321,9 +321,9 @@ describe("projectModelCall", () => {
         { type: "text", text: line },
       ],
     });
-    // After the context: the turn's files, once, as media.
-    expect(call.prompt.map((item) => item.kind)).toEqual(["tool-result", "context", "message"]);
-    expect(call.prompt[2]).toEqual({
+    // The result's media sits immediately after the tool result; fallback context stays after it.
+    expect(call.prompt.map((item) => item.kind)).toEqual(["tool-result", "message", "context"]);
+    expect(call.prompt[1]).toEqual({
       kind: "message",
       role: "user",
       content: [
@@ -332,12 +332,12 @@ describe("projectModelCall", () => {
         { type: "media", mediaType: "image/png", reference },
       ],
     });
-    // In a later turn the result projects the same, and its file is a line only.
+    // In a later warm turn without compaction, earlier items stay identical at the same positions.
     const later = projectModelCall(request({ turnId: "next", transcript: [results("turn")] }));
-    expect(later.prompt).toEqual([call.prompt[0]]);
+    expect(later.prompt).toEqual(call.prompt.slice(0, 2));
   });
 
-  it("ends with what the engine made of each file: media, a <file> block or a note (protocol 15)", async () => {
+  it("inlines uploaded files inside their introducing user message and tool text files inside tool results across turns", async () => {
     const media = (artifactId: string, mediaType: string, name: string) => ({
       type: "media" as const,
       mediaType,
@@ -356,6 +356,25 @@ describe("projectModelCall", () => {
         ],
       },
     });
+    const toolText = {
+      kind: "tool-results" as const,
+      turnId: "turn",
+      stepId: "s1",
+      results: [
+        {
+          callId: "c_csv",
+          toolName: "fetch",
+          kind: "completed" as const,
+          output: { saved: true },
+          files: [
+            {
+              mediaType: "text/csv",
+              reference: { artifactId: "af_tool_csv", version: 1, name: "out.csv", size: 4 },
+            },
+          ],
+        },
+      ],
+    };
     const context: FileContext = {
       model: {
         provider: "p",
@@ -370,7 +389,7 @@ describe("projectModelCall", () => {
           artifact: {
             artifactId: reference.artifactId,
             kind: "file",
-            name: "b.csv",
+            name: reference.artifactId === "af_tool_csv" ? "out.csv" : "b.csv",
             version: 1,
             contentType: "text/csv",
             size: 4,
@@ -382,15 +401,15 @@ describe("projectModelCall", () => {
         };
       },
     };
-    const now = request({ transcript: [message("earlier"), message("turn")] });
+    const now = request({ transcript: [message("earlier"), toolText, message("turn")] });
     const call = projectModelCall(now, await representFiles(liveFilesOf(now), context));
-    // An earlier turn's files are reference lines only; this turn's come after the conversation.
+    // First appearance inlines directly inside the introducing message; duplicate upload in a later turn stays a reference line.
     expect(call.prompt).toHaveLength(3);
-    expect(call.prompt[2]).toEqual({
+    expect(call.prompt[0]).toEqual({
       kind: "message",
       role: "user",
       content: [
-        { type: "text", text: "Files for this turn:" },
+        { type: "text", text: "Look." },
         { type: "text", text: '[Uploaded artifact "a.png" · af_png v1 · read_artifact to view]' },
         {
           type: "media",
@@ -406,7 +425,38 @@ describe("projectModelCall", () => {
         },
       ],
     });
-    expect(JSON.stringify(call.prompt[0])).not.toContain("<file");
+    expect(call.prompt[1]).toEqual({
+      kind: "tool-result",
+      toolCallId: "c_csv",
+      toolName: "fetch",
+      status: "completed",
+      content: [
+        { type: "text", text: '{"saved":true}' },
+        {
+          type: "text",
+          text: '[Tool fetch returned artifact "out.csv" · af_tool_csv v1 · read_artifact to view]',
+        },
+        { type: "text", text: '<file name="out.csv" type="text/csv">\nx,y\n\n</file>' },
+      ],
+    });
+    expect(call.prompt[2]).toEqual({
+      kind: "message",
+      role: "user",
+      content: [
+        { type: "text", text: "Look." },
+        { type: "text", text: '[Uploaded artifact "a.png" · af_png v1 · read_artifact to view]' },
+        { type: "text", text: '[Uploaded artifact "b.csv" · af_csv v1 · read_artifact to view]' },
+        { type: "text", text: '[Uploaded artifact "c.zip" · af_zip v1 · read_artifact to view]' },
+      ],
+    });
+    expect(
+      call.prompt.some(
+        (p) =>
+          p.kind === "message" &&
+          p.content[0]?.type === "text" &&
+          p.content[0].text === "Files for this turn:",
+      ),
+    ).toBe(false);
   });
 
   it("appends the JSON instruction for an output schema, and sends no schema itself (protocol 15)", () => {
@@ -433,7 +483,7 @@ describe("projectModelCall", () => {
     });
   });
 
-  it("names a message's files by reference lines, the same in every turn (protocol 12)", () => {
+  it("deduplicates repeated file references within a message and keeps warm inline prefix stable across turns", () => {
     const pdf = { artifactId: "af_2", version: 3, name: "spec.pdf" };
     const input = {
       kind: "input" as const,
@@ -443,7 +493,7 @@ describe("projectModelCall", () => {
         content: [
           { type: "text" as const, text: "Read this." },
           { type: "media" as const, mediaType: "application/pdf", reference: pdf },
-          // The same file again goes once.
+          // The same file again emits only its reference line.
           { type: "media" as const, mediaType: "application/pdf", reference: pdf },
         ],
       },
@@ -455,22 +505,12 @@ describe("projectModelCall", () => {
       content: [
         { type: "text", text: "Read this." },
         { type: "text", text: line },
+        { type: "media", mediaType: "application/pdf", reference: pdf },
         { type: "text", text: line },
       ],
     };
     const now = projectModelCall(request({ transcript: [input] }));
-    expect(now.prompt).toEqual([
-      message,
-      {
-        kind: "message",
-        role: "user",
-        content: [
-          { type: "text", text: "Files for this turn:" },
-          { type: "text", text: line },
-          { type: "media", mediaType: "application/pdf", reference: pdf },
-        ],
-      },
-    ]);
+    expect(now.prompt).toEqual([message]);
     expect(projectModelCall(request({ turnId: "next", transcript: [input] })).prompt).toEqual([
       message,
     ]);
@@ -640,15 +680,60 @@ describe("projectModelCall reasoning scope and producers", () => {
     },
   });
 
-  it("replays turn-scoped reasoning only within the current turn", () => {
-    const call = projectModelCall(
-      request({ turnId: "turn-2", transcript: [reasoning("turn-1"), reasoning("turn-2")] }),
-    );
-    const text = JSON.stringify(call.prompt);
-    expect(text).not.toContain("thought in turn-1");
+  it("keeps turn-scoped reasoning intact across warm turns so earlier prompt items stay stable", () => {
+    const req1 = request({ turnId: "turn-1", transcript: [reasoning("turn-1")] });
+    const req2 = request({
+      turnId: "turn-2",
+      transcript: [reasoning("turn-1"), reasoning("turn-2")],
+    });
+    const call1 = projectModelCall(req1);
+    const call2 = projectModelCall(req2);
+    const text = JSON.stringify(call2.prompt);
+    expect(text).toContain("thought in turn-1");
     expect(text).toContain("thought in turn-2");
-    // The earlier turn's tool call is still replayed.
     expect(text).toContain("turn-1-call");
+    expect(call2.prompt.slice(0, call1.prompt.length)).toEqual(call1.prompt);
+  });
+
+  it("anchors request context right after the turn's input across tool steps", () => {
+    const context = {
+      ...contextSnapshot([{ type: "runtime", value: { region: "us-east" } }]),
+      contributors: [{ partId: "message-context", slot: "message-context", order: 0 }],
+    };
+    const userInput = {
+      kind: "input" as const,
+      turnId: "turn-1",
+      event: { kind: "user-message" as const, text: "Check", metadata: { context: context.items } },
+    };
+    const step1 = projectModelCall(request({ turnId: "turn-1", context, transcript: [userInput] }));
+    const step2 = projectModelCall(
+      request({
+        turnId: "turn-1",
+        context,
+        transcript: [
+          userInput,
+          {
+            kind: "candidate",
+            turnId: "turn-1",
+            stepId: "s1",
+            candidate: { output: [{ type: "tool-call", id: "c1", name: "bash", args: {} }] },
+          },
+          {
+            kind: "tool-results",
+            turnId: "turn-1",
+            stepId: "s1",
+            results: [{ callId: "c1", toolName: "bash", kind: "completed", output: "ok" }],
+          },
+        ],
+      }),
+    );
+    expect(step2.prompt.slice(0, step1.prompt.length)).toEqual(step1.prompt);
+    expect(step2.prompt.map((p) => p.kind)).toEqual([
+      "message",
+      "context",
+      "message",
+      "tool-result",
+    ]);
   });
 
   it("keeps signed reasoning without a turn scope in every turn", () => {
@@ -674,5 +759,202 @@ describe("projectModelCall reasoning scope and producers", () => {
       role: "assistant",
       producer: { provider: "custom", api: "openai-completions", model: "m" },
     });
+  });
+
+  it("collapses old inline files and turn-scoped reasoning before coldBefore while re-inlining reattached files", async () => {
+    const art1 = { artifactId: "af_old", version: 1, name: "old.txt", size: 8 };
+    const art2 = { artifactId: "af_new", version: 1, name: "new.txt", size: 8 };
+    const imgRef = { artifactId: "af_img", version: 1, name: "shot.png", size: 12 };
+    const logRef = { artifactId: "af_log", version: 1, name: "out.log", size: 8 };
+    const transcript = [
+      {
+        kind: "input" as const,
+        turnId: "t1",
+        event: {
+          kind: "user-message" as const,
+          content: [
+            { type: "text" as const, text: "First turn" },
+            { type: "media" as const, mediaType: "text/plain", reference: art1 },
+          ],
+        },
+      },
+      {
+        kind: "candidate" as const,
+        turnId: "t1",
+        stepId: "t1-s1",
+        candidate: {
+          output: [
+            {
+              type: "reasoning" as const,
+              text: "ephemeral turn thought",
+              providerMetadata: { pi: { provider: "p", model: "m" }, replay: "turn" },
+            },
+            {
+              type: "reasoning" as const,
+              text: "signed thought kept",
+              providerMetadata: { pi: { provider: "anthropic", model: "c", signature: "sig" } },
+            },
+            { type: "tool-call" as const, id: "c1", name: "bash", args: {} },
+          ],
+        },
+      },
+      {
+        kind: "tool-results" as const,
+        turnId: "t1",
+        stepId: "t1-s1",
+        results: [
+          {
+            callId: "c1",
+            toolName: "bash",
+            kind: "completed" as const,
+            output: "ok",
+            files: [
+              { mediaType: "image/png", reference: imgRef },
+              { mediaType: "text/plain", reference: logRef },
+            ],
+          },
+        ],
+      },
+      {
+        kind: "input" as const,
+        turnId: "t2",
+        event: {
+          kind: "user-message" as const,
+          content: [
+            { type: "text" as const, text: "Re-read after idle" },
+            { type: "media" as const, mediaType: "text/plain", reference: art1 },
+            { type: "media" as const, mediaType: "text/plain", reference: art2 },
+          ],
+        },
+      },
+    ];
+    const req = request({ turnId: "t2", transcript });
+    const context: FileContext = {
+      model: {
+        provider: "p",
+        id: "m",
+        inputs: ["text", "image"],
+        contextWindow: 32_000,
+        maxOutputTokens: 1_000,
+      },
+      limits: RUNTIME_LIMIT_DEFAULTS,
+      async read(ref) {
+        return {
+          artifact: {
+            artifactId: ref.artifactId,
+            kind: "file",
+            name: ref.artifactId === "af_new" ? "new.txt" : "old.txt",
+            version: 1,
+            contentType: "text/plain",
+            size: 8,
+            sha256: "0".repeat(64),
+            tenantWide: false,
+          },
+          bytes: new TextEncoder().encode(`content:${ref.artifactId}`),
+          eof: true,
+        };
+      },
+    };
+    const live = liveFilesOf(req, true, { promptGc: { coldBefore: 3 } });
+    expect(live.map((item) => item.key)).toEqual(["af_old@1", "af_new@1"]);
+    const files = await representFiles(live, context);
+    const call = projectModelCall(req, files, true, { promptGc: { coldBefore: 3 } });
+
+    expect(call.prompt.map((p) => p.kind)).toEqual([
+      "message",
+      "message",
+      "tool-result",
+      "message",
+    ]);
+    expect(JSON.stringify(call.prompt[0])).toContain("af_old v1");
+    expect(JSON.stringify(call.prompt[0])).not.toContain("content:af_old");
+    expect(JSON.stringify(call.prompt[1])).not.toContain("ephemeral turn thought");
+    expect(JSON.stringify(call.prompt[1])).toContain("signed thought kept");
+    expect(JSON.stringify(call.prompt[2])).toContain("af_img v1");
+    expect(JSON.stringify(call.prompt[2])).toContain("af_log v1");
+    expect(JSON.stringify(call.prompt[3])).toContain("content:af_old");
+    expect(JSON.stringify(call.prompt[3])).toContain("content:af_new");
+  });
+
+  it("masks large completed tool outputs before maskedBefore while preserving artifact lines, failures, and prose", () => {
+    const bigText = "ROW_DATA ".repeat(120);
+    const transcript = [
+      {
+        kind: "input" as const,
+        turnId: "t1",
+        event: { kind: "user-message" as const, text: "Check" },
+      },
+      {
+        kind: "candidate" as const,
+        turnId: "t1",
+        stepId: "s1",
+        candidate: {
+          output: [
+            { type: "text" as const, text: "I am checking the logs now." },
+            { type: "tool-call" as const, id: "c1", name: "bash", args: { cmd: "cat a" } },
+            { type: "tool-call" as const, id: "c2", name: "bash", args: { cmd: "cat b" } },
+            { type: "tool-call" as const, id: "c3", name: "bash", args: { cmd: "true" } },
+            { type: "tool-call" as const, id: "c4", name: "bash", args: { cmd: "rm" } },
+            { type: "tool-call" as const, id: "c5", name: "bash", args: { cmd: "bad" } },
+          ],
+        },
+      },
+      {
+        kind: "tool-results" as const,
+        turnId: "t1",
+        stepId: "s1",
+        results: [
+          {
+            callId: "c1",
+            toolName: "bash",
+            kind: "completed" as const,
+            output: bigText,
+            files: [
+              {
+                mediaType: "text/plain",
+                reference: { artifactId: "af_spill", version: 1, name: "spill.log", size: 900 },
+              },
+            ],
+          },
+          { callId: "c2", toolName: "bash", kind: "completed" as const, output: bigText },
+          { callId: "c3", toolName: "bash", kind: "completed" as const, output: "tiny ok" },
+          { callId: "c4", toolName: "bash", kind: "denied" as const, reason: "policy blocked" },
+          {
+            callId: "c5",
+            toolName: "bash",
+            kind: "failed" as const,
+            code: "boom",
+            message: bigText,
+          },
+        ],
+      },
+      {
+        kind: "input" as const,
+        turnId: "t2",
+        event: { kind: "user-message" as const, text: "Latest" },
+      },
+      {
+        kind: "tool-results" as const,
+        turnId: "t2",
+        stepId: "s2",
+        results: [{ callId: "c6", toolName: "bash", kind: "completed" as const, output: bigText }],
+      },
+    ];
+    const call = projectModelCall(request({ turnId: "t2", transcript }), undefined, true, {
+      promptGc: { maskedBefore: 3 },
+      maskMinToolChars: 600,
+    });
+    const results = call.prompt.filter((item) => item.kind === "tool-result");
+    expect(JSON.stringify(results[0])).toContain("Observation masked: tool bash output");
+    expect(JSON.stringify(results[0])).toContain("artifact reference preserved");
+    expect(JSON.stringify(results[0])).toContain("af_spill v1");
+    expect(JSON.stringify(results[0])).not.toContain("ROW_DATA");
+    expect(JSON.stringify(results[1])).toContain("cleared to save context");
+    expect(JSON.stringify(results[1])).not.toContain("ROW_DATA");
+    expect(JSON.stringify(results[2])).toContain("tiny ok");
+    expect(JSON.stringify(results[3])).toContain("policy blocked");
+    expect(JSON.stringify(results[4])).toContain("ROW_DATA");
+    expect(JSON.stringify(call.prompt)).toContain("I am checking the logs now.");
+    expect(JSON.stringify(results[5])).toContain("ROW_DATA");
   });
 });

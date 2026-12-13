@@ -35,7 +35,7 @@ only: a protocol 19 or 20 client gets `426`. Group sessions with metadata.
 
 What moves for you:
 
-- **Stored data is kept.** Migration `0062` gives every sandbox an owning session: the first
+- **Stored data is kept.** Migration `0063` gives every sandbox an owning session: the first
   session that ran in it. Sessions that shared a workspace keep running on its sandbox, and read
   `sandboxOf` naming that session. A workspace no session ran in has no owner and no route
   reaches it; one with `keep: false` goes with retention. Copy anything you need from such a

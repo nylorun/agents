@@ -189,10 +189,13 @@ describe("the pinned memory index", () => {
     const two = await turn([], [later], one.result.result.state);
     expect(texts(two.prompts[0]!)[1]).toBe(first);
 
-    // The Runtime says the memory changed elsewhere (`turn.start.memory.refresh`): pinned again.
+    // The Runtime says the memory changed elsewhere: Slot 1 stays pinned while the updated index appends at turn start.
     const three = await turn([], [later], two.result.result.state, true);
-    expect(texts(three.prompts[0]!)[1]).toBe(later);
-    expect(three.result.result.state.pinned).toEqual([later]);
+    expect(texts(three.prompts[0]!)[1]).toBe(first);
+    expect(three.result.result.state.pinned).toEqual([first]);
+    expect(three.prompts[0]!.slice(0, two.prompts[0]!.length)).toEqual(two.prompts[0]!);
+    expect(three.prompts[0]!.at(-1)).toMatchObject({ kind: "context", role: "user" });
+    expect(texts(three.prompts[0]!).at(-1)).toBe(later);
 
     // Memory turned off: the state drops it.
     const off = await turn([], undefined, one.result.result.state);

@@ -111,6 +111,18 @@ const schema = z
       .strict()
       .optional(),
     pinned: z.array(z.string()).optional(),
+    lastModelCallAt: z.number().int().nonnegative().optional(),
+    promptGc: z
+      .object({
+        coldBefore: z.number().int().nonnegative().optional(),
+        coldAppliedAt: z.number().int().nonnegative().optional(),
+        coldSavedTokens: z.number().int().nonnegative().optional(),
+        maskedBefore: z.number().int().nonnegative().optional(),
+        maskedAppliedAt: z.number().int().nonnegative().optional(),
+        maskedSavedTokens: z.number().int().nonnegative().optional(),
+      })
+      .strict()
+      .optional(),
     turn: z.object({ turnId: id }).strict().optional(),
     plan: z
       .object({

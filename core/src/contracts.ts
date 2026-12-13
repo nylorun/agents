@@ -4106,6 +4106,51 @@ export const DelegationPayloadSchema = z
     callId: z.string().optional(),
   })
   .passthrough();
+/** Context or prompt management injection during a turn. */
+export const ContextInjectedPayloadSchema = z
+  .object({
+    kind: z.enum(["pinned", "message_context", "skills", "plan_reminder", "prompt_gc"]),
+    turnId: z.string().optional(),
+    stepId: z.string().optional(),
+    source: z.string().optional(),
+    count: z.number().int().nonnegative().optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    summary: z.string().optional(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Model tool call rejected at step sealing before reaching any tool executor. */
+export const ToolValidationFailedPayloadSchema = z
+  .object({
+    callId: z.string(),
+    toolName: z.string(),
+    code: z.string().min(1),
+    message: z.string(),
+    stepId: z.string().optional(),
+    issues: z.array(z.unknown()).optional(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Summarized reasoning block emitted alongside an assistant step when the model provides reasoning. */
+export const ReasoningSummaryPayloadSchema = z
+  .object({
+    invocationId: z.string().min(1),
+    summary: z.string().min(1),
+    blockCount: z.number().int().positive(),
+    chars: z.number().int().positive(),
+    ...eventAgent,
+  })
+  .passthrough();
+/** Compaction performed inside an isolated subagent delegation. */
+export const SubagentCompactionPayloadSchema = z
+  .object({
+    agent: AgentRefSchema.passthrough(),
+    trigger: z.enum(["threshold", "overflow", "agent_changed"]),
+    tokensBefore: z.number().int().nonnegative(),
+    tokensAfter: z.number().int().nonnegative(),
+    stepId: z.string().optional(),
+  })
+  .passthrough();
 const TRANSCRIPT_PAYLOADS = {
   "message.assistant": AssistantMessagePayloadSchema,
   "model.failed": ModelFailedPayloadSchema,
@@ -4698,6 +4743,30 @@ export const EVENT_CATALOG = {
     version: 1,
     layer: "agent",
     visibility: "internal",
+  },
+  "context.injected": {
+    payload: ContextInjectedPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "tool.validation_failed": {
+    payload: ToolValidationFailedPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "reasoning.summary": {
+    payload: ReasoningSummaryPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
+  },
+  "subagent.compaction": {
+    payload: SubagentCompactionPayloadSchema,
+    source: "loop",
+    version: 1,
+    layer: "agent",
   },
 } as const satisfies Record<
   string,
@@ -6472,6 +6541,28 @@ export const SessionUsageTotalsSchema = z
   })
   .strict();
 export type SessionUsageTotals = z.infer<typeof SessionUsageTotalsSchema>;
+/**
+ * What a model call's input was made of, in tokens, estimated by the gate from the call it sent:
+ * each part's characters (a file at a fixed size) scaled so the parts add up to the input the
+ * provider reported (uncached, read from cache and written to it). Providers report one total,
+ * so this is an estimate. `instructions`: the system prompt (the agent's instructions and its
+ * skills' descriptions); `tools`: the tool definitions; `messages`: the user's and the model's
+ * messages, with the model's tool calls; `toolOutputs`: what tool calls returned; `files`: files
+ * and images; `summary`: a compaction's summary of earlier history; `context`: other context the
+ * harness added (metadata, pinned blocks, reminders).
+ */
+export const PromptPartsSchema = z
+  .object({
+    instructions: z.number().int().nonnegative(),
+    tools: z.number().int().nonnegative(),
+    messages: z.number().int().nonnegative(),
+    toolOutputs: z.number().int().nonnegative(),
+    files: z.number().int().nonnegative(),
+    summary: z.number().int().nonnegative(),
+    context: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PromptParts = z.infer<typeof PromptPartsSchema>;
 export const ModelCallSchema = z
   .object({
     id: z.string(),
@@ -6505,6 +6596,11 @@ export const ModelCallSchema = z
       })
       .strict()
       .nullable(),
+    /**
+     * The input's parts, estimated (`PromptParts`); null for a call recorded before they were
+     * kept, or one with no input reported. Absent from an older Runtime's read.
+     */
+    promptParts: PromptPartsSchema.nullable().optional(),
   })
   .strict();
 export type ModelCall = z.infer<typeof ModelCallSchema>;

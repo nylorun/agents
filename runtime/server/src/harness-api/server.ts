@@ -733,7 +733,7 @@ export function createHarnessApiServer(
         if (!connections.delete(connection)) return;
         for (let i = waiting.length - 1; i >= 0; i -= 1)
           if (waiting[i]!.connection === connection) waiting.splice(i, 1);
-        for (const run of runs.values())
+        for (const run of [...runs.values()])
           if (run.connection === connection) run.end({ kind: "released", reason: "connection.lost" });
       };
       channel.onClose(detach);
