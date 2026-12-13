@@ -173,7 +173,7 @@ export const sessions = nylorun.table(
     ownerUserId: field("->>'ownerUserId'"),
     /** The Agent's environment the session runs on: its Agent's id (protocol 16). */
     environmentId: field("->>'environmentId'"),
-    /** The workspace the session runs in (its Agent's id in protocol 16–18). */
+    /** The sandbox the session runs in (its Agent's id in protocol 16–18). */
     workspaceId: field("->>'workspaceId'"),
     /** The agent manifest the session pinned a version of (protocol 16). */
     manifestName: field("->'definition'->>'name'"),
@@ -250,13 +250,13 @@ export const principals = nylorun.table("principals", {
 );
 
 /**
- * A workspace (protocol 19; an Agent in protocol 16–18, an Environment from protocol 11): where
+ * A sandbox (protocol 19; an Agent in protocol 16–18, an Environment from protocol 11): where
  * sessions run, with its id, kind, metadata, `keep`, the recipe its sandbox runs (`recipe`, and
  * what the current compute runs, `applied`), the owner guard, and when it was last used. Kind
  * `pod` adds the pod's lifecycle columns. Sessions name it by id (the session body's
  * `workspaceId`; in protocol 16–18 also `agentId` and `environmentId`). An Agent of protocol
- * 16–18 is a workspace made from an agent manifest: the `manifest_*` columns name it, and are null
- * for a workspace made with none. Not the `sandboxes` document table, which holds workspace
+ * 16–18 is a sandbox made from an agent manifest: the `manifest_*` columns name it, and are null
+ * for a sandbox made with none. Not the `sandboxes` document table, which holds workspace
  * compute records, keyed by workspace key. Kind `virtual` stays a value of the column: Agents
  * saved before it was removed keep it until they move to a pod.
  */
@@ -270,7 +270,7 @@ export const workspaces = nylorun.table(
      * through `nylorun.doc(metadata)`.
      */
     metadata: jsonText().notNull(),
-    /** Its own computer settings (`WorkspaceComputer`); null when all follow the version. */
+    /** Its session's own computer settings (`SandboxComputer`); null when all follow the version. */
     computer: jsonText(),
     /** What the app asked for (`EnvironmentRecipe`), resolved against the Tenant's limits. */
     recipe: jsonText().notNull(),
@@ -278,8 +278,10 @@ export const workspaces = nylorun.table(
     applied: jsonText().notNull(),
     version: integer().notNull().default(1),
     appliedVersion: integer().notNull().default(1),
-    /** The owner guard: only this owner's sessions may name the Environment. */
+    /** The person whose sandbox it is (a session opened acting for them; the credential provider's owner). */
     ownerUserId: text(),
+    /** The session that owns the sandbox (protocol 21); null for one made before. */
+    sessionId: textC(),
     /** A turn's end, a recipe change, a secret write, a stop or a reset (`lifecycle.deleteAfter`). */
     lastUsedAt: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
     createdAt: textC().notNull(),
@@ -336,7 +338,7 @@ export const workspaces = nylorun.table(
      */
     diskSeed: jsonText(),
     /**
-     * Whether it stays until it is deleted. `false` for a workspace a session made for itself:
+     * Whether it stays until it is deleted. `false` for a sandbox a session made for itself:
      * the Tenant's retention deletes it once it has gone unused that long.
      */
     keep: boolean().notNull().default(true),
@@ -800,6 +802,7 @@ export const turns = nylorun.table(
   {
     sessionId: textC().notNull(),
     turnId: textC().notNull(),
+    /** The agent its session runs: its name (protocol 21; the session's sandbox id before). */
     agentId: textC().notNull(),
     /** The session owner (`ownerUserId`); null for an application's own session. */
     ownerUserId: textC(),
@@ -921,7 +924,7 @@ export const artifacts = nylorun.table(
     updatedAt: text().notNull(),
     /** The Agent whose disk versions this folder holds; one per Agent. */
     environmentId: textC(),
-    /** The workspace an upload or a session's output is in; null for a disk folder. */
+    /** The sandbox an upload or a session's output is in; null for a disk folder. */
     workspaceId: textC(),
     /**
      * `model`: our engine stored it only for its model to see; null for an output.

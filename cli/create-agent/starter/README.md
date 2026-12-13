@@ -30,9 +30,9 @@ publishes each agent in `agents/index.ts` to the Runtime as its next version
 on the Tenant's cluster with its own `/workspace`), then opens one **session**
 on the assistant (`client.createSession`), sends "Say hello.", prints the
 reply and exits; from then on the Runtime runs your agents from what was
-published. A session keeps the version it opened on; it runs in a
-**workspace** of its own (its sandbox and `/workspace` disk) unless it names
-one (`client.workspaces`). The project
+published. A session keeps the version it opened on, and owns its
+**sandbox** (its computer, `/workspace` disk and secrets; `client.sandboxes`).
+The project
 depends only on `@nylorun/agents`; `nylorun` runs with `npx`. It sets up and
 runs this project's local Tenant (Runtime and Studio), links the project to it,
 and manages the Tenant: its status, reset and model provider
@@ -47,7 +47,7 @@ npm run dev
 `sandbox enable` uses the cluster `kind-nylorun`, else OrbStack's or Docker
 Desktop's (`--context <name>` picks another), and installs what the Tenant needs
 there. Until it has run, publishing works but the assistant's session is
-refused (`workspace_unavailable`) and the message says what to run. An agent that needs no
+refused (`sandbox_unavailable`) and the message says what to run. An agent that needs no
 sandbox can use `"kind": "none"` instead.
 
 `nylorun start` in this directory sets up the project's Tenant on the first
@@ -87,7 +87,7 @@ latest. Continue from the command line:
 
 ```sh
 npx nylorun@beta chat assistant                         # a new session: send each line, print each reply
-npx nylorun@beta sessions create --agent assistant      # open a session, optionally in a workspace (--workspace)
+npx nylorun@beta sessions create --agent assistant      # open a session; --from <session> starts its disk from another's
 ```
 
 The assistant has no tools yet. A tool is one of a remote MCP server's, which

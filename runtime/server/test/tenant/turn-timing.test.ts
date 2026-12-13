@@ -33,8 +33,6 @@ describe("turn timing", () => {
       durationMs: 50_000,
       pausedMs: 30_000,
       activeMs: 20_000,
-      agentId: "bot",
-      workspaceId: "bot",
       totals: { steps: 2, tokens: 30, costUsd: 0.25 },
     });
     expect(queries).toEqual([{ scope: "turn", id: "turn-1" }]);
@@ -64,6 +62,7 @@ describe("turn timing", () => {
     const facts = await endTurn(ledger([]), { agentId: "bot" }, "turn-1", at(60));
     expect(facts).not.toHaveProperty("durationMs");
     expect(facts).not.toHaveProperty("activeMs");
-    expect(facts.agentId).toBe("bot");
+    // The turn-end event names its session, not its agent or sandbox.
+    expect(facts).not.toHaveProperty("agentId");
   });
 });

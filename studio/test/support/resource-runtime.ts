@@ -7,12 +7,12 @@ import { tenantStatus } from "./tenant-status.ts";
 
 export const TENANT = "tn_00000000000000000000000001";
 export const SESSION = "s-resource";
-/** A kept pod workspace whose sandbox runs `analyst-box@2` (v3 is the latest); `s-resource` runs in it. */
-export const AGENT = "team/build";
-/** A pod workspace a session made for itself, on `pod-box@1`: setup commands and an input file. */
-export const POD = "team/pod";
-/** A kept workspace without a sandbox, on `analyst-box@3`, whose session waits on a person: it sorts first. */
-export const ASKING = "z-last";
+/** `s-resource`'s sandbox: a kept pod running `analyst-box@2` (v3 is the latest); a subagent's session runs on it too. */
+export const SANDBOX = "sbx_01k7resourceresourceresou";
+/** A session on `pod-box@1`, not kept: its sandbox has setup commands and an input file. */
+export const POD = "s-pod";
+/** A session on `analyst-box@3` (no sandbox) that waits on a person. */
+export const ASKING = "s-ask";
 export const INPUT_ARTIFACT = "af_01k7aaaaaaaaaaaaaaaaaaaaaa";
 const time = "2026-10-10T00:00:00.000Z";
 const html =
@@ -51,7 +51,7 @@ const entry = {
   contentType: "text/html",
   sha256: "b".repeat(64),
 };
-/** What a workspace's sandbox runs: analyst-box v2's runtime section, resolved. */
+/** What `s-resource`'s sandbox runs: analyst-box v2's runtime section, resolved. */
 const githubSlot = { type: "bearer", url: "https://api.githubcopilot.com/mcp/" };
 const runtime = {
   image: "python:3.13-slim",
@@ -61,10 +61,10 @@ const runtime = {
   lifecycle: { idle: "15m" },
   secrets: { github: githubSlot },
 };
-/** A workspace as `GET /v1/workspaces/{id}` answers it (protocol 19). */
-const workspace = (id: string, fields: Record<string, unknown> = {}) => ({
-  id,
-  owner: null,
+/** Session `session`'s sandbox as `GET /v1/sessions/{id}/sandbox` answers it (protocol 21). */
+const sandboxOf = (session: string, fields: Record<string, unknown> = {}) => ({
+  id: session === SESSION ? SANDBOX : `sbx_${session}`,
+  session,
   state: "sleeping",
   attention: [],
   desired: "on",
@@ -83,10 +83,10 @@ const workspace = (id: string, fields: Record<string, unknown> = {}) => ({
   createdAt: time,
   updatedAt: time,
   keep: true,
-  metadata: { project: "build" },
   kind: "pod",
-  sandbox: runtime,
-  sandboxAgent: { name: "analyst-box", version: 2 },
+  recipe: runtime,
+  computer: null,
+  agent: { name: "analyst-box", version: 2 },
   deleteAt: null,
   ...fields,
 });
@@ -177,26 +177,24 @@ const sourceSize = (version: number) => ({
   files: sourceEntries(version).length,
   bytes: sourceEntries(version).reduce((sum, entry) => sum + entry.size, 0),
 });
-/** A workspace whose sandbox was last pointed at `analyst-box@3` (no sandbox); its session waits on a person. */
-const asking = workspace(ASKING, {
-  sandboxAgent: { name: "analyst-box", version: 3 },
+/** `s-ask`'s sandbox, last pointed at `analyst-box@3` (no pod); its session waits on a person. */
+const asking = sandboxOf(ASKING, {
+  agent: { name: "analyst-box", version: 3 },
   kind: "none",
-  sandbox: { harness: "nylorun", lifecycle: { idle: "15m" }, secrets: { github: githubSlot } },
+  recipe: { harness: "nylorun", lifecycle: { idle: "15m" }, secrets: { github: githubSlot } },
   compute: { state: "ready" },
-  metadata: { team: "data" },
-  owner: "local-developer",
   state: "input_required",
-  attention: [{ state: "input_required", sessionId: "s-ask", reason: "paused" }],
-  sessions: [{ id: "s-ask", ownerUserId: "local-developer", status: "paused", activeTurnId: null }],
+  attention: [{ state: "input_required", sessionId: ASKING, reason: "paused" }],
+  sessions: [{ id: ASKING, ownerUserId: "local-developer", status: "paused", activeTurnId: null }],
   lastUsedAt: "2026-09-01T00:00:00.000Z",
 });
-/** The folder artifact that holds `team/build`'s disk versions. */
+/** The folder artifact that holds `s-resource`'s sandbox's disk versions. */
 const disk = {
   ...folder,
   artifactId: "a-disk",
   name: "disk",
   sessionId: undefined,
-  agentId: AGENT,
+  sandboxId: SANDBOX,
 };
 /** A Tenant-owned file an application uploaded: a pod's input file. */
 const input = {
@@ -209,21 +207,20 @@ const input = {
   labels: { purpose: "input" },
   versions: [version(1, "text/plain")],
 };
-/** A pod workspace a session made for itself (not kept), on `pod-box@1`. */
-const pod = workspace(POD, {
-  sandboxAgent: { name: "pod-box", version: 1 },
-  sandbox: podRuntime,
-  metadata: {},
+/** `s-pod`'s sandbox (not kept), on `pod-box@1`. */
+const pod = sandboxOf(POD, {
+  agent: { name: "pod-box", version: 1 },
+  recipe: podRuntime,
   keep: false,
   deleteAt: "2027-01-10T00:00:00.000Z",
-  sessions: [],
+  sessions: [{ id: POD, ownerUserId: "alice", status: "idle", activeTurnId: null }],
 });
-/** `team/build` as its page reads it: its disk keeps versions, and two sessions run in it. */
-const build = workspace(AGENT, {
+/** `s-resource`'s sandbox: its disk keeps versions, and a subagent's session runs on it too. */
+const build = sandboxOf(SESSION, {
   disk: { latestVersion: 2, operation: null },
   sessions: [
     { id: SESSION, ownerUserId: "alice", status: "idle", activeTurnId: null },
-    { id: "s-other", ownerUserId: "bob", status: "running", activeTurnId: "t9" },
+    { id: "s-other", ownerUserId: "alice", status: "running", activeTurnId: "t9" },
   ],
 });
 const secret = {
@@ -234,13 +231,26 @@ const secret = {
 };
 const summary = {
   id: SESSION,
-  workspace: AGENT,
+  sandboxOf: SESSION,
   agent: { name: "analyst-box", version: 2, hash: "m2" },
-  metadata: {},
+  metadata: { project: "build" },
   ownerUserId: "alice",
   status: "idle",
   activeTurnId: null,
 };
+/** The other sessions the list holds: one waits on a person, one runs on a pod. */
+const others = [
+  {
+    ...summary,
+    id: ASKING,
+    sandboxOf: ASKING,
+    agent: { name: "analyst-box", version: 3, hash: "m3" },
+    metadata: { team: "data" },
+    ownerUserId: "local-developer",
+    status: "paused",
+  },
+  { ...summary, id: POD, sandboxOf: POD, agent: { name: "pod-box", version: 1, hash: "p1" }, metadata: {} },
+];
 const event = {
   schema: "nylorun.event/2",
   eventId: "ev_artifact",
@@ -271,8 +281,8 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     range?: string;
     ifMatch?: string;
   }[] = [];
-  // `team/build`'s events: one more after the first read of them all.
-  const buildEvents = [{ seq: 0, type: "workspace.created" }];
+  // `s-resource`'s sandbox's events: one more after the first read of them all.
+  const buildEvents = [{ seq: 0, type: "sandbox.created" }];
   // The sessions Studio opened.
   const created = new Map<string, Record<string, unknown>>();
   // The Tenant's settings, as its page reads and changes them.
@@ -349,8 +359,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           ],
         },
       });
-    if (path === "/v1/tenant") return send(200, tenantStatus(TENANT, "Resource fixture", [AGENT, ASKING, POD]));
-    if (path === "/v1/workspaces") return send(200, { workspaces: [workspace(AGENT), asking, pod] });
+    if (path === "/v1/tenant") return send(200, tenantStatus(TENANT, "Resource fixture", [SESSION, ASKING, POD]));
     if (path === "/v1/agents") return send(200, { manifests: [analystBox(3), podBox] });
     if (path === "/v1/agents/pod-box" || path === "/v1/agents/pod-box/versions/1") return send(200, podBox);
     if (path === "/v1/agents/pod-box/versions") {
@@ -434,125 +443,99 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     }
     if (path.startsWith("/v1/agents/"))
       return send(404, { code: "agent_not_found", message: "No agent has this name" });
-    if (path === "/v1/workspaces/team%2Fbuild" && req.method === "GET") return send(200, build);
-    if (path === "/v1/workspaces/team%2Fpod" && req.method === "GET") return send(200, pod);
-    if (path === "/v1/workspaces/z-last" && req.method === "GET") return send(200, asking);
-    if (path === "/v1/workspaces/team%2Fbuild/versions")
-      return send(200, {
-        agentId: AGENT,
-        artifactId: disk.artifactId,
-        latest: 2,
-        versions: [
-          { version: 2, bytes: 4096, createdAt: time },
-          { version: 1, bytes: 2048, createdAt: time },
-        ],
-      });
-    if (path === "/v1/workspaces/team%2Fbuild/snapshot" && req.method === "POST")
-      return send(200, {
-        agentId: AGENT,
-        artifactId: disk.artifactId,
-        version: 3,
-        format: "nylorun.folder.v2",
-        files: 12,
-        bytes: 4096,
-        storedBytes: 1024,
-        durationMs: 40,
-        unchanged: false,
-        createdAt: time,
-      });
-    if (path === "/v1/workspaces/team%2Fbuild/restore" && req.method === "POST")
-      return send(200, { agentId: AGENT, restored: JSON.parse(raw).version, status: "done" });
-    if (/^\/v1\/workspaces\/team%2Fbuild\/versions\/\d+$/.test(path) && req.method === "DELETE")
-      return send(200, { agentId: AGENT, version: Number(path.split("/")[5]), deleted: true });
-    // Made, or found: a new one has no sessions and no sandbox yet.
-    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "PUT") {
-      const body = JSON.parse(raw) as { owner?: string; metadata?: Record<string, string> };
-      return send(
-        200,
-        workspace(decodeURIComponent(path.split("/")[3]!), {
-          owner: body.owner ?? null,
-          metadata: body.metadata ?? {},
-          sessions: [],
-          kind: "none",
-          sandbox: null,
-          sandboxAgent: null,
-          compute: { state: "ready" },
-        }),
-      );
+    const sandboxPath = /^\/v1\/sessions\/([^/]+)\/sandbox(\/.*)?$/u.exec(path);
+    if (sandboxPath) {
+      const [, id, rest = ""] = sandboxPath;
+      const session = decodeURIComponent(id!);
+      if (rest === "" && req.method === "GET") {
+        if (session === SESSION) return send(200, build);
+        if (session === POD) return send(200, pod);
+        if (session === ASKING) return send(200, asking);
+        // A session Studio opened: a sandbox with no pod yet.
+        if (created.has(session))
+          return send(200, sandboxOf(session, { sessions: [], kind: "none", recipe: null, agent: null, compute: { state: "ready" }, keep: false }));
+        return send(404, { code: "session_not_found", message: "Session not found" });
+      }
+      if (session !== SESSION) return send(404, { code: "session_not_found", message: "Session not found" });
+      if (rest === "/versions")
+        return send(200, {
+          sandboxId: SANDBOX,
+          artifactId: disk.artifactId,
+          latest: 2,
+          versions: [
+            { version: 2, bytes: 4096, createdAt: time },
+            { version: 1, bytes: 2048, createdAt: time },
+          ],
+        });
+      if (rest === "/snapshot" && req.method === "POST")
+        return send(200, {
+          sandboxId: SANDBOX,
+          artifactId: disk.artifactId,
+          version: 3,
+          format: "nylorun.folder.v2",
+          files: 12,
+          bytes: 4096,
+          storedBytes: 1024,
+          durationMs: 40,
+          unchanged: false,
+          createdAt: time,
+        });
+      if (rest === "/restore" && req.method === "POST")
+        return send(200, { sandboxId: SANDBOX, restored: JSON.parse(raw).version, status: "done" });
+      if (/^\/versions\/\d+$/.test(rest) && req.method === "DELETE")
+        return send(200, { sandboxId: SANDBOX, version: Number(rest.split("/")[2]), deleted: true });
+      if ((rest === "/stop" || rest === "/reset") && req.method === "POST") return send(200, build);
+      if (rest === "/events") {
+        // Its connections: none. Its lifecycle, from the seq asked for.
+        if (url.searchParams.has("types")) return send(200, { events: [] });
+        const from = Number(url.searchParams.get("from") ?? 0);
+        const events = buildEvents
+          .filter((event) => event.seq >= from)
+          .map((event) => ({
+            schema: "nylorun.sandbox-event/1",
+            eventId: `sandbox_${event.seq}`,
+            tenantId: TENANT,
+            sandboxId: SANDBOX,
+            sessionId: SESSION,
+            time,
+            payload: {},
+            ...event,
+          }));
+        if (buildEvents.length === 1) buildEvents.push({ seq: 1, type: "sandbox.attached" });
+        return send(200, { events });
+      }
+      return send(404, { code: "not_found", message: "Unknown sandbox route" });
     }
-    if (path === "/v1/workspaces/team%2Fbuild" && req.method === "PATCH") {
-      const { requestId: _, ...patch } = JSON.parse(raw) as Record<string, unknown>;
-      return send(200, { ...build, ...patch });
+    const secretsPath = /^\/v1\/sessions\/([^/]+)\/secrets(?:\/([^/]+))?$/u.exec(path);
+    if (secretsPath) {
+      const [, id, name] = secretsPath;
+      if (decodeURIComponent(id!) !== SESSION) return send(200, { secrets: [] });
+      if (name === undefined) return send(200, { secrets: [secret] });
+      if (req.method === "PUT") return send(200, { ...secret, name: decodeURIComponent(name), rotatedAt: time });
+      if (req.method === "DELETE") return send(200, { name: decodeURIComponent(name), deleted: true });
+      return send(200, secret);
     }
-    // Any other workspace Studio made reads back with no sessions and no sandbox.
-    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "GET" && !path.endsWith("/missing"))
-      return send(
-        200,
-        workspace(decodeURIComponent(path.split("/")[3]!), {
-          sessions: [],
-          kind: "none",
-          sandbox: null,
-          sandboxAgent: null,
-          compute: { state: "ready" },
-        }),
-      );
-    if (/^\/v1\/workspaces\/[^/]+$/.test(path) && req.method === "DELETE")
-      return send(200, { id: decodeURIComponent(path.split("/")[3]!), deleted: true, sessions: 2 });
-    if (path === "/v1/workspaces/team%2Fbuild/secrets") return send(200, { secrets: [secret] });
-    if (/^\/v1\/workspaces\/team%2Fbuild\/secrets\/[^/]+$/.test(path) && req.method === "PUT")
-      return send(200, { ...secret, name: decodeURIComponent(path.split("/")[5]!), rotatedAt: time });
-    if (/^\/v1\/workspaces\/[^/]+\/secrets$/.test(path)) return send(200, { secrets: [] });
-    if (path === "/v1/workspaces/team%2Fbuild/events") {
-      // Its connections: none. Its lifecycle, from the seq asked for.
-      if (url.searchParams.has("types")) return send(200, { events: [] });
-      const from = Number(url.searchParams.get("from") ?? 0);
-      const events = buildEvents
-        .filter((event) => event.seq >= from)
-        .map((event) => ({
-          schema: "nylorun.workspace-event/1",
-          eventId: `workspace_${event.seq}`,
-          tenantId: TENANT,
-          workspaceId: AGENT,
-          time,
-          payload: {},
-          ...event,
-        }));
-      if (buildEvents.length === 1) buildEvents.push({ seq: 1, type: "workspace.attached" });
-      return send(200, { events });
-    }
-    if (path.startsWith("/v1/workspaces/"))
-      return send(404, { code: "not_found", message: "Workspace not found" });
     if (path === "/v1/sessions")
       return send(
         200,
         url.searchParams.has("limit")
           ? {
               sessions: [
-                {
-                  ...summary,
+                ...[summary, ...others].map((item) => ({
+                  ...item,
                   createdAt: time,
-                  lastEventAt: time,
+                  lastEventAt: item.id === ASKING ? "2026-09-01T00:00:00.000Z" : time,
                   lastTurnId: "t1",
-                },
+                })),
               ],
               nextCursor: null,
             }
-          : { sessions: [summary] },
+          : { sessions: [summary, ...others] },
       );
-    // A new session: in the workspace named (or a session's), or one of its own. The workspace
-    // whose session waits on a person runs other sandbox settings: a session on another version
-    // is refused there, as the Runtime does while a turn runs.
+    // A new session, with a sandbox of its own (its disk a copy of another's when `from` names one).
     const opened = path.match(/^\/v1\/sessions\/([^/]+)$/u);
     if (req.method === "PUT" && opened) {
-      const body = JSON.parse(raw) as { agent: string; workspace?: string; metadata?: Record<string, string>; ownerUserId?: string };
-      const named = body.workspace === SESSION ? AGENT : body.workspace;
-      if (named === ASKING)
-        return send(409, {
-          status: "rejected",
-          code: "workspace_sandbox_mismatch",
-          message: `Workspace ${ASKING}'s sandbox runs analyst-box@3 for session s-asking, and ${body.agent} needs other sandbox settings (kind).`,
-          fix: "Wait for those turns to end, or cancel them, then send again; or open this session in another workspace.",
-        });
+      const body = JSON.parse(raw) as { agent: string; metadata?: Record<string, string>; ownerUserId?: string };
       const id = decodeURIComponent(opened[1]!);
       const [name, version] = body.agent.split("@");
       const session = {
@@ -560,7 +543,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         id,
         ownerUserId: body.ownerUserId ?? "application",
         agent: { name, version: Number(version ?? 3), hash: `m${version ?? 3}` },
-        workspace: named ?? `ws_${id.slice(0, 8)}`,
+        sandboxOf: id,
         metadata: body.metadata ?? {},
         status: "idle",
         activeTurnId: null,
@@ -570,6 +553,14 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     }
     const made = opened ? created.get(decodeURIComponent(opened[1]!)) : undefined;
     if (made && req.method === "GET") return send(200, made);
+    // Its metadata and keep change; the answer is the session.
+    if (opened && req.method === "PATCH") {
+      const { requestId: _, keep: __, ...patch } = JSON.parse(raw) as Record<string, unknown>;
+      const id = decodeURIComponent(opened[1]!);
+      const before = id === SESSION ? summary : (others.find((item) => item.id === id) ?? created.get(id));
+      if (!before) return send(404, { code: "session_not_found", message: "Session not found" });
+      return send(200, { ...before, ...patch });
+    }
     if (path === `/v1/sessions/${SESSION}`)
       return send(200, {
         ...summary,
@@ -579,6 +570,27 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         model: null,
         uncertainEffects: [],
       });
+    // The other sessions the list holds read as views with no history.
+    const other = opened ? others.find((item) => item.id === decodeURIComponent(opened[1]!)) : undefined;
+    if (other && req.method === "GET")
+      return send(200, { ...other, harness: "nylorun", mcpSnapshot: null, mcpDiagnostics: [], model: null, uncertainEffects: [] });
+    const otherRead = /^\/v1\/sessions\/(s-ask|s-pod)\/(items|events|manifest)$/u.exec(path);
+    if (otherRead) {
+      const [, id, read] = otherRead;
+      if (read === "items") return send(200, { items: [], cursor: null });
+      if (read === "events") {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.flushHeaders();
+        return;
+      }
+      const item = others.find((entry) => entry.id === id)!;
+      return send(200, {
+        sessionId: id,
+        definition: { name: item.agent.name, version: item.agent.version },
+        manifest: { manifestSchemaVersion: 7, id: item.agent.name, instructions: ["Work."] },
+        manifestHash: "h",
+      });
+    }
     if (path === `/v1/sessions/${SESSION}/items`)
       return send(200, { items: [event], cursor: "c0" });
     if (path === `/v1/sessions/${SESSION}/events`) {
@@ -589,7 +601,6 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     if (path === `/v1/sessions/${SESSION}/manifest`)
       return send(200, {
         sessionId: SESSION,
-        agentId: AGENT,
         definition: { name: "analyst-box", version: 2 },
         manifest: { manifestSchemaVersion: 7, id: "analyst-box", instructions: ["Analyse the data."] },
         manifestHash: "h",
@@ -618,8 +629,8 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     }
     if (path === "/v1/artifacts")
       return send(200, {
-        // A workspace's: its sessions' and its uploads. The resource session runs in AGENT.
-        artifacts: (url.searchParams.has("workspace") && url.searchParams.get("workspace") !== AGENT
+        // A session's: the resource session's report and outputs.
+        artifacts: (url.searchParams.has("sessionId") && url.searchParams.get("sessionId") !== SESSION
           ? []
           : [file, folder]
         ).map(({ versions: _, ...a }) => a),
@@ -687,7 +698,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         preference: "auto",
         backend: "virtual",
         isolation: "process",
-        reason: "No container runtime: Agents run in the harness's workspace",
+        reason: "No container runtime: Agents run in the harness's sandbox",
         probes: [
           { name: "virtual", available: true, isolation: "process" },
           { name: "local", available: false, isolation: "process", reason: "Not enabled" },
@@ -756,10 +767,10 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       return send(200, { providers: [] });
     if (path === "/v1/tenant/model") return send(200, { configured: false });
     if (path === "/v1/tenant/credential-coverage" && req.method === "POST") {
-      const { agent, workspace } = JSON.parse(raw);
+      const { agent, session } = JSON.parse(raw);
       return send(200, {
         agent: { name: String(agent).split("@")[0], version: 2 },
-        workspace,
+        session,
         complete: true,
         entries: [
           {
@@ -769,8 +780,8 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
             url: "https://api.githubcopilot.com/mcp/",
             required: false,
             status: "covered",
-            credential: { workspace, name: "github" },
-            message: "Sends the workspace's github credential.",
+            credential: { session, name: "github" },
+            message: "Sends the session's github credential.",
           },
         ],
       });

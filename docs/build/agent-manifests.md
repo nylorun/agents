@@ -41,7 +41,7 @@ and pinning are on [Agents](../run/agents.md).
 | Write   | `nylorun init <path> [--description <text>] [--example]`                      | Writes `<path>/AGENT.md` with its frontmatter and a line of instructions. The agent is named after the path's last segment.                                                          |
 | Check   | `nylorun check [<dir>...] [--fix] [--explain] [--json]`                       | Compiles each folder with the Runtime's compiler and prints every problem by file, line and column. Reads no Runtime. See [Fix](#fix), [Explain](#explain) and [In CI](#in-ci).    |
 | Publish | `nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]`    | Checks each folder, plans the publish on the Runtime, then publishes the next version under `If-Match`. `--dry-run` prints the plan and the compiled manifest and publishes nothing. |
-| Talk    | `nylorun chat <agent>[@<n>] [--workspace <id>] [--session <id>] [--message <text>]` | Opens a session on the agent (its latest version, or version `n`), sends a message, and prints the reply as it comes.                                                       |
+| Talk    | `nylorun chat <agent>[@<n>] [--session <id>] [--message <text>]`                  | Opens a session on the agent (its latest version, or version `n`), sends a message, and prints the reply as it comes.                                                       |
 
 `init <path>` names the agent after the path's last segment: `init agents/hello`
 writes `agents/hello/AGENT.md` for the agent `hello`. `--example` also writes
@@ -84,26 +84,22 @@ instructions as a text diff, in `-` and `+` lines.
 
 `chat <agent>` opens a new session, or the one `--session <id>` names, which is
 created with that id when it does not exist, so one session can carry across
-runs. The session runs in a workspace of its own, or in the one `--workspace`
-names (a workspace id, or a session id meaning that session's workspace). A
-session keeps the version it opened on: after an `apply`, open a new session to
+runs. Each session owns its sandbox. A session keeps the version it opened on: after an `apply`, open a new session to
 run the new version.
 
-An agent whose MCP server needs a credential gets it from the workspace its
-sessions run in. Create the workspace, write the slot's value there, then talk
-to the agent in that workspace:
+An agent whose MCP server needs a credential gets it from the session's
+secrets. Open the session, write the slot's value there, then talk to the agent
+in that session:
 
 ```sh
 npx nylorun apply agents/triage
-npx nylorun workspaces put triage
-printf %s "$GITHUB_TOKEN" | npx nylorun workspaces secrets put triage GITHUB_TOKEN
-npx nylorun chat triage --workspace triage --message "Triage acme/api#42"
+npx nylorun sessions create --agent triage --id triage
+printf %s "$GITHUB_TOKEN" | npx nylorun sessions secrets put triage GITHUB_TOKEN
+npx nylorun chat triage --session triage --message "Triage acme/api#42"
 ```
 
-A workspace takes the secret slots of the agent version its sandbox runs, which
-a session sets when it opens there. Until then a `{ value }` is kept as a plain
-environment variable; the first session moves it into the slot of its name,
-with the slot's type and URL. See [Workspaces](../run/workspaces.md) and
+A session's secrets take the slots of the agent version its sandbox runs, with
+each slot's type and URL. See [Sandboxes](../run/sandboxes.md) and
 [Secrets and credentials](../run/credentials.md).
 
 The commands act on the project's local Tenant, or on the Runtime that
@@ -457,7 +453,7 @@ compiler leaves out of the manifest.
 | `storage`              | Pods: the volume's size, default `5GiB`.                                                                                                                                                                                                   |
 | `network.allowedHosts` | Hosts the sandbox may reach, within the Tenant's network limit. No egress without it. Pods also take `*.example.com` patterns. Private networks, loopback, the host and cloud metadata endpoints are always blocked.                     |
 | `lifecycle`            | `idle`: how long the sandbox may sit unused before it is paused, over the Tenant's `limits.idle`. `deleteAfter` is ignored, with a publish warning: retention is the Tenant's `lifecycle.deleteAfter`.                                    |
-| `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the workspace's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`.               |
+| `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the sandbox's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`.               |
 | `files`                | Pods: files copied in when the disk is made or reset, before `setup`: `{ artifactId, version, path }` (a Tenant-wide artifact) or `{ path, files }` (files by hash, as [`files/`](#files) makes). `path` is `/workspace` or below.         |
 | `limits`               | `artifacts` (`fileBytes`, `totalBytes`), `skills` (`totalBytes`) and `disk` (`versionBytes`, `versionEntries`): lower than the Tenant's limits for this agent. See [Runtime limits](../run/limits.md).                                 |
 | `secrets`              | The [secret slots](#secret-slots) the agent needs: each one's name, type, binding, whether it is `required`, and a `description`. Never a value.                                                                                         |
@@ -466,9 +462,9 @@ compiler leaves out of the manifest.
 Without `runtime.json`, the agent has no sandbox (kind `none`). A folder
 without one that still needs a runtime section, for a
 [derived slot](#secret-slots) or `files/`, compiles with `{ "kind": "none" }`
-plus those. A session's sandbox is its workspace's: sessions running at once
-in one workspace need the same sandbox settings. See
-[Workspaces](../run/workspaces.md).
+plus those. Each session owns its sandbox; its subagents and flow steps run on
+it, and need the same sandbox settings while they run at once. See
+[Sandboxes](../run/sandboxes.md).
 
 Every sandbox is a pod, locally too: a local Tenant needs a Kubernetes
 cluster (`npx nylorun local sandbox enable`, once per Tenant). Until then a
@@ -564,7 +560,7 @@ Refused:
 
 A header without `${…}` is published as written, in the manifest and in the
 source, where anyone with `agents:read` can read it. Name a token as `${NAME}`
-and write its value to the workspace's secrets instead. A literal value in an
+and write its value to the session's secrets instead. A literal value in an
 `Authorization`, `X-Api-Key`, `Api-Key`, `Cookie` or `*-Token` header, or a
 token-shaped string (`ghp_`, `github_pat_`, `sk-`, `xox…-`, a JWT) in any
 header, is a `secret_literal` warning. It warns and never refuses.
@@ -663,7 +659,7 @@ leaves it and says to add the list by hand.
 ## files/
 
 Each file under `files/` is copied to the same path under `/workspace` when a
-workspace's disk is made or reset: `files/data/orders.csv` lands at
+sandbox's disk is made or reset: `files/data/orders.csv` lands at
 `/workspace/data/orders.csv`. They become one `runtime.files` entry,
 `{ "path": "/workspace", "files": { … } }`, by hash, after any `files` that
 `runtime.json` lists. `files/` needs `runtime.json` of kind `pod`, and
@@ -756,17 +752,17 @@ give each URL its own slot.
 | `environment_secret`   | `allowedHosts`, `inject?`                            |
 | `environment_variable` | None                                                 |
 
-A slot's value lives in the vault of the workspace a session runs in, never in
-the manifest: `npx nylorun workspaces secrets put <workspace> <name>` (the value
-on standard input), or `client.workspaces.secrets.put(workspace, name, { value })`,
-before or after the first session opens in that workspace (see
+A slot's value lives in the session's secrets, never in the manifest:
+`npx nylorun sessions secrets put <session> <name>` (the value on standard
+input), or `client.secrets.put(sessionId, name, { value })`, before or after
+the session's first turn (see
 [The loop](#the-loop)). See [Secrets and credentials](../run/credentials.md).
 
 ## Subagents
 
 Each subagent is offered to the agent as the tool `<id>`, with the subagent's
 description and the input `{ task }`, as [`.subagents(child)`](subagents.md)
-offers one. It runs in the session's workspace, with the agent's runtime, one
+offers one. It runs on the session's sandbox, with the agent's runtime, one
 level deep. In `agent-folder/4` and agent plugin folders a subagent is a file;
 before that, a folder.
 
@@ -1308,7 +1304,7 @@ A warning never stops a publish.
 
 Each secret warning says that the folder is kept byte for byte as the
 version's source, readable by anyone with `agents:read`, and where a secret
-goes instead: a `${NAME}` slot, with its value in a workspace's secrets. Leave
+goes instead: a `${NAME}` slot, with its value in the session's secrets. Leave
 a secret file out of the upload with [`.nyloignore`](#nyloignore).
 
 ### What only the publish checks
@@ -1669,4 +1665,4 @@ triage: warning: agent.manifest.json (the three-file format) is deprecated: nylo
 ## Next step
 
 - [Agents](../run/agents.md): Publish versions, pin one, and see what a publish would change.
-- [Workspaces](../run/workspaces.md): Give sessions a shared sandbox and write their secrets.
+- [Sandboxes](../run/sandboxes.md): A session's computer, disk and secrets.

@@ -19,15 +19,17 @@ const APP = "outbox-app-token-aaaaaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json" };
 const podAgent = Agent({ id: "sb1", name: "Pod" }).build();
 
-/** Publishes `sb1` with a pod and makes workspace `sb1`, whose first session gives it its pod. */
-async function podWorkspace(url: string): Promise<void> {
+/** Publishes `sb1` with a pod and opens session `pod-s1` on it, which gives its sandbox a pod; returns the sandbox id. */
+async function podSandbox(url: string): Promise<string> {
   await deploy(url, headers, podAgent, { runtime: { kind: "pod" } });
   const opened = await fetch(`${url}/v1/sessions/pod-s1`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ requestId: "pod-s1", agent: "sb1", workspace: "sb1", ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: "pod-s1", agent: "sb1", ownerUserId: "u" }),
   });
   if (!opened.ok) throw new Error(`opening the session failed: ${opened.status} ${await opened.text()}`);
+  const sandbox = await fetch(`${url}/v1/sessions/pod-s1/sandbox`, { headers });
+  return ((await sandbox.json()) as { id: string }).id;
 }
 
 type Started = Awaited<ReturnType<typeof startTestTenant>>;
@@ -96,17 +98,17 @@ async function until<T>(read: () => Promise<T> | T, ok: (value: T) => boolean, w
 }
 
 it("loses no pod reconcile or timer to a crash between commit and send: the next process sends them", async () => {
-  // Process A gives a workspace its pod, then dies before its signals reach the execution.
+  // Process A gives a session's sandbox its pod, then dies before its signals reach the execution.
   const crashed = sandboxExecution(true);
   const a = await boot(crashed, { retainRoot: true });
-  await podWorkspace(a.url);
+  const sandboxId = await podSandbox(a.url);
   await until(() => crashed.signals, (signals) => signals.length === 2, "both sends tried");
   const [reconcile, arm] = crashed.signals;
   expect(reconcile).toEqual({ kind: "reconcile", key: expect.stringMatching(/^signal:/) });
   expect(arm).toMatchObject({ kind: "arm", timer: "idle" });
   expect((await outbox(a)).map((row) => row.request)).toEqual([
-    { kind: "sandbox", sandboxId: "sb1", signal: reconcile },
-    { kind: "sandbox", sandboxId: "sb1", signal: arm },
+    { kind: "sandbox", sandboxId, signal: reconcile },
+    { kind: "sandbox", sandboxId, signal: arm },
   ]);
   await a.close();
 
@@ -124,7 +126,7 @@ it("loses no pod reconcile or timer to a crash between commit and send: the next
   }
 });
 
-it("revokes a pod workspace's host on every process with the Tenant open, not only the one that moved its epoch", async () => {
+it("revokes a pod sandbox's host on every process with the Tenant open, not only the one that moved its epoch", async () => {
   const a = await boot(sandboxExecution(false), { retainRoot: true });
   // Process B serves the same Tenant (another API node): the host may be connected there.
   const b = await boot(sandboxExecution(false), { hostRoot: a.root, tenantId: a.tenantId });
@@ -133,13 +135,13 @@ it("revokes a pod workspace's host on every process with the Tenant open, not on
     const server = (runtime.handle as unknown as { ctx: { harness: { revokeHost: Function } } }).ctx.harness;
     server.revokeHost = (sandboxId: string, epoch: number) => revoked.push({ node, sandboxId, epoch });
   }
-  await podWorkspace(a.url);
-  const stopped = await fetch(`${a.url}/v1/workspaces/sb1/stop`, { method: "POST", headers });
+  const sandboxId = await podSandbox(a.url);
+  const stopped = await fetch(`${a.url}/v1/sessions/pod-s1/sandbox/stop`, { method: "POST", headers });
   expect(stopped.status).toBe(200);
   await until(() => revoked, (calls) => calls.length >= 2, "both processes revoked");
   expect(revoked.sort((x, y) => x.node.localeCompare(y.node))).toEqual([
-    { node: "a", sandboxId: "sb1", epoch: 1 },
-    { node: "b", sandboxId: "sb1", epoch: 1 },
+    { node: "a", sandboxId, epoch: 1 },
+    { node: "b", sandboxId, epoch: 1 },
   ]);
   await b.close();
   await a.close();

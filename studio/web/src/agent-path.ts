@@ -1,9 +1,7 @@
 /**
- * Where things live in Studio (protocol 19):
+ * Where things live in Studio (protocol 21):
  * - the agents (definitions) at `/agents`, one at `/agents/<name>?version=<n>`
- * - the sessions at `/sessions`, one at `/sessions/<id>`
- * - the workspaces as a filter of the sessions: the kept ones at `/sessions?workspaces=kept`, one at
- *   `/sessions?workspace=<id>&tab=` (`/workspaces` and `/workspaces/<id>` redirect there)
+ * - the sessions at `/sessions`, one at `/sessions/<id>`, its sandbox on its inspector's Agent tab
  * - the Tenant at `/tenant?tab=`
  *
  * Each id or name is percent-encoded as one segment, since it may hold `/`. `legacyRedirect` says
@@ -11,49 +9,38 @@
  */
 
 /**
- * The tabs of a workspace's header on the sessions list, in order: what it does (its sessions),
- * what it keeps (files, disk), what happened (activity), and how it is set up (its vault). It opens
- * on its sessions.
+ * The tabs of a session's sandbox, on its inspector's Agent tab: what it runs and holds
+ * (overview), what its sessions made (files), its disk versions, what happened to it (activity)
+ * and its secrets.
  */
-export const WORKSPACE_TABS = ["sessions", "files", "disk", "activity", "vault"] as const;
-export type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
+export const SANDBOX_TABS = ["overview", "files", "disk", "activity", "secrets"] as const;
+export type SandboxTab = (typeof SANDBOX_TABS)[number];
 
-export function isWorkspaceTab(value: unknown): value is WorkspaceTab {
-  return WORKSPACE_TABS.includes(value as WorkspaceTab);
+/** The sandbox tab `value` names; undefined for none or an unknown one. */
+export function sandboxTabOf(value: string | null): SandboxTab | undefined {
+  return SANDBOX_TABS.includes(value as SandboxTab) ? (value as SandboxTab) : undefined;
 }
-
-/** Where each tab the page had before lives now: its overview opened the page. */
-const RENAMED_TABS: Readonly<Record<string, WorkspaceTab>> = {
-  overview: "sessions",
-  details: "sessions",
-  secrets: "vault",
-  events: "activity",
-  artifacts: "files",
-  // A workspace runs no manifest of its own and has no triggers or memory.
-  setup: "sessions",
-  manifest: "sessions",
-  triggers: "sessions",
-  memory: "sessions",
-};
-
-/** The tab `?tab=` names, an old name read as its new one; undefined for none or an unknown one. */
-export function workspaceTabOf(value: string | null): WorkspaceTab | undefined {
-  if (value === null) return undefined;
-  return isWorkspaceTab(value) ? value : RENAMED_TABS[value];
-}
-
-/** The sessions in the kept workspaces: `/sessions?workspaces=kept`. */
-export const KEPT_WORKSPACES_PATH = "/sessions?workspaces=kept";
 
 /**
- * One workspace: the sessions list filtered on it (`/sessions?workspace=<id>`), with its header
- * opened on `tab` (its sessions when omitted).
+ * The tabs a workspace's page had (protocol 19–20). Each session owns its sandbox now: a link to
+ * one of them opens the sessions.
  */
-export function workspacePath(id: string, tab?: WorkspaceTab): string {
-  const query = new URLSearchParams({ workspace: id });
-  if (tab !== undefined && tab !== "sessions") query.set("tab", tab);
-  return `/sessions?${query.toString()}`;
-}
+const OLD_WORKSPACE_TABS = [
+  "sessions",
+  "files",
+  "disk",
+  "activity",
+  "vault",
+  "overview",
+  "details",
+  "secrets",
+  "events",
+  "artifacts",
+  "setup",
+  "manifest",
+  "triggers",
+  "memory",
+];
 
 /**
  * The views of an agent's version: a readable spec, the folder it was published from, and the
@@ -127,8 +114,9 @@ export function agentRoute(pathname: string): Route<"agent"> {
 }
 
 /**
- * What `pathname` names: the workspaces, one workspace (its decoded id), or an invalid segment.
- * `legacyRedirect` sends the first two to the sessions list; an invalid one is not found.
+ * What `pathname` names under `/workspaces` (protocol 19–20): the list, one workspace, or an
+ * invalid segment. `legacyRedirect` sends the first two to the sessions; an invalid one is not
+ * found.
  */
 export function workspaceRoute(pathname: string): Route<"workspace"> {
   return routeOf("workspaces", "workspace", pathname);
@@ -141,23 +129,19 @@ export function sessionRoute(pathname: string): Route<"session"> {
 
 /** The query parameters of the workspaces list before it moved off `/agents`. */
 const WORKSPACE_FILTERS = ["state", "manifest", "owner", "label"];
-/** The query parameters of the workspaces list, which the sessions list does not take. */
-const WORKSPACE_LIST_FILTERS = [...WORKSPACE_FILTERS, "keep"];
+/** The query parameters the workspaces and their pages took, which the sessions list does not. */
+const WORKSPACE_PARAMS = [...WORKSPACE_FILTERS, "keep", "tab", "selected", "environment", "workspace", "workspaces"];
 
 /**
  * Where an old Studio route goes now, keeping the rest of its query; undefined when `pathname`
  * is no old route:
  * - `/` → `/sessions`, Studio's home
  * - `/agents/<workspace>/sessions/<id>` → `/sessions/<id>`: a session has one page
- * - `/workspaces/<id>?tab=` → `/sessions?workspace=<id>&tab=`, and `/workspaces` →
- *   `/sessions?workspaces=kept` (`?keep=false` → `/sessions`): a workspace is a filter of the
- *   sessions. Its list's other filters are dropped.
- * - `/agents/<id>?tab=<workspace tab>` → that workspace, and `/agents` with the workspaces list's
- *   filters → the kept workspaces: workspaces lived at `/agents` before agents did
- * - `/environments/<id>` → that workspace, and `/environments?selected=<id>&tab=` → its tab
- * - `/environments` → the kept workspaces
- * - `/settings/credentials?environment=<id>` and `/vault?environment=<id>` → its Vault tab
- * - those without an Environment, and `/sandboxes` → the kept workspaces
+ * - the workspaces (protocol 19–20) → `/sessions`: each session owns its sandbox now, shown on
+ *   its page. That is `/workspaces` and `/workspaces/<id>`, `/agents/<id>?tab=<workspace tab>` and
+ *   `/agents` with the workspaces list's filters, `/environments` and `/environments/<id>`,
+ *   `/settings/credentials`, `/vault` and `/sandboxes`, and `/sessions?workspace=<id>`. Their
+ *   own query parameters are dropped.
  * - `/settings` and `/settings/overview` → the Tenant's page, `/settings/models` → its Models tab
  * - `/agent-manifests` and `/tenant?tab=manifests` → `/agents`, and with a manifest named
  *   (`/agent-manifests/<name>`, `?selected=<name>`) → that agent's page
@@ -177,43 +161,25 @@ export function legacyRedirect(pathname: string, search: string): string | undef
     const text = merged.toString();
     return text ? `${base}?${text}` : base!;
   };
-  // The workspaces' list: the kept ones, or every session when it showed those not kept.
-  const workspaces = () =>
-    withQuery(query.get("keep") === "false" ? "/sessions" : KEPT_WORKSPACES_PATH, rest(WORKSPACE_LIST_FILTERS));
-  // One workspace, from its encoded segment, on the tab `?tab=` names.
-  const workspace = (segment: string) => {
-    let id: string;
-    try {
-      id = decodeURIComponent(segment);
-    } catch {
-      return undefined;
-    }
-    const tab = workspaceTabOf(query.get("tab"));
-    return withQuery(workspacePath(id, tab), rest(["tab"]));
-  };
+  const sessions = () => withQuery("/sessions", rest(WORKSPACE_PARAMS));
   if (pathname === "/") return withQuery("/sessions", query);
   const session = pathname.match(/^\/agents\/[^/]+\/sessions\/([^/]+)\/?$/u)?.[1];
   // The segment stays as it was encoded.
   if (session !== undefined) return withQuery(`/sessions/${session}`, query);
-  if (/^\/workspaces\/?$/u.test(pathname)) return workspaces();
+  if (/^\/sessions\/?$/u.test(pathname) && (query.has("workspace") || query.has("workspaces"))) return sessions();
+  if (/^\/(?:workspaces|environments|sandboxes|vault|settings\/credentials)\/?$/u.test(pathname)) return sessions();
   const segment = pathname.match(/^\/(?:workspaces|environments)\/([^/]+)\/?$/u)?.[1];
-  // A workspace's id is the Environment's.
-  if (segment !== undefined) return workspace(segment);
+  if (segment !== undefined) {
+    try {
+      decodeURIComponent(segment);
+    } catch {
+      return undefined;
+    }
+    return sessions();
+  }
   const agent = pathname.match(/^\/agents\/([^/]+)\/?$/u)?.[1];
-  if (agent !== undefined && isWorkspaceTab(workspaceTabOf(query.get("tab")))) return workspace(agent);
-  if (/^\/agents\/?$/u.test(pathname) && WORKSPACE_FILTERS.some((key) => query.has(key))) return workspaces();
-  if (/^\/environments\/?$/u.test(pathname)) {
-    const selected = query.get("selected");
-    if (!selected) return workspaces();
-    const tab = workspaceTabOf(query.get("tab"));
-    return withQuery(workspacePath(selected, tab), rest(["selected", "tab"]));
-  }
-  if (/^\/(?:settings\/credentials|vault)\/?$/u.test(pathname)) {
-    const environment = query.get("environment");
-    rest(["environment"]);
-    return environment ? withQuery(workspacePath(environment, "vault"), query) : workspaces();
-  }
-  if (/^\/sandboxes\/?$/u.test(pathname)) return workspaces();
+  if (agent !== undefined && OLD_WORKSPACE_TABS.includes(query.get("tab") ?? "")) return sessions();
+  if (/^\/agents\/?$/u.test(pathname) && WORKSPACE_FILTERS.some((key) => query.has(key))) return sessions();
   if (/^\/settings(?:\/overview)?\/?$/u.test(pathname)) return withQuery(tenantPath(), query);
   if (/^\/settings\/models\/?$/u.test(pathname)) return withQuery(tenantPath("models"), query);
   const manifests =

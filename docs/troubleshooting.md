@@ -17,9 +17,9 @@ npx nylorun status
   not check S2: an unreachable S2 shows as `streams.reachable: false` in the Tenant's status
   (`GET /v1/tenant`).
 * Ports are in the Tenant's `docker/.env`. Another Tenant may already hold `8787` or `4161`.
-* An identity file of protocol 18 (an `agents` entry with `/`, or `agents` without
-  `workspaces`) stops the Runtime at boot. Move the workspace grants to `workspaces`. See
-  [Upgrading from protocol 18](self-hosting/identity.md#upgrading-from-protocol-18).
+* An identity file with a `workspaces` key, or an `agents` entry with `/`, stops the Runtime at
+  boot. Delete the `workspaces` key: a token reaches its subject's own sessions and their
+  sandboxes. See [Upgrading to protocol 21](upgrading/migration.md#sessions-own-their-sandboxes-protocol-21).
 * `NYLORUN_TUNING: <path>: …` means a Host tuning key is unknown, of the wrong kind, or past its
   ceiling. `tenant.upgradeIdleMs` and `tenant.upgradeStartMs` are gone: remove them. See
   [Host tuning](deploy/vm.md#host-tuning). `NYLORUN_CLI_TUNING` stops a `nylorun` command the
@@ -47,7 +47,7 @@ Run `npx nylorun tenant keys list` to see the Tenant's keys.
 
 ## `426` or an incompatible Runtime
 
-This Runtime serves protocol 19 only. A client of protocol 16, 17, or 18 (an older
+This Runtime serves protocol 21 only. A client of protocol 20 or earlier (an older
 `@nylorun/agents`, `@nylorun/admin`, Studio, or `nylorun`) gets
 `426 protocol_unsupported`, with the range the Runtime serves in the body. Upgrade the client.
 
@@ -136,25 +136,23 @@ nothing.
 
 ## A session does not open
 
-Opening a session, or starting a turn, checks its agent version and its workspace.
+Opening a session, or starting a turn, checks its agent version and its sandbox.
 
 | Code | Status | Fix |
 | --- | --- | --- |
 | `agent_not_found` | `404` | No agent has this name, or the token's `agents` grants do not name it. Publish it with `nylorun apply`. |
 | `agent_version_not_found` | `404` | The agent has no version `n` (`name@n`). |
-| `workspace_not_found` | `404` | No workspace has this id, nor does the session named in its place. |
-| `workspace_unavailable` | `409` | The agent has a sandbox (kind `pod`) and this Runtime has no cluster (run `npx nylorun local sandbox enable` once per Tenant) or its sandboxes service is not ready (`npx nylorun local sandbox status`). Or the workspace is gone. |
-| `workspace_sandbox_mismatch` | `409` | Other sessions are running in the workspace on a version with other sandbox settings (`details.differs`), or another volume size. Wait for their turns to end or cancel them, or open the session in another workspace, as `fix` says. See [Sessions that share a workspace](run/workspaces.md#sessions-that-share-a-workspace). |
-| `workspace_busy` | `409` | A disk copy (snapshot, restore) runs in the workspace. Retry when it ends. |
-| `workspace_lost` | `409` | The workspace's volume or node is gone. Reset it (`npx nylorun workspaces reset <id>`), or restore a disk version. |
-| `workspace_owner_mismatch` | `403` | The workspace names another owner than the session's. A caller acting for a person gets `404`. See [Owner guard](run/workspaces.md#owner-guard). |
-| `workspace_not_granted` | `403` | The token's `workspaces` grants do not reach the workspace. Add a grant for its id or prefix. |
+| `session_not_found` | `404` | `from.session` names no session, or one the caller cannot read. |
+| `sandbox_unavailable` | `409` | The agent has a sandbox (kind `pod`) and this Runtime has no cluster (run `npx nylorun local sandbox enable` once per Tenant) or its sandboxes service is not ready (`npx nylorun local sandbox status`). Or the session's sandbox was deleted. |
+| `sandbox_mismatch` | `409` | Subagents or flow steps are running on the session's sandbox on a version with other sandbox settings (`details.differs`), or the version asks for another volume size. Wait for their turns to end or cancel them, or open a new session, as `fix` says. |
+| `sandbox_busy` | `409` | A disk copy (snapshot, restore) runs on the sandbox. Retry when it ends. |
+| `sandbox_lost` | `409` | The sandbox's volume or node is gone. Reset it (`npx nylorun sessions sandbox reset <id>`), or restore a disk version. |
 | `builtin_unavailable` | `409` | The session was opened on a version that uses memory, triggers, or wakes, which are not in this release. Publish a version without them and open a new session. |
 | `agent_is_flow` | `409` | The version is a flow, which runs only as a tool an agent calls. |
 | `placement_refused` | `409` | The Tenant's placement keeps the session's harness off the host its version needs. |
-| `harness_mismatch` | `409` | The workspace's sandbox runs another harness than the session. Open a new session. |
+| `harness_mismatch` | `409` | The sandbox runs another harness than the session. Open a new session. |
 | `unknown_role` | `400` | `role` names a role the version does not declare in `harness.roles`. |
-| `limit_exceeded` | `409` | The Tenant already holds its most workspaces (`limits.environments`). Delete workspaces you no longer need. See [Tenant limits](deploy/kubernetes.md#tenant-limits). |
+| `limit_exceeded` | `409` | The Tenant already holds its most sandboxes (`limits.environments`). Delete sessions you no longer need, with their sandboxes. See [Tenant limits](deploy/kubernetes.md#tenant-limits). |
 
 ## A message is refused
 
@@ -173,15 +171,15 @@ call names: not the session's, missing, larger than `modelFileBytes`, or audio o
 MP3 on OpenAI-compatible completions. Neither is retried. See [Files](run/files.md) and
 [Runtime limits](run/limits.md).
 
-## A workspace refuses work
+## A sandbox refuses work
 
-* **`409 workspace_busy`.** Stop, reset, snapshot, restore, or delete while a turn runs in the
-  workspace. Wait for the turn to end, or cancel it.
+* **`409 sandbox_busy`.** Stop, reset, snapshot, restore, or delete while a turn runs on the
+  sandbox. Wait for the turn to end, or cancel it.
 * **`409 secret_not_in_manifest`.** A secret write named a secret the agent version the
-  workspace's sandbox runs does not declare. Add the slot to the version's runtime section,
-  publish it, and open a session on the new version in the workspace. A workspace whose sandbox
-  runs no version with slots takes `{ "value": … }` as an `environment_variable`, which the
-  first session on a version that declares the name moves into its slot.
+  session's sandbox runs does not declare. Add the slot to the version's runtime section,
+  publish it, and move the session to the new version (`PUT /v1/sessions/{id}/agent`). A sandbox
+  that runs no version with slots takes `{ "value": … }` as an `environment_variable`, which the
+  first version that declares the name moves into its slot.
 * **`409 credential_conflict`.** A secret write would bind two credentials to one URL, or two
   secrets to one host. See [Secrets and credentials](run/credentials.md).
 
@@ -190,15 +188,15 @@ MP3 on OpenAI-compatible completions. Neither is retried. See [Files](run/files.
 * The model sees a failed tool result with a code such as `mcp.unreachable`, `mcp.forbidden`, or
   `credential_rejected`. See [MCP errors](build/mcp.md#errors) for each code and whether it is
   retried.
-* The credential comes from the vault of the workspace the session runs in. A session opened
-  without a workspace has an empty vault: write the secret in a workspace
-  (`npx nylorun workspaces secrets put <id> <name>`) and open the session there.
-* List the tools a server offers with a workspace's credential:
-  `npx nylorun tenant mcp inspect <url> --workspace <id>`. A server that answers `401` needs a
+* The credential comes from the session's own secrets; a subagent reads those of the session
+  that owns its sandbox. Write the secret with
+  `npx nylorun sessions secrets put <session> <name>`.
+* List the tools a server offers with a session's credential:
+  `npx nylorun tenant mcp inspect <url> --session <id>`. A server that answers `401` needs a
   credential; see [Preview an MCP server](run/credentials.md#preview-an-mcp-server).
-* Check which of a workspace's secrets each MCP server of an agent would get with
-  `npx nylorun tenant coverage --agent <name> --workspace <id>` or
-  `admin.coverage({ agent, workspace })`; see [Coverage](run/credentials.md#coverage).
+* Check which of a session's secrets each MCP server of an agent would get with
+  `npx nylorun tenant coverage --agent <name> --session <id>` or
+  `admin.coverage({ agent, session })`; see [Coverage](run/credentials.md#coverage).
 * `502 mcp_preview_failed` means the preview could not list the tools; `details.failure` holds
   the code a tool call would fail with.
 * Through a gateway (a credential with `via`), `credential_rejected` also means the gateway
@@ -228,13 +226,13 @@ A call that an `ask` rule holds pauses the turn with one `approval` interaction 
 it with `session.approve()` or `npx nylorun sessions approve <id> <interaction>`. See
 [Approve a held call](run/tool-policy.md#approve-a-held-call).
 
-A sandbox's refused outbound connection is a `workspace.egress` event on the workspace, with
+A sandbox's refused outbound connection is a `sandbox.egress` event on the sandbox, with
 `outcome: "refused"`, a `reason` such as `host_not_allowed`, and the turns that were running
 (`runningTurns`). Read them with
-`client.workspaces.events(id, { types: ["workspace.egress"] })` or
-`npx nylorun workspaces events <id> --types workspace.egress`. To allow the host, add it to
-`network.allowedHosts` in a new version of the agent, and open new sessions on it. See
-[Events](run/workspaces.md#events).
+`client.sandboxes.events(sessionId, { types: ["sandbox.egress"] })` or
+`npx nylorun sessions sandbox events <id> --types sandbox.egress`. To allow the host, add it to
+`network.allowedHosts` in a new version of the agent, and move the session to it. See
+[Events](run/sandboxes.md#events).
 
 ## A turn fails at its start
 
@@ -298,7 +296,7 @@ port and open `http://localhost:<port>`.
 | `scope_required` | `403`: the token or `client.as()` lacks the route's scope. |
 | `key_role_mismatch` | `403`: an application key on the Management API, or a management key on the Runtime API. |
 | `token_expired` | `401`: the token is past `exp`. |
-| `limit_exceeded` | A Tenant limit was hit: a [Runtime limit](run/limits.md) (`413`, `details.limit`), the most workspaces the Tenant holds, a skill over the skill limit, or an artifact limit. |
+| `limit_exceeded` | A Tenant limit was hit: a [Runtime limit](run/limits.md) (`413`, `details.limit`), the most sandboxes the Tenant holds, a skill over the skill limit, or an artifact limit. |
 | `request_rejected` | The Runtime refused the request for the reason its message gives. |
 | `invalid_request` | `400`: the Runtime could not read the headers, body, or query. |
 | `subject_required` | `400`: a route that acts for a person was called without `Nylorun-Subject`. |
@@ -306,26 +304,23 @@ port and open `http://localhost:<port>`.
 | `queue_full` | `429`: the session already holds `sessionQueuedMessages` queued messages. |
 | `virtual_sandbox_removed` | `400`: a version with runtime kind `virtual` was published. |
 | `placement_refused` | `409`: the Tenant's placement keeps the harness off the host. |
-| `harness_mismatch` | `409`: the workspace runs another harness than the session. |
+| `harness_mismatch` | `409`: the sandbox runs another harness than the session. |
 | `session_closed` | `409`: the session cannot take turns any more; its history stays readable. |
 | `issuer_unavailable` | `401`: a token names a new signing key and the issuer's JWKS cannot be fetched. Retry later. |
 | `definition_files_missing` | `400`: the version names files the Runtime does not hold. |
 | `credential_rejected` | Not an HTTP answer: the tool error the model sees when an MCP server answers `401`, or a gateway reports that the server behind it did. |
 | `mcp_preview_failed` | `502`: an MCP server preview could not list its tools. |
 | `credential_conflict` | `409`: a secret write would bind two credentials to one URL or host. |
-| `secret_not_in_manifest` | `409`: a secret write named a secret the version the workspace's sandbox runs does not declare. |
+| `secret_not_in_manifest` | `409`: a secret write named a secret the version the session's sandbox runs does not declare. |
 | `manifest_inconsistent` | `422`: an agent's harness and runtime sections do not fit. |
 | `manifest_changed` | `412`: `If-Match` named a version that is no longer the latest. |
 | `folder_invalid` | `422`: an agent folder does not compile. |
 | `unknown_role` | `400`: a session's `role` is not declared by its version. |
 | `unknown_skill` | `400`: a message's `skill` names none of the agent's skills. |
-| `workspace_sandbox_mismatch` | `409`: sessions running in the workspace need other sandbox settings. |
-| `workspace_busy` | `409`: disk work or a delete while a turn runs in the workspace, or a turn while a disk copy runs. |
-| `workspace_lost` | `409`: the workspace's volume or node is gone; only a reset brings it back. |
-| `workspace_unavailable` | `409`: the workspace is gone, or its sandbox cannot run on this Runtime. |
-| `workspace_owner_mismatch` | `403`: the workspace names another owner than the session's. |
-| `workspace_not_granted` | `403`: the token's workspace grants do not reach the workspace. |
-| `workspace_not_found` | `404`: no workspace has this id, nor does the session named in its place. |
+| `sandbox_mismatch` | `409`: subagents running on the sandbox need other sandbox settings. |
+| `sandbox_busy` | `409`: disk work or a delete while a turn runs on the sandbox, or a turn while a disk copy runs. |
+| `sandbox_lost` | `409`: the sandbox's volume or node is gone; only a reset brings it back. |
+| `sandbox_unavailable` | `409`: the sandbox is gone, or it cannot run on this Runtime. |
 | `agent_not_found` | `404`: no agent has this name. |
 | `agent_version_not_found` | `404`: the agent has no version with this number. |
 | `agent_in_use` | `409`: a session pins one of the agent's versions, so it cannot be deleted. |

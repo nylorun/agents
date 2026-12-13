@@ -90,8 +90,7 @@ it.each([
         agent: Agent({ id: "writer", name: "Writer" }).instructions("Write files.").build(),
         runtime: { kind: "pod" },
       });
-      await client.workspaces.put("env-long");
-      const session = await client.createSession({ id: "long", agent: "writer", workspace: "env-long", ownerUserId: "ada" });
+      const session = await client.createSession({ id: "long", agent: "writer", ownerUserId: "ada" });
       for (let turn = 0; turn < TURNS; turn++) {
         await session.input(`Write batch ${turn}.`, { idempotencyKey: `m${turn}` });
         expect((await settle(session)).status).toBe("completed");

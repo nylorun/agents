@@ -1,6 +1,20 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 21: sessions own their sandboxes; workspaces are gone. A session gets its own sandbox
+ * (a computer with its `/workspace` disk, disk versions and secrets) when it opens, and the
+ * subagents and flows it opens run on it. `/v1/workspaces` answers 404; a session's sandbox is
+ * `/v1/sessions/{id}/sandbox` (read, change its computer, stop, reset, snapshot, restore, disk
+ * versions, its lifecycle events) and its secrets `/v1/sessions/{id}/secrets/{name}`. Opening a
+ * session takes `keep` and `from` (a disk version of another session's sandbox) instead of
+ * `workspace`, and `PATCH /v1/sessions/{id}` changes `metadata` and `keep`. Session reads carry
+ * `sandboxOf` instead of `workspace`; the session event `workspace.attached` is
+ * `sandbox.attached`, and the sandbox stream's `workspace.*` events are `sandbox.*`
+ * (`/v1/tenant/sandbox-events`). Scopes `workspaces:read` and `workspaces:write` and identity-file
+ * workspace grants are gone: `sessions:own` reaches a person's sessions and their sandboxes. Error
+ * codes `workspace_busy`, `workspace_lost` and `workspace_unavailable` are `sandbox_busy`,
+ * `sandbox_lost` and `sandbox_unavailable`. Turn-end facts no longer carry `workspaceId` or
+ * `agentId`. The Host serves protocol 21 only.
  * Protocol 20: session events named in the product's words. Event families are the words the
  * docs use: `message.user` (was `command.message`), `interaction.answered` (was
  * `command.approve` and `command.respond`, with `kind`), `turn.uncertain` (`effect.uncertain`),
@@ -130,8 +144,8 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 20;
-/** What a client of this protocol (20) requires of a Host. */
+export const PROTOCOL_VERSION = 21;
+/** What a client of this protocol (21) requires of a Host. */
 export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
@@ -175,10 +189,10 @@ export const PROTOCOL_FEATURES = [
    */
   "usage-by-kind",
   /**
-   * Protocol 19: workspaces (`/v1/workspaces/{id}`), where sessions run, made with no agent;
-   * agents are definitions at `/v1/agents/{name}`.
+   * Protocol 21: each session owns its sandbox (`/v1/sessions/{id}/sandbox`) and its secrets
+   * (`/v1/sessions/{id}/secrets`); agents are definitions at `/v1/agents/{name}`.
    */
-  "workspaces",
+  "session-sandboxes",
   /**
    * Protocol 19: a session names its agent and version and pins that version when it opens; no
    * turn moves it to another.
@@ -241,13 +255,13 @@ export const PROTOCOL_FEATURES = [
  * plain value. No route changes.
  * `session-credentials`: with `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on`, the Runtime also asks the
  * credential provider for each session's credentials (`POST <url>/v1/session/variables` and
- * `/v1/session/credential`), whoever owns its workspace: an MCP server's headers when the
- * workspace's vault has no credential for its URL, a model's key when the model's auth is
+ * `/v1/session/credential`), whoever owns it: an MCP server's headers when the session's
+ * secrets hold no credential for its URL, a model's key when the model's auth is
  * `provider` (`PUT /v1/tenant/model` takes `auth: { type: "provider" }`), and the variables the
  * session's sandbox sees (as `nylorun_managed`), whose values egress-gate sets on the hosts the
- * provider names. The workspace's vault wins wherever both have one. Each model call, and each
+ * provider names. The session's secrets win wherever both have one. Each model call, and each
  * request carrying a credential, is an `egress.request` event on the session. A variable the
- * provider lists as unavailable to the session's workspace is set to the same stand-in, and a
+ * provider lists as unavailable to the session is set to the same stand-in, and a
  * request that sends it to one of its hosts is refused (`credential_unavailable`) and recorded as
  * `credential.missing`.
  */
@@ -420,12 +434,12 @@ export interface ProtocolRange {
 }
 export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
- * What this Host serves: protocol 19. Protocol 19 is not additive: a protocol 16–18 client is
- * answered `426`.
+ * What this Host serves: protocol 21. Protocol 21 is not additive: an older client is answered
+ * `426`.
  */
 export const HOST_PROTOCOL: ProtocolRange = {
-  min: 19,
-  max: 20,
+  min: 21,
+  max: 21,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;
@@ -540,9 +554,9 @@ export const ERROR_CODES = [
    */
   "credential_conflict",
   /**
-   * A secret write named a secret the agent version its workspace follows does not declare:
-   * `409`. Add the slot to the version's runtime section, publish it, and open a session on the
-   * new version in the workspace.
+   * A secret write named a secret the agent version the session's sandbox follows does not
+   * declare: `409`. Add the slot to the version's runtime section, publish it, and open a session
+   * on the new version.
    */
   "secret_not_in_manifest",
   /**
@@ -573,29 +587,20 @@ export const ERROR_CODES = [
    */
   "unknown_skill",
   /**
-   * A session opened in a workspace where other sessions are running on a version with other
-   * sandbox settings (protocol 19): `409`. `details` names both versions; `fix` says how to wait
-   * for them, or to open the session in another workspace.
+   * A subagent or flow session whose version needs other sandbox settings than the sandbox it
+   * shares runs on now, while another session's turn holds it: `409`. `details` names both
+   * versions; `fix` says how to wait for them.
    */
-  "workspace_sandbox_mismatch",
+  "sandbox_mismatch",
   /**
-   * Disk work (snapshot, restore, stop, reset) or a delete while a turn runs in the workspace,
-   * or a turn while a disk copy runs (protocol 19).
+   * Disk work (snapshot, restore, stop, reset) or a delete while a turn runs on the sandbox,
+   * or a turn while a disk copy runs (`workspace_busy` before protocol 21).
    */
-  "workspace_busy",
-  /** A workspace's volume or node is gone (protocol 19): only a reset brings it back. */
-  "workspace_lost",
-  /** The workspace is gone, or its sandbox cannot run on this Runtime (protocol 19). */
-  "workspace_unavailable",
-  /**
-   * The workspace names an owner other than the session's owner (protocol 19): `403` to an
-   * application key; a caller acting for a person gets the opaque `404`.
-   */
-  "workspace_owner_mismatch",
-  /** A token caller's workspace grants do not reach the workspace (protocol 19). */
-  "workspace_not_granted",
-  /** No workspace has this id, nor does the session named in its place (protocol 19). */
-  "workspace_not_found",
+  "sandbox_busy",
+  /** A sandbox's volume or node is gone: only a reset brings it back (`workspace_lost` before). */
+  "sandbox_lost",
+  /** The sandbox cannot run on this Runtime (`workspace_unavailable` before protocol 21). */
+  "sandbox_unavailable",
   /** No agent has this name (protocol 19). */
   "agent_not_found",
   /** The agent has no version with this number (protocol 19). */
@@ -681,7 +686,7 @@ let lastTime = -1;
 let lastRandom = "";
 
 function newPrefixedId(
-  prefix: "tn_" | "pr_" | "sk_" | "af_" | "ws_",
+  prefix: "tn_" | "pr_" | "sk_" | "af_" | "sbx_",
   now?: number,
 ): string {
   const ms = now ?? Date.now();
@@ -724,15 +729,15 @@ export function isArtifactId(value: unknown): value is string {
 }
 
 /**
- * The prefix of the workspace ids the Runtime makes (protocol 19). A session's `workspace` that
- * starts with it names a workspace; any other value names a session, meaning that session's
- * workspace.
+ * The prefix of the sandbox ids the Runtime makes (protocol 21): the Runtime's own key for a
+ * session's sandbox, which no route takes (a sandbox is named by its session). Sandboxes made
+ * before protocol 21 keep their `ws_` ids.
  */
-export const WORKSPACE_ID_PREFIX = "ws_";
+export const SANDBOX_ID_PREFIX = "sbx_";
 
-/** A workspace id the Runtime makes: `ws_` + lowercase Crockford ULID. */
-export function newWorkspaceId(now?: number): string {
-  return newPrefixedId(WORKSPACE_ID_PREFIX, now);
+/** A sandbox id the Runtime makes: `sbx_` + lowercase Crockford ULID. */
+export function newSandboxId(now?: number): string {
+  return newPrefixedId(SANDBOX_ID_PREFIX, now);
 }
 
 type SemVerParts = {

@@ -80,15 +80,15 @@ it("describes and groups the tags, every operation in one of them, in the order 
     "Artifacts",
     "Service",
   ]);
-  // Agents are definitions, and sessions run in workspaces.
+  // Agents are definitions, and each session owns its sandbox (protocol 21).
   expect(runtime["x-tagGroups"].find((group) => group.name === "Agents")?.tags).toEqual([
     "Agents",
     "Definition files",
-    "Workspaces",
   ]);
-  for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/environment/);
+  for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/(environment|workspace)/);
   expect(runtime["x-tagGroups"].find((group) => group.name === "Sessions")?.tags).toEqual([
     "Sessions API",
+    "Session sandboxes",
     "AG-UI",
     "A2A",
   ]);

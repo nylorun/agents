@@ -29,7 +29,7 @@ async function json(path: string, extra?: Record<string, string>) {
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json();
 }
-const person = (name: string, scopes = "sessions:own agents:read workspaces:write") => ({
+const person = (name: string, scopes = "sessions:own agents:read") => ({
   "nylorun-subject": name,
   "nylorun-scopes": scopes,
 });
@@ -38,14 +38,12 @@ beforeAll(async () => {
   client = new AgentsClient({ url: rt.url, key: rt.applicationKey });
   const a = Agent({ id: "bot", name: "A" }).instructions("Manifest A").build();
   expect((await request("/v1/agents/bot", manifestOf(a))).status).toBe(200);
-  expect((await request("/v1/workspaces/bot", { requestId: "a" })).status).toBe(200);
   for (const id of ["s-a", "s-b", "s-c", "s-d"])
     expect(
       (
         await request(`/v1/sessions/${id}`, {
           requestId: id,
           agent: "bot",
-          workspace: "bot",
           ownerUserId: id === "s-d" ? "bob" : "ann",
         })
       ).status,
@@ -91,7 +89,8 @@ it("keeps version A after B is published and exposes no session internals", asyn
   const b = Agent({ id: "bot", name: "B" }).instructions("Manifest B").build();
   expect((await request("/v1/agents/bot", manifestOf(b))).status).toBe(200);
   expect(await client.session("s-a").manifest()).toEqual(a);
-  expect(a).toMatchObject({ sessionId: "s-a", agentId: "bot", definition: { name: "bot", version: 1 } });
+  expect(a).toMatchObject({ sessionId: "s-a", definition: { name: "bot", version: 1 } });
+  expect(a).not.toHaveProperty("agentId");
   expect(a.manifest.instructions).toEqual(["Manifest A"]);
   expect(JSON.stringify(a)).not.toMatch(/checkpoint|credential/);
   expect((await request("/v1/sessions/s-a/manifest", undefined, person("bob"))).status).toBe(404);
@@ -255,7 +254,7 @@ it("advances bounded history over internal events and reapplies ownership and fi
     await t.event("s-a", null, "transcript.updated", { keep: 0, entries: [], length: 0 });
     await t.event("s-a", null, "turn.completed", { output: {} });
   });
-  // `workspace.attached`, recorded when the session opened in its workspace, and the turn.
+  // `sandbox.attached`, recorded when the session opened with its sandbox, and the turn.
   await expect.poll(async () => (await json("/v1/sessions/s-a/items")).items.length).toBe(2);
   const legacy = await json("/v1/sessions/s-a/items");
   expect(Object.keys(legacy).sort()).toEqual(["cursor", "items"]);

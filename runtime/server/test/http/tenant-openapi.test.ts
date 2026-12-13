@@ -23,7 +23,7 @@ it("documents opt-in artifact pages and legacy metadata with the same artifact a
       .filter((p: { in: string }) => p.in === "query")
       .map((p: { name: string }) => [p.name, p]),
   );
-  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId", "workspace"]);
+  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId"]);
   // At most the Tenant's Runtime limit pageItems, checked by the route.
   expect(parameters.limit).toMatchObject({ required: false, schema: { minimum: 1 } });
   expect(parameters.limit.schema.maximum).toBeUndefined();
@@ -58,7 +58,7 @@ it("documents the session reads with the same privileged credentials as serving"
     expect(op["x-nylorun-browser"]).toBeUndefined();
     expect(op["x-nylorun-scopes"]).toEqual(scopes);
   }
-  for (const path of ["/v1/sessions", "/v1/sessions/{sessionId}/items", "/v1/workspaces"]) {
+  for (const path of ["/v1/sessions", "/v1/sessions/{sessionId}/items"]) {
     expect(operation("get", path).parameters.find((p: {name: string}) => p.name === "limit").required).toBe(false);
   }
 });
@@ -211,48 +211,36 @@ it("documents Tenant settings and credential coverage for management keys only (
   expect(JSON.stringify(document)).not.toContain("tenant:settings");
 });
 
-it("documents the workspace routes for callers that may use sessions or change workspaces", () => {
-  const reads = [
-    ["get", "/v1/workspaces"],
-    ["get", "/v1/workspaces/{workspaceId}"],
-    ["get", "/v1/workspaces/{workspaceId}/events"],
-    ["get", "/v1/workspaces/{workspaceId}/secrets"],
-    ["get", "/v1/workspaces/{workspaceId}/secrets/{name}"],
-    ["get", "/v1/workspaces/{workspaceId}/versions"],
+it("documents each session's sandbox and secrets routes for callers that may use sessions (protocol 21)", () => {
+  const routes = [
+    ["get", "/v1/sessions/{sessionId}/sandbox"],
+    ["patch", "/v1/sessions/{sessionId}/sandbox"],
+    ["get", "/v1/sessions/{sessionId}/sandbox/events"],
+    ["post", "/v1/sessions/{sessionId}/sandbox/stop"],
+    ["post", "/v1/sessions/{sessionId}/sandbox/reset"],
+    ["post", "/v1/sessions/{sessionId}/sandbox/snapshot"],
+    ["post", "/v1/sessions/{sessionId}/sandbox/restore"],
+    ["get", "/v1/sessions/{sessionId}/sandbox/versions"],
+    ["delete", "/v1/sessions/{sessionId}/sandbox/versions/{version}"],
+    ["get", "/v1/sessions/{sessionId}/secrets"],
+    ["get", "/v1/sessions/{sessionId}/secrets/{name}"],
+    ["put", "/v1/sessions/{sessionId}/secrets/{name}"],
+    ["delete", "/v1/sessions/{sessionId}/secrets/{name}"],
   ] as const;
-  const writes = [
-    ["post", "/v1/workspaces"],
-    ["put", "/v1/workspaces/{workspaceId}"],
-    ["patch", "/v1/workspaces/{workspaceId}"],
-    ["delete", "/v1/workspaces/{workspaceId}"],
-    ["post", "/v1/workspaces/{workspaceId}/stop"],
-    ["post", "/v1/workspaces/{workspaceId}/reset"],
-    ["put", "/v1/workspaces/{workspaceId}/secrets/{name}"],
-    ["delete", "/v1/workspaces/{workspaceId}/secrets/{name}"],
-    ["post", "/v1/workspaces/{workspaceId}/snapshot"],
-    ["post", "/v1/workspaces/{workspaceId}/restore"],
-    ["delete", "/v1/workspaces/{workspaceId}/versions/{version}"],
-  ] as const;
-  for (const [method, path] of [...reads, ...writes]) {
+  for (const [method, path] of routes) {
     const op = operation(method, path);
     expect(op, `${method} ${path}`).toBeDefined();
     expect(op.security, `${method} ${path}`).toEqual([{ applicationKey: [] }, { issuerToken: [] }]);
+    expect(op["x-nylorun-scopes"], `${method} ${path}`).toEqual(["sessions:own"]);
   }
-  for (const [method, path] of reads)
-    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual([
-      "sessions:own",
-      "workspaces:read",
-      "workspaces:write",
-    ]);
-  for (const [method, path] of writes)
-    expect(operation(method, path)["x-nylorun-scopes"], `${method} ${path}`).toEqual(["workspaces:write"]);
+  // Workspaces are gone (protocol 21), and so are their scopes.
+  for (const path of Object.keys(document.paths ?? {})) expect(path).not.toMatch(/^\/v1\/workspaces/);
+  expect(JSON.stringify(document)).not.toMatch(/workspaces:(read|write)/);
   // Agents made from a manifest, their fork and restart, triggers, runs and memories are gone
   // (protocol 19), and so are Environments (protocol 16).
   for (const [method, path] of [
     ["get", "/v1/agents/{agentId}"],
     ["post", "/v1/agents/{agentId}/fork"],
-    ["post", "/v1/workspaces/{workspaceId}/fork"],
-    ["post", "/v1/workspaces/{workspaceId}/restart"],
     ["get", "/v1/agents/{agentId}/triggers"],
     ["get", "/v1/agents/{agentId}/memories"],
     ["get", "/v1/runs/stream"],

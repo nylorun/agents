@@ -77,9 +77,6 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
-  WorkspaceEvent,
-  WorkspaceEventPayload,
-  WorkspaceEventType,
   AgentManifestV9,
   SessionEventOf,
   TenantEvent,
@@ -89,7 +86,7 @@ import type {
 import { TENANT_EVENT_SCHEMA } from "@nylorun/core/contracts";
 import type { RecordReader } from "../../streams/relay/types.js";
 import type { SandboxSignal, SandboxTimer, Wake, WakeReason } from "../../execution/types.js";
-import { appendAgentEvent, appendEvent, appendTenantEvent, appendWorkspaceEvent } from "../../record/index.js";
+import { appendAgentEvent, appendEvent, appendSandboxRecord, appendTenantEvent, type SandboxRecord, type SandboxRecordPayload, type SandboxRecordType } from "../../record/index.js";
 import { readRuntimeLimits } from "../../tenant/runtime-limits.js";
 import { OwnershipLostError, PrincipalRoleConflict } from "../ownership.js";
 import type {
@@ -441,6 +438,7 @@ function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): E
     version: row.version,
     appliedVersion: row.appliedVersion,
     ...(row.ownerUserId !== null ? { ownerUserId: row.ownerUserId } : {}),
+    ...(row.sessionId !== null ? { sessionId: row.sessionId } : {}),
     lastUsedAt: new Date(row.lastUsedAt).toISOString(),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -1199,12 +1197,13 @@ class PostgresTx implements Tx {
     if (found) return "exists";
     const [counted] = await this.db.select({ n: count() }).from(workspaces);
     if ((counted?.n ?? 0) >= limit) return "limit";
-    const { pod, ownerUserId, diskOp, diskSeed, sandboxAgent, computer, ...environment } = row;
+    const { pod, ownerUserId, sessionId, diskOp, diskSeed, sandboxAgent, computer, ...environment } = row;
     await this.db.insert(workspaces).values({
       ...environment,
       sandboxAgent: sandboxAgent ?? null,
       computer: computer ?? null,
       ownerUserId: ownerUserId ?? null,
+      sessionId: sessionId ?? null,
       diskOp: diskOp ?? null,
       diskSeed: diskSeed ?? null,
       ...(pod ? podColumns(pod) : {}),
@@ -1377,20 +1376,44 @@ class PostgresTx implements Tx {
     });
   }
 
-  async workspaceEvent<T extends WorkspaceEventType>(
-    workspaceId: string,
+  async sandboxRecord<T extends SandboxRecordType>(
+    sandboxId: string,
     type: T,
-    payload: WorkspaceEventPayload<T>,
-  ): Promise<WorkspaceEvent> {
+    payload: SandboxRecordPayload<T>,
+  ): Promise<SandboxRecord> {
     this.check();
-    return appendWorkspaceEvent(postgresAgentRecordWriter(this.db), {
+    return appendSandboxRecord(postgresAgentRecordWriter(this.db), {
       tenantId: this.tenantId,
-      workspaceId,
+      sandboxId,
       time: this.now(),
       type,
       payload,
       maxEntryBytes: await this.maxEntryBytes(),
     });
+  }
+
+  async sandboxSessions(sandboxIds: readonly string[]): Promise<Map<string, string>> {
+    this.check();
+    const owners = new Map<string, string>();
+    if (sandboxIds.length === 0) return owners;
+    const rows = await this.db
+      .select({ id: workspaces.id, sessionId: workspaces.sessionId })
+      .from(workspaces)
+      .where(inArray(workspaces.id, [...sandboxIds]));
+    for (const row of rows) if (row.sessionId !== null) owners.set(row.id, row.sessionId);
+    const rest = sandboxIds.filter((id) => !owners.has(id));
+    if (rest.length === 0) return owners;
+    // The first session attached to it: the one that made it for itself.
+    const attached = await this.db
+      .selectDistinctOn([workspaceEvents.workspaceId], { id: workspaceEvents.workspaceId, body: workspaceEvents.body })
+      .from(workspaceEvents)
+      .where(and(inArray(workspaceEvents.workspaceId, rest), eq(workspaceEvents.type, "agent.attached")))
+      .orderBy(workspaceEvents.workspaceId, workspaceEvents.seq);
+    for (const row of attached) {
+      const sessionId = (row.body as { payload?: { sessionId?: unknown } }).payload?.sessionId;
+      if (typeof sessionId === "string") owners.set(row.id, sessionId);
+    }
+    return owners;
   }
 
   /** The Tenant's Runtime limit `recordEntryBytes`, read in this transaction for each write. */
@@ -2549,7 +2572,7 @@ class PostgresTx implements Tx {
         scope === "all"
           ? undefined
           : scope === "sessions"
-            ? isNotNull(artifacts.sessionId)
+            ? or(isNotNull(artifacts.sessionId), isNotNull(artifacts.environmentId))
             : eq(artifacts.id, scope.artifactId),
       );
     return rows.map((row) => row.sha256);
@@ -2561,7 +2584,7 @@ class PostgresTx implements Tx {
       .select({ blobKey: artifactVersions.blobKey })
       .from(artifactVersions)
       .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
-      .where(scope === "sessions" ? isNotNull(artifacts.sessionId) : undefined);
+      .where(scope === "sessions" ? or(isNotNull(artifacts.sessionId), isNotNull(artifacts.environmentId)) : undefined);
     return rows.map((row) => row.blobKey);
   }
 
@@ -2633,13 +2656,13 @@ class PostgresTx implements Tx {
   async reset(scope: ResetScope): Promise<void> {
     this.check();
     const db = this.db;
-    if (scope === "sessions" || scope === "all") {
+    {
       for (const table of SESSION_TABLES) await db.delete(table);
       // A session's booked wake goes with it, and the triggers its agents made.
       await db.delete(agentTriggers).where(or(eq(agentTriggers.kind, "wake"), inArray(agentTriggers.origin, ["wake", "agent"])));
       await db.delete(toolCrossings);
-      // A session's artifacts go with it (their versions by cascade).
-      await db.delete(artifacts).where(isNotNull(artifacts.sessionId));
+      // A session's artifacts go with it, and its sandbox's disk versions (their versions by cascade).
+      await db.delete(artifacts).where(or(isNotNull(artifacts.sessionId), isNotNull(artifacts.environmentId)));
       // The record goes with the sessions, and the Tenant moves to a new basin: the ids it
       // frees start again in an empty one, and the retired basin goes with every stream in it.
       await db.delete(deletions).where(eq(deletions.kind, "stream"));
@@ -2650,7 +2673,8 @@ class PostgresTx implements Tx {
         basinGeneration: sql`${tenant.basinGeneration} + 1`,
       });
     }
-    if (scope === "agents" || scope === "all") {
+    // Each session owns its sandbox (protocol 21): its rows go with the sessions.
+    {
       await db.delete(sandboxes);
       // Their vaults and credentials go with them (ON DELETE CASCADE).
       await db.delete(workspaces);

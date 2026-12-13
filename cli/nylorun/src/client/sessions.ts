@@ -1,16 +1,17 @@
 /**
  * `nylorun sessions`: the Tenant's sessions (`/v1/sessions`, Runtime API): open one on an agent
- * (protocol 19: a session names an agent, `name` or `name@n`, keeps that version for its life,
- * and runs in a workspace, its own unless one is named; its id is the caller's to choose), send
+ * (a session names an agent, `name` or `name@n`, keeps that version for its life, and owns its
+ * sandbox (protocol 21); its id is the caller's to choose), send
  * it a message, answer what it waits for, watch its events, read its history, usage, calls and
  * traces, and delete it. `exec` runs a command in the session's sandbox, as an app's own tool
- * would.
+ * would; `sandbox` and `secrets` read and change that sandbox (`./sandboxes.ts`).
  */
 import { randomUUID } from "node:crypto";
 import type { JsonValue, MessagePart } from "@nylorun/agents";
 import { parseAgentManifestRef } from "@nylorun/core/contracts";
 import { CliError } from "../errors.js";
 import type { StackDeps } from "../stack/commands.js";
+import { sandboxCommand, sandboxUsage, secretsCommand, secretsUsage } from "./sandboxes.js";
 import {
   integerFlag,
   labelsOf,
@@ -30,21 +31,23 @@ export const sessionsUsage = `nylorun sessions <command>
 
 The Tenant's sessions, through the Runtime API with an application key (or NYLORUN_TOKEN).
 
-  list [--agent <name>] [--workspace <id>] [--status <status>] [--owner <user>]
+  list [--agent <name>] [--status <status>] [--owner <user>]
        [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]
-                                      --agent: of that agent; --workspace: in that workspace
-  create --agent <name>[@<n>] [--workspace <id|session>] [--metadata <key=value>]...
-         [--owner <user>] [--id <id>] [--info <json>] [--message <text>]
+                                      --agent: of that agent; --metadata: group sessions by it
+                                      (per user, per project)
+  create --agent <name>[@<n>] [--metadata <key=value>]... [--owner <user>] [--id <id>]
+         [--keep] [--from <session>[@<version|latest>]] [--info <json>] [--message <text>]
                                       open a session on an agent (its latest version, or version
-                                      n, kept for its life), in a workspace (an id, or a session's
-                                      id for that session's workspace; default one of its own);
-                                      --message sends its first message; prints its id
-  get <id>                            the session: agent version, workspace, status, active turn,
-                                      what it waits for
+                                      n, kept for its life), with a sandbox of its own; --keep
+                                      keeps it past the Tenant's retention; --from starts its disk
+                                      as a copy of another session's disk version; --message sends
+                                      its first message; prints its id
+  get <id>                            the session: agent version, status, active turn, what it
+                                      waits for
   rm <id> | rm --metadata <key=value>...
                                       delete a session, or every session with that metadata, with
-                                      its history (refused while its turn runs); a workspace of its
-                                      own goes with its last session
+                                      its history, sandbox and secrets (refused while its turn
+                                      runs)
   send <id> [<text>] [--data <json>] [--file <artifact>[@<version>]]... [--idempotency-key <k>]
        [--reject-if-busy]             start a turn with text, JSON data or files (artifacts); while
                                       a turn runs the message waits in the session's queue, or is
@@ -63,37 +66,43 @@ The Tenant's sessions, through the Runtime API with an application key (or NYLOR
   exec <id> [--timeout <s>] -- <command>...
                                       run a command in the session's sandbox (bash); exits with
                                       its exit code
+  sandbox <command>                   the session's sandbox: get | computer | stop | reset |
+                                      snapshot | versions | restore | delete-version | events
+  secrets <command>                   the session's secrets: list | get | put | rm
 
 ${runtimeFlagsUsage}`;
 
-/** What `--environment` and `--manifest` say now: a session names an agent and a workspace. */
+/** What `--environment`, `--workspace` and `--manifest` say now: a session names an agent and owns its sandbox. */
 const ENVIRONMENT_REMOVED =
-  "--environment was removed: a session names an agent (--agent <name>) and runs in a workspace (--workspace <id>), its sandbox and vault included.";
+  "--environment was removed: a session names an agent (--agent <name>) and owns its sandbox and secrets.";
+const WORKSPACE_REMOVED =
+  "--workspace was removed: each session owns its sandbox. Group sessions with --metadata <key=value>, and start a session's disk from another's with --from <session>.";
 const MANIFEST_REMOVED = "--manifest was removed: agents are definitions now. Pass --agent <name>.";
 
 async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
   const usage =
-    "nylorun sessions list [--agent <name>] [--workspace <id>] [--status <s>] [--owner <user>] [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]";
+    "nylorun sessions list [--agent <name>] [--status <s>] [--owner <user>] [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]";
   if (args.includes("--environment")) throw usageError(ENVIRONMENT_REMOVED);
+  if (args.includes("--workspace")) throw usageError(WORKSPACE_REMOVED);
   if (args.includes("--manifest")) throw usageError(MANIFEST_REMOVED);
   const flags = parseFlags(
     args,
     {
       booleans: ["--json"],
-      values: ["--agent", "--workspace", "--status", "--owner", "--limit", "--cursor"],
+      values: ["--agent", "--status", "--owner", "--limit", "--cursor"],
       lists: ["--metadata"],
     },
     usage,
   );
   positional(flags, 0, usage);
-  const { client } = await runtimeClient(deps, flags);
   const value = (name: string) => flags.values.get(name);
+  // Checked before the Tenant is reached, so a malformed flag is a usage error.
   const limit = integerFlag(flags, "--limit");
   const metadata = labelsOf(flags, "--metadata");
+  const { client } = await runtimeClient(deps, flags);
   const page = await runtimeCall(() =>
     client.sessions.page({
       ...(value("--agent") ? { agent: value("--agent") } : {}),
-      ...(value("--workspace") ? { workspace: value("--workspace") } : {}),
       ...(value("--status") ? { status: value("--status") as never } : {}),
       ...(value("--owner") ? { ownerUserId: value("--owner") } : {}),
       ...(metadata ? { metadata } : {}),
@@ -108,11 +117,11 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
   if (page.sessions.length === 0) deps.out("No sessions.");
   else
     printTable(deps, [
-      ["ID", "AGENT", "WORKSPACE", "OWNER", "STATUS", "LAST EVENT"],
+      ["ID", "AGENT", "SANDBOX OF", "OWNER", "STATUS", "LAST EVENT"],
       ...page.sessions.map((session) => [
         session.id,
         session.agent ? `${session.agent.name}@${session.agent.version}` : "-",
-        session.workspace,
+        session.sandboxOf,
         session.ownerUserId,
         session.status,
         session.lastEventAt ?? "-",
@@ -122,13 +131,29 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
   return 0;
 }
 
+/** `--from <session>[@<version|latest>]`: the disk version a new session's disk starts from (default latest). */
+function fromOf(value: string | undefined): { session: string; version: number | "latest" } | undefined {
+  if (value === undefined) return undefined;
+  const at = value.lastIndexOf("@");
+  const session = at < 0 ? value : value.slice(0, at);
+  const version = at < 0 ? "latest" : value.slice(at + 1);
+  if (session === "" || (version !== "latest" && !/^[1-9]\d*$/.test(version)))
+    throw usageError(`--from is <session>, <session>@<version> or <session>@latest, not ${value}.`);
+  return { session, version: version === "latest" ? "latest" : Number(version) };
+}
+
 async function create(deps: StackDeps, args: readonly string[]): Promise<number> {
   const usage =
-    "nylorun sessions create --agent <name>[@<n>] [--workspace <id|session>] [--metadata <key=value>]... [--owner <user>] [--id <id>] [--info <json>] [--message <text>]";
+    "nylorun sessions create --agent <name>[@<n>] [--metadata <key=value>]... [--owner <user>] [--id <id>] [--keep] [--from <session>[@<version|latest>]] [--info <json>] [--message <text>]";
   if (args.includes("--environment")) throw usageError(ENVIRONMENT_REMOVED);
+  if (args.includes("--workspace")) throw usageError(WORKSPACE_REMOVED);
   const flags = parseFlags(
     args,
-    { values: ["--agent", "--workspace", "--owner", "--id", "--info", "--message"], lists: ["--metadata"] },
+    {
+      booleans: ["--keep"],
+      values: ["--agent", "--owner", "--id", "--info", "--message", "--from"],
+      lists: ["--metadata"],
+    },
     usage,
   );
   positional(flags, 0, usage);
@@ -141,7 +166,7 @@ async function create(deps: StackDeps, args: readonly string[]): Promise<number>
   if (parsedInfo !== undefined && (!parsedInfo || typeof parsedInfo !== "object" || Array.isArray(parsedInfo)))
     throw usageError("--info must be a JSON object.");
   const id = flags.values.get("--id");
-  const workspace = flags.values.get("--workspace");
+  const from = fromOf(flags.values.get("--from"));
   const ownerUserId = flags.values.get("--owner");
   const message = flags.values.get("--message");
   const metadata = labelsOf(flags, "--metadata");
@@ -149,7 +174,8 @@ async function create(deps: StackDeps, args: readonly string[]): Promise<number>
   const session = await runtimeCall(() =>
     client.createSession({
       agent,
-      ...(workspace ? { workspace } : {}),
+      ...(flags.booleans.has("--keep") ? { keep: true } : {}),
+      ...(from ? { from } : {}),
       ...(metadata ? { metadata } : {}),
       ...(ownerUserId ? { ownerUserId } : {}),
       ...(id ? { id } : {}),
@@ -180,7 +206,7 @@ async function remove(deps: StackDeps, args: readonly string[]): Promise<number>
     deps.err(`No session ${id}.`);
     return 1;
   }
-  deps.out(`Deleted session ${id}${deleted.workspaceDeleted ? ", and its own workspace" : ""}.`);
+  deps.out(`Deleted session ${id}${deleted.sandboxDeleted ? ", with its sandbox and secrets" : ""}.`);
   return 0;
 }
 
@@ -408,7 +434,11 @@ const COMMANDS: Record<string, (deps: StackDeps, args: readonly string[]) => Pro
   calls,
   trace,
   exec,
+  sandbox: sandboxCommand,
+  secrets: secretsCommand,
 };
+
+export { sandboxUsage, secretsUsage };
 
 /** `nylorun sessions <command> ...` */
 export async function sessionsCommand(deps: StackDeps, args: readonly string[]): Promise<number> {

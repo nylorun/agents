@@ -246,7 +246,8 @@ describe("tool policy, end to end", { timeout: 60_000 }, () => {
     expect(history.find((item) => item.type === "interaction.requested")!.payload).toMatchObject({ interaction: { id, kind: "approval" } });
     expect(history.find((item) => item.type === "interaction.answered")!.payload).toMatchObject({ kind: "approval", approved: false, interactionId: id });
     expect(history.find((item) => item.type === "turn.resumed")!.payload).toEqual({ interactionId: id });
-    expect(history.find((item) => item.type === "turn.completed")!.payload).toMatchObject({ workspaceId: expect.any(String) });
+    // The end names its session only: no agent or sandbox id (protocol 21).
+    expect(history.find((item) => item.type === "turn.completed")!.payload).not.toHaveProperty("workspaceId");
 
     // A protocol 19 client reads the names it knows, and the new types as they are.
     const old = (await (

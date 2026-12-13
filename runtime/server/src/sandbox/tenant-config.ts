@@ -47,7 +47,7 @@ export interface EffectiveSandboxConfig {
   };
   /** Pods. */
   /**
-   * `deleteAfter`: the Tenant's retention of workspaces with `keep: false`; absent, never.
+   * `deleteAfter`: the Tenant's retention of sessions with `keep: false`; absent, never.
    */
   readonly lifecycle: { readonly stopGrace: string; readonly deleteAfter?: string };
   /** Where each harness may run. */

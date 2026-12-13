@@ -1,6 +1,6 @@
 /**
  * How Studio opens a session (protocol 19): by reading it. Only Studio's own "New session"
- * creates one, on the agent and in the workspace its navigation state names. What a session runs is the loop manifest it
+ * creates one, on the agent its navigation state names. What a session runs is the loop manifest it
  * pinned when it opened (`GET /v1/sessions/{id}/manifest`): its agent version's harness section,
  * also for a flow's child session.
  */
@@ -24,24 +24,20 @@ export function isNewSessionState(state: unknown): boolean {
   );
 }
 
-/** What Studio's "New session" opens: an agent (`name` or `name@n`), in a workspace or its own. */
-export type NewSessionTarget = { agent: string; workspace?: string };
+/** What Studio's "New session" opens: an agent (`name` or `name@n`), on a sandbox of its own. */
+export type NewSessionTarget = { agent: string };
 
-/** Studio's "New session" state for a session on `target.agent`, in `target.workspace` when given. */
+/** Studio's "New session" state for a session on `target.agent`. */
 export function newSessionState(target: NewSessionTarget): { newSession: true } & NewSessionTarget {
-  return {
-    newSession: true,
-    agent: target.agent,
-    ...(target.workspace === undefined ? {} : { workspace: target.workspace }),
-  };
+  return { newSession: true, agent: target.agent };
 }
 
 /** What a "New session" state opens, when it is one that names an agent. */
 export function newSessionTarget(state: unknown): NewSessionTarget | undefined {
   if (!isNewSessionState(state)) return undefined;
-  const { agent, workspace } = state as { agent?: unknown; workspace?: unknown };
+  const { agent } = state as { agent?: unknown };
   if (typeof agent !== "string" || agent === "") return undefined;
-  return typeof workspace === "string" && workspace !== "" ? { agent, workspace } : { agent };
+  return { agent };
 }
 
 /** Who owns the sessions Studio starts (its proxy sets the same owner). */
@@ -107,15 +103,14 @@ export type DefinitionReader = {
 };
 
 /**
- * What session `sessionId` in workspace `workspace` runs, and how Studio knows it: the loop
- * manifest the session pinned (Host feature `session-reads`), else its agent version's harness
- * section; with the agent's latest version, which a new session reaches. A session whose
- * manifest cannot be read still opens, named by its workspace.
+ * What session `sessionId` runs, and how Studio knows it: the loop manifest the session pinned
+ * (Host feature `session-reads`), else its agent version's harness section; with the agent's
+ * latest version, which a new session reaches. A session whose manifest cannot be read still
+ * opens, named by its id.
  */
 export async function loadSessionDefinition(
   client: DefinitionReader,
   sessionId: string,
-  workspace: string,
   signal?: AbortSignal,
 ): Promise<{ definition: StudioDefinition; pinned: PinnedManifestState }> {
   const options = signal ? { signal } : {};
@@ -127,7 +122,7 @@ export async function loadSessionDefinition(
   try {
     if ((await client.hostFeatures(options)).includes("session-reads")) {
       const read = await client.session(sessionId).manifest(options);
-      const name = read.definition?.name ?? (typeof read.manifest.id === "string" ? read.manifest.id : workspace);
+      const name = read.definition?.name ?? (typeof read.manifest.id === "string" ? read.manifest.id : sessionId);
       const latest = read.definition ? await latestOf(read.definition.name) : undefined;
       return {
         definition: asStudioDefinition({
@@ -160,7 +155,7 @@ export async function loadSessionDefinition(
   } catch (cause) {
     if (signal?.aborted) throw cause;
     return {
-      definition: { id: workspace, name: workspace, manifest: {} },
+      definition: { id: sessionId, name: sessionId, manifest: {} },
       pinned: { kind: "failed", message: cause instanceof Error ? cause.message : String(cause) },
     };
   }

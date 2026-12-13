@@ -58,12 +58,14 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 describe("the Tenant API through the keys service", () => {
-  it("writes and replaces a workspace's secret, and keeps a vault error's status, code and details", async () => {
+  it("writes and replaces a session's secret, and keeps a vault error's status, code and details", async () => {
     const runtime = await boot();
-    // Workspace ada, of kind none.
-    expect((await deploy(runtime.url, headers, Agent({ id: "bot", name: "bot" }).build(), { id: "ada" })).kind).toBe("none");
+    // Session ada, on agent bot, whose sandbox is of kind none.
+    await deploy(runtime.url, headers, Agent({ id: "bot", name: "bot" }).build());
+    expect((await call(runtime, "PUT", "/v1/sessions/ada", { requestId: "ada", agent: "bot" })).status).toBe(200);
+    expect((await call(runtime, "GET", "/v1/sessions/ada/sandbox")).body.kind).toBe("none");
     const url = "https://mcp.example.invalid/mcp";
-    const created = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/token", {
+    const created = await call(runtime, "PUT", "/v1/sessions/ada/secrets/token", {
       type: "bearer",
       url,
       value: "first-secret-value",
@@ -71,7 +73,7 @@ describe("the Tenant API through the keys service", () => {
     expect(created.status).toBe(200);
     expect(created.body).toMatchObject({ name: "token", type: "bearer", binding: { url } });
     expect(JSON.stringify(created.body)).not.toContain("first-secret-value");
-    const rotated = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/token", {
+    const rotated = await call(runtime, "PUT", "/v1/sessions/ada/secrets/token", {
       type: "bearer",
       url,
       value: "second-secret-value",
@@ -80,13 +82,13 @@ describe("the Tenant API through the keys service", () => {
     expect(rotated.body.rotatedAt).toEqual(expect.any(String));
     expect(JSON.stringify(rotated.body)).not.toContain("second-secret-value");
     // A vault error raised in the gateway keeps its status, code and details across the hop.
-    const missing = await call(runtime, "PUT", "/v1/workspaces/missing/secrets/token", {
+    const missing = await call(runtime, "PUT", "/v1/sessions/missing/secrets/token", {
       type: "bearer",
       url,
       value: "x-secret-value",
     });
     expect(missing.status).toBe(404);
-    const conflict = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/other", {
+    const conflict = await call(runtime, "PUT", "/v1/sessions/ada/secrets/other", {
       type: "bearer",
       url,
       value: "x-secret-value",
@@ -96,7 +98,7 @@ describe("the Tenant API through the keys service", () => {
       code: "credential_conflict",
       details: { url, existing: "token" },
     });
-    const invalid = await call(runtime, "PUT", "/v1/workspaces/ada/secrets/PATH", {
+    const invalid = await call(runtime, "PUT", "/v1/sessions/ada/secrets/PATH", {
       type: "environment_variable",
       value: "x",
     });

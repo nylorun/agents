@@ -64,7 +64,7 @@ import type { KeyRole } from "@nylorun/core/compatibility";
 import type { RecordReader } from "../streams/relay/types.js";
 import type { SandboxSignal, Wake } from "../execution/types.js";
 import type {
-  WorkspaceComputer,
+  SandboxComputer,
   EventPayload,
   EventType,
   EventWriter,
@@ -72,9 +72,6 @@ import type {
   AgentEvent,
   AgentEventPayload,
   AgentEventType,
-  WorkspaceEvent,
-  WorkspaceEventPayload,
-  WorkspaceEventType,
   AgentManifestV8,
   AgentManifestV9,
   TenantEvent,
@@ -87,6 +84,7 @@ import type {
   PodObserved,
   SessionEventOf,
 } from "@nylorun/core/contracts";
+import type { SandboxRecord, SandboxRecordPayload, SandboxRecordType } from "../record/index.js";
 import type { HostEffect } from "@nylorun/harness/run";
 import type {
   ArtifactRow,
@@ -186,7 +184,7 @@ export interface SessionRunState {
 export interface SessionDoc {
   id: string;
   agentId: string;
-  /** The workspace it runs in (its Agent's id in protocol 16–18). */
+  /** The sandbox it runs in (its Agent's id in protocol 16–18). */
   workspaceId?: string;
   status: SessionStatus | (string & {});
   activeTurnId: string | null;
@@ -212,9 +210,9 @@ export interface SandboxDoc {
 }
 
 /**
- * A workspace's row (`workspaces`): an Agent's in protocol 16–18, what `PUT /v1/agents/{id}`
+ * A sandbox's row (`workspaces`): an Agent's in protocol 16–18, what `PUT /v1/agents/{id}`
  * created (an Environment's before protocol 16). The Runtime's own code calls the part it runs on
- * (its kind, recipe, pod, disk and vault) the environment, keyed by the workspace's id.
+ * (its kind, recipe, pod, disk and vault) the environment, keyed by the sandbox's id.
  */
 export interface Environment {
   id: string;
@@ -229,18 +227,20 @@ export interface Environment {
   /** The agent version its sandbox was last pointed at: the manifest version an Agent runs. */
   sandboxAgent?: SandboxAgent;
   /**
-   * Its own computer settings (`PUT`/`PATCH /v1/workspaces`): each one replaces the agent
-   * version's for every session in it (`pointWorkspace`). Absent when all follow the version.
+   * Its session's own computer settings (`PUT /v1/sessions`, `PATCH /v1/sessions/{id}/sandbox`):
+   * each one replaces the agent version's (`pointSandbox`). Absent when all follow the version.
    */
-  computer?: WorkspaceComputer;
+  computer?: SandboxComputer;
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
   applied: EnvironmentRecipe;
   version: number;
   appliedVersion: number;
-  /** The owner guard (`owner` on the API): only this owner's sessions may run on it. */
+  /** The owner guard of a protocol 19–20 workspace: only this owner's sessions may run on it. */
   ownerUserId?: string;
+  /** The session that owns the sandbox (protocol 21); absent on one made before. */
+  sessionId?: string;
   /** ISO time it was last used (`lifecycle.deleteAfter` counts from it). */
   lastUsedAt: string;
   createdAt: string;
@@ -258,7 +258,7 @@ export interface Environment {
   desiredState: "on" | "off";
 }
 
-/** An agent version a workspace's sandbox runs: its name, version and hash. */
+/** An agent version a session's sandbox runs: its name, version and hash. */
 export interface SandboxAgent {
   name: string;
   version: number;
@@ -469,7 +469,7 @@ export interface StoreCounts {
   agentManifests: number;
 }
 
-export type ResetScope = "sessions" | "agents" | "all";
+export type ResetScope = "sessions" | "all";
 
 /** Result of `takeOwnership`. */
 export type TakeOwnership =
@@ -870,13 +870,13 @@ export interface Tx {
     patch: {
       /**
        * `virtual` → `pod`, when an Agent saved with the removed kind moves to a pod; `none` →
-       * `pod`, when a protocol 19 workspace's sandbox is pointed at a version with a pod.
+       * `pod`, when a protocol 19 session's sandbox is pointed at a version with a pod.
        */
       kind?: Environment["kind"];
       metadata?: Record<string, string>;
       keep?: boolean;
-      /** The workspace's own computer settings; `null` clears them. */
-      computer?: WorkspaceComputer | null;
+      /** The sandbox's own computer settings; `null` clears them. */
+      computer?: SandboxComputer | null;
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;
@@ -917,15 +917,21 @@ export interface Tx {
     payload: AgentEventPayload<T>,
   ): Promise<AgentEvent>;
   /**
-   * Appends an event only a workspace has (protocol 19: `workspace.created`,
-   * `workspace.repointed`) to its stream, the Agent stream of its id (`record/workspace.ts`).
-   * The caller holds the workspace row's lock (or created the row in this transaction).
+   * Appends an event only a sandbox has (`workspace.created`, `workspace.repointed`, their
+   * stored names) to its stream, the Agent stream of its id (`record/sandbox.ts`). The caller
+   * holds the sandbox row's lock (or created the row in this transaction).
    */
-  workspaceEvent<T extends WorkspaceEventType>(
-    workspaceId: string,
+  sandboxRecord<T extends SandboxRecordType>(
+    sandboxId: string,
     type: T,
-    payload: WorkspaceEventPayload<T>,
-  ): Promise<WorkspaceEvent>;
+    payload: SandboxRecordPayload<T>,
+  ): Promise<SandboxRecord>;
+  /**
+   * The session that owns each sandbox of `sandboxIds`: its row's `sessionId`, else, for one made
+   * before protocol 21 or already deleted, the first session its stream recorded as attached.
+   * A sandbox with neither is left out.
+   */
+  sandboxSessions(sandboxIds: readonly string[]): Promise<Map<string, string>>;
   /**
    * The Agent's stream, from `fromSeq` on, at most `limit` events: only `types` when given, and
    * only events recorded at or after `since` and before `until` (ISO times) when given.

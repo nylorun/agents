@@ -25,17 +25,18 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 /**
- * A Runtime with only a custom harness, `acme-mini`, connected as the host of pod workspace
- * env-acme (a custom harness runs from its pod's image), and session s1 on agent `acme` in it,
- * which points the workspace's sandbox at that harness.
+ * A Runtime with only a custom harness, `acme-mini`, connected as the host of session s1's pod
+ * sandbox (a custom harness runs from its pod's image), on agent `acme`, which points the
+ * sandbox at that harness.
  */
 async function start() {
   const runtime = await boot({ harness: "remote", pods: pods() });
   cleanups.push(() => runtime.close());
-  await deployCustom(runtime.url, server, plain, { id: "env-acme", name: "acme", harness: "acme-mini" });
-  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "acme", workspace: "env-acme", ownerUserId: "u" });
+  await deployCustom(runtime.url, server, plain, { name: "acme", harness: "acme-mini" });
+  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "acme", ownerUserId: "u" });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-  const acme = attachHost(runtime, "env-acme", cleanups);
+  const sandbox = await call(runtime, "GET", "/v1/sessions/s1/sandbox");
+  const acme = attachHost(runtime, sandbox.body.id, cleanups);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "acme-mini", version: "0", features: {} });
   return { runtime, acme };
 }
@@ -280,5 +281,5 @@ it("says who wrote each event: the client's command, the harness's claims, core'
   });
   expect(by("tool.completed", "rm_rf")).toMatchObject({ source: { kind: "core" }, evidence: "observed", runId: run.runId });
   expect(by("turn.completed")).toMatchObject({ source: { kind: "harness", id: "acme-mini" }, evidence: "claimed" });
-  expect(by("workspace.attached")).toMatchObject({ source: { kind: "core" }, evidence: "observed" });
+  expect(by("sandbox.attached")).toMatchObject({ source: { kind: "core" }, evidence: "observed" });
 });

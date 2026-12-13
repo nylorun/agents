@@ -17,7 +17,7 @@ const TENANT_EVENTS_LOCK = sql`hashtext('nylorun.tenant_events')`;
 
 /**
  * The Agent stream writer of transaction `db` (`record/agent.ts`): the only inserts into
- * `workspace_events`. The caller holds the workspace row's lock, which orders its events.
+ * `workspace_events`. The caller holds the sandbox row's lock, which orders its events.
  */
 export function postgresAgentRecordWriter(db: Transaction): AgentRecordWriter {
   return {

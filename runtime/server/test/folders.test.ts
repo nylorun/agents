@@ -17,7 +17,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession as open } from "./support/agents.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "20" };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "21" };
 const json = { ...auth, "content-type": "application/json" };
 
 const closers: (() => Promise<void>)[] = [];
@@ -349,7 +349,7 @@ it("skips an export past the per-file limit with file.export_skipped, and the tu
   expect(listed.artifacts).toEqual([]);
 });
 
-it("skips an export past its Agent's own total, which its manifest sets", async () => {
+it("skips an export past its sandbox's own total, which its manifest sets", async () => {
   const runtime = await boot(
     turns([
       [bash("mkdir -p outputs && printf 'first-file!!' > outputs/a.txt")],
@@ -366,7 +366,7 @@ it("skips an export past its Agent's own total, which its manifest sets", async 
     name: "outputs",
     reason: "environment_total",
     limit: 20,
-    message: "Workspace env-s1's artifacts may hold at most 20 bytes; this folder version adds 12 to 12",
+    message: expect.stringMatching(/^Sandbox sbx_\w+'s artifacts may hold at most 20 bytes; this folder version adds 12 to 12$/),
   });
 });
 
@@ -389,5 +389,5 @@ it("exports the outputs of a sandbox a harness holds over WebSocket", async () =
   const status = (await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()) as {
     harness: { mode: string; workspace: boolean };
   };
-  expect(status.harness).toMatchObject({ mode: "remote", workspace: true });
+  expect(status.harness).toMatchObject({ mode: "remote", sandboxes: true });
 });

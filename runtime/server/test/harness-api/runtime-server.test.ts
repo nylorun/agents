@@ -59,7 +59,7 @@ async function turnOn(engine: Record<string, unknown> | undefined, sid = "s1") {
     ...(engine === undefined ? {} : { engine }),
     runtime: { kind: "none" } as RuntimeSection,
   });
-  const opened = await call(runtime, "PUT", `/v1/sessions/${sid}`, { requestId: sid, agent: "bot", workspace: "desk", ownerUserId: "u" });
+  const opened = await call(runtime, "PUT", `/v1/sessions/${sid}`, { requestId: sid, agent: "bot", ownerUserId: "u" });
   expect([200, 201]).toContain(opened.status);
   const leased = harness.request("lease", {});
   const sent = await call(runtime, "POST", `/v1/sessions/${sid}/commands`, {

@@ -15,11 +15,11 @@ npx nylorun local sandbox enable --context <ctx> --backend substrate
 npx nylorun local sandbox status
 ```
 
-`--backend substrate` runs each workspace's sandbox as an
+`--backend substrate` runs each session's sandbox as an
 [Agent Substrate](https://github.com/agent-substrate/substrate) v1.0 actor instead of an
 agent-sandbox Sandbox. An actor suspends to a snapshot of its memory and resumes where it
-stopped, which suits sessions that are short and mostly asleep. Agents, sessions, workspaces, and
-the APIs are the same on either backend: see [Workspaces](../run/workspaces.md).
+stopped, which suits sessions that are short and mostly asleep. Agents, sessions, sandboxes, and
+the APIs are the same on either backend: see [Sandboxes](../run/sandboxes.md).
 
 ## Requirements
 
@@ -91,9 +91,9 @@ own install, with
 off, and a keyed host gets the secret's stand-in, not its value.
 
 The keyed hosts are read each time a sandbox starts, resumes or resets: the hosts of its
-workspace's secrets, those the outside credential source lists for the agent's owner and, with
-a credential provider for sessions, the exact hosts of the variables the workspace's sessions see
-(a `*.example.com` host can't be keyed one by one). A host that only a variable the workspace
+session's secrets, those the outside credential source lists for the agent's owner and, with
+a credential provider for sessions, the exact hosts of the variables its sessions see
+(a `*.example.com` host can't be keyed one by one). A host that only a variable the session
 can't use lists is keyed too unless `network.allowedHosts` allows it: Substrate's egress shows
 the keys provider no request, so every request to that host is refused with `403` and the session
 gets a [`credential.missing`](../run/events.md#egress-payloads) event naming the variable. A
@@ -120,8 +120,8 @@ wake in about a second.
   entry across restores, so a wake makes no lookup. On an image where the file is not writable,
   the actor resolves the edge through the cluster's DNS.
 
-Each suspend is a `workspace.suspended` event (`reason` `idle`, `stop`, or `drain`), and each
-resume a `workspace.resumed` event, on the workspace's stream. The sandboxes service logs each
+Each suspend is a `sandbox.suspended` event (`reason` `idle`, `stop`, or `drain`), and each
+resume a `sandbox.resumed` event, on the sandbox's stream. The sandboxes service logs each
 resume as `substrate resumed`, with its time in `ms`:
 
 ```sh
@@ -132,21 +132,21 @@ npx nylorun local logs sandboxes
 
 An actor that crashes loses what was written in the sandbox since its last suspend.
 
-- A running sandbox whose actor crashed is `failed` at once, with a `workspace.failed` event on
-  the workspace's stream. A crash that an idle suspend finds is recorded the same way.
+- A running sandbox whose actor crashed is `failed` at once, with a `sandbox.failed` event on
+  the sandbox's stream. A crash that an idle suspend finds is recorded the same way.
 - The event's reason gives Substrate's crash message and says what was lost:
   `Crashed: <message>. What the Agent wrote since its last suspend is lost; its next turn starts it from that suspend.`
 - The next turn reverts the actor to its last suspend, once, and resumes it. A wake that finds
   the actor crashed, or that crashes it, does the same.
 
 ```sh
-npx nylorun workspaces events <id> --types workspace.failed
+npx nylorun sessions sandbox events <session> --types sandbox.failed
 ```
 
-From code, `client.workspaces.events(id, { types: ["workspace.failed"] })`. See
-[Workspaces](../run/workspaces.md).
+From code, `client.sandboxes.events(sessionId, { types: ["sandbox.failed"] })`. See
+[Sandboxes](../run/sandboxes.md#events).
 
 ## Next step
 
 - [Kubernetes](kubernetes.md): Sandboxes on a cluster, the Helm chart, and harness placement.
-- [Workspaces](../run/workspaces.md): Where sessions run, and their events.
+- [Sandboxes](../run/sandboxes.md): Where sessions run, and their events.

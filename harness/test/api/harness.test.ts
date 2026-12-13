@@ -135,7 +135,7 @@ async function harnessFor(core: ReturnType<typeof fakeCore>, run: HarnessExecuto
 }
 
 describe("a harness", () => {
-  it("says hello with Harness API 5 and its features, declaring no tools", async () => {
+  it("says hello with Harness API 6 and its features, declaring no tools", async () => {
     const plain = fakeCore({});
     await harnessFor(
       plain,
@@ -144,7 +144,7 @@ describe("a harness", () => {
     const [method, hello] = plain.calls[0]!;
     expect(method).toBe("hello");
     expect(hello).toMatchObject({ api: HARNESS_API_VERSION });
-    expect(HARNESS_API_VERSION).toBe(5);
+    expect(HARNESS_API_VERSION).toBe(6);
     expect(hello).not.toHaveProperty("capabilities");
     // A tool call names what runs it (protocol 15): our engine declares no tools by name.
     expect(hello.features).toEqual({});
@@ -153,11 +153,11 @@ describe("a harness", () => {
     const harness = createHarness({
       channel: serving.channel,
       executors: executors(async () => "done"),
-      features: { workspace: { backends: ["docker"] } },
+      features: { sandbox: { backends: ["docker"] } },
     });
     harnesses.push(harness);
     await harness.start();
-    expect(serving.calls[0]![1].features).toMatchObject({ workspace: { backends: ["docker"] } });
+    expect(serving.calls[0]![1].features).toMatchObject({ sandbox: { backends: ["docker"] } });
   });
 
   it("runs a leased turn: the prompt stays here, and the output carries edits and a lean state", async () => {

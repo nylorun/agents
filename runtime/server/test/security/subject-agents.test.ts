@@ -48,12 +48,10 @@ it("pauses a subject's turn in its own workspace for a rule naming the agent, an
   await app.agents.publish({ agent: desk });
   await setToolPolicy(tenant.runtime, [{ effect: "ask", tool: "lookup_order", agent: "desk" }]);
   const name = "app:admin";
-  const client = app.as(name, { scopes: ["agents:publish", "sessions:own", "workspaces:write"] });
-  await app.workspaces.put("users/admin/desk", { owner: name });
+  const client = app.as(name, { scopes: ["agents:publish", "sessions:own"] });
   const session = await client.createSession({
     id: "sess-admin",
     agent: "desk",
-    workspace: "users/admin/desk",
     ownerUserId: name,
   });
 

@@ -276,8 +276,8 @@ async function operation(
 
 /**
  * What the card of agent `agentId` says (`name`, its latest version, or `name@n`), or a `404`
- * when it is missing or the caller may not use it. Each context runs in a workspace of its own
- * unless its first message names one.
+ * when it is missing or the caller may not use it. Each context's session has a sandbox of its
+ * own.
  */
 async function definitionFor(
   ctx: TenantContext,
@@ -480,8 +480,7 @@ async function openContext(
   caller: Caller,
   sessionId: string,
   contextId: string,
-  role?: string,
-  workspace?: string
+  role?: string
 ): Promise<Session> {
   const a2a = { contextId, subject: caller.access.owner };
   const existing = await contextSession(caller, sessionId);
@@ -506,7 +505,6 @@ async function openContext(
         ownerUserId: caller.access.owner,
         info: { a2a },
         ...(role === undefined ? {} : { role }),
-        ...(workspace === undefined ? {} : { workspace }),
       },
       caller.scope,
       { createOnly: true }
@@ -514,12 +512,6 @@ async function openContext(
   } catch (error) {
     if (error instanceof HttpError && error.rejection.code === "unknown_role")
       return a2aFail("invalidParams", error.message, {}, "message.metadata.role");
-    // The workspace the message names cannot take the context's session.
-    if (
-      error instanceof HttpError &&
-      ["workspace_not_found", "workspace_owner_mismatch", "workspace_sandbox_mismatch"].includes(error.rejection.code ?? "")
-    )
-      return a2aFail("invalidParams", error.message, {}, "message.metadata.workspace");
     throw error;
   }
 }
@@ -553,7 +545,7 @@ async function sendMessage(
     contextId =
       send.contextId ?? newContextId(caller.access.owner, caller.agentId, send.messageId);
     sessionId = contextSessionId(caller.access.owner, caller.agentId, contextId);
-    await openContext(caller, sessionId, contextId, send.role, send.workspace);
+    await openContext(caller, sessionId, contextId, send.role);
     const context = contextId;
     const { body, stored } = await messageBody(caller, sessionId, idempotencyKey, send.input);
     accepted = await run(

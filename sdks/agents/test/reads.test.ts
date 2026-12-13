@@ -25,7 +25,7 @@ function runtime(features: readonly string[] = HOST_PROTOCOL.features) {
           ...(url.searchParams.has("limit") ? { tail: true } : {}),
         });
       return Response.json({
-        [url.pathname.startsWith("/v1/workspaces") ? "workspaces" : url.pathname.startsWith("/v1/agents") ? "manifests" : "sessions"]: [],
+        [url.pathname.startsWith("/v1/agents") ? "manifests" : "sessions"]: [],
         ...(url.searchParams.has("limit") ? { nextCursor: null } : {}),
       });
     },
@@ -36,17 +36,13 @@ it("opts into pages with SDK defaults while retaining legacy requests", async ()
   const { client, paths } = runtime();
   await client.listSessions();
   await client.sessions.page();
-  await client.sessions.page({ workspace: "users/alice/triage", agent: "triage", status: "waiting", metadata: { team: "one" } });
-  await client.workspaces.list();
-  await client.workspaces.page({ metadata: { env: "dev", team: "one" }, state: "failing" });
+  await client.sessions.page({ agent: "triage", status: "waiting", metadata: { team: "one" } });
   await client.session("s").history();
   await client.session("s").history({ limit: 50 });
   expect(paths).toEqual([
     "/v1/sessions",
     "/v1/sessions?limit=50",
-    "/v1/sessions?limit=50&workspace=users%2Falice%2Ftriage&agent=triage&status=waiting&metadata.team=one",
-    "/v1/workspaces",
-    "/v1/workspaces?limit=50&metadata.env=dev&metadata.team=one&state=failing",
+    "/v1/sessions?limit=50&agent=triage&status=waiting&metadata.team=one",
     "/v1/sessions/s/items",
     "/v1/sessions/s/items?limit=50",
   ]);

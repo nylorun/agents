@@ -11,14 +11,14 @@ import {
   vaultRows,
 } from "../web/src/agent-spec.ts";
 
-/** A workspace whose sandbox was last pointed at `analyst@3`. */
+/** A sandbox last pointed at `analyst@3`. */
 const agent = {
   id: "research/analyst",
   kind: "pod",
   state: "sleeping",
   sandboxAgent: { name: "analyst", version: 3 },
   compute: { state: "stopped" },
-  sandbox: {
+  recipe: {
     image: "ghcr.io/acme/analyst:1",
     resources: { cpus: 2, memory: "4Gi" },
     storage: "10Gi",
@@ -67,7 +67,7 @@ test("a slot's uses are the tools, MCP servers and skills that name it", () => {
   assert.deepEqual(slotUses(undefined, "warehouse"), []);
 });
 
-test("the vault lists each declared slot with its binding, then secrets no slot declares", () => {
+test("the secrets list each declared slot with its binding, then secrets no slot declares", () => {
   const rows = vaultRows(
     agent,
     [

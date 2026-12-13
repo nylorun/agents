@@ -30,7 +30,7 @@ remote Tenant. Each setting is a document with a `get` and a `put`:
 | Setting                                                 | What it holds                                                                    | Set with                                                                                   |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [Runtime limits](#set-limits)                           | Sizes, counts, and deadlines of what crosses the Runtime.                        | `admin.settings.limits`, `nylorun tenant settings limits`, `/v1/tenant/limits`             |
-| [Sandbox settings](#sandbox-settings)                   | What every workspace's sandbox must fit, idle stop, and retention of workspaces. | `admin.settings.sandbox`, `nylorun tenant settings sandbox`, `/v1/tenant/sandbox`          |
+| [Sandbox settings](#sandbox-settings)                   | What every sandbox must fit, idle stop, and retention of unkept sessions.         | `admin.settings.sandbox`, `nylorun tenant settings sandbox`, `/v1/tenant/sandbox`          |
 | [Skill and artifact limits](#skill-and-artifact-limits) | The bytes skills and artifacts may hold.                                         | `admin.settings.skills` and `.artifacts`, `nylorun tenant settings skills` and `artifacts` |
 | [Model budgets](models.md#usage-and-budgets)            | Hard caps on model spend.                                                        | `admin.models.budgets`, `nylorun tenant budgets`, `/v1/tenant/budgets`                     |
 
@@ -51,7 +51,7 @@ each time.
   or turn.
 - An agent's setup commands and input files are checked when it is published, metadata whenever
   it is set, and a secret's value and hosts when it is written.
-- A workspace whose sandbox started before a limit was lowered keeps running, within the lower
+- A sandbox that started before a limit was lowered keeps running, within the lower
   limit where one applies at run time, such as a setup command's timeout or a disk version.
 
 A name ending in `Bytes` counts bytes, `Ms` milliseconds, and `Chars` characters. Every value is a
@@ -92,7 +92,7 @@ A harness learns these in `turn.start.limits` and must respect them. A
 
 ## Limits only the Runtime checks
 
-The names that start with `environment` apply to workspaces and to an agent's runtime section.
+The names that start with `environment` apply to sandboxes and to an agent's runtime section.
 
 ### Requests
 
@@ -102,7 +102,7 @@ The names that start with `environment` apply to workspaces and to an agent's ru
 | `messageParts`          | Parts, text and files, of one user message.                                                                           | 32      | One request body                        |
 | `pageItems`             | Items one page of a listing holds. A page with no `limit` holds the route's default (50), or this when lower.         | 200     | About 179 million: one response body    |
 | `exportPageItems`       | Calls one page of the model call export holds (`admin.models.exportCalls()`, `nylorun tenant calls`).                 | 1,000   | One response body                       |
-| `environmentEventItems` | Events one read of a workspace's events returns. `from` reads on.                                                     | 1,000   | One response body                       |
+| `environmentEventItems` | Events one read of a sandbox's events returns. `from` reads on.                                                       | 1,000   | One response body                       |
 | `inlineFileBytes`       | One file a message carries inline (AG-UI, A2A). Such an endpoint reads one file's base64 and `requestBodyBytes` more. | 20 MiB  | About 384 MiB: its base64 in one string |
 | `a2aWaitMs`             | How long a blocking A2A `SendMessage` waits before it answers `WORKING`.                                              | 5 min   | A timer                                 |
 | `errorExcerptChars`     | How much of a failed MCP server's answer an error quotes.                                                             | 2,000   | One record entry, escaped               |
@@ -114,7 +114,7 @@ Metadata entries count as labels.
 
 | Limit               | What it holds                                                                | Default | Ceiling          |
 | ------------------- | ---------------------------------------------------------------------------- | ------- | ---------------- |
-| `environmentLabels` | Metadata entries on one workspace or session, checked whenever they are set. | 32      | One request body |
+| `environmentLabels` | Metadata entries on one session, checked whenever they are set.              | 32      | One request body |
 | `artifactLabels`    | Labels on one artifact, checked when it is uploaded.                         | 32      | One request body |
 | `labelKeyChars`     | The longest metadata or label key.                                           | 63      | One request body |
 | `labelValueChars`   | The longest metadata or label value.                                         | 256     | One request body |
@@ -139,7 +139,7 @@ Checked when the agent is published.
 
 ### Secrets
 
-Checked when a secret is written to a workspace's vault, and an agent's slots when it is
+Checked when a secret is written to a session's vault, and an agent's slots when it is
 published.
 
 | Limit              | What it holds                                                   | Default | Ceiling          |
@@ -151,7 +151,7 @@ published.
 
 | Limit                | What it holds                                                                         | Default | Ceiling                                                    |
 | -------------------- | ------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------- |
-| `diskVersionEntries` | Entries (files, links, empty directories) in one version of a workspace's disk.       | 200,000 | About 1.9 million: one disk listing in a Harness API frame |
+| `diskVersionEntries` | Entries (files, links, empty directories) in one version of a sandbox's disk.         | 200,000 | About 1.9 million: one disk listing in a Harness API frame |
 | `diskVersionBytes`   | Bytes of files in one disk version.                                                   | 10 GiB  | A number                                                   |
 | `diskLeaseMs`        | How long a disk copy's lease lasts unrenewed. The copy renews it every quarter of it. | 2 min   | A timer                                                    |
 | `diskPodWaitMs`      | How long a disk copy waits for a pod's engine to connect.                             | 60 s    | A number                                                   |
@@ -187,7 +187,7 @@ See [Timeouts and retries](models.md#timeouts-and-retries).
 | Limit                   | What it holds                                                                                                                 | Default | Ceiling  |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------- | -------- |
 | `sessionQueuedMessages` | Messages one session's queue holds while its turn runs or waits.                                                              | 100     | A number |
-| `queuedStartMs`         | How long queued messages wait for their workspace once it refused their turn's start; after it they fail with `queue.failed`. | 15 min  | A timer  |
+| `queuedStartMs`         | How long queued messages wait for their sandbox once it refused their turn's start; after it they fail with `queue.failed`. | 15 min  | A timer  |
 
 ### Flows
 
@@ -233,8 +233,8 @@ A ceiling is what the Runtime depends on, not configuration:
 
 ## Sandbox settings
 
-What every workspace's sandbox runs must fit the Tenant's sandbox settings. They also say when an
-idle sandbox stops and how long a workspace a session made for itself is kept. Set them with a
+What every sandbox runs must fit the Tenant's sandbox settings. They also say when an
+idle sandbox stops and how long a session that is not kept stays. Set them with a
 management key; a `put` replaces all of them, and a setting left out takes its default:
 
 <!-- doc-test: typescript -->
@@ -258,13 +258,13 @@ await admin.settings.sandbox.put({
 
 | Setting                   | Meaning                                                                                               | Default                           |
 | ------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `limits.environments`     | The most workspaces the Tenant holds. One more is `409 limit_exceeded`.                               | 100                               |
+| `limits.environments`     | The most sandboxes the Tenant holds. One more is `409 limit_exceeded`.                                | 100                               |
 | `limits.idle`             | A sandbox stops after this long without a turn, and the next turn starts it again on the same volume. | `15m`                             |
 | `limits.network`          | Hosts an agent's runtime section may allow.                                                           | Package registries and code hosts |
 | `limits.resources`        | The most one sandbox may ask for.                                                                     | 4 CPUs, `8192MiB`                 |
 | `limits.defaultResources` | What a sandbox gets when its agent asks for none.                                                     | 2 CPUs, `1024MiB`                 |
 | `lifecycle.stopGrace`     | A pod's grace period to stop.                                                                         | `10s`                             |
-| `lifecycle.deleteAfter`   | Retention of workspaces with `keep: false`. See [Retention](#retention).                              | Unset: never                      |
+| `lifecycle.deleteAfter`   | Retention of sessions with `keep: false`. See [Retention](#retention).                                | Unset: never                      |
 | `placement`               | Where each harness may run. See [Harness placement](../deploy/kubernetes.md#harness-placement).       | Anywhere                          |
 
 A duration is a whole number with `ms`, `s`, `m`, `h`, or `d`, such as `90s` or `30d`. A size is
@@ -299,20 +299,20 @@ From a terminal, `nylorun tenant settings sandbox get` prints the answer, and
 
 ### Retention
 
-A workspace a session made for itself (`keep: false`) is deleted with its last session. Once
-`lifecycle.deleteAfter` is set, the Tenant's sweep also deletes every workspace with `keep: false`
-that has gone that long unused (no turn, change, secret write, stop, or reset), and with it every
-session in it and their history, its vault, and its disk. A workspace's view says when, in
-`deleteAt`. A workspace with `keep: true`, the default for one you create, is never deleted by it;
-`PATCH /v1/workspaces/{id}` with `keep` changes it. Leave `deleteAfter` out to turn retention off.
+A sandbox is deleted with its session. Once `lifecycle.deleteAfter` is set, the Tenant's sweep
+also deletes every session with `keep: false` whose sandbox has gone that long unused (no turn,
+change, secret write, stop, or reset), with its history, its subagents' and flows' sessions, its
+vault and its disk. The sandbox's view says when, in `deleteAt`. A session with `keep: true` is
+never deleted by it; `PATCH /v1/sessions/{id}` with `keep` changes it. Leave `deleteAfter` out to
+turn retention off.
 
 Retention is the operator's: an agent version's `runtime.lifecycle.deleteAfter` is ignored, and
 publishing one answers the warning `lifecycle_delete_after_ignored`. See
-[Workspaces](workspaces.md).
+[Sandboxes](sandboxes.md#retention-and-idle).
 
 ## Lower limits for one agent
 
-An agent's runtime section may set lower limits for the workspaces its sessions run in:
+An agent's runtime section may set lower limits for the sandboxes its sessions run on:
 
 <!-- doc-test: folder analyst AGENT.md -->
 
@@ -341,15 +341,15 @@ Analyse the data you are given and show your numbers.
 | Field                         | Within                                                                                                            |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `limits.artifacts.fileBytes`  | The Tenant's artifact `fileBytes`. The largest file one artifact upload, save, or export may store.               |
-| `limits.artifacts.totalBytes` | The Tenant's artifact `totalBytes`. What its sessions' artifacts and the workspace's disk versions hold together. |
+| `limits.artifacts.totalBytes` | The Tenant's artifact `totalBytes`. What its sessions' artifacts and the sandbox's disk versions hold together.   |
 | `limits.skills.totalBytes`    | The Tenant's skill limit. What one skill's files hold together.                                                   |
 | `limits.disk.versionEntries`  | The Runtime limit `diskVersionEntries`.                                                                           |
 | `limits.disk.versionBytes`    | The Runtime limit `diskVersionBytes`.                                                                             |
 
 In an agent folder this is `runtime.json`; in an agent manifest, its `runtime` section. A value
 above the Tenant's is refused when the agent is published, naming the limit. A limit left out is
-the Tenant's, as it is when the limit is checked. A workspace's view (`client.workspaces.get(id)`)
-shows the `limits` in force for its sandbox now. See [Agents](agents.md).
+the Tenant's, as it is when the limit is checked. A sandbox's view (`client.sandboxes.get(sessionId)`)
+shows the `limits` in force for it now. See [Agents](agents.md).
 
 ## Skill and artifact limits
 
@@ -378,7 +378,7 @@ bearer token or a capability link arrives in a request's headers, and a page cur
 arrives in a URL; an artifact name's 255 characters and a folder path's 1,024; a link target's
 4,096; W3C `tracestate`'s 512 characters; a model-facing tool name's 64 characters, which every
 provider takes; and a `Content-Type`'s 255. Identifier lengths are part of the protocol: a
-workspace id and a subject 200, an agent's name and a credential's name 64, a harness id 63, an
+subject 200, an agent's name and a credential's name 64, a harness id 63, an
 application key's id and an issuer's name 32, an idempotency key 256.
 
 ## Reference
@@ -394,5 +394,5 @@ application key's id and an issuer's name 32, an idempotency key 256.
 ## Next step
 
 - [Models](models.md): Timeouts, retries, and budgets for model calls.
-- [Workspaces](workspaces.md): Where sessions run, and what their sandbox keeps.
+- [Sandboxes](sandboxes.md): Where sessions run, and what their sandbox keeps.
 - [CLI](cli.md): Every command, and the CLI's own waits.

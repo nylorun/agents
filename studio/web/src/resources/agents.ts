@@ -1,23 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentManifestView, WorkspaceView } from "@nylorun/agents";
+import type { AgentManifestView } from "@nylorun/agents";
 import { createTenantClient } from "@/proxy-client";
 import { messageOf } from "@/resources/reads";
 
 /**
- * The Tenant's workspaces and agents (protocol 19), read whole as the session list is, so the
- * sidebar, the workspaces table and the agents group and count them the same way. `agents` holds
- * the workspaces and `manifests` each agent's latest version.
+ * The Tenant's agents (protocol 21): each agent's latest version, read whole as the session list
+ * is, so the sidebar, the agents table and the new-session picker count them the same way.
  */
 export type AgentCatalog = {
   status: "Loading" | "Ready" | "Failed";
   /** A read is in flight; what was read before stays until it answers. */
   pending: boolean;
-  agents: readonly WorkspaceView[];
   /** Each agent's latest version. */
   manifests: readonly AgentManifestView[];
-  /** Why the Agents could not be read. */
+  /** Why the agents could not be read. */
   error: string;
-  /** Why the manifests could not be read; the Agents still show. */
+  /** The same as `error`: the pickers say it beside the agents they could not list. */
   manifestsError: string;
   reload: () => void;
 };
@@ -28,7 +26,6 @@ export function useAgentCatalog(tenantId: string): AgentCatalog {
   const [state, setState] = useState<Omit<AgentCatalog, "reload">>({
     status: "Loading",
     pending: true,
-    agents: [],
     manifests: [],
     error: "",
     manifestsError: "",
@@ -39,29 +36,23 @@ export function useAgentCatalog(tenantId: string): AgentCatalog {
     const current = new AbortController();
     latest.current = current;
     setState((previous) => ({ ...previous, pending: true }));
-    void Promise.allSettled([
-      sdk.workspaces.list({ signal: current.signal }).then((listed) => {
-        // A body without the list (`{}`): say what is missing.
-        if (!Array.isArray(listed)) throw new Error("The Runtime did not return the Tenant's workspaces.");
-        return listed;
-      }),
-      sdk.agents.list({ signal: current.signal }),
-    ]).then(([agents, manifests]) => {
-      if (current.signal.aborted) return;
-      setState((previous) => ({
-        status: agents.status === "fulfilled" ? "Ready" : "Failed",
-        pending: false,
-        agents: agents.status === "fulfilled" ? agents.value : previous.agents,
-        manifests:
-          manifests.status === "fulfilled"
-            ? Array.isArray(manifests.value)
-              ? manifests.value
-              : []
-            : previous.manifests,
-        error: agents.status === "rejected" ? messageOf(agents.reason) : "",
-        manifestsError: manifests.status === "rejected" ? messageOf(manifests.reason) : "",
-      }));
-    });
+    sdk.agents.list({ signal: current.signal }).then(
+      (manifests) => {
+        if (current.signal.aborted) return;
+        setState({
+          status: "Ready",
+          pending: false,
+          manifests: Array.isArray(manifests) ? manifests : [],
+          error: "",
+          manifestsError: "",
+        });
+      },
+      (cause: unknown) => {
+        if (current.signal.aborted) return;
+        const message = messageOf(cause);
+        setState((previous) => ({ ...previous, status: "Failed", pending: false, error: message, manifestsError: message }));
+      },
+    );
   }, [sdk]);
   useEffect(() => {
     reload();

@@ -6,8 +6,8 @@
  * harness holds at the fold's cursor or reads once.
  *
  * A pod Agent's sandbox variables are its vault's, then, with an outside credential
- * provider (`gates/credential-provider.ts`) and an owner on the Agent, each variable the provider
- * names for that owner, set to the value it gives (the stand-in `nylorun_managed`, a stand-in of
+ * provider (`gates/credential-provider.ts`), each variable the provider names for the person whose
+ * session owns the sandbox, set to the value it gives (the stand-in `nylorun_managed`, a stand-in of
  * its own or a plain value) and never over a vault variable; then, when the provider answers
  * sessions' credentials, each variable it names for the session, set to `nylorun_managed`.
  * The provider is asked after the transaction, and one that fails adds nothing.
@@ -142,15 +142,20 @@ export async function startSegment(
       if (!options.harness) return { current, fixtureModel, limits, outcomes: [], sandbox: { ownerId: id } };
       const workspace = sandboxWorkspaceOf(current);
       const resource = workspace.environmentId === undefined ? undefined : await t.environment(workspace.environmentId);
-      // The workspace's plain variables, under its vault's (a vault variable of the same name wins).
+      // The sandbox's plain variables, under its vault's (a vault variable of the same name wins).
       const environment = {
         ...(resource?.recipe.env ?? {}),
         ...(await ctx.vault.environmentVariables(t, current.environmentId)),
       };
-      providerAsk =
-        ctx.credentialProvider && resource?.kind === "pod" && resource.ownerUserId
-          ? { agentId: resource.id, owner: resource.ownerUserId }
-          : undefined;
+      // The owner the provider is asked about: the person whose session owns the sandbox (a
+      // subagent's or a flow's session runs on its root session's sandbox).
+      const owner =
+        resource?.kind !== "pod" || !ctx.credentialProvider
+          ? undefined
+          : resource.sessionId === undefined || resource.sessionId === id
+            ? current.ownerUserId
+            : (await t.get<{ ownerUserId?: string }>("sessions", resource.sessionId))?.ownerUserId;
+      providerAsk = resource && owner ? { agentId: resource.id, owner } : undefined;
       const sandbox = {
         ...workspace,
         ...(Object.keys(environment).length > 0 ? { environment } : {}),
@@ -427,7 +432,7 @@ async function memoryRefreshOf(t: Tx, s: Session): Promise<boolean> {
 
 /**
  * The facts of the Agent a session runs on (Harness API 5): its id and kind, and, with the
- * session's sandbox, the workspace its commands start in; whether the version it runs books its
+ * session's sandbox, the sandbox its commands start in; whether the version it runs books its
  * own wakes and declares the triggers capability. The harness words them.
  */
 function agentOf(

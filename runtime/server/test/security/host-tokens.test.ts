@@ -1,5 +1,5 @@
 /**
- * Host tokens: what a pod workspace's join token and host token reach, and what they
+ * Host tokens: what a pod sandbox's join token and host token reach, and what they
  * do not. The join is bound to the token's hash and the Sandbox's current pod; a host token is
  * accepted only by the Harness API listener, for a connection that hosts its sandbox alone; an
  * older epoch, an egress token, a run token or a forged token is refused; a host connection
@@ -16,7 +16,7 @@ import { HostAuthError, type HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
 import { fakeSandboxes, type FakeSandboxes } from "../../src/testing/fake-sandboxes.js";
 import { startTestTenant } from "../support/tenant.js";
-import { manifestOf, putAgent, saveManifest } from "../support/agents.js";
+import { manifestOf, saveManifest } from "../support/agents.js";
 
 const APP = "host-tokens-app-key-aaaaaaaaaaaaaa";
 const KEK = Buffer.alloc(32, 5).toString("base64");
@@ -53,17 +53,21 @@ async function until<T>(read: () => Promise<T> | T, ok: (value: T) => boolean): 
   throw new Error("timed out");
 }
 
-/** Workspace `id` with a pod: a session on agent `bot-pod` opened in it points its sandbox there. */
-async function pod(id: string) {
-  await putAgent(runtime.url, HEADERS, id, {} as never);
-  const opened = await call("PUT", `/v1/sessions/${encodeURIComponent(`pod-${id.replace(/\//g, "-")}`)}`, {
-    requestId: `pod-${id}`,
+/** Each test sandbox's id, by its key. */
+const ids = new Map<string, string>();
+const sbx = (key: string) => ids.get(key)!;
+
+/** Sandbox `key` with a pod: a session on agent `bot-pod`, `pod-<key>`, points its sandbox there. */
+async function pod(key: string) {
+  const session = `pod-${key.replace(/\//g, "-")}`;
+  const opened = await call("PUT", `/v1/sessions/${session}`, {
+    requestId: session,
     agent: "bot-pod",
-    workspace: id,
     ownerUserId: "app:ada",
   });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
-  const name = podName(tenantId, id, 0);
+  ids.set(key, (await call("GET", `/v1/sessions/${session}/sandbox`)).body.id);
+  const name = podName(tenantId, sbx(key), 0);
   await until(() => fake.podUid(name), (uid) => uid !== undefined);
   return name;
 }
@@ -87,7 +91,7 @@ function connect(bearer: string): Promise<{ status: number; channel?: HarnessCha
 }
 
 const hello = (channel: HarnessChannel) =>
-  channel.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: { workspace: { backends: ["local"] } } });
+  channel.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: { sandbox: { backends: ["local"] } } });
 
 beforeAll(async () => {
   fake = fakeSandboxes();
@@ -130,8 +134,8 @@ describe("host tokens", { timeout: 60_000 }, () => {
       });
     // Replay from another pod UID, and A's token for B: the same 401.
     for (const attempt of [
-      { sandboxId: "ht/a", podUid: "11111111-2222-3333-4444-555555555555", joinToken: fake.joinToken(a) },
-      { sandboxId: "ht/b", podUid: fake.podUid(b), joinToken: fake.joinToken(a) },
+      { sandboxId: sbx("ht/a"), podUid: "11111111-2222-3333-4444-555555555555", joinToken: fake.joinToken(a) },
+      { sandboxId: sbx("ht/b"), podUid: fake.podUid(b), joinToken: fake.joinToken(a) },
       { sandboxId: "ht/missing", podUid: fake.podUid(a), joinToken: fake.joinToken(a) },
     ]) {
       const refused = await post(HOST_JOIN_PATH, attempt);
@@ -139,7 +143,7 @@ describe("host tokens", { timeout: 60_000 }, () => {
       expect(await refused.json()).toEqual({ error: { code: "unauthorized", message: "The join was refused" } });
     }
     expect((await post(HOST_JOIN_PATH, { nope: 1 })).status).toBe(400);
-    const joined = await post(HOST_JOIN_PATH, { sandboxId: "ht/a", podUid: fake.podUid(a), joinToken: fake.joinToken(a) });
+    const joined = await post(HOST_JOIN_PATH, { sandboxId: sbx("ht/a"), podUid: fake.podUid(a), joinToken: fake.joinToken(a) });
     expect(joined.status).toBe(200);
     const grant = (await joined.json()) as { hostToken: string; egressToken: string; epoch: number; caCertificate: string };
     expect(grant.epoch).toBe(1);
@@ -155,8 +159,8 @@ describe("host tokens", { timeout: 60_000 }, () => {
   });
 
   it("is no bearer of the Tenant API, and the egress token no host token", async () => {
-    const a = podName(tenantId, "ht/a", 0);
-    const grant = await hosts.join({ sandboxId: "ht/a", podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
+    const a = podName(tenantId, sbx("ht/a"), 0);
+    const grant = await hosts.join({ sandboxId: sbx("ht/a"), podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
     for (const bearer of [grant.hostToken, grant.egressToken]) {
       const answer = await call("GET", "/v1/agents", undefined, bearer);
       expect(answer.status).not.toBe(200);
@@ -170,8 +174,8 @@ describe("host tokens", { timeout: 60_000 }, () => {
   });
 
   it("connects a host for its sandbox only, and an older epoch not at all", async () => {
-    const a = podName(tenantId, "ht/a", 0);
-    const first = await hosts.join({ sandboxId: "ht/a", podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
+    const a = podName(tenantId, sbx("ht/a"), 0);
+    const first = await hosts.join({ sandboxId: sbx("ht/a"), podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
     const connected = await connect(first.hostToken);
     expect(connected.status).toBe(101);
     const channel = connected.channel!;
@@ -180,15 +184,14 @@ describe("host tokens", { timeout: 60_000 }, () => {
     await expect(
       channel.request("event", { sessionId: "someone-else", turnId: null, type: "sandbox.command_completed", payload: {} }),
     ).rejects.toMatchObject({ code: "run_not_held" });
-    // A session in another pod workspace is not served by this host.
-    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", workspace: "ht/b", ownerUserId: "app:ada" })).status).toBe(200);
+    // A session on another pod sandbox is not served by this host.
+    expect((await call("PUT", "/v1/sessions/ht-b", { requestId: "ht-b", agent: "bot-pod", ownerUserId: "app:ada" })).status).toBe(200);
     const refused = await call("POST", "/v1/sessions/ht-b/sandbox/read", { path: "x" });
     expect(refused.status).toBe(409);
-    expect(refused.body.code).toBe("workspace_unavailable");
+    expect(refused.body.code).toBe("sandbox_unavailable");
     // A session on a version with no pod is never served by a host either: it has no sandbox
     // to send there.
-    await putAgent(runtime.url, HEADERS, "ht/plain", {} as never);
-    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "bot-none", workspace: "ht/plain", ownerUserId: "app:ada" })).status).toBe(200);
+    expect((await call("PUT", "/v1/sessions/ht-plain", { requestId: "ht-plain", agent: "bot-none", ownerUserId: "app:ada" })).status).toBe(200);
     expect(await call("POST", "/v1/sessions/ht-plain/sandbox/bash", { command: "echo hi" })).toMatchObject({
       status: 404,
       body: { message: "Session has no sandbox" },
@@ -202,13 +205,13 @@ describe("host tokens", { timeout: 60_000 }, () => {
 
     // A new join moves the epoch: the old connection is closed, its token refused.
     const closed = new Promise<string>((resolve) => channel.onClose(resolve));
-    const second = await hosts.join({ sandboxId: "ht/a", podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
+    const second = await hosts.join({ sandboxId: sbx("ht/a"), podUid: fake.podUid(a)!, joinToken: fake.joinToken(a)! });
     expect(second.epoch).toBeGreaterThan(first.epoch);
     expect(await closed).toContain("epoch");
     expect((await connect(first.hostToken)).status).toBe(401);
     expect((await connect(second.hostToken)).status).toBe(101);
-    // Stopping the workspace's pod moves it again.
-    expect((await call("POST", "/v1/workspaces/ht%2Fa/stop")).status).toBe(200);
+    // Stopping the sandbox's pod moves it again.
+    expect((await call("POST", "/v1/sessions/pod-ht-a/sandbox/stop")).status).toBe(200);
     await expect(hosts.renew(second.hostToken)).rejects.toBeInstanceOf(HostAuthError);
   });
 });

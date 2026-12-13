@@ -45,7 +45,7 @@ export function turnSummary(row: TurnRow): TurnBody {
   return {
     turnId: row.turnId,
     sessionId: row.sessionId,
-    agentId: row.agentId,
+    agent: row.agentId,
     status: row.status as TurnStatus,
     startedAt: row.startedAt,
     endedAt: row.endedAt,

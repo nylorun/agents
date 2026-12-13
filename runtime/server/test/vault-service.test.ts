@@ -409,7 +409,7 @@ describe("VaultService authorize", () => {
       status: "authorized",
       url: URL,
       headers: { authorization: `Bearer ${ADA_TOKEN}` },
-      source: "workspace",
+      source: "session",
       name: "token",
     });
     const uses = (await read((t) => t.vaultAudit())).filter((row) => row.action === "use");
@@ -502,7 +502,7 @@ describe("VaultService header and gateway credentials", () => {
       headers: { "dd-api-key": DD_API, "dd-application-key": DD_APP },
       via: GATEWAY,
       identity: { header: "x-user-id" },
-      source: "workspace",
+      source: "session",
       name: "datadog",
     });
   });
@@ -539,7 +539,7 @@ describe("VaultService header and gateway credentials", () => {
       status: "authorized",
       url: URL,
       headers: { "x-api-key": "rotated-api-key-9999" },
-      source: "workspace",
+      source: "session",
       name: "datadog",
     });
   });

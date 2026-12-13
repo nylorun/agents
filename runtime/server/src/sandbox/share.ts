@@ -13,7 +13,7 @@ export type SessionSandboxRef = {
   readonly id: string;
   readonly ownerUserId: string;
   readonly manifest: AgentManifest | WorkflowManifest | Record<string, unknown>;
-  /** The Environment the session names; its id keys the workspace. */
+  /** The Environment the session names; its id keys the sandbox. */
   readonly environmentId?: string;
   /** The Environment's sandbox spec, pinned when the session was opened. */
   readonly sandbox?: SandboxManifest;
@@ -48,8 +48,8 @@ export function declaredSandboxes(manifest: unknown, into: string[] = []): strin
 }
 
 /**
- * The workspace a session's sandbox tools run in: the session, whose log records the
- * workspace's events, and its Environment, whose id keys the workspace.
+ * The sandbox a session's sandbox tools run in: the session, whose log records the
+ * workspace's events, and its Environment, whose id keys the sandbox.
  */
 export function sandboxWorkspaceOf(
   session: SessionSandboxRef,

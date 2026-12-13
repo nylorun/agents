@@ -101,7 +101,7 @@ const bashOnce: ModelProvider = async (effect) => {
   };
 };
 
-it("runs a turn with bash in the workspace's computer from a harness service with no store and no sandbox of its own", async () => {
+it("runs a turn with bash in the session's computer from a harness service with no store and no sandbox of its own", async () => {
   const runtime = await boot({ harness: "remote", modelProvider: bashOnce });
   cleanups.push(() => runtime.close());
   const listener = await listen(runtime);
@@ -130,11 +130,11 @@ it("runs a turn with bash in the workspace's computer from a harness service wit
     return { status: response.status, body: (await response.json()) as any };
   };
   const status = await api("GET", "/v1/tenant");
-  expect(status.body.harness).toEqual({ mode: "remote", connected: 1, workspace: true });
+  expect(status.body.harness).toEqual({ mode: "remote", connected: 1, sandboxes: true });
 
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("Use the sandbox.").build();
-  await deploy(runtime.url, server, agent, { id: "ws/u", runtime: { kind: "pod" } });
-  expect((await api("PUT", "/v1/sessions/s1", { requestId: "s", agent: "bot", workspace: "ws/u", ownerUserId: "u" })).status).toBe(200);
+  await deploy(runtime.url, server, agent, { runtime: { kind: "pod" } });
+  expect((await api("PUT", "/v1/sessions/s1", { requestId: "s", agent: "bot", ownerUserId: "u" })).status).toBe(200);
   await api("POST", "/v1/sessions/s1/commands", { type: "message", requestId: "m", idempotencyKey: "m", content: "go" });
   let view: any;
   for (let i = 0; i < 400; i += 1) {
@@ -144,17 +144,17 @@ it("runs a turn with bash in the workspace's computer from a harness service wit
   }
   expect(view.status).toBe("completed");
 
-  // The harness claims its sandbox events: the workspace's computer, reached through the gateway.
+  // The harness claims its sandbox events: the session's computer, reached through the gateway.
   const items = (await api("GET", "/v1/sessions/s1/items")).body.items as { type: string; payload: any }[];
   expect(
-    items.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => [item.payload.state, item.payload.backend])
+    items.filter((item) => item.type.startsWith("sandbox.") && !["sandbox.command_completed", "sandbox.attached"].includes(item.type)).map((item) => [item.payload.state, item.payload.backend])
   ).toEqual([
     ["creating", "computer"],
     ["running", "computer"],
   ]);
   expect(items.find((item) => item.type === "sandbox.command_completed")?.payload).toMatchObject({ tool: "bash", outcome: "completed" });
 
-  // The workspace lives in the computer: neither the harness nor the Runtime holds one.
+  // The /workspace disk lives in the computer: neither the harness nor the Runtime holds one.
   const pods = join(runtime.root, "pods");
   const [pod, ...others] = readdirSync(pods);
   expect(others).toEqual([]);

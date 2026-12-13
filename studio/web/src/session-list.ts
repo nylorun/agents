@@ -23,7 +23,8 @@ export type SessionLister = {
   listSessions(): Promise<{
     sessions: readonly {
       id: string;
-      workspace: string;
+      sandboxOf: string;
+      metadata: Record<string, string>;
       agent: { name: string; version: number } | null;
       ownerUserId: string;
       status: string;
@@ -47,7 +48,8 @@ export async function loadSessions(client: SessionLister): Promise<SessionSummar
       for (const s of page.sessions)
         sessions.push({
           session: s.id,
-          workspace: s.workspace,
+          sandboxOf: s.sandboxOf,
+          metadata: s.metadata,
           agent: agentRefOf(s.agent),
           ownerUserId: s.ownerUserId,
           status: s.status,
@@ -61,7 +63,8 @@ export async function loadSessions(client: SessionLister): Promise<SessionSummar
   const listed = await client.listSessions();
   return listed.sessions.map((s) => ({
     session: s.id,
-    workspace: s.workspace,
+    sandboxOf: s.sandboxOf,
+    metadata: s.metadata,
     agent: agentRefOf(s.agent),
     ownerUserId: s.ownerUserId,
     status: s.status,
@@ -118,28 +121,24 @@ export function needsPerson(status: string): boolean {
 }
 
 /**
- * What the sessions list is filtered on (`/sessions?agent=&workspace=&status=`). The Workspace
- * filter is every workspace, the kept ones (`?workspaces=kept`), or one (`?workspace=<id>`, which
- * wins over `workspaces`).
+ * What the sessions list is filtered on (`/sessions?agent=&status=&metadata=&opened=`): the agent
+ * (by name), the status, one metadata entry (`key=value`: how an application groups its sessions,
+ * by user or by project), and whether it shows the sessions subagents and flows opened (`opened=1`;
+ * by default only the sessions that own their sandbox).
  */
-export type SessionFilter = { agent?: string; workspace?: string; workspaces?: "kept"; status?: string };
+export type SessionFilter = { agent?: string; status?: string; metadata?: string; opened?: true };
 
-const SESSION_FILTERS = ["agent", "workspace", "workspaces", "status"] as const;
-
-/** `?workspaces=kept`: the sessions in kept workspaces. */
-export const KEPT = "kept";
+const SESSION_FILTERS = ["agent", "status", "metadata"] as const;
 
 /** The filter `search` names. */
 export function sessionFilter(search: string): SessionFilter {
   const query = new URLSearchParams(search);
   const filter: SessionFilter = {};
-  const agent = query.get("agent");
-  const workspace = query.get("workspace");
-  const status = query.get("status");
-  if (agent) filter.agent = agent;
-  if (workspace) filter.workspace = workspace;
-  else if (query.get("workspaces") === KEPT) filter.workspaces = KEPT;
-  if (status) filter.status = status;
+  for (const key of SESSION_FILTERS) {
+    const value = query.get(key);
+    if (value) filter[key] = value;
+  }
+  if (query.get("opened") === "1") filter.opened = true;
   return filter;
 }
 
@@ -148,29 +147,34 @@ export function sessionsPath(filter: SessionFilter = {}): string {
   const query = new URLSearchParams();
   for (const key of SESSION_FILTERS) {
     const value = filter[key];
-    if (value === undefined || (key === "workspaces" && filter.workspace !== undefined)) continue;
-    query.set(key, value);
+    if (value !== undefined) query.set(key, value);
   }
+  if (filter.opened) query.set("opened", "1");
   const text = query.toString();
   return text ? `/sessions?${text}` : "/sessions";
 }
 
+/** A `key=value` metadata filter as its key and value; undefined without a `=`. */
+function metadataEntry(text: string): [string, string] | undefined {
+  const at = text.indexOf("=");
+  return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : undefined;
+}
+
 /**
- * The sessions the filter keeps, in the order given: of the agent (by name), in the workspace (or
- * in one of `kept`, the ids of the kept workspaces), with the status.
+ * The sessions the filter keeps, in the order given: of the agent (by name), with the status and
+ * the metadata entry, and, unless `opened`, only those that own their sandbox.
  */
-export function filterSessions<T extends Pick<SessionSummary, "agent" | "workspace" | "status">>(
+export function filterSessions<T extends Pick<SessionSummary, "session" | "agent" | "sandboxOf" | "metadata" | "status">>(
   sessions: readonly T[],
   filter: SessionFilter,
-  kept: ReadonlySet<string> = new Set(),
 ): T[] {
+  const entry = filter.metadata === undefined ? undefined : metadataEntry(filter.metadata);
   return sessions.filter(
     (session) =>
       (filter.agent === undefined || agentRefParts(session.agent)?.name === filter.agent) &&
-      (filter.workspace !== undefined
-        ? session.workspace === filter.workspace
-        : filter.workspaces === undefined || kept.has(session.workspace)) &&
-      (filter.status === undefined || session.status === filter.status),
+      (filter.status === undefined || session.status === filter.status) &&
+      (filter.metadata === undefined || (entry !== undefined && session.metadata[entry[0]] === entry[1])) &&
+      (filter.opened === true || session.sandboxOf === session.session),
   );
 }
 

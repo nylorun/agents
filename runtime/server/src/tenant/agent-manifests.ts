@@ -219,11 +219,11 @@ function usesOf(t: Tx, name: string): Promise<Map<number, number>> {
 function warningsOf(ctx: TenantContext, manifest: AgentManifestV8): AgentManifestWarning[] {
   const warnings: AgentManifestWarning[] = [];
   const runtime = runtimeOf(manifest);
-  // The Tenant's retention deletes unused workspaces, never a version's own setting.
+  // The Tenant's retention deletes unused sessions that are not kept, never a version's own setting.
   if (runtime.lifecycle?.deleteAfter !== undefined)
     warnings.push({
       code: "lifecycle_delete_after_ignored",
-      message: `runtime.lifecycle.deleteAfter (${runtime.lifecycle.deleteAfter}) is ignored: the Tenant's retention (PUT /v1/tenant/sandbox lifecycle.deleteAfter) deletes workspaces a session made for itself once they go unused.`,
+      message: `runtime.lifecycle.deleteAfter (${runtime.lifecycle.deleteAfter}) is ignored: the Tenant's retention (PUT /v1/tenant/sandbox lifecycle.deleteAfter) deletes a session that is not kept, with its sandbox, once it goes unused.`,
     });
   if (runtime.image !== undefined && !runtime.image.includes("@sha256:"))
     warnings.push({
@@ -666,7 +666,7 @@ export async function agentManifestVersions(ctx: TenantContext, name: string): P
 
 /**
  * `DELETE /v1/agents/{name}`: deletes every version, refused while a session pins one
- * (`409 agent_in_use`): a workspace names no agent.
+ * (`409 agent_in_use`): a sandbox names no agent.
  */
 export async function deleteAgentManifest(ctx: TenantContext, name: string): Promise<{ name: string; deleted: boolean }> {
   return ctx.store.tx(async (t) => {

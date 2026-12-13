@@ -1,24 +1,24 @@
 /**
- * Protocol 19's A2A, AG-UI and Management API (`NYLORUN_RUNTIME_PROTOCOL=19`):
+ * A2A, AG-UI and the Management API on agents by name (protocol 21):
  *
  * - A2A and AG-UI name an agent (`name`, or `name@n`): each context or thread opens a session on
- *   it in a workspace of its own, unless its first message names one.
- * - The Management API exports workspace events, checks an agent version's credentials in a
- *   workspace, reports the Tenant's workspaces, and resets sessions or workspaces.
+ *   it, with a sandbox of its own.
+ * - The Management API exports sandbox events, checks an agent version's credentials for a
+ *   session, reports the Tenant's sandboxes by session, and resets sessions with their sandboxes.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import {
   CredentialCoverageSchema,
   TenantStatusSchema,
-  WorkspaceEventsExportSchema,
+  SandboxEventsExportSchema,
 } from "@nylorun/core/contracts";
 import { contextSessionId } from "../src/api/a2a/tasks.js";
 import { sessionIdFor } from "../src/api/ag-ui/session-id.js";
 import { manifestOf } from "./support/agents.js";
 import { p19Client, startP19Tenant, type P19Runtime } from "./support/p19.js";
 
-const APP = "p19-endpoints-app-key-aaaaaaaaaaaaa";
+const APP = "agent-endpoints-app-key-aaaaaaaaaaa";
 
 let runtime: P19Runtime;
 const api = p19Client(() => runtime);
@@ -72,18 +72,18 @@ describe("A2A on an agent's name", () => {
     expect((await call("GET", "/v1/a2a/agents/nobody/card", undefined, subject("a2a:acme"))).status).toBe(404);
   });
 
-  it("opens each context's session on the agent in a workspace of its own, and lists its tasks", async () => {
+  it("opens each context's session on the agent with a sandbox of its own, and lists its tasks", async () => {
     const sent = await rpc("bot", "SendMessage", message("hi"));
     expect(sent.error, JSON.stringify(sent.error)).toBeUndefined();
     const { contextId } = sent.result.task;
     const sessionId = contextSessionId("a2a:acme", "bot", contextId);
     const session = await call("GET", `/v1/sessions/${sessionId}`);
     expect(session.body).toMatchObject({ ownerUserId: "a2a:acme", agent: { name: "bot", version: 2 } });
-    const workspace = await call("GET", `/v1/workspaces/${session.body.workspace}`);
-    expect(workspace.body).toMatchObject({ keep: false, owner: "a2a:acme" });
+    expect(session.body.sandboxOf).toBe(sessionId);
+    expect((await call("GET", `/v1/sessions/${sessionId}/sandbox`)).body).toMatchObject({ keep: false, session: sessionId });
     const other = await rpc("bot", "SendMessage", message("again"));
     const otherSession = await call("GET", `/v1/sessions/${contextSessionId("a2a:acme", "bot", other.result.task.contextId)}`);
-    expect(otherSession.body.workspace).not.toBe(session.body.workspace);
+    expect(otherSession.body.sandboxOf).not.toBe(sessionId);
     await api.settled(sessionId);
     const listed = await rpc("bot", "ListTasks", {});
     expect(listed.error, JSON.stringify(listed.error)).toBeUndefined();
@@ -92,16 +92,6 @@ describe("A2A on an agent's name", () => {
     );
     // Another subject's tasks are not listed.
     expect((await rpc("bot", "ListTasks", {}, "a2a:beta")).result.tasks).toEqual([]);
-  });
-
-  it("runs a context in the workspace its first message names", async () => {
-    expect((await call("PUT", "/v1/workspaces/team-a2a", { requestId: "team-a2a" })).status).toBe(200);
-    const sent = await rpc("bot@1", "SendMessage", message("hi", { metadata: { workspace: "team-a2a" } }));
-    expect(sent.error, JSON.stringify(sent.error)).toBeUndefined();
-    const session = await call("GET", `/v1/sessions/${contextSessionId("a2a:acme", "bot@1", sent.result.task.contextId)}`);
-    expect(session.body).toMatchObject({ workspace: "team-a2a", agent: { name: "bot", version: 1 } });
-    const missing = await rpc("bot", "SendMessage", message("hi", { metadata: { workspace: "ws_nowhere" } }));
-    expect(missing.error).toMatchObject({ code: -32602 });
   });
 });
 
@@ -130,84 +120,80 @@ const input = (threadId: string, messageId: string, extra: Record<string, unknow
 });
 
 describe("AG-UI on an agent's name", () => {
-  it("opens a thread's session on the agent in a workspace of its own", async () => {
+  it("opens a thread's session on the agent with a sandbox of its own", async () => {
     const result = await run("bot", input("t1", "m1"), "app:uma");
     expect(result.status).toBe(200);
     expect(result.events.at(-1)?.type).toBe("RUN_FINISHED");
     const session = await call("GET", `/v1/sessions/${sessionIdFor("app:uma", "bot", "t1")}`);
     expect(session.body).toMatchObject({ ownerUserId: "app:uma", agent: { name: "bot", version: 2 } });
-    expect(session.body.workspace).toMatch(/^ws_/);
+    expect(session.body.sandboxOf).toBe(sessionIdFor("app:uma", "bot", "t1"));
     // The same thread continues in its session.
     expect((await run("bot", input("t1", "m2"), "app:uma")).events.at(-1)?.type).toBe("RUN_FINISHED");
   });
 
-  it("runs a thread in the workspace forwardedProps names", async () => {
-    expect((await call("PUT", "/v1/workspaces/team-ag-ui", { requestId: "team-ag-ui" })).status).toBe(200);
+  it("opens a thread's session with the metadata and keep forwardedProps names", async () => {
     const result = await run(
       "bot",
-      input("t2", "m1", { forwardedProps: { nylorun: { session: { workspace: "team-ag-ui", metadata: { app: "x" } } } } }),
+      input("t2", "m1", { forwardedProps: { nylorun: { session: { keep: true, metadata: { app: "x" } } } } }),
       "app:uma",
     );
     expect(result.status).toBe(200);
-    const session = await call("GET", `/v1/sessions/${sessionIdFor("app:uma", "bot", "t2")}`);
-    expect(session.body).toMatchObject({ workspace: "team-ag-ui", metadata: { app: "x" } });
+    const id = sessionIdFor("app:uma", "bot", "t2");
+    const session = await call("GET", `/v1/sessions/${id}`);
+    expect(session.body).toMatchObject({ metadata: { app: "x" } });
+    expect((await call("GET", `/v1/sessions/${id}/sandbox`)).body.keep).toBe(true);
     expect((await run("nobody", input("t3", "m1"), "app:uma")).status).toBe(404);
   });
 });
 
 describe("the Management API", () => {
-  it("exports every workspace's events as workspace events", async () => {
-    const page = await call("GET", "/v1/tenant/workspace-events?limit=500", undefined, management());
+  it("exports every sandbox's events with the session that owns it", async () => {
+    const page = await call("GET", "/v1/tenant/sandbox-events?limit=500", undefined, management());
     expect(page.status, JSON.stringify(page.body)).toBe(200);
-    const parsed = WorkspaceEventsExportSchema.parse(page.body);
+    const parsed = SandboxEventsExportSchema.parse(page.body);
     expect(parsed.events.length).toBeGreaterThan(0);
-    // These agents run without a sandbox: their workspaces are made and attached, never repointed.
-    expect(new Set(parsed.events.map((event) => event.type))).toEqual(new Set(["workspace.created", "workspace.attached"]));
-    const created = await call("GET", "/v1/tenant/workspace-events?types=workspace.created", undefined, management());
-    expect(created.body.events.every((event: { type: string }) => event.type === "workspace.created")).toBe(true);
-    expect((await call("GET", "/v1/tenant/workspace-events?types=agent.created", undefined, management())).status).toBe(400);
-    expect((await call("GET", "/v1/tenant/agent-events", undefined, management())).status).toBe(404);
+    // These agents run without a sandbox: their sandboxes are made and attached, never repointed.
+    expect(new Set(parsed.events.map((event) => event.type))).toEqual(new Set(["sandbox.created", "sandbox.attached"]));
+    expect(parsed.events.map((event) => event.sessionId)).toContain(sessionIdFor("app:uma", "bot", "t1"));
+    const created = await call("GET", "/v1/tenant/sandbox-events?types=sandbox.created", undefined, management());
+    expect(created.body.events.every((event: { type: string }) => event.type === "sandbox.created")).toBe(true);
+    expect((await call("GET", "/v1/tenant/sandbox-events?types=workspace.created", undefined, management())).status).toBe(400);
+    expect((await call("GET", "/v1/tenant/workspace-events", undefined, management())).status).toBe(404);
   });
 
-  it("checks an agent version's credentials in a workspace", async () => {
-    const coverage = await call(
-      "POST",
-      "/v1/tenant/credential-coverage",
-      { agent: "bot@1", workspace: "team-a2a" },
-      management(),
-    );
+  it("checks an agent version's credentials for a session", async () => {
+    const session = sessionIdFor("app:uma", "bot", "t1");
+    const coverage = await call("POST", "/v1/tenant/credential-coverage", { agent: "bot@1", session }, management());
     expect(coverage.status, JSON.stringify(coverage.body)).toBe(200);
     expect(CredentialCoverageSchema.parse(coverage.body)).toEqual({
       agent: { name: "bot", version: 1 },
-      workspace: "team-a2a",
+      session,
       complete: true,
       entries: [],
     });
-    const missing = await call("POST", "/v1/tenant/credential-coverage", { agent: "bot", workspace: "nowhere" }, management());
+    const missing = await call("POST", "/v1/tenant/credential-coverage", { agent: "bot", session: "nowhere" }, management());
     expect(missing.status).toBe(404);
-    expect(missing.body.code).toBe("workspace_not_found");
-    expect((await call("POST", "/v1/tenant/credential-coverage", { agentId: "team-a2a" }, management())).status).toBe(400);
+    expect((await call("POST", "/v1/tenant/credential-coverage", { agent: "bot" }, management())).status).toBe(400);
   });
 
-  it("reports the Tenant's workspaces", async () => {
+  it("reports the Tenant's sandboxes by the session that owns each", async () => {
     const status = await call("GET", "/v1/tenant", undefined, management());
     expect(status.status).toBe(200);
     const parsed = TenantStatusSchema.parse(status.body);
-    expect(parsed.workspaces.map((workspace) => workspace.workspaceId)).toContain("team-a2a");
+    expect(parsed.sandboxes.map((sandbox) => sandbox.sessionId)).toContain(sessionIdFor("app:uma", "bot", "t2"));
   });
 
-  it("resets sessions with the workspaces they made, then every workspace", async () => {
+  it("resets sessions with their sandboxes", async () => {
     const reset = (scope: string) =>
       call("POST", "/v1/tenant/reset", { requestId: `reset-${scope}`, scope, activeWork: "cancel" }, management());
-    const refused = await reset("agents");
-    expect(refused.status).toBe(400);
-    expect(refused.body.fix).toContain("workspaces");
+    for (const old of ["agents", "workspaces"]) {
+      const refused = await reset(old);
+      expect(refused.status).toBe(400);
+      expect(refused.body.fix).toContain("sessions");
+    }
     expect((await reset("sessions")).status).toBe(200);
     expect((await call("GET", "/v1/sessions")).body.sessions).toEqual([]);
-    const kept = (await call("GET", "/v1/workspaces")).body.workspaces.map((workspace: { id: string }) => workspace.id);
-    expect(kept.sort()).toEqual(["team-a2a", "team-ag-ui"]);
-    expect((await reset("workspaces")).status).toBe(200);
-    expect((await call("GET", "/v1/workspaces")).body.workspaces).toEqual([]);
+    expect(TenantStatusSchema.parse((await call("GET", "/v1/tenant", undefined, management())).body).sandboxes).toEqual([]);
     // Agents (definitions) stay.
     expect((await call("GET", "/v1/agents/bot")).status).toBe(200);
   });

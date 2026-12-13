@@ -47,16 +47,14 @@ describe("protocol 20 event names", () => {
     expect(currentEventType("tool.completed")).toBe("tool.completed");
   });
 
-  it("gives an answered interaction its kind and an attachment its workspace", () => {
+  it("gives an answered interaction its kind, and reads an attachment as sandbox.attached", () => {
     const approve = currentEvent({ type: "command.approve", payload: { type: "approve", interactionId: "i1", approved: true } });
     expect(approve).toMatchObject({ type: "interaction.answered", payload: { kind: "approval", approved: true } });
     const respond = currentEvent({ type: "command.respond", payload: { type: "respond", interactionId: "i1", value: "yes" } });
     expect(respond).toMatchObject({ type: "interaction.answered", payload: { kind: "response", value: "yes" } });
-    expect(currentEvent({ type: "agent.attached", payload: { agentId: "w1" } })).toMatchObject({
-      type: "workspace.attached",
-      payload: { workspaceId: "w1", agentId: "w1" },
-    });
-    expect(currentEvent({ type: "turn.completed", payload: { agentId: "w1" } }).payload).toMatchObject({ workspaceId: "w1" });
+    expect(currentEvent({ type: "agent.attached", payload: { agentId: "w1" } })).toMatchObject({ type: "sandbox.attached" });
+    expect(currentEvent({ type: "workspace.attached", payload: { workspaceId: "w1" } })).toMatchObject({ type: "sandbox.attached" });
+    expect(currentEvent({ type: "turn.completed", payload: { agentId: "w1" } }).payload).toEqual({ agentId: "w1" });
   });
 
   it("parses an event stored under its protocol 19 name as its protocol 20 type", () => {

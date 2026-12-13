@@ -3,22 +3,22 @@
  * process the records are the Tenant's `sandboxes` table (`storeSandboxRecords`). A harness
  * process reaches no store: it keeps them in a file on its volume
  * (`fileSandboxRecords`), and core keeps its table in step from the harness's `sandbox.state`
- * claims and `workspace.sweep` answers.
+ * claims and `sandbox.sweep` answers.
  *
- * A workspace's key is `<prefix><16 hex>` for a session's own workspace and
+ * A sandbox's key is `<prefix><16 hex>` for a session's own sandbox and
  * `<prefix>sbx-<16 hex>` for a sandbox resource's, where the prefix names the Tenant: core and
  * a harness compute the same keys from the Tenant id.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { WorkspaceRecord } from "@nylorun/core/harness-api";
+import type { HostedSandbox } from "@nylorun/core/harness-api";
 import type { SessionStore } from "../store/types.js";
 
-export type SandboxState = WorkspaceRecord["state"];
+export type SandboxState = HostedSandbox["state"];
 
-/** A workspace's compute record. */
-export type SandboxRecord = WorkspaceRecord;
+/** A sandbox's compute record. */
+export type SandboxRecord = HostedSandbox;
 
 /** The SandboxManager's records port. */
 export interface SandboxRecords {
@@ -29,7 +29,7 @@ export interface SandboxRecords {
   count(): Promise<number>;
 }
 
-/** The workspace key prefix of the Tenant `scope`. */
+/** The sandbox key prefix of the Tenant `scope`. */
 export function workspacePrefix(scope: string): string {
   return `nylorun-${scope}-`;
 }

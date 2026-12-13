@@ -64,7 +64,7 @@ it("summary() returns counts only with no string fields", async () => {
     ready: true,
     runningSessions: 0,
     uncertainEffects: 0,
-    harness: { mode: expect.any(String), connected: 1, workspace: expect.any(Boolean) },
+    harness: { mode: expect.any(String), connected: 1, sandboxes: expect.any(Boolean) },
   });
   for (const [key, value] of Object.entries(summary)) {
     expect(typeof value, key).not.toBe("string");
@@ -115,11 +115,8 @@ it("POST /v1/tenant/reset sessions preserves principals and clears sessions", as
   });
   const body = TenantStatusSchema.parse(await status.json());
   expect(body.counts.sessions).toBe(0);
-  expect(
-    body.workspaces.some(
-      (w) => w.workspaceId === agentReset.manifest.id,
-    ),
-  ).toBe(true);
+  // Each session's sandbox went with it.
+  expect(body.sandboxes).toEqual([]);
   expect(
     (
       await fetch(`${runtime.url}/v1/tenant`, {
@@ -204,7 +201,7 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   const status = await fetch(`${runtime.url}/v1/tenant`, {
     headers: {
       authorization: `Bearer ${runtime.managementKey}`,
-      [PROTOCOL_HEADER]: "20",
+      [PROTOCOL_HEADER]: "21",
       "content-type": "application/json",
     },
   });
@@ -212,15 +209,18 @@ it("startEphemeralRuntime opens a private Host with one Tenant", async () => {
   TenantStatusSchema.parse(await status.json());
 });
 
-it("reset workspaces deletes the workspaces, then renames and clears the sandboxes directory", async () => {
+it("reset sessions deletes the sandboxes, then renames and clears the sandboxes directory", async () => {
   const runtime = await startTestTenant();
   closers.push(runtime);
   const sandboxes = join(runtime.root, "tenant", "sandboxes");
   writeFileSync(join(sandboxes, "marker.txt"), "keep-me-not");
-  await deploy(runtime.url, runtime.headers(), agentReset, { id: "e1", runtime: { kind: "pod" } });
+  await deploy(runtime.url, runtime.headers(), agentReset);
+  expect(
+    (await openSession(runtime.url, runtime.headers(), "e1", { agent: agentReset.manifest.id, ownerUserId: "user-1" })).status,
+  ).toBe(200);
 
-  // The protocol 10, 11 and 16–18 scopes are refused, not read as another.
-  for (const scope of ["sandboxes", "environments", "agents"]) {
+  // The protocol 10, 11, 16–18 and 19–20 scopes are refused, not read as another.
+  for (const scope of ["sandboxes", "environments", "agents", "workspaces"]) {
     const old = await fetch(`${runtime.url}/v1/tenant/reset`, {
       method: "POST",
       headers: runtime.managementHeaders(),
@@ -235,26 +235,28 @@ it("reset workspaces deletes the workspaces, then renames and clears the sandbox
     headers: runtime.managementHeaders(),
     body: JSON.stringify({
       requestId: randomUUID(),
-      scope: "workspaces",
+      scope: "sessions",
       activeWork: "drain",
     }),
   });
   expect(reset.status).toBe(200);
   expect(existsSync(join(sandboxes, "marker.txt"))).toBe(false);
   expect(existsSync(sandboxes)).toBe(true);
-  expect((await fetch(`${runtime.url}/v1/workspaces/e1`, { headers: runtime.headers() })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/sessions/e1/sandbox`, { headers: runtime.headers() })).status).toBe(404);
   // The agent its sessions ran stays.
   expect((await fetch(`${runtime.url}/v1/agents/agent-reset`, { headers: runtime.headers() })).status).toBe(200);
 });
 
-it("reset all clears agents, workspaces with their secrets, and tenant log", async () => {
+it("reset all clears agents, sessions with their sandboxes' secrets, and tenant log", async () => {
   const runtime = await startTestTenant({ applicationKey: "reset-all-key-16chars" });
   closers.push(runtime);
 
-  // Workspace user-1, of kind none, guarded for its owner.
-  const agent = await deploy(runtime.url, runtime.headers(), agentAll, { id: "user-1", owner: "user-1" });
-  expect(agent).toMatchObject({ kind: "none", owner: "user-1" });
-  const secret = await fetch(`${runtime.url}/v1/workspaces/user-1/secrets/api`, {
+  // Session user-1, on an agent of kind none, with a secret.
+  await deploy(runtime.url, runtime.headers(), agentAll);
+  expect(
+    (await openSession(runtime.url, runtime.headers(), "user-1", { agent: agentAll.manifest.id, ownerUserId: "user-1" })).status,
+  ).toBe(200);
+  const secret = await fetch(`${runtime.url}/v1/sessions/user-1/secrets/api`, {
     method: "PUT",
     headers: runtime.headers(),
     body: JSON.stringify({
@@ -300,16 +302,16 @@ it("reset all clears agents, workspaces with their secrets, and tenant log", asy
       await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })
     ).json(),
   );
-  expect(status.workspaces).toEqual([]);
+  expect(status.sandboxes).toEqual([]);
   expect(status.counts.sessions).toBe(0);
   expect(status.model.configured).toBe(true);
 
-  const workspaces = await fetch(`${runtime.url}/v1/workspaces`, {
+  const sessions = await fetch(`${runtime.url}/v1/sessions`, {
     headers: runtime.headers(),
   });
-  expect((await workspaces.json()).workspaces).toEqual([]);
+  expect((await sessions.json()).sessions).toEqual([]);
   expect(
-    (await fetch(`${runtime.url}/v1/workspaces/user-1/secrets/api`, { headers: runtime.headers() })).status,
+    (await fetch(`${runtime.url}/v1/sessions/user-1/secrets/api`, { headers: runtime.headers() })).status,
   ).toBe(404);
   const agents = await fetch(`${runtime.url}/v1/agents`, { headers: runtime.headers() });
   expect((await agents.json()).manifests).toEqual([]);

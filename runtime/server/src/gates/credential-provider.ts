@@ -30,14 +30,14 @@
  *   egress after the Tenant allowed it, never by the Runtime. `404` when there is no such key.
  *
  * With `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` (Host feature `session-credentials`), two more
- * calls ask for one session's credentials, whoever owns its workspace:
+ * calls ask for one session's credentials, whoever owns it:
  * - `POST <url>/v1/session/variables` `{ tenantId, sessionId }` →
  *   `{ variables: { name, hosts, header?, format? }[], unavailable?: { name, hosts, header?, reason,
  *   vault? }[] }`: the variables the session's sandbox sees, each set to the stand-in
  *   `nylorun_managed`, and the hosts egress may set its value on (in `header`, `Authorization`
  *   when not named; `format` is the provider's own business). A variable with no hosts is set but
- *   never released. `unavailable` names the variables the session's workspace can't use, with why:
- *   `reason` `none` (an org vault holds it, but none the workspace attaches), or `needs_value` or
+ *   never released. `unavailable` names the variables the session's sandbox can't use, with why:
+ *   `reason` `none` (an org vault holds it, but none the sandbox attaches), or `needs_value` or
  *   `needs_sign_in` with the `vault` (the first attached vault holding it has no value). Each is
  *   set to the same stand-in, so a script runs as if it were there, and egress-gate refuses a
  *   request that sends that stand-in to one of its hosts (`credential.missing`). An entry with
@@ -130,7 +130,7 @@ export interface SessionVariable {
 }
 
 /**
- * A variable the session's workspace can't use: an org vault holds it, but none the workspace
+ * A variable the session's sandbox can't use: an org vault holds it, but none the sandbox
  * attaches (`none`), or the first attached vault holding it has no value (`needs_value`,
  * `needs_sign_in`, with that `vault`).
  */

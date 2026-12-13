@@ -150,17 +150,16 @@ but this one is part of the agent; the example ones are placeholders to replace 
 - \`AGENT.md\`: the name and description (frontmatter), then the instructions.
 - \`mcp.json\`: MCP servers, in Agent Plugins syntax: the agent's tools, such as the \`orders\`
   server's \`get_order\`, which the model sees as \`orders__get_order\`. \`\${ORDERS_MCP_TOKEN}\` in a
-  header names a secret slot, never a value: never write a literal token here. Set it in the
-  workspace its sessions run in, then open them there:
+  header names a secret slot, never a value: never write a literal token here. Set it on a
+  session before its first turn, then talk in that session:
 
   \`\`\`sh
-  nylorun workspaces put orders
-  printf %s "$ORDERS_MCP_TOKEN" | nylorun workspaces secrets put orders ORDERS_MCP_TOKEN
-  nylorun chat ${name} --workspace orders
+  nylorun sessions create --agent ${name} --id orders
+  printf %s "$ORDERS_MCP_TOKEN" | nylorun sessions secrets put orders ORDERS_MCP_TOKEN
+  nylorun chat ${name} --session orders
   \`\`\`
 
-  The first session in the workspace binds it to the agent's version, and the value takes the
-  slot's type and URL then.
+  The value takes the slot's type and URL from the session's agent version.
 `;
   return {
     "mcp.json": `${JSON.stringify(mcp, null, 2)}\n`,

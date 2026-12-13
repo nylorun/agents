@@ -807,7 +807,7 @@ function authorizedFetch(
           method: (init?.method ?? "GET").toUpperCase(),
           status: response.status,
           durationMs: Date.now() - started,
-          credential: { source: result.source ?? "workspace", ...(result.name ? { name: result.name } : {}) },
+          credential: { source: result.source ?? "session", ...(result.name ? { name: result.name } : {}) },
           ...(tls ? { tls } : {}),
         });
       }

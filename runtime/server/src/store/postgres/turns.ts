@@ -103,7 +103,7 @@ export async function indexTurn(db: Queryable, event: IndexedEvent): Promise<voi
       "first_seq", "last_seq"
     )
     SELECT
-      ${sessions.id}, ${event.turnId}, coalesce(${sessions.agentId}, ''), ${sessions.ownerUserId},
+      ${sessions.id}, ${event.turnId}, coalesce(${sessions.manifestName}, ''), ${sessions.ownerUserId},
       nylorun.doc(${sessions.body})->'info'->'a2a'->>'contextId', ${status},
       ${event.time}, ${ended ? event.time : null}, ${event.time},
       ${totals === null ? null : sql`${toJson(totals)}::text::json`}, ${waitingFor},
@@ -163,8 +163,8 @@ export interface TurnState {
 /** Which turns `listTurns` reads: one owner's A2A tasks with one Agent (`ListTasks`). */
 export type TurnListQuery = {
   readonly ownerUserId: string;
-  /** Only this Agent's turns; or (protocol 19, `agentName`) only the turns of this agent's sessions. */
-} & ({ readonly agentId: string; readonly agentName?: never } | { readonly agentName: string; readonly agentId?: never }) & {
+  /** Only the turns of this agent's sessions: its name. */
+  readonly agent: string;
   /** Only turns of A2A contexts. */
   readonly a2a: true;
   /** Only this session (one A2A context's). */
@@ -189,12 +189,7 @@ export async function listTurns(
   if (query.states?.length === 0) return { turns: [], total: 0 };
   const where: SQL[] = [
     eq(turns.ownerUserId, query.ownerUserId),
-    query.agentId !== undefined
-      ? eq(turns.agentId, query.agentId)
-      : inArray(
-          turns.sessionId,
-          db.select({ id: sessions.id }).from(sessions).where(eq(sessions.manifestName, query.agentName)),
-        ),
+    eq(turns.agentId, query.agent),
     isNotNull(turns.a2aContextId),
   ];
   if (query.sessionId !== undefined) where.push(eq(turns.sessionId, query.sessionId));

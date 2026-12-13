@@ -10,8 +10,8 @@
  * apply. Values are never read here: the keys provider asks for them per request.
  *
  * With a credential provider that answers sessions' variables, the exact hosts of the variables
- * the workspace's sessions see come next (the first session's header wins), and the decide
- * route releases each from the session's vaults. A host that only a variable the workspace can't
+ * the sandbox's sessions see come next (the first session's header wins), and the decide
+ * route releases each from the session's vaults. A host that only a variable the sandbox can't
  * use lists is keyed too, unless the sandbox's network already allows it: its keys provider call
  * is refused and the variable named (`credential.missing`), as egress-gate refuses its stand-in.
  * Substrate's egress shows the provider no request, so an allowed host stays passed through and
@@ -27,7 +27,7 @@ import type { PodSpec } from "./client.js";
 /** The most keyed hosts one sandbox's policy holds (the sandboxes service's bound). */
 export const MAX_KEY_HOSTS = 200;
 
-/** The most sessions of a workspace whose variables are read: those with a running turn first. */
+/** The most sessions of a sandbox whose variables are read: those with a running turn first. */
 export const MAX_KEY_SESSIONS = 16;
 
 /** Whether `network` lets `host` through without a key. */
@@ -43,7 +43,7 @@ export async function podKeysOf(
     readonly sandboxId: string;
     readonly owner?: string;
     readonly ceiling?: readonly string[];
-    /** The sandbox's network: a host it allows is not keyed for a variable the workspace can't use. */
+    /** The sandbox's network: a host it allows is not keyed for a variable the sandbox can't use. */
     readonly network?: Pick<ResolvedNetwork, "preset" | "hosts" | "suffixes">;
   },
 ): Promise<NonNullable<PodSpec["keys"]>> {

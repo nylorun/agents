@@ -38,7 +38,7 @@ export function createSupportApp(options: { client?: AgentsClient; admin?: Manag
     /**
      * Publishes the support agent, whose MCP server the Runtime reaches at `origin` +
      * `TOOLS_PATH` and which the endpoint runs by its name (kind `none`: no sandbox; each person's
-     * thread is a session in a workspace of its own), and adds the rule that asks the person
+     * thread is a session of its own), and adds the rule that asks the person
      * before each lookup to the Tenant's tool policy. A thread keeps the version it started on; a
      * new thread runs the latest.
      */

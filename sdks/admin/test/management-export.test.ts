@@ -44,7 +44,7 @@ it("stops when a page does not advance its cursor", async () => {
   await expect(pages.next()).rejects.toThrow(/did not advance/);
 });
 
-it("drains every workspace's events by type, resuming from each page's position", async () => {
+it("drains every session sandbox's events by type, resuming from each page's position", async () => {
   const paths: string[] = [];
   const client = createManagementClient({
     url: "http://runtime/",
@@ -53,13 +53,13 @@ it("drains every workspace's events by type, resuming from each page's position"
       const url = new URL(String(input));
       paths.push(url.pathname + url.search);
       const event = {
-        schema: "nylorun.workspace-event/1",
+        schema: "nylorun.sandbox-event/1",
         eventId: "e1",
         tenantId: "t",
-        workspaceId: "a",
+        sessionId: "a",
         seq: 0,
         time: "2026-11-24T10:00:00.000Z",
-        type: "workspace.resumed",
+        type: "sandbox.resumed",
         payload: { cause: "use" },
       };
       return Response.json({
@@ -71,11 +71,11 @@ it("drains every workspace's events by type, resuming from each page's position"
     },
   });
   const seen: string[] = [];
-  for await (const page of client.tenant.exportWorkspaceEvents({ types: ["workspace.resumed", "workspace.suspended"] }))
+  for await (const page of client.tenant.exportSandboxEvents({ types: ["sandbox.resumed", "sandbox.suspended"] }))
     seen.push(...page.events.map((event) => event.type));
-  expect(seen).toEqual(["workspace.resumed"]);
+  expect(seen).toEqual(["sandbox.resumed"]);
   expect(paths).toEqual([
-    "/v1/tenant/workspace-events?limit=500&types=workspace.resumed%2Cworkspace.suspended",
-    "/v1/tenant/workspace-events?limit=500&types=workspace.resumed%2Cworkspace.suspended&after=p1",
+    "/v1/tenant/sandbox-events?limit=500&types=sandbox.resumed%2Csandbox.suspended",
+    "/v1/tenant/sandbox-events?limit=500&types=sandbox.resumed%2Csandbox.suspended&after=p1",
   ]);
 });

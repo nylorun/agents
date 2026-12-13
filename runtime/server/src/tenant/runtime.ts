@@ -173,7 +173,7 @@ export type TenantOpenHooks = {
   harnessTap?: MemoryPortsOptions["tap"];
   /**
    * Sandbox pods: the sandboxes service (`NYLORUN_SANDBOXES_URL`) and the Runtime image
-   * pods copy the engine from. Without it, kind `pod` is `workspace_unavailable`.
+   * pods copy the engine from. Without it, kind `pod` is `sandbox_unavailable`.
    */
   pods?: TenantPods;
   /**

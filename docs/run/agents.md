@@ -3,8 +3,8 @@
 Publish an agent as a named, versioned definition, check a publish first, and pin the version a session runs.
 
 > [!NOTE]
-> Looking for Agent instances, an id with a sandbox, secrets and a `/workspace` disk? Those are
-> [workspaces](workspaces.md).
+> Looking for Agent instances, with a sandbox, secrets and a `/workspace` disk? Those are
+> [sessions](sessions.md), each on a [sandbox](sandboxes.md) of its own.
 
 <!-- doc-test: folder triage AGENT.md -->
 ```markdown title="agents/triage/AGENT.md"
@@ -41,8 +41,8 @@ npx nylorun sessions create --agent triage --message "Sort issue 117"
 An agent is one named, versioned document, its agent manifest, with two sections: `harness`,
 what runs inside the agent loop, and `runtime`, what the Runtime provides around it (the kind of
 sandbox, network, setup, files, limits and secret slots). Each publish writes the agent's next
-version. An agent is not a running thing: [sessions](sessions.md) run it, each in a
-[workspace](workspaces.md).
+version. An agent is not a running thing: [sessions](sessions.md) run it, each on a
+[sandbox](sandboxes.md) of its own.
 
 The folder above compiles to this document, which `--dry-run` prints. The `${GITHUB_TOKEN}`
 header becomes the server's `credential` and a `bearer` slot bound to its URL, and with no
@@ -173,7 +173,7 @@ console.log(`v${plan.from} -> v${plan.to}`, plan.changes, plan.warnings);
 
 | Warning                          | Says                                                                                                                           |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `lifecycle_delete_after_ignored` | `runtime.lifecycle.deleteAfter` is ignored: retention is the operator's (see [Workspaces](workspaces.md#retention-and-idle)). |
+| `lifecycle_delete_after_ignored` | `runtime.lifecycle.deleteAfter` is ignored: retention is the operator's (see [Sandboxes](sandboxes.md#retention-and-idle)). |
 | `image_tag`                      | `runtime.image` is a tag, not a digest.                                                                                        |
 | `pods_unavailable`               | Kind `pod`, and the Tenant has no sandbox pods yet (`npx nylorun local sandbox enable`).                                       |
 
@@ -359,11 +359,11 @@ await client.agents.publish({
 
 At most 16 of each by default; the Runtime limits `environmentSetupCommands`,
 `environmentFiles` and `setupCommandMs` set these bounds (see [Runtime limits](limits.md)).
-They run on a workspace's new disk (created or reset) before its first turn, with the
-workspace's variables, secrets and egress, and again when a session on a version with other
-setup [repoints the workspace](workspaces.md#sessions-that-share-a-workspace): keep them
+They run on a sandbox's new disk (created or reset) before its first turn, with the
+sandbox's variables, secrets and egress, and again when its session
+[moves to a version](sessions.md#move-to-another-version) with other setup: keep them
 idempotent. A failed command fails the pod and the turn waiting for it, with a
-`workspace.failed` event that carries its exit code and the end of its output; the next turn
+`sandbox.failed` event that carries its exit code and the end of its output; the next turn
 runs the setup again.
 
 ### Files by hash
@@ -436,5 +436,5 @@ with the compiler's diagnostics, and publishes it. See [Studio](studio.md).
 ## Next step
 
 - [Sessions](sessions.md): Open a session on an agent and send it messages.
-- [Workspaces](workspaces.md): Give sessions a shared sandbox, disk and secrets.
+- [Sandboxes](sandboxes.md): Each session's computer, disk and secrets.
 - [Agent manifests](../build/agent-manifests.md): The folder format, field by field.

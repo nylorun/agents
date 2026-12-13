@@ -88,8 +88,7 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
   try {
     const agent = Agent({ id: "bot", name: "Bot" }).instructions("Write, then read.").build();
     await client.agents.publish({ agent, runtime: { kind: "pod" } });
-    await client.workspaces.put("env-s1");
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "env-s1", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("write then read", { idempotencyKey: "m1" });
     expect((await settle(session, ["completed", "failed"])).status).toBe(
       "completed"
@@ -150,10 +149,10 @@ it("writes message.assistant per model step and tool.completed for Runtime-run t
     expect(completed!.payload).toMatchObject({
       output: "Done.",
       durationMs: expect.any(Number),
-      // The workspace the session runs in, not its agent.
-      agentId: "env-s1",
       totals: { steps: 0, tokens: 0, costUsd: 0 },
     });
+    // It names its session only: no agent or sandbox id (protocol 21).
+    expect(completed!.payload).not.toHaveProperty("agentId");
   } finally {
     await runtime.close();
   }

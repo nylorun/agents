@@ -15,7 +15,7 @@ const BASE = {
   jwks: "https://sso.acme.dev/realms/eng/protocol/openid-connect/certs",
   subject: '"u:{sub}"',
   scopes: "{ claim: nylorun_scopes }",
-  allowedScopes: "[agents:read, sessions:own, workspaces:write, studio]",
+  allowedScopes: "[agents:read, sessions:own, studio]",
 };
 
 function file(overrides: Record<string, string | undefined> = {}, extra = ""): string {
@@ -52,7 +52,7 @@ function keysBlock(pems: string[]): string {
 describe("parseIdentityFile", () => {
   it("reads the issuers of an example file", () => {
     const [issuer] = parseIdentityFile(
-      file({ agents: "[support]", workspaces: '["{org_id}/*"]' }),
+      file({ agents: "[support]" }),
       "identity.yaml",
     );
     expect(issuer).toEqual({
@@ -62,9 +62,8 @@ describe("parseIdentityFile", () => {
       jwks: BASE.jwks,
       subject: "u:{sub}",
       scopes: { claim: "nylorun_scopes" },
-      allowedScopes: ["agents:read", "sessions:own", "workspaces:write", "studio"],
+      allowedScopes: ["agents:read", "sessions:own", "studio"],
       agents: ["support"],
-      workspaces: ["{org_id}/*"],
     });
   });
 
@@ -74,7 +73,6 @@ describe("parseIdentityFile", () => {
         jwksFetch: "{ timeoutMs: 1000, maxKeys: 2 }",
         // The file's author writes every grant: no count of them is a limit.
         agents: `[${Array.from({ length: 40 }, (_, i) => `"s${i}"`).join(", ")}]`,
-        workspaces: "[]",
       }),
     );
     expect(issuer!.jwksFetch).toEqual({ timeoutMs: 1000, maxKeys: 2 });
@@ -96,7 +94,7 @@ describe("parseIdentityFile", () => {
     expect(issuer).toMatchObject({
       subject: "{sub}",
       scopes: { claim: "scope" },
-      allowedScopes: ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
+      allowedScopes: ["agents:read", "sessions:own"],
     });
   });
 
@@ -115,7 +113,7 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("sandboxes:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed sessions:own");
     }
   });
 
@@ -123,10 +121,10 @@ describe("parseIdentityFile", () => {
     const grants = refusal(file({ environments: '["{org_id}/*"]' }));
     expect(grants).toContain("identity.yaml: issuer keycloak");
     expect(grants).toContain("environments");
-    expect(grants).toContain("move the grants to workspaces");
+    expect(grants).toContain("environments: removed");
     // Even an empty list, and beside `agents`: it is never read as no grants.
-    expect(refusal(file({ environments: "[]" }))).toContain("move the grants to workspaces");
-    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("move the grants to workspaces");
+    expect(refusal(file({ environments: "[]" }))).toContain("environments: removed");
+    expect(refusal(file({ agents: "[support]", environments: "[]" }))).toContain("environments: removed");
     for (const scopes of [
       { allowedScopes: "[agents:read, environments:write]" },
       { allowedScopes: "[sessions:own, environments:write]", scopes: "{ fixed: [environments:write] }" },
@@ -135,7 +133,19 @@ describe("parseIdentityFile", () => {
       const message = refusal(file(scopes));
       expect(message, JSON.stringify(scopes)).toContain("issuer keycloak");
       expect(message, JSON.stringify(scopes)).toContain("environments:write");
-      expect(message, JSON.stringify(scopes)).toContain("renamed workspaces:write");
+      expect(message, JSON.stringify(scopes)).toContain("renamed sessions:own");
+    }
+  });
+
+  it("refuses the protocol 20 names at load: workspace grants are removed, workspace scopes renamed (protocol 21)", () => {
+    // Even an empty list, and beside `agents`: it is never read as no grants.
+    for (const grants of ['["{org_id}/*"]', "[]"]) {
+      const message = refusal(file({ agents: "[support]", workspaces: grants }));
+      expect(message).toContain("issuer keycloak: workspaces: removed");
+    }
+    for (const scope of ["workspaces:read", "workspaces:write", "agents:write"]) {
+      const message = refusal(file({ allowedScopes: `[sessions:own, ${scope}]` }));
+      expect(message).toContain(`${scope}: renamed sessions:own`);
     }
   });
 
@@ -195,7 +205,6 @@ describe("parseIdentityFile", () => {
       [{ keys: keysBlock([pem("rsa", { modulusLength: 1024 })]), jwks: undefined }, "keys[0]"],
       [{ keys: keysBlock([pem("ec", { namedCurve: "P-384" })]), jwks: undefined }, "keys[0]"],
       [{ subject: '"u:{sub"' }, "subject"],
-      [{ workspaces: '["{org}/../x"]' }, "workspaces"],
       [{ jwksFetch: "{ timeoutMs: 0 }" }, "jwksFetch"],
       [{ jwksFetch: "{ maxKeys: 2, every: 1 }" }, "jwksFetch"],
       [{ issuer: "urn:nylorun:tenant:tn_x" }, "issuer"],

@@ -3,13 +3,14 @@
 How a team runs Nylorun on its own machines with its own identity provider and secret store,
 and no Nylorun account. Open source verifies and enforces; it never signs anyone in, never
 manages people, and holds a person's secrets only where your app writes them: in a
-workspace's vault. Your identity provider and your secret store plug in.
+session's vault. Your identity provider and your secret store plug in.
 
 Read [Docker Compose reference](./docker-compose.md) first: it covers the Tenant's containers, the reverse proxy
 in front of the Runtime, Postgres, the gateway and the harness. This guide covers who gets in
 and where credentials come from. [`examples/self-host`](../../examples/self-host/README.md) runs
 all of it on one machine with Keycloak and oauth2-proxy, and checks
-it end to end. Upgrading from protocol 18: [below](#upgrading-from-protocol-18) and the
+it end to end. Upgrading from protocol 19 or 20: [below](#upgrading-to-protocol-21) and the
+[migration notes](../upgrading/migration.md#sessions-own-their-sandboxes-protocol-21); from protocol 18:
 [migration notes](../upgrading/migration.md#agents-sessions-and-workspaces-protocol-19); from protocol 16:
 [migration notes](../upgrading/migration.md#a-queue-per-session-protocol-17); from protocol 15:
 [migration notes](../upgrading/migration.md#agents-from-one-manifest-protocol-16-harness-api-5); from protocol 10:
@@ -21,18 +22,18 @@ earlier release: [migration notes](../upgrading/migration.md#open-source-auth-pr
 
 **One installation per trust domain.** A Runtime serves exactly one Tenant, the one its own
 Postgres database holds. Everyone the installation serves shares its agents, its
-operators and its application keys, which reach every workspace. People or teams that must not share
+operators and its application keys, which reach every session. People or teams that must not share
 those get separate installations.
 
 Open source includes:
 
 - verifying JWTs from your identity provider ([trusted issuers](#the-identity-file)), with
-  scopes, agent grants and workspace grants per issuer;
+  scopes and agent grants per issuer;
 - application keys for your servers, which act for the whole Tenant or for one person, and
   management keys for your operators' tools;
 - each person's sessions kept to that person (another person's session is a `404`);
-- workspaces, each with its own vault: one per person for their own keys (kept to them by the
-  owner guard), or one per project or team for shared ones;
+- sessions, each with its own sandbox and vault: a person's keys go only into their own
+  sessions;
 - Studio behind a sign-in proxy, for the people you give the `studio` scope.
 
 It leaves out, on purpose:
@@ -53,8 +54,8 @@ nothing depends on it (`nylorun local telemetry disable`, or `NYLORUN_TELEMETRY_
 
 The Runtime's Helm chart, [`charts/nylorun-runtime`](../../charts/nylorun-runtime/README.md),
 installs it into an [Agent Substrate](https://github.com/agent-substrate/substrate) cluster.
-Every workspace with a sandbox gets a computer: the loop runs in the harness, and commands and
-files run in the workspace's own actor, reached through the sandbox gateway and Substrate's router.
+Every session with a sandbox gets a computer: the loop runs in the harness, and commands and
+files run in the sandbox's own actor, reached through the sandbox gateway and Substrate's router.
 
 - **Stores:** Postgres and the object store are settings, a managed service or the bundled ones.
 - **Tested:** on Google Cloud (GKE, Cloud SQL, GCS); the chart's README has a GCP example values
@@ -69,7 +70,7 @@ files run in the workspace's own actor, reached through the sandbox gateway and 
 ## Front doors
 
 Every Tenant serves two APIs on one URL: the **Runtime API** (agents,
-workspaces, sessions and artifacts) for apps and people, and the **Management API**
+sessions with their sandboxes, and artifacts) for apps and people, and the **Management API**
 (`/v1/tenant/*`) for operators. There are four ways in, and an installation can use all of them:
 
 | Front door | Credential | Who it acts for |
@@ -87,7 +88,7 @@ workspaces, sessions and artifacts) for apps and people, and the **Management AP
 application key sent with one (`403 origin_rejected`).
 
 **Browsers and apps** present the token your identity provider gave the person, with
-`Nylorun-Protocol: 19` (the Runtime serves 19; the SDKs send 19). The Runtime verifies it against the identity file and takes the subject,
+`Nylorun-Protocol: 21` (the Runtime serves 21; the SDKs send 21). The Runtime verifies it against the identity file and takes the subject,
 scopes and grants from it. Nylorun mints no token and ships no browser client:
 use your provider's SDK to sign in, and put the Runtime behind a reverse proxy that answers
 [CORS](#cors-at-your-proxy). An issuer's token cannot act for anyone else: with
@@ -100,7 +101,7 @@ their token on. In front of Studio, oauth2-proxy's `--pass-access-token` sends i
 so set the issuer's `audience` to the proxy's client id and put the scope claim in ID tokens.
 
 `GET /v1/me` answers, for any of these credentials, who the Runtime takes the caller to be: the
-subject, scopes, agent grants (`agents`), workspace grants (`workspaces`) and `via` (`application:<id>`, `subject`,
+subject, scopes, agent grants (`agents`) and `via` (`application:<id>`, `subject`,
 `issuer:<name>` or `management:<id>`).
 
 ## Keys
@@ -170,7 +171,7 @@ all of them instead of one per customer. Turn it on with `NYLORUN_TENANT_CREATIO
 
 ```sh
 curl -X POST "$RUNTIME/v1/tenants" -H "Authorization: Bearer $MANAGEMENT_KEY" \
-  -H "Nylorun-Protocol: 19" -H "content-type: application/json" -d '{"name":"acme"}'
+  -H "Nylorun-Protocol: 21" -H "content-type: application/json" -d '{"name":"acme"}'
 # { "tenant": { "id": "tn_…", "name": "acme", … },
 #   "keys": { "management": "…", "application": "…" } }   # shown this once
 ```
@@ -232,9 +233,8 @@ issuers:
     jwks: https://sso.acme.dev/realms/eng/protocol/openid-connect/certs
     subject: "u:{sub}"
     scopes: { claim: nylorun_scopes }
-    allowedScopes: [agents:read, sessions:own, workspaces:read, workspaces:write, studio]
+    allowedScopes: [agents:read, sessions:own, studio]
     agents: [support]
-    workspaces: ["{org_id}/*", shared]
 ```
 
 | Field | Required | Meaning |
@@ -246,16 +246,13 @@ issuers:
 | `keys` | one of `jwks`, `keys` | 1 to 16 PEM public keys: RSA of at least 2048 bits (RS256), P-256 (ES256) or Ed25519 (EdDSA) |
 | `subject` | no, `{sub}` | The person, rendered from scalar claims (strings or numbers): `{sub}`, `u:{sub}`, `{oid}`, `{org_id}:{sub}`. It must reference a claim, may use braces only around claim names, and must render to 1–200 visible ASCII characters other than `host` and `installation`. A token missing the claim is refused. Use a stable id claim, never `email` or a username. An app server acting for the same people with `Nylorun-Subject` sends the same subject |
 | `scopes` | no, `{ claim: scope }` | Where the token's scopes come from: `{ claim: <name> }` (an array, or a space-separated string) or `{ fixed: [<scope>, …] }` (within `allowedScopes`). The default is OAuth's `scope` claim; Entra ID and Okta use `scp` |
-| `allowedScopes` | no, all but `studio` | The scopes this issuer may grant: any of `agents:read`, `sessions:own`, `workspaces:read`, `workspaces:write` and `studio`. Others in the claim are dropped. The default is all but `studio`: list `studio` explicitly to let this provider sign people in to Studio. `agents:write` and `agent-manifests:write` (protocol 18), `environments:write` (protocol 15) and `sandboxes:write` (protocol 10) stop the runtime, naming the new scope |
-| `agents` | no | The agents its tokens may open sessions on: `*`, or agent names (templates may use claims). Absent reaches no agent. An entry holding `/` stops the runtime: it is a protocol 18 grant, which belongs in `workspaces` |
-| `workspaces` | no | Workspace grant templates, each rendering to `*`, a workspace id or a prefix ending in `/*` (`users/{sub}/*` reaches `users/alice/web`, not `users/alice`). A claim used here must be one id segment (`acme`, not `acme/x`), or that grant reaches nothing. Absent reaches only the workspaces the token owns (below). A file with `agents` and no `workspaces` stops the runtime, as does an `environments` key (protocol 15) or a `sandboxes` key (protocol 10) |
+| `allowedScopes` | no, all but `studio` | The scopes this issuer may grant: any of `agents:read`, `sessions:own` and `studio`. Others in the claim are dropped. The default is all but `studio`: list `studio` explicitly to let this provider sign people in to Studio. `workspaces:read` and `workspaces:write` (protocol 19–20), `agents:write` and `agent-manifests:write` (protocol 18), `environments:write` (protocol 15) and `sandboxes:write` (protocol 10) stop the runtime, naming the new scope |
+| `agents` | no | The agents its tokens may open sessions on: `*`, or agent names (templates may use claims). Absent reaches no agent. An entry holding `/` (a protocol 18 grant) stops the runtime, as does a `workspaces` key (protocol 19–20), an `environments` key (protocol 15) or a `sandboxes` key (protocol 10) |
 
 | Scope | Allows |
 | --- | --- |
-| `sessions:own` | The person's own sessions: create, list, read, stream, message, approve, respond, cancel; and their artifacts |
+| `sessions:own` | The person's own sessions: create, list, read, stream, message, approve, respond, cancel, change and delete; their sandboxes (read, stop, reset, snapshot, restore, events) and secrets; and their artifacts |
 | `agents:read` | Reading and listing agents and their versions |
-| `workspaces:read` | Reading and listing the workspaces it reaches |
-| `workspaces:write` | Making, changing, stopping, resetting and deleting the workspaces it reaches, and writing their secrets |
 | `studio` | Signing in to Studio through a proxy (an operator scope: Studio shows the whole Tenant) |
 
 Tokens are checked like this:
@@ -280,33 +277,52 @@ Tokens are checked like this:
 - Only its expiry ends a token, and an event stream opened with it ends then too
   (`token_expired`). Keep tokens short-lived and revoke people at your identity provider.
 
-A token reaches the workspaces its `workspaces` grants name, and every workspace whose owner
-guard is its subject: the workspace a session it opens without one makes for itself, and one it
-creates outside its grants, which is guarded for it. A token never publishes agents:
-`agents:publish` is for app servers and operators, with an application key. To check a file,
-call `GET /v1/me` with a real token: it shows the subject, scopes and grants (`agents`,
-`workspaces`) the token renders to.
+A token reaches its subject's own sessions and their sandboxes, on the agents its `agents`
+grants name. A token never publishes agents: `agents:publish` is for app servers and operators,
+with an application key. To check a file, call `GET /v1/me` with a real token: it shows the
+subject, scopes and grants (`agents`) the token renders to.
+
+### Upgrading to protocol 21
+
+Protocol 21 has no workspaces: each session owns its sandbox, and a token reaches its subject's
+own sessions. A file of protocol 19 or 20 stops the runtime rather than being misread: delete the
+`workspaces` key, and the scopes `workspaces:read` and `workspaces:write` (`sessions:own` covers
+a person's sessions and their sandboxes). Before:
+
+```yaml
+    allowedScopes: [agents:read, sessions:own, workspaces:read, workspaces:write]
+    agents: ["*"]
+    workspaces: ["{org_id}/*"]
+```
+
+After:
+
+```yaml
+    allowedScopes: [agents:read, sessions:own]
+    agents: ["*"]
+```
+
+Group a person's or an organization's sessions with `metadata` instead, from your app server.
 
 ### Upgrading from protocol 18
 
-In protocol 16–18 the file's `agents` held Agent grants (ids and `p/*` prefixes). Agents are
-workspaces now, and `agents` names agents, so a protocol 18 file stops the runtime rather than
-being misread: an `agents` entry holding `/`, `agents` without `workspaces`, or a renamed scope.
-Move the grants to `workspaces`, set `agents` to the agents the issuer's tokens may use (`*` for
-all), and rename the scopes: `agents:write` is `workspaces:write`, and add `workspaces:read`
-where tokens read workspaces. Before:
+In protocol 16–18 the file's `agents` held Agent grants (ids and `p/*` prefixes). In
+protocol 21, `agents` names agents and a token reaches its subject's own sessions, so a protocol 18
+file stops the runtime rather than being misread: an `agents` entry holding `/`, or a renamed
+scope.
+Set `agents` to the agents the issuer's tokens may use (`*` for all), drop the old grants, and
+rename the scopes: `agents:write` is `sessions:own`. Before:
 
 ```yaml
     allowedScopes: [agents:read, sessions:own, agents:write]
     agents: ["{org_id}/*"]
 ```
 
-After:
+After (protocol 21):
 
 ```yaml
-    allowedScopes: [agents:read, sessions:own, workspaces:read, workspaces:write]
+    allowedScopes: [agents:read, sessions:own]
     agents: ["*"]
-    workspaces: ["{org_id}/*"]
 ```
 
 ### Discovery
@@ -319,7 +335,7 @@ With an identity file, the Runtime publishes its OAuth 2.0 protected resource me
 {
   "resource": "https://agents.acme.dev",
   "authorization_servers": ["https://sso.acme.dev/realms/eng"],
-  "scopes_supported": ["agents:read", "workspaces:read", "workspaces:write", "sessions:own"],
+  "scopes_supported": ["agents:read", "sessions:own"],
   "bearer_methods_supported": ["header"],
   "resource_name": "Nylorun Runtime API"
 }
@@ -343,12 +359,13 @@ providers can name the same person.
 In the realm (the example's is
 [`examples/self-host/keycloak/realm-nylorun.json`](../../examples/self-host/keycloak/realm-nylorun.json)):
 
-1. Create realm roles named after the scopes (`agents:read`, `sessions:own`, `workspaces:read`, `studio`) and
+1. Create realm roles named after the scopes (`agents:read`, `sessions:own`, `studio`) and
    give them to people.
 2. On your client (or a client scope it uses), add two mappers: an **Audience** mapper that
    adds the Runtime's audience (`nylorun` here) to the access token, and a **User Realm Role**
    mapper, multivalued, with the claim name `nylorun_scopes`.
-3. For workspace grants, map an attribute (or a hardcoded value) to a claim such as `org_id`.
+3. To name agents by organization, map an attribute (or a hardcoded value) to a claim such as
+   `org_id`, and use it in `agents` or `subject`.
 
 Then:
 
@@ -360,9 +377,8 @@ issuers:
     jwks: https://sso.acme.dev/realms/eng/protocol/openid-connect/certs
     subject: "u:{sub}"                           # sub is the Keycloak user id
     scopes: { claim: nylorun_scopes }            # the realm roles; roles that are not scopes are dropped
-    allowedScopes: [agents:read, sessions:own, workspaces:read, workspaces:write, studio]
+    allowedScopes: [agents:read, sessions:own, studio]
     agents: ["*"]                                # every agent
-    workspaces: ["{org_id}/*"]
 ```
 
 Set Keycloak's hostname (`KC_HOSTNAME`) so the `iss` is the same however Keycloak is reached,
@@ -370,47 +386,42 @@ and point `jwks` at an address the runtime container can reach.
 
 ## Credentials
 
-A session's MCP credentials come from the vault of the workspace the session runs in:
-the slot a server names in its agent, else the credential bound to the URL the agent names
+A session's MCP credentials come from its own vault (a subagent's, from the vault of the session
+whose sandbox it runs on): the slot a server names in its agent, else the credential bound to the URL the agent names
 ([Docker Compose reference](./docker-compose.md#mcp-servers) has the operator's whole flow:
 credential types, previews, tool settings and errors). The model credential is the Tenant's own,
 set by `nylorun start` from the project's `.env` or in Studio.
 
-### Workspaces and their secrets
+### A session's secrets
 
-Each workspace has one vault, created and deleted with it. Your app server decides who uses which
-workspace: one per person for their own keys, one per project or team for shared tool keys and MCP
-gateway keys. A key many workspaces use is written into each. A workspace a session makes for
-itself starts with an empty vault. Write them in Studio, or on the Runtime API with an
-application key:
+Each session has one vault, created and deleted with it, and it starts empty. Your app server
+writes into each session the keys it needs: a person's own keys only into that person's sessions,
+shared tool keys and MCP gateway keys into every session that uses them. Write them in Studio, or
+on the Runtime API with an application key:
 
 ```ts
 import { createClient } from "@nylorun/agents";
 
 const client = await createClient(); // NYLORUN_RUNTIME_URL + NYLORUN_SERVER_KEY, or the Project link
 // The agent triage declares the slot: "linear": { "type": "bearer", "url": "https://mcp.linear.app/mcp" }
-await client.workspaces.put("teams/support");
-await client.workspaces.secrets.put("teams/support", "linear", { value: process.env.LINEAR_TOKEN! });
-await client.createSession({ agent: "triage", workspace: "teams/support", ownerUserId: "u_7c41" });
+const session = await client.createSession({ agent: "triage", ownerUserId: "u_7c41", metadata: { team: "support" } });
+await client.secrets.put(session.id, "linear", { value: process.env.LINEAR_TOKEN! });
 ```
 
-Over HTTP that is `PUT /v1/workspaces/{id}`, then `PUT /v1/workspaces/{id}/secrets/{name}` (an
-id holding `/` is sent percent-encoded as one path segment). An application key reaches every
-workspace; acting for a person, writing one needs `workspaces:write`, and a trusted issuer's
-token reaches only the ids its issuer grants and the workspaces it owns. No call reads a secret
-back. Set `owner` on a person's workspace, so that only their sessions may run in it.
+Over HTTP that is `PUT /v1/sessions/{id}`, then `PUT /v1/sessions/{id}/secrets/{name}`. An
+application key reaches every session; acting for a person (`sessions:own`), and with a trusted
+issuer's token, only that person's own sessions. No call reads a secret back.
 
 ### Reaching a person's accounts
 
 Nylorun holds no OAuth client, refreshes no token and asks no credential resolver (protocol 10).
 A session reaches a person's tools in one of two ways, both set by the operator per server URL:
 
-- **The person's own key** (a personal access token, say) goes in their own workspace, whose
-  `owner` is them, as a `bearer` or `headers` credential bound to the server's URL. Only
-  their sessions may run in it.
+- **The person's own key** (a personal access token, say) goes in their own sessions, as a
+  `bearer` or `headers` credential bound to the server's URL.
 - **An MCP gateway** holds each person's sign-ins and refreshes them, for the servers that take
-  only a person's OAuth sign-in. Put one credential for the server's URL in each workspace
-  whose sessions use it: the gateway's key, `via` (the gateway's endpoint for that server) and an
+  only a person's OAuth sign-in. Put one credential for the server's URL in each session
+  that uses it: the gateway's key, `via` (the gateway's endpoint for that server) and an
   identity header.
   The Runtime fills that header with the session owner's subject, and leaves it out for a session
   owned by `installation`.
@@ -422,9 +433,9 @@ Before you put an MCP gateway in front of your people:
   MCP gateway know your people by that same id, and keep it stable: a renamed subject is a new
   person to it.
 - The MCP gateway trusts whoever holds its key to name any person. No call reads it back from a
-  workspace, replacing it takes a new value, and the Runtime takes the identity from the session
+  session, replacing it takes a new value, and the Runtime takes the identity from the session
   record, never from the model or a manifest. Keep the key scoped to what your agents need, and
-  give `workspaces:write` only to callers you trust to write the workspaces that hold it.
+  write it only from your app server, with an application key.
 - Check what your MCP gateway does with a request that names no one: an installation session sends
   none.
 - Every tool argument and result passes through the MCP gateway, so it is part of your installation's
@@ -541,8 +552,8 @@ their ceilings are in [Host tuning](./docker-compose.md#host-tuning).
 
 Back up two things together, and keep them apart from each other:
 
-- **Postgres**: agents, workspaces, sessions and their event record, settings, key hashes,
-  and the encrypted secrets of every vault (each workspace's and the model's).
+- **Postgres**: agents, sessions with their sandboxes and their event record, settings, key hashes,
+  and the encrypted secrets of every vault (each session's and the model's).
 - **`<Host root>/keys/`**: the vault key (`vault-kek`). Without it the stored secrets
   cannot be read; with it and the database, anyone can read them. Store its copy apart from the
   database dumps.

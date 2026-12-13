@@ -6,7 +6,7 @@
  * summarize the history before it (`turn.start.compact`), so the new version starts from a summary
  * of the work rather than the old version's steps.
  *
- * The workspace's sandbox follows the version as when a session opens (`pointWorkspace`). When
+ * The session's sandbox follows the version as when a session opens (`pointSandbox`). When
  * another session's turn holds it on other settings, or the turn's message asked for a variant the
  * new version doesn't allow, the turn runs on the version the session keeps, `turn.version_kept`
  * says why, and the move stays asked for.
@@ -23,7 +23,8 @@ import { harnessOf, lockedSession, type Session, type SessionAccess, type Tenant
 import { fail, HttpError } from "./http.js";
 import { sessionView, versionOf, versionPinOf } from "./session-open.js";
 import { agentModelOf } from "./session-model.js";
-import { pointWorkspace } from "./workspace-sandbox.js";
+import { pointSandbox } from "./session-sandbox.js";
+import { wakeForTurn } from "./agents.js";
 
 /**
  * Asks session `id` to move to `ref` (`name@n`, a version of the agent it runs) at its next
@@ -108,9 +109,11 @@ export async function moveAskedAgent(
   const workspace = workspaceId === undefined ? undefined : await t.environment(workspaceId, { lock: true });
   if (workspace) {
     try {
-      await pointWorkspace(ctx, t, workspace, { id: s.id }, pin.runtime);
+      const pointed = await pointSandbox(ctx, t, workspace, { id: s.id }, pin.runtime);
+      // The turn's checks woke the sandbox on the old settings; a repoint stopped it, so it wakes again on the new.
+      if (pin.runtime.kind !== "none") await wakeForTurn(t, pointed, ctx);
     } catch (error) {
-      if (error instanceof HttpError && error.rejection.code === "workspace_sandbox_mismatch")
+      if (error instanceof HttpError && error.rejection.code === "sandbox_mismatch")
         return kept("sandbox_busy", `${error.message} This turn runs on ${from.name}@${from.version}; a later turn moves.`);
       throw error;
     }

@@ -1,16 +1,19 @@
 /**
  * The tabs beside a session's chat, one per kind of data and the same for agent and workflow
- * sessions (protocol 19): Agent (the version it pinned, and the workspace it runs in), Files (its
- * workspace's files, or its own), Events (what happened) and Usage (what it cost). Each tab but
+ * sessions (protocol 21): Agent (the version it pinned, and the sandbox it runs on), Files (its
+ * sandbox's files, or its own), Events (what happened) and Usage (what it cost). Each tab but
  * Usage has views; a workflow adds Progress and Iterations to Events. `?inspector=` names the tab
  * and `?view=` its view.
  */
 
 export type InspectorTab = "agent" | "files" | "events" | "usage";
-/** The Agent tab's views: the agent version the session pinned, and the workspace it runs in. */
-export type AgentTabView = "version" | "workspace";
-/** The Files tab's views: its workspace's files (every session's in it), and the session's own. */
-export type FilesTabView = "workspace" | "session";
+/** The Agent tab's views: the agent version the session pinned, and the sandbox it runs on. */
+export type AgentTabView = "version" | "sandbox";
+/**
+ * The Files tab's views: its sandbox's files (its own, its subagents' and its flows'), and the
+ * session's own.
+ */
+export type FilesTabView = "sandbox" | "session";
 /**
  * The Events tab's views: the log, a turn's trace, and a workflow's `progress` and
  * `iterations`.
@@ -31,8 +34,8 @@ export function defaultEventsView(isWorkflow: boolean): EventsTabView {
 
 /**
  * Where `?inspector=` and `?view=` put the inspector. The names before keep working: `manifest`
- * is Agent (its `declared` view the version, `deployed` the workspace), `environment` is Agent's
- * workspace, `record` and `artifacts` are Files, `tree` and `iterations` are Events' workflow
+ * is Agent (its `declared` view the version, `deployed` and `workspace` the sandbox), `environment`
+ * is Agent's sandbox, `record` and `artifacts` are Files, `tree` and `iterations` are Events' workflow
  * views. Anything else opens Events.
  */
 export function inspectorPlace(
@@ -43,18 +46,18 @@ export function inspectorPlace(
   const place: InspectorPlace = {
     tab: "events",
     agentView: "version",
-    filesView: "workspace",
+    filesView: "sandbox",
     eventsView: defaultEventsView(isWorkflow),
   };
   switch (asked) {
     case "agent":
     case "manifest":
       place.tab = "agent";
-      if (view === "workspace" || view === "deployed") place.agentView = "workspace";
+      if (view === "sandbox" || view === "workspace" || view === "deployed") place.agentView = "sandbox";
       break;
     case "environment":
       place.tab = "agent";
-      place.agentView = "workspace";
+      place.agentView = "sandbox";
       break;
     case "files":
     case "record":

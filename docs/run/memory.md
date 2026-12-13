@@ -12,6 +12,6 @@ version that uses memory keeps its history, and its next turn is refused with
 
 What to do instead: remove `memory` from the agent (or `nylorun-memory` from its plugins),
 publish it again, and open new sessions on the new version. To keep notes across sessions,
-have the agent write them as files on a shared [workspace's](workspaces.md) `/workspace` disk,
+have the agent write them as files on its `/workspace` disk and open the next session on a [copy of it](sandboxes.md#start-from-another-sessions-disk),
 or give it an MCP server that stores them. See
 [Migration notes](../upgrading/migration.md#memory-and-triggers-refused-in-new-versions).

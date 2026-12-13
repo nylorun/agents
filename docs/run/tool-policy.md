@@ -62,7 +62,7 @@ npx nylorun tenant tool-policy put tool-policy.json
 | `server` | An MCP server's name, as the agent declares it (in `mcp.json` or `.mcp({...})`). `*` matches any run of characters.                                                                                            |
 | `tool`   | The tool's own name on its server. The name the model knows a tool by (`server__tool`) never matches, and a `tool` containing `__` is refused with `400`. `*` matches any run of characters.                   |
 | `kind`   | `mcp`. Rarely needed: every call the policy decides is an MCP call.                                                                                                                                            |
-| `agent`  | The agent that makes the call: the session's agent by its name, which also matches its subagents' calls, or a [subagent's](../build/subagents.md) id. Never a workspace id. `*` matches any run of characters. |
+| `agent`  | The agent that makes the call: the session's agent by its name, which also matches its subagents' calls, or a [subagent's](../build/subagents.md) id. Never a sandbox id. `*` matches any run of characters. |
 | `when`   | Fields of the call's input by dotted path, such as `customer.tier`, each with a test: `equals`, `in`, `gt`, `gte`, `lt`, `lte`, or `matches` (a regular expression). Every test a field sets must hold.        |
 | `reason` | Shown with a held or denied call, to the person and to the model. Without one, the Runtime describes the rule.                                                                                                 |
 
@@ -105,7 +105,7 @@ becomes
 
 Through an MCP gateway that puts a prefix before each tool name it lists, such as LiteLLM's
 `github-create_issue`, a rule still names the server's own tool (`create_issue`) once the
-credential in the workspace's vault sets the gateway's `toolPrefix`. See
+credential in the session's vault sets the gateway's `toolPrefix`. See
 [Gateway tool prefix](credentials.md#gateway-tool-prefix).
 
 ### What each effect does
@@ -160,7 +160,7 @@ as `server / tool` (and "as `<toolName>`", the model's name), why it is held, an
 | Call                                                                                                           | Decided by the policy                                                             |
 | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Remote MCP server tools, deferred ones run through `tool_call` included                                        | Yes                                                                               |
-| Sandbox tools (`bash`, `read`, `write`, …)                                                                     | No. Their network side is the workspace's egress, in [its events](workspaces.md). |
+| Sandbox tools (`bash`, `read`, `write`, …)                                                                     | No. Their network side is the sandbox's egress, in [its events](sandboxes.md#events). |
 | The harness's own tools (`read_artifact`, `save_artifact`, `load_skill`, `read_skill_resource`, `tool_search`) | No                                                                                |
 | A [custom harness's](../build/harness.md#tools-of-your-own) own tools                                          | No. They run in the harness's own process.                                        |
 

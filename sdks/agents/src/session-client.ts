@@ -30,10 +30,12 @@ import {
   type LiveEvent,
   type MessagePart,
   type SessionCommand,
+  type SandboxComputer,
+  type SessionView as CoreSessionView,
 } from "@nylorun/core/contracts";
 import { SessionsReadClient } from "./reads.js";
 import { AccessClient } from "./access.js";
-import { WorkspacesClient } from "./workspaces.js";
+import { SandboxesClient, SessionSecretsClient } from "./sandboxes.js";
 import { AgentDefinitionsClient, type AgentSource } from "./agent-definitions.js";
 import { ArtifactsClient } from "./artifacts.js";
 import { FilesClient } from "./files.js";
@@ -76,8 +78,8 @@ export interface SessionView {
   id: string;
   /** The agent version it pinned when it opened; `null` for a session closed before it could pin one. */
   agent: SessionAgent | null;
-  /** The workspace it runs in. */
-  workspace: string;
+  /** The session whose sandbox it runs on: its own id, or its root's for a subagent or a flow's session. */
+  sandboxOf: string;
   metadata: Record<string, string>;
   ownerUserId: string;
   status: string;
@@ -103,11 +105,17 @@ export interface CreateSessionOptions {
    */
   agent: string;
   /**
-   * Where it runs (`client.workspaces`): a workspace id, or a session id meaning that session's
-   * workspace, with its sandbox and its vault's credentials. Default: a workspace of its own
-   * (`keep: false`), deleted with its last session. Fixed once the session exists.
+   * `true` keeps the session and its sandbox past the Tenant's retention (`patchSession` changes
+   * it). Default `false`.
    */
-  workspace?: string;
+  keep?: boolean;
+  /**
+   * Start its sandbox's disk as a copy of another session's disk version (`version`: a number,
+   * or `latest`; Host feature `environment-disk-versions`).
+   */
+  from?: { session: string; version: number | "latest" };
+  /** The session's own computer settings (`SandboxComputer`), in place of its agent version's. */
+  computer?: SandboxComputer;
   metadata?: Record<string, string>;
   /** Whose session it is. Required of a client acting for a person; an application key's default is `application`. */
   ownerUserId?: string;
@@ -123,17 +131,15 @@ export interface CreateSessionOptions {
   message?: string;
   requestId?: string;
 }
-/** Which sessions `listSessions` answers: those of the agent, in the workspace, with the status and every metadata entry given. */
+/** Which sessions `listSessions` answers: those of the agent, with the status and every metadata entry given. */
 export interface SessionFilter {
   /** The agent's name. */
   agent?: string;
-  workspace?: string;
   status?: string;
   metadata?: Readonly<Record<string, string>>;
 }
 function sessionQuery(filter: SessionFilter, query = new URLSearchParams()): URLSearchParams {
   if (filter.agent !== undefined) query.set("agent", filter.agent);
-  if (filter.workspace !== undefined) query.set("workspace", filter.workspace);
   if (filter.status !== undefined) query.set("status", filter.status);
   for (const [key, value] of Object.entries(filter.metadata ?? {})) query.set(`metadata.${key}`, value);
   return query;
@@ -185,11 +191,15 @@ export class AgentsClient {
     return new AgentDefinitionsClient(this.transport);
   }
   /**
-   * Workspaces (protocol 19), where sessions run: `put` one by id (create or find), write its
-   * `secrets`, `list` them, `stop`, `reset` or `delete` one.
+   * Each session's sandbox (protocol 21), by session id: read it, change its computer, follow its
+   * events, `stop`, `reset`, `snapshot` and `restore` it.
    */
-  get workspaces(): WorkspacesClient {
-    return new WorkspacesClient(this.transport);
+  get sandboxes(): SandboxesClient {
+    return new SandboxesClient(this.transport);
+  }
+  /** Each session's secrets (protocol 21), by session id: write them before a turn needs them. */
+  get secrets(): SessionSecretsClient {
+    return new SessionSecretsClient(this.transport);
   }
   /** File artifacts: upload, list, download with Range, capability links (protocol 6). */
   get artifacts(): ArtifactsClient {
@@ -206,7 +216,7 @@ export class AgentsClient {
   get sessions(): SessionsReadClient {
     return new SessionsReadClient(this.transport);
   }
-  /** The sessions this client reaches, of the agent, in the workspace, with the status and metadata given. */
+  /** The sessions this client reaches, of the agent, with the status and metadata given. */
   async listSessions(options: SessionFilter & { signal?: AbortSignal } = {}): Promise<ListSessionsResponse> {
     const search = sessionQuery(options).toString();
     return ListSessionsResponseSchema.parse(
@@ -214,16 +224,17 @@ export class AgentsClient {
     );
   }
   /**
-   * Opens a session on an agent (`PUT /v1/sessions/{id}`): in `workspace`, or in a workspace of
-   * its own. With `message`, it then sends it, starting the session's first turn. Answers the
-   * session's client.
+   * Opens a session on an agent (`PUT /v1/sessions/{id}`), with a sandbox of its own. With
+   * `message`, it then sends it, starting the session's first turn. Answers the session's client.
    */
   async createSession(options: CreateSessionOptions): Promise<SessionClient> {
     const sessionId = options.id ?? id();
     await this.transport.json(`/v1/sessions/${segment(sessionId)}`, "PUT", {
       requestId: options.requestId ?? id(),
       agent: options.agent,
-      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+      ...(options.keep === undefined ? {} : { keep: options.keep }),
+      ...(options.from === undefined ? {} : { from: options.from }),
+      ...(options.computer === undefined ? {} : { computer: options.computer }),
       ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
       ...(options.ownerUserId === undefined ? {} : { ownerUserId: options.ownerUserId }),
       ...(options.info ? { info: options.info } : {}),
@@ -243,6 +254,17 @@ export class AgentsClient {
     return DeleteSessionsResponseSchema.parse(
       await this.transport.json(`/v1/sessions?${query}`, "DELETE", undefined, options.signal),
     );
+  }
+  /**
+   * Changes a session (`PATCH /v1/sessions/{id}`): `metadata` replaces its metadata, and `keep`
+   * keeps it and its sandbox past the Tenant's retention.
+   */
+  async patchSession(
+    sessionId: string,
+    patch: { metadata?: Record<string, string>; keep?: boolean },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<CoreSessionView> {
+    return this.transport.json(`/v1/sessions/${segment(sessionId)}`, "PATCH", { requestId: id(), ...patch }, options.signal);
   }
   session(sessionId: string): SessionClient {
     return new SessionClient(this.transport, sessionId);
@@ -674,15 +696,8 @@ export { SSEIdleTimeoutError, SSEStreamClosedError, SSE_MAX_EMPTY_CONNECTIONS } 
 export type { Destination, IncompatibleReason } from "./http.js";
 export type { LiveEvent } from "@nylorun/core/contracts";
 export { AccessClient } from "./access.js";
-export { WorkspaceSecretsClient, WorkspacesClient, runtimeFiles } from "./workspaces.js";
-export type {
-  RuntimeFileBytes,
-  WorkspaceFilter,
-  WorkspaceInput,
-  WorkspacePatch,
-  WorkspaceSecretInput,
-  WorkspaceSecretRouting,
-} from "./workspaces.js";
+export { SandboxesClient, SessionSecretsClient, runtimeFiles } from "./sandboxes.js";
+export type { RuntimeFileBytes, SandboxPatch, SecretInput, SecretRouting } from "./sandboxes.js";
 export { AgentDefinitionsClient, ManifestGapsError, agentManifest, requirementGaps } from "./agent-definitions.js";
 export { AGENT_FOLDER_FILE, FolderError, FolderInvalidError, diagnosticLine } from "./folder.js";
 export type { PackedFolder } from "./folder.js";

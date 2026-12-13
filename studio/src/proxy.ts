@@ -3,10 +3,13 @@ import { Readable } from "node:stream";
 import { AGENT_FOLDER_MEDIA_TYPE, PROTOCOL_HEADER, PROTOCOL_VERSION, RUNTIME_LIMIT_DEFAULTS } from "@nylorun/agents";
 
 const LOCAL_OWNER = "local-developer";
-/** What an agent version's tools would get from a workspace's vault. */
+/** What an agent version's tools would get from a session's secrets. */
 const COVERAGE = "/v1/tenant/credential-coverage";
-/** One workspace (protocol 19): its id is one percent-encoded path segment. */
-const WORKSPACE = String.raw`/v1/workspaces/[^/]+`;
+/** One session (protocol 21): its id is one percent-encoded path segment. */
+const SESSION = String.raw`/v1/sessions/[^/]+`;
+/** A session's own sandbox, and its secrets. */
+const SANDBOX = `${SESSION}/sandbox`;
+const SECRETS = `${SESSION}/secrets`;
 /** The agents (protocol 19, definitions), and one by its name. */
 const AGENTS = "/v1/agents";
 const AGENT = String.raw`/v1/agents/[^/]+`;
@@ -19,16 +22,15 @@ const matches = (pattern: string, path: string) =>
   new RegExp(`^${pattern}$`).test(path);
 
 /**
- * Resource reads on the Runtime API: the workspaces (with state, keep and metadata filters, and
- * pages), one workspace, its lifecycle events, its disk versions and its secrets' names, types and
- * bindings (never a value); and the agents, one agent, its versions and one version, a version's
+ * Resource reads on the Runtime API: a session's sandbox, its events and its disk versions, and
+ * its secrets' names, types and bindings (never a value); and the agents, one agent, its versions and one version, a version's
  * source (its files, and one file) and the changes between two versions' sources.
  */
 function isResourceRead(method: string, path: string): boolean {
   return (
     method === "GET" &&
-    (path === "/v1/workspaces" ||
-      matches(`${WORKSPACE}(?:/events|/versions|/secrets(?:/[^/]+)?)?`, path) ||
+    (matches(`${SANDBOX}(?:/events|/versions)?`, path) ||
+      matches(`${SECRETS}(?:/[^/]+)?`, path) ||
       path === AGENTS ||
       matches(`${AGENT}(?:/versions(?:/[1-9]\\d*)?)?`, path) ||
       matches(`${AGENT_SOURCE}(?:/files/[^/]+)?`, path) ||
@@ -51,26 +53,25 @@ function jsonMediaType(method: string, path: string, contentType: string | undef
 }
 
 /**
- * Resource writes on the Runtime API: create a workspace or change its metadata, `keep` and
- * owner (`PUT`, `PATCH`), stop or reset its sandbox, keep or restore a version of its disk,
- * delete it or one of its disk versions, write or delete one of its secrets; publish an agent
- * (never delete one); and delete a session.
+ * Resource writes on the Runtime API: change a session's metadata and `keep` (`PATCH`) or its
+ * sandbox's computer settings, stop or reset its sandbox, keep or restore a version of its disk,
+ * delete one of its disk versions, write or delete one of its secrets; publish an agent (never
+ * delete one); and delete a session.
  */
 function isResourceWrite(method: string, path: string): boolean {
   return (
-    (method === "PUT" && matches(`${WORKSPACE}(?:/secrets/[^/]+)?`, path)) ||
-    (method === "PATCH" && matches(WORKSPACE, path)) ||
+    (method === "PUT" && matches(`${SECRETS}/[^/]+`, path)) ||
+    (method === "PATCH" && matches(`${SESSION}(?:/sandbox)?`, path)) ||
     isAgentPublish(method, path) ||
-    (method === "POST" && matches(`${WORKSPACE}/(?:stop|reset|snapshot|restore)`, path)) ||
-    (method === "DELETE" && matches(`${WORKSPACE}(?:/secrets/[^/]+|/versions/[1-9]\\d*)?`, path)) ||
-    (method === "DELETE" && matches(String.raw`/v1/sessions/[^/]+`, path))
+    (method === "POST" && matches(`${SANDBOX}/(?:stop|reset|snapshot|restore)`, path)) ||
+    (method === "DELETE" && matches(`${SESSION}(?:/secrets/[^/]+|/sandbox/versions/[1-9]\\d*)?`, path))
   );
 }
 
 /**
  * Management API checks Studio's key makes as itself: a preview of the tools behind a URL
- * (`POST /v1/tenant/mcp/preview`), which may send a workspace's credential, and an agent's
- * credential coverage in a workspace (`POST /v1/tenant/credential-coverage`), which reads no secret.
+ * (`POST /v1/tenant/mcp/preview`), which may send a session's credential, and an agent's
+ * credential coverage in a session (`POST /v1/tenant/credential-coverage`), which reads no secret.
  */
 function isManagementCheck(method: string, path: string): boolean {
   return (
@@ -265,9 +266,7 @@ export async function proxyRuntime(
     };
     const name = incoming.searchParams.get("name");
     const sessionId = incoming.searchParams.get("sessionId");
-    const workspace = incoming.searchParams.get("workspace");
-    if (!name || (sessionId ? workspace : !workspace))
-      return refuse(400, "An upload names its file (name) and its session (sessionId) or its workspace (workspace)");
+    if (!name || !sessionId) return refuse(400, "An upload names its file (name) and its session (sessionId)");
     const declared = request.headers["content-length"];
     if (declared === undefined || !/^\d+$/.test(declared))
       return refuse(411, "An upload needs a Content-Length");
@@ -275,11 +274,8 @@ export async function proxyRuntime(
     const limit = options.maxUploadBytes ?? Number.POSITIVE_INFINITY;
     if (length > limit)
       return refuse(413, `A file can be at most ${limit} bytes`);
-    // Only into a session or workspace that exists: Studio's key could otherwise make
-    // Tenant-wide artifacts.
-    const owner = sessionId
-      ? `/v1/sessions/${encodeURIComponent(sessionId)}`
-      : `/v1/workspaces/${encodeURIComponent(workspace!)}`;
+    // Only into a session that exists: Studio's key could otherwise make Tenant-wide artifacts.
+    const owner = `/v1/sessions/${encodeURIComponent(sessionId)}`;
     try {
       const session = await fetch(
         `${options.runtimeUrl}${owner}`,
@@ -295,13 +291,12 @@ export async function proxyRuntime(
         },
       );
       await session.body?.cancel().catch(() => {});
-      if (session.status === 404) return refuse(404, sessionId ? "Session not found" : "Workspace not found");
-      if (!session.ok)
-        return refuse(session.status, `The upload's ${sessionId ? "session" : "workspace"} could not be read`);
+      if (session.status === 404) return refuse(404, "Session not found");
+      if (!session.ok) return refuse(session.status, "The upload's session could not be read");
     } catch {
       return refuse(502, "Runtime is unavailable");
     }
-    search = `?${new URLSearchParams(sessionId ? { name, sessionId } : { name, workspace: workspace! })}`;
+    search = `?${new URLSearchParams({ name, sessionId })}`;
     body = countedBody(request, limit, () => {
       uploadTooLarge = true;
     });
@@ -373,8 +368,7 @@ export async function proxyRuntime(
         ...(value.file === undefined ? {} : { file: value.file }),
       };
     } else if (write && method === "PUT")
-      // Studio's sessions are its local developer's; a workspace's owner guard is the operator's
-      // to set, so workspace writes pass as they are.
+      // Studio's sessions are its local developer's.
       value.ownerUserId = LOCAL_OWNER;
     else if (write && !["message", "cancel"].includes(value.type))
       return fail(

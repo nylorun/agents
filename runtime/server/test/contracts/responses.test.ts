@@ -12,13 +12,13 @@ import type { ZodType } from "zod";
 import {
   ERROR_CODES,
   AcceptedResponseSchema,
-  AgentDiskVersionsSchema,
+  SandboxDiskVersionsSchema,
   AgentManifestPlanSchema,
   AgentManifestVersionsSchema,
   AgentManifestViewSchema,
   CredentialCoverageSchema,
   DeleteAgentManifestResponseSchema,
-  DeleteWorkspaceResponseSchema,
+  DeleteSessionResponseSchema,
   DeletedResponseSchema,
   AgentSecretViewSchema,
   HealthResponseSchema,
@@ -26,10 +26,9 @@ import {
   ModelInputsViewSchema,
   HostModelViewSchema,
   JwksSchema,
-  ListWorkspaceEventsResponseSchema,
+  ListSandboxEventsResponseSchema,
   ListAgentManifestsResponseSchema,
   ListAgentSecretsResponseSchema,
-  ListWorkspacesResponseSchema,
   ListProvidersResponseSchema,
   ListSessionsResponseSchema,
   MeResponseSchema,
@@ -45,8 +44,7 @@ import {
   ModelUsageTotalsSchema,
   ModelBudgetsSchema,
   TenantStatusSchema,
-  WorkspacePageSchema,
-  WorkspaceViewSchema,
+  SandboxViewSchema,
 } from "@nylorun/core/contracts";
 import { Agent } from "@nylorun/core/define";
 import {
@@ -75,7 +73,7 @@ let computers: LocalComputers;
 
 function app(extra: Record<string, string> = {}): Record<string, string> {
   return {
-    "nylorun-protocol": "20",
+    "nylorun-protocol": "21",
     authorization: `Bearer ${rt.applicationKey}`,
     ...extra,
   };
@@ -83,7 +81,7 @@ function app(extra: Record<string, string> = {}): Record<string, string> {
 
 /** The Management API's key (protocol 8): every `/v1/tenant/*` route takes it alone. */
 function management(): Record<string, string> {
-  return { "nylorun-protocol": "20", authorization: `Bearer ${rt.managementKey}` };
+  return { "nylorun-protocol": "21", authorization: `Bearer ${rt.managementKey}` };
 }
 
 /** Sends the request and returns its body, which must parse to itself with `schema`. */
@@ -137,7 +135,7 @@ it("Host answers", async () => {
   expect(ready.harness).toEqual({ mode: "in-process", connected: expect.any(Number) });
 });
 
-it("agents, workspaces and sessions", async () => {
+it("agents, sessions and their sandboxes", async () => {
   const bot = Agent({ id: "bot", name: "Bot", description: "Helps" }).build();
   await answer(AgentManifestPlanSchema, "PUT", "/v1/agents/bot?dryRun=true", { body: manifestOf(bot) });
   await answer(SaveAgentManifestResponseSchema, "PUT", "/v1/agents/bot", { body: manifestOf(bot) });
@@ -154,24 +152,18 @@ it("agents, workspaces and sessions", async () => {
   await answer(AgentManifestVersionsSchema, "GET", "/v1/agents/bot/versions");
   await answer(DeleteAgentManifestResponseSchema, "DELETE", "/v1/agents/spare");
 
-  await answer(WorkspaceViewSchema, "PUT", "/v1/workspaces/env", {
-    body: { requestId: "env", metadata: { team: "a" } },
-  });
-  await answer(ListWorkspacesResponseSchema, "GET", "/v1/workspaces");
-  await answer(WorkspacePageSchema, "GET", "/v1/workspaces?limit=1");
-
   await answer(SessionViewSchema, "PUT", "/v1/sessions/s1", {
     body: { requestId: "s1", agent: "bot", ownerUserId: "app:ann" },
   });
   await answer(SessionViewSchema, "PUT", "/v1/sessions/sb", {
-    body: { requestId: "sb", agent: "box@1", workspace: "env", ownerUserId: "app:ann" },
+    body: { requestId: "sb", agent: "box@1", ownerUserId: "app:ann", metadata: { team: "a" } },
   });
   await answer(AcceptedResponseSchema, "POST", "/v1/sessions/s1/commands", {
     body: { type: "message", requestId: "m1", idempotencyKey: "m1", content: "Hello" },
   });
   await answer(SessionViewSchema, "GET", "/v1/sessions/s1");
   expect(await answer(SessionViewSchema, "GET", "/v1/sessions/sb")).toMatchObject({
-    workspace: "env",
+    metadata: { team: "a" },
     agent: { name: "box", version: 1 },
   });
   await answer(SessionManifestViewSchema, "GET", "/v1/sessions/sb/manifest");
@@ -181,13 +173,15 @@ it("agents, workspaces and sessions", async () => {
     body: { command: "echo hello" },
   });
   expect(outcome.kind).toBe("completed");
-  expect(await answer(WorkspaceViewSchema, "GET", "/v1/workspaces/env")).toMatchObject({
-    sandboxAgent: { name: "box", version: 1 },
+  expect(await answer(SandboxViewSchema, "GET", "/v1/sessions/sb/sandbox")).toMatchObject({
+    agent: { name: "box", version: 1 },
     kind: "pod",
   });
-  await answer(ListWorkspacesResponseSchema, "GET", "/v1/workspaces?metadata.team=a");
-  await answer(ListWorkspaceEventsResponseSchema, "GET", "/v1/workspaces/env/events");
-  await answer(AgentDiskVersionsSchema, "GET", "/v1/workspaces/env/versions");
+  await answer(SandboxViewSchema, "PATCH", "/v1/sessions/sb/sandbox", { body: { computer: { env: { MODE: "test" } } } });
+  await answer(SessionViewSchema, "PATCH", "/v1/sessions/sb", { body: { metadata: { team: "b" }, keep: true } });
+  await answer(ListSessionsResponseSchema, "GET", "/v1/sessions?metadata.team=b");
+  await answer(ListSandboxEventsResponseSchema, "GET", "/v1/sessions/sb/sandbox/events");
+  await answer(SandboxDiskVersionsSchema, "GET", "/v1/sessions/sb/sandbox/versions");
 });
 
 it("Tenant settings", async () => {
@@ -308,11 +302,11 @@ it("the Tenant's sandbox settings: GET's config puts back unchanged, and engine.
   }
 });
 
-it("workspace secrets and credential coverage", async () => {
-  await answer(WorkspaceViewSchema, "PUT", "/v1/workspaces/keys", {
-    body: { requestId: "keys" },
+it("session secrets and credential coverage", async () => {
+  await answer(SessionViewSchema, "PUT", "/v1/sessions/keys", {
+    body: { requestId: "keys", agent: "bot", ownerUserId: "app:ann" },
   });
-  const base = "/v1/workspaces/keys/secrets";
+  const base = "/v1/sessions/keys/secrets";
   await answer(AgentSecretViewSchema, "PUT", `${base}/GITHUB_TOKEN`, {
     body: {
       requestId: "secret",
@@ -345,16 +339,16 @@ it("workspace secrets and credential coverage", async () => {
   await answer(AgentSecretViewSchema, "GET", `${base}/api`);
   await answer(AgentSecretViewSchema, "GET", `${base}/GITHUB_TOKEN`);
   await answer(CredentialCoverageSchema, "POST", "/v1/tenant/credential-coverage", {
-    body: { requestId: "coverage", agent: "bot", workspace: "keys" },
+    body: { requestId: "coverage", agent: "bot", session: "keys" },
   });
   await answer(DeletedResponseSchema, "DELETE", `${base}/api`);
-  await answer(DeleteWorkspaceResponseSchema, "DELETE", "/v1/workspaces/keys");
+  await answer(DeleteSessionResponseSchema, "DELETE", "/v1/sessions/keys");
 });
 
-it("access: signing keys, public keys, and the caller and workspace list for an issuer token", async () => {
+it("access: signing keys, public keys, and the caller and session list for an issuer token", async () => {
   const token = await issuer.sign("app:ann", "sessions:own agents:read");
   await answer(MeResponseSchema, "GET", "/v1/me", { headers: app({ authorization: `Bearer ${token}` }) });
-  await answer(ListWorkspacesResponseSchema, "GET", "/v1/workspaces", {
+  await answer(ListSessionsResponseSchema, "GET", "/v1/sessions", {
     headers: app({ authorization: `Bearer ${token}` }),
   });
   await answer(JwksSchema, "GET", "/v1/access/jwks");

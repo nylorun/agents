@@ -3,11 +3,10 @@
 # Tenant with identity.yaml, plus this directory's Compose stack. Needs bash, curl and node.
 #
 #   1. Keycloak signs ben (a member) and ada (with the studio scope) in.
-#   2. ben's token is a trusted issuer's: GET /v1/me renders its subject, scopes, agents and
-#      workspace grants.
+#   2. ben's token is a trusted issuer's: GET /v1/me renders its subject, scopes and agent grants.
 #   3. A backend's operator key acts for any subject (Nylorun-Subject); browsers cannot use it.
-#   4. ben's token sees only ben's sessions and the workspaces his grant reaches, and reaches no
-#      Management API route.
+#   4. ben's token sees only ben's sessions and their sandboxes, and reaches no Management API
+#      route.
 #   5. Studio, through oauth2-proxy, admits ada (studio scope) and refuses ben.
 #
 # Environment (defaults match compose.yaml): NYLORUN_TENANT (selfhost), NYLORUN_CLI (npx --yes
@@ -81,15 +80,14 @@ rt GET /v1/me "$BEN"
 expect 200 "GET /v1/me with ben's token (is identity.yaml in the Host root, and the Tenant restarted?)"
 check 'v.via === "issuer:keycloak"' "ben's token is issuer keycloak's"
 check 'v.subject.startsWith("u:")' "ben's subject is u:<sub>"
-check 'v.scopes.includes("sessions:own") && v.scopes.includes("workspaces:read") && !v.scopes.includes("studio")' \
-  "ben holds sessions:own and workspaces:read, not studio"
+check 'v.scopes.includes("sessions:own") && v.scopes.includes("agents:read") && !v.scopes.includes("studio")' \
+  "ben holds sessions:own and agents:read, not studio"
 check 'JSON.stringify(v.agents) === JSON.stringify(["*"])' "ben may open sessions on every agent"
-check 'JSON.stringify(v.workspaces) === JSON.stringify(["acme/*"])' "ben reaches only the workspaces acme/*"
 BEN_SUBJECT=$(body | js 'v.subject')
 rt GET /v1/me "$ADA"
 expect 200 "GET /v1/me with ada's token"
 check 'v.scopes.includes("studio")' "ada holds studio"
-pass "GET /v1/me: ben is $BEN_SUBJECT with sessions:own, workspaces:read and the workspaces acme/*; ada has studio"
+pass "GET /v1/me: ben is $BEN_SUBJECT with sessions:own and agents:read on every agent; ada has studio"
 
 rt GET /v1/me "$BEN" -H "Origin: http://localhost:5173"
 expect 200 "ben's token from a browser (Origin)"
@@ -104,20 +102,13 @@ rt GET /v1/me "$KEY" -H "Origin: http://localhost:5173"
 expect 403 "the operator key from a browser"
 check 'v.code === "origin_rejected"' "the operator key from a browser is origin_rejected"
 
-# An agent with no runtime section (kind none: no sandbox), and two workspaces, one inside ben's
-# grant (acme/*) and one outside it.
+# An agent with no runtime section (kind none: no sandbox).
 AGENT=self-host-smoke
 rt PUT "/v1/agents/$AGENT" "$KEY" -H "content-type: application/json" -d "$(json_of '{
   requestId: a[0], manifestSchemaVersion: 8, name: a[1],
   harness: { instructions: ["Answer in one sentence."] } }' "agent-$RUN" "$AGENT")"
 expect 200 "PUT /v1/agents/$AGENT with the operator key"
-WORKSPACE="acme/smoke-$RUN"
-for workspace in "$WORKSPACE" "other/smoke-$RUN"; do
-  rt PUT "/v1/workspaces/${workspace/\//%2F}" "$KEY" -H "content-type: application/json" \
-    -d "$(json_of '{ requestId: a[0] }' "workspace-$workspace-$RUN")"
-  expect 200 "PUT /v1/workspaces/$workspace with the operator key"
-done
-pass "the operator key published the agent $AGENT and made the workspaces acme/smoke-$RUN and other/smoke-$RUN"
+pass "the operator key published the agent $AGENT"
 
 OWN="smoke-$RUN-ben"
 OTHER="smoke-$RUN-other"
@@ -127,10 +118,10 @@ for pair in "$OWN|$BEN_SUBJECT" "$OTHER|$OTHER_SUBJECT"; do
   subject=${pair#*|}
   rt PUT "/v1/sessions/$id" "$KEY" -H "Nylorun-Subject: $subject" -H "Nylorun-Scopes: sessions:own" \
     -H "content-type: application/json" \
-    -d "$(json_of '{ requestId: a[0], agent: a[1], workspace: a[2], ownerUserId: a[3] }' "$id" "$AGENT" "$WORKSPACE" "$subject")"
-  expect 200 "PUT /v1/sessions/$id on $AGENT in $WORKSPACE for $subject with the operator key"
+    -d "$(json_of '{ requestId: a[0], agent: a[1], ownerUserId: a[2] }' "$id" "$AGENT" "$subject")"
+  expect 200 "PUT /v1/sessions/$id on $AGENT for $subject with the operator key"
 done
-pass "the operator key opened a session on $AGENT in $WORKSPACE for $BEN_SUBJECT and one for $OTHER_SUBJECT"
+pass "the operator key opened a session on $AGENT for $BEN_SUBJECT and one for $OTHER_SUBJECT"
 
 # 4. ben sees only his own sessions.
 rt GET /v1/sessions "$BEN"
@@ -143,16 +134,13 @@ expect 404 "another person's session with ben's token"
 rt PUT "/v1/sessions/smoke-$RUN-steal" "$BEN" -H "content-type: application/json" \
   -d "$(json_of '{ requestId: a[0], agent: a[1], ownerUserId: a[2] }' "steal-$RUN" "$AGENT" "$OTHER_SUBJECT")"
 expect 403 "a session for another owner with ben's token"
-rt GET "/v1/workspaces/acme%2Fsmoke-$RUN" "$BEN"
-expect 200 "a workspace in ben's grant (acme/*) with ben's token"
-rt GET "/v1/workspaces/other%2Fsmoke-$RUN" "$BEN"
-expect 404 "a workspace outside ben's grant with ben's token"
-rt PATCH "/v1/workspaces/acme%2Fsmoke-$RUN" "$BEN" -H "content-type: application/json" \
-  -d "$(json_of '{ requestId: a[0], metadata: { by: "ben" } }' "workspace-ben-$RUN")"
-expect 403 "changing a workspace without workspaces:write with ben's token"
+rt GET "/v1/sessions/$OWN/sandbox" "$BEN"
+expect 200 "his own session's sandbox with ben's token"
+rt GET "/v1/sessions/$OTHER/sandbox" "$BEN"
+expect 404 "another person's session's sandbox with ben's token"
 rt GET /v1/tenant "$BEN"
 expect 403 "GET /v1/tenant (the Management API) with ben's token"
-pass "ben's token lists only his sessions, gets 404 for another's, reaches only the workspaces acme/*, and no Management API route"
+pass "ben's token lists only his sessions, gets 404 for another's and its sandbox, and reaches no Management API route"
 
 # 5. Studio through oauth2-proxy (Studio verifies the forwarded token with GET /v1/me).
 call GET "$PROXY_URL/_studio/hello"

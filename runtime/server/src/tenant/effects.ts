@@ -251,6 +251,8 @@ export async function resolveNewFlowEffect(
       ...(workflow.environmentId === undefined
         ? {}
         : {
+            // It runs on the sandbox of the session that opened the flow.
+            sandboxOf: workflow.sandboxOf ?? workflow.id,
             workspaceId: workflow.environmentId,
             environmentId: workflow.environmentId,
             ...(workflow.environmentVersion === undefined
@@ -323,7 +325,7 @@ export async function resolveNewFlowEffect(
 
 /**
  * The credential of an MCP server request made on behalf of a session: from its
- * workspace's vault, else the outside credential provider when it answers sessions'
+ * sandbox's vault, else the outside credential provider when it answers sessions'
  * (`vault/sources.ts`).
  */
 export async function authorize(

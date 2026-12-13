@@ -206,15 +206,9 @@ export function accessOf(scope: AuthScope): SessionAccess | undefined {
       return fail(404, "Not found");
     case "subject":
       return { owner: scope.subject };
-    case "token": {
-      // `workspaces` are its workspace grants, and `agents` the agents' names.
-      const workspaces = scope.workspaces ?? [];
-      return {
-        owner: scope.subject,
-        ...(workspaces === "*" ? {} : { agents: workspaces }),
-        token: scope.agents === "*" ? {} : { names: scope.agents },
-      };
-    }
+    // A token reaches its subject's sessions on the agents its grants name.
+    case "token":
+      return { owner: scope.subject, token: scope.agents === "*" ? {} : { names: scope.agents } };
     // A request with no credential, on a route that serves public data, owns nothing.
     case "anonymous":
       return fail(404, "Not found");

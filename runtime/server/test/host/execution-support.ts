@@ -33,7 +33,7 @@ export async function openSession(runtime: Started, id = "s1", register = true) 
   const session = await fetch(`${runtime.url}/v1/sessions/${id}`, {
     method: "PUT",
     headers: server,
-    body: JSON.stringify({ requestId: `session-${id}`, agent: "bot", workspace: "bot", ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: `session-${id}`, agent: "bot", ownerUserId: "u" }),
   });
   expect(session.ok).toBe(true);
 }

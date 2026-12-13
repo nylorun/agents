@@ -6,7 +6,7 @@
  * are: unchanged files are stored once.
  *
  * - **Snapshot** (`snapshotEnvironment`): between turns, under the disk lease (`disk_op`), core
- *   lists the disk through the workspace that holds it (a pod's engine, or a computer's disk route),
+ *   lists the disk through the sandbox that holds it (a pod's engine, or a computer's disk route),
  *   reads each file in ranges, hashes every byte itself, stores what the Object store lacks and
  *   commits the version. An unchanged disk makes no version.
  * - **Seed** (`seedEnvironment`): empties the disk (the engine's own files stay) and writes a
@@ -25,22 +25,26 @@ import { newArtifactId } from "@nylorun/core/compatibility";
 import {
   FOLDER_CONTENT_TYPE,
   FOLDER_MANIFEST_FORMAT_V2,
-  type AgentRestore,
-  type AgentSnapshot,
-  type AgentDiskVersions,
+  type SandboxRestore,
+  type SandboxSnapshot,
+  type SandboxDiskVersions,
   type FolderEntry,
 } from "@nylorun/core/contracts";
+
+/** These read a sandbox by its id (`agentId`); the routes answer with the owning session's id. */
+type BySandbox<T> = Omit<T, "sessionId"> & { agentId: string };
+type AgentSnapshot = BySandbox<SandboxSnapshot>;
+type AgentRestore = BySandbox<SandboxRestore>;
+type AgentDiskVersions = BySandbox<SandboxDiskVersions>;
 import type { SandboxManifest } from "@nylorun/core/define";
 import { sandboxSpecOf } from "../sandbox/resolve.js";
 import type { DiskAnswer, DiskOp, DiskPut } from "../sandbox/disk-fs.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import type { SandboxSessionRef } from "../sandbox/manager.js";
 import type { ArtifactRow, ArtifactVersionRow, DiskSeed, Environment, Tx } from "../store/types.js";
-import type { TenantContext } from "../tenant/context.js";
+import type { AuthScope, TenantContext } from "../tenant/context.js";
 import { retryQueuedStarts } from "../tenant/commands.js";
 import {
-  assertReaches,
-  assertReachesIn,
   diskHeld,
   liveEnvironment,
   newVolume,
@@ -106,7 +110,7 @@ async function diskTarget(
   };
 }
 
-/** One disk operation through the workspace, or a `409 workspace_unavailable`. */
+/** One disk operation through the sandbox, or a `409 sandbox_unavailable`. */
 async function diskOp(
   ctx: TenantContext,
   target: { ref: SandboxSessionRef; spec: SandboxManifest },
@@ -114,12 +118,12 @@ async function diskOp(
 ): Promise<DiskAnswer> {
   const answer = await ctx.sandbox.disk(target.ref, target.spec, op, new AbortController().signal);
   if ("code" in answer)
-    return fail(409, `The disk could not be reached: ${answer.message}`, { code: "workspace_unavailable" });
+    return fail(409, `The disk could not be reached: ${answer.message}`, { code: "sandbox_unavailable" });
   return answer;
 }
 
 /**
- * Takes the disk lease of Environment `id` for `kind`: refused (`409 workspace_busy`) while a
+ * Takes the disk lease of Environment `id` for `kind`: refused (`409 sandbox_busy`) while a
  * turn runs or another copy holds it; `400` for kind `none`, which has no disk.
  */
 async function lease(
@@ -130,13 +134,13 @@ async function lease(
   version?: number,
 ): Promise<Environment> {
   return ctx.store.tx(async (t) => {
-    const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
-    if (environment.kind === "none") fail(400, `Workspace ${id} is of kind none: it has no disk.`);
+    const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Sandbox not found");
+    if (environment.kind === "none") fail(400, `Sandbox ${id} is of kind none: it has no disk.`);
     // Kind virtual was removed: its disk versions stay, to start a pod's volume from.
     refuseVirtualAgent(environment, ctx.pods !== undefined);
     const busy = (await t.sessionsOnEnvironment(id)).some((session) => (session as { activeTurnId?: string | null }).activeTurnId);
     if (busy || diskHeld(environment))
-      failRetryLater(`Workspace ${id} has a turn running or its disk is being copied. Try again shortly.`, "workspace_busy");
+      failRetryLater(`Sandbox ${id} has a turn running or its disk is being copied. Try again shortly.`, "sandbox_busy");
     const now = new Date();
     const operation = {
       kind,
@@ -207,7 +211,7 @@ async function awaitEngine(ctx: TenantContext, id: string, waitMs: number): Prom
   const deadline = Date.now() + waitMs;
   while (!ctx.harness.hosting(id)) {
     if (Date.now() > deadline)
-      failRetryLater(`Workspace ${id}'s pod did not start within ${waitMs / 1000} s (the Runtime limit diskPodWaitMs).`, "workspace_unavailable");
+      failRetryLater(`Sandbox ${id}'s pod did not start within ${waitMs / 1000} s (the Runtime limit diskPodWaitMs).`, "sandbox_unavailable");
     await new Promise((resolve) => setTimeout(resolve, hostTuning().pods.enginePollMs));
   }
 }
@@ -235,11 +239,10 @@ async function readFile(
 }
 
 /**
- * `POST /v1/agents/{id}/snapshot`: a new version of the Environment's disk, between turns.
+ * `POST /v1/sessions/{id}/sandbox/snapshot`: a new version of the Environment's disk, between turns.
  * A pod that is stopped is started first. An unchanged disk makes no version.
  */
-export async function snapshotEnvironment(ctx: TenantContext, id: string, scope: Parameters<typeof assertReaches>[0]): Promise<AgentSnapshot> {
-  await assertReachesIn(ctx, scope, id);
+export async function snapshotEnvironment(ctx: TenantContext, id: string, scope: AuthScope): Promise<AgentSnapshot> {
   const started = Date.now();
   const limits = await copyLimits(ctx, await ctx.store.tx((t) => liveEnvironment(t, id)));
   const environment = await lease(ctx, id, "snapshot", limits.leaseMs);
@@ -341,7 +344,7 @@ async function commitDiskVersion(
   const key = `artifacts/${artifactId}/${randomUUID()}`;
   await ctx.blobs.put(key, manifest, { contentType: FOLDER_CONTENT_TYPE });
   return ctx.store.tx(async (t) => {
-    (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
+    (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Sandbox not found");
     const quota = await artifactQuota(t, id);
     await t.lockArtifactQuota();
     const shas = [...files.keys()];
@@ -350,7 +353,7 @@ async function commitDiskVersion(
     if ((await contentEpoch(t)) !== epoch)
       for (const sha of fresh)
         if (!(await ctx.blobs.head(contentKey(sha))))
-          fail(409, "A file's bytes were removed while the snapshot ran; try again.", { code: "workspace_busy" });
+          fail(409, "A file's bytes were removed while the snapshot ran; try again.", { code: "sandbox_busy" });
     for (const total of quota.totals) {
       // A file adds bytes to a total unless an artifact it counts already holds the file.
       const scope = total.environmentId === undefined ? undefined : { environmentId: total.environmentId };
@@ -481,30 +484,52 @@ async function versionOf(t: Tx, id: string, version: number | "latest"): Promise
   const artifact = await t.diskArtifact(id);
   const number = version === "latest" ? artifact?.latestVersion : version;
   if (!artifact || !number || !(await t.artifactVersion(artifact.id, number)))
-    return fail(404, `Workspace ${id} has no disk version ${version}`);
+    return fail(404, `The sandbox has no disk version ${version}`);
   return { artifactId: artifact.id, version: number };
 }
 
 /**
- * `POST /v1/agents/{id}/restore`: puts disk version `version` back: the pod gets a new volume,
+ * Starts new sandbox `id`'s disk (locked, made in `t`) from disk version `version` (or `latest`)
+ * of sandbox `from` (protocol 21, a session opened with `from`): its first volume is seeded from
+ * that version before its first turn, as a restore seeds one.
+ */
+export async function seedFromSession(t: Tx, id: string, from: string, version: number | "latest"): Promise<void> {
+  const seed = await versionOf(t, from, version);
+  const now = new Date().toISOString();
+  await t.updateEnvironment(
+    id,
+    {
+      diskSeed: seed,
+      diskOp: {
+        kind: "seed",
+        version: seed.version,
+        startedAt: now,
+        until: new Date(Date.now() + hostTuning().tenant.seedLeaseMs).toISOString(),
+      },
+    },
+    now,
+  );
+}
+
+/**
+ * `POST /v1/sessions/{id}/sandbox/restore`: puts disk version `version` back: the pod gets a new volume,
  * seeded from the version before any turn (`status: pending` until then).
  */
 export async function restoreEnvironment(
   ctx: TenantContext,
   id: string,
-  scope: Parameters<typeof assertReaches>[0],
+  scope: AuthScope,
   version: number | "latest",
 ): Promise<AgentRestore> {
-  await assertReachesIn(ctx, scope, id);
   const seed = await ctx.store.tx((t) => versionOf(t, id, version));
   const found = await ctx.store.tx((t) => liveEnvironment(t, id));
-  if (!found) return fail(404, "Agent not found");
+  if (!found) return fail(404, "Sandbox not found");
   if (found.kind === "pod") {
     const volumeGeneration = await ctx.store.tx(async (t) => {
-      const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
+      const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Sandbox not found");
       const busy = (await t.sessionsOnEnvironment(id)).some((session) => (session as { activeTurnId?: string | null }).activeTurnId);
       if (busy || diskHeld(environment) || environment.pod!.retiring !== undefined)
-        failRetryLater(`Workspace ${id} has a turn running, its disk is being copied or its last volume is still being deleted.`, "workspace_busy");
+        failRetryLater(`Sandbox ${id} has a turn running, its disk is being copied or its last volume is still being deleted.`, "sandbox_busy");
       return newVolume(ctx, t, environment, { seed, reason: "restore" });
     });
     return { agentId: id, restored: seed.version, status: "pending", volumeGeneration };
@@ -658,15 +683,14 @@ export async function forkSeedOf(
   return versionOf(t, from.environment, from.version);
 }
 
-/** `GET /v1/agents/{id}/versions`: its disk versions, newest first. */
+/** `GET /v1/sessions/{id}/sandbox/versions`: its disk versions, newest first. */
 export async function environmentVersions(
   ctx: TenantContext,
   id: string,
-  scope: Parameters<typeof assertReaches>[0],
+  scope: AuthScope,
 ): Promise<AgentDiskVersions> {
-  await assertReachesIn(ctx, scope, id);
   return ctx.store.tx(async (t) => {
-    (await liveEnvironment(t, id)) ?? fail(404, "Agent not found");
+    (await liveEnvironment(t, id)) ?? fail(404, "Sandbox not found");
     const artifact = await t.diskArtifact(id);
     const versions = artifact ? await t.artifactVersions(artifact.id) : [];
     return {
@@ -681,22 +705,21 @@ export async function environmentVersions(
 }
 
 /**
- * `DELETE /v1/agents/{id}/versions/{n}`: deletes one disk version, and the stored files no
+ * `DELETE /v1/sessions/{id}/sandbox/versions/{n}`: deletes one disk version, and the stored files no
  * other version names. Refused while a seed reads it.
  */
 export async function deleteEnvironmentVersion(
   ctx: TenantContext,
   id: string,
-  scope: Parameters<typeof assertReaches>[0],
+  scope: AuthScope,
   version: number,
 ): Promise<{ agentId: string; version: number; deleted: boolean }> {
-  await assertReachesIn(ctx, scope, id);
   const blobKey = await ctx.store.tx(async (t) => {
-    const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Agent not found");
+    const environment = (await liveEnvironment(t, id, { lock: true })) ?? fail(404, "Sandbox not found");
     const artifact = await t.diskArtifact(id, { lock: true });
     if (!artifact) return undefined;
     if (environment.diskSeed?.artifactId === artifact.id && environment.diskSeed.version === version)
-      failRetryLater(`A new volume of workspace ${id} is being seeded from version ${version}.`, "workspace_busy");
+      failRetryLater(`A new volume of workspace ${id} is being seeded from version ${version}.`, "sandbox_busy");
     await t.lockArtifactQuota();
     const content = await t.artifactContentShas({ artifactId: artifact.id });
     const key = await t.deleteArtifactVersion(artifact.id, version);

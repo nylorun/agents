@@ -16,7 +16,7 @@ import { withTestSessionStore } from "./support/store.js";
 import type { Session } from "../src/tenant/context.js";
 
 const APP = "builtins-refused-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "20" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "21" };
 const encoder = new TextEncoder();
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" }] });
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
@@ -141,7 +141,7 @@ describe("publish refuses memory, triggers and selfWake", () => {
 
     // A session opened on it before keeps its history, and its next turn is refused.
     await saveManifest(runtime.url, headers, manifestOf(bot, { name: "plain" }));
-    const opened = await openSession(runtime.url, headers, "kept-1", { agent: "plain", workspace: "kept", ownerUserId: "ada" });
+    const opened = await openSession(runtime.url, headers, "kept-1", { agent: "plain", ownerUserId: "ada" });
     expect(opened.status, await opened.clone().text()).toBe(200);
     await withTestSessionStore(runtime, (store) =>
       store.tx(async (t) => {

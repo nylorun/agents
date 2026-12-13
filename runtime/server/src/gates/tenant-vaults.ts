@@ -64,17 +64,17 @@ export interface TenantVault {
   /** Whether the Environment's vault has an `environment_secret` bound to `host`. */
   environmentSecretBound(environmentId: string, host: string): Promise<boolean>;
   /**
-   * The header set on one request to `host`: an `environment_secret` of the workspace's vault
+   * The header set on one request to `host`: an `environment_secret` of the sandbox's vault
    * bound to it, else the variable of a session running there whose value the credential provider
    * may set on `host` (when it answers sessions'). `headers` are the request's own, as the sandbox
    * sent them, or `HEADERS_UNSEEN` (the decide route): a request that sends the stand-in of a
-   * variable the workspace can't use is refused.
+   * variable the sandbox can't use is refused.
    */
   releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressReleaseHeaders): Promise<EgressCredentialRelease>;
   /**
-   * Whether a session running in the workspace has a variable from the credential provider whose
+   * Whether a session running on the sandbox has a variable from the credential provider whose
    * value may be set on `host` (`true`: egress-gate lets it through on 443 and sets it), or only one
-   * its workspace can't use (`"unavailable"`: egress-gate reads each request's header, refuses one
+   * its sandbox can't use (`"unavailable"`: egress-gate reads each request's header, refuses one
    * that sends its stand-in, and sends nothing on unless `host` is allowed otherwise). False
    * without one.
    */
@@ -82,8 +82,8 @@ export interface TenantVault {
   /** Forgets the credential provider's kept model key of a session: the model provider refused it. */
   dropProviderKey?(sessionId: string, provider: string): void;
   /**
-   * Records one credentialed request egress-gate sent for the workspace as `egress.request`: on
-   * `sessionId`'s record, else on the one session running in the workspace (none when several are).
+   * Records one credentialed request egress-gate sent for the sandbox as `egress.request`: on
+   * `sessionId`'s record, else on the one session running on the sandbox (none when several are).
    */
   reportEgress?(environmentId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
 }
@@ -144,7 +144,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
     const source: SessionCredentialSource | undefined = sessions ? { tenantId, provider: sessions } : undefined;
     const recorder = options.logger ? sessionEgressRecorder(store, options.logger, "egress-gate") : undefined;
     const missing = sessions ? credentialMissingRecorder(store, options.logger) : undefined;
-    /** The sessions running in the workspace now, by id: at most 16, as `agent.egress` names them. */
+    /** The sessions running on the sandbox now, by id: at most 16, as `agent.egress` names them. */
     const running = async (environmentId: string) =>
       (await store.tx((t) => t.sessionsOnEnvironment<Session>(environmentId)))
         .filter((session) => typeof session.activeTurnId === "string")
@@ -261,15 +261,15 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
   return vaults;
 }
 
-/** A session's variable that may be set on a host, or one its workspace can't use there. */
+/** A session's variable that may be set on a host, or one its sandbox can't use there. */
 export type SessionVariableMatch =
   | { readonly sessionId: string; readonly variable: SessionVariable; readonly unavailable?: undefined }
   | { readonly sessionId: string; readonly variable: UnavailableSessionVariable; readonly unavailable: true };
 
 /**
- * The first of `sessionIds` (the sessions running in a workspace, by id) with a variable from the
+ * The first of `sessionIds` (the sessions running on a sandbox, by id) with a variable from the
  * credential provider that may be set on `host`: one whose hosts hold it, exactly or by
- * `*.suffix`. When none has one, the first with such a variable its workspace can't use
+ * `*.suffix`. When none has one, the first with such a variable its sandbox can't use
  * (`unavailable`). A variable with no hosts is never released.
  */
 export async function sessionVariableFor(
@@ -303,9 +303,9 @@ function sendsStandIn(headers: EgressReleaseHeaders | undefined, header: string)
   return values.some((value) => value.includes(ENVIRONMENT_SECRET_SENTINEL));
 }
 
-/** The refusal's message for a variable the session's workspace can't use: its name, never a value. */
+/** The refusal's message for a variable the session's sandbox can't use: its name, never a value. */
 function unavailableVariableMessage(name: string, host: string): string {
-  return `${name} is not available for ${host.toLowerCase()}: no vault of this session's workspace has a value for it`;
+  return `${name} is not available for ${host.toLowerCase()}: no vault of this session's sandbox has a value for it`;
 }
 
 /**
@@ -316,7 +316,7 @@ function unavailableVariableMessage(name: string, host: string): string {
  * A provider with no value for it (`404 not_found`) is reported to `missing`, with the reason and
  * vault it gave: the session's `credential.missing`.
  *
- * When no session's variable may be set on `host` but one its workspace can't use may, a request
+ * When no session's variable may be set on `host` but one its sandbox can't use may, a request
  * whose `headers` send that variable's stand-in in its header is refused (`credential_unavailable`,
  * with a message naming the variable) and reported to `missing` with the provider's reason and
  * vault; one that doesn't is `none`, sent on as it is.
@@ -366,9 +366,9 @@ export async function releaseSessionVariable(
 }
 
 /**
- * A request to a session's remote MCP server, authorized from its workspace's vault, else the
+ * A request to a session's remote MCP server, authorized from its sandbox's vault, else the
  * credential provider (`source`): what the loop does in its own process (`tenant/effects.ts`
- * `authorize`). The workspace comes from the session row.
+ * `authorize`). The sandbox comes from the session row.
  */
 export async function authorizeSessionMcp(
   vault: Pick<VaultService, "authorize">,

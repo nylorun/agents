@@ -1,6 +1,6 @@
 # Events
 
-Read a session's history, follow its live events, and read what happened to a workspace.
+Read a session's history, follow its live events, and read what happened to its sandbox.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -22,8 +22,8 @@ Each record includes `eventId`, `sessionId`, `turnId`, `cursor`, `time`, `type`,
 `source` and `evidence`. Clients ignore event types they do not know. `session.inspect()`
 returns the session's status and waits: a snapshot, not a stream.
 
-A [workspace](workspaces.md) has its own stream of `workspace.*` events: its sandbox's life and
-every connection it opens. See [Workspace events](#workspace-events).
+A session's [sandbox](sandboxes.md) has its own stream of `sandbox.*` events: its life and
+every connection it opens. See [Sandbox events](#sandbox-events).
 
 ## Cursors
 
@@ -64,9 +64,9 @@ it happened. Every lifecycle has a start and an end event.
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
 | `session.model_changed`, `engine.diagnostic`              | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `session.agent_changed`                                   | The session moved to another version of its agent at a turn's start (`from`, `to`). See [Move to another version](sessions.md#move-to-another-version). |
-| `workspace.attached`, `sandbox.*`                         | The session's workspace: the session opened in it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
+| `sandbox.attached`, `sandbox.*`                           | The session's sandbox: the session started running on it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
-| `credential.missing`                                      | A sandbox command's request needed a variable the session's workspace has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
+| `credential.missing`                                      | A sandbox command's request needed a variable the session has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
 | `file.*`                                                  | File uploads, versions, exports, and tool results the harness stored.                                                                                                                                 |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
@@ -84,7 +84,7 @@ they are.
 | `command.message`                                          | `message.user`                                              |
 | `command.approve`, `command.respond`                       | `interaction.answered` (`kind`: `approval`, `response`)     |
 | `effect.uncertain`                                         | `turn.uncertain`                                            |
-| `agent.attached`                                           | `workspace.attached` (`workspaceId`)                        |
+| `agent.attached`, `workspace.attached`                     | `sandbox.attached` (`sandboxOf`)                            |
 | `session.model`                                            | `session.model_changed`                                     |
 | `delegation.started`, `delegation.completed`               | `subagent.started`, `subagent.completed`                    |
 | `node.started`, `node.completed`, `node.agent`             | `flow.stage_started`, `flow.stage_completed`, `flow.stage_session_opened` |
@@ -102,8 +102,8 @@ Each event type has a layer in the event catalog, so the envelope does not carry
 **`agent`** events are what the agent saw and did: its inputs (`message.user`,
 `interaction.*`), model calls, tool calls, the harness's own work (`context.compacted`,
 `subagent.*`, `plan.updated`), turns, and a flow's stages. **`runtime`** events are what the
-Runtime did to the session: the queue, the model setting, the workspace and its sandbox
-(`workspace.attached`, `sandbox.*`), MCP discovery, files, and diagnostics.
+Runtime did to the session: the queue, the model setting, its sandbox
+(`sandbox.attached`, `sandbox.*`), MCP discovery, files, and diagnostics.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -136,7 +136,6 @@ writers:
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `durationMs` | From the turn's start to its end, time waiting for a person included.                                                    |
 | `pausedMs`   | How much of that the turn waited paused.                                                                                 |
-| `workspaceId` | The id of the workspace the session runs in. `agentId` carries the same id, for older clients.                          |
 | `manifest`   | `{ name, version }`: the agent version the turn ran, the one the session pinned.                                         |
 | `totals`     | `{ steps, tokens, costUsd }`: the model calls the Model Gate metered, as `GET /v1/tenant/usage?scope=turn` reports them. |
 
@@ -260,7 +259,7 @@ A tool result our harness stores as an artifact raises `file.created` with
 
 | Event                                                  | Payload                                                                                                     |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `workspace.attached`                                   | `workspaceId`: the id of the workspace the session opened in (`agentId` carries it too, for older clients). |
+| `sandbox.attached`                                     | `sandboxOf`: the session whose sandbox it runs on, its own or, for a subagent's or a flow's session, the one that opened it. |
 | `sandbox.starting`, `sandbox.running`, `sandbox.stopped` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
 | `sandbox.command_completed`                            | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
 
@@ -278,13 +277,13 @@ never holds a header value, a path, or a body. `source.kind` is the gate that se
 | `method`     | The HTTP method, when known.                                                                                                         |
 | `status`     | The answer's HTTP status, when there was one.                                                                                        |
 | `durationMs` | How long the request took.                                                                                                           |
-| `credential` | `source` (`workspace` for the workspace's vault or the Tenant's model key, `provider` for the outside credential provider) and the credential's `name`, when one was sent. |
+| `credential` | `source` (`session` for the session's vault or the Tenant's model key, `provider` for the outside credential provider) and the credential's `name`, when one was sent. |
 | `tls`        | `version` (`TLSv1.3`), and, when the gate could read them, the key exchange `group` (`X25519MLKEM768`) and the `cipher`.             |
 
 `credential.missing` is a `runtime` event egress-gate writes when a sandbox command's request to a
 host one of the session's variables from the Host's credential provider may be set on goes without
-its value. Either the provider says the session's workspace can't use the variable (no vault the
-workspace attaches holds it, or the one that does has no value) and the request sent its stand-in
+its value. Either the provider says the session can't use the variable (no vault it reads for the
+session holds it, or the one that does has no value) and the request sent its stand-in
 `nylorun_managed`, which egress-gate refuses with `credential_unavailable`; or the provider had no
 value when asked. It is written once per turn, variable, and host, and never holds a value.
 
@@ -293,53 +292,55 @@ value when asked. It is written once per turn, variable, and host, and never hol
 | `kind`            | `variable`.                                                                                                 |
 | `name`            | The environment variable, such as `GH_TOKEN`.                                                               |
 | `host`            | The host the request went to.                                                                               |
-| `reason`          | The provider's: `none` (no vault the workspace attaches has it), `needs_sign_in`, or `needs_value`.         |
+| `reason`          | The provider's: `none` (no vault it reads for the session has it), `needs_sign_in`, or `needs_value`.        |
 | `vault`           | The vault the provider named, whose credential is not ready.                                                |
 | `plugin`, `skill` | The Agent Plugin and skill that use the variable, when the Runtime knows them.                              |
 
 A Host operator's credential provider is in
 [Self-hosting](../self-hosting/docker-compose.md#a-sessions-credentials).
 
-## Workspace events
+## Sandbox events
 
-A workspace's own events are on its stream, not a session's. Read one workspace's with
-`client.workspaces.events(id, { from, types, since, until })` (`GET /v1/workspaces/{id}/events`,
-`nylorun workspaces events <id>`); each event has `eventId`, `workspaceId`, `seq` (from 0),
-`time`, `type` and `payload`, and `from` reads on from a `seq`. The types:
+A sandbox's own events are on its stream, not a session's. Read one session's sandbox's with
+`client.sandboxes.events(sessionId, { from, types, since, until })`
+(`GET /v1/sessions/{id}/sandbox/events`, `nylorun sessions sandbox events <session>`); each event
+has `eventId`, `sessionId` (the session that owns the sandbox), `seq` (from 0), `time`, `type`
+and `payload`, and `from` reads on from a `seq`. The types:
 
-| Event                                                                                      | Payload                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace.created`                                                                        | `keep` and `metadata`.                                                                                                                                          |
-| `workspace.attached`, `workspace.detached`                                                 | `sessionId`: a session opened in it, or left it (`reason`: `reset` or `delete`).                                                                               |
-| `workspace.deleted`                                                                        | `reason`: `delete`, `session` (with the session it was made for), or `deleteAfter` (the Tenant's retention).                                                    |
-| `workspace.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset`, `.failed` | Its pod's life. `.suspended` has `reason` (`stop`, `idle` or `drain`). A failed setup command is a `.failed` with its exit code and the end of its output.     |
-| `workspace.repointed`                                                                      | A session pointed its sandbox at another agent version: `from` (`null` for its first), `to`, each `{ name, version }`, and `kept: true` (the disk).            |
-| `workspace.egress`                                                                         | One connection its pod opened: `workspaceId`, `host`, `port`, `outcome` (`allowed` or `refused`), `reason` and `status` for a refusal, `mode` (`tunnel`, or `credential` for a host a secret is bound to), `credentialBound`, `bytesUp`, `bytesDown`, `startedAt`, `durationMs`, and `runningTurns` (`{ sessionId, turnId }`, at most 16). Never a header value, a URL path, or a body. |
+| Event                                                                                    | Payload                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sandbox.created`                                                                        | `keep`.                                                                                                                                                         |
+| `sandbox.attached`, `sandbox.detached`                                                   | `sessionId`: a session started running on it, or left it (`reason`: `reset` or `delete`).                                                                      |
+| `sandbox.deleted`                                                                        | `reason`: `session` (deleted with its session) or `deleteAfter` (the Tenant's retention).                                                                     |
+| `sandbox.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset`, `.failed` | Its pod's life. `.suspended` has `reason` (`stop`, `idle` or `drain`). A failed setup command is a `.failed` with its exit code and the end of its output.     |
+| `sandbox.repointed`                                                                      | Its session moved it to another agent version: `from` (`null` for its first), `to`, each `{ name, version }`, and `kept: true` (the disk).                    |
+| `sandbox.egress`                                                                         | One connection its pod opened: `host`, `port`, `outcome` (`allowed` or `refused`), `reason` and `status` for a refusal, `mode` (`tunnel`, or `credential` for a host a secret is bound to), `credentialBound`, `bytesUp`, `bytesDown`, `startedAt`, `durationMs`, and `runningTurns` (`{ sessionId, turnId }`, at most 16). Never a header value, a URL path, or a body. |
 
-Sessions in one workspace run turns at the same time, so a connection belongs to the workspace,
-not to one turn. To see what a turn reached, read `workspace.egress` with `since` and `until`
-around the turn and match `runningTurns`. See [Workspaces](workspaces.md#events).
+A session's subagents and flows run turns on its sandbox at the same time, so a connection
+belongs to the sandbox, not to one turn. To see what a turn reached, read `sandbox.egress` with
+`since` and `until` around the turn and match `runningTurns`. See
+[Sandboxes](sandboxes.md#events).
 
-### Every workspace's events
+### Every sandbox's events
 
-`GET /v1/tenant/workspace-events` (the Management API, with a management key) reads every
-workspace's events in the order their transactions committed: a reader that keeps each page's
+`GET /v1/tenant/sandbox-events` (the Management API, with a management key) reads every
+sandbox's events in the order their transactions committed: a reader that keeps each page's
 `next` misses none and repeats none. `types` keeps only those types, and `next` is bound to them.
-A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next
-`workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`.
+A sandbox's awake time starts at `sandbox.resumed` and ends at the same sandbox's next
+`sandbox.suspended`, `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`.
 
 <!-- doc-test: typescript -->
 ```ts
 import { createAdmin } from "@nylorun/admin";
 
 const admin = createAdmin();
-for await (const page of admin.tenant.exportWorkspaceEvents({ types: ["workspace.resumed", "workspace.suspended"] })) {
-  for (const event of page.events) console.log(event.time, event.workspaceId, event.type);
+for await (const page of admin.tenant.exportSandboxEvents({ types: ["sandbox.resumed", "sandbox.suspended"] })) {
+  for (const event of page.events) console.log(event.time, event.sessionId, event.type);
   // Keep page.next with what you derived, and pass it as `after` to resume.
 }
 ```
 
-See [Export every workspace's events](../reference/management-api.md#export-every-workspaces-events-in-safe-transaction-order).
+See [Export every sandbox's events](../reference/management-api.md#export-every-sandboxs-events-in-safe-transaction-order).
 
 ## Next step
 

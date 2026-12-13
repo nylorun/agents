@@ -1,17 +1,17 @@
 /**
  * The Management API client (`/v1/tenant/*`, protocol 8): the Tenant's settings, models,
  * credential coverage, MCP server previews, signing keys and application keys, with a
- * management key. A workspace's secrets are written on the Runtime API
- * (`@nylorun/agents`, `client.workspaces.secrets`). It imports nothing from
+ * management key. A session's secrets are written on the Runtime API
+ * (`@nylorun/agents`, `client.session(id).secrets`). It imports nothing from
  * Node, so a browser app that reaches the Runtime through its own proxy (Studio) uses it too:
  * `@nylorun/admin/client`. `createAdmin()` in the package's main entry finds the URL and key.
  */
 import { parseBody, requestHeaders } from "@nylorun/core/transport";
 import {
-  WorkspaceEventsExportSchema,
+  SandboxEventsExportSchema,
   ModelCallExportPageSchema,
-  type WorkspaceEventsExport,
-  type WorkspaceEventType,
+  type SandboxEventsExport,
+  type SandboxEventType,
   type CredentialCoverage,
   type CredentialCoverageRequest,
   type HostModelCatalog,
@@ -75,9 +75,8 @@ export interface ManagementTenant {
   /** Seeds the Tenant's configuration where it is unset (`nylorun start` does this). */
   seed(request: Body<SeedTenantConfigRequest>): Promise<SeedTenantConfigResponse>;
   /**
-   * Resets the Tenant: its `sessions` (with the workspaces sessions made for themselves,
-   * `keep: false`), its `workspaces` (with every session in them), or `all` of it, its agents
-   * included.
+   * Resets the Tenant: its `sessions` (each with its sandbox, disk and secrets), or `all` of it,
+   * its agents included.
    */
   reset(request: Body<ResetTenantRequest>): Promise<ResetTenantResponse>;
   /**
@@ -89,17 +88,17 @@ export interface ManagementTenant {
    */
   audit(query?: TenantAuditQuery): Promise<TenantAuditPage>;
   /**
-   * Every workspace's events (`GET /v1/tenant/workspace-events`), in safe transaction order:
+   * Every session sandbox's events (`GET /v1/tenant/sandbox-events`), in safe transaction order:
    * pages from `after` until `caughtUp`, only `types` when given. Keep each page's `next` with what
    * you derive from it, and pass it as `after` to resume. A sandbox's awake time starts at
-   * `workspace.resumed` and ends at the same workspace's next `workspace.suspended`, `.failed`,
-   * `.lost`, `.reset`, `.deleted`, `.start_failed` or `.resumed`.
+   * `sandbox.resumed` and ends at the same sandbox's next `sandbox.suspended`, `.failed`,
+   * `.lost`, `.reset`, `.deleted` or `.resumed`.
    */
-  exportWorkspaceEvents(options?: {
+  exportSandboxEvents(options?: {
     after?: string;
-    types?: readonly WorkspaceEventType[];
+    types?: readonly SandboxEventType[];
     limit?: number;
-  }): AsyncIterable<WorkspaceEventsExport>;
+  }): AsyncIterable<SandboxEventsExport>;
 }
 
 /** What `tenant.audit` reads. */
@@ -163,7 +162,7 @@ export interface ManagementModels {
 export interface ManagementMcp {
   /**
    * A remote MCP server's tools before an agent names it: the Runtime connects with
-   * the credential for `url` in the vault of workspace `workspace` (none without one), lists the
+   * the credential for `url` in session `session`'s secrets (none without one), lists the
    * tools and closes; it never calls
    * one. Each tool has the name the model would call it, made with `name` (default: from the
    * URL's host). A server that needs a person's sign-in answers `authRequired`, with its
@@ -192,7 +191,7 @@ export interface ManagementSettings {
      */
     get(): Promise<TenantSandboxView>;
     /**
-     * Replaces the Tenant's settings for workspaces' sandboxes: limits, the pods' stop grace and
+     * Replaces the Tenant's settings for sessions' sandboxes: limits, the pods' stop grace and
      * placement. A setting left out takes its default, so change one by
      * putting `get()`'s `config` back with that change.
      */
@@ -228,8 +227,8 @@ export class ManagementClient {
   readonly keys: ManagementKeys;
   readonly models: ManagementModels;
   /**
-   * Which secret of workspace `workspace`'s vault each remote MCP server of agent version
-   * `agent` (`name` or `name@n`) would get in a session there (`covered`), or none
+   * Which of session `session`'s secrets each remote MCP server of agent version
+   * `agent` (`name` or `name@n`) would get in that session's sandbox (`covered`), or none
    * (`missing`). Host feature `credential-coverage`.
    */
   readonly coverage: (request: Body<CredentialCoverageRequest>) => Promise<CredentialCoverage>;
@@ -270,7 +269,7 @@ export class ManagementClient {
         const text = search.toString();
         return call("GET", `/v1/tenant/audit${text ? `?${text}` : ""}`);
       },
-      exportWorkspaceEvents: (options = {}) => this.pageWorkspaceEvents(options),
+      exportSandboxEvents: (options = {}) => this.pageSandboxEvents(options),
     };
     this.keys = {
       list: async () => (await call<{ keys: OperatorKey[] }>("GET", "/v1/tenant/keys")).keys,
@@ -349,23 +348,23 @@ export class ManagementClient {
     };
   }
 
-  private async *pageWorkspaceEvents(options: {
+  private async *pageSandboxEvents(options: {
     after?: string;
-    types?: readonly WorkspaceEventType[];
+    types?: readonly SandboxEventType[];
     limit?: number;
-  }): AsyncIterable<WorkspaceEventsExport> {
+  }): AsyncIterable<SandboxEventsExport> {
     let after = options.after;
     while (true) {
       const query = new URLSearchParams({ limit: String(options.limit ?? 500) });
       if (options.types !== undefined && options.types.length > 0) query.set("types", options.types.join(","));
       if (after !== undefined) query.set("after", after);
-      const page = WorkspaceEventsExportSchema.parse(
-        await this.request<unknown>("GET", `/v1/tenant/workspace-events?${query}`),
+      const page = SandboxEventsExportSchema.parse(
+        await this.request<unknown>("GET", `/v1/tenant/sandbox-events?${query}`),
       );
       yield page;
       if (page.caughtUp) return;
       if (page.next === null || page.next === after)
-        throw new Error("Workspace events export did not advance its cursor");
+        throw new Error("Sandbox events export did not advance its cursor");
       after = page.next;
     }
   }

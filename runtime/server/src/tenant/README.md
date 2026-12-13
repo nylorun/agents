@@ -3,7 +3,7 @@
 A Host serves its own Tenant and, when it allows it, the hosted Tenants it creates
 (`hosted.ts`); each is opened the same way. This folder is a Tenant: its composition root, the
 services the API routes call, its auth, its record and streams wiring, its sessions and turns, its
-agent versions and workspaces, and the sweep that reconciles it. Routes, the Harness API and the Worker handlers are
+agent versions and each session's sandbox, and the sweep that reconciles it. Routes, the Harness API and the Worker handlers are
 thin: they resolve a `TenantContext` here and call a module in this folder.
 
 ## Interface
@@ -11,7 +11,7 @@ thin: they resolve a `TenantContext` here and call a module in this folder.
 Sessions and turns:
 
 - `putSession`, `listSessions`, `sessionView`, `sessionPageView`, `deleteSessionsByMetadata`
-  (`session-open.ts`): a session opened on an agent version in a workspace, the list and the view;
+  (`session-open.ts`): a session opened on an agent version with a sandbox of its own, the list and the view;
   `sessionStateView` (`sessions.ts`) is what every read says of the session itself.
 - `deleteSession` (`session-delete.ts`): a session deleted with its history; `drainDeletions`
   (`deletions.ts`) removes what the delete freed outside Postgres, its stream among it.
@@ -27,17 +27,19 @@ Sessions and turns:
 - `toolCompleted`, `modelOutcomeFacts` (`transcript.ts`): the transcript events an effect writes when
   it completes.
 
-Agents and workspaces:
+Agents and sandboxes:
 
 - `saveAgentManifest`, `saveAgentFolder`, `getAgentManifest`, `listAgentManifests`,
   `diffAgentManifestSources` (`agent-manifests.ts`): agents, as named and versioned manifests.
 - `resolvedRuntime`, `idleMsOf` (`agent-versions.ts`): a version's runtime resolved against the
   Tenant's limits.
-- `putWorkspace`, `patchWorkspace`, `getWorkspace`, `listWorkspaces`, `deleteWorkspace`
-  (`workspaces.ts`): where sessions run; `pointWorkspace`, `sandboxDifferences`
-  (`workspace-sandbox.ts`): how a workspace's sandbox follows its sessions' versions.
-- `stopAgent`, `resetAgent`, `checkAgentTurn`, `wakeForTurn`, `agentEventsOf` (`agents.ts`): a
-  workspace's sandbox and vault, the checks a turn start makes on it, and its lifecycle stream.
+- `createSandboxIn`, `sessionSandbox`, `sandboxViewOf`, `getSandbox`, `patchSandbox`,
+  `patchSession` (`sandboxes.ts`): each session's own sandbox (`sandboxOf` names the root
+  session whose sandbox a subagent's or a flow's session runs on); `pointSandbox`,
+  `sandboxDifferences`, `setSandboxComputer` (`session-sandbox.ts`): how a sandbox follows its
+  session's version and its own computer settings.
+- `stopAgent`, `resetAgent`, `checkAgentTurn`, `wakeForTurn` (`agents.ts`): a session's sandbox
+  and vault, and the checks a turn start makes on it.
 
 Streams and the record:
 
@@ -71,7 +73,7 @@ Open, limits and housekeeping:
 - `createPostgresTenantOpener` (`store-pg.ts`), `hostPaths`, `tenantPaths`, `hostedTenantPaths`
   (`paths.ts`): where a Tenant's files live under `NYLORUN_HOME`.
 - `readRuntimeLimits`, `writeLimitsConfig` (`runtime-limits.ts`), `readSkillsConfig`,
-  `limitsInForce` (`limits.ts`): the Tenant's limits and a workspace's.
+  `limitsInForce` (`limits.ts`): the Tenant's limits and a sandbox's.
 - `slimModelEffects` (`slim.ts`), `readTenantAudit` (`audit.ts`), `buildTenantStatus`,
   `harnessStatusOf` (`status.ts`), `createTenantLogger` (`logger.ts`), `withTimeout` (`pool.ts`),
   `guardedFetch` (`outbound.ts`), `resetTenant` (`reset.ts`), `createWorkState`, `abortLocal`,
@@ -104,13 +106,13 @@ Open, limits and housekeeping:
 
 ## Side effects
 
-- Postgres: the record, sessions, agent versions, workspaces, the outbox, the control bus and the
+- Postgres: the record, sessions, agent versions, sandboxes (table `workspaces`), the outbox, the control bus and the
   Tenant's settings (`../store/postgres/`, `control.ts`).
 - S2 through `DurableStreams`: basin create, delete, stream read and delete (`streams.ts`,
   `session-streams.ts`, `deletions.ts`). The relay, not this folder, appends
   (`../streams/relay/`).
-- The Tenant's files under its root: `logs/tenant.log` (`logger.ts`) and its workspace
-  (`paths.ts`).
+- The Tenant's files under its root: `logs/tenant.log` (`logger.ts`) and its working
+  directory (`paths.ts`).
 - Outbound requests to developer URLs and remote MCP servers, through `guardedFetch`
   (`outbound.ts`).
 - The vault: sealed credentials and signing keys (`signing-keys.ts`).

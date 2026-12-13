@@ -53,7 +53,7 @@ async function start(kind: "none" | "pod") {
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
   const env = `env-${kind}`;
   await deploy(runtime.url, server, plain, { id: env, ...(kind === "none" ? {} : { runtime: { kind } }) });
-  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", workspace: env, ownerUserId: "u" });
+  const opened = await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", ownerUserId: "u" });
   expect(opened.status, JSON.stringify(opened.body)).toBe(200);
   const leased = acme.request("lease", {});
   const sent = await call(runtime, "POST", "/v1/sessions/s1/commands", {
@@ -111,7 +111,7 @@ const unavailable = { status: "completed", outcome: { value: { code: "tool.unava
 it("routes by kind in a session without a sandbox: only the harness's own runs", async () => {
   const { input, intent, finish } = await start("none");
   // The Agent's facts, and no sandbox.
-  expect(input.agent).toEqual({ id: "env-none", kind: "none" });
+  expect(input.agent).toEqual({ id: expect.stringMatching(/^sbx_/), kind: "none" });
   expect(input).not.toHaveProperty("environment");
   expect(input.routing.sandbox?.spec).toBeUndefined();
   expect(input.manifest).not.toHaveProperty("runtime");
@@ -140,9 +140,9 @@ it("routes by kind in a session without a sandbox: only the harness's own runs",
   ]);
 });
 
-it("runs a sandbox operation in a session with a sandbox, and states its workspace and spec", async () => {
+it("runs a sandbox operation in a session with a sandbox, and states its /workspace folder and spec", async () => {
   const { input, intent, finish } = await start("pod");
-  expect(input.agent).toEqual({ id: "env-pod", kind: "pod", sandbox: { workspace: "/workspace" } });
+  expect(input.agent).toEqual({ id: expect.stringMatching(/^sbx_/), kind: "pod", sandbox: { workspace: "/workspace" } });
   expect(input.routing.sandbox?.spec).toMatchObject({ idle: "15m", network: { preset: "none" } });
   expect(await intent("bash", { kind: "sandbox" })).toMatchObject({ status: "execute" });
   // A sandbox call names one of the operations; any other name runs nothing.

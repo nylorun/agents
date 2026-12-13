@@ -61,9 +61,12 @@ async function boot(options: BootOpts = {}) {
 }
 
 const bot = Agent({ id: "bot", name: "Bot" }).build();
-/** Publishes bot and makes workspace `id`, with `owner` as its owner guard. */
-const putAgent = (url: string, headers: Record<string, string>, id: string, owner?: string) =>
-  deploy(url, headers, bot, { id, ...(owner === undefined ? {} : { owner }) });
+/** Publishes bot and opens session `id` on it for `owner` (default `ada`), with its own sandbox. */
+async function openOn(url: string, headers: Record<string, string>, id: string, owner = "ada") {
+  await deploy(url, headers, bot);
+  const opened = await openSession(url, headers, id, { agent: "bot", ownerUserId: owner });
+  expect(opened.ok, await opened.clone().text()).toBe(true);
+}
 
 async function json(response: Response) {
   return { status: response.status, body: await response.json() };
@@ -72,7 +75,7 @@ async function json(response: Response) {
 it("stores bearer credentials without returning or persisting the plaintext", async () => {
   const runtime = await boot();
   try {
-    await putAgent(runtime.url, server, "ada");
+    await openOn(runtime.url, server, "ada");
     const credential = await writeSecret(runtime.url, server, "ada", "github", {
       type: "bearer",
       url: URL,
@@ -82,12 +85,12 @@ it("stores bearer credentials without returning or persisting the plaintext", as
     expect(JSON.stringify(credential.body)).not.toContain(ADA_TOKEN);
     expect(credential.body).toMatchObject({ name: "github", type: "bearer", binding: { url: URL } });
     const read = await json(
-      await fetch(`${runtime.url}/v1/workspaces/ada/secrets/github`, { headers: server }),
+      await fetch(`${runtime.url}/v1/sessions/ada/secrets/github`, { headers: server }),
     );
     expect(read.status).toBe(200);
     expect(JSON.stringify(read.body)).not.toContain(ADA_TOKEN);
     expect(read.body).toEqual(credential.body);
-    const listed = await json(await fetch(`${runtime.url}/v1/workspaces/ada/secrets`, { headers: server }));
+    const listed = await json(await fetch(`${runtime.url}/v1/sessions/ada/secrets`, { headers: server }));
     expect(listed.body).toEqual({ secrets: [credential.body] });
     // The same name and type replaces the value; the answer never carries either.
     const replaced = await writeSecret(runtime.url, server, "ada", "github", {
@@ -106,41 +109,36 @@ it("stores bearer credentials without returning or persisting the plaintext", as
     });
     expect(conflict.status).toBe(409);
     expect(conflict.body).toMatchObject({ code: "credential_conflict" });
-    // Acting for a person without workspaces:write, and with the management key: refused.
+    // Acting for another person (the 404 of a missing session), and with the management key: refused.
     expect(
       (await writeSecret(runtime.url, actingForBao, "ada", "x", { type: "bearer", url: URL, value: "t" })).status,
-    ).toBe(403);
+    ).toBe(404);
     expect(
       [401, 403],
     ).toContain((await writeSecret(runtime.url, management, "ada", "x", { type: "bearer", url: URL, value: "t" })).status);
-    expect((await fetch(`${runtime.url}/v1/workspaces/ada/secrets/x`, { headers: server })).status).toBe(404);
+    expect((await fetch(`${runtime.url}/v1/sessions/ada/secrets/x`, { headers: server })).status).toBe(404);
   } finally {
     await runtime.close();
     await rm(runtime.root, { recursive: true, force: true });
   }
 });
 
-/** Opens Ada's session `s-ada` on agent `bot` in workspace `workspace`. */
-async function attach(runtime: { url: string }, workspace: string) {
-  const opened = await openSession(runtime.url, server, "s-ada", { agent: "bot", workspace, ownerUserId: "ada" });
-  expect(opened.ok, await opened.clone().text()).toBe(true);
-}
-
 it("keeps ciphertext unreadable without the key-encryption key", async () => {
   const runtime = await boot({ retainRoot: true });
   const { root, tenantId } = runtime;
   let vaultId = "";
+  let sandboxId = "";
   try {
-    await putAgent(runtime.url, server, "ada");
-    await putSecret(runtime.url, server, "ada", "token", { type: "bearer", url: URL, value: ADA_TOKEN });
-    await attach(runtime, "ada");
+    await openOn(runtime.url, server, "s-ada");
+    await putSecret(runtime.url, server, "s-ada", "token", { type: "bearer", url: URL, value: ADA_TOKEN });
+    sandboxId = (await json(await fetch(`${runtime.url}/v1/sessions/s-ada/sandbox`, { headers: server }))).body.id;
   } finally {
     await runtime.close();
   }
   // No stored column holds the plaintext.
   const rows = await withTestSessionStore({ root, tenantId }, (store) =>
     store.tx(async (t) => {
-      vaultId = (await t.vaultOfEnvironment("ada"))!.id;
+      vaultId = (await t.vaultOfEnvironment(sandboxId))!.id;
       return t.credentialsForVault(vaultId);
     }),
   );
@@ -188,43 +186,13 @@ it("keeps ciphertext unreadable without the key-encryption key", async () => {
   }
 });
 
-it("sends the credentials of the workspace a session runs in, behind its owner guard", async () => {
+it("sends the credentials of a session's own secrets, and none another session holds", async () => {
   const runtime = await boot();
   try {
-    // Workspace bot, with an empty vault; one workspace each for Ada and Bao.
-    await putAgent(runtime.url, server, "bot");
-    await putAgent(runtime.url, server, "users/ada", "ada");
-    await putSecret(runtime.url, server, "users/ada", "token", { type: "bearer", url: URL, value: ADA_TOKEN });
-    await putAgent(runtime.url, server, "users/bao", "bao");
-    await putSecret(runtime.url, server, "users/bao", "token", { type: "bearer", url: URL, value: BAO_TOKEN });
-    const foreign = await json(
-      await fetch(`${runtime.url}/v1/sessions/s-ada`, {
-        method: "PUT",
-        headers: server,
-        body: JSON.stringify({
-          requestId: "s",
-          agent: "bot",
-          workspace: "users/bao",
-          ownerUserId: "ada",
-        }),
-      }),
-    );
-    expect(foreign.status).toBe(403);
-    expect(foreign.body).toMatchObject({ code: "workspace_owner_mismatch" });
-    const session = await json(
-      await fetch(`${runtime.url}/v1/sessions/s-ada`, {
-        method: "PUT",
-        headers: server,
-        body: JSON.stringify({
-          requestId: "s2",
-          agent: "bot",
-          workspace: "users/ada",
-          ownerUserId: "ada",
-        }),
-      }),
-    );
-    expect(session.status).toBe(200);
-    expect(session.body).toMatchObject({ workspace: "users/ada", agent: { name: "bot", version: 1 } });
+    await openOn(runtime.url, server, "s-ada", "ada");
+    await putSecret(runtime.url, server, "s-ada", "token", { type: "bearer", url: URL, value: ADA_TOKEN });
+    await openOn(runtime.url, server, "s-bao", "bao");
+    await putSecret(runtime.url, server, "s-bao", "token", { type: "bearer", url: URL, value: BAO_TOKEN });
     expect(
       await runtime.authorize("s-ada", { url: "https://mcp.example.com/other" }),
     ).toMatchObject({ status: "unauthenticated", headers: {} });
@@ -233,7 +201,7 @@ it("sends the credentials of the workspace a session runs in, behind its owner g
       headers: { authorization: `Bearer ${ADA_TOKEN}` },
     });
     // A replaced value is used from the next request.
-    await putSecret(runtime.url, server, "users/ada", "token", {
+    await putSecret(runtime.url, server, "s-ada", "token", {
       type: "bearer",
       url: URL,
       value: "ada-second-plaintext-token-22ee",
@@ -242,33 +210,12 @@ it("sends the credentials of the workspace a session runs in, behind its owner g
       status: "authorized",
       headers: { authorization: "Bearer ada-second-plaintext-token-22ee" },
     });
-    const baoSession = await json(
-      await fetch(`${runtime.url}/v1/sessions/s-bao`, {
-        method: "PUT",
-        headers: server,
-        body: JSON.stringify({
-          requestId: "bao",
-          agent: "bot",
-          workspace: "users/bao",
-          ownerUserId: "bao",
-        }),
-      }),
-    );
-    expect(baoSession.status).toBe(200);
     expect(await runtime.authorize("s-bao", { url: URL })).toMatchObject({
       status: "authorized",
       headers: { authorization: `Bearer ${BAO_TOKEN}` },
     });
-    // A session in a workspace whose vault holds none sends nothing.
-    const bare = await json(
-      await fetch(`${runtime.url}/v1/sessions/s-bare`, {
-        method: "PUT",
-        headers: server,
-        body: JSON.stringify({ requestId: "bare", agent: "bot", workspace: "bot", ownerUserId: "ada" }),
-      }),
-    );
-    expect(bare.status).toBe(200);
-    expect(bare.body).toMatchObject({ workspace: "bot" });
+    // A session whose secrets hold none sends nothing.
+    await openOn(runtime.url, server, "s-bare", "ada");
     expect(await runtime.authorize("s-bare", { url: URL })).toMatchObject({
       status: "unauthenticated",
       headers: {},
@@ -279,11 +226,11 @@ it("sends the credentials of the workspace a session runs in, behind its owner g
   }
 });
 
-it("keeps the host model credential out of workspace vaults and responses", async () => {
+it("keeps the host model credential out of sandbox vaults and responses", async () => {
   const runtime = await boot({ retainRoot: true });
   const secret = "host-model-plaintext-key-77ab";
   try {
-    await putAgent(runtime.url, server, "bot");
+    await deploy(runtime.url, server, bot);
     expect(
       (await json(await fetch(`${runtime.url}/v1/tenant/model`, { headers: management })))
         .body,
@@ -337,9 +284,9 @@ it("keeps the host model credential out of workspace vaults and responses", asyn
       await fetch(`${runtime.url}/v1/tenant/models`, { headers: management }),
     );
     expect(JSON.stringify(catalog.body)).not.toContain(secret);
-    // The host vault is no Agent's.
+    // The host vault is no session's.
     expect(
-      (await fetch(`${runtime.url}/v1/workspaces/host/secrets`, { headers: server })).status,
+      (await fetch(`${runtime.url}/v1/sessions/host/secrets`, { headers: server })).status,
     ).toBe(404);
     const listed = await json(
       await fetch(`${runtime.url}/v1/tenant/providers`, { headers: management }),

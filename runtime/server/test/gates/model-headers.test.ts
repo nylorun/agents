@@ -1,12 +1,12 @@
 /**
  * #493: a custom model endpoint's headers. `settings.headers` go on every call, and
- * `settings.callHeaders` take their values from the calling Agent per call (its labels, its id,
- * the session's owner), for a gateway that attributes or budgets each call by org. A source with
- * no value sends no header. In process and through the gates service alike.
+ * `settings.callHeaders` take their values from the calling session per call (its metadata, its
+ * id, its owner), for a gateway that attributes or budgets each call by org. A source with no
+ * value sends no header. In process and through the gates service alike.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent, createClient } from "@nylorun/agents";
-import { deploy } from "../support/agents.js";
+import { saveManifest, manifestOf } from "../support/agents.js";
 import { startTestTenant } from "../support/tenant.js";
 
 const PROVIDER = "https://models.headers-test.invalid/v1";
@@ -58,12 +58,13 @@ async function tenant(settings: Record<string, unknown>) {
     seen,
     put,
     runtime,
-    /** One turn on Agent `id`, made with `labels`, for `owner`; the headers of its model call. */
-    async turn(id: string, labels: Record<string, string>, owner: string): Promise<Headers> {
-      await deploy(runtime.url, runtime.headers(), Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build(), { id, labels });
+    /** One turn of session `id`, opened with `metadata`, for `owner`; the headers of its model call. */
+    async turn(id: string, metadata: Record<string, string>, owner: string): Promise<Headers> {
+      if (sessions === 0)
+        await saveManifest(runtime.url, runtime.headers(), manifestOf(Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build()));
       const before = seen.length;
       sessions += 1;
-      const session = await client.createSession({ id: `s${sessions}`, agent: "bot", workspace: id, ownerUserId: owner });
+      const session = await client.createSession({ id, agent: "bot", ownerUserId: owner, metadata });
       await session.input("hi", { idempotencyKey: `m${sessions}` });
       for (let attempt = 0; attempt < 400; attempt += 1) {
         const view = await session.inspect();
@@ -82,8 +83,8 @@ async function tenant(settings: Record<string, unknown>) {
 const SETTINGS = {
   headers: { "x-litellm-tags": "cell-1" },
   callHeaders: {
-    "x-nylorun-org": { from: "agent.label", key: "org" },
-    "x-nylorun-agent": { from: "agent.id" },
+    "x-nylorun-org": { from: "session.metadata", key: "org" },
+    "x-nylorun-session": { from: "session.id" },
     "x-nylorun-person": { from: "session.owner" },
   },
 };
@@ -92,25 +93,25 @@ describe.each([
   ["in process", ""],
   ["through the gates service", "http"],
 ])("a custom endpoint's headers, %s", (_name, gate) => {
-  it("sends the static headers and the calling Agent's org, id and person", async () => {
+  it("sends the static headers and the calling session's org, id and person", async () => {
     vi.stubEnv("NYLORUN_TEST_MODEL_GATE", gate);
     const { turn } = await tenant(SETTINGS);
-    const headers = await turn("orgs/org_123/people/ada", { org: "org_123" }, "ada");
+    const headers = await turn("org_123-ada", { org: "org_123" }, "ada");
     expect(headers.get("authorization")).toBe("Bearer headers-test-provider-key");
     expect(headers.get("x-litellm-tags")).toBe("cell-1");
     expect(headers.get("x-nylorun-org")).toBe("org_123");
-    expect(headers.get("x-nylorun-agent")).toBe("orgs/org_123/people/ada");
+    expect(headers.get("x-nylorun-session")).toBe("org_123-ada");
     expect(headers.get("x-nylorun-person")).toBe("ada");
   });
 
-  it("sends no header whose source has no value: no org label, an installation session", async () => {
+  it("sends no header whose source has no value: no org metadata, an installation session", async () => {
     vi.stubEnv("NYLORUN_TEST_MODEL_GATE", gate);
     const { turn } = await tenant(SETTINGS);
     const headers = await turn("unlabelled", { team: "x" }, "installation");
     expect(headers.get("x-litellm-tags")).toBe("cell-1");
     expect(headers.has("x-nylorun-org")).toBe(false);
     expect(headers.has("x-nylorun-person")).toBe(false);
-    expect(headers.get("x-nylorun-agent")).toBe("unlabelled");
+    expect(headers.get("x-nylorun-session")).toBe("unlabelled");
   });
 });
 
@@ -127,12 +128,21 @@ describe("the model's headers", () => {
       { headers: { "proxy-authorization": "x" } },
       { headers: { connection: "close" } },
       { headers: { "content-type": "text/plain" } },
-      { callHeaders: { "nylorun-org": { from: "agent.id" } } },
-      { headers: { "x-org": "a" }, callHeaders: { "X-Org": { from: "agent.id" } } },
+      { callHeaders: { "nylorun-org": { from: "session.id" } } },
+      { headers: { "x-org": "a" }, callHeaders: { "X-Org": { from: "session.id" } } },
+      { callHeaders: { "x-org": { from: "workspace.label", key: "org" } } },
     ]) {
       const refused = await put({ settings });
       expect(refused.status, JSON.stringify(settings)).toBe(400);
     }
+    // Settings saved before protocol 21 named the session's sandbox `agent`: they read as the session's.
+    expect((await put({ settings: { callHeaders: { "x-org": { from: "agent.label", key: "org" }, "x-id": { from: "agent.id" } } } })).status).toBe(200);
+    const read = await realFetch(`${runtime.url}/v1/tenant/model`, { headers: runtime.managementHeaders() }).then(
+      (response) => response.json() as Promise<{ settings?: Record<string, unknown> }>,
+    );
+    expect(read.settings).toMatchObject({
+      callHeaders: { "x-org": { from: "session.metadata", key: "org" }, "x-id": { from: "session.id" } },
+    });
     expect((await put({ provider: "anthropic", model: "claude-sonnet-4-5", baseUrl: undefined, settings: SETTINGS })).status).toBe(
       400,
     );

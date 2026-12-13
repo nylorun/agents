@@ -23,7 +23,7 @@ starts reuse that Tenant. Outside a project, `start` starts the Tenant `default`
 | `local delete <tenant> --yes` | Remove the Tenant: containers, volumes, Host root, and vault key. |
 | `local sandbox enable\|disable\|status` | Run the Tenant's sandboxes as pods on a Kubernetes cluster. |
 | `local telemetry [status\|enable\|disable]` | Studio's anonymous usage analytics. |
-| `tenant reset [--sessions\|--workspaces\|--all]` | Clear sessions, workspaces, or all data through the Management API. The Tenant and its keys stay. |
+| `tenant reset [--sessions\|--all]` | Clear sessions (each with its sandbox), or all data through the Management API. The Tenant and its keys stay. |
 | `tenant keys put <id> [--management]` | Create or rotate a key; prints it once. |
 
 Every command and flag is on the [CLI](cli.md) page.
@@ -109,7 +109,7 @@ container to the Tenant. On kind under Linux, create the cluster with
 `disable` removes the service (`--delete-namespace` also deletes every sandbox).
 
 Without a cluster, a session on an agent of kind `pod` is refused with
-`409 workspace_unavailable`, and the message says what to run. An agent of kind `none` needs no
+`409 sandbox_unavailable`, and the message says what to run. An agent of kind `none` needs no
 cluster. See [Kubernetes](../deploy/kubernetes.md) and
 [Agent Substrate](../deploy/substrate.md) for `--backend substrate`.
 
@@ -146,17 +146,17 @@ Two commands reset a Tenant, in different ways:
 | | `nylorun local reset` | `nylorun tenant reset` |
 | --- | --- | --- |
 | Acts on | The local Tenant on this machine, through Docker. | The Tenant, local or remote, through the Management API with a management key. |
-| Deletes | All the Tenant's data: volumes, the Tenant directory, and the vault key. The next `start` creates it anew, with a new id, and relinks the project. | The sessions, with the workspaces they made for themselves (the default); the workspaces, with their vaults, disks, and sessions (`--workspaces`); or all the data, agents included (`--all`), after work in flight drains. |
+| Deletes | All the Tenant's data: volumes, the Tenant directory, and the vault key. The next `start` creates it anew, with a new id, and relinks the project. | The sessions, each with its sandbox, disk, and secrets (the default), or all the data, agents included (`--all`), after work in flight drains. |
 | Keeps | Its files and ports. | The Tenant, its keys, and the Project link. |
 
 Both ask first; pass `--yes` when not in a terminal. In Studio, the ⋯ menu of the
-[Tenant page](studio.md#the-tenant) has **Reset sessions…**, **Reset workspaces…**, and
+[Tenant page](studio.md#the-tenant) has **Reset sessions…** and
 **Reset everything…**, which reset as `nylorun tenant reset` does. `nylorun local delete <name>
 --yes` removes the Tenant entirely, vault key included.
 
 ## Remote installations
 
-`apply`, `chat`, `export`, `pull`, the `agents`, `workspaces`, `sessions`, `artifacts`, and
+`apply`, `chat`, `export`, `pull`, the `agents`, `sessions`, `artifacts`, and
 `tenant` groups, `status`, and `doctor sandbox` act on a Tenant over its APIs, so they work on
 an installation on another machine too. Without `--tenant`, they act on the installation these
 variables name:
@@ -164,7 +164,7 @@ variables name:
 | Variables | Acts on |
 | --- | --- |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox`, and `tenant` (the Management API) |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `chat`, `export`, `pull`, `agents`, `workspaces`, `sessions`, and `artifacts` (the Runtime API) |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `chat`, `export`, `pull`, `agents`, `sessions`, and `artifacts` (the Runtime API) |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN` | The same, with your identity provider's token in place of the key |
 
 ```sh

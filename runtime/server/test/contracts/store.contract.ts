@@ -521,8 +521,6 @@ export function storeContract(name: string, factory: StoreFactory): void {
         expect((await recorded(store)).map((r) => [r.sessionId, r.seq, r.generation])).toEqual([
           ["s1", 0, 1],
         ]);
-        await store.tx((t) => t.reset("agents"));
-        expect((await store.tx((t) => t.basinGenerations())).current).toBe(1);
         await store.tx((t) => t.forgetRetiredGeneration(0));
         expect(await store.tx((t) => t.basinGenerations())).toEqual({ current: 1, retired: [] });
       });
@@ -1327,7 +1325,7 @@ export function storeContract(name: string, factory: StoreFactory): void {
         });
       }
 
-      it("resets sessions", async () => {
+      it("resets sessions with their sandboxes, vaults and streams, and keeps the Agents' manifests", async () => {
         const store = await fresh();
         await populate(store);
         await store.tx((t) => t.reset("sessions"));
@@ -1335,18 +1333,6 @@ export function storeContract(name: string, factory: StoreFactory): void {
           const cleared = { sessions: "s1", commands: "c1", effects: "e1", links: "l1" } as const;
           for (const [table, id] of Object.entries(cleared))
             expect(await t.get(table as keyof typeof cleared, id)).toBeUndefined();
-          expect(await t.listSandboxes()).toHaveLength(1);
-          expect(await t.listAgentManifests()).toHaveLength(1);
-          expect(await t.environment("e1")).toBeDefined();
-          expect(await t.getCredential("uc")).toBeDefined();
-        });
-      });
-
-      it("resets Agents with their vaults, workspaces and streams, and keeps their manifests", async () => {
-        const store = await fresh();
-        await populate(store);
-        await store.tx((t) => t.reset("agents"));
-        await store.tx(async (t) => {
           expect(await t.listAgentManifests()).toHaveLength(1);
           expect(await t.listSandboxes()).toEqual([]);
           expect(await t.listEnvironments()).toEqual([]);
@@ -1355,7 +1341,6 @@ export function storeContract(name: string, factory: StoreFactory): void {
           expect(await t.getCredential("uc")).toBeUndefined();
           expect(await t.getVault("host")).toBeDefined();
           expect(await t.getCredential("hc")).toBeDefined();
-          expect(await t.get("sessions", "s1")).toBeDefined();
         });
       });
 
@@ -1558,7 +1543,7 @@ export function storeContract(name: string, factory: StoreFactory): void {
           { kind: "sandbox", sandboxId: "sb1", signal: { kind: "reconcile", key: `signal:${pending[0]!.id}` } },
           { kind: "sandbox", sandboxId: "sb1", signal: { kind: "arm", timer: "idle", at: 1_700_000_000_000 } },
         ]);
-        await store.tx((t) => t.reset("agents"));
+        await store.tx((t) => t.reset("sessions"));
         expect(await due(store)).toEqual([]);
       });
 

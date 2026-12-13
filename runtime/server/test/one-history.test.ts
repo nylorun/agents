@@ -71,8 +71,7 @@ async function open(provider: ModelProvider, rollover?: { steps: number }) {
     agent: Agent({ id: "bot", name: "Bot" }).instructions("Help.").build(),
     runtime: { kind: "pod" },
   });
-  await client.workspaces.put("env-s1");
-  const session = await client.createSession({ id: "s1", agent: "bot", workspace: "env-s1", ownerUserId: "ada" });
+  const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
   const ref = { root: runtime.root, tenantId: runtime.tenantId };
   const row = () => withTestSessionStore(ref, (store) => store.tx((t) => t.get<any>("sessions", "s1")));
   const events = () =>

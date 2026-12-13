@@ -134,7 +134,7 @@ async function open(agent: string): Promise<Session> {
   sessions += 1;
   offered = [];
   prompts = [];
-  const session = await client.createSession({ id: `settings-${sessions}`, agent, workspace: agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id: `settings-${sessions}`, agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   return session;
 }

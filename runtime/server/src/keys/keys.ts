@@ -92,10 +92,11 @@ export interface Keys {
   /** Creates the current and standby keys when the Tenant has none. */
   ensureSigningKeys(): Promise<void>;
   /**
-   * Lists a remote MCP server's tools with the Environment's credential for its URL
-   * (`mcp/preview.ts`); never calls a tool.
+   * Lists a remote MCP server's tools with the credential for its URL among sandbox
+   * `sandboxId`'s secrets (the session `body.session` names), if given (`mcp/preview.ts`); never
+   * calls a tool.
    */
-  previewMcp(body: McpPreviewRequest): Promise<McpPreview>;
+  previewMcp(body: McpPreviewRequest, sandboxId?: string): Promise<McpPreview>;
   /**
    * Tests `provider`'s stored key with one short call to its model (`gates/model-test.ts`): here,
    * where the credential is read. 404 when the provider isn't connected.
@@ -195,8 +196,8 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
       const key = kek();
       await store.tx((t) => signingKeys.ensure(t, key));
     },
-    previewMcp: async (body) =>
-      previewMcpServer(body, {
+    previewMcp: async (body, sandboxId) =>
+      previewMcpServer(body, sandboxId, {
         vault,
         policy: options.policy ?? {},
         limits: await store.tx((t) => readRuntimeLimits(t)),

@@ -33,7 +33,7 @@ export interface StackEnv {
   harnessToken: string;
   /**
    * `NYLORUN_HARNESS`: `remote` (the harness container runs agent turns, MCP servers and
-   * workspaces) or `in-process` (the runtime does, without a harness container). Kept across
+   * sandboxes) or `in-process` (the runtime does, without a harness container). Kept across
    * starts; edit `.env` to roll back.
    */
   harness: HarnessMode;
@@ -178,7 +178,7 @@ export function renderEnvFile(env: StackEnv): string {
     "",
     "# The harness container presents this token to the runtime's Harness API; it",
     "# holds no other credential. NYLORUN_HARNESS=in-process runs agent turns, MCP",
-    "# servers and workspaces in the runtime container instead (rollback); kept.",
+    "# servers and sandboxes in the runtime container instead (rollback); kept.",
     line("harnessToken"),
     line("harness"),
     "",

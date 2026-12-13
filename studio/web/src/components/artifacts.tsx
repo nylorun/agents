@@ -24,7 +24,6 @@ import {
   previewKind,
 } from "@/resources/artifacts";
 import { messageOf, usePages, useRead } from "@/resources/reads";
-import { workspacePath } from "@/agent-path";
 import { fullTime, shortTime } from "@/time-format";
 import { sessionPath } from "@/agent-path";
 import {
@@ -62,10 +61,10 @@ function formatSize(bytes: number) {
 }
 
 /**
- * The artifacts page, a session's Record tab and an Agent's Artifacts and Disk tabs share one
+ * The artifacts page, a session's Files tab and its sandbox's Files and Disk tabs share one
  * inspector, each with its own URL state.
  */
-export type ArtifactSelectionScope = "page" | "session" | "agent" | "disk";
+export type ArtifactSelectionScope = "page" | "session" | "sandbox" | "disk";
 const SELECTION_FIELDS = {
   page: { selected: "selected", version: "version", tab: "tab", file: "file" },
   session: {
@@ -74,7 +73,7 @@ const SELECTION_FIELDS = {
     tab: "artifactTab",
     file: "artifactFile",
   },
-  agent: {
+  sandbox: {
     selected: "artifact",
     version: "artifactVersion",
     tab: "artifactTab",
@@ -113,8 +112,6 @@ export function useArtifactSelection(scope: ArtifactSelectionScope = "page") {
       else if (value !== undefined) next.set(field, value);
     }
     if (scope === "session" && values.selected) next.set("inspector", "files");
-    if (scope === "agent" && values.selected) next.set("tab", "files");
-    if (scope === "disk" && values.selected) next.set("tab", "disk");
     setQuery(next, { replace });
   }
   return {
@@ -131,21 +128,14 @@ type ArtifactSelection = ReturnType<typeof useArtifactSelection>;
 /** The Host feature of artifact pages (`GET /v1/artifacts?limit=…`). */
 const ARTIFACT_READS = "artifact-reads";
 
-/** Who holds an artifact: a session, an Agent's disk, or the Tenant itself. */
+/** Who holds an artifact: a session, a sandbox's disk versions, or the Tenant itself. */
 function ArtifactOwner({
   artifact,
 }: {
-  artifact: Pick<ArtifactView, "sessionId" | "agentId">;
+  artifact: Pick<ArtifactView, "sessionId" | "sandboxId">;
 }) {
-  if (artifact.agentId)
-    return (
-      <Link
-        className="break-all underline underline-offset-4"
-        to={workspacePath(artifact.agentId, "disk")}
-      >
-        {artifact.agentId} · disk
-      </Link>
-    );
+  // A sandbox's disk versions: its session's page shows them, on its sandbox's Disk tab.
+  if (artifact.sandboxId) return <span className="break-all font-mono">{artifact.sandboxId} · disk</span>;
   if (artifact.sessionId)
     return (
       <Link
@@ -470,28 +460,34 @@ function ArtifactTable({
 }
 
 /**
- * A session's Files tab: the files of the workspace it runs in (every session's there, and its
- * uploads; `GET /v1/artifacts?workspace=`), or, without `workspace`, the session's own. An open
- * file takes the whole tab, with the previous and next beside it.
+ * A session's Files tab: the files of the sandbox it runs on (`sandboxOf`'s: that session's, its
+ * subagents' and its flows', each read with `GET /v1/artifacts?sessionId=`), or, without
+ * `sandboxOf`, the session's own. An open file takes the whole tab, with the previous and next
+ * beside it.
  */
 export function SessionArtifacts({
   tenantId,
   sessionId,
-  workspace,
+  sandboxOf,
   revision,
 }: {
   tenantId: string;
   sessionId: string;
-  /** The workspace whose files it lists; the session's own when omitted. */
-  workspace?: string;
+  /** The session whose sandbox's files it lists; the session's own when omitted. */
+  sandboxOf?: string;
   revision: string;
 }) {
   const selection = useArtifactSelection("session");
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
-    (signal: AbortSignal) =>
-      sdk.artifacts.list(workspace === undefined ? { sessionId, signal } : { workspace, signal }),
-    [sdk, sessionId, workspace, revision],
+    async (signal: AbortSignal) => {
+      if (sandboxOf === undefined) return sdk.artifacts.list({ sessionId, signal });
+      const sandbox = await sdk.sandboxes.get(sandboxOf, { signal });
+      const ids = [...new Set([sandboxOf, ...sandbox.sessions.map((session) => session.id)])];
+      const lists = await Promise.all(ids.map((id) => sdk.artifacts.list({ sessionId: id, signal })));
+      return lists.flat();
+    },
+    [sdk, sessionId, sandboxOf, revision],
   );
   const read = useRead(load);
   const artifacts = read.data ?? [];
@@ -563,7 +559,7 @@ export function SessionArtifacts({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">
           {read.data
-            ? `${artifacts.length} file${artifacts.length === 1 ? "" : "s"}${workspace === undefined ? " of this session" : " in its workspace"}`
+            ? `${artifacts.length} file${artifacts.length === 1 ? "" : "s"}${sandboxOf === undefined ? " of this session" : " on its sandbox"}`
             : "Files"}
         </h2>
         <Button
@@ -626,9 +622,9 @@ export function SessionArtifacts({
         empty={
           read.data?.length
             ? undefined
-            : workspace === undefined
+            : sandboxOf === undefined
               ? "No files yet. They appear when a client uploads a file to the session or a turn saves or exports outputs."
-              : "No files in its workspace yet. They appear when a client uploads a file to a session in it or a turn saves or exports outputs."
+              : "No files on its sandbox yet. They appear when a client uploads a file to the session or a turn saves or exports outputs."
         }
       />
     </div>
@@ -1150,7 +1146,7 @@ function FolderPreview({
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Committed exported folder · v{version}. This is not the live workspace.
+        Committed exported folder · v{version}. This is not the live sandbox.
       </p>
       <ReadState
         {...read}

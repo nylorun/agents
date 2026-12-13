@@ -111,8 +111,8 @@ describe("B3 /health compatibility cache", () => {
               ? healthBody()
               : healthBody({
                   protocol: {
-                    min: 21,
-                    max: 21,
+                    min: 22,
+                    max: 22,
                     features: [...PROTOCOL_FEATURES],
                   },
                 }),

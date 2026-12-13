@@ -41,7 +41,7 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 /** The harness section's `loop` settings the test's manifest carries. */
 const LOOP = { temperature: 0.2, planner: { steps: 3 } };
 
-/** A Runtime with a harness the test drives, session s1 in workspace env-acme; the turn.start of its first turn. */
+/** A Runtime with a harness the test drives, session s1; the turn.start of its first turn. */
 async function firstTurn(
   setup: (runtime: Started) => Promise<void> = async () => {},
   opened: (runtime: Started) => Promise<void> = async () => {},
@@ -51,8 +51,8 @@ async function firstTurn(
   await setup(runtime);
   const acme = attach(runtime);
   await acme.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
-  await deploy(runtime.url, server, plain, { id: "env-acme", loop: LOOP });
-  expect((await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", workspace: "env-acme", ownerUserId: "u" })).status).toBe(
+  await deploy(runtime.url, server, plain, { loop: LOOP });
+  expect((await call(runtime, "PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", ownerUserId: "u" })).status).toBe(
     200
   );
   await opened(runtime);
@@ -132,7 +132,7 @@ it("carries no descriptor when the Tenant has no model", async () => {
 
 it("carries the Agent, the manifest version the session pinned and the harness's loop settings", async () => {
   const input = await firstTurn();
-  expect(input.agent).toEqual({ id: "env-acme", kind: "none" });
+  expect(input.agent).toEqual({ id: expect.stringMatching(/^sbx_/), kind: "none" });
   expect(input).not.toHaveProperty("environment");
   expect(input.definition).toEqual({ name: "bot", version: 1 });
   expect(input.loop).toEqual(LOOP);

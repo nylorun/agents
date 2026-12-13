@@ -153,7 +153,7 @@ describe("HTTP tools", { timeout: 30_000 }, () => {
     );
     await putAgent(runtime.url, headers, "pinned", { manifest: "pinned" });
     const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
-    const session = await client.createSession({ id: "pinned-1", agent: "pinned", workspace: "pinned", ownerUserId: "user-1" });
+    const session = await client.createSession({ id: "pinned-1", agent: "pinned", ownerUserId: "user-1" });
     await session.input("Where is o1?", { idempotencyKey: "m1" });
     const events: { type: string; payload: any }[] = [];
     for await (const event of session.observe({ follow: true })) {

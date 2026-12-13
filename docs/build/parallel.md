@@ -54,7 +54,7 @@ The same agent in two branches needs a second id:
 `{ a: reviewer, b: reviewer.withId("reviewer-b") }`.
 
 If one branch fails, the others are cancelled and the stage fails with the
-failing agent's path. All branches run in the calling session's workspace.
+failing agent's path. All branches run on the calling session's sandbox.
 Cancelling the flow cancels active branches; completed work stays
 checkpointed.
 

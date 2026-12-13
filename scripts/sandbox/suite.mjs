@@ -6,28 +6,28 @@
 //
 // Starts a Tenant under a temporary Host root (`nylorun start --no-studio`), points its model at
 // a stub OpenAI-compatible model on the Compose network (it counts calls and can hold them),
-// runs `nylorun sandbox enable`, then through the Tenant API (workspaces whose sandbox is a pod,
-// each given it by a session on an agent whose runtime section is a pod):
+// runs `nylorun sandbox enable`, then through the Tenant API (sessions whose sandbox is a pod,
+// each on an agent whose runtime section is a pod):
 //
-// - a session on a pod agent in a workspace → its engine joins (host epoch > 0); a session runs
+// - a session on a pod agent → its sandbox's engine joins (host epoch > 0); the session runs
 //   a turn whose bash runs in the pod
 //   (hostname is the pod's), and the pod's NetworkPolicy keeps the API server closed to the
 //   command (the engine waited for it: `sandbox_network_policy_in_force` in its log);
 // - stop → suspended (no pod), the next turn resumes it on the same volume;
 // - `docker compose kill -s KILL runtime` mid model call: the turn completes, nothing uncertain,
 //   one upstream call per model effect;
-// - `kubectl delete pod --force` mid model call: a new pod joins (`workspace.relaunched`), the
+// - `kubectl delete pod --force` mid model call: a new pod joins (`sandbox.relaunched`), the
 //   turn completes with one upstream call per model effect;
 // - the runtime's `lifecycle.idle: 20s` → suspended, the next turn resumes it; the Tenant's
-//   `lifecycle.deleteAfter: 45s` → a session's own workspace deleted by the Tenant sweep;
+//   `lifecycle.deleteAfter: 45s` → an unused session deleted with its sandbox by the Tenant sweep;
 // - the sandboxes container restarted (`docker restart`) right after a create;
-// - reset → a new, empty volume; PVC and pod deleted → `workspace.lost`, turns refused
-//   (`workspace_lost`) until a reset;
+// - reset → a new, empty volume; PVC and pod deleted → `sandbox.lost`, turns refused
+//   (`sandbox_lost`) until a reset;
 // - credentials for skills: an `environment_secret` slot of the runtime, its value written
-//   into the workspace's vault, is `nylorun_managed` in the pod, and a public header-echo host it is
+//   into the session's secrets, is `nylorun_managed` in the pod, and a public header-echo host it is
 //   bound to receives the real header through egress-gate;
-// - no pod mounts a host path; `nylorun sandbox disable` → kind pod is `workspace_unavailable`
-//   (`workspace_unavailable` for a new session's workspace).
+// - no pod mounts a host path; `nylorun sandbox disable` → kind pod is `sandbox_unavailable`
+//   (for a new session too).
 //
 // Needs kubectl, a context with agent-sandbox v1.0.10 or none, the workspace builds (`npm run
 // build`), and the images pods use present on the cluster's node (CI: `kind load docker-image`
@@ -159,38 +159,34 @@ try {
       if (ok) assert.ok(response.ok, `${method} ${path}: ${response.status} ${text.slice(0, 400)}`);
       return { status: response.status, body: parsed };
     };
-    const workspacePath = (id) => `/v1/workspaces/${encodeURIComponent(id)}`;
-    const workspace = async (id) => (await api("GET", workspacePath(id))).body;
-    const events = async (id) =>
-      (await api("GET", `${workspacePath(id)}/events`)).body.events.map((event) => event.type);
+    const sandboxPath = (session) => `/v1/sessions/${encodeURIComponent(session)}/sandbox`;
+    const sandbox = async (session) => (await api("GET", sandboxPath(session))).body;
+    const events = async (session) =>
+      (await api("GET", `${sandboxPath(session)}/events`)).body.events.map((event) => event.type);
     const until = (what, check, timeout = 180_000) => eventually(check, { timeout, interval: 1000, message: what });
-    const observed = (id, state, timeout) =>
-      until(`${id} ${state}`, async () => (await workspace(id)).compute.pod?.observed === state, timeout);
-    /** Publishes the agent for workspace `id` (named after it, `/` as `-`), with `runtime`. */
-    const publish = (id, runtime) => {
-      const name = id.replaceAll("/", "-");
-      return api("PUT", `/v1/agents/${name}`, {
+    const observed = (session, state, timeout) =>
+      until(`${session} ${state}`, async () => (await sandbox(session)).compute.pod?.observed === state, timeout);
+    /** Publishes agent `name` with `runtime`. */
+    const publish = (name, runtime) =>
+      api("PUT", `/v1/agents/${name}`, {
         requestId: randomUUID(),
         manifestSchemaVersion: 8,
         name,
         harness: {},
         runtime,
       }).then(() => name);
-    };
     /**
-     * Publishes the agent, makes workspace `id` and opens a session on the agent in it (`boot-…`):
-     * the first session with a sandbox gives the workspace its pod. Answers the workspace.
+     * Publishes agent `name` and opens `session` on it: a session on a pod agent gives its own
+     * sandbox a pod. Answers the session's sandbox.
      */
-    const podWorkspace = async (id, runtime) => {
-      const name = await publish(id, runtime);
-      await api("PUT", workspacePath(id), { requestId: randomUUID() });
-      await api("PUT", `/v1/sessions/boot-${name}`, {
+    const podSession = async (session, name, runtime) => {
+      await publish(name, runtime);
+      await api("PUT", `/v1/sessions/${session}`, {
         requestId: randomUUID(),
         agent: name,
-        workspace: id,
         ownerUserId: "pods-suite",
       });
-      return api("GET", workspacePath(id));
+      return api("GET", sandboxPath(session));
     };
     const podOf = async (name) => {
       const pods = JSON.parse(await kubectl(["get", "pods", "-n", namespace, "-l", `nylorun.dev/sandbox=${name}`, "-o", "json"]));
@@ -247,15 +243,9 @@ try {
       const history = await historyWith(session, turns + 1);
       return JSON.stringify(history.filter((item) => item.type === "message.assistant").at(-1)?.payload ?? {});
     };
-    /** Opens `session` on workspace `id`'s agent (named after it), in that workspace. */
-    const open = (session, id) =>
-      api("PUT", `/v1/sessions/${session}`, {
-        requestId: randomUUID(),
-        agent: id.replaceAll("/", "-"),
-        workspace: id,
-        ownerUserId: "pods-suite",
-      });
-    const k8sName = (id) => stack.psql(`SELECT k8s_name FROM nylorun.workspaces WHERE id = '${id}'`);
+    /** The Kubernetes name of `session`'s sandbox, from the store (its table keeps its old name). */
+    const k8sName = async (session) =>
+      stack.psql(`SELECT k8s_name FROM nylorun.workspaces WHERE id = '${(await sandbox(session)).id}'`);
 
     try {
       tenant = await stack.tenant();
@@ -289,7 +279,7 @@ try {
       tenant = await stack.tenant();
       await api("PUT", "/v1/tenant/sandbox", {
         requestId: randomUUID(),
-        // The echo hosts the credentials step's workspace reaches, in place of the dev preset.
+        // The echo hosts the credentials step's sandbox reaches, in place of the dev preset.
         limits: { idle: "10m", network: ECHO_HOSTS },
         lifecycle: { stopGrace: "10s" },
       });
@@ -297,21 +287,20 @@ try {
       assert.equal(cluster?.namespace, namespace, JSON.stringify(cluster));
 
       step("create → the engine joins; a bash turn runs in the pod");
-      const created = await podWorkspace("pods/one", { kind: "pod" });
+      const created = await podSession("s1", "pods-one", { kind: "pod" });
       assert.equal(created.body.kind, "pod");
       assert.equal(created.body.compute.pod.desired, "running");
-      await observed("pods/one", "running", 420_000);
-      await until("the engine joins", async () => (await events("pods/one")).includes("workspace.running"), 300_000);
-      const name = await k8sName("pods/one");
+      await observed("s1", "running", 420_000);
+      await until("the engine joins", async () => (await events("s1")).includes("sandbox.running"), 300_000);
+      const name = await k8sName("s1");
       const firstPod = await podOf(name);
-      assert.ok(firstPod, "the workspace's pod exists");
+      assert.ok(firstPod, "the session's pod exists");
       const log = await kubectl(["logs", "-n", namespace, firstPod.metadata.name, "-c", "workload"]);
       assert.match(log, /sandbox_network_policy_in_force/, "the engine waited for its NetworkPolicy");
       assert.ok(
         !(firstPod.spec.volumes ?? []).some((volume) => volume.hostPath),
         "no host path in the pod",
       );
-      await open("s1", "pods/one");
       const first = await turn("s1");
       assert.match(first, new RegExp(firstPod.metadata.name), "bash ran in the pod");
       assert.match(first, /API-CLOSED/, "the API server is closed to the pod's commands");
@@ -320,31 +309,30 @@ try {
 
       step("credentials for skills: a sentinel in the pod, the real header at the bound host");
       const secret = `nylorun-suite-${randomUUID()}`;
-      await podWorkspace("pods/creds", {
+      await podSession("creds", "pods-creds", {
         kind: "pod",
         network: { allowedHosts: ECHO_HOSTS },
         secrets: { PROBE_TOKEN: { type: "environment_secret", allowedHosts: ECHO_HOSTS } },
       });
       // The runtime declares the slot: its name is the variable the pod sees, and the
-      // workspace's vault holds only the value.
-      const written = await api("PUT", `${workspacePath("pods/creds")}/secrets/PROBE_TOKEN`, {
+      // session's secrets hold only the value.
+      const written = await api("PUT", "/v1/sessions/creds/secrets/PROBE_TOKEN", {
         requestId: randomUUID(),
         value: secret,
       });
       assert.ok(!JSON.stringify(written.body).includes(secret), "the secret's view holds no value");
-      await observed("pods/creds", "running", 420_000);
-      await until("its engine joins", async () => (await events("pods/creds")).includes("workspace.running"), 300_000);
-      await open("creds", "pods/creds");
+      await observed("creds", "running", 420_000);
+      await until("its engine joins", async () => (await events("creds")).includes("sandbox.running"), 300_000);
       const probed = await turn("creds");
       assert.match(probed, /PROBE_TOKEN=nylorun_managed/, "the pod sees the sentinel");
       const expected = createHash("sha256").update(`Bearer ${secret}`).digest("hex");
       assert.ok(probed.includes(`ECHO ${expected}`), `the bound host received the real header: ${probed}`);
       assert.ok(!JSON.stringify(await items("creds")).includes(secret), "no value in the session's history");
-      await api("POST", `${workspacePath("pods/creds")}/stop`);
+      await api("POST", `${sandboxPath("creds")}/stop`);
 
       step("stop → suspended; the next turn resumes it on the same volume");
-      await api("POST", `${workspacePath("pods/one")}/stop`);
-      await observed("pods/one", "suspended");
+      await api("POST", `${sandboxPath("s1")}/stop`);
+      await observed("s1", "suspended");
       await until("no pod while suspended", async () => !(await podOf(name)));
       await turn("s1");
       const kept = await api("POST", "/v1/sessions/s1/sandbox/read", { path: "out.txt" });
@@ -384,7 +372,7 @@ try {
         const next = await podOf(name);
         return next && next.metadata.uid !== doomed.metadata.uid;
       });
-      await until("the new pod joins", async () => (await events("pods/one")).includes("workspace.relaunched"), 300_000);
+      await until("the new pod joins", async () => (await events("s1")).includes("sandbox.relaunched"), 300_000);
       await fetch(`${stubUrl}/release`, { method: "POST" });
       done = await settled("s1");
       assert.equal(done.status, "completed", JSON.stringify(done));
@@ -392,57 +380,53 @@ try {
       assert.equal((await stub()).calls - before, 2, "one upstream call per model effect after a force delete");
 
       step("lifecycle: idle (20 s) → suspended, the Tenant's deleteAfter (45 s) → deleted; the sandboxes service restarted after a create");
-      await podWorkspace("pods/idle", { kind: "pod", lifecycle: { idle: "20s" } });
+      await podSession("s-idle", "pods-idle", { kind: "pod", lifecycle: { idle: "20s" } });
       await docker(["restart", `${stack.project}-sandboxes`]);
-      await observed("pods/idle", "running", 420_000);
-      await open("s-idle", "pods/idle");
+      await observed("s-idle", "running", 420_000);
       await turn("s-idle");
-      await observed("pods/idle", "suspended", 180_000);
-      assert.ok((await events("pods/idle")).includes("workspace.suspended"));
+      await observed("s-idle", "suspended", 180_000);
+      assert.ok((await events("s-idle")).includes("sandbox.suspended"));
       await turn("s-idle");
-      // Retention is the Tenant's, for the workspaces sessions make for themselves (`keep: false`).
+      // Retention is the Tenant's, for the sessions not kept (`keep: false`) with their sandboxes.
       await api("PUT", "/v1/tenant/sandbox", {
         requestId: randomUUID(),
         limits: { idle: "10m", network: ECHO_HOSTS },
         lifecycle: { stopGrace: "10s", deleteAfter: "45s" },
       });
-      const gone = await publish("pods/gone", { kind: "pod" });
-      const own = (
-        await api("PUT", "/v1/sessions/s-gone", { requestId: randomUUID(), agent: gone, ownerUserId: "pods-suite" })
-      ).body.workspace;
+      await podSession("s-gone", "pods-gone", { kind: "pod" });
       await until(
         "unused for deleteAfter and deleted",
-        async () => (await api("GET", workspacePath(own), undefined, { ok: false })).status === 404,
+        async () => (await api("GET", "/v1/sessions/s-gone", undefined, { ok: false })).status === 404,
         300_000,
       );
 
       step("reset → a new, empty volume");
-      await api("POST", `${workspacePath("pods/one")}/reset`);
-      await observed("pods/one", "running", 420_000);
+      await api("POST", `${sandboxPath("s1")}/reset`);
+      await observed("s1", "running", 420_000);
       await until("the old Sandbox is deleted", async () => !(await kubectl(["get", "sandbox", "-n", namespace, name], { check: false })));
-      // Ready first, then its engine joins: read once the new pod serves the workspace.
+      // Ready first, then its engine joins: read once the new pod serves the sandbox.
       let empty;
-      await until("the new pod's engine serves the workspace", async () => {
+      await until("the new pod's engine serves the sandbox", async () => {
         empty = await api("POST", "/v1/sessions/s1/sandbox/read", { path: "out.txt" }, { ok: false });
         return empty.status !== 409;
       });
       assert.match(JSON.stringify(empty.body), /not_found|No file/, "a reset starts from an empty volume");
 
-      step("PVC and pod deleted → workspace.lost; turns refused until a reset");
-      const resetName = await k8sName("pods/one");
+      step("PVC and pod deleted → sandbox.lost; turns refused until a reset");
+      const resetName = await k8sName("s1");
       await kubectl(["delete", "pvc", "-n", namespace, `data-${resetName}`, "--wait=false"]);
       const victim = await podOf(resetName);
       await kubectl(["delete", "pod", "-n", namespace, victim.metadata.name, "--force", "--grace-period=0"]);
-      await observed("pods/one", "lost", 300_000);
-      assert.ok((await events("pods/one")).includes("workspace.lost"));
+      await observed("s1", "lost", 300_000);
+      assert.ok((await events("s1")).includes("sandbox.lost"));
       const lost = await message("s1");
-      assert.equal(lost.body.code, "workspace_lost", JSON.stringify(lost.body));
-      await api("POST", `${workspacePath("pods/one")}/reset`);
-      await observed("pods/one", "running", 420_000);
+      assert.equal(lost.body.code, "sandbox_lost", JSON.stringify(lost.body));
+      await api("POST", `${sandboxPath("s1")}/reset`);
+      await observed("s1", "running", 420_000);
 
-      step("nylorun sandbox disable → kind pod is workspace_unavailable");
+      step("nylorun sandbox disable → kind pod is sandbox_unavailable");
       // The agent is published while pods are on; a session on it needs them.
-      const after = await publish("pods/after", { kind: "pod" });
+      const after = await publish("pods-after", { kind: "pod" });
       await stack.nylorun(["local", "sandbox", "disable", "--delete-namespace"], { timeout: 600_000 });
       tenant = await stack.tenant();
       const unavailable = await api(
@@ -452,9 +436,9 @@ try {
         { ok: false },
       );
       assert.equal(unavailable.status, 409);
-      assert.match(unavailable.body.code, /^(agent|workspace)_unavailable$/, JSON.stringify(unavailable.body));
+      assert.match(unavailable.body.code, /^(agent|sandbox)_unavailable$/, JSON.stringify(unavailable.body));
       const stopped = await message("s1");
-      assert.equal(stopped.body.code, "workspace_unavailable", JSON.stringify(stopped.body));
+      assert.equal(stopped.body.code, "sandbox_unavailable", JSON.stringify(stopped.body));
     } catch (error) {
       await kubectl(["get", "sandbox,pod,pvc,secret", "-n", namespace, "-o", "wide"], { check: false }).then((out) => out && console.error(out));
       await kubectl(["describe", "pods", "-n", namespace], { check: false }).then((out) => out && console.error(out));

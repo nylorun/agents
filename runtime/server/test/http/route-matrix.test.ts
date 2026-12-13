@@ -30,7 +30,7 @@ const SUBJECT = "app:ann";
  * Every scope a subject can hold. Older clients still send the retired `vaults:own`
  * (protocol 6) and `tenant:settings` (protocol 7); they grant nothing.
  */
-const ALL_SCOPES = "agents:read agents:publish workspaces:read workspaces:write sessions:own vaults:own tenant:settings";
+const ALL_SCOPES = "agents:read agents:publish sessions:own vaults:own tenant:settings";
 /** A body every schema rejects, so a write that gets past authorization changes nothing. */
 const INVALID = [] as const;
 /** A definition file that is never stored. */
@@ -42,8 +42,6 @@ let root: string;
 let rt: EphemeralRuntime;
 let issuer: TestIssuer;
 let issuerToken: string;
-/** A workspace that exists, guarded for `SUBJECT`, with no secrets. */
-const AGENT = "agent-1";
 const secrets: [string, string][] = [];
 
 type Caller =
@@ -72,7 +70,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": "20" };
+  const base = { "nylorun-protocol": "21" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -167,7 +165,8 @@ async function observe(
     try {
       const body = JSON.parse(text) as Record<string, unknown>;
       if (typeof body.code === "string") observed.code = body.code;
-      if (typeof body.message === "string") observed.message = body.message;
+      // A sandbox's id is new every run.
+      if (typeof body.message === "string") observed.message = body.message.replace(/\bsbx_[0-9a-z]+/g, "sbx_<id>");
       if (body.details !== undefined) observed.details = body.details;
       if (body.protocol !== undefined) observed.protocol = body.protocol;
     } catch {
@@ -183,10 +182,10 @@ interface Operation {
   body?: unknown;
 }
 
-/** Every Tenant operation, with ids that exist (`s1`, `bot`, `agent-1`) or never will. */
+/** Every Tenant operation, with ids that exist (`s1`, `bot`) or never will. */
 function tenantOperations(): Operation[] {
-  const agent = `/v1/workspaces/${AGENT}`;
-  const missing = "/v1/workspaces/team%2Fagent-missing";
+  const sandbox = "/v1/sessions/s1/sandbox";
+  const missing = "/v1/sessions/missing/sandbox";
   return [
     { method: "POST", path: "/v1/sessions/s1/commands", body: INVALID },
     // Agents: writes fail validation, deletes name one that does not exist.
@@ -213,14 +212,11 @@ function tenantOperations(): Operation[] {
     { method: "GET", path: "/v1/sessions/s1/model" },
     { method: "PUT", path: "/v1/sessions/s1/model", body: INVALID },
     { method: "DELETE", path: "/v1/sessions/missing/model" },
-    // Workspaces: writes fail validation or name ids that do not exist.
-    { method: "GET", path: "/v1/workspaces" },
-    { method: "GET", path: "/v1/workspaces?metadata.project=acme" },
-    { method: "GET", path: "/v1/workspaces?limit=1" },
-    { method: "POST", path: "/v1/workspaces", body: INVALID },
-    { method: "PUT", path: missing, body: INVALID },
-    { method: "PATCH", path: missing, body: INVALID },
-    { method: "GET", path: missing },
+    // A session's sandbox and secrets (protocol 21): writes fail validation or name a session that does not exist.
+    { method: "PATCH", path: "/v1/sessions/missing", body: INVALID },
+    { method: "PATCH", path: "/v1/sessions/s1", body: INVALID },
+    { method: "GET", path: `${missing}` },
+    { method: "PATCH", path: `${missing}`, body: INVALID },
     { method: "GET", path: `${missing}/events` },
     { method: "POST", path: `${missing}/stop` },
     { method: "POST", path: `${missing}/reset` },
@@ -228,15 +224,15 @@ function tenantOperations(): Operation[] {
     { method: "POST", path: `${missing}/restore`, body: INVALID },
     { method: "GET", path: `${missing}/versions` },
     { method: "DELETE", path: `${missing}/versions/1` },
-    { method: "DELETE", path: missing },
-    { method: "GET", path: agent },
-    { method: "GET", path: `${agent}/events` },
-    { method: "POST", path: `${agent}/stop` },
-    { method: "GET", path: `${agent}/versions` },
-    { method: "GET", path: `${agent}/secrets` },
-    { method: "GET", path: `${agent}/secrets/missing` },
-    { method: "PUT", path: `${agent}/secrets/token`, body: INVALID },
-    { method: "DELETE", path: `${agent}/secrets/missing` },
+    { method: "GET", path: sandbox },
+    { method: "GET", path: `${sandbox}/events` },
+    { method: "POST", path: `${sandbox}/stop` },
+    { method: "GET", path: `${sandbox}/versions` },
+    { method: "GET", path: "/v1/sessions/s1/secrets" },
+    { method: "GET", path: "/v1/sessions/s1/secrets/missing" },
+    { method: "PUT", path: "/v1/sessions/s1/secrets/token", body: INVALID },
+    { method: "DELETE", path: "/v1/sessions/s1/secrets/missing" },
+    { method: "GET", path: "/v1/sessions/missing/secrets" },
     // File artifacts (protocol 6): an empty name fails validation, so nothing is stored.
     { method: "POST", path: "/v1/artifacts?name=&sessionId=s1", body: INVALID },
     { method: "POST", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions`, body: INVALID },
@@ -266,7 +262,7 @@ function tenantOperations(): Operation[] {
     { method: "PUT", path: "/v1/tenant/sandbox", body: INVALID },
     { method: "GET", path: "/v1/tenant/providers" },
     { method: "GET", path: "/v1/tenant/usage?scope=manifest&id=bot&period=month" },
-    { method: "GET", path: "/v1/tenant/workspace-events" },
+    { method: "GET", path: "/v1/tenant/sandbox-events" },
     { method: "GET", path: "/v1/tenant/budgets" },
     { method: "PUT", path: "/v1/tenant/budgets", body: INVALID },
     { method: "GET", path: "/v1/tenant/tool-policy" },
@@ -331,6 +327,12 @@ function edgeOperations(): Operation[] {
     { method: "POST", path: "/v1/vaults/vlt-missing/oauth/start", body: INVALID },
     // MCP OAuth connect (protocol 10): gone.
     { method: "POST", path: "/v1/tenant/vaults/vlt-missing/oauth/start", body: INVALID },
+    // Workspaces (protocol 21): gone, for each session's own sandbox and secrets.
+    { method: "GET", path: "/v1/workspaces" },
+    { method: "POST", path: "/v1/workspaces", body: INVALID },
+    { method: "GET", path: "/v1/workspaces/agent-1" },
+    { method: "PUT", path: "/v1/workspaces/agent-1/secrets/token", body: INVALID },
+    { method: "GET", path: "/v1/tenant/workspace-events" },
     // Vaults on the Management API and sandbox resources (protocol 11): gone, for an
     // Agent's secrets and Agents.
     { method: "POST", path: "/v1/tenant/vaults", body: INVALID },
@@ -359,7 +361,7 @@ function edgeOperations(): Operation[] {
     { method: "GET", path: "/v1/access/signing-keys" },
     { method: "POST", path: "/v1/access/signing-keys/rotate", body: INVALID },
     // Agents made from agent manifests, their moves, fork and restart, triggers, runs, memories
-    // and webhooks (protocol 16–18): gone, for agents as definitions and workspaces.
+    // and webhooks (protocol 16–18): gone, for agents as definitions.
     { method: "GET", path: "/v1/agent-manifests" },
     { method: "PUT", path: "/v1/agent-manifests/bot", body: INVALID },
     { method: "POST", path: "/v1/agents/bot/fork", body: INVALID },
@@ -417,7 +419,6 @@ beforeAll(async () => {
   await app("PUT", "/v1/agents/bot", manifestOf(Agent({ id: "bot", name: "Bot", description: "Helps" }).build()));
   issuerToken = await issuer.sign(SUBJECT, "sessions:own agents:read", { ttlSeconds: 900 });
   await app("PUT", "/v1/sessions/s1", { requestId: "s1", agent: "bot", ownerUserId: SUBJECT });
-  await app("PUT", `/v1/workspaces/${AGENT}`, { requestId: "agent", owner: SUBJECT });
   secrets.push([issuerToken, "<issuer-token>"], [TENANT, "<tenant>"]);
 });
 
@@ -446,10 +447,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": "20", authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "21", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": "20" },
+      "protocol-only": { "nylorun-protocol": "21" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

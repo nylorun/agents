@@ -1,8 +1,8 @@
 /**
- * `nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>]`: a
- * conversation with an agent from the terminal. It opens a session on the agent (or reuses
- * `--session`, opening it with that id when it does not exist), in `--workspace` or a workspace
- * of its own, sends `--message` once or each line of standard input,
+ * `nylorun chat <agent>[@<n>] [--session <id>] [--message <text>]`: a conversation with an agent
+ * from the terminal. It opens a session on the agent, with a sandbox of its own (or reuses
+ * `--session`, opening it with that id when it does not exist), sends `--message` once or each
+ * line of standard input,
  * and prints the assistant's text as each model step lands, until the turn ends. A turn that
  * waits for a person (an approval, a question) prints how to answer it with `nylorun sessions`.
  * Exits 1 when a turn fails or is cancelled.
@@ -15,15 +15,13 @@ import type { StackDeps } from "../stack/commands.js";
 import { parseAgentManifestRef } from "@nylorun/core/contracts";
 import { parseFlags, positional, runtimeCall, runtimeClient, runtimeFlagsUsage, usageError } from "./runtime.js";
 
-export const chatUsage = `nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>] [--owner <user>]
+export const chatUsage = `nylorun chat <agent>[@<n>] [--session <id>] [--message <text>] [--owner <user>]
 
 Talks to agent <agent> (nylorun apply <dir> publishes one), its latest version or version n:
 sends --message once, or each line of standard input, and prints the reply as it comes. A new
 session is opened unless --session names one, which is opened with that id when it does not
-exist.
+exist. Each session has a sandbox of its own.
 
-  --workspace <id|session>            run the new session in this workspace, or in that
-                                      session's workspace (default a workspace of its own)
   --session <id>                      the session to use, kept across runs
   --message <text>                    send this one message, print the reply, and exit
   --owner <user>                      the session's owner (default --as, else $USER)
@@ -102,7 +100,6 @@ async function sessionFor(
   deps: StackDeps,
   client: AgentsClient,
   agent: string,
-  workspace: string | undefined,
   sessionId: string | undefined,
   owner: string,
 ): Promise<SessionClient> {
@@ -117,7 +114,7 @@ async function sessionFor(
   const id = sessionId ?? `chat-${randomUUID()}`;
   const session = await runtimeCall(async () => {
     try {
-      return await client.createSession({ agent, ownerUserId: owner, id, ...(workspace ? { workspace } : {}) });
+      return await client.createSession({ agent, ownerUserId: owner, id });
     } catch (error) {
       const code = (error instanceof RuntimeError ? (error.body as { code?: unknown } | undefined)?.code : undefined) as string | undefined;
       if (code === "agent_not_found" || code === "agent_version_not_found")
@@ -125,11 +122,7 @@ async function sessionFor(
       throw error;
     }
   });
-  if (sessionId === undefined) {
-    const view = await session.inspect().catch(() => undefined);
-    const where = view?.workspace ? ` in workspace ${view.workspace}` : "";
-    deps.err(`Session ${id} on agent ${agent}${where} (continue it with --session ${id}).`);
-  }
+  if (sessionId === undefined) deps.err(`Session ${id} on agent ${agent} (continue it with --session ${id}).`);
   return session;
 }
 
@@ -143,21 +136,23 @@ async function* stdinLines(): AsyncIterable<string> {
   }
 }
 
-/** `nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>] [--owner <user>]` */
+/** `nylorun chat <agent>[@<n>] [--session <id>] [--message <text>] [--owner <user>]` */
 export async function chatCommand(deps: StackDeps, args: readonly string[], io: ChatIo = {}): Promise<number> {
-  const usage = "nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>] [--owner <user>]";
+  const usage = "nylorun chat <agent>[@<n>] [--session <id>] [--message <text>] [--owner <user>]";
+  if (args.includes("--workspace"))
+    throw usageError("--workspace was removed: each session owns its sandbox. Continue a session with --session <id>.");
   if (args[0] === "--help" || args[0] === "-h") {
     deps.out(chatUsage);
     return 0;
   }
-  const flags = parseFlags(args, { values: ["--workspace", "--session", "--message", "--owner"] }, usage);
+  const flags = parseFlags(args, { values: ["--session", "--message", "--owner"] }, usage);
   const [agent] = positional(flags, 1, usage);
   if (parseAgentManifestRef(agent!) === undefined)
     throw usageError(`${agent} is not an agent's name, or name@version such as triage@3.`);
   const message = flags.values.get("--message");
   const { client } = await runtimeClient(deps, flags);
   const owner = flags.values.get("--owner") ?? flags.values.get("--as") ?? deps.env.USER ?? deps.env.USERNAME ?? "nylorun-cli";
-  const session = await sessionFor(deps, client, agent!, flags.values.get("--workspace"), flags.values.get("--session"), owner);
+  const session = await sessionFor(deps, client, agent!, flags.values.get("--session"), owner);
   if (message !== undefined) return (await converse(deps, session, message)) ? 0 : 1;
   let failed = false;
   for await (const line of io.lines ?? stdinLines()) {

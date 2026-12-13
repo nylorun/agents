@@ -293,7 +293,7 @@ describe("AG-UI handler against the Runtime", () => {
       headers: {
         "x-user": "bob",
         "Nylorun-Subject": "ada",
-        "Nylorun-Scopes": "sessions:own workspaces:write",
+        "Nylorun-Scopes": "sessions:own",
       },
     });
     expect(forged.status).toBe(200);

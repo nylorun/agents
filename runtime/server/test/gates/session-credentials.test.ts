@@ -83,7 +83,7 @@ const vaultAnswering = (result: AuthorizeResult) => ({ authorize: async () => re
 describe("an MCP server's credential", () => {
   it("is the workspace's own when its vault has one, and the provider is not asked", async () => {
     const { provider, asked } = stubProvider({ credential: () => ({ status: "found", headers: { authorization: "Bearer p" } }) });
-    const own: AuthorizeResult = { status: "authorized", url: URL_, headers: { authorization: "Bearer w" }, source: "workspace" };
+    const own: AuthorizeResult = { status: "authorized", url: URL_, headers: { authorization: "Bearer w" }, source: "session" };
     expect(await sessionCredentials(vaultAnswering(own), session, { url: URL_ }, { tenantId: "tn_1", provider })).toEqual(own);
     // A refusal of the workspace's vault stands too.
     const refused: AuthorizeResult = { status: "refused", url: URL_, credentialIds: ["c1"], reason: "ambiguous" };
@@ -231,7 +231,7 @@ describe("a provider variable the session's workspace can't use", () => {
     ).toEqual({
       status: "refused",
       reason: CREDENTIAL_UNAVAILABLE,
-      message: "NPM_TOKEN is not available for registry.npmjs.org: no vault of this session's workspace has a value for it",
+      message: "NPM_TOKEN is not available for registry.npmjs.org: no vault of this session's sandbox has a value for it",
     });
     // Its own header, by its name, and a stand-in sent as the whole value.
     expect(
@@ -275,7 +275,7 @@ describe("a provider variable the session's workspace can't use", () => {
     expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "api.vercel.com", missing, HEADERS_UNSEEN)).toEqual({
       status: "refused",
       reason: CREDENTIAL_UNAVAILABLE,
-      message: "VERCEL_TOKEN is not available for api.vercel.com: no vault of this session's workspace has a value for it",
+      message: "VERCEL_TOKEN is not available for api.vercel.com: no vault of this session's sandbox has a value for it",
     });
     expect(reported).toEqual([
       { sessionId: "ses_b", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.com", reason: "none" } },
@@ -392,7 +392,7 @@ describe("a call the MCP server refused for want of a credential", () => {
       status: "authorized",
       url: target,
       headers: { authorization: "Bearer stale-secret-0123" },
-      source: "workspace",
+      source: "session",
     }));
     expect((outcome as McpToolFailure).credential).toEqual({ kind: "mcp", url, sent: true });
     const payload = toolCompleted(effect, outcome);
@@ -526,7 +526,7 @@ describe("a server that refused discovery for want of a credential", () => {
       status: "authorized",
       url: target,
       headers: { authorization: "Bearer stale-secret-0123" },
-      source: "workspace",
+      source: "session",
     }));
     expect(entry).toMatchObject({ outcome: "failed", message: "MCP server returned 401" });
     expect(entry.credential).toEqual({ kind: "mcp", url, sent: true });
@@ -711,7 +711,7 @@ describe("a provider credential the MCP server refuses", () => {
     const { url, seen } = await serve(401);
     const error = await openMcpServer({
       server: { name: "local", type: "streamable-http", url },
-      authorize: async (target) => ({ status: "authorized", url: target, headers: { authorization: "Bearer w" }, source: "workspace" }),
+      authorize: async (target) => ({ status: "authorized", url: target, headers: { authorization: "Bearer w" }, source: "session" }),
       errorExcerptChars: RUNTIME_LIMIT_DEFAULTS.errorExcerptChars,
     }).then(
       () => undefined,
@@ -878,7 +878,7 @@ describe("egress.request", () => {
       }),
     );
     const record = sessionEgressRecorder(store, quiet, "tool-gate");
-    const facts: EgressRequestFacts = { kind: "mcp", host: "mcp.example.com", method: "POST", status: 200, credential: { source: "workspace", name: "github" } };
+    const facts: EgressRequestFacts = { kind: "mcp", host: "mcp.example.com", method: "POST", status: 200, credential: { source: "session", name: "github" } };
     record("ses_1", facts);
     // A session that is gone gets nothing, and fails nothing.
     record("ses_gone", facts);

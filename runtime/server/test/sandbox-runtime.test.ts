@@ -65,7 +65,7 @@ async function register(runtime: { url: string }) {
 /** Opens session `id` on agent `bot` in a workspace of its own (`ws/<id>`). */
 async function openSession(runtime: { url: string }, id: string) {
   await putAgent(runtime.url, serverHeaders, `ws/${id}`, {} as never);
-  const response = await open(runtime.url, serverHeaders, id, { agent: "bot", workspace: `ws/${id}`, ownerUserId: "ada" });
+  const response = await open(runtime.url, serverHeaders, id, { agent: "bot", ownerUserId: "ada" });
   expect(response.ok, await response.clone().text()).toBe(true);
 }
 
@@ -188,7 +188,7 @@ it("runs built-in sandbox tools in the Agent's computer", async () => {
     const history = await items(runtime, "s1");
     expect(history.some((item) => item.type.startsWith("action."))).toBe(false);
     expect(
-      history.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => [item.payload.state, item.payload.backend])
+      history.filter((item) => item.type.startsWith("sandbox.") && !["sandbox.command_completed", "sandbox.attached"].includes(item.type)).map((item) => [item.payload.state, item.payload.backend])
     ).toEqual([
       ["creating", "computer"],
       ["running", "computer"],
@@ -211,7 +211,7 @@ it("runs built-in sandbox tools in the Agent's computer", async () => {
     expect(session.status).toBe("completed");
     expect(JSON.stringify(results.at(-1))).toContain("north,3");
     const history = await items(again, "s1");
-    expect(history.filter((item) => item.type.startsWith("sandbox.") && item.type !== "sandbox.command_completed").map((item) => item.payload.state)).toEqual([
+    expect(history.filter((item) => item.type.startsWith("sandbox.") && !["sandbox.command_completed", "sandbox.attached"].includes(item.type)).map((item) => item.payload.state)).toEqual([
       "creating",
       "running",
       "creating",

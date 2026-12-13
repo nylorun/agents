@@ -179,31 +179,6 @@ const RUNTIME_TAGS: readonly Tag[] = [
     operations: ["PUT /v1/files/{file}", "HEAD /v1/files/{file}"],
   },
   {
-    name: "Workspaces",
-    group: "Agents",
-    description:
-      "Where sessions run: an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.",
-    operations: [
-      "POST /v1/workspaces",
-      "PUT /v1/workspaces/{workspaceId}",
-      "GET /v1/workspaces",
-      "GET /v1/workspaces/{workspaceId}",
-      "PATCH /v1/workspaces/{workspaceId}",
-      "DELETE /v1/workspaces/{workspaceId}",
-      "GET /v1/workspaces/{workspaceId}/events",
-      "POST /v1/workspaces/{workspaceId}/stop",
-      "POST /v1/workspaces/{workspaceId}/reset",
-      "GET /v1/workspaces/{workspaceId}/secrets",
-      "GET /v1/workspaces/{workspaceId}/secrets/{name}",
-      "PUT /v1/workspaces/{workspaceId}/secrets/{name}",
-      "DELETE /v1/workspaces/{workspaceId}/secrets/{name}",
-      "POST /v1/workspaces/{workspaceId}/snapshot",
-      "POST /v1/workspaces/{workspaceId}/restore",
-      "GET /v1/workspaces/{workspaceId}/versions",
-      "DELETE /v1/workspaces/{workspaceId}/versions/{version}",
-    ],
-  },
-  {
     name: "Sessions API",
     group: "Sessions",
     description:
@@ -213,6 +188,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "GET /v1/sessions",
       "GET /v1/sessions/{sessionId}",
       "DELETE /v1/sessions",
+      "PATCH /v1/sessions/{sessionId}",
       "DELETE /v1/sessions/{sessionId}",
       "POST /v1/sessions/{sessionId}/commands",
       "GET /v1/sessions/{sessionId}/events",
@@ -228,6 +204,27 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "GET /v1/sessions/{sessionId}/turns/{turnId}/trace",
       "POST /v1/sessions/{sessionId}/sandbox/{tool}",
       "GET /v1/turns",
+    ],
+  },
+  {
+    name: "Session sandboxes",
+    group: "Sessions",
+    description:
+      "Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents and the flows it opens run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.",
+    operations: [
+      "GET /v1/sessions/{sessionId}/sandbox",
+      "PATCH /v1/sessions/{sessionId}/sandbox",
+      "GET /v1/sessions/{sessionId}/sandbox/events",
+      "POST /v1/sessions/{sessionId}/sandbox/stop",
+      "POST /v1/sessions/{sessionId}/sandbox/reset",
+      "POST /v1/sessions/{sessionId}/sandbox/snapshot",
+      "POST /v1/sessions/{sessionId}/sandbox/restore",
+      "GET /v1/sessions/{sessionId}/sandbox/versions",
+      "DELETE /v1/sessions/{sessionId}/sandbox/versions/{version}",
+      "GET /v1/sessions/{sessionId}/secrets",
+      "GET /v1/sessions/{sessionId}/secrets/{name}",
+      "PUT /v1/sessions/{sessionId}/secrets/{name}",
+      "DELETE /v1/sessions/{sessionId}/secrets/{name}",
     ],
   },
   {
@@ -329,7 +326,7 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
       "PUT /v1/tenant/model/selection",
       "GET /v1/tenant/usage",
       "GET /v1/tenant/calls/model",
-      "GET /v1/tenant/workspace-events",
+      "GET /v1/tenant/sandbox-events",
       "GET /v1/tenant/turn-ends",
       "GET /v1/tenant/budgets",
       "PUT /v1/tenant/budgets",
@@ -344,7 +341,7 @@ const MANAGEMENT_TAGS: readonly Tag[] = [
   {
     name: "Credential coverage",
     description:
-      "Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
+      "Which secret of a session's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.",
     operations: ["POST /v1/tenant/credential-coverage"],
   },
   {
@@ -486,7 +483,7 @@ function documents(): { runtime: OpenApiDocument; management: OpenApiDocument } 
     runtime: document(all, runtimeTags, {
       title: "Nylorun Runtime API",
       description:
-        "For developers: agents, workspaces, sessions (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
+        "For developers: agents, sessions and their sandboxes (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps).",
     }),
     management: document(all, managementTags, {
       title: "Nylorun Management API",

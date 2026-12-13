@@ -15,6 +15,8 @@ import type { ModelProvider } from "../../src/core/provider.js";
 import { createFlowCheckpoint, type FlowCheckpoint } from "../../src/flows/index.js";
 import type { SessionStore } from "../../src/store/types.js";
 import { agentManifestHash } from "../../src/tenant/agent-manifests.js";
+import { emptyRecipe } from "../../src/tenant/sandboxes.js";
+import { newSandboxId } from "@nylorun/core/compatibility";
 
 /** The caller agent's id: its tool is the flow, by the flow's id. */
 export const CALLER = "caller";
@@ -98,8 +100,6 @@ export async function runFlow(
   client: AgentsClient,
   options: {
     readonly agent?: string;
-    /** Where the caller's session runs (protocol 19): a workspace id, or a session's. Default: its own. */
-    readonly workspace?: string;
     readonly sessionId: string;
     readonly message: string;
     readonly ownerUserId?: string;
@@ -109,7 +109,6 @@ export async function runFlow(
   const session = await client.createSession({
     id: options.sessionId,
     agent: options.agent ?? CALLER,
-    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ownerUserId: options.ownerUserId ?? "user-1",
   });
   const seen: FlowEvent[] = [];
@@ -188,9 +187,30 @@ export async function openFlowTurn(
     });
   const now = new Date().toISOString();
   await storeOf(runtime).tx(async (t) => {
+    // Its own sandbox (protocol 21), with nothing to run: a flow's stages run on it.
+    const sandboxId = newSandboxId();
+    await t.createEnvironment(
+      {
+        id: sandboxId,
+        kind: "none",
+        metadata: {},
+        keep: false,
+        sessionId: options.sessionId,
+        recipe: emptyRecipe(),
+        applied: emptyRecipe(),
+        version: 1,
+        appliedVersion: 1,
+        lastUsedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        desiredState: "on",
+      },
+      1000,
+    );
     await t.put("sessions", options.sessionId, {
       id: options.sessionId,
-      agentId: options.agent,
+      agentId: sandboxId,
+      workspaceId: sandboxId,
       ownerUserId: options.ownerUserId ?? "user-1",
       manifest: options.manifest,
       manifestHash: checkpoint.manifestHash,
@@ -198,7 +218,6 @@ export async function openFlowTurn(
       activeTurnId: checkpoint.turnId,
       checkpoint,
       creation: { agent: options.agent, ownerUserId: options.ownerUserId ?? "user-1" },
-      environmentId: options.agent,
       turnStartedAt: now,
       pausedMs: 0,
     });

@@ -5,8 +5,7 @@ it("names Studio's pages as routes an embedder navigates to", () => {
   expect(studioRoute("tn_1")).toBe("/tenants/tn_1");
   expect(studioRoute("tn_1", { session: "s/1" })).toBe("/tenants/tn_1/sessions/s%2F1");
   expect(studioRoute("tn_1", { agent: "triage" })).toBe("/tenants/tn_1/agents/triage");
-  expect(studioRoute("tn_1", { workspace: "team/build" })).toBe("/tenants/tn_1/workspaces/team%2Fbuild");
-  expect(studioRoute("tn_1", { page: "workspaces" })).toBe("/tenants/tn_1/workspaces");
+  expect(studioRoute("tn_1", { page: "artifacts" })).toBe("/tenants/tn_1/artifacts");
   // Each is a route the message contract takes.
   for (const route of [studioRoute("tn_1", { session: "s/1" }), studioRoute("tn_1", { page: "agents" })])
     expect(

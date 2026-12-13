@@ -1,6 +1,6 @@
 # Files
 
-Upload files, send them in a message, read a session's or a workspace's files, and read large tool results.
+Upload files, send them in a message, read a session's files, and read large tool results.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -27,8 +27,8 @@ await session.inputParts(
 
 Files are artifacts: a named file, or a folder, with numbered versions, kept in the Tenant's
 object store. A session's uploads, the files its agent saves, and its large tool results are
-artifacts of the session; files you upload into a [workspace](workspaces.md) with no session
-are the workspace's. A workspace's `/workspace` disk is something else: see
+artifacts of the session; files you upload with no session are the Tenant's. A session's
+`/workspace` disk is something else: see
 [The `/workspace` disk and artifacts](#the-workspace-disk-and-artifacts).
 
 ## API
@@ -37,10 +37,10 @@ are the workspace's. A workspace's `/workspace` disk is something else: see
 
 | Method                                                                  | HTTP                                                       | Does                                                                         |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `upload(body, { name, sessionId?, workspace?, contentType?, labels? })` | `POST /v1/artifacts?name=…`                                | Create an artifact. Its first version is the body.                           |
+| `upload(body, { name, sessionId?, contentType?, labels? })`             | `POST /v1/artifacts?name=…`                                | Create an artifact. Its first version is the body.                           |
 | `uploadVersion(id, body)`                                               | `POST /v1/artifacts/{id}/versions`                         | Add a version.                                                               |
-| `list({ sessionId?, workspace? })`                                      | `GET /v1/artifacts`                                        | List artifacts, oldest first.                                                |
-| `page({ sessionId?, workspace?, kind?, labels?, limit?, cursor? })`     | `GET /v1/artifacts?limit=…`                                | Page artifact metadata, newest first. `limit` defaults to 50, at most 200.  |
+| `list({ sessionId? })`                                                  | `GET /v1/artifacts`                                        | List artifacts, oldest first.                                                |
+| `page({ sessionId?, kind?, labels?, limit?, cursor? })`                 | `GET /v1/artifacts?limit=…`                                | Page artifact metadata, newest first. `limit` defaults to 50, at most 200.  |
 | `get(id)`                                                               | `GET /v1/artifacts/{id}`                                   | Metadata and every version.                                                  |
 | `download(id, { version?, range? })`                                    | `GET /v1/artifacts/{id}/versions/{v}/content`              | Bytes through the Runtime, with `Range`.                                     |
 | `link(id, { version?, expiresIn?, file? })`                             | `POST /v1/artifacts/{id}/links`                            | A credential-free URL, valid at most 15 minutes. A folder's opens its zip, or with `file` that one file. |
@@ -58,30 +58,28 @@ limit or its total stores nothing (`413 limit_exceeded`). Routes and schemas are
 
 | Upload with                 | The artifact belongs to                                                                                          |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `sessionId`                 | The session, in the session's workspace. It appears in the session's history as `file.created`.            |
-| `workspace`, no `sessionId` | The workspace. Deleting the workspace deletes it.                                                                |
-| Neither                     | The Tenant, for every session to name in a message, and for an agent's runtime `files`.                         |
+| `sessionId`                 | The session. It appears in the session's history as `file.created`. Deleting the session deletes it.           |
+| No `sessionId`              | The Tenant, for every session to name in a message, and for an agent's runtime `files`.                         |
 
-Naming both a session and another workspace than the session's is `400`. Acting for a person,
+Acting for a person,
 an upload names one of their sessions, and the lists hold only their sessions' artifacts.
 
-`list` and `page` filter the same way: `sessionId` keeps that session's artifacts, and
-`workspace` keeps a workspace's, its sessions' and its uploads:
+`list` and `page` filter the same way: `sessionId` keeps that session's artifacts:
 
 <!-- doc-test: typescript -->
 ```ts
 import { createClient } from "@nylorun/agents";
 
 const client = await createClient();
-await client.artifacts.upload("region,revenue\nemea,120\n", { name: "revenue.csv", workspace: "projects/acme" });
+await client.artifacts.upload("region,revenue\nemea,120\n", { name: "revenue.csv", sessionId: "ses_01" });
 
-const files = await client.artifacts.list({ workspace: "projects/acme" });
-for (const file of files) console.log(file.artifactId, file.name, file.sessionId ?? "(workspace)");
+const files = await client.artifacts.list({ sessionId: "ses_01" });
+for (const file of files) console.log(file.artifactId, file.name, file.contentType);
 ```
 
-An artifact's `sessionId` names its session. The folder artifact that holds a workspace's
-[disk versions](workspaces.md#disk-versions) names its workspace in `agentId`, and changes only
-through the workspace's snapshot and versions calls (deleting it here is `409`).
+An artifact's `sessionId` names its session. The folder artifact that holds a sandbox's
+[disk versions](sandboxes.md#disk-versions) names its sandbox in `sandboxId`, and changes only
+through the sandbox's snapshot and versions calls (deleting it here is `409`).
 
 ## Files in a message
 
@@ -177,16 +175,16 @@ stored the first time.
 
 ## The `/workspace` disk and artifacts
 
-A session whose agent version runs a sandbox (kind `pod`) works on its workspace's `/workspace`
-disk: a volume the workspace's sessions share, which sandbox tools (`bash`, `read`, `write`,
+A session whose agent version runs a sandbox (kind `pod`) works on its sandbox's `/workspace`
+disk: a volume its subagents and flows share, which sandbox tools (`bash`, `read`, `write`,
 `edit`, `grep`, `glob`) read and write. Nothing on it is an artifact until it is saved as one:
 
 | Where                       | What it is                                                                                                       | Read it with                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `/workspace`                | The sandbox's files, live, shared by the workspace's sessions. Kept across stops; gone at a reset.               | The sandbox tools; `nylorun sessions exec <id> -- <command>`; or a [disk version](workspaces.md#disk-versions). |
+| `/workspace`                | The sandbox's files, live. Kept across stops; gone at a reset.                                                   | The sandbox tools; `nylorun sessions exec <id> -- <command>`; or a [disk version](sandboxes.md#disk-versions). |
 | `/workspace/outputs`        | Saved at the end of each turn as the session's `outputs` folder artifact (below).                               | `client.artifacts`                                                                                             |
 | A file `save_artifact` saved | An artifact of the session.                                                                                     | `client.artifacts`                                                                                             |
-| A disk version              | A snapshot of `/workspace`, as a version of the workspace's disk-version folder artifact.                       | `client.artifacts` with the `artifactId` from `workspaces.versions(id)`                                        |
+| A disk version              | A snapshot of `/workspace`, as a version of the sandbox's disk-version folder artifact.                         | `client.artifacts` with the `artifactId` from `sandboxes.versions(sessionId)`                                  |
 
 ### Session outputs
 
@@ -195,11 +193,9 @@ and when a turn completes, before it ends, saves `/workspace/outputs` as the ses
 `outputs` folder artifact. Its versions say `source: "engine"`; a turn that changed nothing adds
 none. The folder holds at most `folderEntries` (10,000) files and 1 GiB, our harness's
 `outputs.maxBytes`; a folder it skips or fails to save writes `file.export_skipped` or
-`file.export_failed`. A custom harness saves no outputs folder unless it writes one. Since
-sessions in one workspace share `/workspace`, each session's outputs folder holds what is in
-`/workspace/outputs` when its turn ends.
+`file.export_failed`. A custom harness saves no outputs folder unless it writes one.
 
-Studio's session **Files** tab shows the workspace's files (every session's in it) and the
+Studio's session **Files** tab shows the files of every session on its sandbox, and the
 session's own.
 
 ### Files the agent makes
@@ -247,5 +243,5 @@ the tool's output schema.
 
 ## Next step
 
-- [Workspaces](workspaces.md): Give sessions a shared `/workspace` disk.
+- [Sandboxes](sandboxes.md): A session's `/workspace` disk and its disk versions.
 - [Sessions](sessions.md): Send file parts on a turn.

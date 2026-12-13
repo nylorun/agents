@@ -28,21 +28,21 @@ try {
     key: runtime.applicationKey,
     tenant: runtime.tenantId,
   });
-  // Publishes an agent (the Runtime runs no code of the app's), makes a workspace and reads both
-  // back.
+  // Publishes an agent (the Runtime runs no code of the app's), opens a session on it and reads
+  // both back.
   await client.agents.publish({ agent }, { requestId: "startup-only" });
-  await client.workspaces.put(agent.id);
+  await client.createSession({ id: agent.id, agent: agent.id });
   assert.ok(
     (await client.agents.list()).some((published) => published.name === agent.id),
     "the published agent is listed",
   );
   assert.ok(
-    (await client.workspaces.list()).some((made) => made.id === agent.id && made.kind === "none"),
-    "the workspace is listed",
+    (await client.sandboxes.get(agent.id)).kind === "none",
+    "the session's sandbox is read",
   );
-  console.log("/v1/agents published and /v1/workspaces made and listed", agent.id);
+  console.log("/v1/agents published and a session opened with its sandbox read", agent.id);
 } finally {
   await runtime?.close();
   await rm(hostRoot, { recursive: true, force: true });
 }
-console.log("Agent published, workspace made and ephemeral Runtime shut down cleanly. No functionality checks run.");
+console.log("Agent published, session opened and ephemeral Runtime shut down cleanly. No functionality checks run.");

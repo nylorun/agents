@@ -108,7 +108,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     const { client, usage } = await tenant();
     expect((await usage()).body).toEqual({ scope: "tenant", period: "total", calls: 0, tokens: 0, costUsd: 0 });
 
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("completed");
     await session.input("again", { idempotencyKey: "m2" });
@@ -126,7 +126,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
   it("puts the gate's timing and metered usage on the outcome, and the turn's totals on its end", async () => {
     provider(() => answer("hi"));
     const { client, usage } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("completed");
     const { items } = await session.history();
@@ -152,7 +152,6 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     const [completed] = items.filter((item) => item.type === "turn.completed");
     const turn = (await usage(`?scope=turn&id=${completed!.turnId}`)).body;
     expect(completed!.payload).toMatchObject({
-      agentId: "bot",
       durationMs: expect.any(Number),
       totals: { steps: turn.calls, tokens: turn.tokens, costUsd: turn.costUsd },
     });
@@ -162,7 +161,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
   it("puts a call's retries on its message.assistant and its ledger row", async () => {
     const counter = provider(() => (counter.calls() === 1 ? cut() : answer("after the cut")));
     const { client, usage } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("completed");
     expect(counter.calls()).toBe(2);
@@ -180,7 +179,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
   it("puts the retries on model.failed when every attempt is cut", async () => {
     const counter = provider(() => cut());
     const { client } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("failed");
     expect(counter.calls()).toBe(3);
@@ -203,7 +202,7 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
   it("records nothing for a call that fails", async () => {
     provider(() => new Response(JSON.stringify({ error: { message: "bad request" } }), { status: 400 }));
     const { client, usage } = await tenant();
-    const session = await client.createSession({ id: "s1", agent: "bot", workspace: "bot", ownerUserId: "ada" });
+    const session = await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
     await session.input("hello", { idempotencyKey: "m1" });
     expect((await settle(session)).status).toBe("failed");
     expect((await usage()).body).toMatchObject({ calls: 0 });
@@ -217,7 +216,6 @@ describe.each([["in-process"], ["http"]] as const)("over the %s Model Gate", (tr
     expect(failed).toMatchObject({ attempts: 1 });
     expect(failed).not.toHaveProperty("retries");
     expect(items.find((item) => item.type === "turn.failed")!.payload).toMatchObject({
-      agentId: "bot",
       totals: { steps: 0, tokens: 0, costUsd: 0 },
     });
   });

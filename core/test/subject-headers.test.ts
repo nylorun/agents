@@ -25,12 +25,12 @@ describe("parseSubjectHeaders", () => {
     });
   });
 
-  it("names workspaces:write in place of the renamed environments:write and sandboxes:write", () => {
-    expect(SUBJECT_SCOPES).toEqual(["agents:read", "agents:publish", "workspaces:read", "workspaces:write", "sessions:own"]);
+  it("names sessions:own in place of the renamed environments:write and sandboxes:write", () => {
+    expect(SUBJECT_SCOPES).toEqual(["agents:read", "agents:publish", "sessions:own"]);
     for (const old of ["sandboxes:write", "environments:write"]) {
       const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
       expect(parsed).toMatchObject({ ok: false });
-      expect(!parsed.ok && parsed.message).toMatch(/workspaces:write/);
+      expect(!parsed.ok && parsed.message).toMatch(/sessions:own/);
     }
   });
 
@@ -42,10 +42,12 @@ describe("parseSubjectHeaders", () => {
       expect(parseSubjectHeaders("app:42", scope).ok).toBe(true);
   });
 
-  it("names the scopes protocol 19 renamed", () => {
+  it("names the scopes protocols 19 and 21 renamed", () => {
     for (const [old, renamed] of [
-      ["agents:write", "workspaces:write"],
+      ["agents:write", "sessions:own"],
       ["agent-manifests:write", "agents:publish"],
+      ["workspaces:read", "sessions:own"],
+      ["workspaces:write", "sessions:own"],
     ]) {
       const parsed = parseSubjectHeaders("app:42", `sessions:own ${old}`);
       expect(parsed).toMatchObject({ ok: false });

@@ -1,6 +1,6 @@
 /**
  * `POST /v1/tenant/mcp/preview` lists a remote MCP server's tools with the credential
- * for its URL in the vault of the workspace the request names (none without one), and calls none. With `NYLORUN_TEST_MODEL_GATE=http` the keys
+ * for its URL among the secrets of the session the request names (none without one), and calls none. With `NYLORUN_TEST_MODEL_GATE=http` the keys
  * service in the gates service runs it; otherwise the Tenant does, in process.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -14,7 +14,7 @@ import { previewMcpServer, previewServerName } from "../src/mcp/preview.js";
 import { HttpError } from "../src/tenant/http.js";
 import { Agent } from "@nylorun/core/define";
 import { startTestTenant } from "./support/tenant.js";
-import { deploy, putAgent, putSecret } from "./support/agents.js";
+import { deploy, openSession, putSecret } from "./support/agents.js";
 
 const API_KEY = "preview-api-key-plaintext-1a2b3c4d";
 const APP_KEY = "preview-app-key-plaintext-5e6f7a8b";
@@ -119,7 +119,7 @@ let refusing: Runtime;
 let keyed: Awaited<ReturnType<typeof mcpServer>>;
 let gateway: Awaited<ReturnType<typeof mcpServer>>;
 let open: Awaited<ReturnType<typeof mcpServer>>;
-/** The Agents holding the credentials. */
+/** The sessions holding the credentials. */
 const SHARED = "shared";
 const OTHER = "other";
 
@@ -131,8 +131,8 @@ async function post(on: Runtime, path: string, body: unknown, headers = on.manag
 
 const preview = (body: Record<string, unknown>, on = runtime) => post(on, "/v1/tenant/mcp/preview", body);
 
-async function credential(workspace: string, name: string, body: Record<string, unknown>) {
-  await putSecret(runtime.url, runtime.headers(), workspace, name, body as never);
+async function credential(session: string, name: string, body: Record<string, unknown>) {
+  await putSecret(runtime.url, runtime.headers(), session, name, body as never);
 }
 
 beforeAll(async () => {
@@ -143,8 +143,9 @@ beforeAll(async () => {
   ]);
   runtime = await startTestTenant();
   refusing = await startTestTenant({ delivery: { privateAddresses: "refuse" } });
-  await deploy(runtime.url, runtime.headers(), Agent({ id: "vault" }).instructions("Hold credentials.").build(), { id: SHARED });
-  await putAgent(runtime.url, runtime.headers(), OTHER, {} as never);
+  await deploy(runtime.url, runtime.headers(), Agent({ id: "vault" }).instructions("Hold credentials.").build());
+  for (const id of [SHARED, OTHER])
+    expect((await openSession(runtime.url, runtime.headers(), id, { agent: "vault", ownerUserId: "ada" })).status).toBe(200);
   await credential(SHARED, "keyed", { type: "headers", url: keyed.url, headers: { "X-API-Key": API_KEY, "X-App-Key": APP_KEY } });
   await credential(SHARED, "vendor", {
     type: "headers",
@@ -153,7 +154,7 @@ beforeAll(async () => {
     via: gateway.url,
     identity: { header: "x-user-id" },
   });
-  // The same URL in two workspaces: a preview sends the one of the workspace it names.
+  // The same URL in two sessions: a preview sends the one of the session it names.
   await credential(SHARED, "open-a", { type: "bearer", url: open.url, value: "open-token-a-plaintext" });
   await credential(OTHER, "open-b", { type: "bearer", url: open.url, value: "open-token-b-plaintext" });
 });
@@ -165,8 +166,8 @@ afterAll(async () => {
 });
 
 describe("POST /v1/tenant/mcp/preview", () => {
-  it("lists a key server's tools with the workspace's header credential, and calls none", async () => {
-    const answer = await preview({ url: keyed.url, name: "tracker", workspace: SHARED });
+  it("lists a key server's tools with the session's header credential, and calls none", async () => {
+    const answer = await preview({ url: keyed.url, name: "tracker", session: SHARED });
     expect(answer.status, answer.text).toBe(200);
     expect(McpPreviewSchema.parse(answer.body)).toEqual(answer.body);
     expect(answer.body).toMatchObject({
@@ -195,7 +196,7 @@ describe("POST /v1/tenant/mcp/preview", () => {
   });
 
   it("renames a dotted tool name, and lists the rename", async () => {
-    const answer = await preview({ url: keyed.url, name: "tracker", workspace: SHARED });
+    const answer = await preview({ url: keyed.url, name: "tracker", session: SHARED });
     expect(answer.status, answer.text).toBe(200);
     expect(answer.body.renamed).toEqual([{ serverToolName: "issues.create", name: "tracker__issues_create" }]);
     expect(answer.body.tools).toContainEqual(
@@ -204,7 +205,7 @@ describe("POST /v1/tenant/mcp/preview", () => {
   });
 
   it("names the server after the URL's host when the request names none", async () => {
-    const answer = await preview({ url: keyed.url, workspace: SHARED });
+    const answer = await preview({ url: keyed.url, session: SHARED });
     expect(answer.status, answer.text).toBe(200);
     expect(answer.body.name).toBe("127_0_0_1");
     expect(answer.body.tools).toContainEqual(expect.objectContaining({ modelName: "127_0_0_1__search" }));
@@ -212,7 +213,7 @@ describe("POST /v1/tenant/mcp/preview", () => {
 
   it("sends a gateway credential's requests to its via, without an identity header", async () => {
     const before = gateway.seen.length;
-    const answer = await preview({ url: VENDOR_URL, name: "vendor", workspace: SHARED });
+    const answer = await preview({ url: VENDOR_URL, name: "vendor", session: SHARED });
     expect(answer.status, answer.text).toBe(200);
     expect(answer.body.tools).toHaveLength(2);
     const requests = gateway.seen.slice(before);
@@ -263,7 +264,7 @@ describe("POST /v1/tenant/mcp/preview", () => {
     expect(open.seen.length).toBe(before);
   });
 
-  it("sends no credential without a workspace, and the named workspace's one", async () => {
+  it("sends no credential without a session, and the named session's one", async () => {
     let before = open.seen.length;
     const bare = await preview({ url: open.url, name: "open" });
     expect(bare.status, bare.text).toBe(200);
@@ -275,12 +276,12 @@ describe("POST /v1/tenant/mcp/preview", () => {
     expect(locked.status, locked.text).toBe(200);
     expect(locked.body).toMatchObject({ credentialSent: false, tools: [], authRequired: {} });
 
-    for (const [workspace, token] of [
+    for (const [session, token] of [
       [OTHER, "open-token-b-plaintext"],
       [SHARED, "open-token-a-plaintext"],
     ] as const) {
       before = open.seen.length;
-      const chosen = await preview({ url: open.url, name: "open", workspace });
+      const chosen = await preview({ url: open.url, name: "open", session });
       expect(chosen.status, chosen.text).toBe(200);
       expect(chosen.body.credentialSent).toBe(true);
       expect(open.seen.length).toBeGreaterThan(before);
@@ -289,15 +290,17 @@ describe("POST /v1/tenant/mcp/preview", () => {
     }
   });
 
-  it("refuses a missing workspace and a bad request", async () => {
-    expect((await preview({ url: keyed.url, workspace: "missing" })).status).toBe(404);
+  it("refuses a missing session and a bad request", async () => {
+    expect((await preview({ url: keyed.url, session: "missing" })).status).toBe(404);
     for (const body of [
       {},
       { url: "not a url" },
       { url: "ftp://x.test/mcp" },
       { url: keyed.url, name: "a.b" },
       { url: keyed.url, extra: 1 },
-      { url: keyed.url, workspace: "not an id" },
+      { url: keyed.url, session: "" },
+      // Protocol 21: no workspace.
+      { url: keyed.url, workspace: SHARED },
       // Protocol 11: the request names no vault; protocol 16: no Environment; protocol 19: no Agent.
       { url: keyed.url, vaultId: SHARED },
       { url: keyed.url, agentId: SHARED },
@@ -330,7 +333,7 @@ describe("previewMcpServer", () => {
       },
     };
     const started = Date.now();
-    const error = await previewMcpServer({ url: `${origin(silent)}/mcp` }, { vault, policy: {}, limits: { ...RUNTIME_LIMIT_DEFAULTS, mcpPreviewMs: 200 } }).catch(
+    const error = await previewMcpServer({ url: `${origin(silent)}/mcp` }, undefined, { vault, policy: {}, limits: { ...RUNTIME_LIMIT_DEFAULTS, mcpPreviewMs: 200 } }).catch(
       (caught: unknown) => caught,
     );
     expect(Date.now() - started).toBeLessThan(5_000);

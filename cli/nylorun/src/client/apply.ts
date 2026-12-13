@@ -71,7 +71,7 @@ export interface ApplyOptions {
 
 /** What `apply --agent` says now: apply publishes, and a session runs the agent. */
 export const APPLY_AGENT_REMOVED =
-  "apply --agent was removed: apply publishes the agent, and a session runs it in a workspace. Open one with nylorun chat <agent> or nylorun sessions create --agent <name>.";
+  "apply --agent was removed: apply publishes the agent, and each session runs it with a sandbox of its own. Open one with nylorun chat <agent> or nylorun sessions create --agent <name>.";
 
 /** What a folder could not be composed for, as a person reads it. */
 function composeFailure(folder: string, error: unknown): never {

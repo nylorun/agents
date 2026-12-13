@@ -153,7 +153,7 @@ async function run(agent: string, tool: string) {
   next = tool;
   seenByModel = undefined;
   sessions += 1;
-  const session = await client.createSession({ id: `err-${sessions}`, agent, workspace: agent, ownerUserId: "u:ada" });
+  const session = await client.createSession({ id: `err-${sessions}`, agent, ownerUserId: "u:ada" });
   await session.input("go", { idempotencyKey: `m${sessions}` });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {

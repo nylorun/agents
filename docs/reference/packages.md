@@ -2,13 +2,13 @@
 
 What each folder of this repository publishes, and the versions of this release. Upgrade every Nylorun package together: see [Compatibility](../compatibility.md).
 
-This release speaks Runtime protocol 19 and Harness API 5. A Runtime of this
-release answers a protocol 16–18 client with `426`.
+This release speaks Runtime protocol 21 and Harness API 6. A Runtime of this
+release answers a client of protocol 20 or earlier with `426`.
 
 | Package | Version | Folder | Role | Depends on |
 | --- | --- | --- | --- | --- |
-| [`nylorun`](https://www.npmjs.com/package/nylorun) | 0.37.3-beta | [`cli/nylorun`](../../cli/nylorun) | The CLI. Runs the local Tenant (`start`, `stop`, `status`, `studio`, `doctor`), writes, checks and publishes agent folders (`init`, `check`, `apply`, `export`, `pull`, `migrate`), talks to agents (`chat`), and manages a Tenant (`agents`, `workspaces`, `sessions`, `artifacts`, `tenant`, `local`) | `@nylorun/agents`, `@nylorun/admin`, `@nylorun/core` |
-| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | 0.45.2-beta | [`sdks/agents`](../../sdks/agents) | Agents SDK: define and publish agents, open sessions in workspaces; AG-UI and A2A handlers and the A2A client | `@nylorun/core` |
+| [`nylorun`](https://www.npmjs.com/package/nylorun) | 0.37.3-beta | [`cli/nylorun`](../../cli/nylorun) | The CLI. Runs the local Tenant (`start`, `stop`, `status`, `studio`, `doctor`), writes, checks and publishes agent folders (`init`, `check`, `apply`, `export`, `pull`, `migrate`), talks to agents (`chat`), and manages a Tenant (`agents`, `sessions`, `artifacts`, `tenant`, `local`) | `@nylorun/agents`, `@nylorun/admin`, `@nylorun/core` |
+| [`@nylorun/agents`](https://www.npmjs.com/package/@nylorun/agents) | 0.45.2-beta | [`sdks/agents`](../../sdks/agents) | Agents SDK: define and publish agents, open sessions; AG-UI and A2A handlers and the A2A client | `@nylorun/core` |
 | [`@nylorun/admin`](https://www.npmjs.com/package/@nylorun/admin) | 0.24.1-beta | [`sdks/admin`](../../sdks/admin) | Admin SDK for the Management API: models, tool policy, credential coverage, MCP previews, signing keys, application keys, settings | `@nylorun/core` |
 | [`@nylorun/runtime`](https://www.npmjs.com/package/@nylorun/runtime) | 0.62.1-beta | [`runtime/server`](../../runtime/server) | The Runtime; also the `ghcr.io/nylorun/runtime` image | `@nylorun/core`, `@nylorun/harness` |
 | [`@nylorun/harness`](https://www.npmjs.com/package/@nylorun/harness) | 0.39.2-beta | [`harness`](../../harness) | Execution engine and checkpoints | `@nylorun/core` |

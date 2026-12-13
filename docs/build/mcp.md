@@ -73,8 +73,8 @@ agent's own server may not be named `nylorun` (`server_reserved`). See
 
 ## Credentials
 
-A server's credential is a secret of the [workspace](../run/workspaces.md) the
-session runs in: a `bearer` or `headers` secret bound to the server's URL,
+A server's credential is a secret of the [session](../run/sandboxes.md#secrets)
+that calls it: a `bearer` or `headers` secret bound to the server's URL,
 sent with every request to it. A server with no matching secret is called
 without one. Nylorun does not sign in to MCP servers with OAuth: add the
 server's key, or reach it through a gateway. See
@@ -119,17 +119,16 @@ When it does declare it, `nylorun check` and the publish check that it is a
 `bearer` or `headers` slot of that name bound to the server's exact URL, and
 refuse a gap (`422 manifest_inconsistent` from the publish). The builder's
 `.mcp()` takes no `credential`, so a server declared in TypeScript matches the
-workspace's secrets by URL alone.
+session's secrets by URL alone.
 
-Write the value into the workspace the agent's sessions run in, before or
-after the first session opens there (that session binds the workspace to the
-version, and a value written before takes the slot's type and URL then):
+Write the value into each session that runs the agent, after it opens and before
+the turn that calls the server (the value takes the slot's type and URL):
 
 ```sh
-printf %s "$GITHUB_TOKEN" | npx nylorun workspaces secrets put triage GITHUB_TOKEN
+printf %s "$GITHUB_TOKEN" | npx nylorun sessions secrets put ses_01 GITHUB_TOKEN
 ```
 
-or `client.workspaces.secrets.put("triage", "GITHUB_TOKEN", { value })`. See
+or `client.secrets.put(session.id, "GITHUB_TOKEN", { value })`. See
 [The loop](agent-manifests.md#the-loop) for the whole sequence.
 
 ### Through a gateway
@@ -137,11 +136,11 @@ or `client.workspaces.secrets.put("triage", "GITHUB_TOKEN", { value })`. See
 A credential with `via` sends the server's requests to a gateway, such as
 LiteLLM, instead of the server's URL. A gateway that lists each tool under a
 prefix of its own (LiteLLM's `github-create_issue`) needs `toolPrefix` on the
-workspace's credential: the Runtime takes the prefix off, so tool names
+session's credential: the Runtime takes the prefix off, so tool names
 (`github__create_issue`), the server's `tools` settings and tool policy rules
 name the server's own tools, whether or not a gateway is in between. The
-manifest never names `toolPrefix`; it is written with the workspace's secret
-(`nylorun workspaces secrets put <id> <name> --via <url> --tool-prefix <prefix>`).
+manifest never names `toolPrefix`; it is written with the session's secret
+(`nylorun sessions secrets put <session> <name> --via <url> --tool-prefix <prefix>`).
 See [Secrets and credentials](../run/credentials.md).
 
 ### Preview a server
@@ -150,10 +149,10 @@ List a server's tools, and the names the model would see, before you declare
 it:
 
 ```sh
-npx nylorun tenant mcp inspect https://api.githubcopilot.com/mcp/ --server github --workspace triage
+npx nylorun tenant mcp inspect https://api.githubcopilot.com/mcp/ --server github --session ses_01
 ```
 
-`--workspace` sends that workspace's credential for the URL; without it the
+`--session` sends that session's credential for the URL; without it the
 server is called with none. The Runtime calls no tool.
 
 ### Reachability
@@ -299,4 +298,4 @@ All but the last throw `McpError`.
 ## Next step
 
 - [Skills](skills.md): Load an Agent Skills catalog.
-- [Secrets and credentials](../run/credentials.md): Write a key for an MCP server into a workspace's secrets.
+- [Secrets and credentials](../run/credentials.md): Write a key for an MCP server into a session's secrets.

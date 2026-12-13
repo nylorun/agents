@@ -9,7 +9,6 @@ import { join } from "node:path";
 import type { DeletionItem, ResetScope, SessionStore } from "../store/types.js";
 import type { WorkspacePort } from "../harness-api/workspace.js";
 import type { TenantPaths } from "./types.js";
-import { detachAllSessions } from "./agents.js";
 import { queueBlobDeletions } from "./deletions.js";
 import type { BlobStore } from "../blob/index.js";
 import { contentKey } from "../artifacts/folders.js";
@@ -67,39 +66,33 @@ export async function resetTenant(
   ctx: ResetTenantContext,
   scope: ResetScope,
 ): Promise<void> {
-  const clearSessions = scope === "sessions" || scope === "all";
-  const clearSandboxes = scope === "agents" || scope === "all";
+  // Each session owns its sandbox (protocol 21): both scopes clear sessions and sandboxes.
   const clearAll = scope === "all";
 
-  if (clearSandboxes) {
-    await ctx.sandbox.removeAll();
-  }
+  await ctx.sandbox.removeAll();
 
   // The artifacts the reset deletes: their rows go in its transaction, their bytes after it.
   const blobKeys = await ctx.store.tx(async (t) => {
-    // Environments outlive their sessions: a sessions reset only detaches them.
-    if (clearSessions && !clearSandboxes) await detachAllSessions(t);
     const scoped = clearAll ? "all" : "sessions";
-    const keys = clearSessions ? await t.artifactBlobKeys(scoped) : [];
+    const keys = await t.artifactBlobKeys(scoped);
     // Folders' content-addressed files: those no remaining folder names.
-    const content = clearSessions ? await t.artifactContentShas(scoped) : [];
+    const content = await t.artifactContentShas(scoped);
     await t.reset(scope);
     // Every process moves its session streams to the new basin generation (control.ts).
-    if (clearSessions)
-      await t.signal({
-        type: "sessions.reset",
-        generation: (await t.basinGenerations()).current,
-      });
+    await t.signal({
+      type: "sessions.reset",
+      generation: (await t.basinGenerations()).current,
+    });
     const kept = await t.referencedArtifactContent(content);
     for (const sha of content) if (!kept.has(sha)) keys.push(contentKey(sha));
     return queueBlobDeletions(t, keys);
   });
 
-  if (clearSessions) ctx.clearSessionState();
+  ctx.clearSessionState();
 
   if (ctx.blobs && ctx.drain) await ctx.drain(blobKeys);
 
-  if (clearSandboxes) replaceDirectory(ctx.paths.sandboxes);
+  replaceDirectory(ctx.paths.sandboxes);
 
   if (clearAll) {
     mkdirSync(ctx.paths.logs, { recursive: true });

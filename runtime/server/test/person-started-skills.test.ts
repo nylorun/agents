@@ -80,8 +80,7 @@ async function toolOutcomes(runtime: Runtime, sessionId: string) {
 async function session(runtime: Runtime, agent: ReturnType<ReturnType<typeof Agent>["build"]>) {
   const client = new AgentsClient({ url: runtime.url, key: APP });
   await client.agents.publish({ agent, runtime: { kind: "pod" } });
-  await client.workspaces.put("reviewer");
-  return client.createSession({ agent: agent.manifest.id, workspace: "reviewer", ownerUserId: "ada" });
+  return client.createSession({ agent: agent.manifest.id, ownerUserId: "ada" });
 }
 
 describe("a skill only a person starts", () => {

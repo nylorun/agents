@@ -49,7 +49,7 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-manifest/v8.7.json": "a531e6986ec2cf152cdeaca15b5f0a03bc6c2c222fa036a05f9f397f221d79e0",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.6.json": "c134dde982bec2702ea66466bb4079c8ea64ee5dbf4d6cf3391544d5f5dc3a6e",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.6.json": "4c7055e32def549bd9512f65f4ff235ccb037afbe2c74951114242c50a582fe7",
-  "https://docs.nylorun.com/schemas/harness-api/v5.13.json": "cb6ce55382459e1aee604f0edde22e89344a27eafeaa2778869aa92ca1aebc17",
+  "https://docs.nylorun.com/schemas/harness-api/v6.0.json": "7ab27c58baae0ec27f9e320c03be64358054013a30c3f3f5f859a4b087388818",
 };
 
 /** `$id`s published before and no longer built: never published again, with any content. */
@@ -84,6 +84,7 @@ const RETIRED = [
   "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.1.json",
   "https://docs.nylorun.com/schemas/harness-api/v5.11.json",
   "https://docs.nylorun.com/schemas/harness-api/v5.12.json",
+  "https://docs.nylorun.com/schemas/harness-api/v5.13.json",
 ];
 
 /**

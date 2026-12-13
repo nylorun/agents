@@ -99,9 +99,9 @@ const handleTicket = Agent({ id: "handle-ticket", description: "Triages a ticket
 ## Sessions and ids
 
 The flow runs in a session of its own, a fresh one for each call, in the
-calling session's [workspace](../run/workspaces.md). Each agent in the flow
-runs in its own session too, linked from the flow's session, in the same
-workspace, and named by the agent:
+calling session's [sandbox](../run/sandboxes.md). Each agent in the flow
+runs in its own session too, linked from the flow's session, on the same
+sandbox, and named by the agent:
 
 * its id, or the id you give it: `.pipe(writer.withId("final-writer"))`
 * with `[i]` for each Map item it runs in: `implementer[0]`, `implementer[1]`
@@ -143,7 +143,7 @@ const issueDesk = Agent({ id: "issue-desk", description: "Handles one GitHub iss
 
 ## Where a flow runs
 
-* A flow's agents share the calling session's workspace: its sandbox, its
+* A flow's agents share the calling session's sandbox: its computer, its
   `/workspace` disk and its vault's secrets.
 * A flow whose agents carry skills needs a sandbox: publish the calling agent
   with a runtime of kind `pod`.

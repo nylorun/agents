@@ -21,7 +21,7 @@ NYLORUN_GATES_TOKEN=fedcba9876543210fedcba9876543210fedcba9876543210fedcba987654
 
 # The harness container presents this token to the runtime's Harness API; it
 # holds no other credential. NYLORUN_HARNESS=in-process runs agent turns, MCP
-# servers and workspaces in the runtime container instead (rollback); kept.
+# servers and sandboxes in the runtime container instead (rollback); kept.
 NYLORUN_HARNESS_TOKEN=a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4
 NYLORUN_HARNESS=remote
 
@@ -246,7 +246,7 @@ services:
       NYLORUN_OBJECT_STORE_SECRET_KEY: \${NYLORUN_OBJECT_STORE_SECRET_KEY:?run nylorun start}
       # MCP servers on this machine: \`localhost\` in their URLs means the Docker host.
       NYLORUN_ENDPOINT_LOOPBACK: docker-host
-      # Agent turns, MCP servers and workspaces run in the harness container, which connects to
+      # Agent turns, MCP servers and sandboxes run in the harness container, which connects to
       # this listener with NYLORUN_HARNESS_TOKEN. NYLORUN_HARNESS=in-process in .env rolls back.
       NYLORUN_HARNESS: \${NYLORUN_HARNESS:-remote}
       NYLORUN_HARNESS_LISTEN_PORT: "4200"
@@ -337,7 +337,7 @@ services:
       retries: 30
     restart: unless-stopped
 
-  harness: # agent turns and workspaces; holds only the harness token; not published
+  harness: # agent turns and sandboxes; holds only the harness token; not published
     image: \${NYLORUN_RUNTIME_IMAGE:?run nylorun start}
     container_name: nylorun-shop-harness
     labels: *tenant
@@ -353,7 +353,7 @@ services:
       NYLORUN_HARNESS_ROOT: /harness
       NYLORUN_TUNING: \${NYLORUN_TUNING:-} # Host tuning, as the runtime has it
     volumes:
-      # The Tenant's workspaces; nothing else.
+      # The sessions' sandbox disks; nothing else.
       - \${NYLORUN_HOST_ROOT:?run nylorun start}/tenant/sandboxes:/harness/sandboxes
     networks: [harness]
     healthcheck: # healthy once connected to core's Harness API

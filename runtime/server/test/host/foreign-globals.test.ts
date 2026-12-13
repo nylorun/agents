@@ -30,7 +30,7 @@ it("answers normally in a process whose Request and Response @hono/node-server r
   });
   try {
     const headers = {
-      "nylorun-protocol": "20",
+      "nylorun-protocol": "21",
       "nylorun-tenant": rt.tenantId,
       authorization: `Bearer ${rt.applicationKey}`,
       "content-type": "application/json",
@@ -41,13 +41,13 @@ it("answers normally in a process whose Request and Response @hono/node-server r
       body: JSON.stringify(manifestOf(Agent({ id: "bot", name: "Bot" }).build())),
     });
     expect(saved.status).toBe(200);
-    const put = await fetch(`${rt.url}/v1/workspaces/bot`, {
+    const put = await fetch(`${rt.url}/v1/sessions/s1`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ requestId: "bot" }),
+      body: JSON.stringify({ requestId: "s1", agent: "bot" }),
     });
     expect(put.status).toBe(200);
-    expect(await put.json()).toMatchObject({ id: "bot" });
+    expect(await put.json()).toMatchObject({ id: "s1" });
 
     const head = await fetch(`${rt.url}/v1/agents`, { method: "HEAD", headers });
     expect(head.status).toBe(404);
@@ -60,7 +60,7 @@ it("answers normally in a process whose Request and Response @hono/node-server r
     await fetch(`${rt.url}/v1/sessions/s1`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ requestId: "s1", agent: "bot", workspace: "bot", ownerUserId: "app:ann" }),
+      body: JSON.stringify({ requestId: "s1", agent: "bot", ownerUserId: "app:ann" }),
     });
     const stream = new AbortController();
     const events = await fetch(`${rt.url}/v1/sessions/s1/events`, {

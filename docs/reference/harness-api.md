@@ -45,20 +45,20 @@ Which token:
   an agent manifest names it only with a pod runtime and its `image` ([Build your own harness](#build-your-own-harness)).
 - `nylorun-operate harness token put <id>` still makes a token bound to another harness id, but
   since protocol 16 a connection with one takes no runs: a custom harness's sessions run in their
-  workspace's pod, and only its host takes them (§2, §9).
+  sandbox's pod, and only its host takes them (§2, §9).
 
 ## §2 Work: hello, lease, renew, release
 
-- `hello {api: 5, name, version, features}` is the first request.
+- `hello {api: 6, name, version, features}` is the first request.
   - `name` is the harness id: `^[a-z][a-z0-9-]{1,62}$`, and the one the credential is for.
-  - `features.workspace` declares that it serves workspaces (§10, optional). A harness declares
+  - `features.sandbox` declares that it serves session sandboxes (§10, optional). A harness declares
     no tools: each tool call names what runs it (§4).
-  - The answer is `{api: 5, tenantId, sandbox: {backend}, renewEveryMs}`.
+  - The answer is `{api: 6, tenantId, sandbox: {backend}, renewEveryMs}`.
   - Core refuses another `api` and a name that is not the credential's harness.
 - `lease {}` waits until core offers a run, then answers `{run: RunGrant, input: TurnStart}`.
   - Core offers a session's runs only to connections of the harness the session pinned when it
-    opened: its agent version's `harness.id`, else `nylorun`; a session in a pod workspace's
-    runs, only to its pod's host.
+    opened: its agent version's `harness.id`, else `nylorun`; a session whose sandbox is a pod has
+    its runs offered only to its pod's host.
   - `RunGrant` is `{runId, sessionId, turnId, epoch, token, tokenExpiresAt}`; `token` is the
     run token for the gates (§5).
   - Keep one `lease` waiting for each run you can take.
@@ -172,16 +172,16 @@ Which token:
     `nylorun__triggers`, `nylorun__update_plan`, `nylorun__ask` and `nylorun__request_connection`.
 - `routing`: where tool calls go.
   - `rootManifest`: the session's pinned manifest.
-  - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the id of the workspace
-    whose sandbox it is), which key its workspace, `spec`, the sandbox spec the session pinned when it
+  - `sandbox`: the session's sandbox: `ownerId` and `environmentId` (the sandbox's id, `sbx_…`,
+    which a subagent's session shares with its root session), `spec`, the sandbox spec the session pinned when it
     opened (absent without a sandbox), and `environment`, the variables every command gets.
 - `agent` (`TurnAgentSchema`, optional): where the session runs, `{id, kind, sandbox?:
-  {workspace}}`. Since protocol 19, `id` is the id of the session's workspace (an Agent's id
-  before); the field keeps its name within Harness API 5. `sandbox` is there when the session
-  has a sandbox (kind `pod`), and `workspace` is the directory its commands start in
+  {workspace}}`. Since Harness API 6, `id` is the id of the session's sandbox. `sandbox` is there
+  when the session has a pod sandbox (kind `pod`), and `workspace` is the directory its commands
+  start in
   (`/workspace`). Offer sandbox tools, and write a note on the sandbox, only then. The version's
-  runtime section never reaches you. `selfWake` and `triggers` are never set by a protocol 19
-  Host.
+  runtime section never reaches you. `selfWake` and `triggers` are never set by a Host older
+  than protocol 20.
 - `options.fixtureModel`: informational. With the Tenant's fixture model on, the Model Gate
   answers model calls itself, so call it as usual.
 - `trace`: optional W3C trace context (`{traceparent, tracestate?}`).
@@ -332,7 +332,7 @@ helpers `readArtifact`, `openArtifactWrite` and `writeArtifactBytes` in
 **Scope.** Everything is the run's session's, never one you name. Agents used as tools share it.
 
 - You may read the session's own artifacts, and the Tenant-wide ones its messages named.
-  Another session's, a Tenant-wide one never named, a workspace's disk versions and a
+  Another session's, a Tenant-wide one never named, a sandbox's disk versions and a
   missing one are all the same `not_found`, so nothing tells you which exist.
 - You may write a new file artifact of the session, or a new version of one of its own file
   artifacts.
@@ -561,7 +561,7 @@ The answer is `{cursor}`: the transcript's new cursor, for your cache.
 
 ## §9 Pod host
 
-A harness in a pod sandbox is the pod: a pod workspace whose agent version's `harness.id` is not
+A harness in a pod sandbox is the pod: a pod sandbox whose session's agent version's `harness.id` is not
 ours runs its `runtime.image`'s own entrypoint, with nothing of ours copied in.
 
 The pod's environment:
@@ -598,7 +598,7 @@ root, with `/workspace`, `/harness`, `/tmp` and `/skills` writable.
 ## §9b Computers (Harness API 5.6)
 
 On an Agent Substrate cluster installed with the Runtime's Helm chart (`charts/nylorun-runtime`),
-a pod workspace's sandbox is a **computer**: an actor whose engine runs no loop. Its
+a session's pod sandbox is a **computer**: an actor whose engine runs no loop. Its
 sessions' runs go to a harness like any other, with `routing.sandbox.computer: true`, and the
 harness drives the computer:
 
@@ -634,30 +634,42 @@ harness drives the computer:
 
 Our engine does this through its `computer` sandbox backend; the tools are unchanged.
 
-## §10 Workspace (optional)
+## §10 Sandbox (optional)
 
-A harness that declares `features.workspace` serves sandbox workspaces: core sends it
-`workspace.read`, `workspace.write`, `workspace.exec`, `workspace.report`, `workspace.sweep` and
-`workspace.remove`.
+A harness that declares `features.sandbox` serves session sandboxes: core sends it
+`sandbox.read`, `sandbox.write`, `sandbox.exec`, `sandbox.report`, `sandbox.sweep` (answered
+`{sandboxes}`) and `sandbox.remove`.
 
 - A pod's host serves its own pod.
-- A session's workspace off a pod is served by its own harness, if that harness declared the
-  feature: our harness's workspaces are never a custom harness's files. Sweeps and removes go
+- A session's sandbox off a pod is served by its own harness, if that harness declared the
+  feature: our harness's sandboxes are never a custom harness's files. Sweeps and removes go
   to ours.
-- Without the feature, core answers the session sandbox routes `503`, and turns still run.
-- `workspace.read` carries a sandbox tool call or a disk operation only: core lists and reads no
-  workspace files of its own (no outputs export, protocol 15).
+- Without the feature, core answers the session sandbox routes `503 sandbox_unavailable`, and
+  turns still run.
+- `sandbox.read` carries a sandbox tool call or a disk operation only: core lists and reads no
+  sandbox files of its own (no outputs export, protocol 15).
 
 ## §11 Versioning
 
 There are three numbers:
 
 - the transport (path and header): 1;
-- the messages: `HARNESS_API_VERSION`, 5;
+- the messages: `HARNESS_API_VERSION`, 6;
 - the Runtime protocol, which only the Runtime and Management APIs carry.
 
-v5's schemas are strict, and v5 is frozen: a change to a message is a new version. Core speaks
-one version: a harness that says `api: 4` is refused.
+v6's schemas are strict, and v6 is frozen: a change to a message is a new version. Core speaks
+one version: a harness that says `api: 5` is refused. Its JSON Schema document is
+`harness-api/v6.0.json`.
+
+What v6 changed (protocol 21, sessions own their sandboxes):
+
+- `hello.features.sandbox` replaced `features.workspace`, and the requests `sandbox.read`,
+  `sandbox.write`, `sandbox.exec`, `sandbox.report`, `sandbox.sweep` and `sandbox.remove`
+  replaced `workspace.*`; `sandbox.sweep` answers `{sandboxes}` (§10);
+- `turn.start.agent.id` and `routing.sandbox.environmentId` carry the id of the session's
+  sandbox, which a subagent's or a flow's session shares with its root session (§3).
+
+v5's history follows.
 
 Protocol 17 added one input shape within v5: `checkpoint.input` `{kind: "messages"}` (§3). One
 claim came within v5 too: `plan.updated` (§4b), which core accepts and no v5 harness must make;
@@ -679,9 +691,9 @@ effect with the tool's own name as `toolName` and its usual target. The `nylorun
 schema every server's have, and a call of one of its tools is an MCP target core serves itself.
 A harness that ignores the server is unchanged.
 
-Protocol 19 (agents, sessions and workspaces) changed no message of Harness API 5:
-`turn.start.agent.id` and `routing.sandbox.environmentId` carry the id of the session's
-workspace, `turn.start.definition` names the agent version the session pinned when it opened
+Protocol 19 (agents and sessions) changed no message of Harness API 5:
+`turn.start.agent.id` and `routing.sandbox.environmentId` carried the id of the place the
+session's sandbox lived, `turn.start.definition` names the agent version the session pinned when it opened
 (it never moves to another), and `turn.start.memory`, `turn.start.agent.selfWake` and
 `turn.start.agent.triggers` are never set.
 
@@ -718,10 +730,10 @@ What v4 changed (protocol 15, the harness boundary):
   policy and approvals key on the identity; tool rows and `tool.completed` carry `tool` (§4);
 - tool results are the harness's to fit: core shapes nothing and refuses an outcome past
   `recordEntryBytes`; spill with `artifact.write` (§5b);
-- workspace conventions are the harness's: core mounts no skill folder and exports no outputs.
+- sandbox file conventions are the harness's: core mounts no skill folder and exports no outputs.
   `artifact.write` gained a folder mode (`kind: "folder"`, `file`, `refused`, `unchanged`) and
   `limits.folderEntries`; `file.export_skipped` and `file.export_failed` are claims;
-  `workspace.read`'s listing and bytes calls are gone (§4b, §10);
+  the sandbox read request's listing and bytes calls are gone (§4b, §10);
 - compaction is an explicit transcript edit (`kind: "compaction"`) naming its summary calls,
   which say `purpose: "summary"`; `context.compacted` has no `partial` (§6);
 - our in-process harness reaches what a remote one does: the Model Gate for every model call,
@@ -732,11 +744,11 @@ MCP records, and gave the harness flat manifests (protocol 13); `definition.file
 `offset`/`length` and `turn.start.limits` came within it. The next version adds a window of
 supported versions (N and N−1).
 
-What a custom harness cannot do in v5:
+What a custom harness cannot do in v6:
 
 - pause the turn itself (the tool policy's approvals work without it, §7);
 - run flows (the Runtime runs every flow itself, as a tool an agent calls);
-- receive another harness's workspace requests.
+- receive another harness's sandbox requests.
 
 ## Build your own harness
 
@@ -759,7 +771,8 @@ What a custom harness cannot do in v5:
    ```
 
    `PUT /v1/agents/minimal-box`, then `PUT /v1/sessions/{id}` with `{"agent": "minimal-box"}`
-   (and a `workspace`, or none for one of its own). A custom harness off a pod, or without an
+   (each session gets its own sandbox, or `from: {session, version}` to start from another's disk).
+   A custom harness off a pod, or without an
    `image`, is `422 manifest_inconsistent`. Sessions of other agents keep running ours.
 3. **Check it.** On a Tenant for testing, turn on the fixture model
    (`PUT /v1/tenant/config/seed {fixtureModel: true}`, a management key) and send scripted turns:
@@ -769,8 +782,8 @@ What a custom harness cannot do in v5:
    metered call per model answer, and `GET /v1/sessions/{id}/calls/tool` has one journaled call
    per command.
 4. **Move it to a new version.** A session keeps its version, and so its harness, for life: to
-   change the harness or its image, publish a new version and open new sessions on it. Sessions
-   running at once in one workspace need the same harness (`409 workspace_sandbox_mismatch`).
+   change the harness or its image, publish a new version and open new sessions on it. A subagent's
+   session runs on its root session's sandbox, so both need the same harness (`409 sandbox_mismatch`).
 5. **Restrict where harnesses run.** The Tenant's placement
    (`PUT /v1/tenant/sandbox {placement}`) maps harness ids to hosts. `"*": {hosts: []}`
    refuses any harness it does not name.

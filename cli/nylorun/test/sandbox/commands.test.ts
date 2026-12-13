@@ -52,7 +52,7 @@ describe("nylorun local sandbox", () => {
     await expect(runSandboxCommand(["enable"], elsewhere)).rejects.toMatchObject({
       exitCode: 6,
       message: expect.stringMatching(
-        /^Nylorun runs every workspace's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`.* Or pass one of your kubeconfig's contexts with --context: prod, staging\.$/,
+        /^Nylorun runs every session's sandbox as a pod on Kubernetes, and no local cluster was found\. Create one with `kind create cluster --name nylorun`.* Or pass one of your kubeconfig's contexts with --context: prod, staging\.$/,
       ),
     });
     await expect(runSandboxCommand(["enable"], { ...deps, kubectl: healthyCluster({ contexts: [] }) })).rejects.toThrow(/no local cluster was found/);
@@ -191,7 +191,7 @@ describe(".env and compose.yaml with sandboxes", () => {
   it("adds the service, the runtime's URL and token, and hides the credentials from the runtime", () => {
     const plain = renderComposeFile("nylorun-shop", "shop");
     const compose = renderComposeFile("nylorun-shop", "shop", { sandboxes: true });
-    // The harness mounts the Tenant's own sandboxes/ (workspaces); nothing of the service.
+    // The harness mounts the Tenant's own sandboxes/ (the sandbox disks); nothing of the service.
     expect(plain).not.toMatch(/\n {2}sandboxes:|SANDBOXES|\/run\/nylorun\/sandboxes|\/nylorun\/sandboxes/);
     const service = compose.slice(compose.indexOf("\n  sandboxes:"), compose.indexOf("\nnetworks:"));
     expect(service).toContain("container_name: nylorun-shop-sandboxes");

@@ -166,10 +166,8 @@ async function boot(options: {
   agent: ReturnType<ReturnType<typeof Agent>["build"]>;
   toolGate?: ToolGate;
   manual?: boolean;
-  /** The session's agent runs in a pod: its commands run in its workspace's computer. */
+  /** The session's agent runs in a pod: its commands run in its sandbox's computer. */
   sandbox?: boolean;
-  /** The workspace's id; by default `ws/s1` with a sandbox, else the agent's name. */
-  agentId?: string;
 }): Promise<Started> {
   const execution = new MemoryExecution();
   const workers = new TenantWorkers();
@@ -197,15 +195,11 @@ async function boot(options: {
     });
     open.push(() => execution.stop());
   }
-  const workspace = options.agentId ?? (options.sandbox ? "ws/s1" : "bot");
-  await deploy(runtime.url, headers, options.agent, {
-    id: workspace,
-    ...(options.sandbox ? { runtime: { kind: "pod" as const } } : {}),
-  });
+  await deploy(runtime.url, headers, options.agent, options.sandbox ? { runtime: { kind: "pod" as const } } : {});
   const response = await fetch(`${runtime.url}/v1/sessions/s1`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ requestId: "session-s1", agent: options.agent.id, workspace, ownerUserId: "u" }),
+    body: JSON.stringify({ requestId: "session-s1", agent: options.agent.id, ownerUserId: "u" }),
   });
   expect(response.ok, await response.clone().text()).toBe(true);
   return runtime;
@@ -347,13 +341,12 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     };
     expect(items.items.find((item) => item.type === "turn.cancelled")?.payload).toMatchObject({
       durationMs: expect.any(Number),
-      agentId: "bot",
       totals: { steps: expect.any(Number), tokens: expect.any(Number), costUsd: expect.any(Number) },
     });
   });
 
   it("fails a sandbox command a crash interrupted to the model, and never runs it again", async () => {
-    // The command notes each run in the workspace, then waits until the test releases it.
+    // The command notes each run in /workspace, then waits until the test releases it.
     const command = "echo run >> /workspace/runs; until [ -e /workspace/release ]; do sleep 0.05; done";
     const seen: unknown[] = [];
     const runtime = await boot({
@@ -362,7 +355,7 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
       manual: true,
       sandbox: true,
     });
-    // The workspace's computer's directory, once it has one.
+    // The sandbox's computer's directory, once it has one.
     const pods = join(runtime.root, "pods");
     const workspace = () => {
       const [pod] = existsSync(pods) ? readdirSync(pods) : [];
@@ -409,12 +402,11 @@ describe("tool calls in the log, end to end", { timeout: 60_000 }, () => {
     expect(runs()).toEqual(["run"]);
   });
 
-  it("names the agent, not the workspace, as the run token's root agent", async () => {
+  it("names the agent as the run token's root agent", async () => {
     const service = await refundService({ hold: true });
     const runtime = await boot({
       model: oneCall(REFUND, { charge: "ch_6", amount: 30 }),
       agent: refundAgent(service.url),
-      agentId: "users/u/desk",
     });
     await say(runtime);
     await service.started;

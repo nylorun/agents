@@ -4,8 +4,8 @@ Write a harness in any language, run it as the image of an agent's pod, and chec
 
 A harness runs an agent's loop: it calls the model, runs tools and reports what happened. The
 Runtime runs ours (`nylorun`) by default; any program that speaks the
-[Harness API](harness-api.md) (version 5) can run instead. A custom harness runs as the host of a
-workspace's pod: the agent names it in `harness.id`, with a runtime of kind `pod` whose `image` is
+[Harness API](harness-api.md) (version 6) can run instead. A custom harness runs as the host of a
+session's sandbox pod: the agent names it in `harness.id`, with a runtime of kind `pod` whose `image` is
 the harness. Start from the
 [minimal example](https://github.com/nylorun/agents/tree/main/examples/harness-minimal), a harness
 in TypeScript that depends only on `ws` and `@nylorun/core/harness-api`.
@@ -22,12 +22,12 @@ await client.agents.publish({
   runtime: { kind: "pod", image: "registry.example.com/harness-minimal:1" },
 });
 
-// This session's turns run on the minimal harness, in a workspace of its own.
+// This session's turns run on the minimal harness, on a sandbox of its own.
 const session = await client.createSession({ agent: "minimal-box", ownerUserId: "user-123" });
 ```
 
 Publishing a `harness.id` other than `nylorun` without `runtime.kind: "pod"` and an `image` is
-refused with `422 manifest_inconsistent`. The workspace's pod runs the image's own entrypoint, with
+refused with `422 manifest_inconsistent`. The sandbox's pod runs the image's own entrypoint, with
 nothing of ours copied in, and the harness joins from the pod with the join token mounted in it,
 with no harness token. Sessions of other agents keep running ours. A harness container connected
 with an operator's token takes none of these runs.
@@ -68,10 +68,10 @@ with an operator's token takes none of these runs.
    `session.modelCalls()` has one metered row per model answer (provider `fixture`), and
    `session.toolCalls()` one journaled row for the `bash` call.
 5. **Ship a new version.** A new image is a new version of the agent: publish it, and open new
-   sessions on it. A session keeps the version it opened on, and so its harness and image, for
-   its life. Sessions running at once in one workspace need the same sandbox settings
-   (`409 workspace_sandbox_mismatch`); with no turn running, a workspace follows the version of
-   the session that runs next.
+   sessions on it, or move a session to it (`PUT /v1/sessions/{id}/agent`). A session keeps the
+   version it opened on, and so its harness and image, until moved. Subagents running at once on
+   a session's sandbox need the same sandbox settings (`409 sandbox_mismatch`); with no turn
+   running, the sandbox follows the version that runs next.
 6. **Restrict where harnesses run.** The Tenant's placement
    (`admin.settings.sandbox.put({ ...config, placement })`, with `config` from
    `admin.settings.sandbox.get()`, since a `put` replaces every setting; see the
@@ -110,7 +110,7 @@ reads and which tools it is offered are the harness's to write. It writes them f
 
 | Fact                    | What it says                                                                                                                       |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`                 | Where the session runs: `{ id, kind, sandbox? }`. `id` is the session's workspace's id. `sandbox.workspace` is there with a sandbox. |
+| `agent`                 | Where the session runs: `{ id, kind, sandbox? }`. `id` is the session's sandbox's id. `sandbox.workspace` (the `/workspace` path) is there with a sandbox. |
 | `routing.sandbox`       | The session's sandbox spec and the variables every command gets.                                                                   |
 | The manifest's `skills` | Each skill's files by hash, whose bytes the harness reads with `definition.file`.                                                  |
 | `mcp`                   | What the session's MCP servers listed, by their own names, and the Runtime's own `nylorun` server.                                 |
@@ -135,8 +135,8 @@ apply to it; the egress gate is its only control. Its calls are `kind: "harness"
 `tool.completed` and `session.toolCalls()`. Shapes are in the
 [Harness API reference](../reference/harness-api.md#4-record-intent-outcome-hash-effect-ids).
 
-`hello` says `api: 5`; core refuses any other. In `@nylorun/harness/api`, our engine's
-`createHarness()` takes `features.workspace` alone as its features, and settings for what our
+`hello` says `api: 6`; core refuses any other. In `@nylorun/harness/api`, our engine's
+`createHarness()` takes `features.sandbox` alone as its features, and settings for what our
 engine adds:
 
 | Option                                                           | What it sets                                                                       |
@@ -160,5 +160,5 @@ engine adds:
   still holds the MCP calls it makes and pauses the turn for approval without it.
 * It runs no flows: the Runtime runs every flow itself, as a tool an agent calls.
 * It gets no outputs folder and no skill folders unless it writes them: those are our harness's.
-* Without `features.workspace` it serves no workspace files, and the session's sandbox routes
-  answer `503`. It is sent no workspace requests of another harness.
+* Without `features.sandbox` it serves no sandbox files, and the session's sandbox routes
+  answer `503`. It is sent no sandbox requests of another harness.

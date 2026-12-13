@@ -262,7 +262,7 @@ returns `{ files, exact, notes }`. See
 >
 > The manifest is readable by anyone with `agents:read`. Do not put API keys
 > or tokens in instructions, URLs or headers. A server's credential is a
-> secret of the workspace a session runs in, bound to the server's URL. See
+> secret of the session, bound to the server's URL. See
 > [MCP](mcp.md#credentials) and [Secrets and credentials](../run/credentials.md).
 
 ## Names

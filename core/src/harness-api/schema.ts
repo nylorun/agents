@@ -192,8 +192,8 @@ export const ArtifactMetaSchema = z
   })
   .strict();
 
-/** A workspace's compute record, as the harness keeps it. */
-export const WorkspaceRecordSchema = z
+/** A sandbox's compute record, as the harness keeps it. */
+export const HostedSandboxSchema = z
   .object({
     key: id,
     sessionId: id,
@@ -206,21 +206,21 @@ export const WorkspaceRecordSchema = z
   })
   .strict();
 
-/** The session a workspace request acts for, and the Environment whose workspace it is. */
-export const WorkspaceSessionSchema = z
+/** The session a sandbox request acts for, and the id of the sandbox it acts on. */
+export const SandboxRequestSessionSchema = z
   .object({
-    /** The session the request acts for: its log records the workspace's events. */
+    /** The session the request acts for: its log records the sandbox's events. */
     ownerId: id,
     environmentId: id.optional(),
     activeTurnId: id.nullable(),
   })
   .strict();
 
-/** A sandbox tool call core sends to the harness that serves workspaces. */
-export const WorkspaceCallSchema = z
+/** A sandbox tool call core sends to the harness that serves sandboxes. */
+export const SandboxToolCallSchema = z
   .object({
-    session: WorkspaceSessionSchema,
-    /** The sandbox spec the workspace runs (`SandboxManifest`). */
+    session: SandboxRequestSessionSchema,
+    /** The sandbox spec the sandbox runs (`SandboxManifest`). */
     spec: z.unknown(),
     tool: z.enum(SANDBOX_TOOL_NAMES),
     input: z.unknown(),
@@ -228,11 +228,11 @@ export const WorkspaceCallSchema = z
   .strict();
 
 /**
- * One operation on the disk of a workspace: `list` its entries (files with mode and
+ * One operation on the disk of a sandbox: `list` its entries (files with mode and
  * modification time, links, empty directories; paths relative to the volume, `workspace/…` and
  * in a pod `harness/…`), `read` a range of one file (answered `{kind: "read", base64, eof}`),
- * `clear` it (the engine's own files stay), or `put` entries back in order. A `workspace.read`
- * carries `list` or `read`; a `workspace.write` `clear` or `put`.
+ * `clear` it (the engine's own files stay), or `put` entries back in order. A `sandbox.read`
+ * carries `list` or `read`; a `sandbox.write` `clear` or `put`.
  */
 export const DiskOpSchema = z.union([
   z.object({ list: z.object({ maxEntries: z.number().int().positive() }).strict() }).strict(),
@@ -266,8 +266,8 @@ export const DiskOpSchema = z.union([
     })
     .strict(),
 ]);
-export const WorkspaceDiskCallSchema = z
-  .object({ session: WorkspaceSessionSchema, spec: z.unknown(), disk: DiskOpSchema })
+export const SandboxDiskCallSchema = z
+  .object({ session: SandboxRequestSessionSchema, spec: z.unknown(), disk: DiskOpSchema })
   .strict();
 
 /** The lease on one run. `token` is the run token when the gates require one. */
@@ -288,7 +288,7 @@ export const RunRoutingSchema = z
     /** The session's pinned manifest: an effect's agent resolves against it. */
     rootManifest: document,
     /**
-     * The session's sandbox: the session, and the workspace whose sandbox it is. `spec` is the
+     * The session's sandbox: the session, and the sandbox it runs on. `spec` is the
      * sandbox spec the session pinned when it opened (`SandboxManifest`); absent, the session has
      * no sandbox, and a `sandbox` call fails.
      */
@@ -363,9 +363,9 @@ export const ModelDescriptorSchema = z
   .strict();
 
 /**
- * Where a turn runs (Harness API 5): since protocol 19 `id` is the session's workspace's (an
- * Agent's in protocol 16–18), with its sandbox's kind and, when it has a sandbox, the directory
- * its commands start in. A harness writes the model's instructions and defines its sandbox tools
+ * Where a turn runs: `id` is the id of the session's sandbox (since protocol 21; a workspace's in
+ * protocol 19–20, an Agent's in 16–18), with its sandbox's kind and, when it has a sandbox, the
+ * directory its commands start in (`sandbox.workspace`, the `/workspace` path). A harness writes the model's instructions and defines its sandbox tools
  * from it; the sandbox's spec is the routing's (`routing.sandbox.spec`). The version's runtime
  * section never reaches the harness.
  */
@@ -494,7 +494,7 @@ export const TurnStartSchema = z
      */
     model: ModelDescriptorSchema.optional(),
     /**
-     * The workspace the session runs in (Harness API 5; `environment` before): what our engine
+     * The session's sandbox (Harness API 5 and later; `environment` before): what our engine
      * writes the sandbox notes and defines the sandbox tools from. Absent for a flow.
      */
     agent: TurnAgentSchema.optional(),
@@ -565,8 +565,8 @@ export type RequestTypes<Schemas extends RequestSchemas> = {
 /** Requests a harness sends to core, with their answers. */
 export const harnessRequests = {
   /**
-   * `features.workspace` declares that the harness serves the Tenant's workspaces:
-   * core then sends it the `workspace.*` requests. The answer names the Tenant (its workspace
+   * `features.sandbox` declares that the harness serves the Tenant's sandboxes:
+   * core then sends it the `sandbox.*` requests. The answer names the Tenant (its sandbox
    * keys are scoped by it) and the sandbox backend preference the harness selects with.
    */
   hello: {
@@ -575,7 +575,7 @@ export const harnessRequests = {
         api: z.number().int(),
         name: z.string(),
         version: z.string(),
-        features: z.object({ workspace: z.unknown().optional() }).strict(),
+        features: z.object({ sandbox: z.unknown().optional() }).strict(),
       })
       .strict(),
     result: z
@@ -634,8 +634,8 @@ export const harnessRequests = {
         turnId: id.nullable(),
         type: z.enum(HARNESS_CLAIMS),
         payload: z.unknown(),
-        /** With `environment.state`: the workspace's compute record as it is now. */
-        record: WorkspaceRecordSchema.optional(),
+        /** With `environment.state`: the sandbox's compute record as it is now. */
+        record: HostedSandboxSchema.optional(),
       })
       .strict(),
     result: empty,
@@ -831,26 +831,26 @@ export const harnessRequests = {
 } satisfies RequestSchemas;
 
 /**
- * Requests core sends to a harness that declared `workspace`, with their answers. A
+ * Requests core sends to a harness that declared `sandbox`, with their answers. A
  * sandbox tool's answer is its `SandboxToolOutcome`; the harness claims its `environment.*` events
  * while the request is in flight.
  */
 export const coreRequests = {
-  "workspace.read": {
-    params: z.union([WorkspaceCallSchema, WorkspaceDiskCallSchema]),
+  "sandbox.read": {
+    params: z.union([SandboxToolCallSchema, SandboxDiskCallSchema]),
     result: outcomeObject,
   },
-  "workspace.write": { params: z.union([WorkspaceCallSchema, WorkspaceDiskCallSchema]), result: outcomeObject },
-  "workspace.exec": { params: WorkspaceCallSchema, result: outcomeObject },
+  "sandbox.write": { params: z.union([SandboxToolCallSchema, SandboxDiskCallSchema]), result: outcomeObject },
+  "sandbox.exec": { params: SandboxToolCallSchema, result: outcomeObject },
   /** The harness's sandbox selection report (`GET /v1/tenant/sandbox`, Tenant status). */
-  "workspace.report": { params: empty, result: outcomeObject },
-  /** Stops idle workspaces, then lists every workspace the harness keeps. */
-  "workspace.sweep": {
+  "sandbox.report": { params: empty, result: outcomeObject },
+  /** Stops idle sandboxes, then lists every sandbox the harness keeps. */
+  "sandbox.sweep": {
     params: z.object({ now: z.number().optional() }).strict(),
-    result: z.object({ workspaces: z.array(WorkspaceRecordSchema) }).strict(),
+    result: z.object({ sandboxes: z.array(HostedSandboxSchema) }).strict(),
   },
-  /** Deletes workspaces with their files: by key, by Environment, or all of them. */
-  "workspace.remove": {
+  /** Deletes sandboxes with their files: by key, by sandbox id, or all of them. */
+  "sandbox.remove": {
     params: z
       .object({
         keys: z.array(z.string().min(1)).optional(),

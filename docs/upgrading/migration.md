@@ -3,6 +3,48 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Sessions own their sandboxes (protocol 21)
+
+**Breaking.** Workspaces are gone. Each session owns its sandbox: a computer with its
+`/workspace` disk, disk versions and secrets, made when the session opens and deleted with it.
+The subagents and flow steps a session opens run on its sandbox. The Host serves protocol 21
+only: a protocol 19 or 20 client gets `426`. Group sessions with metadata.
+
+| Before (protocol 19–20)                                    | Now (protocol 21)                                                                 |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `PUT /v1/workspaces/{id}`, `POST /v1/workspaces`           | Gone (`404`). A session gets its sandbox when it opens.                           |
+| `createSession({ workspace })`                             | `createSession({ metadata, keep, from })`. `from: { session, version }` starts the disk from a disk version of another of your sessions. |
+| Sessions sharing a workspace                               | Tag them with the same `metadata`; list them with `listSessions({ metadata })`. Start a session's disk from another's with `from`. |
+| `/v1/workspaces/{id}/stop`, `/reset`, `/snapshot`, `/restore`, `/versions`, `/events` | `/v1/sessions/{id}/sandbox/…`, and `GET`/`PATCH /v1/sessions/{id}/sandbox` (`computer`). |
+| `/v1/workspaces/{id}/secrets/{name}`                       | `/v1/sessions/{id}/secrets/{name}`                                                |
+| `PATCH /v1/workspaces/{id}` (`metadata`, `keep`)           | `PATCH /v1/sessions/{id}`                                                         |
+| `client.workspaces`                                        | `client.sandboxes` and `client.secrets`, by session id; `client.patchSession`     |
+| `nylorun workspaces …`                                     | `nylorun sessions sandbox …` and `nylorun sessions secrets …`; `sessions create --keep --from <session>[@<version>]` |
+| `--workspace` on `chat`, `sessions create`, `tenant coverage`, `tenant mcp inspect` | `--session` (or `--from` when opening)                                   |
+| `admin.coverage({ agent, workspace })`, `admin.mcp.preview({ workspace })` | `{ agent, session }`, `{ session }`                                 |
+| `admin.tenant.exportWorkspaceEvents`, `GET /v1/tenant/workspace-events` | `admin.tenant.exportSandboxEvents`, `GET /v1/tenant/sandbox-events`     |
+| Session field `workspace`                                  | `sandboxOf`: the session whose sandbox it runs on (its own, or its root session's for a subagent) |
+| Events `workspace.attached` and the workspace stream's `workspace.*` | `sandbox.attached` (`{ sandboxOf }`) and `sandbox.*`; each carries `sessionId` |
+| Turn ends' `workspaceId` and `agentId`                     | `agent`: the name of the session's agent                                          |
+| Errors `workspace_busy`, `workspace_lost`, `workspace_unavailable`, `workspace_sandbox_mismatch` | `sandbox_busy`, `sandbox_lost`, `sandbox_unavailable`, `sandbox_mismatch` |
+| Errors `workspace_not_found`, `workspace_owner_mismatch`, `workspace_not_granted` | Gone: a session's sandbox is reached through the session                 |
+| Scopes `workspaces:read`, `workspaces:write`               | Gone: `sessions:own` reaches a person's sessions and their sandboxes              |
+| Identity-file `workspaces` grants                          | Refused at boot: delete the key                                                   |
+| Model `callHeaders` sources `agent.label`, `agent.id`      | `session.metadata`, `session.id` (the old names are read as these)                |
+| Harness API 5: `features.workspace`, `workspace.*` requests | Harness API 6: `features.sandbox`, `sandbox.*` requests; schema `harness-api/v6.0.json` |
+
+What moves for you:
+
+- **Stored data is kept.** Migration `0063` gives every sandbox an owning session: the first
+  session that ran in it. Sessions that shared a workspace keep running on its sandbox, and read
+  `sandboxOf` naming that session. A workspace no session ran in has no owner and no route
+  reaches it; one with `keep: false` goes with retention. Copy anything you need from such a
+  workspace before you upgrade.
+- **Per-person sandboxes.** Where you kept one workspace per person, open each new session with
+  `metadata` naming the person, and `from: { session: <their last session>, version: "latest" }`
+  to carry their files across. Write the secrets each session needs into it.
+- **Upgrade every client together.** The SDKs, CLI and Studio of this release send protocol 21.
+
 # Session event names (protocol 20)
 
 The Runtime speaks protocol 20 and still serves protocol 19 clients. Nothing stored changes:

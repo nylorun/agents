@@ -1,18 +1,18 @@
 /**
- * Protocol 19 sessions (`NYLORUN_RUNTIME_PROTOCOL=19`): a session names an agent (`name`, its
- * latest version, or `name@n`) and runs in a workspace it names by id or by another session's id,
- * or in one of its own (`keep: false`). It pins the version when it opens and keeps it when a
- * new one is published. Reads name its agent, workspace and metadata; the list filters on them,
- * and a delete by metadata deletes each match with the workspace it made for itself.
+ * Sessions (protocol 21): a session names an agent (`name`, its latest version, or `name@n`) and
+ * gets a sandbox of its own, deleted with it. It pins the version when it opens and keeps it when
+ * a new one is published. Reads name its agent, the session whose sandbox it runs on and its
+ * metadata; the list filters on agent, status and metadata, and a delete by metadata deletes each
+ * match with its sandbox.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
-import { SessionViewSchema, WorkspaceViewSchema } from "@nylorun/core/contracts";
+import { SandboxViewSchema, SessionViewSchema } from "@nylorun/core/contracts";
 import type { ModelProvider } from "../src/core/provider.js";
 import { manifestOf, storeVersion } from "./support/agents.js";
 import { p19Client, startP19Tenant, type P19Runtime } from "./support/p19.js";
 
-const APP = "session-open-v19-app-key-aaaaaaaaa";
+const APP = "session-open-app-key-aaaaaaaaaaaaa";
 
 /** What each model call saw as its instructions: the version a turn ran. */
 const instructions: string[] = [];
@@ -37,17 +37,18 @@ afterAll(async () => {
 });
 
 describe("opening a session on an agent", () => {
-  it("takes the latest version for a name, and a workspace of its own", async () => {
+  it("takes the latest version for a name, and a sandbox of its own", async () => {
     const opened = await api.open("s-latest", { agent: "bot", metadata: { ticket: "t-1" } });
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
     const view = SessionViewSchema.parse(opened.body);
     expect(view.agent).toMatchObject({ name: "bot", version: 1 });
-    expect(view.workspace).toMatch(/^ws_[0-9a-z]{26}$/);
+    expect(view.sandboxOf).toBe("s-latest");
     expect(view.metadata).toEqual({ ticket: "t-1" });
     expect(view.ownerUserId).toBe("application");
-    const workspace = await call("GET", `/v1/workspaces/${view.workspace}`);
-    expect(workspace.status).toBe(200);
-    expect(WorkspaceViewSchema.parse(workspace.body)).toMatchObject({ keep: false, kind: "none", sessions: [{ id: "s-latest" }] });
+    expect(opened.body.workspace).toBeUndefined();
+    const sandbox = await call("GET", "/v1/sessions/s-latest/sandbox");
+    expect(sandbox.status, JSON.stringify(sandbox.body)).toBe(200);
+    expect(SandboxViewSchema.parse(sandbox.body)).toMatchObject({ session: "s-latest", keep: false, kind: "none", sessions: [{ id: "s-latest" }] });
   });
 
   it("pins name@n, and refuses an unknown agent or version", async () => {
@@ -67,43 +68,17 @@ describe("opening a session on an agent", () => {
     expect(other.status).toBe(409);
   });
 
-  it("runs in a workspace named by its id, or by another session's id", async () => {
-    const created = await call("PUT", "/v1/workspaces/team-a", { metadata: { team: "a" } });
-    expect(created.status, JSON.stringify(created.body)).toBe(200);
-    const byId = await api.open("s-team-1", { agent: "bot", workspace: "team-a" });
-    expect(byId.body.workspace).toBe("team-a");
-    const bySession = await api.open("s-team-2", { agent: "bot", workspace: "s-team-1" });
-    expect(bySession.body.workspace).toBe("team-a");
-    const missing = await api.open("s-nowhere", { agent: "bot", workspace: "no-such-thing" });
-    expect(missing.status).toBe(404);
-    expect(missing.body.code).toBe("workspace_not_found");
-  });
-
-  it("reads a workspace id before a session id", async () => {
-    // A session and a workspace with the same id: the workspace wins.
-    await api.open("shadow", { agent: "bot" });
-    expect((await call("PUT", "/v1/workspaces/shadow", {})).status).toBe(200);
-    const opened = await api.open("s-shadow", { agent: "bot", workspace: "shadow" });
-    expect(opened.body.workspace).toBe("shadow");
-  });
-
-  it("keeps a workspace's owner guard, and a person's sessions to that person", async () => {
-    expect((await call("PUT", "/v1/workspaces/ada-only", { owner: "ada" })).status).toBe(200);
-    const app = await api.open("s-guard", { agent: "bot", workspace: "ada-only", ownerUserId: "bob" });
-    expect(app.status).toBe(403);
-    expect(app.body.code).toBe("workspace_owner_mismatch");
+  it("refuses a workspace, and keeps a person's sessions to that person", async () => {
+    // Protocol 21 has no workspaces: a session owns its sandbox.
+    const named = await api.open("s-named", { agent: "bot", workspace: "w1" } as never);
+    expect(named.status).toBe(400);
     const person = { "nylorun-subject": "bob", "nylorun-scopes": "sessions:own" };
-    const hidden = await api.open("s-guard", { agent: "bot", workspace: "ada-only" }, person);
-    expect(hidden.status).toBe(404);
     const own = await api.open("s-bob", { agent: "bot" }, person);
     expect(own.status, JSON.stringify(own.body)).toBe(200);
     expect(own.body.ownerUserId).toBe("bob");
-    // Its own workspace is guarded for its owner.
-    expect((await call("GET", `/v1/workspaces/${own.body.workspace}`)).body.owner).toBe("bob");
+    expect((await call("GET", "/v1/sessions/s-bob/sandbox", undefined, person)).status).toBe(200);
+    expect((await call("GET", "/v1/sessions/s-latest/sandbox", undefined, person)).status).toBe(404);
     expect((await api.open("s-bob-other", { agent: "bot", ownerUserId: "ada" }, person)).status).toBe(403);
-    // Another person's session is no workspace of bob's.
-    const theirs = await api.open("s-bob-2", { agent: "bot", workspace: "s-latest" }, person);
-    expect(theirs.status).toBe(404);
   });
 
   it("refuses a stored version that uses a removed built-in", async () => {
@@ -137,34 +112,35 @@ describe("a session keeps the version it pinned", () => {
 });
 
 describe("listing and deleting sessions", () => {
-  it("filters on agent, workspace, status and metadata, with and without pages", async () => {
+  it("filters on agent, status and metadata, with and without pages", async () => {
     const byMetadata = await call("GET", "/v1/sessions?metadata.ticket=t-1");
     expect(byMetadata.body.sessions.map((s: { id: string }) => s.id)).toEqual(["s-latest"]);
-    expect(byMetadata.body.sessions[0]).toMatchObject({ agent: { name: "bot", version: 1 }, metadata: { ticket: "t-1" } });
+    expect(byMetadata.body.sessions[0]).toMatchObject({ agent: { name: "bot", version: 1 }, sandboxOf: "s-latest", metadata: { ticket: "t-1" } });
     expect(byMetadata.body.sessions[0].agentId).toBeUndefined();
-    const inTeam = await call("GET", "/v1/sessions?workspace=team-a");
-    expect(inTeam.body.sessions.map((s: { id: string }) => s.id).sort()).toEqual(["s-team-1", "s-team-2"]);
-    const paged = await call("GET", "/v1/sessions?workspace=team-a&limit=1");
+    const paged = await call("GET", "/v1/sessions?agent=bot&limit=1");
     expect(paged.body.sessions).toHaveLength(1);
-    expect(paged.body.sessions[0]).toMatchObject({ workspace: "team-a", agent: { name: "bot" } });
+    expect(paged.body.sessions[0]).toMatchObject({ agent: { name: "bot" } });
     expect(paged.body.nextCursor).toEqual(expect.any(String));
     const pagedMetadata = await call("GET", "/v1/sessions?metadata.ticket=t-1&limit=5");
     expect(pagedMetadata.body.sessions.map((s: { id: string }) => s.id)).toEqual(["s-latest"]);
     const byAgent = await call("GET", "/v1/sessions?agent=nobody");
     expect(byAgent.body.sessions).toEqual([]);
-    const old = await call("GET", "/v1/sessions?agentId=team-a");
+    const old = await call("GET", "/v1/sessions?workspace=team-a");
     expect(old.status).toBe(400);
-    expect(old.body.fix).toContain("workspace");
+    expect(old.body.fix).toContain("metadata");
   });
 
-  it("deletes a session with the workspace it made for itself, and leaves a kept one", async () => {
-    const own = (await call("GET", "/v1/sessions/s-pinned")).body.workspace as string;
+  it("changes a session's metadata and keep", async () => {
+    const patched = await call("PATCH", "/v1/sessions/s-pinned", { metadata: { ticket: "t-9" }, keep: true });
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    expect(patched.body.metadata).toEqual({ ticket: "t-9" });
+    expect((await call("GET", "/v1/sessions/s-pinned/sandbox")).body.keep).toBe(true);
+  });
+
+  it("deletes a session with its sandbox", async () => {
     const deleted = await call("DELETE", "/v1/sessions/s-pinned");
-    expect(deleted.body).toEqual({ id: "s-pinned", deleted: true, workspaceDeleted: true });
-    expect((await call("GET", `/v1/workspaces/${own}`)).status).toBe(404);
-    const kept = await call("DELETE", "/v1/sessions/s-team-2");
-    expect(kept.body.workspaceDeleted).toBe(false);
-    expect((await call("GET", "/v1/workspaces/team-a")).status).toBe(200);
+    expect(deleted.body).toEqual({ id: "s-pinned", deleted: true, sandboxDeleted: true });
+    expect((await call("GET", "/v1/sessions/s-pinned/sandbox")).status).toBe(404);
   });
 
   it("deletes by metadata, and asks for at least one key", async () => {
@@ -180,10 +156,32 @@ describe("listing and deleting sessions", () => {
 });
 
 describe("the protocol switch", () => {
-  it("serves agents as definitions, and none of protocol 18's Agent routes", async () => {
+  it("serves agents as definitions, and no workspace routes", async () => {
     expect((await call("GET", "/v1/agents/bot")).body).toMatchObject({ name: "bot", version: 2 });
     expect((await call("GET", "/v1/agent-manifests")).status).toBe(404);
-    expect((await call("POST", "/v1/workspaces/team-a/fork", {})).status).toBe(404);
-    expect((await call("GET", "/v1/workspaces/team-a/memories")).status).toBe(404);
+    expect((await call("GET", "/v1/workspaces")).status).toBe(404);
+    expect((await call("PUT", "/v1/workspaces/team-a", {})).status).toBe(404);
+    expect((await call("GET", "/v1/workspaces/team-a/secrets")).status).toBe(404);
+  });
+});
+
+describe("agents as definitions", () => {
+  it("publishes, lists and reads versions at /v1/agents, counting the sessions on each", async () => {
+    const listed = await call("GET", "/v1/agents");
+    expect(listed.body.manifests.map((m: { name: string }) => m.name)).toContain("bot");
+    const versions = await call("GET", "/v1/agents/bot/versions");
+    expect(versions.body).toMatchObject({ name: "bot", latest: 2 });
+    expect(versions.body.versions.some((v: { agents: number }) => v.agents >= 1)).toBe(true);
+  });
+
+  it("warns that a version's own deleteAfter is ignored", async () => {
+    const saved = await call(
+      "PUT",
+      "/v1/agents/temp",
+      manifestOf(v1, { name: "temp", runtime: { kind: "none", lifecycle: { deleteAfter: "1d" } } as never }),
+    );
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.warnings.map((w: { code: string }) => w.code)).toContain("lifecycle_delete_after_ignored");
+    expect((await call("DELETE", "/v1/agents/temp")).body).toEqual({ name: "temp", deleted: true });
   });
 });

@@ -79,7 +79,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function computerAccess(ctx: TenantContext, id: string, signal?: AbortSignal): Promise<ComputerAccess> {
   const computers = computersOf(ctx);
   const pods = ctx.pods;
-  if (!computers || !pods) return fail(409, `Workspace ${id} is not a computer on this Runtime.`, { code: "workspace_unavailable" });
+  if (!computers || !pods) return fail(409, `Sandbox ${id} is not a computer on this Runtime.`, { code: "sandbox_unavailable" });
   const started = Date.now();
   // Whether it had to wake: it was not wanted running, or not running yet.
   const asleep = await wakePod(ctx, id);
@@ -88,11 +88,11 @@ export async function computerAccess(ctx: TenantContext, id: string, signal?: Ab
     if (signal?.aborted) throw signal.reason ?? new Error("Cancelled");
     const environment = await ctx.store.tx((t) => t.environment(id));
     const pod = environment?.pod;
-    if (!environment || !pod || pod.desired === "deleted") return fail(404, `Workspace ${id} does not exist.`, { code: "not_found" });
+    if (!environment || !pod || pod.desired === "deleted") return fail(404, `Sandbox ${id} does not exist.`, { code: "not_found" });
     if (pod.observed === "lost")
-      return fail(409, `Workspace ${id}'s computer was lost (${pod.reason ?? "its volume is gone"}). Reset it.`, { code: "workspace_lost" });
+      return fail(409, `Sandbox ${id}'s computer was lost (${pod.reason ?? "its volume is gone"}). Reset it.`, { code: "sandbox_lost" });
     if (pod.observed === "failed")
-      return fail(409, `Workspace ${id}'s computer failed: ${pod.reason ?? "it did not start"}.`, { code: "workspace_unavailable" });
+      return fail(409, `Sandbox ${id}'s computer failed: ${pod.reason ?? "it did not start"}.`, { code: "sandbox_unavailable" });
     const status = await pods.client.status(pod.k8sName, { wait: "ready", timeoutMs: 20_000 }).catch(() => undefined);
     if (status?.ready && status.podUID) {
       // A drain the reconcile hasn't recorded yet (suspend before drain resumed it elsewhere,
@@ -109,7 +109,7 @@ export async function computerAccess(ctx: TenantContext, id: string, signal?: Ab
       };
     }
     if (Date.now() > deadline)
-      failRetryLater(`Workspace ${id}'s computer was not ready within ${hostTuning().pods.readyDeadlineMs / 1000} s.`, "workspace_unavailable");
+      failRetryLater(`Sandbox ${id}'s computer was not ready within ${hostTuning().pods.readyDeadlineMs / 1000} s.`, "sandbox_unavailable");
     // The reconcile moves the row along (creating → running); the next look waits on the service.
     await ctx.sandboxSignal(id, { kind: "reconcile" }).catch(() => undefined);
     await sleep(500);
@@ -248,9 +248,9 @@ async function firstContact(ctx: TenantContext, id: string, podUid: string): Pro
  */
 export async function currentComputerUrl(ctx: TenantContext, id: string): Promise<string> {
   const computers = computersOf(ctx);
-  if (!computers) return fail(409, `Workspace ${id} is not a computer on this Runtime.`, { code: "workspace_unavailable" });
+  if (!computers) return fail(409, `Sandbox ${id} is not a computer on this Runtime.`, { code: "sandbox_unavailable" });
   const pod = (await ctx.store.tx((t) => t.environment(id)))?.pod;
-  if (!pod || pod.desired === "deleted") return fail(404, `Workspace ${id} does not exist.`, { code: "not_found" });
+  if (!pod || pod.desired === "deleted") return fail(404, `Sandbox ${id} does not exist.`, { code: "not_found" });
   const url = `${computers.gatewayUrl}/${pod.k8sName}`;
   return pod.desired === "running" ? url : `${url}#suspended`;
 }
@@ -280,7 +280,7 @@ async function openOnce(ctx: TenantContext, id: string, signal?: AbortSignal): P
     if (!environment?.diskSeed || environment.diskSeed.written) break;
     const { runPendingSeed } = await import("../artifacts/disk.js");
     void runPendingSeed(ctx, id);
-    if (Date.now() > deadline) failRetryLater(`Workspace ${id}'s disk is still being copied.`, "workspace_busy");
+    if (Date.now() > deadline) failRetryLater(`Sandbox ${id}'s disk is still being copied.`, "sandbox_busy");
     await sleep(hostTuning().pods.enginePollMs);
   }
   const backend = computerBackend({ open: async () => (access = await computerAccess(ctx, id, signal)) });
@@ -353,8 +353,8 @@ export async function prepareComputerDisk(
   if (report.status === "ok") await handle.writeFile(MARKER, `${JSON.stringify(markerOf(setup))}\n`);
   await recordSetup(ctx, id, state.epoch, report);
   if (report.status === "failed")
-    fail(409, `Workspace ${id}'s setup failed${report.index === undefined ? "" : ` at command ${report.index + 1}`}: ${(report.output ?? "").slice(-500)}`, {
-      code: "workspace_unavailable",
+    fail(409, `Sandbox ${id}'s setup failed${report.index === undefined ? "" : ` at command ${report.index + 1}`}: ${(report.output ?? "").slice(-500)}`, {
+      code: "sandbox_unavailable",
     });
 }
 

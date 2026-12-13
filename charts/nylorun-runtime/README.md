@@ -2,10 +2,10 @@
 
 The Nylorun Runtime on an [Agent Substrate](https://github.com/agent-substrate/substrate) cluster,
 in one Helm chart.
-Every workspace with a sandbox gets a **computer**:
+Every session with a sandbox gets a **computer**:
 
 - the loop runs in the harness;
-- the workspace's commands and files run in its own Substrate actor, any image;
+- the sandbox's commands and files run in its own Substrate actor, any image;
 - they reach it through the sandbox gateway and Substrate's router;
 - in the actor, the computer agent serves them: one static binary from `ghcr.io/nylorun/computer`,
   mounted at `/nylo`, or, with `computer.agent: engine`, the Runtime's engine.
@@ -85,7 +85,7 @@ Back up the Secret `<release>-secrets`: without its vault key, the Tenant's secr
 7. **Moving computers to the computer agent.** Installing with `computer.agent: go` on a Tenant whose
    computers ran the engine (or changing `computer.agent` later) changes each computer's template
    volume, which Substrate refuses to repoint: each computer gets a new volume from its latest disk
-   version. Take a disk version of every computer first (`POST /v1/workspaces/{id}/snapshot`), as
+   version. Take a disk version of every computer first (`POST /v1/sessions/{id}/sandbox/snapshot`), as
    [migration notes](../../docs/upgrading/migration.md) says. A new `computer.image` reaches new computers
    only: an existing one keeps the agent it was created with.
 

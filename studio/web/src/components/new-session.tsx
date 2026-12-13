@@ -20,7 +20,7 @@ import { agentPath, sessionPath } from "@/agent-path";
 import type { ComposerAttachment } from "@/attachments";
 import { sendMessage } from "@/send-message";
 import { cn } from "@/lib/utils";
-import { labelsOf, manifestVersionOf } from "@/workspace-list";
+import { labelsOf } from "@/metadata-form";
 import { sortSessions } from "@/session-list";
 import {
   advancedSummary,
@@ -29,10 +29,9 @@ import {
   sessionRequest,
   type NewSessionForm,
   type NewSessionPreset,
-  type WorkspaceChoice,
+  type DiskChoice,
 } from "@/session-form";
-import { fullTime, shortTime } from "@/time-format";
-import { Field } from "@/components/workspaces";
+import { Field } from "@/components/sandbox-parts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AttachmentChip } from "@/components/session-composer";
@@ -47,16 +46,14 @@ import {
 } from "@/components/ui/sheet";
 
 /**
- * Starts a new session on `agent` (`name` or `name@n`, protocol 19) with no questions: a new
+ * Starts a new session on `agent` (`name` or `name@n`, protocol 21) with no questions: a new
  * session id, opened with Studio's own New session state, so the session page creates it
- * (`PUT /v1/sessions/{id} { agent, workspace }`). With `workspace` the session runs there: its
- * sandbox and its vault's credentials; without one it gets a workspace of its own. The session
- * pins the agent version.
+ * (`PUT /v1/sessions/{id} { agent }`) on a sandbox of its own. The session pins the agent version.
  */
-export function useStartSession(): (target: { agent: string; workspace?: string }) => void {
+export function useStartSession(): (target: { agent: string }) => void {
   const navigate = useNavigate();
   return useCallback(
-    (target: { agent: string; workspace?: string }) => {
+    (target: { agent: string }) => {
       void navigate(sessionPath(crypto.randomUUID()), { state: newSessionState(target) });
     },
     [navigate],
@@ -81,7 +78,7 @@ export function NewSessionProvider({
   tenantId: string;
   catalog: AgentCatalog;
   sessions: readonly SessionSummary[];
-  /** A session was made, maybe with a workspace of its own: the lists read again. */
+  /** A session was made: the lists read again. */
   onCreated: () => void;
   children: ReactNode;
 }>) {
@@ -107,25 +104,23 @@ export function NewSessionProvider({
 
 const select = "h-8 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm";
 
-const CHOICES: readonly { value: WorkspaceChoice; label: string; hint: string }[] = [
+const CHOICES: readonly { value: DiskChoice; label: string; hint: string }[] = [
+  { value: "empty", label: "Empty", hint: "A new disk, with its agent version's setup and input files." },
   {
-    value: "own",
-    label: "Its own",
-    hint: "Made for this session and not kept: it goes with the session, or once unused for the Tenant's retention.",
+    value: "copy",
+    label: "A copy of an earlier session's disk",
+    hint: "One of its disk versions, copied: the earlier session's disk does not change.",
   },
-  { value: "existing", label: "An existing workspace", hint: "Its sandbox, its disk and its vault's credentials." },
-  { value: "session", label: "An earlier session's workspace", hint: "The workspace that session runs in." },
 ];
 
 /**
  * The new-session picker: the agent, the first message and any files, then Start. Advanced
- * options, folded unless the picker opened on a workspace, a session or a version, hold the rest
- * with their defaults: where the session runs (a workspace of its own, an existing workspace, or
- * an earlier session's), the version (the latest) and metadata (none). Start opens the session
+ * options, folded unless the picker opened on an earlier session or a version, hold the rest
+ * with their defaults: its disk (empty, or a copy of an earlier session's), whether it is kept
+ * (no), the version (the latest) and metadata (none). Start opens the session
  * (`PUT /v1/sessions/{id}`, owner `local-developer`), uploads the files into it and sends the
  * message, then shows its page; with neither, the session opens waiting for one. A refusal, such
- * as `409 workspace_sandbox_mismatch` while another session in the workspace runs other sandbox
- * settings, shows the Runtime's message and its fix. With no agent yet the Agent field says how
+ * as a disk version that does not exist, shows the Runtime's message and its fix. With no agent yet the Agent field says how
  * to publish one, and the rest waits.
  */
 function NewSessionSheet({
@@ -146,8 +141,11 @@ function NewSessionSheet({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const navigate = useNavigate();
   const agents = [...catalog.manifests].sort((a, b) => a.name.localeCompare(b.name));
-  const workspaces = [...catalog.agents].sort((a, b) => a.id.localeCompare(b.id));
-  const earlier = sortSessions(sessions, "newest");
+  // Only a session that owns its sandbox has a disk to copy.
+  const earlier = sortSessions(
+    sessions.filter((session) => session.sandboxOf === session.session),
+    "newest",
+  );
   const [form, setForm] = useState<NewSessionForm>(() => presetForm(preset, agents[0]?.name));
   const set = (patch: Partial<NewSessionForm>) => setForm((current) => ({ ...current, ...patch }));
   // Agents read after the picker opened: it picks the first, as it would have.
@@ -159,7 +157,6 @@ function NewSessionSheet({
   const [message, setMessage] = useState("");
   const [files, setFiles] = useState<readonly ComposerAttachment[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [find, setFind] = useState("");
   const [error, setError] = useState<{ message: string; fix?: string }>();
   const [pending, setPending] = useState(false);
   // The session once it opened: a retry after its message was refused sends only the message.
@@ -171,16 +168,7 @@ function NewSessionSheet({
   );
   const versions = useRead(loadVersions).data;
   const latest = versions?.latest ?? agents.find((agent) => agent.name === form.agent)?.version;
-  const needle = find.trim().toLowerCase();
-  const matching = workspaces.filter(
-    (workspace) =>
-      workspace.id === form.workspace ||
-      needle === "" ||
-      workspace.id.toLowerCase().includes(needle) ||
-      labelsOf(workspace).some((label) => label.toLowerCase().includes(needle)),
-  );
-  const picked = workspaces.find((workspace) => workspace.id === form.workspace);
-  const pickedSession = earlier.find((session) => session.session === form.session);
+  const pickedSession = earlier.find((session) => session.session === form.from);
   const markFile = (id: string, change: Partial<ComposerAttachment>) =>
     setFiles((previous) => previous.map((item) => (item.id === id ? { ...item, ...change } : item)));
 
@@ -355,16 +343,16 @@ function NewSessionSheet({
                   </CollapsibleTrigger>
                   <CollapsibleContent className="grid gap-4">
                     <fieldset className="grid gap-2 text-sm">
-                      <legend className="mb-1">Workspace</legend>
+                      <legend className="mb-1">Disk</legend>
                       {CHOICES.map((choice) => (
                         <label key={choice.value} className="flex items-start gap-2">
                           <input
                             type="radio"
-                            name="workspace-choice"
+                            name="disk-choice"
                             className="mt-1"
                             value={choice.value}
-                            checked={form.choice === choice.value}
-                            onChange={() => set({ choice: choice.value })}
+                            checked={form.disk === choice.value}
+                            onChange={() => set({ disk: choice.value })}
                           />
                           <span className="grid gap-0.5">
                             {choice.label}
@@ -373,71 +361,45 @@ function NewSessionSheet({
                         </label>
                       ))}
                     </fieldset>
-                    {form.choice === "existing" ? (
-                      <div className="grid gap-2">
-                        <Input
-                          aria-label="Find a workspace"
-                          placeholder="Find by id or metadata"
-                          value={find}
-                          onChange={(event) => setFind(event.target.value)}
-                        />
-                        <select
-                          aria-label="Workspace"
-                          className={select}
-                          value={form.workspace}
-                          onChange={(event) => set({ workspace: event.target.value })}
-                        >
-                          <option value="">Pick a workspace</option>
-                          {form.workspace && !picked ? <option value={form.workspace}>{form.workspace}</option> : null}
-                          {matching.map((workspace) => (
-                            <option key={workspace.id} value={workspace.id}>
-                              {[workspace.id, ...labelsOf(workspace)].join(" · ")}
-                            </option>
-                          ))}
-                        </select>
-                        {picked ? (
-                          <p className="text-xs text-muted-foreground">
-                            Its sandbox runs {manifestVersionOf(picked)} · {picked.kind} ·{" "}
-                            {picked.sessions.length === 1 ? "1 session" : `${picked.sessions.length} sessions`} ·{" "}
-                            {picked.keep ? (
-                              "kept until deleted"
-                            ) : picked.deleteAt ? (
-                              <>
-                                not kept: deleted if unused by{" "}
-                                <time dateTime={picked.deleteAt} title={fullTime(picked.deleteAt)}>
-                                  {shortTime(picked.deleteAt)}
-                                </time>
-                              </>
-                            ) : (
-                              "not kept: it goes with its sessions"
-                            )}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {form.choice === "session" ? (
+                    {form.disk === "copy" ? (
                       <div className="grid gap-2">
                         <select
                           aria-label="Session"
                           className={select}
-                          value={form.session}
-                          onChange={(event) => set({ session: event.target.value })}
+                          value={form.from}
+                          onChange={(event) => set({ from: event.target.value })}
                         >
                           <option value="">Pick a session</option>
-                          {form.session && !pickedSession ? <option value={form.session}>{form.session}</option> : null}
+                          {form.from && !pickedSession ? <option value={form.from}>{form.from}</option> : null}
                           {earlier.map((session) => (
                             <option key={session.session} value={session.session}>
-                              {[session.session, session.agent ?? "no agent", session.workspace].join(" · ")}
+                              {[session.session, session.agent ?? "no agent", ...labelsOf(session.metadata)].join(" · ")}
                             </option>
                           ))}
                         </select>
-                        {pickedSession ? (
-                          <p className="text-xs text-muted-foreground">
-                            Runs in <span className="font-mono">{pickedSession.workspace}</span>
-                          </p>
-                        ) : null}
+                        <Input
+                          aria-label="Disk version"
+                          placeholder="Its latest disk version"
+                          inputMode="numeric"
+                          value={form.fromVersion}
+                          onChange={(event) => set({ fromVersion: event.target.value })}
+                        />
                       </div>
                     ) : null}
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={form.keep}
+                        onChange={(event) => set({ keep: event.target.checked })}
+                      />
+                      <span className="grid gap-0.5">
+                        Keep until deleted
+                        <span className="text-xs text-muted-foreground">
+                          Otherwise it is deleted, with its sandbox, once unused for the Tenant's retention.
+                        </span>
+                      </span>
+                    </label>
                     <Field label="Version" hint="A session stays on the version it started on.">
                       <select
                         aria-label="Version"

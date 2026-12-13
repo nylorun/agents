@@ -30,7 +30,7 @@ export const support = Agent({ id: "support" })
 The Runtime discovers the server's tools when the session's first turn
 starts, and calls them through its gateway, after the Tenant's
 [tool policy](../run/tool-policy.md) allows each call. A credential the server
-needs is a secret of the workspace the session runs in. See [MCP](mcp.md).
+needs is a secret of the session (its root session's, for a subagent). See [MCP](mcp.md).
 
 > [!NOTE]
 > HTTP tools are not supported. `http()` is gone from `@nylorun/agents`; a
@@ -52,7 +52,7 @@ and [The Runtime's plugins](agent-manifests.md#the-runtimes-plugins).
 
 | Tools                                           | Plugin                 | Runs                                                       | `kind`    | When                                                         |
 | ----------------------------------------------- | ---------------------- | ---------------------------------------------------------- | --------- | ------------------------------------------------------------ |
-| `bash`, `read`, `write`, `edit`, `grep`, `glob` | `nylorun-sandbox`      | In the workspace's sandbox, on its `/workspace` disk        | `sandbox` | The runtime section is kind `pod`.                           |
+| `bash`, `read`, `write`, `edit`, `grep`, `glob` | `nylorun-sandbox`      | In the session's sandbox, on its `/workspace` disk          | `sandbox` | The runtime section is kind `pod`.                           |
 | `read_artifact`, `save_artifact`                | `nylorun-artifacts`    | In our harness; `save_artifact` needs a sandbox            | `harness` | Always (`save_artifact` with a sandbox).                     |
 | `update_plan`                                   | `nylorun-plan`         | In our harness: the plan becomes `plan.updated` events     | `harness` | Declared. The root agent only.                               |
 | `ask`, `request_connection`                     | `nylorun-interactions` | In our harness: the turn waits for whoever started it      | `harness` | Declared. The root agent only.                               |
@@ -78,7 +78,7 @@ adds in that session. See [Names](agent.md#names). A
 
 A subagent is offered to the model as a tool named after it, with its
 `description` and the input `{ task }`. It runs with a fresh context, in the
-same workspace, and its answer is the tool's result. A flow is a subagent too:
+same sandbox, and its answer is the tool's result. A flow is a subagent too:
 the Runtime runs it in a session of its own, linked to the call. See
 [Subagents](subagents.md) and [Flows](flows.md).
 

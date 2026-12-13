@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
-import type { WorkspaceEvent as AgentEvent, EgressRunningTurn } from "@nylorun/agents";
+import type { SandboxEvent, EgressRunningTurn } from "@nylorun/agents";
 import { sessionPath } from "@/agent-path";
 import { Badge } from "@/components/ui/badge";
-import { date } from "@/components/workspaces";
+import { date } from "@/components/sandbox-parts";
 
-/** The payload of an `agent.egress` event, as Studio reads it. */
+/** The payload of a `sandbox.egress` event, as Studio reads it. */
 export interface EgressPayload {
   readonly host: string;
   readonly port: number;
@@ -19,8 +19,8 @@ export interface EgressPayload {
   readonly runningTurns?: readonly EgressRunningTurn[];
 }
 
-export function egressOf(event: AgentEvent): EgressPayload | undefined {
-  return event.type === "workspace.egress" ? (event.payload as unknown as EgressPayload) : undefined;
+export function egressOf(event: SandboxEvent): EgressPayload | undefined {
+  return event.type === "sandbox.egress" ? (event.payload as unknown as EgressPayload) : undefined;
 }
 
 function bytes(n: number): string {
@@ -30,8 +30,9 @@ function bytes(n: number): string {
 }
 
 /**
- * One connection the Agent's sandbox opened through egress-gate. It is the Agent's: the
- * turns listed were running when it opened, which says when, not which one made it.
+ * One connection a session's sandbox opened through egress-gate. It is the sandbox's: the turns
+ * listed (the session's, its subagents' and its flows') were running when it opened, which says
+ * when, not which one made it.
  */
 export function EgressRow({
   egress,

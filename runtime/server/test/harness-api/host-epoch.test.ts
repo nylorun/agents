@@ -33,7 +33,7 @@ async function host(server: ReturnType<typeof createHarnessApiServer>, epoch: nu
     api: HARNESS_API_VERSION,
     name: "nylorun",
     version: "0",
-    features: { workspace: {} },
+    features: { sandbox: {} },
   });
   return channels.harness;
 }
@@ -52,11 +52,11 @@ it("sends a pod's workspace request with a minimum epoch to a host of that epoch
   const server = createHarnessApiServer(ctx);
   await host(server, 3, "old");
   // The old host is not asked: no host of epoch 4 or later serves pod-a yet.
-  await expect(server.workspace("workspace.report", {}, undefined, { pod: "pod-a", minEpoch: 4 })).rejects.toThrow();
+  await expect(server.workspace("sandbox.report", {}, undefined, { pod: "pod-a", minEpoch: 4 })).rejects.toThrow();
   await host(server, 5, "new");
-  await expect(server.workspace("workspace.report", {}, undefined, { pod: "pod-a", minEpoch: 4 })).resolves.toEqual({
+  await expect(server.workspace("sandbox.report", {}, undefined, { pod: "pod-a", minEpoch: 4 })).resolves.toEqual({
     answer: "new",
   });
   // Without a minimum, any host of the pod still serves its other requests.
-  await expect(server.workspace("workspace.report", {}, undefined, { pod: "pod-a" })).resolves.toBeDefined();
+  await expect(server.workspace("sandbox.report", {}, undefined, { pod: "pod-a" })).resolves.toBeDefined();
 });

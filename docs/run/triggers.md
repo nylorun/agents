@@ -16,6 +16,6 @@ next turn is refused with `409 builtin_unavailable`. The trigger, run and webhoo
 What to do instead: remove the triggers, `selfWake` and the `nylorun-triggers` plugin from the
 agent, publish it again, and open new sessions on the new version. To run an agent on a
 schedule or on an event, have your own scheduler or webhook handler send the message:
-`createSession({ agent, workspace, message })`, or a message to an existing session with
+`createSession({ agent, metadata, message })`, or a message to an existing session with
 `session.input()`. See
 [Migration notes](../upgrading/migration.md#memory-and-triggers-refused-in-new-versions).

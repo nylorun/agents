@@ -93,8 +93,13 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  (`agent_changed`), which the Runtime sends only to our own harness, and the compaction trigger
  `agent_changed`. Revision 13: additive `HARNESS_CLAIMS` `context.injected`,
  `tool.validation_failed`, and `subagent.compaction`.
+
+ Harness API 6 (protocol 21) starts again at revision 0: a harness serving sandboxes declares
+ `features.sandbox` (was `workspace`), core sends it `sandbox.read`, `sandbox.write`,
+ `sandbox.exec`, `sandbox.report`, `sandbox.sweep` (answered `{ sandboxes }`) and
+ `sandbox.remove` (were `workspace.*`), and `turn.start.agent.id` is the session's sandbox's id.
  */
-const SCHEMA_REVISION = 13;
+const SCHEMA_REVISION = 0;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

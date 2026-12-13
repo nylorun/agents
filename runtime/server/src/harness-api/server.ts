@@ -10,11 +10,11 @@
  * the connection's loss (`connection.lost`).
  *
  * A harness readies the session's MCP servers itself and records what it found
- * (`session.mcp`), and a harness that declared `workspace` in `hello` serves the Tenant's
- * workspaces (`workspace`, the `workspace.*` requests). A harness claims `sandbox.*` events
+ * (`session.mcp`), and a harness that declared `sandbox` in `hello` serves the Tenant's
+ * sandboxes (`workspace()` here, the `sandbox.*` requests). A harness claims `sandbox.*` events
  * only for a run it holds (its session, or the session owning the run's sandbox) or a session a
- * workspace request it is serving acts for; a `sandbox.state` claim's record becomes the
- * workspace's row in the `sandboxes` table.
+ * sandbox request it is serving acts for; a `sandbox.state` claim's record becomes the
+ * sandbox's row in the `sandboxes` table.
  *
  * Protocol 15: a harness reads and writes its run's session's artifacts over the artifact seam
  * (`artifact.read`, `artifact.write`, `./artifacts.ts`); a run's open uploads end with it.
@@ -47,7 +47,7 @@ import {
   type RunGrant,
   type TurnOutput,
   type TurnStart,
-  type WorkspaceRecord,
+  type HostedSandbox,
 } from "@nylorun/core/harness-api";
 import {
   currentEventType,
@@ -57,7 +57,7 @@ import {
   type EventWriter,
 } from "@nylorun/core/contracts";
 
-/** The sandbox state types, whose claims carry the workspace's compute record. */
+/** The sandbox state types, whose claims carry the sandbox's compute record. */
 const SANDBOX_STATE_TYPES: ReadonlySet<string> = new Set(["sandbox.starting", "sandbox.running", "sandbox.stopped"]);
 import { isOwnershipLost } from "../store/ownership.js";
 import { harnessOf, ownedSession, type Lease, type Session, type TenantContext } from "../tenant/context.js";
@@ -142,7 +142,7 @@ export interface HarnessApiServer {
    * Sends a `workspace.*` request to a harness that serves workspaces: with `pod`, the host of
    * that pod sandbox (with `minEpoch`, one that joined at that host epoch or later, so a pod's
    * new volume is never written through its old host); otherwise one that hosts no sandbox.
-   * Throws `NoWorkspaceHarness` when none is attached.
+   * Throws `NoSandboxHarness` when none is attached.
    */
   workspace<M extends CoreMethod>(
     method: M,
@@ -172,16 +172,16 @@ export interface HarnessApiServer {
 /** The Harness API's state, for Tenant status and `/ready`. */
 export interface HarnessStatus {
   readonly connected: number;
-  readonly workspace: boolean;
+  readonly sandboxes: boolean;
 }
 
-/** No attached harness serves workspaces (or, with `pod`, that pod sandbox's). */
-export class NoWorkspaceHarness extends Error {
-  override readonly name = "NoWorkspaceHarness";
+/** No attached harness serves sandboxes (or, with `pod`, that pod sandbox's). */
+export class NoSandboxHarness extends Error {
+  override readonly name = "NoSandboxHarness";
   constructor(readonly pod?: string) {
     super(
       pod === undefined
-        ? "No harness serving workspaces is connected"
+        ? "No harness serving sandboxes is connected"
         : `Sandbox ${pod} has no pod connected: it is stopped or starting`
     );
   }
@@ -194,11 +194,11 @@ interface Connection {
   readonly host?: { readonly sandboxId: string; readonly epoch: number };
   /** The harness id its `hello` named; undefined until then, when it takes no run. */
   harness?: string;
-  /** Declared `workspace` in its `hello`. */
+  /** Declared `sandbox` in its `hello`. */
   workspace: boolean;
   /** Sessions its workspace requests in flight act for, with how many each. */
   readonly claims: Map<string, number>;
-  /** `workspace.sweep` and `workspace.remove` requests in flight: they may stop any workspace. */
+  /** `sandbox.sweep` and `sandbox.remove` requests in flight: they may stop any workspace. */
   sweeping: number;
 }
 
@@ -314,7 +314,7 @@ export function createHarnessApiServer(
             `unsupported Harness API version ${api}: this Runtime speaks ${HARNESS_API_VERSION}`
           );
         connection.harness = await harnessIdOf(connection, name);
-        connection.workspace = features.workspace !== undefined;
+        connection.workspace = features.sandbox !== undefined;
         return {
           api: HARNESS_API_VERSION,
           tenantId: ctx.config.tenantId,
@@ -441,7 +441,7 @@ export function createHarnessApiServer(
   /**
    * A `sandbox.*` event the harness claims: for a run it holds (the run's session, or the
    * session owning its sandbox), or a session one of its workspace requests acts for. A
-   * `sandbox.state` record becomes the workspace's `sandboxes` row. Claims are best effort, as
+   * `sandbox.state` record becomes the sandbox's `sandboxes` row. Claims are best effort, as
    * the events of core's own SandboxManager are: a session gone since is skipped. One past the
    * Tenant's `recordEntryBytes` is refused (`limit_exceeded`).
    */
@@ -466,10 +466,10 @@ export function createHarnessApiServer(
         (connection.host !== undefined &&
           record.key !== sandboxWorkspaceKey(ctx.config.tenantId, connection.host.sandboxId)))
     )
-      throw new HarnessApiError("invalid", "The workspace record is not this session's");
+      throw new HarnessApiError("invalid", "The sandbox record is not this session's");
     try {
       await ctx.store.tx(async (t) => {
-        if (record) await t.put("sandboxes", record.key, record satisfies WorkspaceRecord);
+        if (record) await t.put("sandboxes", record.key, record satisfies HostedSandbox);
         await t.event(
           event.sessionId,
           event.turnId,
@@ -657,7 +657,7 @@ export function createHarnessApiServer(
     status() {
       return {
         connected: connections.size,
-        workspace: [...connections].some(
+        sandboxes: [...connections].some(
           (connection) =>
             connection.workspace &&
             !connection.host &&
@@ -697,7 +697,7 @@ export function createHarnessApiServer(
           (item.host === undefined || item.host.epoch >= (target?.minEpoch ?? 0)) &&
           (pod !== undefined || item.harness === harness)
       );
-      if (!connection) throw new NoWorkspaceHarness(pod);
+      if (!connection) throw new NoSandboxHarness(pod);
       if (session) connection.claims.set(session, (connection.claims.get(session) ?? 0) + 1);
       else connection.sweeping += 1;
       try {

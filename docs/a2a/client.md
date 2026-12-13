@@ -66,7 +66,7 @@ const task = await a2a.send({
 | `contextId`                            | The conversation: one session per subject, agent, and `contextId`. Omit it to start a new one; read it back from `task.contextId`.                                                                                                                                                 |
 | `taskId`                               | A task to continue, such as one waiting on input.                                                                                                                                                                                                                                  |
 | `parts`                                | `text`, `data`, `raw`, and `url` parts.                                                                                                                                                                                                                                            |
-| `metadata`                             | The message's metadata. A message that opens a context may name its workspace, `metadata.workspace` (see [Choose the workspace](README.md#choose-the-workspace)), and its model role, `metadata.role`.                                                                              |
+| `metadata`                             | The message's metadata. A message that opens a context may name its model role, `metadata.role`.                                                                              |
 | `extensions`                           | Extension URIs the message's metadata uses.                                                                                                                                                                                                                                        |
 | `delivery`                             | What a message to a busy context does: `queue` (the default), `reject`, or `steer` (Host feature `a2a-steer`): the running turn takes it before its next step. Sent as `metadata.delivery`.                                                                                       |
 | `removeTools`                          | The tools the message's turn may not use, by name, as a session message's [`removeTools`](../run/sessions.md#leave-tools-out-of-a-turn). Sent as `metadata.removeTools`. A new message only: a reply to a paused task answers a turn already running.                           |
@@ -125,7 +125,7 @@ A queued message that no turn has taken yet is not a task `ListTasks` lists,
 but `get()` reads it and `cancel()` takes it out of the queue: `CancelTask`
 answers `TASK_STATE_CANCELED`, whether a task runs in its context or not, and
 the session writes `queue.cancelled` (Host feature `queue-recovery`). A queued
-task whose workspace cannot start its turn, such as while its disk is being
+task whose sandbox cannot start its turn, such as while its disk is being
 copied or after its sandbox's pod was lost, waits and is tried again, and after the Runtime limit
 `queuedStartMs` (15 minutes by default) it is `TASK_STATE_FAILED` with a status
 message saying why. A task that already ended answers `TaskNotCancelableError`,
@@ -242,7 +242,7 @@ It needs the Host feature `turns`. Each turn:
 
 | Field                            | Meaning                                                              |
 | -------------------------------- | -------------------------------------------------------------------- |
-| `turnId`, `sessionId`, `agentId` | The turn, its session, and the id of the workspace the session runs in. |
+| `turnId`, `sessionId`, `agent`   | The turn, its session, and the name of the agent the session runs.  |
 | `status`                         | `running`, `paused`, `completed`, `failed`, or `cancelled`.          |
 | `startedAt`, `endedAt`           | ISO 8601 times. `endedAt` is `null` until the turn ends.             |
 | `changedAt`                      | When the turn last changed.                                          |

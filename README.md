@@ -26,7 +26,7 @@ Define agents as files. Run them on durable infrastructure you host.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/how-it-works-dark.svg">
-    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and sessions run in workspaces (files, secrets, a /workspace disk and one sandbox pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="./.github/assets/how-it-works-light.svg" width="720">
+    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and each session runs on a sandbox of its own (files, secrets, a /workspace disk and one pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="./.github/assets/how-it-works-light.svg" width="720">
   </picture>
 </p>
 
@@ -105,7 +105,7 @@ Everything in this repository runs without a Nylorun account.
 | Run on one machine or VM with Docker Compose | [Deploy on a VM](./docs/deploy/vm.md) · [Compose reference](./docs/self-hosting/docker-compose.md) |
 | Sign people in with your own identity provider | [Identity and access](./docs/self-hosting/identity.md) · [Keycloak example](./examples/self-host) |
 | Run on Kubernetes with pod sandboxes | [Kubernetes guide](./docs/deploy/kubernetes.md) · [Helm chart](./charts/nylorun-runtime) |
-| Choose or build the image a workspace's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
+| Choose or build the image a session's computer runs | [Computer images](./docs/self-hosting/computer-images.md) |
 | Collect metrics, traces and audit events | [Observability](./docs/self-hosting/observability.md) |
 | Upgrade between beta releases | [Compatibility](./docs/compatibility.md) · [Migration notes](./docs/upgrading/migration.md) |
 

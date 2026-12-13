@@ -63,11 +63,6 @@ export interface UploadInput {
   readonly contentType?: string;
   /** The session a new artifact belongs to. Required when acting for a person. */
   readonly sessionId?: string;
-  /**
-   * Protocol 19: the workspace a new artifact with no session is in. One with a session is in
-   * that session's workspace.
-   */
-  readonly workspaceId?: string;
   readonly labels?: Readonly<Record<string, string>>;
   /** The body's declared length (`Content-Length`): one past the limits is refused unread. */
   readonly declaredBytes?: number;
@@ -161,7 +156,7 @@ export function artifactView(row: ArtifactRow, versions?: ArtifactVersionRow[]):
     name: row.name,
     contentType: row.contentType,
     ...(row.sessionId === null ? {} : { sessionId: row.sessionId }),
-    ...(row.environmentId === null ? {} : { agentId: row.environmentId }),
+    ...(row.environmentId === null ? {} : { sandboxId: row.environmentId }),
     latestVersion: row.latestVersion,
     ...(row.labelsJson === null ? {} : { labels: JSON.parse(row.labelsJson) as Record<string, string> }),
     ...(row.audience === null ? {} : { audience: row.audience }),
@@ -253,15 +248,8 @@ export async function uploadArtifact(
         fail(400, "Acting for a person, an artifact belongs to one of their sessions: name sessionId");
       if (input.sessionId !== undefined) await sessionOf(t, input.sessionId, access);
       sessionId = input.sessionId ?? null;
+      // A session's artifact is kept with its sandbox (the store's `workspaceId`).
       workspaceId = await workspaceOfSession(t, sessionId);
-      if (input.workspaceId !== undefined) {
-        if (sessionId !== null && workspaceId !== input.workspaceId)
-          fail(400, `Session ${sessionId} runs in workspace ${workspaceId}, not ${input.workspaceId}: name one of them.`);
-        const workspace = await t.environment(input.workspaceId);
-        if (!workspace || workspace.pod?.desired === "deleted")
-          fail(404, `No workspace has the id ${input.workspaceId}.`, { code: "workspace_not_found" });
-        workspaceId = input.workspaceId;
-      }
     }
     const quota = await artifactQuota(t, workspaceId ?? (await environmentOfSession(t, sessionId)));
     return { quota, usage: await artifactUsage(t, quota), sessionId, workspaceId, fileName };
@@ -388,22 +376,13 @@ export async function uploadArtifact(
   return uploaded;
 }
 
-/** The caller's artifacts: of one session, of one workspace (protocol 19), or of every session it reaches. */
+/** The caller's artifacts: of one session, or of every session it reaches. */
 export async function listArtifacts(
   ctx: TenantContext,
-  filter: { sessionId?: string; workspaceId?: string },
+  filter: { sessionId?: string },
   access: ArtifactAccess,
 ): Promise<{ artifacts: ArtifactView[] }> {
   return ctx.store.tx(async (t) => {
-    if (filter.workspaceId !== undefined) {
-      // A person reaches a workspace's artifacts of their own sessions only.
-      const rows = await t.listArtifacts({ workspaceId: filter.workspaceId });
-      const reachable: ArtifactRow[] = [];
-      for (const row of rows)
-        if (access === undefined || (row.sessionId !== null && (await sessionOf(t, row.sessionId, access).then(() => true, () => false))))
-          reachable.push(row);
-      return { artifacts: reachable.map((row) => artifactView(row)) };
-    }
     if (filter.sessionId !== undefined) {
       await sessionOf(t, filter.sessionId, access);
       return { artifacts: (await t.listArtifacts({ sessionId: filter.sessionId })).map((row) => artifactView(row)) };
@@ -480,7 +459,7 @@ export async function deleteArtifact(
   const keys = await ctx.store.tx(async (t) => {
     const found = await readableArtifact(t, id, access);
     if (found.environmentId !== null)
-      fail(409, `Artifact ${id} holds workspace ${found.environmentId}'s disk versions: delete them with DELETE /v1/workspaces/{id}/versions/{version}, or delete the workspace.`);
+      fail(409, `Artifact ${id} holds sandbox ${found.environmentId}'s disk versions: delete them with DELETE /v1/sessions/{id}/sandbox/versions/{version}, or delete the session.`);
     if (found.sessionId !== null) await lockedSession(t, found.sessionId, access);
     if (found.kind === "folder") await t.lockArtifactQuota();
     const row = await readableArtifact(t, id, access, { lock: true });

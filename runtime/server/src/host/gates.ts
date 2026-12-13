@@ -83,7 +83,7 @@ export interface StartGatesOptions {
   readonly blobs?: BlobStore;
   /**
    * The outside credential provider (`NYLORUN_CREDENTIAL_PROVIDER_*`): with its session calls on,
-   * an MCP server's credential the workspace's vault lacks, and a `provider` model's key, are asked
+   * an MCP server's credential the sandbox's vault lacks, and a `provider` model's key, are asked
    * of it per session.
    */
   readonly credentialProvider?: CredentialProvider;
@@ -253,7 +253,7 @@ export interface StartEgressOptions {
   /**
    * The outside credential provider (`NYLORUN_CREDENTIAL_PROVIDER_*`, Host feature
    * `credential-provider`): the hosts it lists for an Agent's owner are handed to it, and, with
-   * its session calls on, the variables of the sessions running in a workspace are set on the
+   * its session calls on, the variables of the sessions running on a sandbox are set on the
    * hosts it names for them. Its settings, or a client the process shares.
    */
   readonly credentialProvider?: CredentialProviderSettings | CredentialProvider;

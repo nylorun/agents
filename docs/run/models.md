@@ -90,7 +90,7 @@ rejected key) and a `message`, with the time it took in `ms`. Saving a key never
 
 ```sh
 curl -X POST "$NYLORUN_RUNTIME_URL/v1/tenant/providers/openai/test" \
-  -H "Authorization: Bearer $NYLORUN_MANAGEMENT_KEY" -H "Nylorun-Protocol: 19"
+  -H "Authorization: Bearer $NYLORUN_MANAGEMENT_KEY" -H "Nylorun-Protocol: 21"
 ```
 
 ```json
@@ -248,20 +248,22 @@ await admin.models.put({
   baseUrl: "https://litellm.internal/v1",
   auth: { type: "api_key", key: process.env.GATEWAY_KEY! },
   settings: {
-    callHeaders: { "x-nylorun-org": { from: "agent.label", key: "org" } },
+    callHeaders: { "x-nylorun-org": { from: "session.metadata", key: "org" } },
   },
 });
 ```
 
 A `callHeaders` value takes its source from the session that makes the call:
 
-| Source                         | Sends                                                          |
-| ------------------------------ | -------------------------------------------------------------- |
-| `{ from: "agent.label", key }` | The value of `key` in the metadata of the session's workspace. |
-| `{ from: "agent.id" }`         | The id of the session's workspace.                             |
-| `{ from: "session.owner" }`    | The session's owner, when it is a person.                      |
+| Source                              | Sends                                       |
+| ----------------------------------- | ------------------------------------------- |
+| `{ from: "session.metadata", key }` | The value of `key` in the session's metadata. |
+| `{ from: "session.id" }`            | The session's id.                           |
+| `{ from: "session.owner" }`         | The session's owner, when it is a person.   |
 
-A source with no value sends no header. Both maps are settings, read back by
+A subagent's or flow step's call reads the session that owns its sandbox, so a whole run sends the
+same values. A source with no value sends no header. Settings saved with the older names
+(`agent.label`, `agent.id`) read as `session.metadata` and `session.id`. Both maps are settings, read back by
 `GET /v1/tenant/model`, never secrets: neither may set `authorization` (the `auth` sends it), a
 hop-by-hop or transport header, or `Nylorun-*`, and a name appears once across both. Studio keeps
 them when it saves the model. A Runtime that serves one organization needs none of this: the
@@ -465,7 +467,7 @@ an optional `turnId`). Studio's session **Usage** tab shows this ledger. See
 > [!NOTE]
 > **Provider keys stay in the Runtime**
 >
-> Do not put provider keys in agents, sessions, workspace secrets, the project link, or source
+> Do not put provider keys in agents, sessions, session secrets, the project link, or source
 > control. They never reach your app, the agent loop, or a sandbox.
 
 ## Next step
