@@ -165,7 +165,7 @@ export async function versionPinOf(
 async function sessionOfFrom(t: Tx, id: string, access: SessionAccess | undefined): Promise<Session> {
   const other = await t.get<Session>("sessions", id);
   if (!other || (access !== undefined && (other.ownerUserId !== access.owner || !reachesSession(access, other))))
-    return fail(404, `from.session: no session of yours has the id ${id}.`, { code: "not_found" });
+    return fail(404, "from.session: no session of yours has that id.", { code: "not_found" });
   return other;
 }
 

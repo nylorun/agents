@@ -165,14 +165,16 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     // egress-gate first, so the computer's commands can be given its address. It reads the
     // Tenant and its store only once a connection arrives.
     let store: SessionStore | undefined;
+    // s1's own sandbox (`sbx_…`), known once it opens: the egress token names it, as a pod's does.
+    let sandboxId = "";
     const gate: EgressGate = await startEgressGate({
       listen: { host: "127.0.0.1", port: 0 },
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       verify: async (raw) =>
         raw === EGRESS_TOKEN
-          ? { ok: true, claims: { tenantId: runtime.tenantId, sandboxId: "ws/s1", epoch: 1, podUid: "pod-1", expiresAt: Date.now() + 3_600_000 } }
+          ? { ok: true, claims: { tenantId: runtime.tenantId, sandboxId, epoch: 1, podUid: "pod-1", expiresAt: Date.now() + 3_600_000 } }
           : { ok: false, reason: "invalid" },
-      sandboxes: { live: async (id) => (id === "ws/s1" ? { epoch: 1, podUid: "pod-1", allow: ["releases.test"] } : undefined) },
+      sandboxes: { live: async (id) => (id === sandboxId ? { epoch: 1, podUid: "pod-1", allow: ["releases.test"] } : undefined) },
       cacheMs: 0,
       lookup: async () => [{ address: "127.0.0.1", family: 4 }],
       blocked: (address) => address !== "127.0.0.1",
@@ -212,12 +214,13 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
       .mcp({ notes: { name: "notes", type: "streamable-http", url: mcpUrl } })
       .build().manifest;
     await deploy(runtime.url, headers, manifest, {
-      id: "ws/s1",
       runtime: { kind: "pod" },
       secrets: { notes: { requestId: "k", type: "bearer", url: mcpUrl, value: MCP_TOKEN } },
     });
     const opened = await openSession(runtime.url, headers, "s1", { agent: "bot", ownerUserId: OWNER });
     expect(opened.ok, await opened.clone().text()).toBe(true);
+    sandboxId = ((await (await fetch(`${runtime.url}/v1/sessions/s1/sandbox`, { headers })).json()) as { id: string }).id;
+    expect(sandboxId).toMatch(/^sbx_/);
 
     cleanups.push(() => dropSlot(runtime.tenantId, slot), () => dropSlot(runtime.tenantId, copy));
     await testTenantPool(runtime.tenantId)`SELECT pg_create_logical_replication_slot(${slot}, 'pgoutput')`;

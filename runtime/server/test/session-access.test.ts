@@ -102,6 +102,8 @@ describe("a token caller", () => {
     expect((await call("PATCH", "/v1/sessions/a-1", { metadata: {} }, bob)).status).toBe(404);
     const from = await api.open("b-from", { agent: "bot", from: { session: "a-1", version: "latest" } }, bob);
     expect(from.status).toBe(404);
+    // The opaque 404 of a missing session: it doesn't echo another subject's session id.
+    expect(JSON.stringify(from.body)).not.toContain("a-1");
     const ungranted = await api.open("b-other", { agent: "other" }, bob);
     expect(ungranted.status).toBe(404);
     expect(ungranted.body.code).toBe("agent_not_found");

@@ -388,6 +388,8 @@ try {
       assert.ok((await events("s-idle")).includes("sandbox.suspended"));
       await turn("s-idle");
       // Retention is the Tenant's, for the sessions not kept (`keep: false`) with their sandboxes.
+      // s1 is kept: the reset and lost steps below still use it.
+      await api("PATCH", "/v1/sessions/s1", { requestId: randomUUID(), keep: true });
       await api("PUT", "/v1/tenant/sandbox", {
         requestId: randomUUID(),
         limits: { idle: "10m", network: ECHO_HOSTS },

@@ -191,8 +191,8 @@ try {
         method: "PUT",
         body: { requestId: randomUUID(), idempotencyKey: randomUUID(), ...model.model },
       });
-      // Publishes the agent `id` (its harness and runtime sections); its sessions get workspaces of
-      // their own.
+      // Publishes the agent `id` (its harness and runtime sections); each of its sessions gets a sandbox of
+      // its own.
       const putAgent = async (id, harness, runtime) => {
         await request(runtimeUrl, tenant, `/v1/agents/${id}`, {
           method: "PUT",
