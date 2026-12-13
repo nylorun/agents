@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { ROOT_CONTEXT, SpanKind, trace } from "@opentelemetry/api";
 import type { PushMetricExporter } from "@opentelemetry/sdk-metrics";
-import { SamplingDecision, type SpanExporter } from "@opentelemetry/sdk-trace-base";
+import { SamplingDecision, type SpanExporter } from "@opentelemetry/sdk-trace";
 import {
   countingMetricExporter,
   countingSpanExporter,

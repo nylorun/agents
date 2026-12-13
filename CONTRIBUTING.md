@@ -196,17 +196,20 @@ short change description with `npm run changeset`; select the affected packages
 and version impact. Repository-only changes do not require package releases.
 Run `npm run check`; run `npm run check:stack` for packaging or cross-package changes.
 
-CI runs in two tiers (`.github/workflows/ci.yml`). The fast tier, `check` and
-the Runtime's unit tests in two shards (`runtime-unit`), runs on every PR and
-merge-queue entry, and the merge queue merges on it. The full tier (the Docker
-smokes, acceptance, integration, sandboxes on kind, macOS and the newest Node)
-runs after the merge on `main`, and for release PRs, whose `ci` waits for the
-full suite on the PR and again in the queue; a merged release does not run it a
-third time on `main`. Queue a PR as soon as
-you open it with `gh pr merge --auto --squash`: its required `ci` passes at once
-and the merge queue runs the checks; `ci (pull_request)` on the PR is feedback.
-To run the full tier on a branch before merging, use
-`gh workflow run ci.yml --ref <branch>`. A full-tier failure on `main` is
+CI runs in two tiers (`.github/workflows/ci.yml`). Every PR gets fast feedback
+from `check` and three Runtime unit test shards (`runtime-unit`). Queue it with
+`gh pr merge --auto --squash`. On the PR, `ci` allows queue entry and
+`ci (pull_request)` reports feedback. In the queue, `ci` requires the fast
+tier on the merge candidate. If the candidate changes `.release/plan.json`,
+it also requires the full suite (Docker smokes, acceptance, integration,
+sandboxes on kind, macOS and the newest Node) and `npm run release:check`
+on that same commit before it can merge and publish.
+
+Run the full tier before queueing with `gh workflow run ci.yml --ref <branch>`.
+Add `-f validate_release=true` to rehearse the packed release without publishing.
+Ordinary merges run the full tier on `main`. A merged release runs the fast
+tier there if the queue's required check already passed on that commit.
+A full-tier failure on `main` is
 reverted or fixed forward before the next release, which needs the full suite
 to pass.
 

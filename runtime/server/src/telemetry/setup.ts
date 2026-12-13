@@ -32,13 +32,13 @@ import {
 import {
   AlwaysOffSampler,
   AlwaysOnSampler,
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
   type Sampler,
   type SpanExporter,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import { GENAI_SEMCONV } from "../traces/map.js";
 import type { Logger } from "../tenant/types.js";
 import { RUNTIME_VERSION } from "../version.js";
@@ -100,16 +100,16 @@ export async function startTelemetry(config: TelemetryConfig, options: StartTele
     );
   const meterProvider = new MeterProvider({ resource, readers });
 
-  let tracerProvider: BasicTracerProvider | undefined;
+  let tracerProvider: TracerProvider | undefined;
   let contextManager: AsyncLocalStorageContextManager | undefined;
   const spanExporter =
     options.spanExporter ??
     (config.traces ? new OTLPTraceExporter({ url: config.traces.url, headers: { ...config.traces.headers } }) : undefined);
   if (config.traces && spanExporter) {
-    tracerProvider = new BasicTracerProvider({
+    tracerProvider = new TracerProvider({
       resource,
       sampler: samplerOf(config.traces.sampler),
-      spanProcessors: [new BatchSpanProcessor(countingSpanExporter(spanExporter, warn))],
+      spanProcessors: [new BatchSpanProcessor({ exporter: countingSpanExporter(spanExporter, warn) })],
     });
     contextManager = new AsyncLocalStorageContextManager().enable();
     context.setGlobalContextManager(contextManager);

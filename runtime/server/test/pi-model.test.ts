@@ -224,7 +224,7 @@ describe("an image a tool returned", () => {
       read.push(value);
       return { name: reference.name, mediaType: "image/png", bytes: PNG };
     };
-    const result = await piModel({ ...host({ provider: "groq", model: "llama-3.1-8b-instant" }), files })(
+    const result = await piModel({ ...host({ provider: "groq", model: "openai/gpt-oss-20b" }), files })(
       screenshot,
       { signal: signal() },
     );
@@ -233,7 +233,7 @@ describe("an image a tool returned", () => {
       code: "unsupported_input",
       retryable: false,
       message:
-        'This model (groq/llama-3.1-8b-instant) does not read images: File "files__screenshot-result-2.png" (image/png).',
+        'This model (groq/openai/gpt-oss-20b) does not read images: File "files__screenshot-result-2.png" (image/png).',
     });
     expect(read).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
@@ -242,8 +242,8 @@ describe("an image a tool returned", () => {
   it("shows it to a catalog model the operator says reads images (protocol 12)", async () => {
     const { body, read } = await send({
       provider: "groq",
-      model: "llama-3.1-8b-instant",
-      addedInputs: { "groq/llama-3.1-8b-instant": ["image"] },
+      model: "openai/gpt-oss-20b",
+      addedInputs: { "groq/openai/gpt-oss-20b": ["image"] },
     });
     expect(read).toEqual([reference]);
     expect(body).toContain(`data:image/png;base64,${Buffer.from(PNG).toString("base64")}`);
@@ -372,7 +372,7 @@ describe("native blocks: PDFs, Office documents, audio and video (multimodal mes
 
   it("sends a PDF as an Anthropic document block", async () => {
     const { body, reported } = await send(
-      { provider: "anthropic", model: "claude-sonnet-4-5", addedInputs: { "anthropic/claude-sonnet-4-5": ["pdf"] } },
+      { provider: "anthropic", model: "claude-sonnet-4-6", addedInputs: { "anthropic/claude-sonnet-4-6": ["pdf"] } },
       [media("spec.pdf", "application/pdf")],
     );
     const content = (JSON.parse(body) as { messages: { content: Record<string, unknown>[] }[] }).messages[0]!.content;
