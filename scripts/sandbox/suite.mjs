@@ -356,8 +356,12 @@ try {
       const turns = await completed("s1");
       assert.equal((await message("s1")).status, 200);
       await until("a model call held", async () => (await stub()).held === 1);
+      const runtimeId = (await stack.compose(["ps", "--quiet", "runtime"])).trim();
+      assert.match(runtimeId, /^[a-f0-9]{64}$/, "one running Runtime");
       await stack.compose(["kill", "-s", "KILL", "runtime"]);
+      assert.equal(await docker(["wait", runtimeId]), "137", "the Runtime exited on SIGKILL");
       await stack.compose(["start", "runtime"]);
+      assert.equal(await docker(["inspect", "--format", "{{.State.Running}}", runtimeId]), "true", "the killed Runtime restarted");
       await until("the runtime is ready", async () => (await fetch(`${stack.runtimeUrl}/ready`).catch(() => ({ ok: false }))).ok);
       await fetch(`${stubUrl}/release`, { method: "POST" });
       let done = await settled("s1");
