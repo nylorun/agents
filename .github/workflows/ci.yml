@@ -1,15 +1,8 @@
 name: CI
-# Two tiers. The fast tier (`check` and `runtime-unit`) runs on every PR and
-# merge-queue entry, and the merge queue merges on it. The full tier (every other
-# job) runs after the merge on main, on manual runs, and for release PRs (a
-# change to .release/plan.json) on the PR and in the merge queue, so a release
-# commit has passed the full suite before publish.yml publishes it. The merge
-# queue lands the commit it checked, so a release commit's push on main runs the
-# fast tier only: its full suite already passed there as `ci`.
-#
-# `ci` is the required check. A PR that is not a release reports `ci` at once
-# (`pr-ready`), so auto-merge queues it without waiting and the merge queue runs
-# the checks once; the PR's own summary, `ci (pull_request)`, is feedback.
+# All PRs get fast feedback. The required ci lets the PR enter the queue,
+# then gates the exact merge candidate on the fast tier or, when the release
+# plan changes, the full suite including release:check. Publishing still
+# requires that candidate's successful ci. Ordinary pushes run the full tier.
 on:
   pull_request:
   merge_group:
@@ -17,17 +10,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      validate_release:
+        description: Also validate the packed release combination without publishing
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Which tier this run is: full on main, on manual runs, and when the run
-  # changes the release plan (a release PR, or a merge group holding one). On
-  # main, a push that changes the release plan runs the fast tier when the merge
-  # queue's `ci` (its full tier) already passed on that commit.
   scope:
+    name: ${{ github.event_name == 'pull_request' && 'ci' || 'scope' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -35,42 +30,16 @@ jobs:
       checks: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      release: ${{ steps.scope.outputs.release }}
     steps:
       - uses: actions/checkout@v6
       - id: scope
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          BEFORE: ${{ github.event.before }}
+          VALIDATE_RELEASE: ${{ inputs.validate_release }}
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          full=true
-          if [[ -n "$BASE_SHA" ]]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
-            git diff --quiet "$BASE_SHA" HEAD -- .release/plan.json && full=false
-          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
-            git fetch --no-tags --depth=1 origin "$BEFORE"
-            if ! git diff --quiet "$BEFORE" HEAD -- .release/plan.json; then
-              queue=$(gh api --method GET \
-                "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
-                -f check_name=ci -f filter=latest \
-                --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | first')
-              echo "The merge queue's ci on $GITHUB_SHA: $queue"
-              [[ "$queue" == success ]] && full=false
-            fi
-          fi
-          echo "full=$full" | tee -a "$GITHUB_OUTPUT"
-  # The required check on a PR that is not a release: it passes at once, so
-  # auto-merge queues the PR right away and the merge queue runs the checks.
-  # Named `ci` only where it runs, so a skipped copy never satisfies `ci`.
-  pr-ready:
-    needs: scope
-    if: github.event_name == 'pull_request' && needs.scope.outputs.full != 'true'
-    name: ${{ github.event_name == 'pull_request' && needs.scope.outputs.full != 'true' && 'ci' || 'pr-ready' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo "The merge queue runs the checks for this PR; ci (pull_request) is feedback."
+        run: bash scripts/ci/scope.sh
   # Fast tier: formatting, types, every package's unit tests and the package
   # checks on the pinned toolchain. Includes test:tooling, i.e. the Linux leg of
   # the supervisor and release tooling tests (see `macos`). The Runtime's unit
@@ -141,7 +110,7 @@ jobs:
   # stack with images built from this PR (scripts/lib/stack.mjs reuses the
   # images NYLORUN_RUNTIME_IMAGE / NYLORUN_STUDIO_IMAGE name), its Agent's
   # sandbox a pod on a kind cluster (.github/actions/kind-sandboxes: every
-  # sandbox is a pod), and the release combination when a PR changes the
+  # sandbox is a pod), and the release combination when a merge group changes the
   # release plan.
   smoke-starter:
     needs: scope
@@ -158,8 +127,6 @@ jobs:
       NYLORUN_TEST_HOST_ADDRESS: 172.17.0.1
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0 # release-plan diff against the PR base
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -184,19 +151,12 @@ jobs:
         timeout-minutes: 22
         run: npm run test:starter
       - name: Validate a proposed release
-        if: github.event_name == 'pull_request'
-        # release:check is ~2–10 min when healthy; afdaee7 Validate wedged >50 min
-        # with no log progress on a frozen runner (cancel was 403 for the bot).
+        if: needs.scope.outputs.release == 'true'
         timeout-minutes: 20
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        shell: bash
         run: |
-          if ! git diff --quiet "$BASE_SHA" HEAD -- .release/plan.json; then
-            # check-example-assets needs the examples build that `check` makes.
-            npm run build --prefix examples
-            npm run release:check -- --built
-          fi
+          # check-example-assets needs the examples build that check makes.
+          npm run build --prefix examples
+          npm run release:check -- --built
   # `npm run dev --sandboxes` (the contributor loop) on the Docker stack with this
   # PR's images and a kind cluster for the examples' pods, and clean-checkout setup
   # plus release preparation.
@@ -491,8 +451,11 @@ jobs:
           grep -q 'outside.*https://bot.example.dev/connections-edge/provider' /tmp/chart-keys.yaml
           [ "$(grep -c -- '- bot.example.dev$' /tmp/chart-keys.yaml)" = 4 ]
           # Without a token Secret, an outside source is refused rather than asked with no token.
-          ! helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
-            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider >/dev/null 2>&1
+          if helm template t charts/nylorun-runtime --kube-version 1.37.0 --set keysProvider.enabled=true --set restate.snapshots.enabled=false \
+            --set keysProvider.outside.url=https://bot.example.dev/connections-edge/provider >/dev/null 2>&1; then
+            echo "Expected the chart to reject an outside provider without its token Secret"
+            exit 1
+          fi
           # extraEnv, the runtime's ServiceAccount annotations and a load balancer Service.
           helm template t charts/nylorun-runtime --kube-version 1.37.0 --set service.type=LoadBalancer \
             --set 'serviceAccount.annotations.iam\.gke\.io/gcp-service-account=x@p.iam.gserviceaccount.com' \
@@ -508,7 +471,10 @@ jobs:
           grep -q 'name: t-extra-ca' /tmp/chart-ca.yaml
           [ "$(grep -c 'name: NODE_EXTRA_CA_CERTS, value: /run/nylorun/extra-ca/ca.pem' /tmp/chart-ca.yaml)" = 2 ]
           [ "$(grep -c 'name: extra-ca, mountPath: /run/nylorun/extra-ca, readOnly: true' /tmp/chart-ca.yaml)" = 2 ]
-          ! grep -q 'NODE_EXTRA_CA_CERTS' /tmp/chart.yaml
+          if grep -q 'NODE_EXTRA_CA_CERTS' /tmp/chart.yaml; then
+            echo "Unexpected NODE_EXTRA_CA_CERTS in the default chart"
+            exit 1
+          fi
           # The ingress host joins the Runtime's allowed Hosts as host:port (a port-less Host means 443).
           helm template t charts/nylorun-runtime --kube-version 1.37.0 --set ingress.host=runtime.example.dev \
             | grep -q 'localhost:4000,127.0.0.1:4000,runtime.example.dev:443"'
@@ -594,14 +560,12 @@ jobs:
           kubectl --context kind-nylorun get nodes,pods,sandboxes,pvc,networkpolicies -A -o wide || true
           kubectl --context kind-nylorun -n agent-sandbox-system logs deployment/agent-sandbox-controller --tail=200 || true
           docker ps -a
-  # The tier's summary. It is `ci`, the required check, where it gates a merge:
-  # in the merge queue and on a release PR. Elsewhere it is named for its event,
-  # so a PR's feedback never stands in for `ci`, and publish.yml reads the merge
-  # queue's `ci` on a release commit rather than main's `ci (push)`.
+  # Only the queue summary is named ci. A PR's scope job permits queue
+  # entry, and its fast feedback is reported separately as ci (pull_request).
   ci:
     if: always()
     needs: [scope, check, runtime-unit, smoke-starter, smoke-dev, acceptance, macos, consumers, integration, stack, sandboxes]
-    name: ${{ (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.scope.outputs.full == 'true')) && 'ci' || format('ci ({0})', github.event_name) }}
+    name: ${{ github.event_name == 'merge_group' && 'ci' || format('ci ({0})', github.event_name) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -612,6 +576,7 @@ jobs:
         shell: bash
         # Every job must succeed, except that a fast run skips the full tier.
         run: |
+          [[ "$FULL" == true || "$FULL" == false ]] || exit 1
           failed=$(jq -r --arg full "$FULL" '
             to_entries[]
             | select(.value.result != "success")
