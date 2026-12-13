@@ -15,7 +15,7 @@ import {
   newArtifactId,
   newPrincipalId,
   newTenantId,
-  newWorkspaceId,
+  newSandboxId,
 } from "../src/compatibility.js";
 import {
   DeleteOperatorKeyResponseSchema,
@@ -169,14 +169,14 @@ describe("Wave 0 schemas", () => {
 });
 
 describe("checkCompatibility", () => {
-  it("serves protocol 19 and 20 clients; they require workspaces and pinned sessions", () => {
-    // Protocol 20 renamed session events; a protocol 19 client still reads the old names.
-    expect(PROTOCOL_VERSION).toBe(20);
-    expect(HOST_PROTOCOL).toMatchObject({ min: 19, max: 20 });
+  it("serves protocol 21 clients only; they require session sandboxes and pinned sessions", () => {
+    // Protocol 21 removed workspaces: a session owns its sandbox. It is not additive.
+    expect(PROTOCOL_VERSION).toBe(21);
+    expect(HOST_PROTOCOL).toMatchObject({ min: 21, max: 21 });
     // Protocol 8 clients require the Management API (key roles); protocol 9 clients the OAuth
     // resource server's 401 challenges; protocol 12 clients model inputs; protocol 13 clients the
     // flat manifest (v7); protocol 15 clients the harness boundary; protocol 17 the session queue;
-    // protocol 18 usage by token kind; protocol 19 workspaces and pinned sessions.
+    // protocol 18 usage by token kind; protocol 19 pinned sessions; protocol 21 session sandboxes.
     for (const feature of [
       "management-api",
       "resource-server",
@@ -186,17 +186,18 @@ describe("checkCompatibility", () => {
       "harness-boundary",
       "session-queue",
       "usage-by-kind",
-      "workspaces",
+      "session-sandboxes",
       "session-pinned",
     ])
       expect(PROTOCOL_FEATURES).toContain(feature);
     // Agents made from a manifest are gone: protocol 16–18 clients are refused.
-    for (const removed of ["agents", "environments", "environment-manifests"])
+    for (const removed of ["agents", "environments", "environment-manifests", "workspaces"])
       expect(PROTOCOL_FEATURES).not.toContain(removed);
     // A gateway's tool prefix is an optional Host feature: no client requires it.
     expect(PROTOCOL_FEATURES).not.toContain("gateway-credentials");
     expect(HOST_PROTOCOL.features).toContain("gateway-credentials");
-    expect(checkCompatibility({ version: 19, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    expect(checkCompatibility({ version: 21, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    expect(checkCompatibility({ version: 20, required: [] }, HOST_PROTOCOL)).toMatchObject({ ok: false, reason: "version" });
     for (const code of ["session_busy", "queue_full"]) expect(ERROR_CODES).toContain(code);
     // Protocol 15: a message may name any file; the harness decides how the model sees it.
     expect(ERROR_CODES).not.toContain("attachment_unsupported");
@@ -210,8 +211,8 @@ describe("checkCompatibility", () => {
       expect(HOST_PROTOCOL.features).not.toContain(removed);
     for (const kept of ["sandbox-pods", "environment-disk-versions", "steer", "remove-tools", "flows-as-tools"])
       expect(HOST_PROTOCOL.features).toContain(kept);
-    expect(checkCompatibility({ version: 20, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
-    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21])
+    expect(checkCompatibility({ version: 21, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22])
       expect(checkCompatibility({ version, required: [] }, HOST_PROTOCOL)).toMatchObject({
         ok: false,
         reason: "version",
@@ -247,7 +248,7 @@ describe("checkCompatibility", () => {
   it("rejects missing required features", () => {
     expect(
       checkCompatibility(
-        { version: PROTOCOL_VERSION, required: ["workspaces", "missing-feature"] },
+        { version: PROTOCOL_VERSION, required: ["session-sandboxes", "missing-feature"] },
         HOST_PROTOCOL,
       ),
     ).toEqual({
@@ -260,16 +261,13 @@ describe("checkCompatibility", () => {
 
 });
 
-describe("protocol 19 range", () => {
-  it("names workspaces and agents in its error codes, and drops the Agent instance codes", () => {
+describe("protocol 21 range", () => {
+  it("names sandboxes and agents in its error codes, and drops the workspace and Agent instance codes", () => {
     for (const code of [
-      "workspace_sandbox_mismatch",
-      "workspace_busy",
-      "workspace_lost",
-      "workspace_unavailable",
-      "workspace_owner_mismatch",
-      "workspace_not_granted",
-      "workspace_not_found",
+      "sandbox_mismatch",
+      "sandbox_busy",
+      "sandbox_lost",
+      "sandbox_unavailable",
       "agent_not_found",
       "agent_version_not_found",
       "agent_in_use",
@@ -288,22 +286,29 @@ describe("protocol 19 range", () => {
       "trigger_expired",
       "trigger_paused",
       "memory_conflict",
+      "workspace_sandbox_mismatch",
+      "workspace_busy",
+      "workspace_lost",
+      "workspace_unavailable",
+      "workspace_owner_mismatch",
+      "workspace_not_granted",
+      "workspace_not_found",
     ])
       expect(ERROR_CODES).not.toContain(code);
     expect(RejectedResponseSchema.parse({
       status: "rejected",
-      code: "workspace_sandbox_mismatch",
-      message: "Another session runs another sandbox in this workspace",
-      fix: "Wait for it to finish, or open the session in another workspace",
-      docs: "https://docs.nylorun.com/workspaces",
+      code: "sandbox_mismatch",
+      message: "Another session's turn holds this sandbox on other settings",
+      fix: "Wait for it to finish",
+      docs: "https://docs.nylorun.com/sessions",
     })).toMatchObject({ fix: expect.any(String), docs: expect.any(String) });
   });
 
-  it("makes workspace ids with the ws_ prefix", () => {
-    const id = newWorkspaceId(1_700_000_000_000);
-    expect(id).toMatch(/^ws_/);
-    expect(id).toHaveLength(29);
-    expect(id.slice(3)).toMatch(CROCKFORD);
+  it("makes sandbox ids with the sbx_ prefix", () => {
+    const id = newSandboxId(1_700_000_000_000);
+    expect(id).toMatch(/^sbx_/);
+    expect(id).toHaveLength(30);
+    expect(id.slice(4)).toMatch(CROCKFORD);
   });
 });
 

@@ -21,7 +21,7 @@ export const SKILL_ENTRY = "SKILL.md";
 /** Where a session's sandbox holds each skill's files, read-only: `/skills/<name>@<hash>/`. */
 export const SKILLS_MOUNT = "/skills";
 /**
- * The longest path of a file in a skill's folder: what the longest path a workspace's file
+ * The longest path of a file in a skill's folder: what the longest path a sandbox's file
  * system takes (`FILE_PATH_MAX`) leaves under the skill's mount folder, `/skills/<name>@<12 hex>/`
  * with a name as long as a file name may be.
  */
