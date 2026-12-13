@@ -10,6 +10,7 @@ import {
   compact,
   compactionLimit,
   contextBudget,
+  entryTokens,
   estimateTokens,
   findCut,
 } from "../src/loop/compaction/index.js";
@@ -373,15 +374,17 @@ describe("compaction and files (protocol 12)", () => {
     expect(JSON.stringify(calls[0]!.call.prompt)).not.toContain("read_artifact");
   });
 
-  it("counts this turn's files by size, and takes an earlier turn's off the reported usage", () => {
+  it("counts files inline across turns once per artifact version without subtracting earlier turns", () => {
     // An image counts 1,600 tokens, text a quarter of its bytes, another file an eighth (at most 100k).
     const image = upload("t1", "af_i", "image/png", 1_000_000);
     const pdf = upload("t1", "af_p", "application/pdf", 80_000);
+    const dupPdf = upload("t2", "af_p", "application/pdf", 80_000);
     expect(estimateTokens([image, pdf], "t1")).toBe(estimateTokens([image, pdf]) + 1_600 + 10_000);
-    // The reported call of turn t1 carried both files; in turn t2 they are lines.
-    const transcript = [image, pdf, answered("t1", 20_000), input("t2", "next")];
+    // Warm later turns keep Turn 1's inline files in the prompt; reported usage already includes them,
+    // and repeating the same artifact version does not double-count file bytes.
+    const transcript = [image, pdf, answered("t1", 20_000), dupPdf, input("t2", "next")];
     expect(estimateTokens(transcript, "t2")).toBe(
-      20_000 - 1_600 - 10_000 + Math.ceil("[User]: next".length / 4),
+      20_000 + entryTokens(dupPdf) + Math.ceil("[User]: next".length / 4),
     );
     // In turn t1 the reported usage already counts them.
     expect(estimateTokens(transcript.slice(0, 3), "t1")).toBe(20_000);

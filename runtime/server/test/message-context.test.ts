@@ -60,14 +60,16 @@ it("reaches its own turn's calls only, and stays on command.message", async () =
     expect((await settled(runtime.url, "s1")).status).toBe("completed");
     expect(seen.at(-1)).toContain("<runtime-context>");
     expect(seen.at(-1)).toContain("[bot] Nylo · 10:00");
+    const turn1Prompt = JSON.parse(seen.at(-1)!) as unknown[];
 
     const next = await send(runtime.url, "s1", "m2");
     expect(next.ok).toBe(true);
     expect((await settled(runtime.url, "s1")).status).toBe("completed");
-    expect(seen.at(-1)).not.toContain("<runtime-context>");
-    // The person's words stay as sent; the context is not part of the message.
-    expect(seen.at(-1)).toContain("hello");
-    expect(seen.at(-1)).not.toContain("[bot] Nylo");
+    // Turn 1's prefix stays unchanged; Turn 2 adds no runtime-context after its message.
+    const turn2Prompt = JSON.parse(seen.at(-1)!) as unknown[];
+    expect(turn2Prompt.slice(0, turn1Prompt.length)).toEqual(turn1Prompt);
+    expect(JSON.stringify(turn2Prompt.at(-1))).toContain("hello");
+    expect(JSON.stringify(turn2Prompt.at(-1))).not.toContain("<runtime-context>");
 
     const items = (await (await fetch(`${runtime.url}/v1/sessions/s1/items`, { headers })).json()) as {
       items: { type: string; payload: any }[];

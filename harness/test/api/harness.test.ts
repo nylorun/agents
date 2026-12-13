@@ -253,9 +253,9 @@ describe("a harness", () => {
       { runId: "r1", artifactId: "af_c", version: 1, offset: 0, length: 4 },
       { runId: "r1", artifactId: "af_c", version: 1, offset: 4, length: 4 },
     ]);
-    const files = prompts[0].prompt.at(-1);
-    expect(files.content).toEqual([
-      { type: "text", text: "Files for this turn:" },
+    const userMessage = prompts[0].prompt.at(-1);
+    expect(userMessage.content).toEqual([
+      { type: "text", text: "look" },
       { type: "text", text: '[Uploaded artifact "data.csv" · af_c v1 · read_artifact to view]' },
       { type: "text", text: '<file name="data.csv" type="text/csv">\na,b\n1,2\n</file>' },
       { type: "text", text: '[Uploaded artifact "a.png" · af_p v2 · read_artifact to view]' },

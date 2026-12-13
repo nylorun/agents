@@ -15,7 +15,7 @@ function contextBlock(call: ModelCall): string | undefined {
 }
 
 describe("message context", () => {
-  it("reaches every model call of its turn, after the history, and none of the next turn's", async () => {
+  it("anchors each input's context directly after its message so later steps and turns keep their prefix", async () => {
     const calls: ModelCall[] = [];
     let step = 0;
     const session = testAgent()
@@ -34,9 +34,12 @@ describe("message context", () => {
     for (const call of calls) {
       expect(contextBlock(call)).toContain("[bot] Nylo, chief of staff");
       expect(contextBlock(call)).toContain("Fri 20 Nov, 10:00");
-      // After the history: the block is the prompt's last item.
-      expect(JSON.stringify(call.prompt.at(-1))).toContain("<runtime-context>");
+      expect(call.prompt[0]).toMatchObject({ kind: "message", role: "user" });
+      expect(call.prompt[1]).toMatchObject({ kind: "context", role: "user" });
+      expect(JSON.stringify(call.prompt[1])).toContain("<runtime-context>");
     }
+    // Step 1's entire prompt stays a byte-identical prefix of Step 2's prompt.
+    expect(calls[1]!.prompt.slice(0, calls[0]!.prompt.length)).toEqual(calls[0]!.prompt);
     // The person's words are the message, as typed.
     expect(calls[0]!.prompt).toContainEqual(
       expect.objectContaining({
@@ -48,7 +51,9 @@ describe("message context", () => {
 
     await session.input("and tomorrow?").completed;
     expect(calls).toHaveLength(3);
-    expect(contextBlock(calls[2]!)).toBeUndefined();
+    // Turn 1's prefix stays unchanged; Turn 2 adds no runtime-context after its message.
+    expect(calls[2]!.prompt.slice(0, calls[1]!.prompt.length)).toEqual(calls[1]!.prompt);
+    expect(JSON.stringify(calls[2]!.prompt.at(-1))).not.toContain("<runtime-context>");
   });
 
   it("takes the turn's latest input that carries context, a steered message's over the first's", () => {

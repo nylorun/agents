@@ -426,7 +426,7 @@ for (const gate of ["in-process", "http"] as const)
     ]);
     expect(JSON.stringify(history)).not.toContain(PNG.toString("base64"));
 
-    // The next turn names the image by its reference line, and sends no bytes (protocol 12).
+    // Warm turns keep earlier turns' inline files intact so earlier prompt prefixes stay cacheable.
     const next = await realFetch(`${runtime.url}/v1/sessions/s1/commands`, {
       method: "POST",
       headers: json,
@@ -435,7 +435,7 @@ for (const gate of ["in-process", "http"] as const)
     expect(next.status, await next.clone().text()).toBe(200);
     expect(await settle(runtime, "s1")).toBe("completed");
     expect(requests).toHaveLength(2);
-    expect(requests[1]).not.toContain(PNG.toString("base64"));
+    expect(requests[1]).toContain(PNG.toString("base64"));
     expect(requests[1]).toContain(`[Uploaded artifact \\"room.png\\" · ${artifact.artifactId} v1 · read_artifact to view]`);
 
     // Any file is accepted (protocol 15): the harness reads text into the call, and writes a
