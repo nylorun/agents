@@ -15,7 +15,7 @@ and S2, serving exactly that Tenant, and its name is the Tenant's name.
 `nylorun start` in a project creates the project's Tenant (the Runtime creates
 it on its first start) and links the project to it; anywhere else, it starts
 the Tenant `default`. Projects that must not share agents, credentials or
-history run separate Tenants. The `tenant`, `agents`, `workspaces` and `apply` commands act on a
+history run separate Tenants. The `tenant`, `agents`, `sessions` and `apply` commands act on a
 Tenant over its APIs, so they work on a remote installation too
 ([below](#remote-installations)). Depends on `@nylorun/core`,
 `@nylorun/admin` and `@nylorun/agents` among Nylorun packages and never imports
@@ -50,12 +50,12 @@ nylorun studio [--tenant <name>] [--no-open]   # sign a browser in to Studio on 
 nylorun doctor [--json]            # prerequisites and the Tenant's health
 nylorun doctor sandbox [--tenant <name>] [--json]   # the sandbox backend the Tenant's Host offers
 
-# apply, agents, workspaces, sessions, artifacts: the Runtime API (an application key, or NYLORUN_TOKEN)
+# apply, agents, sessions, artifacts: the Runtime API (an application key, or NYLORUN_TOKEN)
 # every one takes --tenant <name>, and --as <subject> [--scope <scope>]... to act for a person
 nylorun init <path> [--description <text>] [--example]   # write <path>/AGENT.md, a new agent folder named after the last segment
 nylorun check [<dir>...] [--fix] [--explain] [--json]  # compile each agent folder offline: every problem by file, line and column; --fix makes the fixable ones' edits; --explain prints each engine feature on, and what it adds
 nylorun apply [<dir>...] [--dry-run] [--if-match <n>] [--watch [--save]]   # plan, then publish each folder (AGENT.md or agent.manifest.json), its files uploaded
-nylorun chat <agent>[@<n>] [--workspace <id|session>] [--session <id>] [--message <text>]   # send each line (or --message), print each reply
+nylorun chat <agent>[@<n>] [--session <id>] [--message <text>]   # send each line (or --message), print each reply
 nylorun migrate v8 <agent.json> [--runtime <environment-manifest.json>] [--name <name>] [--out <dir>]   # the three files from a v7 manifest; reads no Runtime
 nylorun migrate folder <dir> [--out <dir>]   # the agent folder of a three-file folder; reads no Runtime
 nylorun migrate folder <dir> --to 2   # make an agent folder agent-folder/2, declaring what it gets today
@@ -65,18 +65,16 @@ nylorun export --folder <name>[@<n>] [--out <dir>]   # the agent folder of a pub
 nylorun pull <name>[@<n>] [--out <dir>]   # the folder a version was published from, byte for byte
 nylorun agents list [--json]       # name, latest version, runtime kind, harness, sessions
 nylorun agents get <name>[@<n>] | versions <name> | diff <name> <from> <to> | rm <name>
-nylorun workspaces list [--metadata <key=value>]... [--keep | --no-keep] [--state <s>] [--limit <n>] [--cursor <c>] [--json]
-nylorun workspaces get|stop|reset|rm|snapshot|versions <id>   # rm deletes every session in it too
-nylorun workspaces create [--metadata <key=value>]... [--owner <user>] [--no-keep]   # a new ws_… id
-nylorun workspaces put <id> [--metadata <key=value>]... [--owner <user>] [--keep | --no-keep]   # create it, or change it
-nylorun workspaces restore <id> <version|latest>
-nylorun workspaces delete-version <id> <version>
-nylorun workspaces events <id> [--from <n>] [--types <type,…>] [--since <time>] [--until <time>]
-nylorun workspaces secrets list|get|put|rm <id> [<name>] [<secret.json|->]   # put without a file: a slot's value on stdin
-nylorun sessions list [--agent <name>] [--workspace <id>] [--status <s>] [--owner <user>] [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]
-nylorun sessions create --agent <name>[@<n>] [--workspace <id|session>] [--metadata <key=value>]... [--owner <user>] [--id <id>] [--info <json>] [--message <text>]
+nylorun sessions list [--agent <name>] [--status <s>] [--owner <user>] [--metadata <key=value>]... [--limit <n>] [--cursor <c>] [--json]   # group sessions by metadata
+nylorun sessions create --agent <name>[@<n>] [--metadata <key=value>]... [--owner <user>] [--id <id>] [--keep] [--from <session>[@<version|latest>]] [--info <json>] [--message <text>]   # with a sandbox of its own
 nylorun sessions get <id>
-nylorun sessions rm <id> | rm --metadata <key=value>...   # with its history; its own workspace goes with it
+nylorun sessions rm <id> | rm --metadata <key=value>...   # with its history, sandbox and secrets
+nylorun sessions sandbox get|stop|reset|snapshot|versions <session>
+nylorun sessions sandbox computer <session> <computer.json|-> | --clear   # its own computer settings, from its next start
+nylorun sessions sandbox restore <session> <version|latest>
+nylorun sessions sandbox delete-version <session> <version>
+nylorun sessions sandbox events <session> [--from <n>] [--types <type,…>] [--since <time>] [--until <time>]
+nylorun sessions secrets list|get|put|rm <session> [<name>] [<secret.json|->]   # put without a file: a slot's value on stdin
 nylorun sessions send <id> [<text>] [--data <json>] [--file <artifact>[@<version>]]... [--idempotency-key <k>] [--reject-if-busy]   # queued while a turn runs
 nylorun sessions approve <id> <interaction> [--deny]
 nylorun sessions respond <id> <interaction> <json>
@@ -91,7 +89,7 @@ nylorun artifacts download <id> [--version <n>] [--output <file>]
 nylorun artifacts zip <id> [--version <n>] --output <file>
 
 # tenant: the Tenant's settings (Management API, a management key)
-nylorun tenant reset [--sessions|--workspaces|--all] [--yes] [--tenant <name>]
+nylorun tenant reset [--sessions|--all] [--yes] [--tenant <name>]
 nylorun tenant keys put <id> [--management] [--tenant <name>]   # create or rotate key <id>; prints it once
 nylorun tenant keys list [--tenant <name>] [--json]   # id, role, when issued
 nylorun tenant keys rm <id> [--tenant <name>]         # it stops working at once
@@ -105,9 +103,9 @@ nylorun tenant usage [--scope tenant|manifest|turn] [--id <id>] [--period day|mo
 nylorun tenant calls [--after <cursor>] [--limit <n>] [--tenant <name>]   # every recorded model call as NDJSON, until caught up
 nylorun tenant budgets [get | put <file|->] [--tenant <name>]       # the model spend caps: tenant, manifest (id: its name) or turn
 nylorun tenant tool-policy [get | put <file|->] [--tenant <name>]   # the Tool Gate's rules
-nylorun tenant settings sandbox|artifacts|skills|limits [get | put <file|->] [--tenant <name>]   # workspaces' sandboxes, artifact store and skill settings, Runtime limits
-nylorun tenant coverage --agent <name>[@<n>] --workspace <id> [--tenant <name>] [--json]   # which secret of the workspace's vault each MCP server would get
-nylorun tenant mcp inspect <url> [--server <name>] [--workspace <id>] [--sse] [--tenant <name>] [--json]
+nylorun tenant settings sandbox|artifacts|skills|limits [get | put <file|->] [--tenant <name>]   # sessions' sandboxes, artifact store and skill settings, Runtime limits
+nylorun tenant coverage --agent <name>[@<n>] --session <id> [--tenant <name>] [--json]   # which secret of the session's vault each MCP server would get
+nylorun tenant mcp inspect <url> [--server <name>] [--session <id>] [--sse] [--tenant <name>] [--json]
 
 # local: the Tenants on this machine (Docker and kubectl)
 nylorun local ls [--json]          # the Tenants on this machine, with their state, memory and URLs
@@ -125,17 +123,18 @@ stops the containers and keeps the volumes, so no Tenant data is lost. A command
 that moved into a group, or was removed, exits 2 naming its replacement:
 `nylorun logs`, `ls`, `delete`, `reset` and `telemetry` are under `local` (and
 `sandbox enable|disable|status`); `nylorun key` and `mcp` are under `tenant`;
-`nylorun sandbox ls|rm` and `nylorun environments` are `nylorun workspaces`;
+`nylorun sandbox ls|rm`, `nylorun environments` and `nylorun workspaces` are
+`nylorun sessions` (with `sessions sandbox` and `sessions secrets`);
 `nylorun agent-manifests` is `nylorun agents`, the named, versioned definitions;
 `nylorun agents save` and `apply --agent` are `nylorun apply`, which publishes;
 `nylorun configure` is `nylorun tenant models set`. The verbs of the Agents of
 protocol 16–18 under `nylorun agents` (`put`, `stop`, `reset`, `snapshot`,
-`restore`, `secrets`, `events`) name `nylorun workspaces <verb>`; `pin`, `track`,
+`restore`, `secrets`, `events`) name `nylorun sessions sandbox <verb>` (or `sessions secrets`); `pin`, `track`,
 `fork`, `restart`, `triggers`, `runs` and `memories` are gone, since a session
 keeps the version it opened on and memory and triggers are not served.
 `nylorun dev`, `nylorun env` and the MCP OAuth `connect` subcommand of
 `nylorun tenant mcp` (protocol 10: write a key or a gateway credential as a
-workspace's secret instead) are gone.
+session's secret instead) are gone.
 
 The package's second command, `nylo`, was the Runtime client until nylorun took
 its commands. It still ships, and a later release removes it: it names the
@@ -285,20 +284,18 @@ they put once and keep in `<Host root>/cli-credentials.json` (mode 0600).
 
 An agent names its MCP servers by URL, and may name the runtime section's
 secret slot each one authenticates with (`credential`); a session gets a
-credential for a URL from the workspace it runs in
-(`createSession({ agent, workspace })`): a secret of that workspace's vault, a
-`bearer` token or a `headers` map, with `via` and an identity header when an MCP
-gateway holds each person's sign-in. A session opened without a workspace gets
-one of its own, with an empty vault, so put the secrets in a workspace and open
-the sessions there. Write it with
-`nylorun workspaces secrets put <id> <name>` (a slot's value on standard input) or
-`nylorun workspaces secrets put <id> <name> <secret.json|->` (the secret's JSON
+credential for a URL from its own vault (its root session's, for a subagent or a
+flow): a `bearer` token or a `headers` map, with `via` and an identity header
+when an MCP gateway holds each person's sign-in. A new session's vault is empty,
+so write its secrets before its first turn. Write one with
+`nylorun sessions secrets put <session> <name>` (a slot's value on standard input) or
+`nylorun sessions secrets put <session> <name> <secret.json|->` (the secret's JSON
 comes from a file or standard input, never the command line; for a slot, only
 `{ "value": … }` or `{ "headers": { … } }`), with `--via <url>` and
 `--tool-prefix <prefix>` for this installation's routing of a `bearer` or
 `headers` secret (Host feature `secret-routing`: the write's `via` wins over the
 slot's, the slot's tool prefix over the write's),
-`client.workspaces.secrets.put(id, name, secret)` of `@nylorun/agents` (the
+`client.secrets.put(sessionId, name, secret)` of `@nylorun/agents` (the
 Runtime API, an application key) or in Studio.
 The whole flow, with gateway recipes, is in
 [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers).
@@ -306,7 +303,7 @@ The whole flow, with gateway recipes, is in
 `nylorun tenant mcp inspect <url>` shows what a remote MCP server offers before an
 agent names it, through the Tenant's Management API
 (`POST /v1/tenant/mcp/preview`, with the management key). The Runtime connects
-with workspace `<id>`'s credential for `<url>` when `--workspace <id>` names one
+with session `<id>`'s credential for `<url>` when `--session <id>` names one
 (without it, no credential is sent), lists the tools within 15 s and calls none. It
 prints a table of each tool's model name, input schema size, hints
 (`read-only`, `destructive`, `idempotent`) and description, then the tools
@@ -314,7 +311,7 @@ renamed for the model. `--server` is the server name your manifest uses (default
 the host's name, `linear` for `mcp.linear.app`); `--sse` speaks the older SSE
 transport; `--json` prints the Runtime's answer. A server that answers `401`
 needs a credential: it says so, and names the server's sign-in from its
-protected-resource metadata, since such a server needs a key in a workspace's
+protected-resource metadata, since such a server needs a key in a session's
 secrets or an MCP gateway that holds each person's sign-in. A server it cannot list exits 1 with
 the reason (`mcp.unreachable` for an address the Runtime refuses).
 
@@ -334,7 +331,7 @@ project, and each has the label `dev.nylorun.tenant: <name>`. For Tenant `shop`:
 | Volumes | `nylorun-shop-postgres`, `nylorun-shop-restate`, `nylorun-shop-s2-lite`, `nylorun-shop-rustfs`, `nylorun-shop-workspaces` |
 
 The `harness` container (the Runtime image as `--service harness`) runs agent
-turns and workspaces, apart from the `runtime` container. It holds only the
+turns and sandboxes, apart from the `runtime` container. It holds only the
 harness token (`NYLORUN_HARNESS_TOKEN` in `.env`) and mounts only the Tenant
 directory's `sandboxes/`. `NYLORUN_HARNESS=in-process` in `.env` rolls back to running them in the
 `runtime` container (no `harness` container); `nylorun status` shows which.
@@ -393,7 +390,7 @@ page passes the token to Studio by `postMessage`. The message contract is
 
 Studio reports anonymous page views to Google Analytics, so we can see which
 parts of it are used. A page view carries the route's shape only: every Tenant,
-agent, workspace and session id becomes `:id` (`/tenants/:id/sessions/:id`)
+agent and session id becomes `:id` (`/tenants/:id/sessions/:id`)
 and the query is dropped. Nothing you send to agents, no names, keys or
 responses, and no Google signals or ad personalization are collected. Studio
 loads no analytics inside an embedding app, or when the browser sends Do Not
@@ -408,24 +405,23 @@ on every start and writes the result to `NYLORUN_STUDIO_ANALYTICS_ID` in
 
 ## Sandboxes
 
-A session gets a sandbox from the workspace it runs in
-(`createSession({ agent, workspace })`; protocol 19): a workspace has its own id
-(`PUT /v1/workspaces/{id}`, `client.workspaces` in `@nylorun/agents`), a sandbox
-with its `/workspace` disk and one vault of secrets, and outlives its sessions
-when it is kept (`keep`). It names no agent: its sandbox follows the version of
-the session that runs in it, so sessions running at once in one workspace need
-the same sandbox settings (`409 workspace_sandbox_mismatch`). A session opened
-without one gets a workspace of its own, deleted with its last session. Every
-sandbox is a pod: kind `pod` runs in a pod on the Tenant's Kubernetes cluster
+Each session owns its sandbox (protocol 21): a computer with its `/workspace`
+disk, the disk's versions and one vault of secrets (`GET /v1/sessions/{id}/sandbox`,
+`client.sandboxes` in `@nylorun/agents`). Its subagents and flows run on it too,
+so those running at once need the same sandbox settings (`409 sandbox_mismatch`).
+It follows the session's agent version, and goes with the session: deleted with
+it, or by the Tenant's retention unless the session is kept (`--keep`).
+`sessions create --from <session>` starts a new session's disk from another's
+disk version. Every sandbox is a pod: kind `pod` runs in a pod on the Tenant's Kubernetes cluster
 (below); kind `none` has no sandbox, and an agent with no runtime section is
 kind `none`. Kind `virtual`, an emulated shell in the Runtime's harness, was
 removed: `nylorun migrate pod` rewrites it in a project's files.
 
-`nylorun workspaces list` lists the Tenant's workspaces with whether each is
-kept, its kind, the agent version its sandbox runs, state, sessions, owner and
-metadata; `nylorun workspaces rm <id>` deletes one, with every session in it, its
-files and vault (refused while a turn runs in it). Neither starts a stopped
-Tenant (exit 3). The Tenant's limits for workspaces
+`nylorun sessions sandbox get <session>` shows a session's sandbox: whether it
+is kept, its kind, the agent version it runs, state, the sessions on it and its
+disk; `nylorun sessions rm <id>` deletes a session with its sandbox, files and
+vault (refused while a turn runs on it). Neither starts a stopped Tenant
+(exit 3). The Tenant's limits for sandboxes
 (`limits.environments`, `idle`, resources, network) are `PUT /v1/tenant/sandbox`
 on the Management API (`nylorun tenant settings sandbox`).
 
@@ -476,20 +472,20 @@ certificate is made for that name and its CA is given to each actor. Then, as on
 owners (a 10-minute token for `ate-system/ate-client`, deleted after use), it makes the Tenant's
 atespace with the sandboxes service as its editor.
 
-Each workspace's network (preset, hosts, suffixes) becomes its actors' egress policy: only the edge
+Each sandbox's network (preset, hosts, suffixes) becomes its actor's egress policy: only the edge
 and the allowed hosts resolve and connect.
 
 A worker pod that stops (`kubectl drain`, a node upgrade or scale-down, a WorkerPool rollout, a
 deleted pod) gives its actors 30 minutes to be suspended. The sandboxes service suspends each of
 the Tenant's actors on it, with its memory and files, and resumes the running ones on another
-worker; the workspace records `workspace.suspended` with reason `drain`, and nothing is lost. A spot node
+worker; the sandbox records `sandbox.suspended` with reason `drain`, and nothing is lost. A spot node
 that is reclaimed (15 s to 2 min) or a node that dies still crashes its actors, which go back to
 their last suspend, so don't run workers on spot nodes. An actor created by an earlier release
-keeps an engine that exits on that signal; reset the workspace's pod to update it.
+keeps an engine that exits on that signal; reset the sandbox (`nylorun sessions sandbox reset <session>`) to update it.
 
 Keys reach commands through Substrate's own egress:
 a command sends its stand-in (`Authorization: Bearer nylorun_managed`) with no proxy, and
-Substrate's egress replaces the header on each request to a host the workspace has a key for, asking
+Substrate's egress replaces the header on each request to a host the sandbox has a key for, asking
 the keys provider, which asks the Tenant. `enable` deploys the keys provider in `ate-system`
 (`nylorun-keys-provider`, from the sandboxes image), publishes a third edge port (8795 by
 default) for it, and keeps its token in `docker/.env` (`NYLORUN_EGRESS_KEYS_TOKEN`). Substrate's
@@ -520,14 +516,14 @@ containers, volumes and Host root: the vault key (KEK) and all its data go with 
 
 ## Remote installations
 
-The `apply`, `agents`, `workspaces`, `sessions`, `artifacts` and `tenant` commands,
+The `apply`, `agents`, `sessions`, `artifacts` and `tenant` commands,
 `status` and `doctor sandbox` act on a Tenant over its APIs. Without `--tenant`, they act on the installation the
 environment names, when it names one for their API:
 
 | Variables | Acts on |
 | --- | --- |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_MANAGEMENT_KEY` | `status`, `doctor sandbox` and `tenant` (the Management API) |
-| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `agents`, `workspaces`, `sessions` and `artifacts` (the Runtime API) |
+| `NYLORUN_RUNTIME_URL` and `NYLORUN_SERVER_KEY` | `apply`, `agents`, `sessions` and `artifacts` (the Runtime API) |
 | `NYLORUN_RUNTIME_URL` and `NYLORUN_TOKEN` | the same, with an identity provider's token in place of the key: the person it names, with the scopes it grants |
 
 `NYLORUN_RUNTIME_URL` alone is an app's and names nothing, as for
@@ -545,9 +541,9 @@ An application key acts for the whole Tenant. `--as <subject>` on a Runtime API
 command sends `Nylorun-Subject` and `Nylorun-Scopes`, as `client.as(subject)` of
 `@nylorun/agents` does, so the Runtime limits the command to that person's own
 sessions and to the scopes given (`--scope`, repeatable; default
-`sessions:own`; the others are `agents:read`, `agents:publish`, `workspaces:read`
-and `workspaces:write`, and `agents:write` and `agent-manifests:write` are refused
-with their new names, `workspaces:write` and `agents:publish`). Use it to see what one person sees, or to act on their sessions
+`sessions:own`, which covers their sandboxes and secrets; the others are
+`agents:read` and `agents:publish`, and `workspaces:read`, `workspaces:write`,
+`agents:write` and `agent-manifests:write` are refused with their new names). Use it to see what one person sees, or to act on their sessions
 from a terminal.
 
 ### Agents: `apply`
@@ -601,8 +597,8 @@ orders server's tool as `orders__lookup_order`:
 ```
 
 With no `runtime.json`, the compiler derives both slots (`ORDERS_TOKEN` and
-`GITHUB_TOKEN`, each bound to its URL) and says so; write their values in the
-workspace its sessions run in, `nylorun workspaces secrets put <workspace> <name>`.
+`GITHUB_TOKEN`, each bound to its URL) and says so; write their values in each
+session's secrets, `nylorun sessions secrets put <session> <name>`.
 
 `nylorun init agents/support` writes the `AGENT.md`; `nylorun check agents/support`
 compiles the folder offline with the Runtime's compiler and prints every problem
@@ -827,9 +823,10 @@ history, `diff <name> <from> <to>` what changed between two versions' sources,
 and `rm <name>` deletes it (refused while a session runs a version of it,
 `409 agent_in_use`). Open a session on it with `nylorun sessions create --agent
 <name>` (its latest version) or `--agent <name>@<n>`; the session keeps that
-version for its life. `--workspace <id>` runs it in a workspace (`nylorun
-workspaces put <id>`, which holds the secrets), or in another session's workspace
-when it names a session; without one, the session gets a workspace of its own.
+version for its life, with a sandbox of its own. `--metadata <key=value>` groups
+it with others (per user, per project), `--keep` keeps it past the Tenant's
+retention, and `--from <session>[@<version>]` starts its disk from another
+session's disk version.
 
 `nylorun migrate v8 agent.json [--runtime box.json] [--out agents/triage]`
 writes the three files from an agent manifest v7 and the environment manifest v1 its sessions ran in: the environment
@@ -848,7 +845,7 @@ Both reset a Tenant, in different ways:
 | | `nylorun local reset` | `nylorun tenant reset` |
 | --- | --- | --- |
 | Acts on | the local Tenant on this machine, through Docker | the Tenant, local or remote, through the Management API with a management key |
-| Deletes | all the Tenant's data: volumes, `tenant/` and the vault key; the next `start` creates it anew, with a new id, and relinks the project | the sessions with the workspaces they made for themselves (the default), the workspaces with their vaults, disks and sessions (`--workspaces`) or all the data, agents included (`--all`), after draining work in flight; the Tenant, its keys and the Project link are kept |
+| Deletes | all the Tenant's data: volumes, `tenant/` and the vault key; the next `start` creates it anew, with a new id, and relinks the project | the sessions with their sandboxes, vaults and disks (the default) or all the data, agents included (`--all`), after draining work in flight; the Tenant, its keys and the Project link are kept |
 
 `nylorun tenant reset --all` asks first; pass `--yes` when not in a terminal.
 `nylorun local reset` asks too, or takes `--yes`.
