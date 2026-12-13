@@ -197,7 +197,7 @@ and version impact. Repository-only changes do not require package releases.
 Run `npm run check`; run `npm run check:stack` for packaging or cross-package changes.
 
 CI runs in two tiers (`.github/workflows/ci.yml`). The fast tier, `check` and
-the Runtime's unit tests in two shards (`runtime-unit`), runs on every PR and
+the Runtime's unit tests in three shards (`runtime-unit`), runs on every PR and
 merge-queue entry, and the merge queue merges on it. The full tier (the Docker
 smokes, acceptance, integration, sandboxes on kind, macOS and the newest Node)
 runs after the merge on `main`, and for release PRs, whose `ci` waits for the

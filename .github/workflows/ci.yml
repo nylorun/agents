@@ -90,21 +90,25 @@ jobs:
             package-lock.json
             examples/package-lock.json
       - run: npm install --global npm@11.15.0
-      - run: npm run setup
-      - name: Start the test stack
-        run: npm run test:stack:up --workspace @nylorun/runtime
+      - name: Build packages and start the test stack
+        shell: bash
+        run: |
+          bash scripts/ci/start-stack.sh full &
+          stack=$!
+          npm run setup
+          wait "$stack"
       - run: npm run check -- --built --no-runtime-tests
       - run: npm run check:stack -- --built
       - name: Stop the test stack
         if: always()
         run: npm run test:stack:down --workspace @nylorun/runtime
-  # Fast tier: the Runtime's unit tests in two shards, each with its own test
-  # stack, every Tenant in its Postgres.
+  # The unit config uses only Postgres. The check job still starts and probes
+  # the full stack, and integration runs against every service including traces.
   runtime-unit:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1/3", "2/3", "3/3"]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -117,11 +121,15 @@ jobs:
             package-lock.json
             examples/package-lock.json
       - run: npm install --global npm@11.15.0
-      - run: npm ci
-      # Workspaces run in flag order: keep dependency order.
-      - run: npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace @nylorun/harness --workspace @nylorun/runtime
-      - name: Start the test stack
-        run: npm run test:stack:up --workspace @nylorun/runtime
+      - name: Build the Runtime and start Postgres
+        shell: bash
+        run: |
+          bash scripts/ci/start-stack.sh postgres &
+          stack=$!
+          npm ci
+          # Workspaces run in flag order: keep dependency order.
+          npm run build --workspace @nylorun/core --workspace @nylorun/agents --workspace @nylorun/admin --workspace @nylorun/harness --workspace @nylorun/runtime
+          wait "$stack"
       - name: Runtime unit tests, shard ${{ matrix.shard }}
         run: npm test --workspace @nylorun/runtime -- --shard=${{ matrix.shard }}
       - name: Stop the test stack
@@ -320,7 +328,7 @@ jobs:
       - name: Start the test stack
         env:
           NYLORUN_TEST_PROFILES: traces
-        run: npm run test:stack:up --workspace @nylorun/runtime
+        run: bash scripts/ci/start-stack.sh full
       - name: Runtime integration tests
         env:
           NYLORUN_TEST_STACK: "1"
@@ -405,7 +413,7 @@ jobs:
       - run: npm ci
       # The runtime tests keep every Tenant in the test stack's Postgres.
       - name: Start the test stack
-        run: npm run test:stack:up --workspace @nylorun/runtime
+        run: bash scripts/ci/start-stack.sh full
       # Declared workspace order is dependency order; each check builds its package.
       - run: npm run check --workspaces
       - name: Stop the test stack
