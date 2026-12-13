@@ -27,6 +27,11 @@ import {
   type EngineFeatures,
   type EngineMemory,
 } from "@nylorun/core/engine";
+import {
+  hasPersonStartedSkills,
+  stableSkillTools,
+  withPersonStartedSkills,
+} from "./person-started.js";
 import type { DurableSessionTool } from "../run/durable.js";
 import type { SandboxToolLimits } from "./sandbox.js";
 import type { McpToolConfig } from "./mcp.js";
@@ -79,5 +84,17 @@ export function engineToolsFor(
   triggers = false,
   ask = false,
 ): EngineTools {
-  return engineProjection(agent, runsOn, options, memory, plan, connections, triggers, ask);
+  if (!hasPersonStartedSkills(agent))
+    return engineProjection(agent, runsOn, options, memory, plan, connections, triggers, ask);
+  const projected = engineProjection(
+    withPersonStartedSkills(agent, undefined),
+    runsOn,
+    options,
+    memory,
+    plan,
+    connections,
+    triggers,
+    ask,
+  );
+  return { ...projected, tools: stableSkillTools(agent, projected.tools) };
 }

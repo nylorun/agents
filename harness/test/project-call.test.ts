@@ -366,7 +366,12 @@ describe("projectModelCall", () => {
           toolName: "fetch",
           kind: "completed" as const,
           output: { saved: true },
-          files: [{ mediaType: "text/csv", reference: { artifactId: "af_tool_csv", version: 1, name: "out.csv", size: 4 } }],
+          files: [
+            {
+              mediaType: "text/csv",
+              reference: { artifactId: "af_tool_csv", version: 1, name: "out.csv", size: 4 },
+            },
+          ],
         },
       ],
     };
@@ -427,7 +432,10 @@ describe("projectModelCall", () => {
       status: "completed",
       content: [
         { type: "text", text: '{"saved":true}' },
-        { type: "text", text: '[Tool fetch returned artifact "out.csv" · af_tool_csv v1 · read_artifact to view]' },
+        {
+          type: "text",
+          text: '[Tool fetch returned artifact "out.csv" · af_tool_csv v1 · read_artifact to view]',
+        },
         { type: "text", text: '<file name="out.csv" type="text/csv">\nx,y\n\n</file>' },
       ],
     });
@@ -441,7 +449,14 @@ describe("projectModelCall", () => {
         { type: "text", text: '[Uploaded artifact "c.zip" · af_zip v1 · read_artifact to view]' },
       ],
     });
-    expect(call.prompt.some((p) => p.kind === "message" && p.content[0]?.type === "text" && p.content[0].text === "Files for this turn:")).toBe(false);
+    expect(
+      call.prompt.some(
+        (p) =>
+          p.kind === "message" &&
+          p.content[0]?.type === "text" &&
+          p.content[0].text === "Files for this turn:",
+      ),
+    ).toBe(false);
   });
 
   it("appends the JSON instruction for an output schema, and sends no schema itself (protocol 15)", () => {
@@ -667,7 +682,10 @@ describe("projectModelCall reasoning scope and producers", () => {
 
   it("keeps turn-scoped reasoning intact across warm turns so earlier prompt items stay stable", () => {
     const req1 = request({ turnId: "turn-1", transcript: [reasoning("turn-1")] });
-    const req2 = request({ turnId: "turn-2", transcript: [reasoning("turn-1"), reasoning("turn-2")] });
+    const req2 = request({
+      turnId: "turn-2",
+      transcript: [reasoning("turn-1"), reasoning("turn-2")],
+    });
     const call1 = projectModelCall(req1);
     const call2 = projectModelCall(req2);
     const text = JSON.stringify(call2.prompt);
@@ -710,7 +728,12 @@ describe("projectModelCall reasoning scope and producers", () => {
       }),
     );
     expect(step2.prompt.slice(0, step1.prompt.length)).toEqual(step1.prompt);
-    expect(step2.prompt.map((p) => p.kind)).toEqual(["message", "context", "message", "tool-result"]);
+    expect(step2.prompt.map((p) => p.kind)).toEqual([
+      "message",
+      "context",
+      "message",
+      "tool-result",
+    ]);
   });
 
   it("keeps signed reasoning without a turn scope in every turn", () => {

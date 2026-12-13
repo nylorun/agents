@@ -38,7 +38,9 @@ export async function fixtureAnswer(call: RuntimeModelCall, signal?: AbortSignal
   const users = prompt.filter(
     (item): item is Extract<PromptItem, { kind: "message" }> => item.kind === "message" && item.role === "user"
   );
-  const marker = MARKER.exec(textOf(users.at(-1)?.content ?? []).trim());
+  const lastUser = users.at(-1)?.content ?? [];
+  const firstText = lastUser[0]?.type === "text" ? (lastUser[0].text ?? "").trim() : "";
+  const marker = MARKER.exec(firstText) ?? MARKER.exec(textOf(lastUser).trim());
   if (marker) return scripted(call, marker[1]!, marker[2]?.trim() ?? "", last, signal);
   if (last?.kind === "tool-result") return candidate(call, `Order lookup complete: ${textOf(last.content, true)}`);
   if (users.length > 1) return candidate(call, `I remember: ${textOf(users[0]!.content)}`);

@@ -10,7 +10,7 @@
  * it itself: a `turn.start` with `engine: "flow"`, which the schema still allows and no Runtime of
  * this version sends, fails with `execution.invalid-input`.
  */
-import { startedSkillsOf, withPersonStartedSkills } from "../tools/person-started.js";
+import { withPersonStartedSkills } from "../tools/person-started.js";
 import {
   fromBase64,
   type CompactionFacts,
@@ -116,13 +116,11 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
     // The triggers the agent sets up itself: the version declares `harness.engine.triggers`,
     // for the root agent only.
     const triggers = start.engine === "agent" && start.agent?.triggers === true;
-    // Skills only a person starts: the root's turn offers those its input names, a subagent none.
-    const started = startedSkillsOf(checkpoint.input);
     // The Runtime's own tools keep our engine's names and order, with the definitions the turn's
     // `nylorun` server lists, so the Runtime decides what the model reads of them.
     const engineTools = (agent: AgentManifest) => {
       const projected = engineToolsFor(
-        withPersonStartedSkills(agent, agent.id === rootId ? started : undefined),
+        agent.id === rootId ? agent : withPersonStartedSkills(agent, undefined),
         start.agent,
         ctx.engine,
         memory && {

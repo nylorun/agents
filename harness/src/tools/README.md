@@ -19,12 +19,12 @@ The tools, and the text the model reads with them, that the engine adds to an ag
 - A media `read`: `mediaReadOf`, `runMediaRead`, `MediaReadContext` (`read-media.ts`).
 - The outputs folder: `saveOutputs`, `outputsConfigOf`, `DEFAULT_OUTPUTS_CONFIG`, `OutputsConfig`, `OutputsContext` (`outputs.ts`).
 - `skillOfToolCall` (`trace.ts`): the skill a tool call ran.
-- `startedSkillsOf`, `withPersonStartedSkills` (`person-started.ts`): skills only a person starts.
+- `startedSkillsOf`, `withPersonStartedSkills`, `hasPersonStartedSkills`, `startedSkillsCatalogBlock`, `stableSkillTools` (`person-started.ts`): skills only a person starts.
 - `jsonBytes`, `utf8Boundary`, `textPage` (`text-page.ts`): a page of text whole in characters.
 
 ## Rules
 
-- The blocks and tools come in one order, which keeps the prompt's prefix stable, and `engineToolsFor` passes the agent and the options through unchanged (`engine-tools.ts`; the order is `engineProjection`'s in `@nylorun/core/engine`).
+- The blocks and tools come in one order, which keeps the prompt's prefix stable (`engine-tools.ts`; when `disableModelInvocation` skills exist, `stableSkillTools` keeps skill schemas and instructions invariant across turns).
 - The tools are offered after the agent's own and before the session's MCP tools (`../run/durable.ts`, `engineTools`).
 - A tool past the artifact, skill, result and plan limits is cut or stored, never refused (`plan.ts` `cut`, `results.ts` `shapeToolOutcome`).
 - `read_artifact` pages text at `artifactPageBytes`, escaped as JSON, and in whole characters (`artifacts.ts`, `text-page.ts`).
@@ -32,7 +32,7 @@ The tools, and the text the model reads with them, that the engine adds to an ag
 - One step's results share a `StepBudget`: `stepBudgetBytes`, and no more than the record's `recordEntryBytes` less `entryEnvelopeBytes` (`results.ts`, `StepBudget`).
 - `spillKey` is the call's effect id with the bytes' hash, so the same answer twice writes no new artifact (`results.ts`).
 - A media `read` a model cannot read fails `sandbox.unreadable` before anything is stored, and a file whose first bytes are not its kind fails `sandbox.binary_file` (`read-media.ts`).
-- A skill only a person starts is left out of the catalog, `load_skill`'s names and its answer unless the turn's input names it (`person-started.ts`).
+- A skill only a person starts is excluded from the system catalog and advertised only inside a turn-local context block on turns whose input names it, while runtime checks refuse unstarted calls (`person-started.ts`, `../run/durable.ts`).
 - Skills' files are mounted at `/skills/<name>@<hash>/`, read-only, before each sandbox call (`skills.ts`, `mountSkills`).
 
 ## Side effects

@@ -94,8 +94,8 @@ it. See [Events](../run/events.md).
 
 A `SKILL.md` that sets `disable-model-invocation: true`, as Claude Code's skills
 can, is kept from the model until a person starts it: it is left out of the
-catalog and of `load_skill`'s names. The manifest carries it as the skill's
-`disableModelInvocation: true`.
+catalog and refused by `load_skill` until a person names it. The manifest
+carries it as the skill's `disableModelInvocation: true`.
 
 ```markdown title="skills/review/SKILL.md"
 ---

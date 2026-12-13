@@ -18,7 +18,7 @@ import type {
 import { HarnessError, isModelFailureOutcome, mediaReferenceOf } from "@nylorun/core/define";
 import { isText, modelInputOf } from "@nylorun/core/contracts";
 import type { ModelDescriptor } from "@nylorun/core/harness-api";
-import { fileView, mediaReferenceLine, type FileViewContext } from "../model/files.js";
+import { fileKeyOf, fileView, mediaReferenceLine, type FileViewContext } from "../model/files.js";
 import { DEFAULT_COMPACTION_CONFIG, type CompactionConfig } from "./config.js";
 
 export { DEFAULT_COMPACTION_CONFIG, compactionConfigOf, type CompactionConfig } from "./config.js";
@@ -76,10 +76,9 @@ export function compactionLimit(
 
 /**
  * Tokens the next prompt needs: the last reported usage, which already counts the
- * instructions, tools and everything before it, plus an estimate of what came after.
- * Without usage, everything is estimated. The files of turn `turnId` go to the model as `files`
- * shows them (`fileView`, protocol 15) and count by how; those of an earlier turn the reported
- * call carried are reference lines now, and come off it.
+ * instructions, tools and everything before it (including inline files up to that call),
+ * plus an estimate of what came after (counting each unseen artifact version once). When
+ * `turnId` is omitted, only text entry sizes are summed without file content overhead.
  */
 export function estimateTokens(
   transcript: readonly TranscriptEntry[],
@@ -87,9 +86,11 @@ export function estimateTokens(
   files?: FileViewContext,
   config: CompactionConfig = DEFAULT_COMPACTION_CONFIG,
 ): number {
-  const fileTokens = (item: TranscriptEntry) => filesTokens(item, files, config);
+  const seen = new Set<string>();
+  const includeFiles = turnId !== undefined;
   const tokens = (item: TranscriptEntry) => entryTokens(item, config);
-  const live = (item: TranscriptEntry) => (item.turnId === turnId ? fileTokens(item) : 0);
+  const live = (item: TranscriptEntry) =>
+    includeFiles ? unseenFilesTokens(item, files, config, seen) : 0;
   for (let index = transcript.length - 1; index >= 0; index--) {
     const entry = transcript[index]!;
     if (entry.kind !== "candidate" || !entry.candidate.usage) continue;
@@ -101,33 +102,37 @@ export function estimateTokens(
         (usage.cacheWriteTokens ?? 0) +
         (usage.outputTokens ?? 0);
     if (reported <= 0) continue;
-    const dropped =
-      entry.turnId === turnId
-        ? 0
-        : transcript
-            .slice(0, index)
-            .reduce((sum, item) => sum + (item.turnId === entry.turnId ? fileTokens(item) : 0), 0);
+    if (includeFiles) {
+      for (let i = 0; i <= index; i++) recordSeenFiles(transcript[i]!, seen);
+    }
     return Math.max(
       0,
-      reported -
-        dropped +
+      reported +
         transcript.slice(index + 1).reduce((sum, item) => sum + tokens(item) + live(item), 0),
     );
   }
   return transcript.reduce((sum, item) => sum + tokens(item) + live(item), 0);
 }
 
+function recordSeenFiles(entry: TranscriptEntry, seen: Set<string>): void {
+  for (const { part } of filesOf(entry)) seen.add(fileKeyOf(part));
+}
+
 /**
- * A rough token count of the files an entry names, as the model gets them: a note counts
- * nothing (its line is text), inlined text by its size, an image `imageTokens`, another file by
- * its size (`fileBytesPerToken`) up to `fileTokensMax`. Without `files`, each counts by its type.
+ * A rough token count of the files an entry names on their first occurrence, as the model gets
+ * them: a note counts nothing, inlined text by size, an image `imageTokens`, another file by
+ * size (`fileBytesPerToken`) up to `fileTokensMax`.
  */
-function filesTokens(
+function unseenFilesTokens(
   entry: TranscriptEntry,
   files: FileViewContext | undefined,
   config: CompactionConfig,
+  seen: Set<string>,
 ): number {
   return filesOf(entry).reduce((sum, { part }) => {
+    const key = fileKeyOf(part);
+    if (seen.has(key)) return sum;
+    seen.add(key);
     const size = mediaReferenceOf(part.reference)?.size ?? 0;
     if (files && fileView(part, files.model, files.limits).kind === "note") return sum;
     if (isText(part.mediaType)) return sum + Math.ceil(size / config.charsPerToken);

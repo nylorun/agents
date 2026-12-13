@@ -266,7 +266,9 @@ describe("the skill text and tools", () => {
     };
     const calls: { tools: unknown; system: unknown; prompt: unknown[] }[] = [];
     const effects: HostEffect[] = [];
-    const makeHost = (nextToolCalls: { id: string; name: string; args: Record<string, unknown> }[]) => {
+    const makeHost = (
+      nextToolCalls: { id: string; name: string; args: Record<string, unknown> }[],
+    ) => {
       let step = 0;
       return {
         async resolveEffect(effect: HostEffect) {
@@ -280,7 +282,10 @@ describe("the skill text and tools", () => {
             return { status: "completed" as const, outcome: { value: { output } } };
           }
           effects.push(effect);
-          return { status: "completed" as const, outcome: { value: { kind: "completed", output: "ok" } } };
+          return {
+            status: "completed" as const,
+            outcome: { value: { kind: "completed", output: "ok" } },
+          };
         },
       };
     };
@@ -292,7 +297,12 @@ describe("the skill text and tools", () => {
 
     const r1 = await runDurable({
       manifest,
-      checkpoint: createDurableCheckpoint({ manifest, sessionId: "s1", turnId: "t1", input: "Turn 1" }),
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "s1",
+        turnId: "t1",
+        input: "Turn 1",
+      }),
       host: makeHost([{ id: "c1", name: "load_skill", args: { name: "review" } }]) as never,
       engineTools: (agent) => engineToolsFor(agent, undefined, options),
     });
@@ -336,7 +346,7 @@ describe("the skill text and tools", () => {
       expect(call.tools).toEqual(turnCalls[0]!.tools);
       expect(call.system).toEqual(turnCalls[0]!.system);
       expect(JSON.stringify(call.tools)).not.toContain("review");
-      expect(JSON.stringify(call.system)).not.toContain("review");
+      expect(JSON.stringify(call.system)).not.toContain("<name>review</name>");
     }
     expect(JSON.stringify(calls[2]!.prompt)).toContain("Review with fresh eyes.");
   });

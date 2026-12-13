@@ -1,5 +1,6 @@
 import type {
   ContextSnapshot,
+  InputEvent,
   ModelCall,
   ModelCallTool,
   ModelProducer,
@@ -13,6 +14,7 @@ import type { ToolResult } from "@nylorun/core/define";
 import { copyJson, freezeGraph } from "@nylorun/core/define";
 import { outputSchemaInstruction } from "@nylorun/core/engine";
 import { summaryPrompt } from "../compaction/index.js";
+import { contextItemsOf } from "../step/step-context.js";
 import { planReminder } from "./plan-reminder.js";
 import {
   FILES_MESSAGE_HEADER,
@@ -23,29 +25,80 @@ import {
 } from "./files.js";
 
 /**
- * The model call for `request`. Every file in the transcript is its reference line (protocol 12),
- * so a message projects the same in every later call. The files of the turn in progress (its
- * messages, tool results and `read_artifact` loads) also go once, after the conversation and
- * the context, in one user message: each file's line, then what `files` (`representFiles`)
- * made of it, a media part, a `<file>` block or a note. Without `files`, each goes as its media
- * part. Their content reaches the model only in their own turn. `readable` false for an agent
- * without `read_artifact`: no reference line offers it. Last, when the turn's plan has
- * fallen behind, one line reminds the model to keep it (`planReminder`).
+ * The model call for `request`. Files appear anchored inside their introducing entries
+ * across warm turns so earlier prompt items remain unchanged until compaction or cache expiry:
+ * an uploaded file sits inline inside its user message (reference line first, then its
+ * representation on first occurrence), text and note files from tools sit inside the tool result,
+ * and native tool media sit in one user message anchored directly after that tool-results entry.
+ * Input metadata context and appended pinned blocks stay anchored directly after their introducing
+ * message. `readable` false for an agent without `read_artifact`: no reference line offers it.
  */
 export function projectModelCall(
   request: ModelRequest,
   files?: ReadonlyMap<string, readonly PromptContentPart[]>,
   readable = true,
 ): ModelCall {
+  const seenFiles = new Set<string>();
+  const isMessageContext =
+    request.context.items.length > 0 &&
+    request.context.contributors.length > 0 &&
+    request.context.contributors.every((item) => item.partId === "message-context");
+  let lastTurnInputIndex = -1;
+  for (let index = request.transcript.length - 1; index >= 0; index--) {
+    const entry = request.transcript[index]!;
+    if (
+      entry.kind === "input" &&
+      entry.turnId === request.turnId &&
+      (entry.event.kind === "user-message" || entry.event.kind === "interrupt")
+    ) {
+      lastTurnInputIndex = index;
+      break;
+    }
+  }
+  let projectedTurnInputContext = false;
+  let fallbackContextProjected = false;
+  const transcriptItems: PromptItem[] = [];
+  for (let index = 0; index < request.transcript.length; index++) {
+    const entry = request.transcript[index]!;
+    transcriptItems.push(...projectEntry(entry, files, seenFiles, readable));
+    if (
+      entry.kind === "input" &&
+      (entry.event.kind === "user-message" || entry.event.kind === "interrupt")
+    ) {
+      const inputContext = contextItemsOf(entry.event);
+      if (inputContext) {
+        transcriptItems.push(
+          freezeItem({
+            kind: "context",
+            role: "user",
+            content: [textPart(renderContext(inputContext))],
+          }),
+        );
+        if (entry.turnId === request.turnId) projectedTurnInputContext = true;
+      }
+      for (const block of pinnedBlocksOf(entry.event)) {
+        transcriptItems.push(
+          freezeItem({ kind: "context", role: "user", content: [textPart(block)] }),
+        );
+      }
+      if (!isMessageContext && request.context.items.length > 0 && index === lastTurnInputIndex) {
+        transcriptItems.push(...projectContext(request.context));
+        fallbackContextProjected = true;
+      }
+    }
+  }
   return freezeGraph({
     prompt: Object.freeze([
       ...projectInstructions(request.instructions, request.outputSchema),
       ...(request.pinned ?? []).map((text) =>
         freezeItem({ kind: "context", role: "user", content: [textPart(text)] }),
       ),
-      ...request.transcript.flatMap((entry) => projectEntry(entry, request.turnId, readable)),
-      ...projectContext(request.context),
-      ...projectFiles(liveFilesOf(request, readable), files),
+      ...transcriptItems,
+      ...(request.context.items.length > 0 &&
+      !fallbackContextProjected &&
+      !(isMessageContext && projectedTurnInputContext)
+        ? projectContext(request.context)
+        : []),
       ...projectPlanReminder(request),
     ]),
     tools: Object.freeze(
@@ -63,7 +116,7 @@ export function projectModelCall(
 }
 
 /**
- * The files of the turn in progress, in the order the prompt names them, once each: a user
+ * The files present in the current transcript window, in prompt order, once each: a user
  * message's media parts and the files its tool results returned.
  */
 export function liveFilesOf(request: ModelRequest, readable = true): LiveFile[] {
@@ -73,7 +126,6 @@ export function liveFilesOf(request: ModelRequest, readable = true): LiveFile[] 
     if (!live.has(key)) live.set(key, { key, line, part, origin });
   };
   for (const entry of request.transcript) {
-    if (entry.turnId !== request.turnId) continue;
     if (entry.kind === "input") {
       const event = entry.event;
       if ((event.kind !== "user-message" && event.kind !== "interrupt") || !("content" in event))
@@ -144,36 +196,25 @@ function renderContext(items: readonly ContextItem[]): string {
   ].join("\n");
 }
 
-/** The files of the turn in progress, each its reference line and then what it became. */
-function projectFiles(
-  files: readonly LiveFile[],
-  represented: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
-): readonly PromptItem[] {
-  if (files.length === 0) return [];
-  return [
-    freezeItem({
-      kind: "message",
-      role: "user",
-      content: [
-        textPart(FILES_MESSAGE_HEADER),
-        ...files.flatMap(({ key, line, part }): PromptContentPart[] => [
-          textPart(line),
-          ...(represented?.get(key) ?? [
-            Object.freeze({
-              type: "media" as const,
-              mediaType: part.mediaType,
-              reference: copyJson(part.reference),
-            }),
-          ]),
-        ]),
-      ],
-    }),
-  ];
+function pinnedBlocksOf(event: InputEvent): readonly string[] {
+  if (event.kind !== "user-message" && event.kind !== "interrupt") return [];
+  const pinned = (event.metadata as { pinned?: unknown } | undefined)?.pinned;
+  if (!Array.isArray(pinned)) return [];
+  return pinned.filter((item): item is string => typeof item === "string" && item.length > 0);
+}
+
+function mediaPart(part: FilePart): PromptContentPart {
+  return Object.freeze({
+    type: "media" as const,
+    mediaType: part.mediaType,
+    reference: copyJson(part.reference),
+  });
 }
 
 function projectEntry(
   entry: TranscriptEntry,
-  turnId: string,
+  files: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
+  seenFiles: Set<string>,
   readable: boolean,
 ): readonly PromptItem[] {
   if (entry.kind === "input") {
@@ -184,9 +225,13 @@ function projectEntry(
         role: "user",
         content:
           "content" in entry.event
-            ? entry.event.content.map((part): PromptContentPart => {
-                if (part.type === "text") return textPart(part.text);
-                return textPart(mediaReferenceLine(part, "uploaded", readable));
+            ? entry.event.content.flatMap((part): PromptContentPart[] => {
+                if (part.type === "text") return [textPart(part.text)];
+                const line = mediaReferenceLine(part, "uploaded", readable);
+                const key = fileKeyOf(part);
+                if (seenFiles.has(key)) return [textPart(line)];
+                seenFiles.add(key);
+                return [textPart(line), ...(files?.get(key) ?? [mediaPart(part)])];
               })
             : [textPart(entry.event.text)],
       }),
@@ -195,12 +240,8 @@ function projectEntry(
   if (entry.kind === "candidate") {
     const content = entry.candidate.output.flatMap((block): PromptContentPart[] => {
       if (block.type === "text") return [Object.freeze({ ...block })];
-      // Reasoning an adapter marked `replay: "turn"` is sent back only within its own turn.
-      if (
-        block.type === "reasoning" &&
-        block.providerMetadata !== undefined &&
-        (block.providerMetadata.replay !== "turn" || entry.turnId === turnId)
-      )
+      // Reasoning with provider metadata stays intact across warm turns until compaction.
+      if (block.type === "reasoning" && block.providerMetadata !== undefined)
         return [Object.freeze({ ...block })];
       if (block.type === "json") return [textPart(JSON.stringify(block.value))];
       if (block.type === "tool-call")
@@ -228,8 +269,21 @@ function projectEntry(
       }),
     ];
   }
-  if (entry.kind === "tool-results")
-    return entry.results.map((result) => projectToolResult(result, readable));
+  if (entry.kind === "tool-results") {
+    const attachedMedia: PromptContentPart[] = [];
+    const items = entry.results.map((result) =>
+      projectToolResult(result, files, seenFiles, attachedMedia, readable),
+    );
+    if (attachedMedia.length === 0) return items;
+    return [
+      ...items,
+      freezeItem({
+        kind: "message",
+        role: "user",
+        content: [textPart(FILES_MESSAGE_HEADER), ...attachedMedia],
+      }),
+    ];
+  }
   if (entry.kind === "compaction")
     return [
       freezeItem({ kind: "message", role: "user", content: [textPart(summaryPrompt(entry))] }),
@@ -237,22 +291,32 @@ function projectEntry(
   return [];
 }
 
-function projectToolResult(result: ToolResult, readable: boolean): PromptItem {
+function projectToolResult(
+  result: ToolResult,
+  files: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
+  seenFiles: Set<string>,
+  attachedMedia: PromptContentPart[],
+  readable: boolean,
+): PromptItem {
+  const content: PromptContentPart[] = [textPart(JSON.stringify(toolResultPayload(result)))];
+  if (result.kind === "completed" && result.files) {
+    for (const file of result.files) {
+      const line = mediaReferenceLine(file, { tool: result.toolName }, readable);
+      const key = fileKeyOf(file);
+      content.push(textPart(line));
+      if (seenFiles.has(key)) continue;
+      seenFiles.add(key);
+      const represented = files?.get(key) ?? [mediaPart(file)];
+      if (represented.every((part) => part.type === "text")) content.push(...represented);
+      else attachedMedia.push(textPart(line), ...represented);
+    }
+  }
   return freezeItem({
     kind: "tool-result",
     toolCallId: result.callId,
     toolName: result.toolName,
     status: result.kind,
-    content: [
-      textPart(JSON.stringify(toolResultPayload(result))),
-      // Files the tool returned, stored by the host: each is its reference line, and
-      // goes to the model in its own turn with the turn's files.
-      ...(result.kind === "completed" && result.files
-        ? result.files.map((file) =>
-            textPart(mediaReferenceLine(file, { tool: result.toolName }, readable)),
-          )
-        : []),
-    ],
+    content,
   });
 }
 

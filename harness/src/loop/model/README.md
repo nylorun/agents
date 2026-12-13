@@ -13,11 +13,12 @@ Turns the engine's request into the call the model receives, and the model's rep
 ## Rules
 
 - A file reaches the model as media, text or a note, decided from the turn's `model` and `limits` (`files.ts`, `fileView`).
-- The files message is headed `FILES_MESSAGE_HEADER`, "Files for this turn:" (`files.ts`).
+- Uploaded files inline inside their introducing user message on first occurrence (reference line then representation); tool text/note files inline inside the tool result, and tool media sit in one `FILES_MESSAGE_HEADER` ("Files for this turn:") user message anchored right after that tool-results entry (`project.ts`).
 - `normalizeDirective` answers a `ModelDirective` or a `HarnessError`; nothing else leaves it (`normalize.ts`).
 - A fenced answer, or JSON with a fault in it, is repaired before it is parsed (`json-answer.ts`, `parseJsonWithRepair`).
 - The plan reminder is derived from the request alone and never written to the transcript, and names the plan tool as the model sees it: `update_plan`, or `nylorun__update_plan` for an agent that takes the Runtime's plugins (`plan-reminder.ts`, `planReminder`).
 - One call carries at most `MODEL_CALL_TOOL_MEDIA` (6) files from tool results as media; past that the oldest go as a note that `read_artifact` brings back, and a person's own files are never capped (`files.ts`).
+- Input metadata context, appended pinned blocks, and provider-metadata reasoning stay anchored across warm turns until compaction so earlier prompt items remain byte-identical (`project.ts`).
 
 ## Side effects
 
