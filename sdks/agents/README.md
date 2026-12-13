@@ -15,12 +15,11 @@ import { agents } from "../agents/index.js";
 
 const client = await createClient();
 for (const agent of agents) await client.agents.publish({ agent, runtime: { kind: "pod" } });
-// A workspace per person: its disk and its vault's credentials; sessions run in it.
-await client.workspaces.put(`users/${user.id}/support`, { owner: user.id });
+// Each session owns its sandbox: its disk and its vault's credentials. Group sessions by metadata.
 const session = await client.createSession({
   id: `support-${user.id}`, // ids are the app's: no session is special
   agent: "support", // its latest version, kept for the session's life; "support@3" pins one
-  workspace: `users/${user.id}/support`,
+  metadata: { user: user.id },
   ownerUserId: user.id,
 });
 ```
@@ -30,7 +29,7 @@ files published with it (skills), so a session needs nothing from your process. 
 are reached as tools of remote MCP servers ([Tools from your services](#tools-from-your-services)).
 `agents.publish({ agent, runtime })` makes the manifest's harness section from the built agent,
 names it after the agent's id (or `name`) and puts the runtime section beside it
-([Agents, workspaces and sessions](#agents-workspaces-and-sessions)).
+([Agents and sessions](#agents-and-sessions)).
 It refuses, before sending anything, an agent with a tool that would run your code
 (`tool({ run })`), a flow with a tool stage, or an HTTP tool: serve it from a remote MCP
 server. `tool({ run })` still runs in the local engine (`@nylorun/harness/run`).
@@ -171,7 +170,7 @@ const client = createClient({
 });
 await client.agents.publish({ agent: assistant });
 const session = await client.createSession({
-  agent: "assistant", // in a workspace of its own
+  agent: "assistant", // with a sandbox of its own
   ownerUserId: authenticatedUser.id,
 });
 await session.input("Look up item 123", { idempotencyKey: requestId });
@@ -216,13 +215,15 @@ Each key names a server; its `name` defaults to the key and, when given, must eq
 
 Set a server's tools one by one with `tools`, keyed by the server's own tool names, `"*"` for the rest: `{ "*": { enabled: false }, search_issues: { enabled: true }, create_issue: { enabled: true } }` is an allowlist (whether a call waits for a person is the [tool policy](#tool-policy)). When an agent's MCP tools would fill more than a tenth of the model's context window, the Runtime defers them: the model finds them with `tool_search` and runs them with `tool_call`. `deferred: true` or `false`, on a tool or on the server, decides instead.
 
-A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each workspace's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.workspaces.secrets.put`); the sessions in that workspace use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, workspace })` in `@nylorun/admin` says which credential each server of an agent version would get from a workspace's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
+A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each session's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.secrets.put`); the session and its subagents use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, session })` in `@nylorun/admin` says which credential each server of an agent version would get from a session's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
 
-## Agents, workspaces and sessions
+<a id="agents-workspaces-and-sessions"></a>
+
+## Agents and sessions
 
 <a id="agent-manifests-and-agents"></a>An **agent** (protocol 19) is a named, versioned definition, its **agent manifest** (v8): one document with two sections, `harness`, what runs inside the agent loop (the harness's `id`, `instructions`, `tools`, `skills`, `mcpServers`, `plugins`, `outputSchema` and the harness's own `loop` settings; or a flow, `kind: "workflow"`), and `runtime`, what the Runtime provides around it (`kind`, `image`, `network`, `setup`, `files`, `limits`, `lifecycle` and its secret slots, `secrets`). The Runtime checks the two against each other when a version is published and refuses every gap at once (`422 manifest_inconsistent`, `details.gaps`): a custom harness off a pod, a `credential` or a skill's `secrets` that is no declared slot of the right type, skills on a runtime without a sandbox. A version without `runtime` runs with no sandbox (kind `none`).
 
-A **workspace** is where sessions run: an id you choose (`users/alice/analyst`) or one the Runtime makes (`ws_…`), `metadata`, one vault, a sandbox with its `/workspace` disk, and `keep`. It names no agent. A **session** names the agent it runs, `"analyst"` (its latest version when the session opens) or `"analyst@3"`, and keeps that version for its life; it runs in the workspace it names, or in a workspace of its own (`keep: false`, deleted with its last session). No session is special: creating a workspace opens none, and the app picks session ids. Whether a workspace serves one person or a project is your app's choice:
+A **session** names the agent it runs, `"analyst"` (its latest version when the session opens) or `"analyst@3"`, and keeps that version for its life. It owns its **sandbox** (`sbx_…`): one vault of secrets, a computer with its `/workspace` disk and the disk's versions; its subagents and flows run on that sandbox too. No session is special, and the app picks session ids. Group sessions by `metadata` (a person, a project), list them by it, and start a new session's disk from another's with `from`. `keep: true` keeps a session past the Tenant's retention:
 
 ```ts
 // An agent, from a built agent and the runtime section to run it in.
@@ -239,16 +240,15 @@ const definition = {
 const plan = await client.agents.plan(definition); // from → to, changes, warnings, errors
 await client.agents.publish(definition, { ifMatch: plan.from ?? 0 }); // 412 manifest_changed if it moved
 
-// One workspace per person: get-or-create by id, write its secrets, open sessions in it.
-await client.workspaces.put("users/alice/analyst", { owner: "alice", metadata: { team: "data" } });
-await client.workspaces.secrets.put("users/alice/analyst", "GH_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
+// A session for a person, tagged with metadata; then its secrets; then its first message.
 const session = await client.createSession({
   id: "alice-q3",
   agent: "analyst",
-  workspace: "users/alice/analyst",
+  metadata: { user: "alice", team: "data" },
   ownerUserId: "alice",
-  message: "Summarise the Q3 issues.", // optional: sent once the session exists, starting its first turn
 });
+await client.secrets.put(session.id, "GH_TOKEN", { value: process.env.ALICE_GITHUB_TOKEN! });
+await session.input("Summarise the Q3 issues.", { idempotencyKey: crypto.randomUUID() });
 ```
 
 `agents.publish(input, { ifMatch, requestId })` and `plan(input, { ifMatch })` (a dry run that publishes nothing) take a v8 document, what `composeManifest` read, or `{ agent, runtime?, harness?, loop?, name?, description?, metadata? }`: the SDK makes the harness section from the built agent or flow (`harnessSectionOf`, exported for code that builds a manifest itself, with its skills' `secrets`; `harness` is the harness's id) and names the agent after the built agent's id. It refuses before sending what the Runtime does not publish (`400 builtin_unavailable`): memory, `runtime.triggers` and `runtime.selfWake`. First it uploads every file the version names by hash that the Runtime does not hold: the agent's skills, a flow's agents' skills, and the runtime's files (`runtimeFiles(path, contents)` hashes a `files` entry; pass its `bytes` as `files`). `If-Match` is the version you read (`0` for a new agent). A publish that changes nothing answers the latest version, `unchanged`, and a publish moves no session. `get(name, version?)`, `list()`, `versions(name)` (with how many sessions pinned each, `agents`) and `delete(name)` (refused while a session pins a version: `409 agent_in_use`) read and remove them.
@@ -308,23 +308,25 @@ await client.agents.publish(composed);
 
 `gaps` names where the runtime misses the harness file's `requires` (`sandbox: "any"` and `"pod"` need kind `pod`; each of `secrets` a declared slot) and the gaps the Runtime would refuse it for (`sectionGaps`). `requires`, `credentials` and every `$schema` stay out of the document; a `credentials` name that is no MCP server, or a file that does not validate, throws `ComposeError`. JSON Schemas for editors: `@nylorun/core/schemas/agent-manifest.json`, `harness-manifest.json` and `runtime-manifest.json`.
 
-### Workspaces
+<a id="workspaces"></a>
 
-<a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the workspace's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
+### Sandboxes
 
-A workspace's sandbox follows the version of the sessions that run in it. Sessions running at once in one workspace need the same sandbox settings (kind, image, resources, network, setup, files, harness): a session whose version differs while another's turn runs is `409 workspace_sandbox_mismatch`, with a `fix`. With no turn running, the workspace is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/artifacts` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A workspace with `keep: false` is deleted, with its sessions, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its view's `deleteAt` says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
+<a id="agents"></a>With a sandbox (kind `pod`), the model gets `bash`, `read`, `write`, `edit`, `grep` and `glob` on the session's persistent `/workspace`. These tools run in the Runtime, not in your process. Every sandbox is a pod on Kubernetes: it runs `image` with its own volume (`storage`) once the Tenant has sandbox pods (`nylorun local sandbox enable`). Kind `none` has a vault and no sandbox, for agents that use only remote MCP servers. Kind `virtual`, an emulated shell in the Runtime's harness, was removed: `agents.publish` refuses it, and the Runtime answers `virtual_sandbox_removed`.
 
-Secrets are write-only: `client.workspaces.secrets.put(id, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the agents that run in the workspace declare (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.workspaces.secrets.put("bot", "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
+A session's sandbox follows the session's agent version; `client.sandboxes.patch(id, { computer })` gives one session its own computer settings. Subagents and flow steps running at once on one sandbox need the same sandbox settings (kind, image, resources, network, setup, files, harness): one whose version differs while another's turn runs is `409 sandbox_mismatch`, with a `fix`. With no turn running, the sandbox is pointed at the new version and keeps `/workspace`; a changed setup runs again on it. The Runtime checks the runtime section against the Tenant's limits (`GET`/`PUT /v1/tenant/sandbox`: a network ceiling, a resource maximum, the idle timeout; `/v1/tenant/artifacts` and `/v1/tenant/skills` for its `limits`). `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's). A session with `keep: false` is deleted, with its sandbox, once unused for the Tenant's retention (`lifecycle.deleteAfter`, an operator setting); its sandbox's view says when. Private networks, loopback, the host and cloud metadata endpoints are always blocked.
 
-Sessions in one workspace share its `/workspace` and run their turns at the same time (one turn per session); which sessions work on one disk, and when, is your app's call. Stop, reset, snapshot and restore wait until no turn runs (`409 workspace_busy`). With `owner` set, a session of another owner is `403 workspace_owner_mismatch` (a caller acting for a person gets the `404` of a missing workspace), checked when it opens and at every turn start. A workspace's view says what its sandbox runs (`kind`, `sandbox`, and `sandboxAgent`, the version it was last pointed at), its `keep` and `deleteAt`, its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`) and its compute (`compute.state`). `client.workspaces.create({ metadata, keep, idempotencyKey })` makes one with a new `ws_…` id, `put(id, input)` gets or creates one by id, `patch(id, { metadata, keep, owner })` changes one, and `list({ metadata, keep, state })`, `page`, `get(id)`, `events(id, { types, since, until })` (its lifecycle, `workspace.*`, and `workspace.egress` for every connection its sandbox opens, naming the turns that were running), `stop(id)`, `reset(id)` and `delete(id)` (with every session in it and their history; `409 workspace_busy` while a turn runs) manage them. `npx nylorun workspaces` does the same from the command line. Acting for a person (`app.as(...)`), changing a workspace or its secrets needs `workspaces:write`, and publishing an agent `agents:publish`. A trusted issuer's token reaches the workspaces its issuer grants (the identity file's `workspaces` templates, exact ids or prefixes ending in `/*`) and those whose owner guard is its subject, checked at every turn start. The Tenant holds at most `limits.environments` of them (`PUT /v1/tenant/sandbox`, default 100).
+Secrets are write-only: `client.secrets.put(sessionId, name, secret)` creates or replaces one, and `list`, `get` and `delete` never return a value. For a slot the session's agent version declares (`runtime.secrets`), send only `{ value }` (or `{ headers }`): the type and binding come from the slot. A `bearer` or `headers` slot's value may carry this installation's routing (Host feature `secret-routing`): `via`, where its requests go (a gateway's endpoint, or the real URL of a tool the folder names by a fixed URL), which wins over the slot's `via`, and the gateway's `toolPrefix`, which needs a `via` and gives way to the slot's (a folder may name it in the slot, with or without a `via`). The slot's `url` still picks the credential, and `get` and `list` show the `via` and `toolPrefix` in force: `client.secrets.put(session.id, "WEB_KEY", { headers: { "x-litellm-api-key": key }, via: "http://localhost:4100/mcp/web" })`. Typed, an `environment_secret` (`{ value, allowedHosts, inject? }`) shows its name to commands as the sentinel `nylorun_managed`, and egress-gate sets its header on HTTPS requests to `allowedHosts` (pods only); an `environment_variable` (`{ value }`) is a plain variable; `bearer` (`{ url, value, via?, toolPrefix?, identity? }`) and `headers` (`{ url, headers, via?, toolPrefix?, identity? }`) are credentials for the MCP servers at `url`. A second secret for one host, or a second credential for one URL, is `409 credential_conflict` at the write ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)).
 
-Sessions are listed and deleted by agent, workspace, status and metadata: `client.listSessions({ agent, workspace, status, metadata })`, `client.sessions.page({ ... , limit, cursor })`, `session.delete()` (with its history, and its own workspace when it was the last session in it) and `client.deleteSessions({ metadata })`. A session's view (`session.inspect()`) carries `agent` (the name, version and hash it pinned), `workspace` and `metadata`.
+A session and its subagents share its `/workspace`; another session never sees it. Stop, reset, snapshot and restore wait until no turn runs (`409 sandbox_busy`). A sandbox's view (`client.sandboxes.get(sessionId)`) says what it runs (`kind`, and the version it was last pointed at), its `keep`, its `state` (`working`, `sleeping`, `input_required`, `failing` or `paused`, `AGENT_STATES`) with the sessions behind it (`attention`), the sessions running on it (`sessions`), its disk and its compute (`compute.state`). `client.sandboxes` takes a session id: `get`, `patch(id, { computer })`, `events(id, { types, since, until })` (its lifecycle, `sandbox.*`, and `sandbox.egress` for every connection it opens, naming the turns that were running), `stop(id)` and `reset(id)`; `session.delete()` deletes the session with its sandbox. `npx nylorun sessions sandbox …` and `sessions secrets …` do the same from the command line. Acting for a person (`app.as(...)`), `sessions:own` reaches the person's own sessions with their sandboxes and secrets, and publishing an agent needs `agents:publish`. The Tenant holds at most `limits.environments` sandboxes (`PUT /v1/tenant/sandbox`, default 100).
 
-A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.workspaces.snapshot(id)` keeps a version of the disk, `restore(id, version)` puts one back (a pod on a new volume seeded before its next turn), `put(newId, { from: { workspace: id, version: "latest" } })` starts a new workspace from it, and `versions(id)` and `deleteVersion(id, n)` manage them ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#workspaces)):
+Sessions are listed and deleted by agent, status and metadata: `client.listSessions({ agent, status, metadata })`, `client.sessions.page({ ... , limit, cursor })`, `session.delete()` (with its history and its sandbox) and `client.deleteSessions({ metadata })`; `client.patchSession(id, { metadata, keep })` changes one. A session's view (`session.inspect()`) carries `agent` (the name, version and hash it pinned), `sandbox`, `keep` and `metadata`.
+
+A pod's disk can start prepared: the runtime's `files` are copied in (artifact versions, or files by hash), then `setup` runs its commands, once per new disk and before its first turn (a failed command fails the pod, and the next turn start runs the setup again). Between turns, `client.sandboxes.snapshot(sessionId)` keeps a version of the disk, `restore(sessionId, version)` puts one back (a pod on a new volume seeded before its next turn), `createSession({ agent, from: { session: sessionId, version: "latest" } })` starts a new session's disk from it, and `versions(sessionId)` and `deleteVersion(sessionId, n)` manage them ([Sandboxes](../../docs/run/sandboxes.md)):
 
 ```ts
-const { version } = await client.workspaces.snapshot("projects/acme");
-await client.workspaces.put("projects/acme-try", { from: { workspace: "projects/acme", version } });
+const { version } = await client.sandboxes.snapshot("acme-main");
+await client.createSession({ id: "acme-try", agent: "coder", from: { session: "acme-main", version } });
 ```
 
 ## Subagents
@@ -458,10 +460,9 @@ may appear once per flow; use it again under a new id with `writer.withId("final
 engine: the Runtime runs flows from their manifests alone, so `agents.publish` refuses a
 flow with one. Use an agent stage whose MCP server has the tool instead.
 
-A flow runs in its caller's workspace: the flow's session and every linked session in the flow
-run in the workspace the calling session runs in, with its sandbox and vault; turns within one
-flow do not block each other.
-Other sessions in the same workspace share its sandbox. Call the sandbox
+A flow runs on its caller's sandbox: the flow's session and every linked session in the flow
+run on the calling session's sandbox, with its vault; turns within one flow do not block each
+other. Call the sandbox
 built-ins via `session.sandbox` (application).
 Observe with `session.observe({ follow: true })` to merge linked agent streams;
 a flow session's `pending()` lists waits across its tree. Studio renders the manifest tree and
@@ -490,7 +491,7 @@ The Runtime serves the Tenant's agents to any [AG-UI](https://docs.ag-ui.com)
 client (`@ag-ui/client`'s `HttpAgent`, CopilotKit, a desktop renderer) at
 `/v1/ag-ui/agents/{agent}` (optional feature `ag-ui-endpoint`), where `agent` is an agent's
 name (`client.agents`), or `name@n` for a version. Each AG-UI thread is one session per person,
-agent and thread, in a workspace of its own unless your server names one. There are two ways in:
+agent and thread, with a sandbox of its own. There are two ways in:
 
 - **From your own server**, with `@nylorun/agents/ag-ui` (below): your server
   signs people in and the handler forwards each request to the Runtime acting
@@ -512,8 +513,8 @@ const agui = createAgUiHandler({
   basePath: "/api/agui",
   agents: ["support"], // agent names: nothing else is reachable
   subject: async (request) => (await getSignedInUser(request))?.id, // undefined → 401
-  // Optional: run each person's threads in their own workspace, with its vault's credentials.
-  session: (subject) => ({ workspace: `users/${subject}/support` }),
+  // Optional: tag each person's threads, to list them by metadata.
+  session: (subject) => ({ metadata: { user: subject } }),
 });
 
 createServer(toNodeListener(agui)).listen(3000);
@@ -529,12 +530,11 @@ createServer(toNodeListener(agui)).listen(3000);
 
 `run`, `history`, `reattach` and `cancel` are also on the handler for your own
 routing. The default `client` is `createClient()`; pass `client` to use another
-one, and `session(subject, agent)` to add the session's `info`, `workspace` and `metadata`. They
+one, and `session(subject, agent)` to add the session's `info`, `keep` and `metadata`. They
 apply when the thread's session is created, on its first run; later runs keep them. The session
-runs the agent the path names, in the workspace `session` names (a workspace id, or a session id
-meaning its workspace), else in one of its own: to give each person their own keys, name each
-person's workspace (`users/<id>/support`), made and filled with `client.workspaces`. Whatever the
-browser sends in `forwardedProps.nylorun` is replaced.
+runs the agent the path names, on a sandbox of its own: to give a person their own keys, write
+them into the session's secrets with `client.secrets`. Whatever the browser sends in
+`forwardedProps.nylorun` is replaced.
 
 - Each AG-UI message id is the command's idempotency key: a retried run replays
   the same turn instead of starting a second one.
@@ -605,9 +605,8 @@ What the Runtime answers (Host feature `a2a-endpoint`):
   for input, for at most 5 minutes (then it returns `WORKING`); with
   `configuration.returnImmediately` it returns at once and the partner polls
   `GetTask`. `CancelTask` works on a running task.
-- A `contextId` is one session per partner, agent and context, in a workspace of its own
-  unless the context's first message names one in `metadata.workspace` (a workspace id, or a
-  session id meaning its workspace); a task is one turn. A message without `taskId` starts a task (one at a time per context).
+- A `contextId` is one session per partner, agent and context, with a sandbox of its own; a
+  task is one turn. A message without `taskId` starts a task (one at a time per context).
   A question from the agent pauses the task as `TASK_STATE_INPUT_REQUIRED`
   with the question as the status message; the partner answers with a message
   on the same `taskId`.
@@ -777,7 +776,6 @@ await session.inputParts(
 );
 
 const files = await client.artifacts.list({ sessionId }); // what the user and the agent saved
-const shared = await client.artifacts.list({ workspace }); // every session's in one workspace
 const part = await client.artifacts.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
 const { url } = await client.artifacts.link(files[0].artifactId); // no credential needed, 5 minutes
 ```
@@ -850,7 +848,7 @@ const app = await createClient(); // the application key, on the server only
 
 // Per request, after your own sign-in:
 const person = app.as(`app:${user.id}`, { scopes: ["sessions:own"] });
-await person.createSession({ agent: "support", workspace: `users/${user.id}/support`, ownerUserId: `app:${user.id}` });
+await person.createSession({ agent: "support", metadata: { user: user.id }, ownerUserId: `app:${user.id}` });
 await person.listSessions(); // only this person's sessions
 ```
 
@@ -863,18 +861,17 @@ compatibility check, so calling `as()` per request is cheap.
 
 | Scope | Allows |
 | --- | --- |
-| `sessions:own` | The person's own sessions: create, list, read, stream, message, approve, respond, cancel; and their artifacts |
+| `sessions:own` | The person's own sessions: create, list, read, stream, message, approve, respond, cancel; their artifacts, sandboxes and secrets |
 | `agents:read` | Reading the Tenant's agents and their versions |
 | `agents:publish` | Publishing and deleting agents |
-| `workspaces:read` | Reading the Tenant's workspaces |
-| `workspaces:write` | Creating, changing, stopping, resetting and deleting workspaces, and writing their secrets |
 
 No scope reaches the sandbox tool routes; call them without `as()`. `tenant:settings` is retired (protocol 8): it grants
 nothing, and no subject reaches the Management API (`/v1/tenant/*`).
 `agents:write` and `agent-manifests:write` (protocol 18) are refused with a message naming
-`workspaces:write` and `agents:publish`.
-Credentials live in workspaces' vaults: the server writes a person's own keys into
-their workspace (made with `owner` set to them) and opens their sessions in it
+`agents:publish`, and `workspaces:read` and `workspaces:write` (protocol 19–20) with one naming
+`sessions:own`.
+Credentials live in sessions' vaults: the server writes a person's own keys into
+each of their sessions
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#credentials)). A subject is 1–200 visible ASCII
 characters (spaces only inside) and `host` is reserved. Your server must drop
 any `Nylorun-*` header its own clients send, and only an application key can act
@@ -892,7 +889,7 @@ and revoking them is management: `admin.signingKeys.list()`, `.rotate()`
 A web page or an app calls the Runtime directly with the JWT your identity
 provider gave the person: list the provider in the Runtime's identity file
 ([Trusted issuers](../../docs/self-hosting/docker-compose.md#trusted-issuers)), and the Runtime takes the
-token's subject, scopes and agent and workspace grants from it. Nylorun mints no
+token's subject, scopes and agent grants from it. Nylorun mints no
 token and ships no browser client: use your provider's SDK for sign-in and send
 the token as `Authorization: Bearer <token>` with `Nylorun-Protocol`, through a
 reverse proxy that answers CORS (the Runtime sends no CORS headers). An expired
@@ -929,8 +926,6 @@ The embedder's backend mints the login token with the admin key
 (`{ sessionId }`) asks the embedding app to open that session in its own UI.
 
 `studioRoute(tenant, place)` names the page to open, for `init.route` and `navigate`: a session
-(`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), a workspace
-(`{ workspace }`), or a list (`{ page: "sessions" | "agents" | "workspaces" | "tenant" |
-"artifacts" }`). Studio opens a workspace, and the `workspaces` list, as its sessions list
-filtered on it (or on the kept workspaces). Studio reports each page it shows in
+(`{ session }`, `/tenants/<tenant>/sessions/<id>`), an agent (`{ agent }`), or a list
+(`{ page: "sessions" | "agents" | "tenant" | "artifacts" }`). Studio reports each page it shows in
 `route.changed`.
