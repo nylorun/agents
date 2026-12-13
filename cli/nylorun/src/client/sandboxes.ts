@@ -31,7 +31,8 @@ flows run on it too), by session id:
                                       change the session's own computer settings (network,
                                       env, setup, packages) from its next start; --clear goes
                                       back to its agent version's
-  stop <session> | reset <session>    stop its computer (the disk is kept); reset its disk
+  stop <session>                      stop its computer (the disk is kept)
+  reset <session>                     reset its disk to empty
   snapshot <session>                  keep a version of its disk
   versions <session>                  its disk versions
   restore <session> <version|latest>  put a version of its disk back

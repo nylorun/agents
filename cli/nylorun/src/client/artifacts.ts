@@ -83,8 +83,8 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
         String(item.latestVersion),
         item.sessionId
           ? `session ${item.sessionId}`
-          : item.agentId
-            ? `agent ${item.agentId}`
+          : item.sandboxId
+            ? `sandbox ${item.sandboxId}`
             : "tenant",
       ]),
     ]);

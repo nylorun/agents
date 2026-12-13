@@ -95,10 +95,11 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
     usage,
   );
   positional(flags, 0, usage);
-  const { client } = await runtimeClient(deps, flags);
   const value = (name: string) => flags.values.get(name);
+  // Checked before the Tenant is reached, so a malformed flag is a usage error.
   const limit = integerFlag(flags, "--limit");
   const metadata = labelsOf(flags, "--metadata");
+  const { client } = await runtimeClient(deps, flags);
   const page = await runtimeCall(() =>
     client.sessions.page({
       ...(value("--agent") ? { agent: value("--agent") } : {}),

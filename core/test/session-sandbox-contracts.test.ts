@@ -21,6 +21,7 @@ import {
 const now = "2026-12-04T00:00:00.000Z";
 
 const sandbox = {
+  id: "sbx_01kc0000000000000000000000",
   session: "s1",
   keep: true,
   state: "sleeping",
