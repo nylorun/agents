@@ -90,7 +90,7 @@ rejected key) and a `message`, with the time it took in `ms`. Saving a key never
 
 ```sh
 curl -X POST "$NYLORUN_RUNTIME_URL/v1/tenant/providers/openai/test" \
-  -H "Authorization: Bearer $NYLORUN_MANAGEMENT_KEY" -H "Nylorun-Protocol: 19"
+  -H "Authorization: Bearer $NYLORUN_MANAGEMENT_KEY" -H "Nylorun-Protocol: 21"
 ```
 
 ```json
