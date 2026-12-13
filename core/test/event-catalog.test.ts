@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HARNESS_CLAIMS } from "../src/harness-api/messages.js";
 import {
   EVENT_CATALOG,
   EVENT_LAYERS,
@@ -170,5 +171,44 @@ describe("event catalog", () => {
       expect(eventLayer(type)).toBe("runtime");
     expect(eventLayer("not.a.type")).toBeUndefined();
     expect(eventLayer("toString")).toBeUndefined();
+  });
+
+  it("defines trace-truthfulness events in EVENT_CATALOG and HARNESS_CLAIMS", () => {
+    const injected = parseSessionEvent({
+      ...envelope,
+      type: "context.injected",
+      payload: { kind: "message_context", count: 2, bytes: 128 },
+    });
+    expect(injected.type).toBe("context.injected");
+    const invalid = parseSessionEvent({
+      ...envelope,
+      type: "tool.validation_failed",
+      payload: { callId: "c1", toolName: "bash", code: "tool.invalid-arguments", message: "bad input" },
+    });
+    expect(invalid.type).toBe("tool.validation_failed");
+    const reasoning = parseSessionEvent({
+      ...envelope,
+      type: "reasoning.summary",
+      payload: { invocationId: "inv_1", summary: "Checked inputs.", blockCount: 1, chars: 15 },
+    });
+    expect(reasoning.type).toBe("reasoning.summary");
+    const subCompact = parseSessionEvent({
+      ...envelope,
+      type: "subagent.compaction",
+      payload: {
+        agent: { id: "worker", path: "ops/worker", delegationId: "del_1" },
+        trigger: "threshold",
+        tokensBefore: 1200,
+        tokensAfter: 300,
+      },
+    });
+    expect(subCompact.type).toBe("subagent.compaction");
+
+    for (const type of ["context.injected", "tool.validation_failed", "reasoning.summary", "subagent.compaction"] as const) {
+      expect(EVENT_CATALOG[type]).toMatchObject({ source: "loop", version: 1, layer: "agent" });
+    }
+    expect(HARNESS_CLAIMS).toEqual(
+      expect.arrayContaining(["context.injected", "tool.validation_failed", "subagent.compaction"]),
+    );
   });
 });

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { Agent } from "@nylorun/core/define";
 import {
   HARNESS_API_VERSION,
+  HarnessApiError,
   RUNTIME_LIMIT_DEFAULTS,
   effectRequestHash,
   memoryChannels,
@@ -9,6 +11,7 @@ import {
   type TurnStart,
 } from "@nylorun/core/harness-api";
 import {
+  DEFAULT_MAX_RUNS,
   createHarness,
   runAbortKind,
   type Harness,
@@ -474,5 +477,254 @@ describe("a harness", () => {
     listed.length = 0;
     await core.offer(start(), "t2");
     expect(listed).toEqual([]);
+  });
+
+  it("defaults maxRuns to a finite DEFAULT_MAX_RUNS (64) and caps concurrent runs", async () => {
+    expect(DEFAULT_MAX_RUNS).toBe(64);
+    expect(Number.isInteger(DEFAULT_MAX_RUNS) && DEFAULT_MAX_RUNS > 0).toBe(true);
+    const core = fakeCore({});
+    const releaseAll: (() => void)[] = [];
+    const harness = createHarness({
+      channel: core.channel,
+      executors: executors(
+        () =>
+          new Promise<string>((resolve) => {
+            releaseAll.push(() => resolve("ok"));
+          }),
+      ),
+    });
+    harnesses.push(harness);
+    await harness.start();
+
+    const pendingOffers: Promise<void>[] = [];
+    for (let i = 1; i <= DEFAULT_MAX_RUNS + 1; i += 1) {
+      pendingOffers.push(core.offer(start(), `t_cap_${i}`));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(harness.runs).toBe(DEFAULT_MAX_RUNS);
+    expect(releaseAll).toHaveLength(DEFAULT_MAX_RUNS);
+
+    for (const done of releaseAll.splice(0)) done();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    for (const done of releaseAll.splice(0)) done();
+    await Promise.all(pendingOffers);
+    expect(harness.runs).toBe(0);
+  });
+
+  it("drain(waitMs) stops leasing new work, lets active runs finish, and aborts stragglers", async () => {
+    const core = fakeCore({});
+    let finishFirst!: () => void;
+    let firstEntered!: () => void;
+    const entered = new Promise<void>((resolve) => (firstEntered = resolve));
+    const harness = createHarness({
+      channel: core.channel,
+      executors: executors(
+        () =>
+          new Promise<string>((resolve) => {
+            firstEntered();
+            finishFirst = () => resolve("finished cleanly");
+          }),
+      ),
+    });
+    harnesses.push(harness);
+    await harness.start();
+
+    const firstOffer = core.offer(start(), "t_drain_1");
+    await entered;
+    const drainPromise = harness.drain(500);
+    // New offers made after drain begins must not be leased.
+    void core.offer(start(), "t_drain_ignored");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(harness.runs).toBe(1);
+    finishFirst();
+    await drainPromise;
+    await firstOffer;
+    expect(core.outputs[0]).toMatchObject(["turn.completed", { output: "finished cleanly" }]);
+    expect(core.outputs).toHaveLength(1);
+
+    // Straggler exceeding drain waitMs gets aborted with shutdown and released.
+    const core2 = fakeCore({});
+    let stragglerEntered!: () => void;
+    const stragglerWait = new Promise<void>((resolve) => (stragglerEntered = resolve));
+    const aborted: unknown[] = [];
+    const harness2 = createHarness({
+      channel: core2.channel,
+      executors: executors(
+        (_effect, signal) =>
+          new Promise((_, reject) => {
+            stragglerEntered();
+            signal.addEventListener("abort", () => {
+              aborted.push(runAbortKind(signal));
+              reject(signal.reason);
+            });
+          }),
+      ),
+    });
+    harnesses.push(harness2);
+    await harness2.start();
+    void core2.offer(start(), "t_drain_timeout");
+    await stragglerWait;
+    await harness2.drain(40);
+    expect(aborted).toEqual(["shutdown"]);
+    expect(
+      core2.calls.some(([method, params]) => method === "lease.release" && params.reason === "shutdown"),
+    ).toBe(true);
+  });
+
+  it("aborts immediately when lease.renew rejects with ownership_lost", async () => {
+    let failRenew = false;
+    const core = fakeCore({
+      renewEveryMs: 20,
+      answer: (method) => {
+        if (method === "lease.renew" && failRenew) {
+          throw new HarnessApiError("ownership_lost", "lease expired elsewhere");
+        }
+        return undefined;
+      },
+    });
+    const aborted: unknown[] = [];
+    let entered!: () => void;
+    const called = new Promise<void>((resolve) => (entered = resolve));
+    await harnessFor(
+      core,
+      executors(
+        (_effect, signal) =>
+          new Promise((_, reject) => {
+            entered();
+            signal.addEventListener("abort", () => {
+              aborted.push(runAbortKind(signal));
+              reject(signal.reason);
+            });
+          }),
+      ),
+    );
+    void core.offer(start());
+    await called;
+    failRenew = true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(aborted).toEqual(["ownership.lost"]);
+    expect(
+      core.calls.some(
+        ([method, params]) => method === "lease.release" && params.reason === "ownership.lost",
+      ),
+    ).toBe(true);
+  });
+
+  it("claims context.injected, tool.validation_failed, and subagent.compaction before turn completion", async () => {
+    const scout = Agent({
+      id: "scout",
+      name: "Scout",
+      description: "Inspects details.",
+      instructions: "Analyze inputs carefully.",
+    }).tools({
+      name: "fetch_data",
+      inputSchema: z.object({ text: z.string() }),
+      execute: async ({ text }) => text,
+    });
+    const parent = Agent({
+      id: "boss",
+      name: "Boss",
+      instructions: "Delegate work to scout or call ping.",
+    })
+      .tools({
+        name: "ping",
+        inputSchema: z.object({ count: z.number().int().positive() }),
+        execute: async ({ count }) => ({ count }),
+      })
+      .subagents(scout)
+      .build().manifest;
+
+    const core = fakeCore({
+      answer: (method) => (method === "event" ? {} : undefined),
+    });
+    let rootStep = 0;
+    let scoutStep = 0;
+    await harnessFor(
+      core,
+      executors(async (effect) => {
+        if (effect.purpose === "summary") {
+          return { output: [{ type: "text", text: "## Anchored Facts & Constraints\nK\n\n## Recent Progress & Next Steps\nD" }] };
+        }
+        if (effect.agent?.id === "scout") {
+          scoutStep += 1;
+          if (scoutStep === 1) {
+            return {
+              output: [{ type: "tool-call", id: "sc_1", name: "fetch_data", args: { text: "payload" } }],
+              usage: { inputTokens: 160, outputTokens: 20, totalTokens: 180 },
+              evidence: { extras: { contextWindow: 8_192, maxOutputTokens: 256 } },
+            };
+          }
+          return { output: [{ type: "text", text: "Scout finished cleanly." }] };
+        }
+        rootStep += 1;
+        if (rootStep === 1) {
+          return {
+            output: [{ type: "tool-call", id: "bad_args", name: "ping", args: { count: "wrong" } as never }],
+          };
+        }
+        if (rootStep === 2) {
+          return {
+            output: [{ type: "tool-call", id: "del_1", name: "scout", args: { task: "Check scout logs." } }],
+          };
+        }
+        return { output: [{ type: "text", text: "All finished." }] };
+      }, {
+        tool: async () => ({ kind: "completed", output: "ROW ".repeat(150) }),
+      }),
+    );
+
+    const cp = createDurableCheckpoint({
+      manifest: parent,
+      sessionId: "s1",
+      turnId: "t_trace",
+      input: {
+        kind: "user-message",
+        text: "go",
+        metadata: { context: [{ type: "env", value: { region: "us-east" } }] },
+      } as never,
+    });
+    await core.offer(
+      start({
+        manifest: parent,
+        checkpoint: cp,
+        routing: { rootManifest: parent },
+        memory: { access: "read_only", index: "- pref.md (pinned fact)", truncated: false },
+        loop: { compaction: { threshold: 250, keepTokens: 60 } },
+      }),
+      "t_trace",
+    );
+
+    const eventIndices = core.calls
+      .map(([method, params], index) => (method === "event" ? { index, type: params.type, payload: params.payload } : null))
+      .filter((x): x is { index: number; type: string; payload: any } => x !== null);
+    const completedIndex = core.calls.findIndex(([method]) => method === "turn.completed");
+    expect(completedIndex).toBeGreaterThan(0);
+    for (const claim of eventIndices) {
+      expect(claim.index).toBeLessThan(completedIndex);
+    }
+
+    expect(
+      eventIndices.some((c) => c.type === "context.injected" && c.payload.kind === "pinned"),
+    ).toBe(true);
+    expect(
+      eventIndices.some((c) => c.type === "context.injected" && c.payload.kind === "message_context"),
+    ).toBe(true);
+    expect(
+      eventIndices.some(
+        (c) =>
+          c.type === "tool.validation_failed" &&
+          c.payload.toolName === "ping" &&
+          c.payload.code === "tool.invalid-arguments",
+      ),
+    ).toBe(true);
+    expect(
+      eventIndices.some(
+        (c) =>
+          c.type === "subagent.compaction" &&
+          c.payload.trigger === "threshold" &&
+          c.payload.agent?.id === "scout" &&
+          c.payload.tokensBefore > c.payload.tokensAfter,
+      ),
+    ).toBe(true);
   });
 });
