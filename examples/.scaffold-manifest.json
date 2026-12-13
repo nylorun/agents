@@ -8,14 +8,14 @@
     "admin": "0.24.8-beta",
     "core": "0.65.0-beta"
   },
-  "templateHash": "a11638b8f47bf2f31b94bf99d5fcc772e002be1d21712069ef7bd7b11eba9aa3",
+  "templateHash": "e0e32625055d3bedee781c9fa8a0c41e857a70b9e8a243ee298cefd0b5ebbb4b",
   "files": {
     ".env.example": "cdb5515339fc0de86e4a7c74ab3fae9c9372383033908b77c9e5c22ac6adc82d",
     ".gitignore": "35d28e69221a58d60f19655637c7d99310a6dd6e0fda5f51c544d876ad19a3a0",
     "package.json": "8feef4e567b7ddb3ff3db412384a5db73f1a81f5807adfe0f0920d01249b4779",
     "runtime/scratch.runtime.json": "33082bc9e105a71f766a4cd254b9f29771241281fddfb2be8cf8da4b301ecd66",
     "src/index.ts": "d61a6b97f77f2f813384e82ded8f7a2905f98f2b75399b32510d6f266d057b8e",
-    "src/main.ts": "37f1c17c1aeba69cd863e06bb1bd61743e728069958922b307adfa800f26901f",
+    "src/main.ts": "afa92ffca13450fcaa0e743041f06a4e8a64f10bc2c272ba343f3247f220d4cc",
     "tsconfig.build.json": "0210063cd78016582d5c14a7627a703258910a20ff9c57db7951e5c2a9d62c7d",
     "tsconfig.json": "912b9cdf9eac674c7f8e47c51c78594fbf09ba6372cf3131acfa4acb390b4d6a"
   }
