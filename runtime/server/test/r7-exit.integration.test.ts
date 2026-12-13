@@ -240,10 +240,10 @@ describe.skipIf(!COLLECTOR)("tracing, end to end", { timeout: 180_000 }, () => {
     const ended = await turn();
     expect(ended.status, ended.error).toBe("completed");
     first = ended.turnId;
-    // egress-gate records curl's tunnel once it closes, on the workspace's stream, naming the turn
+    // egress-gate records curl's tunnel once it closes, on the sandbox's stream, naming the turn
     // that ran; the write may land after the turn ends.
     await until("the tunnel's record", async () => {
-      const response = await fetch(`${runtime.url}/v1/workspaces/ws%2Fs1/events?types=workspace.egress`, { headers });
+      const response = await fetch(`${runtime.url}/v1/sessions/s1/sandbox/events?types=sandbox.egress`, { headers });
       const { events } = (await response.json()) as { events: { payload: { runningTurns: { sessionId: string; turnId: string }[] } }[] };
       return events.some((event) => event.payload.runningTurns.some((running) => running.sessionId === "s1" && running.turnId === first));
     });

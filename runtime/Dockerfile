@@ -69,7 +69,8 @@ WORKDIR /app
 COPY --from=manifests /app ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --omit=dev --no-audit --no-fund \
-      --workspace core --workspace harness --workspace runtime/server
+      --workspace core --workspace harness --workspace runtime/server \
+ && mkdir -p core/node_modules harness/node_modules runtime/server/node_modules
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production \
@@ -88,6 +89,11 @@ COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/core/package.json core/
 COPY --from=deps /app/harness/package.json harness/
 COPY --from=deps /app/runtime/server/package.json runtime/server/
+# A dependency npm can't hoist (another version is at the root) is installed under its workspace:
+# runtime/server holds @opentelemetry/exporter-metrics-otlp-http and its SDK 3 siblings.
+COPY --from=deps /app/core/node_modules core/node_modules
+COPY --from=deps /app/harness/node_modules harness/node_modules
+COPY --from=deps /app/runtime/server/node_modules runtime/server/node_modules
 COPY --from=build /app/core/dist core/dist
 COPY --from=build /app/harness/dist harness/dist
 COPY --from=build /app/runtime/server/dist runtime/server/dist
