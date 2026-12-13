@@ -83,7 +83,7 @@ effects, when the feature is on and the plugin's tool is on, and:
   (`harness/src/run/durable.ts`), and the record, the tool policy and approvals name it so;
 - writes one text for the Runtime's tools, headed `RUNTIME_SERVER_HEADING` (`# Server nylorun`),
   with the declared plugins' sections in `PLUGIN_NAMES` order, the sandbox's filled with the
-  workspace, the tools and the network sentence;
+  working directory, the tools and the network sentence;
 - adds the plugins' skills to the catalog after the folder's own.
 
 ## Listed as the `nylorun` server

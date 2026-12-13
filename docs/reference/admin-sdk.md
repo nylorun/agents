@@ -28,11 +28,11 @@ A request body's `requestId` is optional; the client makes one.
 
 | Group | Methods | Endpoints |
 | --- | --- | --- |
-| `admin.tenant` | `status`, `seed`, `reset`, `audit`, `exportWorkspaceEvents` | [Tenant](management-api.md#tag-tenant), [Audit](management-api.md#read-the-tenants-audit), [Workspace events](management-api.md#export-every-workspaces-events-in-safe-transaction-order) |
+| `admin.tenant` | `status`, `seed`, `reset`, `audit`, `exportSandboxEvents` | [Tenant](management-api.md#tag-tenant), [Audit](management-api.md#read-the-tenants-audit), [Sandbox events](management-api.md#export-every-sandboxs-events-in-safe-transaction-order) |
 | `admin.keys` | `list`, `put`, `delete` | [Application keys](management-api.md#create-or-rotate-an-application-key) |
 | `admin.models` | `catalog`, `providers`, `get`, `put`, `select`, `setInputs`, `usage`, `exportCalls`, `budgets.get`, `budgets.put` | [Models](management-api.md#tag-models) |
 | `admin.toolPolicy` | `get`, `put` | [Tool policy](management-api.md#get-the-tenants-tool-policy) |
-| `admin.coverage(request)` | | [Credential coverage](management-api.md#check-an-agents-credentials-in-a-workspace) |
+| `admin.coverage(request)` | | [Credential coverage](management-api.md#check-an-agents-credentials-in-a-session) |
 | `admin.mcp` | `preview` | [MCP servers](management-api.md#preview-an-mcp-servers-tools) |
 | `admin.signingKeys` | `list`, `rotate`, `revoke` | [Signing keys](management-api.md#list-signing-keys) |
 | `admin.settings.sandbox`, `admin.settings.artifacts`, `admin.settings.skills`, `admin.settings.limits` | `get`, `put` | [Settings](management-api.md#tag-settings) |
@@ -62,8 +62,8 @@ await admin.models.setInputs({
 
 A custom endpoint behind a model gateway takes headers that are not
 credentials: `settings.headers` go on every call, and `settings.callHeaders`
-take their value per call: `{ from: "agent.label", key }` reads one metadata
-entry of the session's workspace, `{ from: "agent.id" }` is the workspace's
+take their value per call: `{ from: "session.metadata", key }` reads one metadata
+entry of the session, `{ from: "session.id" }` is the session's
 id, and `{ from: "session.owner" }` the session's owner when it is a person.
 Neither may set `authorization`, a hop-by-hop header, or `Nylorun-*`.
 `auth: { type: "workload" }` sends the Runtime's
@@ -82,7 +82,7 @@ await admin.models.put({
   baseUrl: "https://litellm.internal/v1",
   auth: { type: "workload" }, // or { type: "api_key", key }
   settings: {
-    callHeaders: { "x-nylorun-org": { from: "agent.label", key: "org" } },
+    callHeaders: { "x-nylorun-org": { from: "session.metadata", key: "org" } },
   },
 });
 ```
@@ -95,8 +95,8 @@ replaces every cap on the same scopes.
 
 ### Credentials and tools
 
-A workspace's secrets are written on the Runtime API with an application key,
-through [`client.workspaces.secrets`](runtime-api.md#write-a-workspaces-secret)
+A session's secrets are written on the Runtime API with an application key,
+through [`client.secrets`](runtime-api.md#write-a-sessions-secret)
 in `@nylorun/agents`. A management key checks them against an agent version,
 and previews a server with them:
 
@@ -106,18 +106,18 @@ import { createAdmin } from "@nylorun/admin";
 
 const admin = createAdmin();
 
-const coverage = await admin.coverage({ agent: "support", workspace: "users/alice/triage" });
+const coverage = await admin.coverage({ agent: "support", session: "3f1c9a52-alice-triage" });
 // coverage.entries: each MCP server of support's latest version, covered or missing
 
 const preview = await admin.mcp.preview({
   url: "https://mcp.linear.app/mcp",
-  workspace: "users/alice/triage", // sends that workspace's credential for the URL
+  session: "3f1c9a52-alice-triage", // sends that session's credential for the URL
 });
 ```
 
 `coverage()` takes `agent` as `name` (its latest version) or `name@n`, and
 reads no secret value. `mcp.preview()` lists the server's tools and never
-calls one; without `workspace` it sends no credential.
+calls one; without `session` it sends no credential.
 
 <!-- doc-test: tool-policy -->
 ```ts
@@ -159,8 +159,8 @@ What an agent folder may hold is three of these limits: `folderFiles` (2,000),
 
 `admin.settings.sandbox.put()` replaces the Tenant's sandbox settings:
 `limits` (among them `idle`, when an idle sandbox pauses), `lifecycle`
-(`stopGrace`, and `deleteAfter`, how long a workspace a session made for
-itself is kept once unused) and `placement`. A setting left out takes its
+(`stopGrace`, and `deleteAfter`, how long a session with `keep: false` and
+its sandbox are kept once unused) and `placement`. A setting left out takes its
 default, so change one by putting `get()`'s `config` back with that change.
 
 ### The Tenant
@@ -171,18 +171,18 @@ import { createAdmin } from "@nylorun/admin";
 
 const admin = createAdmin();
 
-await admin.tenant.reset({ scope: "workspaces", activeWork: "cancel" });
+await admin.tenant.reset({ scope: "sessions", activeWork: "cancel" });
 
-for await (const page of admin.tenant.exportWorkspaceEvents({ types: ["workspace.resumed", "workspace.suspended"] })) {
-  for (const event of page.events) console.log(event.workspaceId, event.type);
+for await (const page of admin.tenant.exportSandboxEvents({ types: ["sandbox.resumed", "sandbox.suspended"] })) {
+  for (const event of page.events) console.log(event.sessionId, event.type);
 }
 ```
 
-`tenant.reset({ scope, activeWork })` deletes the Tenant's `sessions` (with
-the workspaces sessions made for themselves), its `workspaces` (with every
-session in them), or `all` of it, agents included, after it `drain`s or
-`cancel`s the turns in progress. `exportWorkspaceEvents({ after?, types?,
-limit? })` pages every workspace's events in commit order until `caughtUp`;
+`tenant.reset({ scope, activeWork })` deletes the Tenant's `sessions` (each
+with its sandbox and secrets), or `all` of it, agents included, after it
+`drain`s or `cancel`s the turns in progress. `exportSandboxEvents({ after?,
+types?, limit? })` pages every sandbox's events in commit order until `caughtUp`,
+each naming the `sessionId` that owns the sandbox;
 keep each page's `next` and pass it as `after` to resume.
 `tenant.audit({ since?, until?, types?, cursor?, limit? })` reads the Tenant's
 audit, newest first.
@@ -279,8 +279,8 @@ Every failure is an `AdminError`.
 | `subject_invalid` | A management key was sent with `Nylorun-Subject` or `Nylorun-Scopes` (`403`) |
 | `origin_rejected` | A key was sent from a browser (`403`) |
 
-Other codes come from the Runtime, such as `agent_not_found` or
-`workspace_not_found` from `coverage()`.
+Other codes come from the Runtime, such as `agent_not_found`, or
+`not_found` from `coverage()` for a session it cannot find.
 
 When an answer has no Runtime error body, such as one from a proxy, `code`
 follows the HTTP status:
