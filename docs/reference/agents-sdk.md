@@ -1,6 +1,6 @@
 # Agents SDK
 
-The TypeScript client your app server uses to publish agents, open sessions in workspaces, and call the Runtime API.
+The TypeScript client your app server uses to publish agents, open sessions, and call the Runtime API.
 
 ```sh
 npm install @nylorun/agents
@@ -25,7 +25,7 @@ const sent = await session.input("Where is order demo-123?", {
 `@nylorun/agents` calls the Runtime API with an application key. Run it on
 your server, never in a browser: the Runtime refuses a key sent with an
 `Origin` header. It requires Node 24 or later. This page is for
-`@nylorun/agents` 0.45.0-beta, which speaks protocol 19.
+`@nylorun/agents` 0.47.0-beta, which speaks protocol 21.
 
 ## The client
 
@@ -34,11 +34,11 @@ your server, never in a browser: the Runtime refuses a key sent with an
 | `client.agents` (`publish`, `plan`, `publishFolder`, `planFolder`, `get`, `list`, `versions`, `delete`) | [Agents](runtime-api.md#publish-an-agent) |
 | `client.agents.source()`, `sourceFile()`, `sourceDiff()` | [A version's folder](runtime-api.md#get-the-folder-a-version-was-compiled-from), [one of its files](runtime-api.md#download-one-file-of-a-versions-folder), [two versions compared](runtime-api.md#compare-two-versions-folders) |
 | `client.files` (`has`, `upload`, `uploadStream`, `ensure`) | [Definition files](runtime-api.md#upload-a-definition-file) |
-| `client.workspaces` (`create`, `put`, `patch`, `get`, `list`, `page`, `stop`, `reset`, `delete`) | [Workspaces](runtime-api.md#create-a-workspace) |
-| `client.workspaces.secrets` (`put`, `get`, `list`, `delete`) | [A workspace's secrets](runtime-api.md#write-a-workspaces-secret) |
-| `client.workspaces.snapshot()`, `restore()`, `versions()`, `deleteVersion()` | [Disk versions](runtime-api.md#snapshot-a-workspaces-disk) |
-| `client.workspaces.events()` | [A workspace's events](runtime-api.md#read-a-workspaces-events) |
-| `client.createSession()`, `client.session(id)` | [Open a session](runtime-api.md#open-a-session) |
+| `client.createSession()`, `client.session(id)`, `client.patchSession()` | [Open a session](runtime-api.md#open-a-session), [change a session](runtime-api.md#change-a-session) |
+| `client.sandboxes` (`get`, `patch`, `stop`, `reset`) | [A session's sandbox](runtime-api.md#get-a-sessions-sandbox) |
+| `client.sandboxes.snapshot()`, `restore()`, `versions()`, `deleteVersion()` | [Disk versions](runtime-api.md#snapshot-a-sessions-disk) |
+| `client.sandboxes.events()` | [A sandbox's events](runtime-api.md#read-a-sessions-sandbox-events) |
+| `client.secrets` (`put`, `get`, `list`, `delete`) | [A session's secrets](runtime-api.md#write-a-sessions-secret) |
 | `client.listSessions()`, `client.sessions.page()` | [List sessions](runtime-api.md#list-sessions) |
 | `client.deleteSessions({ metadata })`, `session.delete()` | [Delete sessions by metadata](runtime-api.md#delete-sessions-by-metadata), [delete a session](runtime-api.md#delete-a-session) |
 | `session.input()`, `inputParts()`, `approve()`, `respond()`, `cancel()`, `command()` | [Send a command](runtime-api.md#send-a-command-to-a-session) |
@@ -53,8 +53,8 @@ your server, never in a browser: the Runtime refuses a key sent with an
 | `client.as(subject, { scopes })` | Any of the above, for one signed-in person |
 
 The client is an `AgentsClient`; `client.agents` is an
-`AgentDefinitionsClient`, `client.workspaces` a `WorkspacesClient`,
-`client.workspaces.secrets` a `WorkspaceSecretsClient`, and a session a
+`AgentDefinitionsClient`, `client.sandboxes` a `SandboxesClient`,
+`client.secrets` a `SessionSecretsClient`, and a session a
 `SessionClient`. Every method takes an optional `signal`.
 
 ### Agents
@@ -151,20 +151,22 @@ sessions only. Open one on a version with `agent: "name@n"`. See
 | `harnessSectionOf(manifest)`, `sectionGaps(manifest)` | The harness section `publish()` makes from a built agent's or flow's manifest; the gaps the Runtime refuses between a manifest's two sections. |
 | `composeManifest(dir)`, `manifestFolders(dir)` | The deprecated three-file format: reads a folder's `agent.manifest.json` with the files it names into a manifest to publish, and warns; lists the folders `nylorun apply` would read. `nylorun migrate folder <dir>` converts it. |
 | `requirementGaps(requires, runtime)` | Where a runtime section misses what a harness's `requires` asks. |
-| `parseAgentRef(ref)`, `isWorkspaceId(id)` | Reads `name` or `name@n`; whether a string is a valid workspace id. |
-| `WORKSPACE_EVENT_TYPES`, `AGENT_STATES`, `COMPUTE_STATES` | The event types `workspaces.events(id, { types })` filters on, a workspace's states, and its sandbox's compute states. |
+| `parseAgentRef(ref)` | Reads `name` or `name@n`. |
+| `SANDBOX_EVENT_TYPES`, `AGENT_STATES`, `COMPUTE_STATES` | The event types `sandboxes.events(sessionId, { types })` filters on, a sandbox's states, and its compute states. |
 | `RUNTIME_LIMIT_DEFAULTS` | The default of each [Runtime limit](../run/limits.md). |
 
 The types of what these calls answer are exported too, among them
 `AgentManifestView`, `AgentManifestPlan`, `AgentManifestSource`,
-`AgentManifestSourceDiff`, `WorkspaceView`, `SessionView`,
+`AgentManifestSourceDiff`, `SandboxView`, `SessionView`,
 `SessionUsageTotals`, `ModelCall`, and `CostSplit` (a session's or a model
 call's cost by token kind: `input`, `cacheRead`, `cacheWrite`, `output`).
 
-### Workspaces
+### Sandboxes and secrets
 
-A workspace is where sessions run: its metadata, a vault of secrets, its
-`/workspace` disk and one sandbox. It names no agent.
+Each session owns a sandbox: its computer, its `/workspace` disk, the disk's
+versions and a vault of secrets. Subagents and flow steps run on their root
+session's sandbox. Group sessions by `metadata` (a user, a project), and start
+a new session's disk from another's with `from`.
 
 <!-- doc-test: typescript -->
 ```ts
@@ -172,36 +174,40 @@ import { createClient } from "@nylorun/agents";
 
 const client = await createClient();
 
-const workspace = await client.workspaces.put("users/alice/triage", {
-  metadata: { user: "alice" },
-  owner: "u:acme:alice", // only this owner's sessions may run in it
-});
-await client.workspaces.secrets.put(workspace.id, "GITHUB_TOKEN", { value: process.env.GITHUB_TOKEN! });
-
 const session = await client.createSession({
   agent: "triage",
-  workspace: workspace.id,
+  metadata: { user: "alice", project: "triage" },
   ownerUserId: "u:acme:alice",
-  message: "Triage the open issues.",
+  keep: true, // past the Tenant's retention
+});
+await client.secrets.put(session.id, "GITHUB_TOKEN", { value: process.env.GITHUB_TOKEN! });
+await session.input("Triage the open issues.", { idempotencyKey: crypto.randomUUID() });
+
+// Later: a new session that starts from the first one's latest disk version.
+const next = await client.createSession({
+  agent: "triage",
+  metadata: { user: "alice", project: "triage" },
+  ownerUserId: "u:acme:alice",
+  from: { session: session.id, version: "latest" },
 });
 ```
 
 | Method | What it does |
 | --- | --- |
-| `create(input?)` | A new workspace with an id the Runtime makes (`ws_…`). The same `idempotencyKey` answers the same workspace. |
-| `put(id, input?)` | Get or create the workspace with your own id. On an existing one, `metadata` replaces its metadata and `keep` and `owner` set theirs. `from: { workspace, version }` starts a new one's disk from another's disk version. |
-| `patch(id, { metadata?, keep?, owner? })` | Changes them; `owner: null` clears the owner guard. |
-| `get(id)`, `list(filter?)`, `page(filter?)` | One workspace; those with every `metadata` entry, `keep` and `state` given; one page of them (`limit`, `cursor`). |
-| `stop(id)`, `reset(id)` | Stops its sandbox (the volume is kept), or gives it a new pod on a new, empty volume. Refused during a turn (`workspace_busy`). |
-| `snapshot(id)`, `restore(id, version)`, `versions(id)`, `deleteVersion(id, version)` | Its disk versions, between turns (Host feature `environment-disk-versions`). |
-| `events(id, { from?, types?, since?, until? })` | Its `workspace.*` events. |
-| `delete(id)` | Deletes it with every session in it, its vault, disk and files. Refused while a turn runs (`409 workspace_busy`). |
-| `secrets.put(id, name, secret)`, `secrets.get(id, name)`, `secrets.list(id)`, `secrets.delete(id, name)` | Its vault. A typed secret, or only `{ value }` (`{ headers }`) for a slot its sessions' versions declare. Values are write-only. |
+Every method takes the session's id:
 
-A workspace you create keeps until you delete it (`keep: true`). A session
-opened without `workspace` gets one of its own (`keep: false`), deleted with
-its last session or by the Tenant's retention. See
-[Workspaces](../run/workspaces.md) and [Credentials](../run/credentials.md).
+| Method | What it does |
+| --- | --- |
+| `sandboxes.get(id)` | The session's sandbox (`sbx_…`): its computer settings, state, the sessions running on it and its disk versions. |
+| `sandboxes.patch(id, { computer })` | The session's own computer settings, from the computer's next start; `computer: null` makes every setting the agent version's again. |
+| `sandboxes.stop(id)`, `sandboxes.reset(id)` | Stops the sandbox (the volume is kept), or gives it a new pod on a new, empty volume. Refused during a turn (`409 sandbox_busy`). |
+| `sandboxes.snapshot(id)`, `restore(id, version)`, `versions(id)`, `deleteVersion(id, version)` | Its disk versions, between turns (Host feature `environment-disk-versions`). |
+| `sandboxes.events(id, { from?, types?, since?, until? })` | Its `sandbox.*` events, `sandbox.egress` among them. |
+| `secrets.put(id, name, secret)`, `secrets.get(id, name)`, `secrets.list(id)`, `secrets.delete(id, name)` | Its vault. A typed secret, or only `{ value }` (`{ headers }`) for a slot its agent version declares. Values are write-only. |
+
+A session and its sandbox are deleted together, by `session.delete()` or by
+the Tenant's retention unless the session has `keep: true`. See
+[Sandboxes](../run/sandboxes.md) and [Credentials](../run/credentials.md).
 
 ### Sessions
 
@@ -211,7 +217,9 @@ its `SessionClient`:
 | Option | Meaning |
 | --- | --- |
 | `agent` | The agent: `name`, its latest version now, or `name@n`. The session keeps that version for its life. |
-| `workspace` | A workspace id, or a session id meaning that session's workspace. Default: a workspace of its own. |
+| `keep` | `true` keeps the session and its sandbox past the Tenant's retention. Default `false`. |
+| `from` | `{ session, version }`: start the sandbox's disk from another session's disk version (`version` a number or `"latest"`). |
+| `computer` | The session's own computer settings, in place of its agent version's. |
 | `id` | The session's id. Default: a new UUID. |
 | `metadata` | String metadata to filter and delete sessions by. |
 | `ownerUserId` | Whose session it is. Required of a client acting for a person; an application key's default is `application`. |
@@ -219,9 +227,10 @@ its `SessionClient`:
 | `role` | A model role the version declares (Host feature `model-roles`). |
 | `message` | A first message, sent once the session exists. |
 
-`listSessions({ agent?, workspace?, status?, metadata? })` answers the
+`listSessions({ agent?, status?, metadata? })` answers the
 sessions this client reaches; `sessions.page()` takes the same filters with
-`ownerUserId`, `limit` and `cursor`. `deleteSessions({ metadata })` deletes
+`ownerUserId`, `limit` and `cursor`. `patchSession(id, { metadata?, keep? })`
+replaces a session's metadata or sets `keep`. `deleteSessions({ metadata })` deletes
 every session with all of `metadata`, skipping one whose turn runs.
 
 `session.input(value, options)` sends a message: a string as text, any other
@@ -249,8 +258,8 @@ The AG-UI and A2A endpoints are for those protocols' clients.
 `createAgUiHandler()` from `@nylorun/agents/ag-ui` and `createA2aHandler()`
 from `@nylorun/agents/a2a` serve them from your own server. Their `agents`
 option lists agent names (or `name@n`): each thread or context opens a session
-on one, in a workspace of its own unless the AG-UI `session` callback or the
-A2A message names one. `createA2aClient()` calls an agent over A2A, and
+on one, with a sandbox of its own; the AG-UI `session` callback sets its
+`metadata`, `keep` and `info`. `createA2aClient()` calls an agent over A2A, and
 `verifyA2aPush()` checks its push deliveries; see
 [A2A client](../a2a/client.md).
 
@@ -289,11 +298,11 @@ tried.
 | `fetch` | `typeof fetch \| undefined` | No | Custom fetch implementation. |
 | `token` | `TokenSource \| undefined` | No | A trusted issuer's tokens, instead of `key`. |
 
-Pass `key` or `token`, not both. The client sends `Nylorun-Protocol: 19`. The
+Pass `key` or `token`, not both. The client sends `Nylorun-Protocol: 21`. The
 first request checks the Runtime's `/health` and throws
-`IncompatibleRuntimeError` when the Runtime does not serve protocol 19 with
+`IncompatibleRuntimeError` when the Runtime does not serve protocol 21 with
 the features the client needs, such as a Runtime of an earlier release that
-serves protocol 16–18. A client with a `token` skips the check.
+serves protocol 19 or 20. A client with a `token` skips the check.
 
 ### Act for a person
 
@@ -315,12 +324,11 @@ Your server signs the person in; nothing is minted or cached.
 | `sessions:own` | Open and use its own sessions. The default. |
 | `agents:read` | Read agents and their versions. |
 | `agents:publish` | Publish and delete agents. A trusted issuer's token never carries it. |
-| `workspaces:read` | Read workspaces. |
-| `workspaces:write` | Create, change and delete workspaces and write their secrets. |
 
-An application key acting as itself reaches every agent and workspace. A
-trusted issuer's token reaches only the agents and workspaces its issuer's
-grants allow, and the workspaces whose owner guard is its subject.
+`sessions:own` covers a session's sandbox and secrets too. An application key
+acting as itself reaches every agent and session. A trusted issuer's token
+reaches only the agents its issuer's grants allow, and only its subject's own
+sessions.
 
 ### resolveConnection
 
@@ -372,9 +380,8 @@ and often a `fix`. A refused key or token is `status` 401:
 `credential_required` when none was sent, `credential_invalid` when the Tenant
 does not know the key or the token fails a check. Codes you will meet with
 this SDK include `agent_not_found`, `agent_version_not_found`,
-`agent_in_use`, `builtin_unavailable`, `workspace_not_found`,
-`workspace_busy`, `workspace_sandbox_mismatch`, `workspace_owner_mismatch`,
-`workspace_not_granted` and `session_busy`;
+`agent_in_use`, `builtin_unavailable`, `sandbox_busy`, `sandbox_lost`,
+`sandbox_mismatch`, `sandbox_unavailable` and `session_busy`;
 [Troubleshooting](../troubleshooting.md) explains the common ones.
 
 ### Definition errors
