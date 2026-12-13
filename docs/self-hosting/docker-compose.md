@@ -333,7 +333,7 @@ backups, Helm charts or upgrade automation.
 
 ## Sessions and their sandboxes
 
-<a id="workspaces"></a><a id="agents"></a>A session runs an **agent** ([below](#agents-definitions)), a
+<a id="agents"></a>A session runs an **agent** ([below](#agents-definitions)), a
 named, versioned definition, and owns its **sandbox** (protocol 21): a computer with its
 `/workspace` disk (or none), disk versions, and a vault of secrets, made when the session opens and
 deleted with it. Open one with `PUT /v1/sessions/{id}` (`{ "agent": "analyst" }`, under an id the

@@ -76,8 +76,8 @@ issuers at `/.well-known/oauth-protected-resource`; without an identity file, th
 such as `https://runtime.example.com`, when you run `nylorun start`; without it, `nylorun start`
 sets `http://localhost:<port>`.
 
-An identity file names, for each issuer, the agents its tokens may open sessions on (`agents`)
-and the workspaces they reach (`workspaces`):
+An identity file names, for each issuer, the agents its tokens may open sessions on (`agents`).
+A token reaches its subject's own sessions and their sandboxes:
 
 ```yaml
 issuers:
@@ -85,18 +85,15 @@ issuers:
     issuer: https://sso.acme.dev/realms/eng
     audience: https://runtime.example.com
     jwks: https://sso.acme.dev/realms/eng/protocol/openid-connect/certs
-    allowedScopes: [agents:read, sessions:own, workspaces:read, workspaces:write]
+    allowedScopes: [agents:read, sessions:own]
     agents: [support]
-    workspaces: ["users/{sub}/*"]
 ```
 
 - `agents` lists the agents an issuer's tokens may open sessions on: `*`, or agent names. An
   issuer without `agents` reaches no agent.
-- `workspaces` lists workspace grants: exact ids, prefixes ending in `/*`, templates such as
-  `{org_id}/*`, or `*`. A token also reaches the workspaces whose owner is its subject.
-- A protocol 18 file (an `agents` entry holding `/`, or `agents` without `workspaces`), and the
-  scopes `agents:write`, `agent-manifests:write`, `environments:write`, or `sandboxes:write`,
-  stop the Runtime with a message naming the new spelling.
+- A `workspaces` key (protocol 19–20), an `agents` entry holding `/` (protocol 18), and the
+  scopes `workspaces:read`, `workspaces:write`, `agents:write`, `agent-manifests:write`,
+  `environments:write`, or `sandboxes:write` stop the Runtime with a message naming what to do.
 - A token never publishes agents: `agents:publish` is an application key's.
 - A token may be up to 16 KiB, the most a request's headers hold.
 
@@ -176,7 +173,7 @@ answers `credential_rejected`, and the call's `tool.completed` names the gateway
 | `harness`   | Agent turns.                                                                  |
 | `sandboxes` | The pods of the Tenant's sandboxes, once `local sandbox enable` ran.          |
 | `studio`    | Operator dashboard on loopback.                                               |
-| `postgres`  | Agents, workspaces, sessions and their event record, settings, and vaults.    |
+| `postgres`  | Agents, sessions, sandboxes and their event record, settings, and vaults.     |
 | `restate`   | Session advancement.                                                          |
 | `s2-lite`   | Event history.                                                                |
 | `rustfs`    | File bytes.                                                                   |
@@ -258,7 +255,7 @@ The settings an operator is most likely to change:
 
 | Setting                                                      | Default     | What it sets                                                                              |
 | ------------------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------- |
-| `tenant.retryAfterSeconds`                                   | 5           | The `Retry-After` of a request refused while its workspace is busy or pods are not ready. |
+| `tenant.retryAfterSeconds`                                   | 5           | The `Retry-After` of a request refused while its sandbox is busy or pods are not ready.   |
 | `pods.readyDeadlineMs`                                       | 5 min       | How long a pod may take to be ready before its start fails.                               |
 | `pods.memoryFloorMiB`                                        | 128         | The least memory a sandbox gets; a smaller request rounds up.                             |
 | `keys.tokenTtlMaxSeconds`                                    | 900         | The longest life of a token the Runtime signs, such as a capability link.                 |
@@ -274,8 +271,8 @@ waits are `NYLORUN_CLI_TUNING`; see [The CLI's own waits](../run/cli.md#the-clis
 
 Each turn is one OpenTelemetry trace: a root span for the turn, named for the session's agent and
 carrying the version the turn ran (`nylorun.manifest.version`), and a span for each model call
-and tool call. A sandbox's network connections are not spans: each is a `workspace.egress` event
-on its workspace's events (see [Workspaces](../run/workspaces.md)). Export is off until an OTLP
+and tool call. A sandbox's network connections are not spans: each is a `sandbox.egress` event
+on its sandbox's events (see [Sandboxes](../run/sandboxes.md)). Export is off until an OTLP
 endpoint is set on the `runtime` container. `nylorun start` passes these variables to it, and to
 the `gateway`, from the shell it runs in. The same endpoint takes the processes' live spans and
 metrics; [Monitor](monitor.md) lists them, with `/metrics` and sampling:
@@ -326,9 +323,9 @@ A harness of your own runs only as a pod agent's image: its agent names it in `h
 ## Backups
 
 Back up the Postgres and RustFS volumes together with `keys/vault-kek`. Postgres holds agents
-(with the file list of each version published from files), workspaces, sessions and their event
+(with the file list of each version published from files), sessions, sandboxes and their event
 record, session queues, settings, and the encrypted secrets of every vault. RustFS holds file
-bytes, among them every file those versions were published from. Workspaces' secrets and the
+bytes, among them every file those versions were published from. Sessions' secrets and the
 model keys are sealed with the vault key: a restore without `keys/vault-kek` loses them. See
 [Identity and access, Backups](../self-hosting/identity.md#backups).
 
@@ -340,20 +337,20 @@ Upgrade `nylorun` and run `start`. The Runtime applies its database migrations a
 refuses to run an older Runtime than the Tenant last ran (`--allow-downgrade` overrides when both
 Runtimes use the same database schema).
 
-The Runtime speaks protocol 19 only: a protocol 16–18 client gets `426`. Upgrade `nylorun`, which
+The Runtime speaks protocol 21 only: a protocol 16–20 client gets `426`. Upgrade `nylorun`, which
 brings the Runtime and Studio, together with `@nylorun/agents` and `@nylorun/admin`. A newer SDK
 against an older Runtime throws `IncompatibleRuntimeError`. Read
 [Compatibility](../compatibility.md) before you upgrade.
 
 > [!WARNING]
-> **From protocol 18, start on an empty database**
+> **From protocol 19 or 20, remove the identity file's workspace grants**
 >
-> Protocol 19 offers no migration of protocol 18 data: agent manifests, Agents, their sessions,
-> and their disks. Back up what you need with the old release, then start the new Runtime on a new
-> database (`nylorun local reset`, or a new Tenant), publish your agents again, and create the
-> workspaces your sessions share. Rewrite the identity file's grants (`agents` names agents,
-> `workspaces` holds the grants) before the first start. See the
-> [migration notes](../upgrading/migration.md#agents-sessions-and-workspaces-protocol-19).
+> Protocol 21 keeps your data: each workspace's sandbox becomes the sandbox of the first session
+> that ran in it. Delete the identity file's `workspaces` key and the `workspaces:*` scopes
+> before the first start. See the
+> [migration notes](../upgrading/migration.md#sessions-own-their-sandboxes-protocol-21).
+> From protocol 18, start on an empty database: see
+> [those notes](../upgrading/migration.md#agents-sessions-and-workspaces-protocol-19).
 
 `nylorun start` runs the `ghcr.io/nylorun/runtime` and `ghcr.io/nylorun/studio` images its
 release pins. `NYLORUN_RUNTIME_IMAGE` and `NYLORUN_STUDIO_IMAGE` replace them, for example with a

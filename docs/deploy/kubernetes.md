@@ -1,8 +1,8 @@
 # Kubernetes
 
-Run workspaces' sandboxes on a cluster, or the whole Runtime with its Helm chart.
+Run sessions' sandboxes on a cluster, or the whole Runtime with its Helm chart.
 
-Every sandbox is a pod on Kubernetes: a workspace whose session runs an agent of
+Every sandbox is a pod on Kubernetes: a session that runs an agent of
 `runtime.kind: "pod"` gets one pod with its own `/workspace` volume. There are two ways to give a
 Tenant a cluster:
 
@@ -27,7 +27,7 @@ so the Tenant's containers reach its API server, and pass `--host-address 172.17
 `npx nylorun local sandbox disable` stops the service; `--delete-namespace` removes the namespace
 and every pod in it.
 
-Without a cluster, a session on a pod agent is refused with `409 workspace_unavailable`, whose
+Without a cluster, a session on a pod agent is refused with `409 sandbox_unavailable`, whose
 message says what to run. `npx nylorun doctor sandbox` reports the cluster the Tenant would use.
 
 `--backend substrate` runs the sandboxes as Agent Substrate actors instead, on a cluster with
@@ -41,7 +41,7 @@ slow cluster, give the CLI's waits more time with its `sandbox` tuning group, su
 
 ## Pod sandboxes
 
-Publish an agent whose runtime section is a pod, then open sessions on it in a workspace:
+Publish an agent whose runtime section is a pod, then open a session on it:
 
 <!-- doc-test: typescript -->
 
@@ -64,10 +64,9 @@ await client.agents.publish({
   },
 });
 
-await client.workspaces.put("projects/acme");
 const session = await client.createSession({
   agent: "analyst",
-  workspace: "projects/acme",
+  metadata: { project: "acme" },
   message: "Summarise last week's numbers.",
 });
 ```
@@ -79,35 +78,35 @@ Egress is limited to the hosts you list, within the Tenant's `limits.network`; a
 `*.example.com` patterns. Private networks, loopback, the host, and cloud metadata are always
 blocked.
 
-The sessions in one workspace share its pod and its `/workspace`, and run their turns at the same
-time: one turn per session, and their sandbox commands overlap; each session's commands keep
-their order. Sessions running at once in one workspace need the same sandbox settings, else
-`409 workspace_sandbox_mismatch`. Stop, reset, snapshot, restore, and delete answer
-`409 workspace_busy` while any turn runs.
+Each session owns its pod and its `/workspace`. Its subagents and flow steps run on the same pod
+and may run turns at the same time: one turn per session, and their sandbox commands overlap;
+each session's commands keep their order. Subagents running at once need the same sandbox
+settings, else `409 sandbox_mismatch`. Stop, reset, snapshot and restore answer
+`409 sandbox_busy` while any turn runs.
 
-`client.workspaces.stop(id)` stops the pod and keeps its volume; `reset(id)` gives it a new,
-empty volume with its setup and input files. A pod that is idle for its idle time (the agent's
+`client.sandboxes.stop(sessionId)` stops the pod and keeps its volume; `reset(sessionId)` gives it
+a new, empty volume with its setup and input files. A pod that is idle for its idle time (the agent's
 `lifecycle.idle`, at most the Tenant's `limits.idle`) stops, and the next turn starts it again.
-`npx nylorun workspaces list` and `npx nylorun workspaces rm <id>` list and delete workspaces. See
-[Workspaces](../run/workspaces.md).
+`npx nylorun sessions sandbox get <session>` shows it, and deleting the session deletes its
+sandbox. See [Sandboxes](../run/sandboxes.md).
 
-A pod's disk can start prepared with setup commands and input files, and every workspace's disk
+A pod's disk can start prepared with setup commands and input files, and every sandbox's disk
 keeps versions, within the runtime section's `limits.disk`. A pod whose volume is lost starts
 again from its latest version.
 
 ## New versions on a pod
 
-A session keeps the agent version it opened on. A new version reaches new sessions only. When a
-session on another version opens in a workspace and no turn runs there, the workspace is pointed
-at that version (`workspace.repointed`): a running pod stops, and the next start applies the new
+A session keeps the agent version it opened on until it is moved (`PUT /v1/sessions/{id}/agent`).
+When its next turn runs another version and no other turn runs on its sandbox, the sandbox is
+pointed at that version (`sandbox.repointed`): a running pod stops, and the next start applies the new
 runtime section (image, resources, network, setup, files) on the same volume, so `/workspace` is
 kept. Setup runs again when its commands or files changed, so keep setup idempotent. A different
-`storage` is refused once the workspace has a volume. See [Workspaces](../run/workspaces.md).
+`storage` is refused once the sandbox has a volume. See [Sandboxes](../run/sandboxes.md).
 
 ## Images by digest
 
-The first time a workspace's pod is ready, the Runtime records the image it pulled by digest,
-`compute.pod.imageDigest` in the workspace's view. A stop, a relaunch, or a reset runs that
+The first time a sandbox's pod is ready, the Runtime records the image it pulled by digest,
+`compute.pod.imageDigest` in the sandbox's view. A stop, a relaunch, or a reset runs that
 digest again, never another image pushed under the same tag. A version that changes `image`
 pulls the new tag at the pod's next start. Only a digest from the requested image's repository is
 recorded, so an image loaded onto a node without a registry (such as with
@@ -123,15 +122,15 @@ list the hosts they download from in `network.allowedHosts`.
 The nodes pull the image themselves. For a private image, publish it where the nodes can read it
 with their own identity, or copy each digest into the cluster's own registry (`crane copy` keeps
 the digest) and map the repository to it with the sandboxes service's `imageMirrors`, which the
-Helm chart sets as `sandboxes.imageMirrors`. The pod pulls from the mirror, and the workspace's
+Helm chart sets as `sandboxes.imageMirrors`. The pod pulls from the mirror, and the sandbox's
 view still names the image you asked for. [Computer images](../self-hosting/computer-images.md)
 has a recipe for a coding computer.
 
 ## Tenant limits
 
-What every sandbox runs must fit the Tenant's sandbox settings: how many workspaces the Tenant
+What every sandbox runs must fit the Tenant's sandbox settings: how many sandboxes the Tenant
 holds, the idle stop, the hosts and resources an agent may ask for, a pod's stop grace, the
-retention of workspaces with `keep: false`, and harness placement. Set them with a management key
+retention of sessions with `keep: false`, and harness placement. Set them with a management key
 (`admin.settings.sandbox.put()`, `nylorun tenant settings sandbox put`, `PUT /v1/tenant/sandbox`).
 Every setting and its default is in [Sandbox settings](../run/limits.md#sandbox-settings).
 
@@ -204,15 +203,15 @@ complete, working harness. To write one, see [Harness](../build/harness.md) and
 
 ## Egress events
 
-Each connection a pod opens through the egress gateway is one `workspace.egress` event on the
-workspace's events, allowed or refused. It carries the host, port, outcome, bytes, and duration,
+Each connection a pod opens through the egress gateway is one `sandbox.egress` event on the
+sandbox's events, allowed or refused. It carries the host, port, outcome, bytes, and duration,
 the sessions and turns running when it opened, and for a refusal its `reason`: a host not in
 `network.allowedHosts`, a port other than 443 or 80, a private address, too many tunnels, or a
 name that does not resolve. It never carries a header value, a URL path, or a body. Session logs
 and traces hold no egress: read a turn's with
-`client.workspaces.events(id, { types: ["workspace.egress"], since, until })` or
-`npx nylorun workspaces events <id> --types workspace.egress`. See
-[Workspaces](../run/workspaces.md).
+`client.sandboxes.events(sessionId, { types: ["sandbox.egress"], since, until })` or
+`npx nylorun sessions sandbox events <session> --types sandbox.egress`. See
+[Sandboxes](../run/sandboxes.md).
 
 ## Shell credentials
 
@@ -220,7 +219,7 @@ A skill's CLI in a pod authenticates with a
 [shell credential](../run/credentials.md#shell-credentials) whose value never enters the pod. The
 skill's `secrets` name the secrets it reads (in `AGENT.md`, the `skills` block lists them), which
 must be `environment_secret` or `environment_variable` slots of the agent's runtime section
-(`422 manifest_inconsistent` otherwise). The values live in the workspace's vault. In the pod, an
+(`422 manifest_inconsistent` otherwise). The values live in the session's vault. In the pod, an
 `environment_secret` variable reads `nylorun_managed`.
 
 Pods trust the installation's egress CA: `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`,
@@ -243,10 +242,10 @@ the runtime, gateway, harness, Studio, the sandboxes service and the sandbox gat
 and optionally Postgres and RustFS. Postgres and the object store are settings: a managed service,
 or the bundled ones.
 
-On the chart, a workspace's sandbox is a **computer**: the loop runs in the harness container,
+On the chart, a session's sandbox is a **computer**: the loop runs in the harness container,
 and the sandbox's commands and files run in its own Substrate actor, any image, reached through
 the sandbox gateway. In the actor, the computer agent (`ghcr.io/nylorun/computer`, mounted at
-`/nylo`) serves them. Agents, sessions, workspaces, and `runtime.json` are the same as on any
+`/nylo`) serves them. Agents, sessions, sandboxes, and `runtime.json` are the same as on any
 other Runtime.
 
 ```sh
@@ -273,7 +272,7 @@ and every value. The values you most likely set:
 | `keysProvider.enabled`                               | Off                | Shell credentials at Substrate's egress.                                               |
 
 The chart makes its secrets once and keeps them (`helm.sh/resource-policy: keep`). Back up the
-Secret `<release>-secrets`: without its vault key, the workspaces' secrets cannot be read. The
+Secret `<release>-secrets`: without its vault key, the sessions' secrets cannot be read. The
 Runtime API's admin key is in it (`adminKey`); Studio has no public route, so reach it with a
 port-forward. Identity, keys and hosted Tenants on the chart are in
 [Identity and access](../self-hosting/identity.md#on-kubernetes).
@@ -305,14 +304,14 @@ With `metrics.from` set, only the pods it names may scrape the port; Studio alwa
 
 ## Upgrading
 
-Protocol 19 starts from an empty database: publish your agents again and create the workspaces
-your sessions share. On a chart install whose computers ran the engine, changing
-`computer.agent` gives each computer a new volume from its latest disk version: take a disk
-version of each workspace first (`POST /v1/workspaces/{id}/snapshot`). See
+Protocol 21 keeps your data: each workspace's sandbox becomes the sandbox of the first session
+that ran in it. On a chart install whose computers ran the engine, changing `computer.agent`
+gives each computer a new volume from its latest disk version: take a disk version of each
+sandbox first (`POST /v1/sessions/{id}/sandbox/snapshot`). See
 [Upgrades](vm.md#upgrades) and the [migration notes](../upgrading/migration.md).
 
 ## Next step
 
-- [Workspaces](../run/workspaces.md): Where sessions run, and what their sandbox keeps.
+- [Sandboxes](../run/sandboxes.md): A session's computer, disk and secrets.
 - [Docker Compose](vm.md): Run the Runtime with Docker Compose.
 - [Agent Substrate](substrate.md): Run a local Tenant's sandboxes as Substrate actors.

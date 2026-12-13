@@ -1,6 +1,6 @@
 # Monitor
 
-Health, metrics, spans, logs, workspace events, and the Tenant's audit, for the operator running
+Health, metrics, spans, logs, sandbox events, and the Tenant's audit, for the operator running
 the Runtime.
 
 ```sh
@@ -63,7 +63,7 @@ every minute too.
   `target_info`.
 - **Bounded labels.** `http.route` is the route's pattern (`/v1/sessions/{sessionId}/commands`),
   and `other` for a path that names no route. A metric never carries a session, turn, request,
-  workspace, or Tenant id, a host name, a URL, or a person.
+  sandbox, or Tenant id, a host name, a URL, or a person.
 - **`nylorun.client`** says who sent a request: `studio`, `sdk` (`@nylorun/agents` and
   `@nylorun/admin`), `cli`, `a2a` and `ag-ui` (by route), else `other`. Clients send it as the
   `Nylorun-Client` header. A browser app that calls the Runtime may send it too: allow the header
@@ -91,9 +91,9 @@ Set an OTLP endpoint and the Runtime exports spans; without one it makes none.
 - **Turn traces** from the log: `invoke_agent`, `chat`, and `execute_tool`, one trace per turn,
   the same spans [`session.trace(turnId)`](../run/traces.md) reads. How they leave is in
   [Docker Compose, Traces](vm.md#traces).
-- **Egress has no span**: a connection belongs to the workspace's sandbox, not to a turn. Count it
-  with `nylorun.egress.connections`, or read its `workspace.egress` event (see
-  [Workspace events](#workspace-events)).
+- **Egress has no span**: a connection belongs to the session's sandbox, not to a turn. Count it
+  with `nylorun.egress.connections`, or read its `sandbox.egress` event (see
+  [Sandbox events](#sandbox-events)).
 - **Sampling.** `OTEL_TRACES_SAMPLER` decides which live spans are kept: `parentbased_always_on`
   (the default), `always_on`, `always_off`, `traceidratio`, or `parentbased_traceidratio` with
   `OTEL_TRACES_SAMPLER_ARG` (`0` to `1`). Metrics are never sampled. Every turn's trace is
@@ -159,17 +159,18 @@ At start each process logs `telemetry_config`, then `metrics_ready` with its `/m
 `metrics_listen_failed` when the port is taken (the process runs on without it). While an export
 fails, it logs `telemetry_export_dropped` at most once a minute.
 
-## Workspace events
+## Sandbox events
 
-What happens to each workspace's sandbox is on the workspace's own stream, and is a record like a
-session's events: lifecycle (`workspace.created`, `.attached`, `.detached`, `.deleted`,
-`.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset`, `.failed`, `.repointed`)
-and every network connection its sandbox opens (`workspace.egress`: the host, port, `allowed` or
-`refused` with the reason, bytes each way, and the turns running when it opened). Read one
-workspace's with an application key (`client.workspaces.events(id)`,
-`GET /v1/workspaces/{id}/events`, or `nylorun workspaces events <id>`).
+What happens to each session's sandbox is on the sandbox's own
+stream, and is a record like a session's events: lifecycle (`sandbox.created`, `.attached`,
+`.detached`, `.deleted`, `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset`,
+`.failed`, `.repointed`) and every network connection it opens (`sandbox.egress`: the host, port,
+`allowed` or `refused` with the reason, bytes each way, and the turns running when it opened).
+Each names the session that owns the sandbox (`sessionId`). Read one sandbox's with an
+application key (`client.sandboxes.events(sessionId)`, `GET /v1/sessions/{id}/sandbox/events`, or
+`nylorun sessions sandbox events <session>`).
 
-Read every workspace's with a management key, in the order their transactions committed:
+Read every sandbox's with a management key, in the order their transactions committed:
 
 <!-- doc-test: typescript -->
 
@@ -178,27 +179,27 @@ import { createAdmin } from "@nylorun/admin";
 
 const admin = createAdmin();
 let after: string | undefined;
-for await (const page of admin.tenant.exportWorkspaceEvents({
-  types: ["workspace.resumed", "workspace.suspended"],
+for await (const page of admin.tenant.exportSandboxEvents({
+  types: ["sandbox.resumed", "sandbox.suspended"],
   ...(after === undefined ? {} : { after }),
 })) {
-  for (const event of page.events) console.log(event.time, event.workspaceId, event.type);
+  for (const event of page.events) console.log(event.time, event.sessionId, event.type);
   after = page.next ?? after;
 }
 ```
 
-`GET /v1/tenant/workspace-events?types=…&after=…&limit=…` is the route. A reader that keeps
+`GET /v1/tenant/sandbox-events?types=…&after=…&limit=…` is the route. A reader that keeps
 `next` misses no event and repeats none, and `next` is bound to `types`: read on with the same
-filter. A sandbox's awake time starts at `workspace.resumed` and ends at the same workspace's next
-`workspace.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, or `.resumed`, so a meter can
+filter. A sandbox's awake time starts at `sandbox.resumed` and ends at the same sandbox's next
+`sandbox.suspended`, `.failed`, `.lost`, `.reset`, `.deleted`, or `.resumed`, so a meter can
 pair them into intervals and price them as it likes. The Runtime meters nothing itself. A Tenant
-reset of its workspaces deletes their events: collect them first.
+reset of its sessions deletes their sandboxes' events: collect them first.
 
 ## Turn ends
 
 Each turn's end (`turn.completed`, `turn.failed`, `turn.cancelled`) says how long it ran
 (`durationMs`), how much of that it waited for a person (`pausedMs`), and the time it worked
-(`activeMs`, the difference), with its workspace and the agent version it ran (`manifest`). A meter
+(`activeMs`, the difference), with its session and the agent version it ran (`manifest`). A meter
 that bills working time reads them in commit order:
 
 `GET /v1/tenant/turn-ends?after=…&limit=…` (a management key). A reader that keeps `next` misses
@@ -240,15 +241,15 @@ do {
 | `signing_key.rotated`, `signing_key.revoked`                     | The signing keys rotate, or one is revoked.                                                                      | The key ids in each state, `force`                          |
 | `policy.changed`                                                 | The tool policy is replaced.                                                                                     | `rules` (the count), `updatedAt`                            |
 | `settings.changed`                                               | A Tenant setting is replaced, such as `limits.config`, `environments.config` (the sandbox settings), or `model`. | `key`, never the value; `provider` and `model` for `model`  |
-| `credential.created`, `credential.rotated`, `credential.deleted` | A workspace's secret is written, replaced, or deleted; setting or choosing the model rotates its credential.     | `vaultId`, `credentialId`, `target`, `outcome`              |
+| `credential.created`, `credential.rotated`, `credential.deleted` | A session's secret is written, replaced, or deleted; setting or choosing the model rotates its credential.       | `vaultId`, `credentialId`, `target`, `outcome`              |
 | `credential.used`                                                | A gate asks for a credential for a session's MCP server, approved or refused.                                    | `vaultId`, `credentialId`, `sessionId`, `target`, `outcome` |
-| `session.deleted`                                                | A session is deleted with its history, with the sessions of flows it opened, and its own workspace.              | `sessionId`, `linked`, `workspaceId`, `workspaceDeleted`    |
+| `session.deleted`                                                | A session is deleted with its history, with the sessions of flows it opened, and its sandbox.                     | `sessionId`, `linked`, `sandboxDeleted`                     |
 | `studio.signed_in`                                               | A person signs in to Studio.                                                                                     | `method`, `subject` when there is one                       |
 
 Every event names who acted (`principal`), taken from the request's credential: a key's name,
 `<key>:<subject>` for a key acting for a person, `<issuer>:<subject>` for a trusted issuer's
 token, `operate` for `nylorun-operate`, and `host` when the Runtime acted itself (a credential
-used, a workspace deleted by its retention). No payload holds a secret value.
+used, a session deleted by its retention). No payload holds a secret value.
 `GET /v1/tenant/audit` takes `since`, `until`, `types` (comma-separated), `cursor`, and `limit`
 (default 50); it needs a management key, and an application key gets `403 key_role_mismatch`.
 
