@@ -32,9 +32,9 @@ it("reads the catalog's inputs, and additions only where the API carries them", 
 });
 
 it("says what each catalog model reads, and a configured model", () => {
-  const catalog = hostModelCatalog({ "groq/llama-3.1-8b-instant": ["image"] });
+  const catalog = hostModelCatalog({ "groq/openai/gpt-oss-20b": ["image"] });
   const groq = catalog.providers.find((provider) => provider.id === "groq")!;
-  expect(groq.models.find((model) => model.id === "llama-3.1-8b-instant")).toMatchObject({
+  expect(groq.models.find((model) => model.id === "openai/gpt-oss-20b")).toMatchObject({
     inputs: ["text", "image"],
     addableInputs: ["image", "pdf", "audio", "video"],
   });
@@ -47,10 +47,10 @@ it("says what each catalog model reads, and a configured model", () => {
 });
 
 it("describes a model the way the gate resolves it (protocol 15)", () => {
-  const found = catalogModel("groq", "llama-3.1-8b-instant")!;
+  const found = catalogModel("groq", "openai/gpt-oss-20b")!;
   expect(describeModel(found)).toEqual({
     provider: "groq",
-    id: "llama-3.1-8b-instant",
+    id: "openai/gpt-oss-20b",
     inputs: ["text"],
     contextWindow: found.contextWindow,
     maxOutputTokens: found.maxTokens,
@@ -58,7 +58,7 @@ it("describes a model the way the gate resolves it (protocol 15)", () => {
   });
   // The operator's additions count, where the API carries them.
   expect(describeModel(found, ["image", "office"]).inputs).toEqual(["text", "image"]);
-  expect(hostModelDescriptor({ provider: "groq", model: "llama-3.1-8b-instant" }, { "groq/llama-3.1-8b-instant": ["pdf"] })?.inputs).toEqual(["text", "pdf"]);
+  expect(hostModelDescriptor({ provider: "groq", model: "openai/gpt-oss-20b" }, { "groq/openai/gpt-oss-20b": ["pdf"] })?.inputs).toEqual(["text", "pdf"]);
   // A custom endpoint: its settings, and small defaults without them.
   const custom = { provider: "custom", model: "m", baseUrl: "http://127.0.0.1:1/v1" };
   expect(hostModelDescriptor(custom)).toEqual({
@@ -92,11 +92,11 @@ it("describes the Tenant's current model: the fixture, the vault's, or none", as
     store: { tx: async (fn: (t: unknown) => unknown) => fn({ getSetting: async (key: string) => settings[key] }) },
     vault: { getHostModel: async () => view },
   });
-  const configured = { configured: true, provider: "groq", model: "llama-3.1-8b-instant", authType: "api_key" };
+  const configured = { configured: true, provider: "groq", model: "openai/gpt-oss-20b", authType: "api_key" };
   expect(await currentModelDescriptor(ctx({ "model.fixture": "true" }, configured) as never)).toEqual(FIXTURE_DESCRIPTOR);
   expect(FIXTURE_DESCRIPTOR.inputs).toEqual(["text", "image", "pdf", "office", "audio", "video"]);
   expect(
-    await currentModelDescriptor(ctx({ "model.inputs": '{"groq/llama-3.1-8b-instant":["image"]}' }, configured) as never),
-  ).toMatchObject({ provider: "groq", id: "llama-3.1-8b-instant", inputs: ["text", "image"] });
+    await currentModelDescriptor(ctx({ "model.inputs": '{"groq/openai/gpt-oss-20b":["image"]}' }, configured) as never),
+  ).toMatchObject({ provider: "groq", id: "openai/gpt-oss-20b", inputs: ["text", "image"] });
   expect(await currentModelDescriptor(ctx({}, { configured: false }) as never)).toBeUndefined();
 });
