@@ -377,7 +377,7 @@ export function statusGroups(status: TenantStatus): { title: string; rows: Statu
                 label: "Harness",
                 state: harness.mode === "in-process" ? "In-process" : "Remote",
                 tone: (harness.connected > 0 ? "ok" : "warn") as Tone,
-                detail: `${harness.connected} connected · sandbox files ${harness.workspace ? "on" : "off"}`,
+                detail: `${harness.connected} connected · sandbox files ${harness.sandboxes ? "on" : "off"}`,
               },
             ]
           : []),

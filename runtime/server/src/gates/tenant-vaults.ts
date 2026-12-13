@@ -305,7 +305,7 @@ function sendsStandIn(headers: EgressReleaseHeaders | undefined, header: string)
 
 /** The refusal's message for a variable the session's sandbox can't use: its name, never a value. */
 function unavailableVariableMessage(name: string, host: string): string {
-  return `${name} is not available for ${host.toLowerCase()}: no vault of this session's workspace has a value for it`;
+  return `${name} is not available for ${host.toLowerCase()}: no vault of this session's sandbox has a value for it`;
 }
 
 /**

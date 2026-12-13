@@ -150,7 +150,7 @@ export async function sweep(ctx: TenantContext): Promise<void> {
           ] satisfies Step,
         ]
       : []),
-    // Workspaces with `keep: false` unused for the Tenant's `lifecycle.deleteAfter`.
+    // Sandboxes with `keep: false` unused for the Tenant's `lifecycle.deleteAfter`.
     ["agents", () => sweepUnusedAgents(ctx, now.getTime())],
     // What deletes left in the Object store and in streams (`deletions.ts`).
     ["deletions", () => drainDeletions(ctx)],

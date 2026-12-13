@@ -5014,14 +5014,14 @@ export type StreamRelayStatus = z.infer<typeof StreamRelayStatusSchema>;
 
 /**
  * The Tenant's harnesses: `in-process` runs one in core's process; `remote` waits for
- * harnesses on the Harness API listener. `workspace` says one that serves the Tenant's
- * sandboxes (their `/workspace` folders) is connected.
+ * harnesses on the Harness API listener. `sandboxes` says one that serves the Tenant's
+ * sandboxes (their `/workspace` folders) is connected (protocol 21; `workspace` before).
  */
 export const HarnessStatusSchema = z
   .object({
     mode: z.enum(["in-process", "remote"]),
     connected: z.number().int().nonnegative(),
-    workspace: z.boolean(),
+    sandboxes: z.boolean(),
   })
   .strict();
 export type HarnessStatus = z.infer<typeof HarnessStatusSchema>;

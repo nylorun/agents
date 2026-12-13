@@ -172,7 +172,7 @@ export interface HarnessApiServer {
 /** The Harness API's state, for Tenant status and `/ready`. */
 export interface HarnessStatus {
   readonly connected: number;
-  readonly workspace: boolean;
+  readonly sandboxes: boolean;
 }
 
 /** No attached harness serves sandboxes (or, with `pod`, that pod sandbox's). */
@@ -657,7 +657,7 @@ export function createHarnessApiServer(
     status() {
       return {
         connected: connections.size,
-        workspace: [...connections].some(
+        sandboxes: [...connections].some(
           (connection) =>
             connection.workspace &&
             !connection.host &&

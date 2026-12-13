@@ -166,7 +166,7 @@ it("retries an open that failed outside the Tenant, and 503s meanwhile", async (
 });
 
 it("reports the open Tenant's harnesses, for /ready", async () => {
-  const harness = { mode: "remote" as const, connected: 1, workspace: true };
+  const harness = { mode: "remote" as const, connected: 1, sandboxes: true };
   const h = { ...handle(), harnessStatus: () => harness };
   const module = createTenantModule({ open: async () => h, logger: silentLogger() });
   expect(module.harnessStatus()).toBeUndefined();

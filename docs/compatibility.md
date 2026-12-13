@@ -72,7 +72,7 @@ sessions and disks) is migrated.
 4. Let the Tenant run sandboxes: `npx nylorun@beta local sandbox enable`, or the Helm chart's
    cluster.
 5. Publish your agents again: `npx nylorun@beta apply <dir>`, or `npm run dev`. Write their
-   secrets into the workspaces their sessions use.
+   secrets into the sessions that use them.
 6. Check `npx nylorun@beta status`, then run one session in Studio.
 
 What changed in each release, and how to rewrite code and folders for it, is in the

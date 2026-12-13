@@ -130,7 +130,7 @@ it("runs a turn with bash in the session's computer from a harness service with 
     return { status: response.status, body: (await response.json()) as any };
   };
   const status = await api("GET", "/v1/tenant");
-  expect(status.body.harness).toEqual({ mode: "remote", connected: 1, workspace: true });
+  expect(status.body.harness).toEqual({ mode: "remote", connected: 1, sandboxes: true });
 
   const agent = Agent({ id: "bot", name: "Bot" }).instructions("Use the sandbox.").build();
   await deploy(runtime.url, server, agent, { runtime: { kind: "pod" } });

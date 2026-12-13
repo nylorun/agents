@@ -559,7 +559,7 @@ describe("egress-gate and the credential provider", () => {
   }
 
   const STAND_IN_REFUSAL =
-    "egress-gate: VERCEL_TOKEN is not available for api.vercel.test: no vault of this session's workspace has a value for it\n";
+    "egress-gate: VERCEL_TOKEN is not available for api.vercel.test: no vault of this session's sandbox has a value for it\n";
   const MISSING = {
     sessionId: "ses_1",
     facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.test", reason: "needs_value", vault: "team" },

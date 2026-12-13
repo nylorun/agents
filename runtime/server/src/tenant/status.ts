@@ -86,7 +86,7 @@ async function executionStatus(
   }
 }
 
-/** Build `TenantStatusSchema` with secrets redacted: the Tenant's workspaces, by id. */
+/** Build `TenantStatusSchema` with secrets redacted: the Tenant's sandboxes, by id. */
 export async function buildTenantStatus(ctx: TenantStatusContext): Promise<TenantStatus> {
   const health = await ctx.store.health();
   const { counts, rows } = await ctx.store.tx(async (t) => ({

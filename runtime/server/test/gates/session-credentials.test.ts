@@ -231,7 +231,7 @@ describe("a provider variable the session's workspace can't use", () => {
     ).toEqual({
       status: "refused",
       reason: CREDENTIAL_UNAVAILABLE,
-      message: "NPM_TOKEN is not available for registry.npmjs.org: no vault of this session's workspace has a value for it",
+      message: "NPM_TOKEN is not available for registry.npmjs.org: no vault of this session's sandbox has a value for it",
     });
     // Its own header, by its name, and a stand-in sent as the whole value.
     expect(
@@ -275,7 +275,7 @@ describe("a provider variable the session's workspace can't use", () => {
     expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "api.vercel.com", missing, HEADERS_UNSEEN)).toEqual({
       status: "refused",
       reason: CREDENTIAL_UNAVAILABLE,
-      message: "VERCEL_TOKEN is not available for api.vercel.com: no vault of this session's workspace has a value for it",
+      message: "VERCEL_TOKEN is not available for api.vercel.com: no vault of this session's sandbox has a value for it",
     });
     expect(reported).toEqual([
       { sessionId: "ses_b", facts: { kind: "variable", name: "VERCEL_TOKEN", host: "api.vercel.com", reason: "none" } },

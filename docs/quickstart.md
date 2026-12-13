@@ -21,12 +21,12 @@ Windows, use WSL2 and keep the project on the Linux filesystem.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/how-it-works-dark.svg">
-    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and sessions run in workspaces (files, secrets, a /workspace disk and one sandbox pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="../.github/assets/how-it-works-light.svg" width="720">
+    <img alt="Your app (Agents SDK, Admin SDK or HTTP), the CLI and Studio call the Runtime API and Management API. In the Runtime, agents are versioned definitions (model, instructions, skills, MCP servers, subagents and a sandbox), and each session owns its sandbox (files, secrets, a /workspace disk and one sandbox pod on Kubernetes). State is stored in Postgres, files in RustFS, turns run durably on Restate and history streams on S2. The harness runs each turn: model calls go through the Model Gate to the model provider, MCP calls through the Tool Gate to MCP servers, and sandbox traffic through the Egress Gate to the web." src="../.github/assets/how-it-works-light.svg" width="720">
   </picture>
 </p>
 
 You publish an [agent](concepts.md): a named, versioned definition. A session runs one version
-of it in a workspace, which holds its sandbox, its `/workspace` disk, and its secrets.
+of it on its own sandbox, which holds its computer, its `/workspace` disk, and its secrets.
 
 ## Your first agent
 
@@ -71,7 +71,7 @@ npx nylorun@beta local sandbox enable
 `networking.apiServerAddress: "172.17.0.1"` in its config file and pass
 `--host-address 172.17.0.1`. An agent with no `runtime.json`, like `hello`, has no sandbox
 (kind `none`) and runs without a cluster. An agent with a sandbox (kind `pod`) is refused with
-`409 workspace_unavailable` until `enable` has run.
+`409 sandbox_unavailable` until `enable` has run.
 
 Publish the agent, then open a session on it:
 
@@ -99,4 +99,4 @@ volumes stay.
 
 - [Studio](run/studio.md): Chat with agents and inspect sessions.
 - [Build](build/README.md): Give the agent tools, skills, and a sandbox.
-- [Concepts](concepts.md): Agents, sessions, workspaces, and the Tenant.
+- [Concepts](concepts.md): Agents, sessions, sandboxes, and the Tenant.

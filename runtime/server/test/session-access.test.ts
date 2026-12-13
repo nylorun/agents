@@ -14,6 +14,7 @@ import { IdentityFileError, parseIdentityFile } from "../src/tenant/identity-fil
 import { manifestOf } from "./support/agents.js";
 import { testIssuer, type TestIssuer } from "./support/issuer.js";
 import { p19Client, startP19Tenant, type P19Runtime } from "./support/p19.js";
+import { testTenantPool } from "./support/store.js";
 
 const APP = "session-access-app-key-aaaaaaaaaaaa";
 
@@ -63,6 +64,19 @@ describe("a token caller", () => {
     expect(sandbox.body.owner).toBeUndefined();
     const sessions = await call("GET", "/v1/sessions", undefined, alice);
     expect(sessions.body.sessions.map((s: { id: string }) => s.id)).toEqual(["a-1"]);
+  });
+
+  it("owns its session's sandbox, so the credential provider is asked for its keys", async () => {
+    // A person's session's sandbox names them as its owner (the credential provider's `owner`);
+    // an application's session's sandbox names none.
+    const sql = testTenantPool(runtime.tenantId);
+    const owners = async (session: string) =>
+      (await sql<{ owner: string | null }[]>`select owner_user_id as owner from nylorun.workspaces where session_id = ${session}`).map(
+        (row) => row.owner,
+      );
+    expect(await owners("a-1")).toEqual(["alice"]);
+    expect((await api.open("app-1", { agent: "bot", ownerUserId: "bob" })).status).toBe(200);
+    expect(await owners("app-1")).toEqual([null]);
   });
 
   it("reads its session's sandbox events", async () => {

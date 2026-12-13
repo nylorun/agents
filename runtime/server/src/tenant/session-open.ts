@@ -215,6 +215,8 @@ async function openSessionIn(
     sessionId: id,
     keep: body.keep ?? false,
     actor: vaultActorOf(scope),
+    // A person's session's sandbox is theirs: the credential provider is asked for their keys.
+    ...(opaque ? { owner: ownerUserId } : {}),
     ...(body.computer ? { computer: body.computer } : {}),
   });
   if (made === "exists") return fail(409, "A new sandbox id was taken; open the session again.");

@@ -8,8 +8,8 @@ Generated from the snapshot; regenerate it when the snapshot changes. Each opera
 | --- | --- |
 | [Agents](#tag-agents) | 9 |
 | [Definition files](#tag-definition-files) | 2 |
-| [Workspaces](#tag-workspaces) | 17 |
-| [Sessions API](#tag-sessions-api) | 18 |
+| [Sessions API](#tag-sessions-api) | 20 |
+| [Session sandboxes](#tag-session-sandboxes) | 13 |
 | [AG-UI](#tag-ag-ui) | 4 |
 | [A2A](#tag-a2a) | 3 |
 | [Artifacts](#tag-artifacts) | 12 |
@@ -152,202 +152,6 @@ HEAD /v1/files/{file}
 
 `200` when the Tenant holds the file, `404` when it does not: upload it.
 
-<a id="tag-workspaces"></a>
-
-## Workspaces
-
-Where sessions run: an id, the developer's `metadata`, a vault of secrets for its shell and MCP servers, a sandbox with its `/workspace` disk and its disk versions, and `keep`. A workspace names no agent: its sandbox follows the versions of the sessions in it. Create one, or let a session make its own (`keep: false`); list, change and delete it with every session in it, and stop, reset, snapshot and restore its sandbox.
-
-| Operation | Method and path |
-| --- | --- |
-| [List workspaces](#list-workspaces) | `GET /v1/workspaces` |
-| [Create a workspace](#create-a-workspace) | `POST /v1/workspaces` |
-| [Get a workspace](#get-a-workspace) | `GET /v1/workspaces/{workspaceId}` |
-| [Create or find a workspace](#create-or-find-a-workspace) | `PUT /v1/workspaces/{workspaceId}` |
-| [Change a workspace](#change-a-workspace) | `PATCH /v1/workspaces/{workspaceId}` |
-| [Delete a workspace](#delete-a-workspace) | `DELETE /v1/workspaces/{workspaceId}` |
-| [Read a workspace's events](#read-a-workspaces-events) | `GET /v1/workspaces/{workspaceId}/events` |
-| [Stop a pod workspace](#stop-a-pod-workspace) | `POST /v1/workspaces/{workspaceId}/stop` |
-| [Reset a pod workspace](#reset-a-pod-workspace) | `POST /v1/workspaces/{workspaceId}/reset` |
-| [List a workspace's secrets](#list-a-workspaces-secrets) | `GET /v1/workspaces/{workspaceId}/secrets` |
-| [Get a workspace's secret](#get-a-workspaces-secret) | `GET /v1/workspaces/{workspaceId}/secrets/{name}` |
-| [Write a workspace's secret](#write-a-workspaces-secret) | `PUT /v1/workspaces/{workspaceId}/secrets/{name}` |
-| [Delete a workspace's secret](#delete-a-workspaces-secret) | `DELETE /v1/workspaces/{workspaceId}/secrets/{name}` |
-| [Snapshot a workspace's disk](#snapshot-a-workspaces-disk) | `POST /v1/workspaces/{workspaceId}/snapshot` |
-| [Restore a version of a workspace's disk](#restore-a-version-of-a-workspaces-disk) | `POST /v1/workspaces/{workspaceId}/restore` |
-| [List a workspace's disk versions](#list-a-workspaces-disk-versions) | `GET /v1/workspaces/{workspaceId}/versions` |
-| [Delete a workspace's disk version](#delete-a-workspaces-disk-version) | `DELETE /v1/workspaces/{workspaceId}/versions/{version}` |
-
-<a id="list-workspaces"></a>
-
-### List workspaces
-
-```http
-GET /v1/workspaces
-```
-
-Every workspace with all the `metadata.<key>=<value>` asked for, `keep` and in `state` when given, by id.
-
-<a id="create-a-workspace"></a>
-
-### Create a workspace
-
-```http
-POST /v1/workspaces
-```
-
-Creates a workspace with a new id (`ws_…`), its vault, and, once a session needs one, its sandbox: `keep` defaults to `true`.
-
-<a id="get-a-workspace"></a>
-
-### Get a workspace
-
-```http
-GET /v1/workspaces/{workspaceId}
-```
-
-Its metadata, `keep` and when it is deleted if it stays unused (`deleteAt`), owner guard, the sandbox it runs and the agent version that pointed it there (`sandboxAgent`), derived state with the sessions behind it (`attention`), compute, disk, and its sessions (acting for a person, only theirs).
-
-<a id="create-or-find-a-workspace"></a>
-
-### Create or find a workspace
-
-```http
-PUT /v1/workspaces/{workspaceId}
-```
-
-Creates the workspace with this id, its vault and, once a session needs one, its sandbox (`keep` defaults to `true`), or answers the one with this id, so get-or-create is one call.
-
-<a id="change-a-workspace"></a>
-
-### Change a workspace
-
-```http
-PATCH /v1/workspaces/{workspaceId}
-```
-
-`metadata` replaces its metadata; `keep` and `owner` set theirs (`owner: null` clears the owner guard).
-
-<a id="delete-a-workspace"></a>
-
-### Delete a workspace
-
-```http
-DELETE /v1/workspaces/{workspaceId}
-```
-
-Deletes the workspace, every session in it with its history (`sessions`, how many), its vault with every secret, its disk and its disk versions.
-
-<a id="read-a-workspaces-events"></a>
-
-### Read a workspace's events
-
-```http
-GET /v1/workspaces/{workspaceId}/events
-```
-
-`workspace.created`, `.attached`, `.detached`, `.deleted`, its sandbox's `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.repointed` when a session pointed its sandbox at another agent version, and `workspace.egress` for every connection its sandbox opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.
-
-<a id="stop-a-pod-workspace"></a>
-
-### Stop a pod workspace
-
-```http
-POST /v1/workspaces/{workspaceId}/stop
-```
-
-Suspends the pod: its volume is kept, and the next turn of one of its sessions starts it again.
-
-<a id="reset-a-pod-workspace"></a>
-
-### Reset a pod workspace
-
-```http
-POST /v1/workspaces/{workspaceId}/reset
-```
-
-A new pod on a new, empty volume with the recipe applied; the old pod and volume are deleted.
-
-<a id="list-a-workspaces-secrets"></a>
-
-### List a workspace's secrets
-
-```http
-GET /v1/workspaces/{workspaceId}/secrets
-```
-
-Each secret's name, type and binding (its URL, or its hosts and header). Never a value.
-
-<a id="get-a-workspaces-secret"></a>
-
-### Get a workspace's secret
-
-```http
-GET /v1/workspaces/{workspaceId}/secrets/{name}
-```
-
-Its name, type and binding. Never its value.
-
-<a id="write-a-workspaces-secret"></a>
-
-### Write a workspace's secret
-
-```http
-PUT /v1/workspaces/{workspaceId}/secrets/{name}
-```
-
-Creates or replaces one credential of the workspace's vault: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`.
-
-<a id="delete-a-workspaces-secret"></a>
-
-### Delete a workspace's secret
-
-```http
-DELETE /v1/workspaces/{workspaceId}/secrets/{name}
-```
-
-The next request that would have used it gets none.
-
-<a id="snapshot-a-workspaces-disk"></a>
-
-### Snapshot a workspace's disk
-
-```http
-POST /v1/workspaces/{workspaceId}/snapshot
-```
-
-Between turns, a new version of the workspace's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the workspace owns.
-
-<a id="restore-a-version-of-a-workspaces-disk"></a>
-
-### Restore a version of a workspace's disk
-
-```http
-POST /v1/workspaces/{workspaceId}/restore
-```
-
-Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends).
-
-<a id="list-a-workspaces-disk-versions"></a>
-
-### List a workspace's disk versions
-
-```http
-GET /v1/workspaces/{workspaceId}/versions
-```
-
-Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`.
-
-<a id="delete-a-workspaces-disk-version"></a>
-
-### Delete a workspace's disk version
-
-```http
-DELETE /v1/workspaces/{workspaceId}/versions/{version}
-```
-
-Deletes the version, and the stored files no other version names. Refused while a seed reads it.
-
 <a id="tag-sessions-api"></a>
 
 ## Sessions API
@@ -358,6 +162,7 @@ A conversation with an Agent: open a session on it, send commands, follow its ev
 | --- | --- |
 | [Get a session](#get-a-session) | `GET /v1/sessions/{sessionId}` |
 | [Open a session](#open-a-session) | `PUT /v1/sessions/{sessionId}` |
+| [Change a session](#change-a-session) | `PATCH /v1/sessions/{sessionId}` |
 | [Delete a session](#delete-a-session) | `DELETE /v1/sessions/{sessionId}` |
 | [List sessions](#list-sessions) | `GET /v1/sessions` |
 | [Delete sessions by metadata](#delete-sessions-by-metadata) | `DELETE /v1/sessions` |
@@ -368,6 +173,7 @@ A conversation with an Agent: open a session on it, send commands, follow its ev
 | [Get a session's model](#get-a-sessions-model) | `GET /v1/sessions/{sessionId}/model` |
 | [Choose a session's model](#choose-a-sessions-model) | `PUT /v1/sessions/{sessionId}/model` |
 | [Clear a session's model](#clear-a-sessions-model) | `DELETE /v1/sessions/{sessionId}/model` |
+| [Move a session to another version of its agent](#move-a-session-to-another-version-of-its-agent) | `PUT /v1/sessions/{sessionId}/agent` |
 | [Read a session's recorded model usage](#read-a-sessions-recorded-model-usage) | `GET /v1/sessions/{sessionId}/usage` |
 | [Page a session's model calls](#page-a-sessions-model-calls) | `GET /v1/sessions/{sessionId}/calls/model` |
 | [Page a session's tool calls](#page-a-sessions-tool-calls) | `GET /v1/sessions/{sessionId}/calls/tool` |
@@ -393,6 +199,16 @@ PUT /v1/sessions/{sessionId}
 
 Creates the session on an agent (`name`, its latest version now, or `name@n`), or answers the one already opened with the same body.
 
+<a id="change-a-session"></a>
+
+### Change a session
+
+```http
+PATCH /v1/sessions/{sessionId}
+```
+
+Replaces the session's `metadata` (the whole map), or sets `keep`, which keeps the session and its sandbox past the Tenant's retention.
+
 <a id="delete-a-session"></a>
 
 ### Delete a session
@@ -411,7 +227,7 @@ Deletes the session and its history: its events and items, turns, queued message
 GET /v1/sessions
 ```
 
-The sessions on `agent`, in `workspace`, in `status` and with every `metadata.<key>=<value>` asked for.
+The sessions on `agent`, in `status` and with every `metadata.<key>=<value>` asked for. Acting for a person, only theirs.
 
 <a id="delete-sessions-by-metadata"></a>
 
@@ -421,7 +237,7 @@ The sessions on `agent`, in `workspace`, in `status` and with every `metadata.<k
 DELETE /v1/sessions
 ```
 
-Deletes every session you reach with all the `metadata.<key>=<value>` asked for (at least one), each as `DELETE /v1/sessions/{id}` would, with the workspaces they made for themselves.
+Deletes every session you reach with all the `metadata.<key>=<value>` asked for (at least one), each as `DELETE /v1/sessions/{id}` would, with their sandboxes.
 
 <a id="send-a-command-to-a-session"></a>
 
@@ -441,7 +257,7 @@ A message starts a turn, or waits in the session's queue while a turn runs or wa
 GET /v1/sessions/{sessionId}/events
 ```
 
-Server-sent events, each with its type as `event` and its cursor as `id`, from the cursor on.
+Server-sent events, each with its type as `event` and its cursor as `id`, from the cursor on. Events are on the `nylorun.event/2` envelope, typed by `SessionEvent`; a client ignores a type it does not know.
 
 <a id="read-a-sessions-history"></a>
 
@@ -487,7 +303,17 @@ Chooses one of a connected provider's models for the session's turns (feature `s
 DELETE /v1/sessions/{sessionId}/model
 ```
 
-Clears the session's own model (feature `session-model`): its next turns use the Tenant's model.
+Clears the session's own model (feature `session-model`): its next turns use the Tenant's model. Refused while a turn runs or waits (`409 session_busy`).
+
+<a id="move-a-session-to-another-version-of-its-agent"></a>
+
+### Move a session to another version of its agent
+
+```http
+PUT /v1/sessions/{sessionId}/agent
+```
+
+Asks the session to move to another version of the agent it runs (`agent`: `name@n`, feature `session-agent`).
 
 <a id="read-a-sessions-recorded-model-usage"></a>
 
@@ -521,7 +347,7 @@ GET /v1/sessions/{sessionId}/calls/tool
 GET /v1/sessions/{sessionId}/turns/{turnId}/trace
 ```
 
-The turn's spans as OTLP/HTTP JSON (`resourceSpans`), as the Runtime posts them to an OTLP collector: a root span for the turn (`invoke_agent`), a span for each model call (`chat`) and tool call (`execute_tool`), and markers for pauses and answers.
+The turn's spans as OTLP/HTTP JSON (`resourceSpans`), as the Runtime posts them to an OTLP collector: a root span for the turn (`invoke_agent`), a span for each model call (`chat`) and tool call (`execute_tool`), and markers for pauses and answers, ids derived so every read agrees.
 
 <a id="run-a-sandbox-tool-in-a-session"></a>
 
@@ -543,11 +369,163 @@ GET /v1/turns
 
 The turn index's change feed (Host feature `turns`): each turn's status, times, totals and A2A context and task, in the order the turns changed, a turn again each time it changes.
 
+<a id="tag-session-sandboxes"></a>
+
+## Session sandboxes
+
+Each session's own computer: a sandbox with its `/workspace` disk, its disk versions and its secrets for the shell and MCP servers. Its subagents and the flows it opens run on it too. Read and change its settings, follow its lifecycle events, stop, reset, snapshot and restore it, and set its secrets. A session opened `from` another starts on a copy of that session's disk.
+
+| Operation | Method and path |
+| --- | --- |
+| [Get a session's sandbox](#get-a-sessions-sandbox) | `GET /v1/sessions/{sessionId}/sandbox` |
+| [Change a session's computer settings](#change-a-sessions-computer-settings) | `PATCH /v1/sessions/{sessionId}/sandbox` |
+| [Read a session's sandbox events](#read-a-sessions-sandbox-events) | `GET /v1/sessions/{sessionId}/sandbox/events` |
+| [Stop a session's sandbox](#stop-a-sessions-sandbox) | `POST /v1/sessions/{sessionId}/sandbox/stop` |
+| [Reset a session's sandbox](#reset-a-sessions-sandbox) | `POST /v1/sessions/{sessionId}/sandbox/reset` |
+| [Snapshot a session's disk](#snapshot-a-sessions-disk) | `POST /v1/sessions/{sessionId}/sandbox/snapshot` |
+| [Restore a version of a session's disk](#restore-a-version-of-a-sessions-disk) | `POST /v1/sessions/{sessionId}/sandbox/restore` |
+| [List a session's disk versions](#list-a-sessions-disk-versions) | `GET /v1/sessions/{sessionId}/sandbox/versions` |
+| [Delete a session's disk version](#delete-a-sessions-disk-version) | `DELETE /v1/sessions/{sessionId}/sandbox/versions/{version}` |
+| [List a session's secrets](#list-a-sessions-secrets) | `GET /v1/sessions/{sessionId}/secrets` |
+| [Get a session's secret](#get-a-sessions-secret) | `GET /v1/sessions/{sessionId}/secrets/{name}` |
+| [Write a session's secret](#write-a-sessions-secret) | `PUT /v1/sessions/{sessionId}/secrets/{name}` |
+| [Delete a session's secret](#delete-a-sessions-secret) | `DELETE /v1/sessions/{sessionId}/secrets/{name}` |
+
+<a id="get-a-sessions-sandbox"></a>
+
+### Get a session's sandbox
+
+```http
+GET /v1/sessions/{sessionId}/sandbox
+```
+
+The session's computer and `/workspace` disk: its kind and the agent version it was last pointed at (`agent`), derived state with the sessions behind it (`attention`), compute, disk versions, `keep` and when it is deleted if it stays unused (`deleteAt`), and the sessions that run on it (the session, and the subagents and flows it opened).
+
+<a id="change-a-sessions-computer-settings"></a>
+
+### Change a session's computer settings
+
+```http
+PATCH /v1/sessions/{sessionId}/sandbox
+```
+
+Sets the session's own computer settings (`computer`: image, network, setup, variables), each replacing the agent version's, from the computer's next start; `null` clears them.
+
+<a id="read-a-sessions-sandbox-events"></a>
+
+### Read a session's sandbox events
+
+```http
+GET /v1/sessions/{sessionId}/sandbox/events
+```
+
+`sandbox.created`, `.attached`, `.detached`, `.deleted`, its pod's `.running`, `.resumed`, `.suspended`, `.relaunched`, `.lost`, `.reset` and `.failed`, `.repointed` when it was pointed at another agent version, and `sandbox.egress` for every connection it opens through egress-gate, naming the turns that were running, in order, numbered from 0, at most the Tenant's Runtime limit `environmentEventItems` (default 1000) per call: `from` reads on.
+
+<a id="stop-a-sessions-sandbox"></a>
+
+### Stop a session's sandbox
+
+```http
+POST /v1/sessions/{sessionId}/sandbox/stop
+```
+
+Suspends its pod: its volume is kept, and the session's next turn starts it again. Refused during a turn (`sandbox_busy`).
+
+<a id="reset-a-sessions-sandbox"></a>
+
+### Reset a session's sandbox
+
+```http
+POST /v1/sessions/{sessionId}/sandbox/reset
+```
+
+A new pod on a new, empty volume with the recipe applied; the old pod and volume are deleted. The way out of `sandbox_lost`.
+
+<a id="snapshot-a-sessions-disk"></a>
+
+### Snapshot a session's disk
+
+```http
+POST /v1/sessions/{sessionId}/sandbox/snapshot
+```
+
+Between turns, a new version of the sandbox's disk (`/workspace`, and a pod's `/harness` but the engine's own files): files with their modes and modification times, links and empty directories, as a version of the folder artifact the sandbox owns.
+
+<a id="restore-a-version-of-a-sessions-disk"></a>
+
+### Restore a version of a session's disk
+
+```http
+POST /v1/sessions/{sessionId}/sandbox/restore
+```
+
+Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded from the version before any turn (`pending`, with `disk.operation` in the view until it ends).
+
+<a id="list-a-sessions-disk-versions"></a>
+
+### List a session's disk versions
+
+```http
+GET /v1/sessions/{sessionId}/sandbox/versions
+```
+
+Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`, or start a new session's disk from one (`PUT /v1/sessions/{id}` with `from`).
+
+<a id="delete-a-sessions-disk-version"></a>
+
+### Delete a session's disk version
+
+```http
+DELETE /v1/sessions/{sessionId}/sandbox/versions/{version}
+```
+
+Deletes the version, and the stored files no other version names. Refused while a seed reads it.
+
+<a id="list-a-sessions-secrets"></a>
+
+### List a session's secrets
+
+```http
+GET /v1/sessions/{sessionId}/secrets
+```
+
+Each secret's name, type and binding (its URL, or its hosts and header). Never a value.
+
+<a id="get-a-sessions-secret"></a>
+
+### Get a session's secret
+
+```http
+GET /v1/sessions/{sessionId}/secrets/{name}
+```
+
+Its name, type and binding. Never its value.
+
+<a id="write-a-sessions-secret"></a>
+
+### Write a session's secret
+
+```http
+PUT /v1/sessions/{sessionId}/secrets/{name}
+```
+
+Creates or replaces one credential of the session's vault, which the subagents and flows it opens use too: an `environment_secret` (the variable `name` reads the sentinel `nylorun_managed` in the sandbox, and egress-gate sets the value as a header on requests to `allowedHosts`), an `environment_variable` (a plain variable), or a `bearer` token or `headers` map for the MCP servers at `url`.
+
+<a id="delete-a-sessions-secret"></a>
+
+### Delete a session's secret
+
+```http
+DELETE /v1/sessions/{sessionId}/secrets/{name}
+```
+
+The next request that would have used it gets none.
+
 <a id="tag-ag-ui"></a>
 
 ## AG-UI
 
-The same sessions through AG-UI: a thread is one session per person, agent and thread, in a workspace of its own unless `forwardedProps.nylorun.session.workspace` names one, and each run is a turn.
+The same sessions through AG-UI: a thread is one session per person, Agent and thread, and each run is a turn.
 
 | Operation | Method and path |
 | --- | --- |
@@ -596,7 +574,7 @@ POST /v1/ag-ui/agents/{agentId}/threads/{threadId}/cancel
 
 ## A2A
 
-The same sessions through Agent2Agent (A2A 1.0, JSON-RPC) under the Nylorun profile v2: a context is one session per subject, agent and `contextId`, in a workspace of its own unless its first message names one (`message.metadata.workspace`), and a task is one turn. The card is how an A2A client finds the agent; push notifications carry a task's updates to the caller, and the files a task writes are downloaded from `/v1/a2a/files/…` by the same subject.
+The same sessions through Agent2Agent (A2A 1.0, JSON-RPC) under the Nylorun profile v2: a context is one session per subject, Agent and `contextId`, and a task is one turn; every caller's session runs on the Agent's disk and vault, so an app that serves several audiences makes an Agent for each. The card is how an A2A client finds the Agent; push notifications carry a task's updates to the caller, and the files a task writes are downloaded from `/v1/a2a/files/…` by the same subject.
 
 | Operation | Method and path |
 | --- | --- |
@@ -691,7 +669,7 @@ Its metadata and every version, oldest first.
 DELETE /v1/artifacts/{artifactId}
 ```
 
-Deletes every version and its bytes; its links stop working. A workspace's disk versions are deleted through `/v1/workspaces/{workspaceId}/versions/{version}` (`409` here).
+Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history.
 
 <a id="upload-a-new-version-of-an-artifact"></a>
 
@@ -816,7 +794,7 @@ The listener, the Tenant (open), Postgres, Restate and S2, and the open Tenant's
 GET /v1/me
 ```
 
-The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a token caller also reaches every workspace whose owner guard is its subject).
+The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names); a subject reaches only its own sessions and their sandboxes.
 
 <a id="get-the-protected-resource-metadata"></a>
 

@@ -65,12 +65,11 @@ It publishes each agent in `agents/index.ts` as its next version, with the runti
 Runtime runs the agents from what was published.
 
 `createClient()` finds the Runtime through the Project link, or through `NYLORUN_RUNTIME_URL` and
-`NYLORUN_SERVER_KEY`. The session names no workspace, so it gets a workspace of its own, deleted
-with its last session. A session keeps the version it opened on: under `npm run dev`, each edit
+`NYLORUN_SERVER_KEY`. The session owns its sandbox, deleted with the session. A session keeps the version it opened on: under `npm run dev`, each edit
 publishes a new version and opens a new session on it.
 
 Until `local sandbox enable` has run, publishing works but the session is refused with
-`409 workspace_unavailable`. An agent that needs no sandbox can use `"kind": "none"`.
+`409 sandbox_unavailable`. An agent that needs no sandbox can use `"kind": "none"`.
 
 The starter's assistant has no tools. A comment in `agents/assistant/agent.ts` shows how to add
 a remote [MCP server](build/mcp.md). A code tool (`tool({ run })`) is refused when it is
@@ -111,8 +110,8 @@ Studio, or Runtime; run them with `npx`.
 | --- | --- | --- |
 | Project `.nylorun/` | Project link, application key, and management key. | No |
 | `~/.nylorun/tenants/<name>/` | The Tenant's Host root: its files, Docker Compose files, and vault key. `NYLORUN_HOME` replaces the directory. | No |
-| Docker volumes | Postgres, Restate, S2, the object store (RustFS), and `workspaces`. | No |
-| The cluster's namespace `nylorun-sbx-<tenant>` | The workspaces' sandbox pods and their volumes. | No |
+| Docker volumes | Postgres, Restate, S2, the object store (RustFS), and `workspaces` (the harness's sandbox files; the volume keeps its name). | No |
+| The cluster's namespace `nylorun-sbx-<tenant>` | The sessions' sandbox pods and their volumes. | No |
 | `.env` | The model provider the first `start` seeds. | No |
 
 Deleting `.nylorun/` unlinks the project without deleting the Tenant. Run

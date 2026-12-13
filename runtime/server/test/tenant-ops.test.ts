@@ -64,7 +64,7 @@ it("summary() returns counts only with no string fields", async () => {
     ready: true,
     runningSessions: 0,
     uncertainEffects: 0,
-    harness: { mode: expect.any(String), connected: 1, workspace: expect.any(Boolean) },
+    harness: { mode: expect.any(String), connected: 1, sandboxes: expect.any(Boolean) },
   });
   for (const [key, value] of Object.entries(summary)) {
     expect(typeof value, key).not.toBe("string");

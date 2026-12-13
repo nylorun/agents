@@ -57,7 +57,7 @@ Sets each setting the Tenant does not have yet; keeps the ones it has.
 POST /v1/tenant/reset
 ```
 
-Deletes its sessions (with the workspaces they made for themselves, `keep: false`), its workspaces with every session in them, or all of it, agents included, after draining or cancelling the turns in progress.
+Deletes its sessions, each with its sandbox and secrets (`sessions`), or all of it, agents included (`all`), after draining or cancelling the turns in progress.
 
 <a id="get-who-the-caller-is"></a>
 
@@ -67,7 +67,7 @@ Deletes its sessions (with the workspaces they made for themselves, `keep: false
 GET /v1/me
 ```
 
-The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names) and the workspaces it reaches (`workspaces`: `*`, ids or `p/*` prefixes; a token caller also reaches every workspace whose owner guard is its subject).
+The subject, scopes and grants of the credential that sends it: the agents it may open sessions on (`agents`: `*` or names); a subject reaches only its own sessions and their sandboxes.
 
 <a id="get-the-management-apis-document"></a>
 
@@ -210,7 +210,7 @@ Model providers, their credentials, the model the Tenant uses, what each model r
 | [Choose the provider and model](#choose-the-provider-and-model) | `PUT /v1/tenant/model/selection` |
 | [Get what the Tenant's model calls used](#get-what-the-tenants-model-calls-used) | `GET /v1/tenant/usage` |
 | [Export committed model calls in safe transaction order](#export-committed-model-calls-in-safe-transaction-order) | `GET /v1/tenant/calls/model` |
-| [Export every workspace's events in safe transaction order](#export-every-workspaces-events-in-safe-transaction-order) | `GET /v1/tenant/workspace-events` |
+| [Export every sandbox's events in safe transaction order](#export-every-sandboxs-events-in-safe-transaction-order) | `GET /v1/tenant/sandbox-events` |
 | [Export the events that ended a turn, in safe transaction order](#export-the-events-that-ended-a-turn-in-safe-transaction-order) | `GET /v1/tenant/turn-ends` |
 | [Get the Tenant's model budgets](#get-the-tenants-model-budgets) | `GET /v1/tenant/budgets` |
 | [Set the Tenant's model budgets](#set-the-tenants-model-budgets) | `PUT /v1/tenant/budgets` |
@@ -305,15 +305,15 @@ Totals from the model usage ledger, which the model gate writes once per call: f
 GET /v1/tenant/calls/model
 ```
 
-<a id="export-every-workspaces-events-in-safe-transaction-order"></a>
+<a id="export-every-sandboxs-events-in-safe-transaction-order"></a>
 
-### Export every workspace's events in safe transaction order
+### Export every sandbox's events in safe transaction order
 
 ```http
-GET /v1/tenant/workspace-events
+GET /v1/tenant/sandbox-events
 ```
 
-Every workspace's lifecycle events (the events of `GET /v1/workspaces/{workspaceId}/events`), in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none.
+Every session sandbox's lifecycle events (the events of `GET /v1/sessions/{sessionId}/sandbox/events`), each naming the session that owns the sandbox, in the order their transactions committed: an event that commits later never sorts before one already read, so a reader that keeps `next` misses none and repeats none.
 
 <a id="export-the-events-that-ended-a-turn-in-safe-transaction-order"></a>
 
@@ -376,27 +376,27 @@ Replaces every rule. The Tool Gate applies them to each MCP tool call of every h
 
 ## Credential coverage
 
-Which secret of a workspace's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.
+Which secret of a session's vault each MCP server of an agent version would get, before a session opens. The secrets themselves are written on the Runtime API. `admin.coverage`.
 
 | Operation | Method and path |
 | --- | --- |
-| [Check an agent's credentials in a workspace](#check-an-agents-credentials-in-a-workspace) | `POST /v1/tenant/credential-coverage` |
+| [Check an agent's credentials in a session](#check-an-agents-credentials-in-a-session) | `POST /v1/tenant/credential-coverage` |
 
-<a id="check-an-agents-credentials-in-a-workspace"></a>
+<a id="check-an-agents-credentials-in-a-session"></a>
 
-### Check an agent's credentials in a workspace
+### Check an agent's credentials in a session
 
 ```http
 POST /v1/tenant/credential-coverage
 ```
 
-For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential a session on it in workspace `workspace` would send: the workspace's secret bound to the URL (`covered`), or none (`missing`).
+For each remote MCP server that agent version `agent` (`name`, its latest, or `name@n`) declares (its own, its agents used as tools' and a flow's agents'), the credential session `session` would send running it: its secret bound to the URL (`covered`), or none (`missing`).
 
 <a id="tag-mcp-servers"></a>
 
 ## MCP servers
 
-See a remote MCP server's tools before an agent names it, with a workspace's credential for its URL: their model names, sizes and annotations, or that it needs a person's sign-in. `admin.mcp`.
+See a remote MCP server's tools before an agent names it, with an Agent's credential for its URL: their model names, sizes and annotations, or that it needs a person's sign-in. `admin.mcp`.
 
 | Operation | Method and path |
 | --- | --- |
@@ -410,7 +410,7 @@ See a remote MCP server's tools before an agent names it, with a workspace's cre
 POST /v1/tenant/mcp/preview
 ```
 
-Connects to the remote MCP server at `url` with the credential for that URL in the vault of workspace `workspace`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection.
+Connects to the remote MCP server at `url` with the credential for that URL among the secrets of session `session`, if given (its headers and `via`; never an identity header), under the Host's address policy, lists its tools within 15 s and closes the connection.
 
 <a id="tag-signing-keys"></a>
 
@@ -516,7 +516,7 @@ GET /v1/tenant/sandbox
 PUT /v1/tenant/sandbox
 ```
 
-Replaces the Tenant's settings (Tenant setting `environments.config`): the limits every agent version's runtime must fit, the pods' stop grace, where harnesses may run, idle pause (`limits.idle`) and how long a workspace a session made for itself is kept once unused (`lifecycle.deleteAfter`).
+Replaces the Tenant's settings (Tenant setting `environments.config`): the limits every Agent's runtime must fit, the pods' stop grace and where harnesses may run (`engine.images` is retired and refused).
 
 <a id="get-the-tenants-artifact-limits"></a>
 

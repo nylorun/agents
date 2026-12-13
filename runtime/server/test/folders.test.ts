@@ -389,5 +389,5 @@ it("exports the outputs of a sandbox a harness holds over WebSocket", async () =
   const status = (await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()) as {
     harness: { mode: string; workspace: boolean };
   };
-  expect(status.harness).toMatchObject({ mode: "remote", workspace: true });
+  expect(status.harness).toMatchObject({ mode: "remote", sandboxes: true });
 });

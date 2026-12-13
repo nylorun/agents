@@ -155,6 +155,11 @@ export async function createSandboxIn(
     sessionId: string;
     keep: boolean;
     actor: VaultActor;
+    /**
+     * The person whose sandbox it is (a session opened acting for them): the credential provider
+     * is asked for that owner's keys. None for an application's session.
+     */
+    owner?: string;
     /** The session's own computer settings, checked against the Tenant's limits. */
     computer?: SandboxComputer;
   },
@@ -168,6 +173,7 @@ export async function createSandboxIn(
     metadata: {},
     keep: options.keep,
     sessionId: options.sessionId,
+    ...(options.owner === undefined ? {} : { ownerUserId: options.owner }),
     ...(options.computer ? { computer: options.computer } : {}),
     recipe: emptyRecipe(),
     applied: emptyRecipe(),

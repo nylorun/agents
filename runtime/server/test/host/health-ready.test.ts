@@ -50,13 +50,13 @@ it("/ready is 200 after listen once the Tenant is open", async () => {
 
 it("/ready reports the open Tenant's harnesses, and none while it is not open", async () => {
   const module = createFakeModule({
-    tenant: { harness: { mode: "remote", connected: 2, workspace: true } },
+    tenant: { harness: { mode: "remote", connected: 2, sandboxes: true } },
   });
   const { url } = await startTestHost({ module });
   const ready = await getJson(`${url}/ready`);
   expect(ready.status).toBe(200);
   expect(ReadyResponseSchema.parse(ready.body).harness).toEqual({ mode: "remote", connected: 2 });
-  expect(ready.body).not.toHaveProperty("harness.workspace");
+  expect(ready.body).not.toHaveProperty("harness.sandboxes");
 
   module.fake.state = "unavailable";
   const closed = await getJson(`${url}/ready`);

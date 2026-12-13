@@ -278,7 +278,7 @@ export const workspaces = nylorun.table(
     applied: jsonText().notNull(),
     version: integer().notNull().default(1),
     appliedVersion: integer().notNull().default(1),
-    /** The owner guard of a protocol 19–20 workspace; no route sets it since protocol 21. */
+    /** The person whose sandbox it is (a session opened acting for them; the credential provider's owner). */
     ownerUserId: text(),
     /** The session that owns the sandbox (protocol 21); null for one made before. */
     sessionId: textC(),

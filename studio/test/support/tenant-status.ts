@@ -9,7 +9,7 @@ export function tenantStatus(id: string, name: string, sandboxSessions: readonly
     sandboxes: sandboxSessions.map((sessionId) => ({ sessionId })),
     counts: { sessions: 1, runningSessions: 0, uncertainEffects: 0 },
     sandbox: { backend: "pod", retained: 0 },
-    harness: { mode: "in-process", connected: 1, workspace: true },
+    harness: { mode: "in-process", connected: 1, sandboxes: true },
     execution: { stuckInvocations: [] },
   };
 }

@@ -336,121 +336,100 @@ On the app server's machine:
 This is one Runtime on one server, operated by hand: no replicas, managed
 backups, Helm charts or upgrade automation.
 
-## Workspaces
+## Sessions and their sandboxes
 
-<a id="agents"></a>A session runs an **agent** ([below](#agents-definitions)), a named, versioned
-definition, in a **workspace** (protocol 19): an id, `metadata`, one vault, a sandbox with its
-`/workspace` disk (or none), and `keep`. A workspace names no agent. Create one with
-`PUT /v1/workspaces/{id}` (get or create, under an id the app chooses: `users/alice/web`,
-`projects/acme`) or `POST /v1/workspaces` (a new `ws_…` id, once per `idempotencyKey`);
-`client.workspaces.put` and `create` in `@nylorun/agents`. A session names its agent and,
-optionally, its workspace when it opens (`PUT /v1/sessions/{id}` with
-`{ "agent": "analyst", "workspace": "projects/acme" }`); without one it gets a workspace of its
-own (`keep: false`), deleted with its last session. No session is special: making a workspace
-opens none, and the app picks session ids (to keep one conversation going, reuse one).
-Upgrading from protocol 18, where Agents were made from one manifest:
-[migration notes](../upgrading/migration.md#agents-sessions-and-workspaces-protocol-19).
+<a id="workspaces"></a><a id="agents"></a>A session runs an **agent** ([below](#agents-definitions)), a
+named, versioned definition, and owns its **sandbox** (protocol 21): a computer with its
+`/workspace` disk (or none), disk versions, and a vault of secrets, made when the session opens and
+deleted with it. Open one with `PUT /v1/sessions/{id}` (`{ "agent": "analyst" }`, under an id the
+app chooses; to keep one conversation going, reuse it). `metadata` groups sessions (a person, a
+project): `GET /v1/sessions?metadata.k=v` lists them. `from: { session, version }` starts a new
+session's disk from a disk version of another of the caller's sessions; `keep: true` keeps it past
+retention. The subagents and flow steps a session opens run on its sandbox. Upgrading from
+protocol 19 or 20, where sessions ran in workspaces:
+[migration notes](../upgrading/migration.md#sessions-own-their-sandboxes-protocol-21). The whole
+API is on [Sandboxes](../run/sandboxes.md); what follows is what an operator sets and sees.
 
-- **Its sandbox follows its sessions.** A session pins its agent version when it opens (`name`,
-  the latest now, or `name@n`), and the version's runtime section says what the sandbox runs:
-  kind `pod`, a container with its own volume on the Tenant's cluster, once sandbox pods are
-  enabled (`nylorun local sandbox enable`); or `none` (also a version with no `runtime`
-  section), a vault and no compute, for agents that use only remote MCP servers. Sessions
-  running at once in one workspace need the same sandbox settings (kind, image, resources,
-  network, setup, files, harness): another session's turn on other settings is
-  `409 workspace_sandbox_mismatch`, with the sessions and a `fix`. With no turn running, the
-  workspace is pointed at the new session's version (`workspace.repointed`): a running pod
-  stops, and the next start applies the new runtime on the same volume, so `/workspace` is kept
-  and a changed setup runs again on it (keep setup idempotent). A different `storage` is refused
-  once the workspace has a volume. A `kind: none` version never conflicts. Kind `virtual` was
+- **What its sandbox runs.** A session pins its agent version when it opens (`name`, the latest
+  now, or `name@n`), and the version's runtime section says what the sandbox runs: kind `pod`, a
+  container with its own volume on the Tenant's cluster, once sandbox pods are enabled
+  (`nylorun local sandbox enable`); or `none` (also a version with no `runtime` section), a vault
+  and no compute, for agents that use only remote MCP servers. `GET /v1/sessions/{id}/sandbox`
+  shows it: the runtime section (`image`, `resources` and `storage` for pods,
+  `network.allowedHosts`, `lifecycle`, `setup`, `files`, `limits`, `secrets` slots), resolved
+  against the Tenant's limits. Subagents running at once on one sandbox need the same sandbox
+  settings, else `409 sandbox_mismatch`; with no turn running, the sandbox follows the version that
+  runs next (`sandbox.repointed`): a running pod stops, and the next start applies the new runtime
+  on the same volume, so `/workspace` is kept and a changed setup runs again on it (keep setup
+  idempotent). A different `storage` is refused once the sandbox has a volume. Kind `virtual` was
   removed: publishing it is `400 virtual_sandbox_removed`.
-- **What its sandbox runs** (`sandbox` in its view, with `sandboxAgent`, the version it was last
-  pointed at, and `kind`): the version's runtime section, `image`, `resources` and `storage`
-  (pods only), `network.allowedHosts`, `lifecycle`, `setup`, `files`, `limits` and `secrets`
-  (slots), resolved against the Tenant's limits. A reset or a lost pod rebuilds it. Egress is
-  limited to the hosts the runtime allows, within the Tenant's `limits.network`; private
-  networks, loopback, the host and cloud metadata endpoints are always blocked. Each connection a
-  pod opens, allowed or refused, is one `workspace.egress` event on
-  `GET /v1/workspaces/{id}/events?types=workspace.egress` (host, port, outcome, bytes, duration
-  and the turns running when it opened; never headers, paths or bodies). Session logs and turn
-  traces hold no egress.
+- **Egress** is limited to the hosts the runtime allows, within the Tenant's `limits.network`;
+  private networks, loopback, the host and cloud metadata endpoints are always blocked. Each
+  connection a pod opens, allowed or refused, is one `sandbox.egress` event on
+  `GET /v1/sessions/{id}/sandbox/events?types=sandbox.egress` (host, port, outcome, bytes,
+  duration and the turns running when it opened; never headers, paths or bodies). Session logs
+  and turn traces hold no egress.
 - **Limits**: `limits.artifacts.fileBytes` and `limits.artifacts.totalBytes` cap the artifacts
-  of its sessions and its disk versions, and `limits.skills.totalBytes` the files one skill of
-  an agent may hold (checked when the agent is published). Each is at most the Tenant's
+  of a session and its disk versions, and `limits.skills.totalBytes` the files one skill of an
+  agent may hold (checked when the agent is published). Each is at most the Tenant's
   (`PUT /v1/tenant/artifacts`, `PUT /v1/tenant/skills`; a higher one is `400`), and one left out
-  is the Tenant's as it is when checked. The Tenant's own totals still apply to everything; the
-  view's `limits` says what is in force.
+  is the Tenant's as it is when checked. The sandbox view's `limits` says what is in force. The
+  Tenant holds at most `limits.environments` sandboxes (default 100), set with
+  `PUT /v1/tenant/sandbox` (Tenant setting `environments.config`).
 - **The computer's image**: any Linux image, pinned by digest. The Runtime copies or mounts its
   engine (or the computer agent) in; no image carries it, and `engine.images` is retired.
   [Computer images](computer-images.md) says what an image needs, how to build one for a coding
-  computer, and how a cluster pulls it from its own registry (`imageMirrors`).
+  computer, and how a cluster pulls it from its own registry (`imageMirrors`). The first time a
+  sandbox's pod is ready, the Runtime records the image it pulled by digest
+  (`compute.pod.imageDigest`), and every later pod of that sandbox on the same image runs that
+  digest: a tag that moves never changes what it runs. An image loaded onto the node without a
+  registry pins nothing.
 - **Idle**: `lifecycle.idle` stops a pod after that long without a turn (at most the Tenant's
   `limits.idle`, default 15 minutes; a short one such as `60s` suits Agent Substrate, whose
   computers wake in about a second). A version's `lifecycle.deleteAfter` is ignored, with the
   publish warning `lifecycle_delete_after_ignored`: retention is the operator's (below).
-- **Owner guard**: with `owner` set, only that owner's sessions may run in the workspace,
-  checked when a session opens and at every turn start (`403 workspace_owner_mismatch`; a caller
-  acting for a person gets the `404` of a missing one). A workspace a person's session makes for
-  itself is guarded for that person.
-- **Turns**: sessions in one workspace share its `/workspace` and run their turns at the same
-  time; one turn per session, and the last write wins. Which sessions work on one disk, and
-  when, is your app's call: give work that must not share files its own workspace. A flow an
-  agent calls runs, with its agents, in sessions in the caller's workspace. Stop, reset,
-  snapshot and restore wait until no turn runs (`409 workspace_busy`).
-- **State**: the view's `state` is `working`, `sleeping`, `input_required`, `failing` or
-  `paused`, with `attention` naming the sessions behind it, and `compute.state` its sandbox's
-  (`ready`, `creating`, `running`, `stopped`); `GET /v1/workspaces?state=input_required` filters
-  on it.
-- **Who reaches it**: an application key reaches every workspace; acting for a person, changing
-  one needs `workspaces:write`. A trusted issuer's token reaches the ids its issuer grants (the
-  identity file's `workspaces` templates) and the workspaces whose owner guard is its subject.
-  The Tenant holds at most `limits.environments` workspaces (default 100), set with
-  `PUT /v1/tenant/sandbox` (Tenant setting `environments.config`).
+- **Turns**: a session and its subagents share `/workspace` and may run turns at the same time;
+  one turn per session, and the last write wins. Stop, reset, snapshot and restore wait until no
+  turn runs (`409 sandbox_busy`).
+- **State**: the sandbox view's `state` is `working`, `sleeping`, `input_required`, `failing` or
+  `paused`, with `attention` naming the sessions behind it, and `compute.state` its computer's
+  (`ready`, `creating`, `running`, `stopped`).
+- **Who reaches it**: an application key reaches every session's sandbox; a token acting for a
+  person reaches the sandboxes of that person's own sessions (`sessions:own`).
 - **Retention** (operator setting, off by default): `PUT /v1/tenant/sandbox` with
-  `{"lifecycle": {"deleteAfter": "90d"}}` deletes every workspace with `"keep": false` (the
-  workspaces sessions make for themselves) once it has gone that long unused (no turn, change,
-  secret write, stop or reset), and with it every session in it and their history, its vault and
-  its disk. The view's `deleteAt` says when. A workspace with `keep: true`, the default for one
-  you create, is never deleted by it; `PATCH /v1/workspaces/{id}` with `keep` changes it. Leave
-  `deleteAfter` out to turn retention off. Idle compute stops after the Tenant's `limits.idle`,
-  set the same way.
-
+  `{"lifecycle": {"deleteAfter": "90d"}}` deletes every session with `"keep": false` (the
+  default) once its sandbox has gone that long unused (no turn, change, secret write, stop or
+  reset), with its history, vault and disk. The sandbox view's `deleteAt` says when.
+  `PATCH /v1/sessions/{id}` with `keep` changes it. Leave `deleteAfter` out to turn retention
+  off. Idle compute stops after the Tenant's `limits.idle`, set the same way.
 - **Setup and input files** (pods): `files` copies versions of Tenant-wide
   artifacts in (a file artifact at its `path`, a folder artifact under it), then
   `setup` runs its commands in order (`/bin/sh -c`, in `cwd`, default
   `/workspace`; `timeout` default 10m, at most the Tenant's `setupCommandMs`, 30m by
   default; at most `environmentSetupCommands` and `environmentFiles` of them, 16 each by
   default: [Runtime limits](#runtime-limits)), with the
-  workspace's variables and secrets (as the sentinel) and its egress. They run
-  once per disk, and again when the workspace is pointed at a version whose setup or files
+  sandbox's variables and secrets (as the sentinel) and its egress. They run
+  once per disk, and again when the sandbox follows a version whose setup or files
   differ: when the pod's volume is new (created or reset), before its
   first turn; a resume keeps what they made. A failed command fails the pod (`observed: failed`, reason
   `setup: command N …`, with its exit code and the end of its output in the
-  `workspace.failed` event) and the turn waiting for it; the next turn start
+  `sandbox.failed` event) and the turn waiting for it; the next turn start
   runs the setup again.
 - **Disk versions** (Host feature `environment-disk-versions`): between turns,
-  `POST /v1/workspaces/{id}/snapshot` keeps a version of the disk
+  `POST /v1/sessions/{id}/sandbox/snapshot` keeps a version of the disk
   (`/workspace`, and a pod's `/harness` but the engine's own files) as a version
-  of a folder artifact the workspace owns: files with their modes and times,
+  of a folder artifact the sandbox owns: files with their modes and times,
   links and empty directories, each file's bytes stored once across versions.
   An unchanged disk makes no version (`unchanged: true`). `POST .../restore`
   with `{ version }` (or `"latest"`) puts one back: the pod gets a new volume
   seeded from the version before its next turn (`disk.operation` in the view
-  until then). `PUT` with
-  `from: { workspace, version }` creates a workspace whose disk starts as
-  another's version (its vault starts empty). `GET .../versions` lists them,
-  `DELETE .../versions/{n}` deletes one, and their trees, files, diffs and zips
-  read through `/v1/artifacts/{artifactId}/versions/{n}/…`. A pod whose volume is
-  lost and that has a version gets a new volume seeded from the latest one,
-  instead of refusing turns until a reset. A snapshot or restore during a turn
-  is `409 workspace_busy`; a version holds at most 200,000 entries and 10 GiB,
-  within the Tenant's artifact total. Deleting the workspace deletes its
-  versions.
-- **The image, by digest.** The first time a workspace's pod is ready, the Runtime records the
-  workload image it pulled by digest (the view's `compute.pod.imageDigest`), and every later pod
-  of that workspace on the same image, after a stop, a relaunch or a reset, runs that digest: a
-  tag that moves never changes what it runs. An image loaded onto the node without a registry
-  pins nothing.
+  until then). `GET .../versions` lists them, `DELETE .../versions/{n}` deletes
+  one, and their trees, files, diffs and zips read through
+  `/v1/artifacts/{artifactId}/versions/{n}/…`. A pod whose volume is lost and
+  that has a version gets a new volume seeded from the latest one, instead of
+  refusing turns until a reset. A snapshot or restore during a turn is
+  `409 sandbox_busy`; a version holds at most 200,000 entries and 10 GiB, within
+  the Tenant's artifact total. Deleting the session deletes its versions.
 - **A computer wakes on its first command.** A turn on a computer that sleeps reaches
   its model without waking it; the run's first command wakes it (`sandbox.starting`, then
   `sandbox.running`), and only a failed computer is asked to run by a turn. Before an idle suspend
@@ -458,28 +437,28 @@ Upgrading from protocol 18, where Agents were made from one manifest:
   that outlives its turn, such as a build, keeps the computer awake until none has started or
   ended for the idle period, and commands end by their own timeout. It then measures the
   computer's disk (`du` of `/workspace` and `/skills`, at most 20 s, at most once an hour) and
-  records it as `diskBytes` on `workspace.suspended`; the host log has `computer suspended` (with
+  records it as `diskBytes` on `sandbox.suspended`; the host log has `computer suspended` (with
   `diskBytes` when measured) and `computer ready` (with `waitedMs`), and the sandboxes service
   logs `substrate suspended` (with `ms`, or the error).
 - **A computer's awake time, for metering.** Each time a pod becomes ready (created, resumed,
-  restarted, or moved off a draining worker, cause `drain`) its workspace's stream gets
-  `workspace.resumed`; its awake time ends at the same workspace's next `workspace.suspended`,
-  `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. An event's `time` is
-  when its transaction committed. `GET /v1/tenant/workspace-events?types=…&after=…` (management
-  key; `admin.tenant.exportWorkspaceEvents()`) returns every workspace's events in safe
-  transaction order: a reader that keeps `next` misses none and repeats none, so a meter can pair
-  them into intervals and price them as it likes. The Runtime meters nothing itself. A Tenant
-  reset of its workspaces deletes their events: collect them first.
+  restarted, or moved off a draining worker, cause `drain`) its sandbox's stream gets
+  `sandbox.resumed`; its awake time ends at the same sandbox's next `sandbox.suspended`,
+  `.failed`, `.lost`, `.reset`, `.deleted` or `.resumed`. An event's `time` is when its
+  transaction committed, and each names its `sessionId`.
+  `GET /v1/tenant/sandbox-events?types=…&after=…` (management key;
+  `admin.tenant.exportSandboxEvents()`) returns every sandbox's events in safe transaction order:
+  a reader that keeps `next` misses none and repeats none, so a meter can pair them into
+  intervals and price them as it likes. The Runtime meters nothing itself. A Tenant reset of its
+  sessions deletes their sandboxes' events: collect them first.
 
-`GET /v1/workspaces?metadata.k=v` (and `keep`, `state`; `limit` pages) lists them,
-`POST .../stop` and `.../reset` stop a pod or give it a new, empty volume, and `DELETE` removes
-the workspace with its vault, disk and files and every session in it with its history (refused
-while a turn runs in it, `409 workspace_busy`). `DELETE /v1/sessions/{id}` deletes one session,
-and `DELETE /v1/sessions?metadata.<key>=<value>` every match. `npx nylorun workspaces` does the
+`POST /v1/sessions/{id}/sandbox/stop` and `.../reset` stop a pod or give it a new, empty volume,
+and `DELETE /v1/sessions/{id}` removes the session with its history, sandbox, vault, disk and
+files (refused while a turn runs, `409 session_busy`); `DELETE /v1/sessions?metadata.<key>=<value>`
+deletes every match. `npx nylorun sessions sandbox` and `npx nylorun sessions secrets` do the
 same from the command line (Runtime API, an application key), and `npx nylorun doctor sandbox`
-reports the sandbox backend in use. Each workspace's lifecycle events (`workspace.created`,
+reports the sandbox backend in use. Each sandbox's lifecycle events (`sandbox.created`,
 `.attached`, `.detached`, `.deleted`, `.repointed`, a pod's `.running`, `.suspended`, `.lost`,
-…) are at `GET /v1/workspaces/{id}/events`; a session's own log records `workspace.attached`,
+…) are at `GET /v1/sessions/{id}/sandbox/events`; a session's own log records `sandbox.attached`,
 `sandbox.starting`, `sandbox.running`, `sandbox.stopped` and `sandbox.command_completed`.
 
 ### Agents (definitions)

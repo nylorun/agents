@@ -631,14 +631,14 @@
                 "type": "integer",
                 "minimum": 0
               },
-              "workspace": {
+              "sandboxes": {
                 "type": "boolean"
               }
             },
             "required": [
               "mode",
               "connected",
-              "workspace"
+              "sandboxes"
             ],
             "additionalProperties": false
           },

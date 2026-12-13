@@ -68,7 +68,7 @@ const status = {
   sandboxes: [{ sessionId: "a" }, { sessionId: "b" }],
   counts: { sessions: 8, runningSessions: 1, uncertainEffects: 2 },
   sandbox: { backend: "local", retained: 1 },
-  harness: { mode: "in-process", connected: 3, workspace: true },
+  harness: { mode: "in-process", connected: 3, sandboxes: true },
   streams: {
     reachable: true,
     basin: { ready: true, failures: 0, lastError: null },
