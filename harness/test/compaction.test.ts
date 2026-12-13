@@ -14,7 +14,7 @@ import {
   findCut,
 } from "../src/loop/compaction/index.js";
 import { agentLoopOf } from "../src/api/run.js";
-import { compactionConfigOf } from "../src/loop/compaction/config.js";
+import { DEFAULT_COMPACTION_CONFIG, compactionConfigOf } from "../src/loop/compaction/config.js";
 import { loopConfigOf } from "../src/loop/config.js";
 import {
   createDurableCheckpoint,
@@ -238,6 +238,8 @@ describe("compaction and files (protocol 12)", () => {
     artifactId: string,
     mediaType: string,
     size: number,
+    version = 1,
+    name = `${artifactId}.bin`,
   ): TranscriptEntry => ({
     kind: "input",
     turnId,
@@ -248,7 +250,7 @@ describe("compaction and files (protocol 12)", () => {
         {
           type: "media",
           mediaType,
-          reference: { artifactId, version: 1, name: `${artifactId}.bin`, size },
+          reference: { artifactId, version, name, size },
         },
       ],
     },
@@ -300,6 +302,51 @@ describe("compaction and files (protocol 12)", () => {
     // The summarizer reads the file as its line, never as media.
     expect(JSON.stringify(calls[0]!.call.prompt)).toContain("af_a v1");
     expect(JSON.stringify(calls[0]!.call.prompt)).not.toContain('"media"');
+  });
+
+  it("deduplicates compacted artifact references by artifactId, keeping the highest version", async () => {
+    const calls: { call: ModelCall; invocationId: string }[] = [];
+    const next = await compact({
+      transcript: [
+        {
+          kind: "compaction",
+          turnId: "t0",
+          stepId: "s0",
+          summary: "EARLIER",
+          trigger: "threshold",
+          tokensBefore: 1,
+          tokensAfter: 1,
+          files: [
+            '[Uploaded artifact "spec.md" · af_spec v1 · read_artifact to view]',
+            '[Uploaded artifact "other.txt" · af_other v1 · read_artifact to view]',
+          ],
+        },
+        upload("t1", "af_spec", "text/plain", 20, 2, "spec.md"),
+        ...toolStep("t1", 1),
+        upload("t2", "af_spec", "text/plain", 20, 3, "spec.md"),
+        ...toolStep("t2", 1),
+        upload("t3", "af_spec", "text/plain", 20, 2, "spec.md"),
+        ...toolStep("t3", 1),
+        input("t4", "the current request"),
+        ...toolStep("t4", 1),
+        ...toolStep("t4", 2),
+        ...toolStep("t4", 3),
+      ],
+      executionId: "session",
+      turnId: "t4",
+      stepId: "t4-s4",
+      trigger: "threshold",
+      budget: { contextWindow: 1_000, reserve: 100 },
+      invoke: summarizer(calls),
+      signal: new AbortController().signal,
+    });
+    expect(next![0]).toMatchObject({
+      kind: "compaction",
+      files: [
+        '[Uploaded artifact "spec.md" · af_spec v3 · read_artifact to view]',
+        '[Uploaded artifact "other.txt" · af_other v1 · read_artifact to view]',
+      ],
+    });
   });
 
   it("offers read_artifact in no line for an agent without it", async () => {
@@ -411,6 +458,7 @@ describe("compaction in the turn loop", () => {
     const journal = new Map<string, EffectResolution>();
     const requests = new Map<string, HostEffect>();
     const kinds: string[] = [];
+    const modelCalls: { compaction: boolean; call: ModelCall }[] = [];
     /** The output limit of each summary call. */
     const summaryLimits: (number | undefined)[] = [];
     let modelSteps = 0;
@@ -428,6 +476,7 @@ describe("compaction in the turn loop", () => {
         const call = effect.input as ModelCall;
         const compaction = String(effect.context.invocationId).startsWith("compaction-");
         kinds.push(compaction ? "compaction" : "model");
+        modelCalls.push({ compaction, call });
         if (compaction) summaryLimits.push(call.model?.controls?.maxOutputTokens);
         const tokens = size(call);
         if (!compaction && tokens > options.window)
@@ -463,7 +512,7 @@ describe("compaction in the turn loop", () => {
       journal.set(effect.effectId, resolution);
       return resolution;
     };
-    return { host: { resolveEffect } satisfies DurableHost, kinds, summaryLimits };
+    return { host: { resolveEffect } satisfies DurableHost, kinds, summaryLimits, modelCalls };
   }
 
   it("runs with the loop's compaction settings (createHarness({ compaction }))", async () => {
@@ -510,26 +559,66 @@ describe("compaction in the turn loop", () => {
     expect(replay).toEqual(result);
   });
 
-  it("drops the pinned text at a compaction, so the next segment pins it afresh", async () => {
+  it("refreshes pinned text synchronously at compaction so post-compaction steps and later segments keep it", async () => {
     const manifest = agent().manifest;
-    const checkpoint = createDurableCheckpoint({
+    const seed = await runDurable({
       manifest,
-      sessionId: "session",
-      turnId: "turn",
-      input: "go",
-    });
-    const { host: journaled, kinds } = host({ window: 4_000, steps: 20, report: true });
-    const result = await runDurable({
-      manifest,
-      checkpoint,
-      host: journaled,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "session",
+        turnId: "turn-1",
+        input: "seed",
+      }),
+      host: host({ window: 4_000, steps: 0, report: true }).host,
       pinned: ["<memory-index>old</memory-index>"],
     });
-    expect(result.status).toBe("completed");
-    expect(kinds).toContain("compaction");
-    expect(
-      (result as { result: { state: { pinned?: string[] } } }).result.state.pinned,
-    ).toBeUndefined();
+    expect(seed.status).toBe("completed");
+
+    const turn2 = host({ window: 4_000, steps: 20, report: true });
+    const seg1 = await runDurable({
+      manifest,
+      checkpoint: createDurableCheckpoint({
+        manifest,
+        sessionId: "session",
+        turnId: "turn-2",
+        input: "go",
+        state: seed.checkpoint.state,
+      }),
+      host: turn2.host,
+      pinned: ["<memory-index>fresh</memory-index>"],
+      yieldAfter: { steps: 10 },
+    });
+    expect(seg1.status).toBe("yielded");
+
+    const contextTexts = (call: ModelCall) =>
+      call.prompt
+        .filter((item) => item.kind === "context")
+        .flatMap((item) => item.content.map((part) => ("text" in part ? part.text : "")));
+
+    const firstCompaction = turn2.modelCalls.findIndex((c) => c.compaction);
+    expect(firstCompaction).toBeGreaterThanOrEqual(0);
+    const seg1PostCompaction = turn2.modelCalls
+      .slice(firstCompaction + 1)
+      .filter((c) => !c.compaction);
+    expect(seg1PostCompaction.length).toBeGreaterThan(0);
+    for (const entry of seg1PostCompaction) {
+      expect(contextTexts(entry.call)).toEqual(["<memory-index>fresh</memory-index>"]);
+    }
+    expect((seg1.checkpoint.state as { pinned?: string[] } | undefined)?.pinned).toEqual([
+      "<memory-index>fresh</memory-index>",
+    ]);
+
+    const seg1Count = turn2.modelCalls.length;
+    const seg2 = await runDurable({
+      manifest,
+      checkpoint: seg1.checkpoint,
+      host: turn2.host,
+      pinned: ["<memory-index>fresh</memory-index>"],
+    });
+    expect(seg2.status).toBe("completed");
+    const seg2FirstModel = turn2.modelCalls.slice(seg1Count).find((c) => !c.compaction);
+    expect(seg2FirstModel).toBeDefined();
+    expect(contextTexts(seg2FirstModel!.call)).toEqual(["<memory-index>fresh</memory-index>"]);
   });
 
   it("compacts at the Agent's threshold, far below the window", async () => {
@@ -572,8 +661,11 @@ describe("compaction in the turn loop", () => {
 
 describe("compaction settings an Agent sets", () => {
   it("fires at the lower of the threshold and the window line", () => {
+    expect(DEFAULT_COMPACTION_CONFIG.threshold).toBe(175_000);
     const budget = { contextWindow: 1_000_000, reserve: 16_384 };
-    expect(compactionLimit(budget)).toBe(983_616);
+    expect(compactionLimit(budget)).toBe(175_000);
+    expect(compactionLimit({ contextWindow: 200_000, reserve: 16_384 })).toBe(175_000);
+    expect(compactionLimit({ contextWindow: 100_000, reserve: 16_384 })).toBe(83_616);
     expect(compactionLimit(budget, compactionConfigOf({ threshold: 40_000 }))).toBe(40_000);
     expect(
       compactionLimit(
@@ -581,9 +673,12 @@ describe("compaction settings an Agent sets", () => {
         compactionConfigOf({ threshold: 40_000 }),
       ),
     ).toBe(26_000);
-    // Without a window (no model descriptor yet), the threshold alone.
+    // Without a window (no model descriptor yet), the default threshold still applies unless cleared.
     expect(compactionLimit(undefined, compactionConfigOf({ threshold: 40_000 }))).toBe(40_000);
-    expect(compactionLimit(undefined)).toBeUndefined();
+    expect(compactionLimit(undefined)).toBe(175_000);
+    expect(
+      compactionLimit(undefined, { ...DEFAULT_COMPACTION_CONFIG, threshold: undefined }),
+    ).toBeUndefined();
   });
 
   function context() {
@@ -641,7 +736,7 @@ describe("compaction settings an Agent sets", () => {
       },
       role: "builder",
     });
-    expect(result.compaction.threshold).toBeUndefined();
+    expect(result.compaction.threshold).toBe(DEFAULT_COMPACTION_CONFIG.threshold);
     expect(result.compaction.keepTokens).toBe(15_000);
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
