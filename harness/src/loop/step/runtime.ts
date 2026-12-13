@@ -4,6 +4,7 @@ import type { InputEvent, TranscriptEntry } from "@nylorun/core/define";
 import type { ToolResult } from "@nylorun/core/define";
 import type { DefinitionPart } from "@nylorun/core/define";
 import type { JsonValue } from "@nylorun/core/define";
+import type { PromptGcState } from "../compaction/mask.js";
 import type { FileContext } from "../model/files.js";
 
 /** Compiled definition pieces plus the per-run model adapter for one step. */
@@ -31,6 +32,8 @@ export interface StepInput {
   readonly transcript: readonly TranscriptEntry[];
   /** Text kept at the head of the conversation (`ExecutionState.pinned`). */
   readonly pinned?: readonly string[];
+  /** Monotonic prompt cleanup boundaries for cold-cache collapse and observation masking. */
+  readonly promptGc?: PromptGcState;
 }
 
 /** Internal view consumed by a single model step. */
@@ -41,4 +44,5 @@ export interface ExecutionSnapshot {
   readonly revision: number;
   readonly transcript: readonly TranscriptEntry[];
   readonly pinned?: readonly string[];
+  readonly promptGc?: PromptGcState;
 }

@@ -19,6 +19,7 @@ import {
 import { agentLoopOf } from "../src/api/run.js";
 import { DEFAULT_COMPACTION_CONFIG, compactionConfigOf } from "../src/loop/compaction/config.js";
 import { loopConfigOf } from "../src/loop/config.js";
+import { definitionFor } from "../src/definition/agent-definition.js";
 import { describePartsConfiguration } from "../src/loop/step/run.js";
 import {
   createDurableCheckpoint,
@@ -828,12 +829,18 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
     const host: DurableHost = {
       async resolveEffect(effect) {
         if (effect.kind === "tool")
-          return { status: "completed", outcome: { value: { kind: "completed", output: "DUMP ".repeat(220) } } };
+          return {
+            status: "completed",
+            outcome: { value: { kind: "completed", output: "DUMP ".repeat(420) } },
+          };
         const call = effect.input as ModelCall;
         const compaction = String(effect.context.invocationId).startsWith("compaction-");
         calls.push({ compaction, call });
         if (compaction)
-          return { status: "completed", outcome: { value: { output: [{ type: "text", text: "summary" }] } } };
+          return {
+            status: "completed",
+            outcome: { value: { output: [{ type: "text", text: "summary" }] } },
+          };
         const estTokens = Math.ceil(JSON.stringify(call.prompt).length / 4);
         const needTool = toolStepsInTurn === 0;
         toolStepsInTurn++;
@@ -847,7 +854,7 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
                     { type: "tool-call", id: `tc_${calls.length}`, name: "dump", args: {} },
                   ]
                 : [{ type: "text", text: `FINAL_${calls.length}` }],
-              usage: { totalTokens: estTokens + 40 },
+              usage: { totalTokens: estTokens + (needTool ? 40 : 200) },
               evidence: { extras: { contextWindow: 10_000, maxOutputTokens: 256 } },
             },
           },
@@ -857,8 +864,8 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
 
     const loop = loopConfigOf({
       compaction: {
-        threshold: 3_000,
-        maskThreshold: 1_200,
+        threshold: 4_000,
+        maskThreshold: 2_000,
         maskShare: 0.72,
         maskKeepTurns: 1,
         maskKeepToolSteps: 6,
@@ -869,15 +876,16 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
     });
 
     let state: unknown;
-    for (const tid of ["t1", "t2", "t3", "t4"]) {
+    for (const tid of ["t1", "t2", "t3", "t4", "t5"]) {
       toolStepsInTurn = 0;
+      const turnInput = tid === "t4" ? `Turn t4: ${"verify ".repeat(90)}` : `Turn ${tid}`;
       const res = await runDurable({
         manifest,
         checkpoint: createDurableCheckpoint({
           manifest,
           sessionId: "s-mask",
           turnId: tid,
-          input: `Turn ${tid}`,
+          input: turnInput,
           ...(state ? { state: state as never } : {}),
         }),
         host,
@@ -889,11 +897,18 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
 
     // Zero LLM compaction calls fired because batched observation masking reclaimed enough room.
     expect(calls.every((c) => !c.compaction)).toBe(true);
-    const t4Calls = calls.slice(-2).map((c) => c.call);
-    expect(JSON.stringify(t4Calls[0]!.prompt)).toContain("Observation masked: tool dump output");
-    expect(JSON.stringify(t4Calls[0]!.prompt)).toContain("PROSE_KEEP_");
-    // Within Turn 4, Step 2 preserves Step 1's masked prefix without re-masking.
-    expect(t4Calls[1]!.prompt.slice(0, t4Calls[0]!.prompt.length)).toEqual(t4Calls[0]!.prompt);
+    // Turns 1..3 stayed untouched below watermark (no premature per-step masking).
+    for (const preCall of calls.slice(0, 6)) {
+      expect(JSON.stringify(preCall.call.prompt)).not.toContain("Observation masked");
+    }
+    // Turn 4 Step 1 masked t1+t2 once; Turn 4 Step 2 and Turn 5 Step 1 keep that exact masked prefix.
+    const t4s1 = calls[6]!.call;
+    const t4s2 = calls[7]!.call;
+    const t5s1 = calls[8]!.call;
+    expect(JSON.stringify(t4s1.prompt)).toContain("Observation masked: tool dump output");
+    expect(JSON.stringify(t4s1.prompt)).toContain("PROSE_KEEP_");
+    expect(t4s2.prompt.slice(0, t4s1.prompt.length)).toEqual(t4s1.prompt);
+    expect(t5s1.prompt.slice(0, t4s2.prompt.length)).toEqual(t4s2.prompt);
   });
 
   it("runs cold-cache GC only after idle threshold via checkpoint.startedAt and preserves replay", async () => {
@@ -923,7 +938,12 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
                 },
                 ...(needTool
                   ? [{ type: "tool-call" as const, id: "p1", name: "ping", args: {} }]
-                  : [{ type: "text" as const, text: promptText.includes("secret_file_body") ? "saw file" : "stubbed" }]),
+                  : [
+                      {
+                        type: "text" as const,
+                        text: promptText.includes("secret_file_body") ? "saw file" : "stubbed",
+                      },
+                    ]),
               ],
             },
           },
@@ -931,7 +951,13 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
       },
     };
     const fileContext = {
-      model: { provider: "p", id: "m", inputs: ["text"] as const, contextWindow: 64_000, maxOutputTokens: 512 },
+      model: {
+        provider: "p",
+        id: "m",
+        inputs: ["text"] as const,
+        contextWindow: 64_000,
+        maxOutputTokens: 512,
+      },
       limits: { modelFileBytes: 100_000, modelCallBytes: 100_000, chunkBytes: 32_768 },
       async read() {
         return {
@@ -1012,7 +1038,8 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
     expect(JSON.stringify(seen[2]!.prompt)).not.toContain("turn_thought_1");
 
     // Replay Turn 3 checkpoint with a fresh host call check using existing host (deterministic).
-    const state3 = (t3 as { result: { state: { promptGc?: { coldBefore?: number } } } }).result.state;
+    const state3 = (t3 as { result: { state: { promptGc?: { coldBefore?: number } } } }).result
+      .state;
     expect(state3.promptGc?.coldBefore).toBeGreaterThan(0);
 
     // Subsequent warm Turn 4 (+10s) retains the exact collapsed prefix from Turn 3 without re-expanding.
@@ -1042,7 +1069,7 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
       .tools({ name: "job", inputSchema: z.object({ n: z.number() }), execute: async () => "ok" })
       .build();
 
-    const configuration = describePartsConfiguration(built.parts);
+    const configuration = describePartsConfiguration(definitionFor(built).parts);
     const pinned = ["<memory-index>keep postgres 5491</memory-index>"];
     const transcript: TranscriptEntry[] = [
       input("t1", "first task with DB_PORT=5491"),
@@ -1064,7 +1091,9 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
       invoke: async (call, ctx) => {
         calls.push(call);
         ids.push(ctx.invocationId);
-        return { output: [{ type: "text", text: "## Anchored Facts & Constraints\n- DB_PORT=5491" }] };
+        return {
+          output: [{ type: "text", text: "## Anchored Facts & Constraints\n- DB_PORT=5491" }],
+        };
       },
       signal: new AbortController().signal,
       config: { ...DEFAULT_COMPACTION_CONFIG, keepTokens: 200 },
@@ -1078,7 +1107,10 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.tools.map((t) => t.name)).toEqual(["job"]);
     expect(calls[0]!.prompt[0]).toMatchObject({ kind: "instructions" });
-    expect(calls[0]!.prompt[1]).toMatchObject({ kind: "context", content: [{ type: "text", text: pinned[0] }] });
+    expect(calls[0]!.prompt[1]).toMatchObject({
+      kind: "context",
+      content: [{ type: "text", text: pinned[0] }],
+    });
     const lastUser = calls[0]!.prompt.at(-1)!;
     const summaryAsk = lastUser.content.map((p) => ("text" in p ? p.text : "")).join("");
     expect(summaryAsk).toContain("## Anchored Facts & Constraints");
@@ -1100,7 +1132,9 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
         if (fbCalls.length === 1) {
           return { output: [{ type: "tool-call", id: "bad", name: "job", args: { n: 1 } }] };
         }
-        return { output: [{ type: "text", text: "## Anchored Facts & Constraints\n- fallback ok" }] };
+        return {
+          output: [{ type: "text", text: "## Anchored Facts & Constraints\n- fallback ok" }],
+        };
       },
       signal: new AbortController().signal,
       config: { ...DEFAULT_COMPACTION_CONFIG, keepTokens: 200 },
@@ -1110,7 +1144,10 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
         configuration,
       },
     });
-    expect(fallbackOut?.[0]).toMatchObject({ kind: "compaction", summary: "## Anchored Facts & Constraints\n- fallback ok" });
+    expect(fallbackOut?.[0]).toMatchObject({
+      kind: "compaction",
+      summary: "## Anchored Facts & Constraints\n- fallback ok",
+    });
     expect(fbCalls).toHaveLength(2);
     expect(fbCalls[0]!.tools.map((t) => t.name)).toEqual(["job"]);
     expect(fbCalls[1]!.tools).toEqual([]);
@@ -1152,12 +1189,18 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
     const wrappedHost: DurableHost = {
       async resolveEffect(effect) {
         if (effect.kind === "tool")
-          return { status: "completed", outcome: { value: { kind: "completed", output: text(1_200, "r") } } };
+          return {
+            status: "completed",
+            outcome: { value: { kind: "completed", output: text(1_200, "r") } },
+          };
         const call = effect.input as ModelCall;
         const compaction = String(effect.context.invocationId).startsWith("compaction-");
         preCalls.push({ compaction, call });
         if (compaction)
-          return { status: "completed", outcome: { value: { output: [{ type: "text", text: "summary" }] } } };
+          return {
+            status: "completed",
+            outcome: { value: { output: [{ type: "text", text: "summary" }] } },
+          };
         const idx = steps++;
         const tokens = Math.ceil(JSON.stringify(call.prompt).length / 4);
         return {
@@ -1189,7 +1232,12 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
         state: {
           version: 1,
           agentId: "durable-prefix",
-          manifestHash: createDurableCheckpoint({ manifest, sessionId: "s-durable-pfx", turnId: "t1", input: "go" }).manifestHash,
+          manifestHash: createDurableCheckpoint({
+            manifest,
+            sessionId: "s-durable-pfx",
+            turnId: "t1",
+            input: "go",
+          }).manifestHash,
           executionId: "s-durable-pfx",
           revision: 0,
           turnCount: 0,
@@ -1201,7 +1249,9 @@ describe("cold-cache GC, observation masking, and prefix-shared compaction", () 
       }),
       host: wrappedHost,
       pinned: ["<memory-index>keep</memory-index>"],
-      loop: loopConfigOf({ compaction: { threshold: 2_500, keepTokens: 600, maskThreshold: undefined } }),
+      loop: loopConfigOf({
+        compaction: { threshold: 2_500, keepTokens: 600, maskThreshold: undefined },
+      }),
     });
     expect(result.status).toBe("completed");
     const firstCompactIdx = preCalls.findIndex((c) => c.compaction);

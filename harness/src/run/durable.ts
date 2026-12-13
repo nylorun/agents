@@ -28,7 +28,7 @@ import type { AgentRef, ModelAdapter } from "@nylorun/core/define";
 import type { DelegationHost } from "../loop/delegation.js";
 import type { AgentDefinition } from "../definition/agent-definition.js";
 import { AgentManifestSchema, checkMemoryCall } from "@nylorun/core/contracts";
-import { agentFrom, withStoredHttpTarget } from "@nylorun/core/define";
+import { agentFrom, isModelFailureOutcome, withStoredHttpTarget } from "@nylorun/core/define";
 import { TOOL_CALL_TOOL } from "../tools/tool-search.js";
 import type { McpToolSet } from "../tools/mcp.js";
 import { definitionFor } from "../definition/agent-definition.js";
@@ -55,6 +55,8 @@ export interface DurableCheckpoint {
   readonly input: ExecutionInput;
   readonly state?: ExecutionState;
   readonly info?: JsonObject;
+  /** Turn start timestamp (ms since epoch) supplied by the host for idle cache GC. */
+  readonly startedAt?: number;
 }
 export interface HostEffect {
   readonly effectId: string;
@@ -135,6 +137,7 @@ export function createDurableCheckpoint(input: {
   state?: ExecutionState;
   info?: JsonObject;
   segment?: number;
+  startedAt?: number;
 }): DurableCheckpoint {
   AgentManifestSchema.parse(input.manifest);
   return {
@@ -147,6 +150,7 @@ export function createDurableCheckpoint(input: {
     input: input.input,
     ...(input.state ? { state: input.state } : {}),
     ...(input.info ? { info: input.info } : {}),
+    ...(input.startedAt === undefined ? {} : { startedAt: input.startedAt }),
   };
 }
 /** Deterministic reconstruction uses individually journaled effects, never a replayable whole loop.
@@ -380,16 +384,13 @@ export async function runDurable(options: {
       }),
     );
   };
-  /** The root agent's summary calls, in the order they were made: a compaction edit names them. */
+  /** The root agent's summary calls, in the order they completed: a compaction edit names them. */
   const summaries: string[] = [];
   const modelCall =
     (ref?: AgentRef): ModelAdapter =>
     async (call, ctx) => {
       const identity = scoped(ref, ctx.invocationId);
-      // A compaction of an agent used as a tool lives in our state, not the session's transcript.
-      if (ctx.compaction && !ref)
-        summaries.push(effectIdOf(checkpoint.turnId, checkpoint.segment, "model", identity));
-      return (
+      const outcome = (
         await effect(
           "model",
           call,
@@ -402,6 +403,10 @@ export async function runDurable(options: {
           },
         )
       ).value as any;
+      // Only successful root summary calls belong in the transcript's compaction edit.
+      if (ctx.compaction && !ref && !isModelFailureOutcome(outcome))
+        summaries.push(effectIdOf(checkpoint.turnId, checkpoint.segment, "model", identity));
+      return outcome;
     };
   const delegation: DelegationHost = {
     child: (delegate, ref) => ({
@@ -499,6 +504,7 @@ export async function runDurable(options: {
           ...(options.yieldAfter ? { yieldAfter: options.yieldAfter } : {}),
           ...(options.loop ? { loop: options.loop } : {}),
           ...(options.pinned !== undefined ? { pinnedAfterCompaction: options.pinned } : {}),
+          ...(checkpoint.startedAt !== undefined ? { nowMs: checkpoint.startedAt } : {}),
         },
       ),
     );

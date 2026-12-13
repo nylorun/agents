@@ -860,7 +860,12 @@ describe("projectModelCall reasoning scope and producers", () => {
     const files = await representFiles(live, context);
     const call = projectModelCall(req, files, true, { promptGc: { coldBefore: 3 } });
 
-    expect(call.prompt.map((p) => p.kind)).toEqual(["message", "message", "tool-result", "message"]);
+    expect(call.prompt.map((p) => p.kind)).toEqual([
+      "message",
+      "message",
+      "tool-result",
+      "message",
+    ]);
     expect(JSON.stringify(call.prompt[0])).toContain("af_old v1");
     expect(JSON.stringify(call.prompt[0])).not.toContain("content:af_old");
     expect(JSON.stringify(call.prompt[1])).not.toContain("ephemeral turn thought");
@@ -874,7 +879,11 @@ describe("projectModelCall reasoning scope and producers", () => {
   it("masks large completed tool outputs before maskedBefore while preserving artifact lines, failures, and prose", () => {
     const bigText = "ROW_DATA ".repeat(120);
     const transcript = [
-      { kind: "input" as const, turnId: "t1", event: { kind: "user-message" as const, text: "Check" } },
+      {
+        kind: "input" as const,
+        turnId: "t1",
+        event: { kind: "user-message" as const, text: "Check" },
+      },
       {
         kind: "candidate" as const,
         turnId: "t1",
@@ -919,7 +928,11 @@ describe("projectModelCall reasoning scope and producers", () => {
           },
         ],
       },
-      { kind: "input" as const, turnId: "t2", event: { kind: "user-message" as const, text: "Latest" } },
+      {
+        kind: "input" as const,
+        turnId: "t2",
+        event: { kind: "user-message" as const, text: "Latest" },
+      },
       {
         kind: "tool-results" as const,
         turnId: "t2",

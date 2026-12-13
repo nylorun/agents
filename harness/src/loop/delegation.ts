@@ -75,6 +75,8 @@ export interface ExecuteInternals {
    * the segment keep the pinned blocks and the next segment does not bust the cache prefix.
    */
   readonly pinnedAfterCompaction?: readonly string[];
+  /** Turn start timestamp (ms since epoch) for deterministic cold-cache expiry checks. */
+  readonly nowMs?: number;
 }
 
 /** Codes are curated: a child's provider error bodies never reach the parent's context. */

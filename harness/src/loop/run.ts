@@ -2,8 +2,16 @@ import { HostSuspension } from "./host-suspension.js";
 import type { AgentDefinition } from "../definition/agent-definition.js";
 import type { ExecutionSnapshot } from "./step/runtime.js";
 import { HarnessError, isHarnessError } from "@nylorun/core/define";
-import { runStep } from "./step/run.js";
-import { compact, compactionLimit, contextBudget, estimateTokens } from "./compaction/index.js";
+import { describePartsConfiguration, runStep } from "./step/run.js";
+import {
+  compact,
+  compactionLimit,
+  contextBudget,
+  estimateTokens,
+  maskLimit,
+  planColdCacheGc,
+  planObservationMask,
+} from "./compaction/index.js";
 import type { ExecutionInput, RunOptions, RunResult, SavedToolCall } from "../types/execution.js";
 import { normalizeInput } from "./state.js";
 import type { InputEvent } from "@nylorun/core/define";
@@ -61,6 +69,19 @@ export async function execute(
       trigger: "threshold" | "overflow" | "agent_changed",
       stepId: string,
     ): Promise<boolean> => {
+      let prefix;
+      try {
+        const configuration = describePartsConfiguration(agent.parts);
+        prefix = {
+          instructions: Object.freeze(configuration.instructions.map((item) => item.text)),
+          ...(invocation.state.pinned?.length ? { pinned: invocation.state.pinned } : {}),
+          configuration,
+          ...(agent.output === undefined ? {} : { outputSchema: agent.output.schema.jsonSchema }),
+          ...(invocation.state.promptGc ? { promptGc: invocation.state.promptGc } : {}),
+        };
+      } catch {
+        prefix = undefined;
+      }
       const next = await compact({
         transcript: invocation.state.transcript,
         executionId: invocation.state.executionId,
@@ -69,6 +90,7 @@ export async function execute(
         trigger,
         budget: contextBudget(invocation.state.transcript, options.model, compaction),
         ...(options.files === undefined ? {} : { files: options.files }),
+        ...(prefix === undefined ? {} : { prefix }),
         invoke: options.onModelCall,
         signal,
         // A move to another version keeps none of the old version's steps verbatim: only the
@@ -76,10 +98,11 @@ export async function execute(
         config: trigger === "agent_changed" ? { ...compaction, keepTokens: 1 } : compaction,
       });
       if (!next) return false;
-      // Refresh pinned text synchronously at the compaction boundary so later steps in this
-      // segment retain it and the next segment keeps the same prompt prefix.
+      // Refresh pinned text synchronously at the compaction boundary and clear obsolete cleanup
+      // indices so later steps and segments retain a stable prefix.
+      const { promptGc: _clearedGc, ...restState } = invocation.state;
       invocation.state = {
-        ...invocation.state,
+        ...restState,
         ...(internals.pinnedAfterCompaction !== undefined
           ? { pinned: [...internals.pinnedAfterCompaction] }
           : {}),
@@ -113,8 +136,24 @@ export async function execute(
       stepNumber = 1;
       if (input.kind === "messages") arrivals = input.events;
       else if (input.kind !== "continue" && input.kind !== "settle") arrivals = [input];
+      let nextPromptGc = invocation.state.promptGc;
+      if (
+        internals.nowMs !== undefined &&
+        invocation.state.lastModelCallAt !== undefined &&
+        compaction.coldCacheGcMs > 0 &&
+        internals.nowMs - invocation.state.lastModelCallAt >= compaction.coldCacheGcMs
+      ) {
+        const coldPlan = planColdCacheGc(
+          invocation.state.transcript,
+          options.files,
+          nextPromptGc?.coldBefore,
+          compaction,
+        );
+        if (coldPlan) nextPromptGc = { ...(nextPromptGc ?? {}), ...coldPlan };
+      }
       invocation.state = {
         ...invocation.state,
+        ...(nextPromptGc ? { promptGc: nextPromptGc } : {}),
         status: "active",
         turnCount: invocation.state.turnCount + 1,
         transcript: [
@@ -168,6 +207,13 @@ export async function execute(
       // sets a lower one, before it is sent.
       const budget = contextBudget(invocation.state.transcript, options.model, compaction);
       const limit = compactionLimit(budget, compaction);
+      let estimated = estimateTokens(
+        invocation.state.transcript,
+        turnId,
+        options.files,
+        compaction,
+        invocation.state.promptGc,
+      );
       // The session moved to another version at this turn's start: its first step starts from a
       // summary of the history, whatever its size.
       if (
@@ -176,11 +222,33 @@ export async function execute(
         invocation.state.transcript.some((entry) => entry.turnId !== turnId)
       )
         await compactHistory(internals.compactFirst, stepId);
-      else if (
-        limit !== undefined &&
-        estimateTokens(invocation.state.transcript, turnId, options.files, compaction) > limit
-      )
-        await compactHistory("threshold", stepId);
+      else {
+        const mLimit = maskLimit(limit, compaction);
+        if (mLimit !== undefined && limit !== undefined && estimated > mLimit) {
+          const maskPlan = planObservationMask(
+            invocation.state.transcript,
+            turnId,
+            invocation.state.promptGc?.maskedBefore,
+            limit,
+            compaction,
+          );
+          if (maskPlan) {
+            invocation.state = {
+              ...invocation.state,
+              promptGc: { ...(invocation.state.promptGc ?? {}), ...maskPlan },
+            };
+            await record();
+            estimated = estimateTokens(
+              invocation.state.transcript,
+              turnId,
+              options.files,
+              compaction,
+              invocation.state.promptGc,
+            );
+          }
+        }
+        if (limit !== undefined && estimated > limit) await compactHistory("threshold", stepId);
+      }
       const snapshot: ExecutionSnapshot = {
         id: invocation.state.executionId,
         status: "running",
@@ -188,6 +256,7 @@ export async function execute(
         turnCount: invocation.state.turnCount,
         transcript: invocation.state.transcript,
         ...(invocation.state.pinned ? { pinned: invocation.state.pinned } : {}),
+        ...(invocation.state.promptGc ? { promptGc: invocation.state.promptGc } : {}),
       };
       const result = await runStep({
         agent: {
@@ -209,6 +278,7 @@ export async function execute(
         info: options.info,
         observe,
         output: agent.output,
+        maskMinToolChars: compaction.maskMinToolChars,
       });
       signal.throwIfAborted();
       // The prompt did not fit: compact once and ask again with the same inputs.
@@ -225,6 +295,7 @@ export async function execute(
       if (candidate) {
         invocation.state = {
           ...invocation.state,
+          ...(internals.nowMs === undefined ? {} : { lastModelCallAt: internals.nowMs }),
           transcript: [
             ...invocation.state.transcript,
             { kind: "candidate", turnId, stepId, candidate },

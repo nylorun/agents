@@ -6,10 +6,12 @@
  * `pi-agent-core` (MIT, Copyright (c) Earendil Works), rewritten for Nylorun's transcript.
  */
 import type {
+  JsonObject,
   JsonValue,
   ModelAdapter,
   ModelCall,
   ModelCandidate,
+  ModelConfigurationSnapshot,
   ModelRequest,
   PromptItem,
   TranscriptCompactionEntry,
@@ -18,10 +20,27 @@ import type {
 import { HarnessError, isModelFailureOutcome, mediaReferenceOf } from "@nylorun/core/define";
 import { isText, modelInputOf } from "@nylorun/core/contracts";
 import type { ModelDescriptor } from "@nylorun/core/harness-api";
-import { fileKeyOf, fileView, mediaReferenceLine, type FileViewContext } from "../model/files.js";
+import {
+  fileKeyOf,
+  fileView,
+  mediaReferenceLine,
+  representFiles,
+  type FileContext,
+  type FileViewContext,
+} from "../model/files.js";
+import { liveFilesOf, projectModelCall } from "../model/project.js";
 import { DEFAULT_COMPACTION_CONFIG, type CompactionConfig } from "./config.js";
+import { maskedToolOutput, type PromptGcState } from "./mask.js";
 
 export { DEFAULT_COMPACTION_CONFIG, compactionConfigOf, type CompactionConfig } from "./config.js";
+export {
+  findMaskCutoff,
+  maskLimit,
+  maskedToolOutput,
+  planColdCacheGc,
+  planObservationMask,
+  type PromptGcState,
+} from "./mask.js";
 
 export interface ContextBudget {
   readonly contextWindow: number;
@@ -77,7 +96,8 @@ export function compactionLimit(
 /**
  * Tokens the next prompt needs: the last reported usage, which already counts the
  * instructions, tools and everything before it (including inline files up to that call),
- * plus an estimate of what came after (counting each unseen artifact version once). When
+ * plus an estimate of what came after (counting each unseen artifact version once), adjusted
+ * for cold-cache collapse or batched observation masking applied since the last report. When
  * `turnId` is omitted, only text entry sizes are summed without file content overhead.
  */
 export function estimateTokens(
@@ -85,12 +105,16 @@ export function estimateTokens(
   turnId?: string,
   files?: FileViewContext,
   config: CompactionConfig = DEFAULT_COMPACTION_CONFIG,
+  promptGc?: PromptGcState,
 ): number {
   const seen = new Set<string>();
   const includeFiles = turnId !== undefined;
-  const tokens = (item: TranscriptEntry) => entryTokens(item, config);
-  const live = (item: TranscriptEntry) =>
-    includeFiles ? unseenFilesTokens(item, files, config, seen) : 0;
+  const coldBefore = Math.max(0, promptGc?.coldBefore ?? 0);
+  const maskedBefore = Math.max(0, promptGc?.maskedBefore ?? 0);
+  const tokens = (item: TranscriptEntry, index: number) =>
+    entryTokensWithGc(item, index, config, maskedBefore);
+  const live = (item: TranscriptEntry, index: number) =>
+    includeFiles && index >= coldBefore ? unseenFilesTokens(item, files, config, seen) : 0;
   for (let index = transcript.length - 1; index >= 0; index--) {
     const entry = transcript[index]!;
     if (entry.kind !== "candidate" || !entry.candidate.usage) continue;
@@ -103,15 +127,46 @@ export function estimateTokens(
         (usage.outputTokens ?? 0);
     if (reported <= 0) continue;
     if (includeFiles) {
-      for (let i = 0; i <= index; i++) recordSeenFiles(transcript[i]!, seen);
+      for (let i = coldBefore; i <= index; i++) recordSeenFiles(transcript[i]!, seen);
     }
-    return Math.max(
-      0,
-      reported +
-        transcript.slice(index + 1).reduce((sum, item) => sum + tokens(item) + live(item), 0),
-    );
+    const gcReduction =
+      (promptGc?.coldAppliedAt !== undefined && index < promptGc.coldAppliedAt
+        ? (promptGc.coldSavedTokens ?? 0)
+        : 0) +
+      (promptGc?.maskedAppliedAt !== undefined && index < promptGc.maskedAppliedAt
+        ? (promptGc.maskedSavedTokens ?? 0)
+        : 0);
+    let tail = 0;
+    for (let i = index + 1; i < transcript.length; i++) {
+      const item = transcript[i]!;
+      tail += tokens(item, i) + live(item, i);
+    }
+    return Math.max(0, reported - gcReduction + tail);
   }
-  return transcript.reduce((sum, item) => sum + tokens(item) + live(item), 0);
+  let total = 0;
+  for (let i = 0; i < transcript.length; i++) {
+    const item = transcript[i]!;
+    total += tokens(item, i) + live(item, i);
+  }
+  return total;
+}
+
+function entryTokensWithGc(
+  entry: TranscriptEntry,
+  index: number,
+  config: CompactionConfig,
+  maskedBefore: number,
+): number {
+  if (index >= maskedBefore || entry.kind !== "tool-results") return entryTokens(entry, config);
+  const maskedEntry: TranscriptEntry = {
+    ...entry,
+    results: entry.results.map((result) =>
+      result.kind === "completed"
+        ? { ...result, output: maskedToolOutput(result, config.maskMinToolChars).output }
+        : result,
+    ),
+  };
+  return entryTokens(maskedEntry, config);
 }
 
 function recordSeenFiles(entry: TranscriptEntry, seen: Set<string>): void {
@@ -202,6 +257,14 @@ export function findCut(
   return cut;
 }
 
+export interface CompactionPrefix {
+  readonly instructions: readonly string[];
+  readonly pinned?: readonly string[];
+  readonly configuration: ModelConfigurationSnapshot;
+  readonly outputSchema?: JsonObject;
+  readonly promptGc?: PromptGcState;
+}
+
 export interface CompactionInput {
   readonly transcript: readonly TranscriptEntry[];
   readonly executionId: string;
@@ -209,8 +272,10 @@ export interface CompactionInput {
   readonly stepId: string;
   readonly trigger: "threshold" | "overflow" | "agent_changed";
   readonly budget: ContextBudget | undefined;
-  /** How the turn's files reach the model, for the estimate (`fileView`). */
-  readonly files?: FileViewContext;
+  /** How the turn's files reach the model, for the estimate (`fileView`) and prefix reads. */
+  readonly files?: FileContext | FileViewContext;
+  /** Parent prompt parts when sharing the warm KV cache prefix on compaction. */
+  readonly prefix?: CompactionPrefix;
   readonly invoke: ModelAdapter;
   readonly signal: AbortSignal;
   /** The harness's configuration of compaction. Default `DEFAULT_COMPACTION_CONFIG`. */
@@ -229,7 +294,13 @@ export async function compact(
   const config = input.config ?? DEFAULT_COMPACTION_CONFIG;
   // An agent without `read_artifact` is offered it in no line, a summary's either.
   const readable = input.files?.artifactReads !== false;
-  const tokensBefore = estimateTokens(transcript, input.turnId, input.files, config);
+  const tokensBefore = estimateTokens(
+    transcript,
+    input.turnId,
+    input.files,
+    config,
+    input.prefix?.promptGc,
+  );
   const window = input.budget?.contextWindow ?? tokensBefore;
   const keepTokens = Math.max(
     1,
@@ -274,13 +345,64 @@ export async function compact(
   const chunks = chunked(older, chunkTokens, config);
   // A step can compact before its call and again after an overflow; each is its own effect.
   const base = `compaction-${input.stepId}${input.trigger === "overflow" ? "-overflow" : ""}`;
-  let summary = previous?.summary;
-  for (const [index, chunk] of chunks.entries()) {
-    const outcome = await input.invoke(
-      summaryCall(input, chunk, summary, maxOutputTokens, config.clipChars),
-      {
-        request: summaryRequest(input),
-        invocationId: index === 0 ? base : `${base}-${index}`,
+  let summary: string | undefined;
+  let attemptedPrefix = false;
+  if (input.prefix !== undefined && input.trigger !== "overflow" && chunks.length === 1) {
+    const prefixTranscript = transcript.slice(0, cut);
+    const prefixRequest: ModelRequest = Object.freeze({
+      executionId: input.executionId,
+      turnId: input.turnId,
+      stepId: input.stepId,
+      configuration: input.prefix.configuration,
+      instructions: Object.freeze([...input.prefix.instructions]),
+      ...(input.prefix.pinned?.length ? { pinned: Object.freeze([...input.prefix.pinned]) } : {}),
+      ...(input.prefix.outputSchema === undefined
+        ? {}
+        : { outputSchema: input.prefix.outputSchema }),
+      context: Object.freeze({ items: Object.freeze([]), contributors: Object.freeze([]) }),
+      transcript: Object.freeze([...prefixTranscript]),
+      arrivals: Object.freeze([]),
+      toolResults: Object.freeze([]),
+      tools: input.prefix.configuration.tools,
+    });
+    const represented =
+      input.files && "read" in input.files
+        ? await representFiles(
+            liveFilesOf(prefixRequest, readable, { promptGc: input.prefix.promptGc }),
+            input.files,
+            input.signal,
+          )
+        : undefined;
+    const baseCall = projectModelCall(prefixRequest, represented, readable, {
+      promptGc: input.prefix.promptGc,
+      maskMinToolChars: config.maskMinToolChars,
+      omitPlanReminder: true,
+    });
+    const askText = `${PREFIX_INSTRUCTION}\n\n${FORMAT}`;
+    const estTokens = Math.ceil(
+      (JSON.stringify(baseCall.prompt).length + askText.length) / config.charsPerToken,
+    );
+    const ceiling = input.budget
+      ? input.budget.contextWindow - reserve - config.summaryOverheadTokens
+      : Number.POSITIVE_INFINITY;
+    if (!endsWithToolCall(baseCall.prompt) && estTokens <= ceiling) {
+      attemptedPrefix = true;
+      const prefixCall: ModelCall = {
+        prompt: Object.freeze([
+          ...baseCall.prompt,
+          Object.freeze({
+            kind: "message" as const,
+            role: "user" as const,
+            content: Object.freeze([Object.freeze({ type: "text" as const, text: askText })]),
+          }),
+        ]),
+        tools: baseCall.tools,
+        model: { ...(baseCall.model ?? {}), controls: { maxOutputTokens } },
+        executionId: input.executionId,
+      };
+      const outcome = await input.invoke(prefixCall, {
+        request: prefixRequest,
+        invocationId: base,
         signal: input.signal,
         compaction: {
           trigger: input.trigger,
@@ -288,19 +410,49 @@ export async function compact(
           keptTokens,
         },
         reportPreparedCall() {},
-      },
-    );
-    if (isModelFailureOutcome(outcome))
-      throw new HarnessError(
-        `model.${outcome.code}`,
-        `Compacting the conversation failed: ${outcome.message}`,
+      });
+      if (isModelFailureOutcome(outcome)) {
+        if (outcome.code !== "context_overflow")
+          throw new HarnessError(
+            `model.${outcome.code}`,
+            `Compacting the conversation failed: ${outcome.message}`,
+          );
+      } else {
+        const text = summaryText(outcome).trim();
+        if (text) summary = text;
+      }
+    }
+  }
+  if (!summary) {
+    const fallbackBase = attemptedPrefix ? `${base}-fallback` : base;
+    summary = previous?.summary;
+    for (const [index, chunk] of chunks.entries()) {
+      const outcome = await input.invoke(
+        summaryCall(input, chunk, summary, maxOutputTokens, config.clipChars),
+        {
+          request: summaryRequest(input),
+          invocationId: index === 0 ? fallbackBase : `${fallbackBase}-${index}`,
+          signal: input.signal,
+          compaction: {
+            trigger: input.trigger,
+            tokensBefore,
+            keptTokens,
+          },
+          reportPreparedCall() {},
+        },
       );
-    summary = summaryText(outcome).trim();
-    if (!summary)
-      throw new HarnessError(
-        "model.invalid_output",
-        "Compacting the conversation failed: the model returned an empty summary.",
-      );
+      if (isModelFailureOutcome(outcome))
+        throw new HarnessError(
+          `model.${outcome.code}`,
+          `Compacting the conversation failed: ${outcome.message}`,
+        );
+      summary = summaryText(outcome).trim();
+      if (!summary)
+        throw new HarnessError(
+          "model.invalid_output",
+          "Compacting the conversation failed: the model returned an empty summary.",
+        );
+    }
   }
   if (!summary)
     throw new HarnessError(
@@ -318,6 +470,15 @@ export async function compact(
     ...(files.length > 0 ? { files } : {}),
   };
   return Object.freeze([Object.freeze(entry), ...tail]);
+}
+
+function endsWithToolCall(prompt: readonly PromptItem[]): boolean {
+  const last = prompt.at(-1);
+  return (
+    last?.kind === "message" &&
+    last.role === "assistant" &&
+    last.content.some((part) => part.type === "tool-call")
+  );
 }
 
 /** How a compaction entry reaches the model: a user message ahead of the kept tail. */
@@ -338,15 +499,19 @@ const SYSTEM = [
   "Do not invent anything and do not continue the task yourself.",
 ].join(" ");
 
+const PREFIX_INSTRUCTION = [
+  "STOP: Context compaction is required now. Do NOT invoke any tools and do NOT continue or answer the user's task.",
+  "Output ONLY a concise plain-text conversation summary covering the conversation above so the agent can continue with a shorter context.",
+].join(" ");
+
 const FORMAT = [
-  "Write the summary with these sections, leaving out a section that has nothing:",
-  "## Goal",
-  "## Constraints and preferences",
-  "## Progress",
-  "## Key decisions",
-  "## Next steps",
-  "## Critical context",
-  "If a previous summary is given, merge it with the new conversation into one summary.",
+  "Write the summary with these two sections, keeping exact names, identifiers, paths, numbers, URLs, constraints, and open requirements verbatim:",
+  "## Anchored Facts & Constraints",
+  "## Recent Progress & Next Steps",
+  "### Progress",
+  "### Next steps",
+  "### Critical context",
+  "If a previous summary is given, merge it with the new conversation into one summary without dropping earlier anchored facts.",
 ].join("\n");
 
 /** Consecutive runs of entries whose summarizer input stays under `limit` tokens. */

@@ -380,6 +380,8 @@ export interface TenantContext {
   readonly sweepHooks: ReadonlySet<() => Promise<void>>;
   /** Adds a sweep callback. Returns a function that removes it. */
   onSweep(hook: () => Promise<void>): () => void;
+  /** Clock function (ms since epoch) stamped on new turn checkpoints; defaults to `Date.now`. */
+  readonly turnClock?: () => number;
 }
 
 /**

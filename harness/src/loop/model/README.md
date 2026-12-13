@@ -4,7 +4,7 @@ Turns the engine's request into the call the model receives, and the model's rep
 
 ## Interface
 
-- `projectModelCall`, `liveFilesOf`, `schemaInstruction` (`project.ts`): the call to make, the files it carries, and the instruction an output schema adds.
+- `projectModelCall`, `liveFilesOf`, `schemaInstruction`, `ProjectModelCallOptions` (`project.ts`): the call to make, the files it carries, and the instruction an output schema adds.
 - `representFiles`, `fileView`, `fileBlock`, `fileNote`, `mediaReferenceLine`, `fileKeyOf`, `FileContext`, `FileViewContext`, `FileView`, `FilePart`, `FileChunk`, `LiveFile`, `FILES_MESSAGE_HEADER`, `MODEL_CALL_TOOL_MEDIA` (`files.ts`).
 - `structuredAnswer`, `parseJsonWithRepair`, `repairJson`, `withoutCodeFence` (`json-answer.ts`): the answer to an output schema, parsed.
 - `normalizeDirective`, `normalizeCandidate`, `sameDirective`, `textFromOutput` (`normalize.ts`): a model's directive checked, compared and read for its text.
@@ -18,7 +18,8 @@ Turns the engine's request into the call the model receives, and the model's rep
 - A fenced answer, or JSON with a fault in it, is repaired before it is parsed (`json-answer.ts`, `parseJsonWithRepair`).
 - The plan reminder is derived from the request alone and never written to the transcript, and names the plan tool as the model sees it: `update_plan`, or `nylorun__update_plan` for an agent that takes the Runtime's plugins (`plan-reminder.ts`, `planReminder`).
 - One call carries at most `MODEL_CALL_TOOL_MEDIA` (6) files from tool results as media; past that the oldest go as a note that `read_artifact` brings back, and a person's own files are never capped (`files.ts`).
-- Input metadata context, appended pinned blocks, and provider-metadata reasoning stay anchored across warm turns until compaction so earlier prompt items remain byte-identical (`project.ts`).
+- Input metadata context, appended pinned blocks, and provider-metadata reasoning stay anchored across warm turns until compaction or cold-cache collapse so earlier prompt items remain byte-identical (`project.ts`).
+- Entries before `promptGc.coldBefore` collapse files to reference stubs and drop turn-scoped reasoning while later re-attachments inline cleanly; completed tool results before `promptGc.maskedBefore` swap large payloads for deterministic stubs (`project.ts`).
 
 ## Side effects
 

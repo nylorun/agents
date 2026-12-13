@@ -21,6 +21,7 @@
 - An effect the host leaves `pending` or `uncertain` ends the segment as `waiting` or `uncertain`; the resumed segment reads recorded outcomes and never runs an effect twice (`durable.ts`).
 - No continuation survives a suspension: the checkpoint is the segment's start and the host's journal is the rest (`durable.ts`).
 - Pinned text stays untouched at the head of the conversation across warm turns so the prompt prefix never mutates, refreshes synchronously at compaction boundaries, and changed memory indexes or person-started skill catalogs on `refreshPinned` / `metadata.skill` append at the turn's input (`durable.ts`).
+- Checkpoints may stamp `startedAt` so idle-gap prompt cache cleanup replays deterministically across durable segments (`durable.ts`).
 - Skill calls for agents with `disableModelInvocation` skills are checked before emitting host effects (`durable.ts`).
 - An author's code tool names no `target`, and an HTTP tool of a manifest saved before names `http`: the record fails either call to the model, saying why (`durable.ts`).
 - `yieldAfter` ends the segment at a step or millisecond count and the result is `yielded` (`durable.ts`).

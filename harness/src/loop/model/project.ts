@@ -14,6 +14,7 @@ import type { ToolResult } from "@nylorun/core/define";
 import { copyJson, freezeGraph } from "@nylorun/core/define";
 import { outputSchemaInstruction } from "@nylorun/core/engine";
 import { summaryPrompt } from "../compaction/index.js";
+import { maskedToolOutput, type PromptGcState } from "../compaction/mask.js";
 import { contextItemsOf } from "../step/step-context.js";
 import { planReminder } from "./plan-reminder.js";
 import {
@@ -24,21 +25,31 @@ import {
   type LiveFile,
 } from "./files.js";
 
+export interface ProjectModelCallOptions {
+  readonly promptGc?: PromptGcState;
+  readonly maskMinToolChars?: number;
+  readonly omitPlanReminder?: boolean;
+}
+
 /**
  * The model call for `request`. Files appear anchored inside their introducing entries
  * across warm turns so earlier prompt items remain unchanged until compaction or cache expiry:
  * an uploaded file sits inline inside its user message (reference line first, then its
  * representation on first occurrence), text and note files from tools sit inside the tool result,
  * and native tool media sit in one user message anchored directly after that tool-results entry.
- * Input metadata context and appended pinned blocks stay anchored directly after their introducing
- * message. `readable` false for an agent without `read_artifact`: no reference line offers it.
+ * Entries before `promptGc.coldBefore` collapse files to reference stubs and drop turn-scoped
+ * reasoning; entries before `promptGc.maskedBefore` replace large completed tool outputs with stubs.
  */
 export function projectModelCall(
   request: ModelRequest,
   files?: ReadonlyMap<string, readonly PromptContentPart[]>,
   readable = true,
+  options?: ProjectModelCallOptions,
 ): ModelCall {
   const seenFiles = new Set<string>();
+  const coldBefore = options?.promptGc?.coldBefore ?? 0;
+  const maskedBefore = options?.promptGc?.maskedBefore ?? 0;
+  const maskMinToolChars = options?.maskMinToolChars ?? 600;
   const isMessageContext =
     request.context.items.length > 0 &&
     request.context.contributors.length > 0 &&
@@ -60,7 +71,13 @@ export function projectModelCall(
   const transcriptItems: PromptItem[] = [];
   for (let index = 0; index < request.transcript.length; index++) {
     const entry = request.transcript[index]!;
-    transcriptItems.push(...projectEntry(entry, files, seenFiles, readable));
+    transcriptItems.push(
+      ...projectEntry(entry, files, seenFiles, readable, {
+        collapsed: index < coldBefore,
+        masked: index < maskedBefore,
+        maskMinToolChars,
+      }),
+    );
     if (
       entry.kind === "input" &&
       (entry.event.kind === "user-message" || entry.event.kind === "interrupt")
@@ -99,7 +116,7 @@ export function projectModelCall(
       !(isMessageContext && projectedTurnInputContext)
         ? projectContext(request.context)
         : []),
-      ...projectPlanReminder(request),
+      ...(options?.omitPlanReminder ? [] : projectPlanReminder(request)),
     ]),
     tools: Object.freeze(
       request.configuration.tools.map((tool): ModelCallTool =>
@@ -116,16 +133,22 @@ export function projectModelCall(
 }
 
 /**
- * The files present in the current transcript window, in prompt order, once each: a user
- * message's media parts and the files its tool results returned.
+ * The files present in the current active transcript window (`index >= coldBefore`), in prompt
+ * order, once each: a user message's media parts and the files its tool results returned.
  */
-export function liveFilesOf(request: ModelRequest, readable = true): LiveFile[] {
+export function liveFilesOf(
+  request: ModelRequest,
+  readable = true,
+  options?: { readonly promptGc?: PromptGcState },
+): LiveFile[] {
   const live = new Map<string, LiveFile>();
   const add = (line: string, part: FilePart, origin: "uploaded" | "tool") => {
     const key = fileKeyOf(part);
     if (!live.has(key)) live.set(key, { key, line, part, origin });
   };
-  for (const entry of request.transcript) {
+  const coldBefore = Math.max(0, options?.promptGc?.coldBefore ?? 0);
+  for (let index = coldBefore; index < request.transcript.length; index++) {
+    const entry = request.transcript[index]!;
     if (entry.kind === "input") {
       const event = entry.event;
       if ((event.kind !== "user-message" && event.kind !== "interrupt") || !("content" in event))
@@ -216,6 +239,11 @@ function projectEntry(
   files: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
   seenFiles: Set<string>,
   readable: boolean,
+  gc: {
+    readonly collapsed: boolean;
+    readonly masked: boolean;
+    readonly maskMinToolChars: number;
+  },
 ): readonly PromptItem[] {
   if (entry.kind === "input") {
     if (entry.event.kind !== "user-message" && entry.event.kind !== "interrupt") return [];
@@ -228,6 +256,7 @@ function projectEntry(
             ? entry.event.content.flatMap((part): PromptContentPart[] => {
                 if (part.type === "text") return [textPart(part.text)];
                 const line = mediaReferenceLine(part, "uploaded", readable);
+                if (gc.collapsed) return [textPart(line)];
                 const key = fileKeyOf(part);
                 if (seenFiles.has(key)) return [textPart(line)];
                 seenFiles.add(key);
@@ -240,8 +269,15 @@ function projectEntry(
   if (entry.kind === "candidate") {
     const content = entry.candidate.output.flatMap((block): PromptContentPart[] => {
       if (block.type === "text") return [Object.freeze({ ...block })];
-      // Reasoning with provider metadata stays intact across warm turns until compaction.
-      if (block.type === "reasoning" && block.providerMetadata !== undefined)
+      // Reasoning with provider metadata stays intact across warm turns until compaction or cold cache expiry.
+      if (
+        block.type === "reasoning" &&
+        block.providerMetadata !== undefined &&
+        !(
+          gc.collapsed &&
+          (block.providerMetadata as { replay?: unknown } | undefined)?.replay === "turn"
+        )
+      )
         return [Object.freeze({ ...block })];
       if (block.type === "json") return [textPart(JSON.stringify(block.value))];
       if (block.type === "tool-call")
@@ -272,7 +308,7 @@ function projectEntry(
   if (entry.kind === "tool-results") {
     const attachedMedia: PromptContentPart[] = [];
     const items = entry.results.map((result) =>
-      projectToolResult(result, files, seenFiles, attachedMedia, readable),
+      projectToolResult(result, files, seenFiles, attachedMedia, readable, gc),
     );
     if (attachedMedia.length === 0) return items;
     return [
@@ -297,13 +333,22 @@ function projectToolResult(
   seenFiles: Set<string>,
   attachedMedia: PromptContentPart[],
   readable: boolean,
+  gc: {
+    readonly collapsed: boolean;
+    readonly masked: boolean;
+    readonly maskMinToolChars: number;
+  },
 ): PromptItem {
-  const content: PromptContentPart[] = [textPart(JSON.stringify(toolResultPayload(result)))];
+  const payload = gc.masked
+    ? toolResultPayload(result, gc.maskMinToolChars)
+    : toolResultPayload(result);
+  const content: PromptContentPart[] = [textPart(JSON.stringify(payload))];
   if (result.kind === "completed" && result.files) {
     for (const file of result.files) {
       const line = mediaReferenceLine(file, { tool: result.toolName }, readable);
-      const key = fileKeyOf(file);
       content.push(textPart(line));
+      if (gc.collapsed) continue;
+      const key = fileKeyOf(file);
       if (seenFiles.has(key)) continue;
       seenFiles.add(key);
       const represented = files?.get(key) ?? [mediaPart(file)];
@@ -320,8 +365,11 @@ function projectToolResult(
   });
 }
 
-function toolResultPayload(result: ToolResult): unknown {
-  if (result.kind === "completed") return result.output;
+function toolResultPayload(result: ToolResult, maskMinToolChars?: number): unknown {
+  if (result.kind === "completed")
+    return maskMinToolChars === undefined
+      ? result.output
+      : maskedToolOutput(result, maskMinToolChars).output;
   if (result.kind === "denied") return { kind: result.kind, reason: result.reason };
   return {
     kind: result.kind,

@@ -676,6 +676,7 @@ async function beginMessageTurn(
         : { kind: "messages", messages: messages.map((message) => message.input) }) as any,
       state: s.state,
       info: s.info,
+      startedAt: ctx.turnClock ? ctx.turnClock() : Date.now(),
     });
   }
   s.turnStartState = s.state;
