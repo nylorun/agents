@@ -13,11 +13,11 @@ import {
   type MetricData,
 } from "@opentelemetry/sdk-metrics";
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
   type ReadableSpan,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import { useTelemetry } from "../../src/telemetry/telemetry.js";
 
 /** A reader the test collects from when it asks. */
@@ -47,10 +47,10 @@ export function startTestTelemetry(options: { spans?: boolean } = {}): TestTelem
   const reader = new TestReader();
   const meterProvider = new MeterProvider({ readers: [reader] });
   const exporter = new InMemorySpanExporter();
-  let tracerProvider: BasicTracerProvider | undefined;
+  let tracerProvider: TracerProvider | undefined;
   let manager: AsyncLocalStorageContextManager | undefined;
   if (options.spans) {
-    tracerProvider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    tracerProvider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
     manager = new AsyncLocalStorageContextManager().enable();
     context.setGlobalContextManager(manager);
   }
