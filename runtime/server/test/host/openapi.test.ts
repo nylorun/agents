@@ -77,7 +77,7 @@ it("describes and groups the tags, every operation in one of them, in the order 
   expect(runtime["x-tagGroups"].map((group) => group.name)).toEqual([
     "Agents",
     "Sessions",
-    "Artifacts",
+    "Files",
     "Service",
   ]);
   // Agents are definitions, and each session owns its sandbox (protocol 21).

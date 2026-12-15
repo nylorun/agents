@@ -88,7 +88,7 @@ A harness learns these in `turn.start.limits` and must respect them. A
 | `toolAnswerBytes`   | An MCP tool's answer the Tool Gate keeps, and the tool call bodies it reads.                                                  | 8 MiB   | 32 MiB: half a Harness API frame                               |
 | `harnessStateBytes` | A custom harness's state per session, as JSON.                                                                                | 256 KiB | 32 MiB: half a Harness API frame                               |
 | `chunkBytes`        | One chunked Harness API answer or upload chunk, such as a range of a skill file or an artifact, and one range of a disk copy. | 16 MiB  | 48 MiB less 64 KiB: its base64 in one Harness API frame        |
-| `folderEntries`     | The files of one folder version a harness writes, such as Nylorun's harness's outputs folder.                                 | 10,000  | About 4.6 million: entries of a folder's listing in one string |
+| `folderEntries`     | The files of one folder version a harness writes, such as a sandbox's disk version.                                           | 10,000  | About 4.6 million: entries of a folder's listing in one string |
 
 ## Limits only the Runtime checks
 

@@ -224,8 +224,9 @@ export function createArtifactSeam(ctx: TenantContext): ArtifactSeam {
       if (!session) throw new HarnessApiError("run_not_held", `Session ${sessionId} is gone`);
       if (params.artifactId !== undefined) {
         const prior = isArtifactId(params.artifactId) ? await t.artifact(params.artifactId) : undefined;
-        // A new version only of a file artifact of this session.
-        if (!prior || prior.kind !== "file" || prior.sessionId !== sessionId) throw notOurs(params.artifactId);
+        // A new version only of a file artifact of this session, never of an input it was given.
+        if (!prior || prior.kind !== "file" || prior.sessionId !== sessionId || prior.role === "input")
+          throw notOurs(params.artifactId);
       }
       let callId: string | undefined;
       if (params.effectId !== undefined) {
@@ -260,6 +261,10 @@ export function createArtifactSeam(ctx: TenantContext): ArtifactSeam {
       turnId: scope.turnId,
       ...(begun.callId === undefined ? {} : { callId: begun.callId }),
       writeKey,
+      // A file the agent shares (not a record for its model) versions by its path or name.
+      ...(params.audience === undefined ? { share: true } : {}),
+      ...(params.path === undefined ? {} : { path: params.path }),
+      ...(params.title === undefined ? {} : { title: params.title }),
     };
     // Our engine saves into its own session only: the session's owner reaches it.
     const access = { owner: begun.owner };

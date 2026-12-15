@@ -71,7 +71,7 @@ function upload(
   headers: Record<string, string> = auth,
   contentType = "text/plain",
 ) {
-  return fetch(`${runtime.url}/v1/artifacts?${query}`, {
+  return fetch(`${runtime.url}/v1/files?${query}`, {
     method: "POST",
     headers: { ...headers, "content-type": contentType },
     body,
@@ -127,13 +127,13 @@ it("uploads in one request, lists, downloads with Range, versions and deletes, w
 
   // Listed by session and in all.
   const bySession = (await (
-    await fetch(`${runtime.url}/v1/artifacts?sessionId=s1`, { headers: auth })
+    await fetch(`${runtime.url}/v1/files?sessionId=s1`, { headers: auth })
   ).json()) as { artifacts: { artifactId: string; labels?: Record<string, string> }[] };
   expect(bySession.artifacts.map((item) => item.artifactId)).toEqual([id]);
   expect(bySession.artifacts[0]!.labels).toEqual({ kind: "notes" });
 
   // Whole, ranged, suffix and unsatisfiable downloads.
-  const content = `${runtime.url}/v1/artifacts/${id}/versions/latest/content`;
+  const content = `${runtime.url}/v1/files/${id}/versions/latest/content`;
   const whole = await fetch(content, { headers: auth });
   expect(whole.status).toBe(200);
   expect(whole.headers.get("accept-ranges")).toBe("bytes");
@@ -153,25 +153,25 @@ it("uploads in one request, lists, downloads with Range, versions and deletes, w
 
   // A second version.
   const second = await uploaded(
-    await fetch(`${runtime.url}/v1/artifacts/${id}/versions`, {
+    await fetch(`${runtime.url}/v1/files/${id}/versions`, {
       method: "POST",
       headers: { ...auth, "content-type": "text/markdown" },
       body: "# v2",
     }),
   );
   expect(second.version).toMatchObject({ version: 2, contentType: "text/markdown" });
-  const view = (await (await fetch(`${runtime.url}/v1/artifacts/${id}`, { headers: auth })).json()) as {
+  const view = (await (await fetch(`${runtime.url}/v1/files/${id}`, { headers: auth })).json()) as {
     latestVersion: number;
     versions: { version: number }[];
   };
   expect(view.latestVersion).toBe(2);
   expect(view.versions.map((item) => item.version)).toEqual([1, 2]);
-  expect(await (await fetch(`${runtime.url}/v1/artifacts/${id}/versions/1/content`, { headers: auth })).text()).toBe(text);
+  expect(await (await fetch(`${runtime.url}/v1/files/${id}/versions/1/content`, { headers: auth })).text()).toBe(text);
 
   // Delete: rows, bytes and links go; history keeps what happened.
-  const deleted = await fetch(`${runtime.url}/v1/artifacts/${id}`, { method: "DELETE", headers: auth });
+  const deleted = await fetch(`${runtime.url}/v1/files/${id}`, { method: "DELETE", headers: auth });
   expect(await deleted.json()).toEqual({ artifactId: id, deleted: true });
-  expect((await fetch(`${runtime.url}/v1/artifacts/${id}`, { headers: auth })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/files/${id}`, { headers: auth })).status).toBe(404);
   const blobs = createFsBlobStore({ root: tenantPaths(runtime.root).blobs });
   const left: string[] = [];
   for await (const entry of blobs.list("artifacts/")) left.push(entry.key);
@@ -199,14 +199,14 @@ it("opens a capability link with no credential, with Range, until it expires; a 
   const runtime = await boot();
   await openSession(runtime, "s1");
   const { artifact } = await uploaded(await upload(runtime, "name=a.bin&sessionId=s1", "0123456789", auth, "application/octet-stream"));
-  const minted = await fetch(`${runtime.url}/v1/artifacts/${artifact.artifactId}/links`, {
+  const minted = await fetch(`${runtime.url}/v1/files/${artifact.artifactId}/links`, {
     method: "POST",
     headers: json,
     body: JSON.stringify({ expiresIn: 60 }),
   });
   expect(minted.status, await minted.clone().text()).toBe(200);
   const link = (await minted.json()) as { path: string; version: number; expiresAt: string };
-  expect(link.path).toMatch(/^\/v1\/artifact-links\/[\w-]+\.[\w-]+\.[\w-]+$/);
+  expect(link.path).toMatch(/^\/v1\/file-links\/[\w-]+\.[\w-]+\.[\w-]+$/);
   expect(link.version).toBe(1);
 
   const opened = await fetch(`${runtime.url}${link.path}`);
@@ -219,8 +219,8 @@ it("opens a capability link with no credential, with Range, until it expires; a 
   // Tampered: another signature byte.
   const token = link.path.split("/").at(-1)!;
   const flipped = token.slice(0, -2) + (token.at(-2) === "A" ? "B" : "A") + token.at(-1);
-  expect((await fetch(`${runtime.url}/v1/artifact-links/${flipped}`)).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/artifact-links/not-a-token`)).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/file-links/${flipped}`)).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/file-links/not-a-token`)).status).toBe(404);
 
   // Expired: well past its 60 s and the clock tolerance.
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10 * 60_000 });
@@ -230,14 +230,14 @@ it("opens a capability link with no credential, with Range, until it expires; a 
   vi.useRealTimers();
 
   // Deleted: the link opens nothing.
-  await fetch(`${runtime.url}/v1/artifacts/${artifact.artifactId}`, { method: "DELETE", headers: auth });
+  await fetch(`${runtime.url}/v1/files/${artifact.artifactId}`, { method: "DELETE", headers: auth });
   expect((await fetch(`${runtime.url}${link.path}`)).status).toBe(404);
 });
 
 it("refuses a body past the per-file cap mid-stream and stores nothing; then the Tenant total", async () => {
   const runtime = await boot();
   await openSession(runtime, "s1");
-  const limits = await fetch(`${runtime.url}/v1/tenant/artifacts`, {
+  const limits = await fetch(`${runtime.url}/v1/tenant/files`, {
     method: "PUT",
     headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
     body: JSON.stringify({ limits: { fileBytes: 1024, totalBytes: 1500 } }),
@@ -255,7 +255,7 @@ it("refuses a body past the per-file cap mid-stream and stores nothing; then the
   const keys: string[] = [];
   for await (const entry of blobs.list("artifacts/")) keys.push(entry.key);
   expect(keys).toEqual([]);
-  const listed = (await (await fetch(`${runtime.url}/v1/artifacts`, { headers: auth })).json()) as {
+  const listed = (await (await fetch(`${runtime.url}/v1/files`, { headers: auth })).json()) as {
     artifacts: unknown[];
   };
   expect(listed.artifacts).toEqual([]);
@@ -264,7 +264,7 @@ it("refuses a body past the per-file cap mid-stream and stores nothing; then the
   await uploaded(await upload(runtime, "name=one.bin&sessionId=s1", new Uint8Array(1000)));
   const full = await upload(runtime, "name=two.bin&sessionId=s1", streamOf(2, 500));
   expect(full.status).toBe(413);
-  const view = (await (await fetch(`${runtime.url}/v1/tenant/artifacts`, { headers: runtime.managementHeaders() })).json()) as {
+  const view = (await (await fetch(`${runtime.url}/v1/tenant/files`, { headers: runtime.managementHeaders() })).json()) as {
     usedBytes: number;
   };
   expect(view.usedBytes).toBe(1000);
@@ -316,7 +316,7 @@ it("holds a sandbox's artifacts to its version's limits, within the Tenant's", a
   await uploaded(await upload(runtime, "name=f.bin", new Uint8Array(601)));
 
   // A Tenant that lowers its limit lowers it for every sandbox, whatever its version says.
-  await fetch(`${runtime.url}/v1/tenant/artifacts`, {
+  await fetch(`${runtime.url}/v1/tenant/files`, {
     method: "PUT",
     headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
     body: JSON.stringify({ limits: { fileBytes: 100 } }),
@@ -343,22 +343,22 @@ it("lets a person reach only the artifacts of their own sessions", async () => {
   expect(shared.artifact.sessionId).toBeUndefined();
 
   const id = mine.artifact.artifactId;
-  const content = `${runtime.url}/v1/artifacts/${id}/versions/1/content`;
+  const content = `${runtime.url}/v1/files/${id}/versions/1/content`;
   expect(await (await fetch(content, { headers: asAda })).text()).toBe("ada's");
   expect((await fetch(content, { headers: asBob })).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/artifacts/${id}`, { headers: asBob })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/files/${id}`, { headers: asBob })).status).toBe(404);
   expect(
-    (await fetch(`${runtime.url}/v1/artifacts/${shared.artifact.artifactId}`, { headers: asAda })).status,
+    (await fetch(`${runtime.url}/v1/files/${shared.artifact.artifactId}`, { headers: asAda })).status,
   ).toBe(404);
-  const adas = (await (await fetch(`${runtime.url}/v1/artifacts`, { headers: asAda })).json()) as {
+  const adas = (await (await fetch(`${runtime.url}/v1/files`, { headers: asAda })).json()) as {
     artifacts: { artifactId: string }[];
   };
   expect(adas.artifacts.map((item) => item.artifactId)).toEqual([id]);
-  const bobs = (await (await fetch(`${runtime.url}/v1/artifacts`, { headers: asBob })).json()) as {
+  const bobs = (await (await fetch(`${runtime.url}/v1/files`, { headers: asBob })).json()) as {
     artifacts: unknown[];
   };
   expect(bobs.artifacts).toEqual([]);
-  expect((await fetch(`${runtime.url}/v1/artifacts/${id}`, { method: "DELETE", headers: asBob })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/files/${id}`, { method: "DELETE", headers: asBob })).status).toBe(404);
 });
 
 const PROVIDER = "https://models.artifact-test.invalid/v1";
@@ -436,7 +436,7 @@ for (const gate of ["in-process", "http"] as const)
     expect(await settle(runtime, "s1")).toBe("completed");
     expect(requests).toHaveLength(2);
     expect(requests[1]).toContain(PNG.toString("base64"));
-    expect(requests[1]).toContain(`[Uploaded artifact \\"room.png\\" · ${artifact.artifactId} v1 · read_artifact to view]`);
+    expect(requests[1]).toContain(`[Input \\"room.png\\" · ${artifact.artifactId} v1 · read_input to view]`);
 
     // Any file is accepted (protocol 15): the harness reads text into the call, and writes a
     // note for a file the model does not read. The gate is sent neither as a media part.
@@ -597,16 +597,19 @@ function scripted(steps: { name: string; args: Record<string, unknown> }[], seen
   };
 }
 
-it("saves a sandbox file and inline text as artifacts from our engine", async () => {
+it("shares a sandbox file and inline text as outputs from our engine (share_file)", async () => {
   const seen: unknown[] = [];
   const runtime = await boot({
     modelProvider: scripted(
       [
         // Octal escapes, which every sh's printf reads; 0xff is no UTF-8: the bytes stay as written.
         { name: "bash", args: { command: "printf 'PNG\\000\\001\\177\\377' > /workspace/chart.png" } },
-        { name: "save_artifact", args: { path: "chart.png" } },
-        { name: "save_artifact", args: { content: "# Report", name: "report.md" } },
-        { name: "save_artifact", args: { path: "missing.txt" } },
+        { name: "share_file", args: { paths: ["chart.png"], title: "The chart" } },
+        { name: "share_file", args: { content: "# Report", name: "report.md" } },
+        { name: "share_file", args: { paths: ["missing.txt"] } },
+        // The same path again: a new version of the same output.
+        { name: "bash", args: { command: "printf 'PNG2' > /workspace/chart.png" } },
+        { name: "share_file", args: { paths: ["/workspace/chart.png"] } },
       ],
       seen,
     ),
@@ -620,15 +623,32 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
   expect(sent.status, await sent.clone().text()).toBe(200);
   expect(await settle(runtime, "s1")).toBe("completed");
 
-  const listed = (await (await fetch(`${runtime.url}/v1/artifacts?sessionId=s1`, { headers: auth })).json()) as {
+  const listed = (await (await fetch(`${runtime.url}/v1/files?sessionId=s1`, { headers: auth })).json()) as {
     artifacts: { artifactId: string; name: string; contentType: string }[];
   };
-  expect(listed.artifacts.map((item) => [item.name, item.contentType])).toEqual([
-    ["chart.png", "image/png"],
-    ["report.md", "text/markdown"],
+  // Newest first by last version: the chart's second version came last.
+  expect(listed.artifacts.map((item) => [item.name, item.contentType, (item as { role?: string }).role])).toEqual([
+    ["chart.png", "image/png", "output"],
+    ["report.md", "text/markdown", "output"],
   ]);
+  const chartView = (await (await fetch(`${runtime.url}/v1/files/${listed.artifacts[0]!.artifactId}`, { headers: auth })).json()) as {
+    title?: string;
+    latestVersion: number;
+    versions: { version: number; path?: string; turnId?: string; callId?: string }[];
+  };
+  expect(chartView).toMatchObject({ title: "The chart", latestVersion: 2 });
+  expect(chartView.versions.map((version) => version.path)).toEqual(["/workspace/chart.png", "/workspace/chart.png"]);
+  expect(chartView.versions[0]).toMatchObject({ turnId: expect.any(String), callId: expect.any(String) });
+  const outputs = (await (await fetch(`${runtime.url}/v1/files?sessionId=s1&role=output`, { headers: auth })).json()) as {
+    artifacts: unknown[];
+  };
+  expect(outputs.artifacts).toHaveLength(2);
+  const inputs = (await (await fetch(`${runtime.url}/v1/files?sessionId=s1&role=input`, { headers: auth })).json()) as {
+    artifacts: unknown[];
+  };
+  expect(inputs.artifacts).toEqual([]);
   const chart = await fetch(
-    `${runtime.url}/v1/artifacts/${listed.artifacts[0]!.artifactId}/versions/1/content`,
+    `${runtime.url}/v1/files/${listed.artifacts[0]!.artifactId}/versions/1/content`,
     { headers: auth },
   );
   expect([...new Uint8Array(await chart.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47, 0x00, 0x01, 0x7f, 0xff]);
@@ -636,30 +656,38 @@ it("saves a sandbox file and inline text as artifacts from our engine", async ()
   const history = await items(runtime, "s1");
   const created = history.filter((item) => item.type === "file.created");
   expect(created).toHaveLength(2);
-  expect(created[0]!.payload).toMatchObject({ name: "chart.png", source: "engine", callId: expect.any(String) });
+  expect(created[0]!.payload).toMatchObject({
+    name: "chart.png",
+    source: "engine",
+    role: "output",
+    title: "The chart",
+    path: "/workspace/chart.png",
+    callId: expect.any(String),
+  });
+  expect(history.filter((item) => item.type === "file.version_created").map((item) => item.payload.version)).toEqual([2]);
   expect(created[0]!.turnId).toEqual(expect.any(String));
   // The missing file is a failed outcome the model sees, not a failed turn.
-  const outcomes = history.filter((item) => item.type === "tool.completed" && item.payload.toolName === "save_artifact");
+  const outcomes = history.filter((item) => item.type === "tool.completed" && item.payload.toolName === "share_file");
   expect(outcomes.map((item) => (item.payload.error ? item.payload.error.code : "ok"))).toEqual([
     "ok",
     "ok",
-    "artifact.not_found",
+    "file.not_found",
+    "ok",
   ]);
   // Our harness ran them over the artifact seam (protocol 15): kind harness, the call linked.
-  expect(outcomes.map((item) => item.payload.kind)).toEqual(["harness", "harness", "harness"]);
+  expect(outcomes.map((item) => item.payload.kind)).toEqual(["harness", "harness", "harness", "harness"]);
   expect(created.map((item) => item.payload.callId)).toEqual(outcomes.slice(0, 2).map((item) => item.payload.callId));
 });
 
-it("copies an artifact into the sandbox with read_artifact's path, for a command to use", async () => {
+it("mounts the session's inputs read-only at /workspace/inputs, named in the turn's input line (protocol 22)", async () => {
   const seen: unknown[] = [];
   const steps: { name: string; args: Record<string, unknown> }[] = [];
   const runtime = await boot({ modelProvider: scripted(steps, seen) });
   await openSession(runtime, "s1", "ada", "env-s1");
   const { artifact } = await uploaded(await upload(runtime, "name=data.csv&sessionId=s1", "a,b\n1,2\n", auth, "text/csv"));
-  steps.push(
-    { name: "read_artifact", args: { artifactId: artifact.artifactId, path: "in/data.csv" } },
-    { name: "bash", args: { command: "cat /workspace/in/data.csv" } },
-  );
+  // A second input of the same name is mounted beside it, numbered.
+  await uploaded(await upload(runtime, "name=data.csv&sessionId=s1", "c\n3\n", auth, "text/csv"));
+  steps.push({ name: "bash", args: { command: "cat /workspace/inputs/data.csv '/workspace/inputs/data (2).csv'" } });
   const sent = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
     method: "POST",
     headers: json,
@@ -668,12 +696,51 @@ it("copies an artifact into the sandbox with read_artifact's path, for a command
   expect(sent.status, await sent.clone().text()).toBe(200);
   expect(await settle(runtime, "s1")).toBe("completed");
   const completed = (await items(runtime, "s1")).filter((item) => item.type === "tool.completed");
-  expect(completed.map((item) => [item.payload.toolName, item.payload.kind])).toEqual([
-    ["read_artifact", "harness"],
-    ["bash", "sandbox"],
-  ]);
-  expect(completed[0]!.payload.output).toMatchObject({ artifactId: artifact.artifactId, path: "/workspace/in/data.csv", size: 8 });
-  expect(JSON.stringify(completed[1]!.payload.output)).toContain("1,2");
+  expect(completed.map((item) => [item.payload.toolName, item.payload.kind])).toEqual([["bash", "sandbox"]]);
+  expect(JSON.stringify(completed[0]!.payload.output)).toContain("1,2");
+  expect(JSON.stringify(completed[0]!.payload.output)).toContain("c\\n3");
+  const inputs = (await (await fetch(`${runtime.url}/v1/files?sessionId=s1&role=input`, { headers: auth })).json()) as {
+    artifacts: { artifactId: string; role: string }[];
+  };
+  expect(inputs.artifacts.map((item) => item.role)).toEqual(["input", "input"]);
+  expect(inputs.artifacts.map((item) => item.artifactId)).toContain(artifact.artifactId);
+});
+
+it("makes a Tenant upload given in a message the session's input, mounted at /workspace/inputs (protocol 22)", async () => {
+  const seen: unknown[] = [];
+  const steps: { name: string; args: Record<string, unknown> }[] = [];
+  const runtime = await boot({ modelProvider: scripted(steps, seen) });
+  await openSession(runtime, "s1", "ada", "env-s1");
+  await openSession(runtime, "s2", "ada", "env-s2");
+  // Uploaded with no session: the Tenant's, until a message gives it to one.
+  const { artifact } = await uploaded(await upload(runtime, "name=brief.txt", "the brief\n", auth, "text/plain"));
+  steps.push({ name: "bash", args: { command: "cat /workspace/inputs/brief.txt" } });
+  const send = (session: string, id: string) =>
+    fetch(`${runtime.url}/v1/sessions/${session}/commands`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        type: "message",
+        requestId: id,
+        idempotencyKey: id,
+        parts: [{ type: "text", text: "Read it" }, { type: "file", artifactId: artifact.artifactId }],
+      }),
+    });
+  const sent = await send("s1", "m1");
+  expect(sent.status, await sent.clone().text()).toBe(200);
+  expect(await settle(runtime, "s1")).toBe("completed");
+  const completed = (await items(runtime, "s1")).filter((item) => item.type === "tool.completed");
+  expect(JSON.stringify(completed[0]!.payload.output)).toContain("the brief");
+  const listed = async (session: string) =>
+    ((await (await fetch(`${runtime.url}/v1/files?sessionId=${session}&role=input`, { headers: auth })).json()) as {
+      artifacts: { artifactId: string }[];
+    }).artifacts.map((item) => item.artifactId);
+  expect(await listed("s1")).toEqual([artifact.artifactId]);
+  // The first session to get it keeps it: another session is refused it, as any session's file.
+  const other = await send("s2", "m2");
+  expect(other.status).toBe(400);
+  expect(await other.text()).toContain("belongs to another session");
+  expect(await listed("s2")).toEqual([]);
 });
 
 it("keeps uploaded text files inline across warm turns and collapses them after cold cache expiry", async () => {

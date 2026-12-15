@@ -56,11 +56,11 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}) {
   // Tie fixture: public uploads, with deterministic metadata timestamps for paging.
   await testTenantPool(
     rt.tenantId,
-  )`update nylorun.artifacts set created_at = '2026-01-01T00:00:00.000123Z'`;
+  )`update nylorun.artifacts set created_at = '2026-01-01T00:00:00.000123Z', updated_at = '2026-01-01T00:00:00.000123Z'`;
   return { rt, client, ids };
 }
 async function get(rt: Runtime, query: string, headers = rt.headers()) {
-  return fetch(`${rt.url}/v1/artifacts${query ? `?${query}` : ""}`, {
+  return fetch(`${rt.url}/v1/files${query ? `?${query}` : ""}`, {
     headers,
   });
 }
@@ -74,13 +74,15 @@ async function page(
   return ArtifactPageSchema.parse(await response.json());
 }
 
-it("preserves strict legacy responses, pages timestamp ties and returns metadata without history or bytes", async () => {
+it("lists newest first by last version, pages timestamp ties and returns metadata without history or bytes", async () => {
   const { rt, client, ids } = await boot();
   await client.artifacts.uploadVersion(ids[2]!, "new version");
   const legacy = ListArtifactsResponseSchema.parse(
     await (await get(rt, "")).json(),
   );
-  expect(legacy.artifacts.map((a) => a.artifactId)).toEqual([...ids].sort());
+  // Newest first by last version (protocol 22): the file just given a version, then the ties by id.
+  const newest = [ids[2]!, ...ids.filter((id) => id !== ids[2]).sort().reverse()];
+  expect(legacy.artifacts.map((a) => a.artifactId)).toEqual(newest);
   expect(
     await (await get(rt, "cursor=ignored&kind=folder&label=ignored")).json(),
   ).toEqual(legacy);
@@ -95,7 +97,7 @@ it("preserves strict legacy responses, pages timestamp ties and returns metadata
     );
     cursor = next.nextCursor ?? undefined;
   } while (cursor);
-  expect(found).toEqual([...ids].sort().reverse());
+  expect(found).toEqual(newest);
   const updated = (await client.artifacts.page()).artifacts.find(
     (a) => a.artifactId === ids[2],
   );
@@ -263,9 +265,9 @@ it("drains a multi-page fixture using the public API and records representative 
   const count = process.env.ARTIFACT_READS_EVIDENCE ? 10_000 : 1_000;
   const sql = testTenantPool(rt.tenantId);
   // Metadata fixtures model both kinds; no blob reads are needed for a list.
-  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at,tenant_id)
+  await sql`insert into nylorun.artifacts (id,kind,name,content_type,session_id,latest_version,labels_json,created_at,updated_at,tenant_id,role)
     select 'af_' || lpad(n::text,26,'0'), case when n % 2 = 0 then 'file' else 'folder' end,
-      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', ${rt.tenantId}
+      'fixture-' || n, 'text/plain', 'ann-a', 1, '{"team":"one"}', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', ${rt.tenantId}, 'output'
     from generate_series(1,${count}) n`;
   await sql`analyze nylorun.artifacts`;
   const found: string[] = [];

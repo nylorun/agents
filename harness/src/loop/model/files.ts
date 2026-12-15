@@ -1,6 +1,6 @@
 /**
  * How each file reaches the model (protocol 15): the harness decides, not the Model Gate. A file
- * of the turn in progress (a message's media part, a file a tool returned, a `read_artifact`
+ * of the turn in progress (a message's media part, a file a tool returned, a `read_result`
  * load) goes as one of three:
  *
  * - `media`: the media part itself, an artifact reference the Model Gate fetches and sends in
@@ -60,10 +60,15 @@ export type FileView =
 /** What `fileView` decides from: the turn's model and the Runtime limits. */
 export interface FileViewContext {
   /**
-   * False when the agent has no `read_artifact` (an `agent-folder/2` agent without
-   * `engine.artifacts.read`): its files' reference lines do not offer it. Default true.
+   * False when the agent reads no files by tool (an `agent-folder/2` agent stored before
+   * protocol 22): its files' reference lines offer no tool. Default true.
    */
   readonly artifactReads?: boolean;
+  /**
+   * The session's inputs mounted in its sandbox (`turn.start.inputs`), by artifact id: their
+   * reference lines name the path. Absent when the agent has no sandbox tools.
+   */
+  readonly inputPaths?: ReadonlyMap<string, string>;
   /** `turn.start.model`; undefined when the Runtime sent none. */
   readonly model?: ModelDescriptor;
   readonly limits: Pick<RuntimeLimits, "modelFileBytes">;
@@ -126,23 +131,48 @@ export function fileNote(name: string, type: string, why: string): string {
 }
 
 /**
- * The line a file stands for in a prompt (protocol 12): its name, artifact id and version, and
- * how the model reads it again. A file a tool returned names the tool. Every file is its line
- * once its turn is over; in its own turn the line labels what follows it. `readable` false for
- * an agent without `read_artifact`: the line names the file only.
+ * How reference lines offer a file to the model: `true` when the agent reads files by tool
+ * (`read_result`, and `read_input` for an input), `false` when it reads none; or, with the
+ * session's mounted inputs, both.
+ */
+export type FileLines =
+  boolean | { readonly reads: boolean; readonly inputs: ReadonlyMap<string, string> };
+
+/** The reference lines' options for a file context. */
+export function fileLinesOf(
+  files: Pick<FileViewContext, "artifactReads" | "inputPaths"> | undefined,
+): FileLines {
+  const reads = files?.artifactReads !== false;
+  return files?.inputPaths === undefined || files.inputPaths.size === 0
+    ? reads
+    : { reads, inputs: files.inputPaths };
+}
+
+/**
+ * The line a file stands for in a prompt (protocol 12): its name, file id and version, and how
+ * the model reads it again. An input (a file the user gave) mounted in the sandbox names its
+ * path; one that is not is read with `read_input`. A file a tool returned names the tool and is
+ * read with `read_result`. Every file is its line once its turn is over; in its own turn the line
+ * labels what follows it. `readable` false: the line names the file only.
  */
 export function mediaReferenceLine(
   part: FilePart,
   origin: "uploaded" | { readonly tool: string },
-  readable = true,
+  readable: FileLines = true,
 ): string {
   const reference = mediaReferenceOf(part.reference);
-  const what =
-    origin === "uploaded" ? "Uploaded artifact" : `Tool ${origin.tool} returned artifact`;
+  const reads = typeof readable === "boolean" ? readable : readable.reads;
+  const what = origin === "uploaded" ? "Input" : `Tool ${origin.tool} returned file`;
   if (!reference) return `[${what} (${part.mediaType})]`;
   const name = JSON.stringify(reference.name ?? reference.artifactId);
-  // An agent without `read_artifact` is not offered it.
-  return `[${what} ${name} · ${reference.artifactId} v${reference.version}${readable ? " · read_artifact to view" : ""}]`;
+  const path =
+    origin === "uploaded" && typeof readable !== "boolean"
+      ? readable.inputs.get(reference.artifactId)
+      : undefined;
+  if (path !== undefined)
+    return `[${what} ${path} (${part.mediaType}) · ${reference.artifactId} v${reference.version}]`;
+  const tool = origin === "uploaded" ? "read_input" : "read_result";
+  return `[${what} ${name} · ${reference.artifactId} v${reference.version}${reads ? ` · ${tool} to view` : ""}]`;
 }
 
 /** A file of the turn in progress: its key (artifact and version), reference line and part. */
@@ -157,7 +187,7 @@ export interface LiveFile {
 /**
  * The most files from tool results one model call carries as media. A file the model
  * looked at stays in the turn's files and is sent on every later call of the turn; past these,
- * the oldest go as a note naming them, which `read_artifact` brings back. A person's own files
+ * the oldest go as a note naming them, which `read_result` brings back. A person's own files
  * are never capped.
  */
 export const MODEL_CALL_TOOL_MEDIA = 6;
@@ -213,7 +243,7 @@ export async function representFiles(
         textPart(
           noteFor(
             file.part,
-            "newer files from tools took its place in this call; read_artifact shows it again",
+            "newer files from tools took its place in this call; read_result shows it again",
           ),
         ),
       ]);

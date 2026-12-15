@@ -200,7 +200,7 @@ export function pathnameIsLogged(rawUrl: string | undefined): boolean {
 
 /**
  * Redact path parameters after `/v1/sessions/` for Host logs, a capability link's token (a
- * credential) after `/v1/artifact-links/`, and a webhook endpoint's id after `/v1/webhooks/`.
+ * credential) after `/v1/file-links/`, and a webhook endpoint's id after `/v1/webhooks/`.
  */
 export function redactRoutePath(pathname: string): string {
   const parts = pathname.split("/");
@@ -208,8 +208,8 @@ export function redactRoutePath(pathname: string): string {
   if (parts[1] === "v1" && parts[2] === "sessions" && parts.length > 3) {
     return `/v1/sessions/:id${parts.length > 4 ? "/…" : ""}`;
   }
-  if (parts[1] === "v1" && parts[2] === "artifact-links" && parts.length > 3)
-    return "/v1/artifact-links/:token";
+  if (parts[1] === "v1" && parts[2] === "file-links" && parts.length > 3)
+    return "/v1/file-links/:token";
   // A webhook endpoint's id is its address: whoever has it may try to deliver.
   if (parts[1] === "v1" && parts[2] === "webhooks" && parts.length > 3) return "/v1/webhooks/:endpointId";
   return pathname;

@@ -86,7 +86,7 @@ const file = (held: Held, uploadId: string, path: string, text: string, fields: 
   write(held, { op: "file", uploadId, path, size: bytes(text).byteLength, sha256: sha(text), base64: toBase64(bytes(text)), ...fields });
 
 async function tree(held: Held, artifactId: string, version: number) {
-  const response = await fetch(`${held.runtime.url}/v1/artifacts/${artifactId}/versions/${version}/tree`, {
+  const response = await fetch(`${held.runtime.url}/v1/files/${artifactId}/versions/${version}/tree`, {
     headers: { authorization: server.authorization },
   });
   return ((await response.json()) as { entries: { path: string; sha256: string }[] }).entries;
@@ -107,7 +107,7 @@ describe("a folder version over the artifact seam", () => {
     const done = await write(held, { op: "commit", uploadId });
     expect(done).toMatchObject({ status: "written", created: true, artifact: { kind: "folder", name: "outputs", version: 1, size: 13 } });
     expect((await tree(held, done.artifact.artifactId, 1)).map((entry) => entry.path)).toEqual(["a.txt", "dir/big.txt"]);
-    const content = await fetch(`${held.runtime.url}/v1/artifacts/${done.artifact.artifactId}/versions/1/files/${encodeURIComponent("dir/big.txt")}`, {
+    const content = await fetch(`${held.runtime.url}/v1/files/${done.artifact.artifactId}/versions/1/files/${encodeURIComponent("dir/big.txt")}`, {
       headers: { authorization: server.authorization },
     });
     expect(await content.text()).toBe(big);
@@ -163,7 +163,7 @@ describe("a folder version over the artifact seam", () => {
 
   it("refuses bad paths, repeated paths, files past their limits, and too many files", async () => {
     const held = await hold({ folderEntries: 2 });
-    await putLimits(held.runtime, "/v1/tenant/artifacts", { fileBytes: 4 });
+    await putLimits(held.runtime, "/v1/tenant/files", { fileBytes: 4 });
     const fresh = async () => (await begin(held, `k${Math.random()}`)).uploadId as string;
     for (const path of ["/abs", "a/../b", "a//b", "./a"])
       await expect(file(held, await fresh(), path, "x")).rejects.toMatchObject({ code: "invalid" });
@@ -182,13 +182,13 @@ describe("a folder version over the artifact seam", () => {
 
   it("answers refused past a total, and keeps nothing it stored", async () => {
     const held = await hold();
-    await putLimits(held.runtime, "/v1/tenant/artifacts", { totalBytes: 8 });
+    await putLimits(held.runtime, "/v1/tenant/files", { totalBytes: 8 });
     const begun = await begin(held, "k1");
     expect(begun.maxBytes).toBe(8);
     await file(held, begun.uploadId, "a.txt", "1234");
     await file(held, begun.uploadId, "b.txt", "5678");
     // Within the folder's own bound, but the Tenant holds other bytes now.
-    const other = await fetch(`${held.runtime.url}/v1/artifacts?name=x.txt&sessionId=s1`, {
+    const other = await fetch(`${held.runtime.url}/v1/files?name=x.txt&sessionId=s1`, {
       method: "POST",
       headers: { authorization: server.authorization, "content-type": "text/plain" },
       body: "abc",

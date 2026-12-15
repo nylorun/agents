@@ -16,7 +16,7 @@ import { withTestSessionStore } from "./support/store.js";
 import type { Session } from "../src/tenant/context.js";
 
 const APP = "builtins-refused-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "21" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "22" };
 const encoder = new TextEncoder();
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" }] });
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();

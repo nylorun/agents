@@ -9,7 +9,6 @@
  * engine:
  *   sandbox: [bash, read, write, edit, grep, glob]  # any subset; needs a computer in runtime.json
  *   artifacts: { read: true, save: false }          # save needs a computer
- *   outputs: true                                   # save /workspace/outputs when a turn ends; needs a computer
  *   toolSearch: false                               # no automatic deferral; a server's own `deferred` still applies
  *   triggers: true                                  # the triggers tool and its text; the root agent's only
  *   instructions:                                   # a block's wording, replaced by a file under engine/
@@ -151,22 +150,13 @@ export function engineDeclarations(
         }
         artifacts[key as "read" | "save"] = flag;
       }
-      if (artifacts.save === true && !computer) needsComputer("engine.artifacts.save (save_artifact saves a file of the sandbox)", [...at, "save"]);
-      if (role === "subagent" && artifacts.read === true && parent?.artifacts?.read !== true) subset("engine.artifacts.read is true", [...at, "read"]);
-      if (role === "subagent" && artifacts.save === true && parent?.artifacts?.save !== true) subset("engine.artifacts.save is true", [...at, "save"]);
+      // No subset rule: the file tools are core since protocol 22, every agent's and subagent's.
       engine.artifacts = artifacts;
     }
   }
   if (value.outputs !== undefined) {
-    const at = ["engine", "outputs"];
-    if (typeof value.outputs !== "boolean") fail("value_invalid", `engine.outputs is true or false: true saves ${SANDBOX_WORKSPACE}/outputs when a turn ends`, at);
-    // A subagent shares its parent's sandbox: with outputs, it is told of the folder its parent's
-    // turn saves.
-    else if (role === "subagent" && value.outputs && parent?.outputs !== true) subset("engine.outputs is true", at);
-    else {
-      if (value.outputs && !computer) needsComputer(`engine.outputs (${SANDBOX_WORKSPACE}/outputs is a folder of the sandbox)`, at);
-      engine.outputs = value.outputs;
-    }
+    // Retired in protocol 22 (files reach the user with share_file): read and ignored.
+    if (typeof value.outputs !== "boolean") fail("value_invalid", "engine.outputs is true or false, and ignored since protocol 22: files reach the user with share_file", ["engine", "outputs"]);
   }
   if (value.toolSearch !== undefined) {
     const at = ["engine", "toolSearch"];

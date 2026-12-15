@@ -23,8 +23,10 @@ import type { ModelDescriptor } from "@nylorun/core/harness-api";
 import {
   fileKeyOf,
   fileView,
+  fileLinesOf,
   mediaReferenceLine,
   representFiles,
+  type FileLines,
   type FileContext,
   type FileViewContext,
 } from "../model/files.js";
@@ -199,7 +201,7 @@ function unseenFilesTokens(
 /** The files an entry names (protocol 12): a message's media parts, and a tool result's files. */
 function filesOf(
   entry: TranscriptEntry,
-  readable = true,
+  readable: FileLines = true,
 ): { readonly line: string; readonly part: { mediaType: string; reference: JsonValue } }[] {
   if (entry.kind === "input") {
     const event = entry.event;
@@ -292,8 +294,8 @@ export async function compact(
 ): Promise<readonly TranscriptEntry[] | undefined> {
   const { transcript } = input;
   const config = input.config ?? DEFAULT_COMPACTION_CONFIG;
-  // An agent without `read_artifact` is offered it in no line, a summary's either.
-  const readable = input.files?.artifactReads !== false;
+  // An agent that reads no files by tool is offered none in a line, a summary's either.
+  const readable = fileLinesOf(input.files);
   const tokensBefore = estimateTokens(
     transcript,
     input.turnId,
@@ -543,7 +545,7 @@ function summaryCall(
   maxOutputTokens: number,
   clip: number,
 ): ModelCall {
-  const readable = input.files?.artifactReads !== false;
+  const readable = fileLinesOf(input.files);
   const conversation = older
     .map((entry) => entryText(entry, clip, readable))
     .filter((text) => text !== "")
@@ -595,7 +597,7 @@ function summaryText(outcome: ModelCandidate | string): string {
 }
 
 /** The model-visible text of one entry, with tool payloads clipped to `clip` characters. */
-function entryText(entry: TranscriptEntry, clip: number, readable = true): string {
+function entryText(entry: TranscriptEntry, clip: number, readable: FileLines = true): string {
   switch (entry.kind) {
     case "input": {
       const event = entry.event;
@@ -653,7 +655,7 @@ function clipped(value: JsonValue | undefined, clip: number): string {
     : `${text.slice(0, clip)}… [${text.length - clip} more characters]`;
 }
 
-const ARTIFACT_LINE_VERSION = / · ([^\s·\]]+) v(\d+)(?: · read_artifact to view)?\]$/;
+const ARTIFACT_LINE_VERSION = / · ([^\s·\]]+) v(\d+)(?: · read_(?:result|input) to view)?\]$/;
 
 function dedupeFileLines(lines: readonly string[]): string[] {
   const result: string[] = [];

@@ -39,13 +39,13 @@ export type {
 } from "./executors.js";
 export { apiHost, type EngineConfig } from "./host.js";
 export {
-  artifactInstructions,
-  artifactToolsFor,
-  isArtifactTool,
-  runArtifactTool,
-  type ArtifactToolContext,
-  type ArtifactToolOptions,
-} from "../tools/artifacts.js";
+  fileInstructions,
+  fileToolsFor,
+  isFileTool,
+  runFileTool,
+  type FileToolContext,
+  type FileToolOptions,
+} from "../tools/files.js";
 export { engineToolsFor, type EngineToolOptions, type EngineTools } from "../tools/engine-tools.js";
 export { memoryIndexBlock, memoryTool } from "../tools/memory.js";
 export {
@@ -115,10 +115,3 @@ export {
   type Stored,
   type ToolResultConfig,
 } from "../tools/results.js";
-export {
-  DEFAULT_OUTPUTS_CONFIG,
-  outputsConfigOf,
-  saveOutputs,
-  type OutputsConfig,
-  type OutputsContext,
-} from "../tools/outputs.js";

@@ -1,11 +1,11 @@
 # The engine's own tools
 
-The tools, and the text the model reads with them, that the engine adds to an agent beside the agent's own: sandbox, skills, artifacts, memory, plan, connections, the session's MCP tools, tool search, media reads and the outputs folder. Each is named and described in `@nylorun/core/engine` and run here, most of them through the host's effect seam. In a turn whose `nylorun` server lists `update_plan`, `ask` or `request_connection`, the Runtime serves that tool itself (a `runtime` call), with the definition the server lists, and our engine only offers it (`withRuntimeServerFacts`, `@nylorun/core/engine`; `../api/run.ts`).
+The tools, and the text the model reads with them, that the engine adds to an agent beside the agent's own: sandbox, skills, files, memory, plan, connections, the session's MCP tools, tool search, media reads and the session's inputs. Each is named and described in `@nylorun/core/engine` and run here, most of them through the host's effect seam. In a turn whose `nylorun` server lists `update_plan`, `ask` or `request_connection`, the Runtime serves that tool itself (a `runtime` call), with the definition the server lists, and our engine only offers it (`withRuntimeServerFacts`, `@nylorun/core/engine`; `../api/run.ts`).
 
 ## Interface
 
 - `engineToolsFor`, `EngineTools`, `EngineToolOptions` (`engine-tools.ts`): everything one agent gets, in one fixed order — the instruction blocks and the tools.
-- `read_artifact` and `save_artifact`: `artifactToolsFor`, `artifactInstructions`, `isArtifactTool`, `runArtifactTool`, `ArtifactToolOptions`, `ArtifactToolContext` (`artifacts.ts`).
+- `share_file`, `read_result` and `read_input`: `fileToolsFor`, `fileInstructions`, `isFileTool`, `runFileTool`, `FileToolOptions`, `FileToolContext` (`files.ts`).
 - `load_skill` and `read_skill_resource`: `skillCatalogText`, `formatSkillCatalog`, `skillFolderNote`, `skillTools`, `isSkillTool`, `runSkillTool`, `sandboxSkillsOf`, `sandboxPluginsOf`, `definitionFileChunks`, `mountSkills`, `SkillToolContext`, `SkillFiles` (`skills.ts`).
 - `memory`: `memoryTool`, `memoryIndexBlock` (`memory.ts`).
 - `update_plan`: `planTool`, `isPlanTool`, `planOf`, `runPlanTool`, `cut`, `PLAN_UPDATED`, `planReminder`, `PLAN_REMINDER_CALLS`, `PlanToolContext` (`plan.ts`).
@@ -16,7 +16,7 @@ The tools, and the text the model reads with them, that the engine adds to an ag
 - Result shaping: `shapeToolOutcome`, `StepBudget`, `spillKey`, `resultBytes`, `mayNeedShaping`, `previewOf`, `cutMessage`, `toolResultConfigOf`, `DEFAULT_TOOL_RESULT_CONFIG`, `ShapeContext`, `Stored`, `ToolResultConfig` (`results.ts`).
 - Sandbox tools: `sandboxTools`, `sandboxToolLimitsOf`, `sandboxInstructions`, `DEFAULT_SANDBOX_TOOL_LIMITS`, `SandboxToolLimits` (`sandbox.ts`).
 - A media `read`: `mediaReadOf`, `runMediaRead`, `MediaReadContext` (`read-media.ts`).
-- The outputs folder: `saveOutputs`, `outputsConfigOf`, `DEFAULT_OUTPUTS_CONFIG`, `OutputsConfig`, `OutputsContext` (`outputs.ts`).
+- The session's inputs: `inputFilesOf`, `mountInputs` (`inputs.ts`): read-only at `/workspace/inputs` before a sandbox call.
 - `skillOfToolCall` (`trace.ts`): the skill a tool call ran.
 - `startedSkillsOf`, `withPersonStartedSkills`, `hasPersonStartedSkills`, `startedSkillsCatalogBlock`, `stableSkillTools` (`person-started.ts`): skills only a person starts.
 - `jsonBytes`, `utf8Boundary`, `textPage` (`text-page.ts`): a page of text whole in characters.
@@ -26,7 +26,7 @@ The tools, and the text the model reads with them, that the engine adds to an ag
 - The blocks and tools come in one order, which keeps the prompt's prefix stable (`engine-tools.ts`; when `disableModelInvocation` skills exist, `stableSkillTools` keeps skill schemas and instructions invariant across turns).
 - The tools are offered after the agent's own and before the session's MCP tools (`../run/durable.ts`, `engineTools`).
 - A tool past the artifact, skill, result and plan limits is cut or stored, never refused (`plan.ts` `cut`, `results.ts` `shapeToolOutcome`).
-- `read_artifact` pages text at `artifactPageBytes`, escaped as JSON, and in whole characters (`artifacts.ts`, `text-page.ts`).
+- `read_result` and `read_input` page text at `artifactPageBytes`, escaped as JSON, and in whole characters (`files.ts`, `text-page.ts`).
 - A tool result never passes its cap: a result that cannot be stored keeps its preview and says why (`results.ts`).
 - One step's results share a `StepBudget`: `stepBudgetBytes`, and no more than the record's `recordEntryBytes` less `entryEnvelopeBytes` (`results.ts`, `StepBudget`).
 - `spillKey` is the call's effect id with the bytes' hash, so the same answer twice writes no new artifact (`results.ts`).

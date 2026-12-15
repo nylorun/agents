@@ -2,8 +2,8 @@
  * A harness's side of the artifact seam (protocol 15): reading an artifact the run's session may
  * read in chunks (`artifact.read`), and writing one (`artifact.write`: `begin`, `chunk`,
  * `commit`, `abort`). Chunks are at most `chunkBytes`: pass the run's
- * `turn.start.limits.chunkBytes`, which core holds them to. Our engine's `read_artifact` and
- * `save_artifact` use these, and any harness may.
+ * `turn.start.limits.chunkBytes`, which core holds them to. Our engine's `read_result`, `read_input`
+ * and `share_file` use these, and any harness may.
  */
 import type { HarnessChannel } from "./rpc.js";
 import type { ArtifactMeta, ParamsOf, ResultOf } from "./messages.js";
@@ -85,6 +85,10 @@ export interface ArtifactWriteOptions {
   readonly size?: number;
   /** `model`: a new artifact stored only for the model to see, never an output. */
   readonly audience?: "model";
+  /** The sandbox path the file is shared from, kept on the version (`share_file`). */
+  readonly path?: string;
+  /** A short title the user sees beside the name. */
+  readonly title?: string;
   /** The most bytes one chunk carries: the run's `turn.start.limits.chunkBytes`. */
   readonly chunkBytes: number;
   readonly signal?: AbortSignal;
@@ -162,6 +166,8 @@ function beginOf(options: ArtifactWriteOptions): Extract<ParamsOf<"artifact.writ
     ...(options.effectId === undefined ? {} : { effectId: options.effectId }),
     ...(options.size === undefined ? {} : { size: options.size }),
     ...(options.audience === undefined ? {} : { audience: options.audience }),
+    ...(options.path === undefined ? {} : { path: options.path }),
+    ...(options.title === undefined ? {} : { title: options.title }),
   };
 }
 

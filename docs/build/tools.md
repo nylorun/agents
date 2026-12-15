@@ -9,7 +9,7 @@ a session. An agent's tools come from four places:
 | -------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------- |
 | Remote MCP servers         | `.mcp({ … })`, or `mcp.json` in an agent folder                                                | `<server>__<tool>`, such as `orders__lookup_order`      | [MCP](mcp.md)                         |
 | Skills                     | `.skills(dir)`, `.plugin(dir)`, or `skills/` in an agent folder                                | `load_skill`, then the sandbox tools on its scripts     | [Skills](skills.md)                   |
-| The Runtime's plugins      | The runtime section (builder, `agent-folder/1` and `2`), or `plugins:` (`agent-folder/3` and later) | `bash`, `read_artifact`, … or `nylorun__bash`, …    | [The Runtime's tools](#the-runtimes-tools) |
+| The Runtime's plugins      | The runtime section (builder, `agent-folder/1` and `2`), or `plugins:` (`agent-folder/3` and later) | `bash`, `share_file`, … or `nylorun__bash`, …       | [The Runtime's tools](#the-runtimes-tools) |
 | Other agents               | `.subagents(agent)`, or `agents/` in an agent folder                                           | The subagent's name, with `{ task }`                    | [Subagents](subagents.md)             |
 
 Your own service becomes tools by serving them from a remote MCP server: the
@@ -53,7 +53,7 @@ and [The Runtime's plugins](agent-manifests.md#the-runtimes-plugins).
 | Tools                                           | Plugin                 | Runs                                                       | `kind`    | When                                                         |
 | ----------------------------------------------- | ---------------------- | ---------------------------------------------------------- | --------- | ------------------------------------------------------------ |
 | `bash`, `read`, `write`, `edit`, `grep`, `glob` | `nylorun-sandbox`      | In the session's sandbox, on its `/workspace` disk          | `sandbox` | The runtime section is kind `pod`.                           |
-| `read_artifact`, `save_artifact`                | `nylorun-artifacts`    | In our harness; `save_artifact` needs a sandbox            | `harness` | Always (`save_artifact` with a sandbox).                     |
+| `share_file`, `read_result`, `read_input`       | `nylorun-files`        | In our harness, over the Runtime's file store              | `harness` | Always (`read_input` without a sandbox).                     |
 | `update_plan`                                   | `nylorun-plan`         | In our harness: the plan becomes `plan.updated` events     | `harness` | Declared. The root agent only.                               |
 | `ask`, `request_connection`                     | `nylorun-interactions` | In our harness: the turn waits for whoever started it      | `harness` | Declared. The root agent only.                               |
 | `load_skill`, `read_skill_resource`             |                        | In our harness                                             | `harness` | The agent has skills.                                        |

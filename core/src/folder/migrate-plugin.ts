@@ -68,12 +68,7 @@ function pluginsOfDeclarations(data: Record<string, unknown>, engine: Record<str
   if (engine.triggers === true || selfWake) kept.push({ name: "nylorun-triggers", tools: pluginTools("nylorun-triggers") });
   if (loop.plan === true) kept.push({ name: "nylorun-plan", tools: pluginTools("nylorun-plan") });
   if (loop.connections === true) kept.push({ name: "nylorun-interactions", tools: ["request_connection"] });
-  const artifacts = isObject(engine.artifacts) ? engine.artifacts : {};
-  if (artifacts.read === true || artifacts.save === true)
-    kept.push({
-      name: "nylorun-artifacts",
-      tools: [...(artifacts.read === true ? ["read_artifact"] : []), ...(artifacts.save === true ? ["save_artifact"] : [])],
-    });
+  // engine.artifacts: nylorun-files is a core plugin since protocol 22, on for every agent.
   const sandbox = Array.isArray(engine.sandbox) ? (engine.sandbox as string[]) : [];
   if (sandbox.length > 0) kept.push({ name: "nylorun-sandbox", tools: SANDBOX_TOOL_NAMES.filter((tool) => sandbox.includes(tool)) });
   return kept;
@@ -105,8 +100,8 @@ export function folderPluginEdit(input: {
   const engine: Record<string, unknown> =
     input.format === 1
       ? input.computer
-        ? { sandbox: [...SANDBOX_TOOL_NAMES], artifacts: { read: true, save: true }, outputs: true, toolSearch: true }
-        : { artifacts: { read: true, save: false }, toolSearch: true }
+        ? { sandbox: [...SANDBOX_TOOL_NAMES], toolSearch: true }
+        : { toolSearch: true }
       : isObject(data.engine)
         ? data.engine
         : {};
@@ -129,7 +124,6 @@ export function folderPluginEdit(input: {
     ...(typeof data.harness === "string" ? { id: data.harness } : {}),
     ...(Object.keys(loop).length === 0 ? {} : { loop }),
     ...(typeof engine.toolSearch === "boolean" ? { toolSearch: engine.toolSearch } : {}),
-    ...(typeof engine.outputs === "boolean" ? { outputs: engine.outputs } : {}),
   };
   const roles = isObject(data.roles) ? data.roles : undefined;
   let runtimeJson = input.runtimeJson;

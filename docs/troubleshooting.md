@@ -219,7 +219,7 @@ and the call's `tool.completed` event says `status: "failed"`.
 | `tool.interrupted` | A crash or lost connection interrupted the call. It may have run. |
 | `tool.disabled` | The agent's MCP server settings disable the tool. |
 | `mcp.lost` | The call was sent and its answer lost: the tool may have run. The model decides whether to call it again. |
-| `artifact.unsupported` | `read_artifact` named a file of a type the Tenant's model does not read. See [Files](run/files.md). |
+| `file.unsupported` | `read_result` or `read_input` named a file of a type the Tenant's model does not read. See [Files](run/files.md). |
 | `tool.unavailable` | The Runtime cannot run the tool, such as an HTTP tool of a version published before HTTP tools were removed. |
 
 A call that an `ask` rule holds pauses the turn with one `approval` interaction per call. Resolve

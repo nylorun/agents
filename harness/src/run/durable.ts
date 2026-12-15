@@ -8,6 +8,7 @@ import {
 import {
   engineFeaturesOf,
   LOAD_SKILL_TOOL,
+  pluginNamesOf,
   pluginSkills,
   READ_SKILL_RESOURCE_TOOL,
   type EngineTool,
@@ -350,9 +351,7 @@ export async function runDurable(options: {
           ...Object.keys(
             withPersonStartedSkills(agent, ref === undefined ? started : undefined).skills ?? {},
           ),
-          ...pluginSkills((agent.engine?.plugins ?? []).map((plugin) => plugin.name)).map(
-            (skill) => skill.name,
-          ),
+          ...pluginSkills(pluginNamesOf(agent.engine)).map((skill) => skill.name),
         ])
       : undefined;
     const tools: Record<string, any> = {};

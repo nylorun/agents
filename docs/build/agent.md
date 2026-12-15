@@ -290,8 +290,9 @@ adds:
 
 | Tools                                                            | When                                                                          |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `bash`, `read`, `write`, `edit`, `grep`, `glob`, `save_artifact` | The runtime section has a sandbox (kind `pod`).                               |
-| `read_artifact`                                                  | Always.                                                                       |
+| `bash`, `read`, `write`, `edit`, `grep`, `glob`                  | The runtime section has a sandbox (kind `pod`).                               |
+| `share_file`, `read_result`                                      | Always ([Files](../run/files.md)).                                            |
+| `read_input`                                                     | Without a sandbox (with one, inputs are at `/workspace/inputs`).              |
 | `load_skill`, `read_skill_resource`                              | The agent has skills (`read_skill_resource` when a skill has other files).    |
 | `tool_search`, `tool_call`                                       | The session's MCP tools are [deferred](mcp.md#deferred-tools).                |
 

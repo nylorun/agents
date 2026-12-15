@@ -28,7 +28,9 @@ function hasArtifactReference(result: Extract<ToolResult, { kind: "completed" }>
   if ((result.files?.length ?? 0) > 0) return true;
   const output = result.output;
   if (!output || typeof output !== "object" || Array.isArray(output)) return false;
-  return typeof (output as Record<string, unknown>).artifactId === "string";
+  // `fileId` since protocol 22; `artifactId` in transcripts from before.
+  const record = output as Record<string, unknown>;
+  return typeof record.fileId === "string" || typeof record.artifactId === "string";
 }
 
 /** Deterministic replacement stub for an old completed tool output that exceeded `minChars`. */

@@ -10,7 +10,7 @@ import { deploy, manifestOf, openSession, saveManifest } from "./support/agents.
 import type { ModelProvider } from "../src/core/provider.js";
 
 const APP = "remove-tools-token-aaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "21" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "22" };
 /** An agent used as a tool, `refund` or `lookup`. */
 const subagent = (id: string, description = `${id[0]!.toUpperCase()}${id.slice(1)}s an order.`) =>
   Agent({ id, description }).instructions(`Answer about ${id}.`);

@@ -1,7 +1,7 @@
 /**
  * Tool results, end to end over the Tenant API: MCP tool results that fit. A result too large
  * to show becomes an artifact of the session and the model gets a preview, which it reads on with
- * `read_artifact`; an image becomes an artifact and goes to the model as a file; each part of a
+ * `read_result`; an image becomes an artifact and goes to the model as a file; each part of a
  * mixed result is shaped alone; an answer past 8 MiB (the Tenant's `toolAnswerBytes`) is
  * `mcp.too-large`, as one past a lowered limit is; and no event of the
  * session's record passes 64 KiB. With `NYLORUN_TEST_MODEL_GATE=http` the gates service makes
@@ -207,7 +207,7 @@ const largest = (recorded: readonly LiveEvent[]) =>
   );
 
 async function download(artifactId: string): Promise<Buffer> {
-  const response = await fetch(`${runtime.url}/v1/artifacts/${artifactId}/versions/latest/content`, {
+  const response = await fetch(`${runtime.url}/v1/files/${artifactId}/versions/latest/content`, {
     headers: { authorization: `Bearer ${APP}` },
   });
   expect(response.status).toBe(200);
@@ -242,7 +242,7 @@ afterAll(async () => {
 });
 
 describe("a result too large to show", () => {
-  it("stores 200 KiB of text as an artifact, previews it, and read_artifact pages through it", async () => {
+  it("stores 200 KiB of text as an artifact, previews it, and read_result pages through it", async () => {
     const pages: string[] = [];
     const seen: Seen[] = [];
     let artifactId = "";
@@ -250,13 +250,13 @@ describe("a result too large to show", () => {
       if (!result) return { name: "files__big_text", args: {} };
       seen.push(result);
       if (result.payload.truncated) {
-        artifactId = result.payload.artifactId;
-        return { name: "read_artifact", args: { artifactId } };
+        artifactId = result.payload.fileId;
+        return { name: "read_result", args: { fileId: artifactId } };
       }
       pages.push(result.payload.content);
       return result.payload.nextOffset === undefined
         ? undefined
-        : { name: "read_artifact", args: { artifactId, offset: result.payload.nextOffset } };
+        : { name: "read_result", args: { fileId: artifactId, offset: result.payload.nextOffset } };
     };
     const result = await run();
     expect(result.status).toBe("completed");
@@ -268,7 +268,7 @@ describe("a result too large to show", () => {
     expect(first.status).toBe("completed");
     expect(first.payload).toEqual({
       truncated: true,
-      artifactId: expect.stringMatching(/^af_/),
+      fileId: expect.stringMatching(/^af_/),
       version: 1,
       contentType: "text/plain; charset=utf-8",
       size,
@@ -291,7 +291,7 @@ describe("a result too large to show", () => {
       expect.objectContaining({ artifactId, source: "engine", size, callId: "call-1" }),
     ]);
     expect((await download(artifactId)).toString("utf8")).toBe(BIG);
-    expect(result.completed[0]).toMatchObject({ toolName: "files__big_text", output: { truncated: true, artifactId } });
+    expect(result.completed[0]).toMatchObject({ toolName: "files__big_text", output: { truncated: true, fileId: artifactId } });
     expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
   });
 
@@ -300,7 +300,7 @@ describe("a result too large to show", () => {
     const result = await run();
     expect(seen[0]!.status).toBe("completed");
     expect(seen[0]!.payload).toMatchObject({ truncated: true, contentType: "application/json" });
-    expect(JSON.parse((await download(seen[0]!.payload.artifactId)).toString("utf8"))).toEqual({ items: RECORDS });
+    expect(JSON.parse((await download(seen[0]!.payload.fileId)).toString("utf8"))).toEqual({ items: RECORDS });
     expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
   });
 
@@ -314,7 +314,7 @@ describe("images and other files", () => {
     expect(image).toMatchObject({ contentType: "image/png", source: "engine", name: "files__screenshot-result-2.png" });
     expect(seen[0]!.payload).toEqual([
       { type: "text", text: "the page" },
-      { type: "image", artifactId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
+      { type: "image", fileId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
     ]);
     expect(seen[0]!.media).toEqual([
       {
@@ -334,12 +334,12 @@ describe("images and other files", () => {
     const parts = seen[0]!.payload as Record<string, unknown>[];
     expect(parts).toEqual([
       { type: "text", text: "summary" },
-      { type: "image", artifactId: expect.any(String), version: 1, contentType: "image/png", size: 70 },
+      { type: "image", fileId: expect.any(String), version: 1, contentType: "image/png", size: 70 },
       { type: "resource_link", uri: "https://files.example/report", name: "report" },
       {
         type: "resource",
         uri: "file:///report.pdf",
-        artifactId: expect.any(String),
+        fileId: expect.any(String),
         version: 1,
         contentType: "application/pdf",
         size: Buffer.from(PDF, "base64").byteLength,
@@ -347,7 +347,7 @@ describe("images and other files", () => {
       {
         type: "text",
         truncated: true,
-        artifactId: expect.any(String),
+        fileId: expect.any(String),
         version: 1,
         contentType: "text/plain; charset=utf-8",
         size: Buffer.byteLength(BIG.slice(0, 100 * KiB)),
@@ -360,7 +360,7 @@ describe("images and other files", () => {
       "application/pdf",
       "text/plain; charset=utf-8",
     ]);
-    expect((await download(parts[4]!.artifactId as string)).toString("utf8")).toBe(BIG.slice(0, 100 * KiB));
+    expect((await download(parts[4]!.fileId as string)).toString("utf8")).toBe(BIG.slice(0, 100 * KiB));
     expect(Buffer.byteLength(JSON.stringify(parts))).toBeLessThan(32 * KiB);
     expect(largest(result.recorded)).toBeLessThan(EVENT_MAX);
   });
@@ -400,28 +400,28 @@ describe("the gate's cap", () => {
   });
 });
 
-describe("read_artifact", () => {
+describe("read_result", () => {
   it("is offered to every agent (protocol 12)", async () => {
     once("files__screenshot");
     await run();
-    expect(offered).toContain("read_artifact");
+    expect(offered).toContain("read_result");
     brain = () => undefined;
     await run("plain");
-    expect(offered).toContain("read_artifact");
+    expect(offered).toContain("read_result");
   });
 
-  it("reads only the session's own artifacts", async () => {
+  it("reads only the session's own files", async () => {
     const theirs = once("files__screenshot");
     await run();
-    const artifactId = theirs[0]!.payload[1].artifactId as string;
+    const artifactId = theirs[0]!.payload[1].fileId as string;
     const seen: Seen[] = [];
     brain = (result) => {
-      if (!result) return { name: "read_artifact", args: { artifactId } };
+      if (!result) return { name: "read_result", args: { fileId: artifactId } };
       seen.push(result);
       return undefined;
     };
     await run();
-    expect(seen[0]!.payload).toMatchObject({ kind: "failed", code: "artifact.not_found" });
+    expect(seen[0]!.payload).toMatchObject({ kind: "failed", code: "file.not_found" });
   });
 
   it("shows an image artifact to the model as a file", async () => {
@@ -431,18 +431,18 @@ describe("read_artifact", () => {
       if (!result) return { name: "files__screenshot", args: {} };
       seen.push(result);
       if (seen.length > 1) return undefined;
-      artifactId = result.payload[1].artifactId;
-      return { name: "read_artifact", args: { artifactId } };
+      artifactId = result.payload[1].fileId;
+      return { name: "read_result", args: { fileId: artifactId } };
     };
     await run();
-    expect(seen[1]!.payload).toMatchObject({ artifactId, contentType: "image/png", size: 70 });
+    expect(seen[1]!.payload).toMatchObject({ fileId: artifactId, contentType: "image/png", size: 70 });
     expect(seen[1]!.media).toEqual([
       expect.objectContaining({ type: "media", mediaType: "image/png", reference: expect.objectContaining({ artifactId }) }),
     ]);
   });
 });
 
-describe("read_artifact and the files of messages (protocol 12)", () => {
+describe("read_result and the files of messages (protocol 12)", () => {
   const app = { authorization: `Bearer ${APP}` };
   async function upload(path: string, body: string, contentType: string) {
     const response = await fetch(`${runtime.url}${path}`, {
@@ -457,7 +457,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   async function turn(id: string, files: string[], read: Record<string, unknown>) {
     const seen: Seen[] = [];
     brain = (result) => {
-      if (!result) return { name: "read_artifact", args: read };
+      if (!result) return { name: "read_result", args: read };
       seen.push(result);
       return undefined;
     };
@@ -478,38 +478,38 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   }
 
   it("reads a Tenant-wide artifact the session's messages named, at a version", async () => {
-    const notes = await upload("/v1/artifacts?name=notes.txt", "first", "text/plain");
-    await upload(`/v1/artifacts/${notes}/versions`, "second", "text/plain");
+    const notes = await upload("/v1/files?name=notes.txt", "first", "text/plain");
+    await upload(`/v1/files/${notes}/versions`, "second", "text/plain");
     await client.createSession({ id: "named-1", agent: "plain", ownerUserId: "u:ada" });
-    expect((await turn("named-1", [notes], { artifactId: notes, version: 1 })).payload).toMatchObject({
-      artifactId: notes,
+    expect((await turn("named-1", [notes], { fileId: notes, version: 1 })).payload).toMatchObject({
+      fileId: notes,
       version: 1,
       content: "first",
     });
     // A session whose messages did not name it does not reach it.
     await client.createSession({ id: "named-2", agent: "plain", ownerUserId: "u:ada" });
-    expect((await turn("named-2", [], { artifactId: notes })).payload).toMatchObject({
+    expect((await turn("named-2", [], { fileId: notes })).payload).toMatchObject({
       kind: "failed",
-      code: "artifact.not_found",
+      code: "file.not_found",
     });
   });
 
   it("refuses a file of a type the turn's model does not read (protocol 15)", async () => {
     await client.createSession({ id: "named-3", agent: "plain", ownerUserId: "u:ada" });
-    const pdf = await upload("/v1/artifacts?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
+    const pdf = await upload("/v1/files?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
     // Our engine decides by the model descriptor: none here, so text and images only.
-    expect((await turn("named-3", [], { artifactId: pdf })).payload).toEqual({
+    expect((await turn("named-3", [], { fileId: pdf })).payload).toEqual({
       kind: "failed",
-      code: "artifact.unsupported",
+      code: "file.unsupported",
       message: "own.pdf is application/pdf: this model does not read PDFs.",
     });
   });
 
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
-    const notes = await upload("/v1/artifacts?name=brief.md", "# Brief", "text/markdown");
+    const notes = await upload("/v1/files?name=brief.md", "# Brief", "text/markdown");
     await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
-    // The model reads it once more with read_artifact; the turn's calls carry it inlined inside the user message.
-    expect((await turn("named-4", [notes], { artifactId: notes })).payload).toMatchObject({ content: "# Brief" });
+    // The model reads it once more with read_result; the turn's calls carry it inlined inside the user message.
+    expect((await turn("named-4", [notes], { fileId: notes })).payload).toMatchObject({ content: "# Brief" });
     expect(JSON.stringify(lastPrompt!)).toContain(
       JSON.stringify('<file name="brief.md" type="text/markdown">\n# Brief\n</file>').slice(1, -1),
     );
@@ -519,7 +519,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
 describe("when the artifact cannot be stored", () => {
   it("keeps the preview, says the rest was dropped, and stays under the cap", async () => {
     const limits = (body: unknown) =>
-      fetch(`${runtime.url}/v1/tenant/artifacts`, {
+      fetch(`${runtime.url}/v1/tenant/files`, {
         method: "PUT",
         headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -561,11 +561,11 @@ describe("one step's results share a budget", () => {
     expect(inline.length + stored.length).toBe(N);
     expect(inline.length).toBeGreaterThan(0);
     expect(stored.length).toBeGreaterThan(N / 2);
-    for (const seen of stored) expect(seen.payload.artifactId).toMatch(/^af_/);
+    for (const seen of stored) expect(seen.payload.fileId).toMatch(/^af_/);
     // A stub's artifact holds the whole result.
     const last = stored.at(-1)!.payload;
-    const n = Number(/^chunk (\d+)/u.exec(await download(last.artifactId).then(String))![1]);
-    expect((await download(last.artifactId)).toString("utf8")).toBe(chunk(n));
+    const n = Number(/^chunk (\d+)/u.exec(await download(last.fileId).then(String))![1]);
+    expect((await download(last.fileId)).toString("utf8")).toBe(chunk(n));
 
     // No entry near 1 MiB; only the entry holding the step's results passes 64 KiB, and every
     // event fits the record entry limit (a transcript edit fills events up to it).

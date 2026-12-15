@@ -33,11 +33,14 @@ import {
  *, published as agent manifest `v8.5` and harness file `v1.5`, then a tool's `plugin` label (Host
  * feature `plugin-subagents`), published as agent manifest `v8.6` and harness file `v1.6`, then a
  * plugin's mounted `files` (Host feature `plugin-files`) and a skill's `disableModelInvocation`
- * (Host feature `person-started-skills`), published as agent manifest `v8.7` and harness file `v1.7`.
+ * (Host feature `person-started-skills`), published as agent manifest `v8.7` and harness file `v1.7`, then the core plugin `nylorun-files`
+ * (protocol 22), published as agent manifest `v8.8` and harness file `v1.8`.
  */
-const AGENT_MANIFEST_REVISION = 7;
-const HARNESS_MANIFEST_FILE_REVISION = 7;
+const AGENT_MANIFEST_REVISION = 8;
+const HARNESS_MANIFEST_FILE_REVISION = 8;
 const RUNTIME_MANIFEST_FILE_REVISION = 2;
+/** Agent manifest v9 took the core plugin `nylorun-files` (protocol 22), published as `v9.1`. */
+const AGENT_MANIFEST_V9_REVISION = 1;
 
 function document(schema: z.ZodType, id: string, title: string): Record<string, unknown> {
   const { $schema: _, ...definition } = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<
@@ -75,7 +78,7 @@ export function agentManifestJsonSchema(): Record<string, unknown> {
  * Runtime Configuration (`runtime`), as `PUT /v1/agent-manifests/{name}` takes it.
  */
 export function agentManifestV9JsonSchema(): Record<string, unknown> {
-  return document(AgentManifestV9Schema, `agent-manifest/v${AGENT_MANIFEST_V9_SCHEMA_VERSION}`, `Nylorun agent manifest ${AGENT_MANIFEST_V9_SCHEMA_VERSION}`);
+  return document(AgentManifestV9Schema, `agent-manifest/v${AGENT_MANIFEST_V9_SCHEMA_VERSION}.${AGENT_MANIFEST_V9_REVISION}`, `Nylorun agent manifest ${AGENT_MANIFEST_V9_SCHEMA_VERSION}`);
 }
 
 /** `harness.manifest.json`'s JSON Schema document: the harness section as an authoring file. */

@@ -4,9 +4,8 @@
  * prompt and no tool changes until the author removes a line:
  *
  * - `format: agent-folder/2`;
- * - `engine:` in `AGENT.md` and in each `agents/<id>/AGENT.md`: the six sandbox tools,
- *   `save_artifact` and the outputs folder when the runtime has a computer, `read_artifact`
- *   always, and tool search.
+ * - `engine:` in `AGENT.md` and in each `agents/<id>/AGENT.md`: the six sandbox tools when the
+ *   runtime has a computer, and tool search. The file tools (`nylorun-files`) are always on.
  *
  * It checks the folder before and after, offline, with the compiler the Runtime runs, and that
  * every agent's system text and tool list are the same (`previewTurn`), and writes nothing when
@@ -31,8 +30,8 @@ export const migrateFormatUsage = `nylorun migrate folder <dir> --to 2|3|4|plugi
 
 Makes the agent folder <dir> agent-folder/2, in place: it adds format: agent-folder/2 to its
 AGENT.md, and to it and each subagent's AGENT.md the engine: block that declares every engine
-feature the folder gets today by default (the sandbox tools, save_artifact and the outputs folder
-when runtime.json has a computer, read_artifact, tool search). Nothing the model reads or may
+feature the folder gets today by default (the sandbox tools when runtime.json has a computer, tool
+search; the file tools are always on). Nothing the model reads or may
 call changes, which it checks before it writes; then remove the lines the agent does not need.
 
 With --to 3, makes an agent-folder/2 folder agent-folder/3: the Runtime's plugins
@@ -65,11 +64,9 @@ export function engineLines(computer: boolean): string[] {
     ? [
         "engine:",
         `  sandbox: [${SANDBOX_TOOL_NAMES.join(", ")}]`,
-        "  artifacts: { read: true, save: true }",
-        "  outputs: true",
         "  toolSearch: true",
       ]
-    : ["engine:", "  artifacts: { read: true, save: false }", "  toolSearch: true"];
+    : ["engine:", "  toolSearch: true"];
 }
 
 /**

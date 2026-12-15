@@ -256,15 +256,22 @@ export function tenantRoute(
   const method = route.method.toUpperCase();
   declaredIn(api).push({ method, path: route.path, segments: route.path.split("/").filter(Boolean), access });
   const path = route.path.replaceAll(/\/{(.+?)}/g, "/:$1");
-  // Hono answers a HEAD request with the GET route: a HEAD route is served there, and a GET of
-  // its path is no route.
-  if (method === "HEAD")
-    api.on(
-      "GET",
-      path,
-      async (c, next) => (c.req.method === "HEAD" ? await next() : await routeNotFound(c)),
-      authenticated(access),
-      handler,
-    );
+  // Hono answers a HEAD request with the GET route: a HEAD route is served there. A GET of its
+  // path goes on to the GET route declared at the same path (`/v1/files/{file}`: a definition
+  // file's HEAD, a session file's GET), and is no route without one.
+  if (method === "HEAD") {
+    const declared = declaredIn(api);
+    api.on("GET", path, async (c, next) => {
+      if (c.req.method !== "HEAD")
+        return declared.some((other) => other.method === "GET" && other.path === route.path)
+          ? await next()
+          : await routeNotFound(c);
+      let response: Response | void = undefined;
+      await authenticated(access)(c, async () => {
+        response = (await handler(c, next)) as Response | void;
+      });
+      return response;
+    });
+  }
   else api.on(method, path, authenticated(access), handler);
 }

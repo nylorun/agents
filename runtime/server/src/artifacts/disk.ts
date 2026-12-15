@@ -378,6 +378,9 @@ async function commitDiskVersion(
       source: "snapshot",
       createdAt,
       writeKey: null,
+      path: null,
+      turnId: null,
+      callId: null,
     };
     let artifact: ArtifactRow;
     if (current) {
@@ -397,6 +400,8 @@ async function commitDiskVersion(
         environmentId: id,
         workspaceId: null,
         audience: null,
+        role: null,
+        title: null,
       };
       await t.insertArtifact(artifact, version);
     }

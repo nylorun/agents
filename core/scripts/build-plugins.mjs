@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const core = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(core, "..", "plugins");
 const out = join(core, "src", "plugins", "bundle.generated.ts");
-const ORDER = ["nylorun-memory", "nylorun-triggers", "nylorun-plan", "nylorun-interactions", "nylorun-artifacts", "nylorun-sandbox"];
+const ORDER = ["nylorun-memory", "nylorun-triggers", "nylorun-plan", "nylorun-interactions", "nylorun-files", "nylorun-sandbox"];
 
 const walk = (dir) =>
   readdirSync(dir)

@@ -26,7 +26,7 @@ export interface DelegationHost {
   ): {
     readonly definition: AgentDefinition;
     readonly onModelCall: ModelAdapter;
-    /** Whether the child has `read_artifact`, when it is not the parent's. */
+    /** Whether the child has `read_result`, when it is not the parent's. */
     readonly artifactReads?: boolean;
   };
   /**
@@ -161,7 +161,7 @@ export async function runDelegation(
             onModelCall: child.onModelCall,
             signal,
             // A child calls the same model, and reads its files as the parent does, with
-            // `read_artifact` as it declares.
+            // `read_result` as it declares.
             ...(options.model === undefined ? {} : { model: options.model }),
             ...(options.files === undefined
               ? {}

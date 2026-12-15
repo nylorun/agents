@@ -125,7 +125,7 @@ export function useArtifactSelection(scope: ArtifactSelectionScope = "page") {
 }
 type ArtifactSelection = ReturnType<typeof useArtifactSelection>;
 
-/** The Host feature of artifact pages (`GET /v1/artifacts?limit=…`). */
+/** The Host feature of artifact pages (`GET /v1/files?limit=…`). */
 const ARTIFACT_READS = "artifact-reads";
 
 /** Who holds an artifact: a session, a sandbox's disk versions, or the Tenant itself. */
@@ -461,7 +461,7 @@ function ArtifactTable({
 
 /**
  * A session's Files tab: the files of the sandbox it runs on (`sandboxOf`'s: that session's, its
- * subagents' and its flows', each read with `GET /v1/artifacts?sessionId=`), or, without
+ * subagents' and its flows', each read with `GET /v1/files?sessionId=`), or, without
  * `sandboxOf`, the session's own. An open file takes the whole tab, with the previous and next
  * beside it.
  */
@@ -991,7 +991,7 @@ function ArtifactDownload({
         file,
         expiresIn: 60,
       });
-      if (!/^\/v1\/artifact-links\/[^/]+$/.test(link.path))
+      if (!/^\/v1\/file-links\/[^/]+$/.test(link.path))
         throw new Error("Runtime returned an invalid download path.");
       const anchor = document.createElement("a");
       anchor.href = tenantRuntimePath(tenantId) + link.path;

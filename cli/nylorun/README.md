@@ -82,11 +82,11 @@ nylorun sessions cancel <id> [--reason <text>]
 nylorun sessions watch <id> [--follow] [--cursor <c>]   # events as JSON lines until interrupted
 nylorun sessions history|usage|calls [--tool]|trace <id> …
 nylorun sessions exec <id> [--timeout <s>] -- <command>...   # bash in the session's sandbox
-nylorun artifacts list [--session <id>] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
-nylorun artifacts get|tree|diff|link|rm <id> …
-nylorun artifacts upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]
-nylorun artifacts download <id> [--version <n>] [--output <file>]
-nylorun artifacts zip <id> [--version <n>] --output <file>
+nylorun files list [--session <id>] [--role input|output] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
+nylorun files get|tree|diff|link|rm <id> …
+nylorun files upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]
+nylorun files download <id> [--version <n>] [--output <file>]
+nylorun files zip <id> [--version <n>] --output <file>
 
 # tenant: the Tenant's settings (Management API, a management key)
 nylorun tenant reset [--sessions|--all] [--yes] [--tenant <name>]
@@ -619,9 +619,10 @@ change only to a file outside the agent, such as a README, is `unchanged`.
 
 **What the engine adds (`agent-folder/2`).** An `agent-folder/1` folder (no `format`,
 the default) gets every engine feature by default: with a computer in `runtime.json`, the six
-sandbox tools, `save_artifact` and the outputs folder; always `read_artifact`; and its MCP tools
+sandbox tools; and its MCP tools
 deferred behind `tool_search` past a share of the context window. A folder with
-`format: agent-folder/2` gets only what it declares. Memory, skills, `loop` and
+`format: agent-folder/2` gets only what it declares. Every folder gets the file tools
+(`share_file`, `read_result`, and `read_input` without a computer). Memory, skills, `loop` and
 `runtime.selfWake` declare their parts as before; `engine:` declares the rest:
 
 <!-- doc-test: folder declared AGENT.md -->
@@ -631,14 +632,13 @@ name: declared
 description: Answers from the docs it is given.
 format: agent-folder/2
 engine:
-  artifacts: { read: true }
   toolSearch: false
 ---
 Answer from the documents in the conversation.
 ```
 
 `engine.sandbox` lists any of `bash`, `read`, `write`, `edit`, `grep` and `glob`;
-`artifacts.save`, `outputs` and `sandbox` need a computer; and `engine.instructions.<block>`
+`sandbox` needs a computer (`artifacts` and `outputs` are read and ignored since protocol 22); and `engine.instructions.<block>`
 replaces a text block's wording with a Markdown file under `engine/` (the blocks are `skills`,
 `sandbox`, `skill_folder`, `artifacts_save`, `outputs`, `artifacts_read`, `wake`, `triggers`,
 `memory`, `plan`, `connection` and `tool_search`; memory's rule that outside text is data stays).
@@ -656,11 +656,11 @@ as plugins instead of keys:
 
 ```yaml
 format: agent-folder/3
-plugins: [nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-artifacts, nylorun-sandbox]
+plugins: [nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-sandbox]
 mcpServers:
   nylorun:
-    tools: { save_artifact: { enabled: false } }   # one plugin tool turned off
-engine: { outputs: true, toolSearch: false }        # the harness's own, as in v2
+    tools: { write: { enabled: false } }   # one plugin tool turned off
+engine: { toolSearch: false }               # the harness's own, as in v2
 ```
 
 Their tools reach the model as the server `nylorun` (`nylorun__memory`, `nylorun__bash`…), with

@@ -6,11 +6,11 @@
  * scrubbed the credential values it echoed. A harness of your own may use these as they are.
  *
  * - An `image`, `audio` or blob `resource` part of an MCP result becomes a file artifact of the
- *   session (`artifact.write`, keyed by the call), and the part says `{artifactId, version,
+ *   session (`artifact.write`, keyed by the call), and the part says `{fileId, version,
  *   contentType, size}`. An image also goes to the model as a file (`ToolOutcome.files`) when the
  *   turn's model reads it (`fileView`); a text-only model gets the part's stub alone.
  * - Text or JSON past the call's cap becomes a file artifact, and the model gets `{truncated: true,
- *   artifactId, size, preview}`: the first `previewHeadBytes` and the last `previewTailBytes`. In
+ *   fileId, size, preview}`: the first `previewHeadBytes` and the last `previewTailBytes`. In
  *   a result of several parts each part is shaped alone, the largest text first, until the whole
  *   fits; one that still does not is stored whole.
  * - A `resource_link` stays a link, never fetched, and a text resource that fits stays inline.
@@ -25,7 +25,7 @@
  * Each stored result's key (`spillKey`) is the call's effect id with the bytes' hash: a call run
  * again after a crash, which the gate answers with the same bytes, writes nothing new, and other
  * bytes never take the key of a preview already recorded. The model reads a stored result with
- * `read_artifact`; for an agent without it, the stub says `retrievable: false`.
+ * `read_result`; for an agent without it, the stub says `retrievable: false`.
  */
 import { createHash } from "node:crypto";
 import {
@@ -88,7 +88,8 @@ export function toolResultConfigOf(set?: Partial<ToolResultConfig>): ToolResultC
 /** A stored artifact, as a shaped part names it; or why it could not be stored. */
 export type Stored =
   | {
-      readonly artifactId: string;
+      /** The record's id, as `read_result` takes it (protocol 22: `fileId`). */
+      readonly fileId: string;
       readonly version: number;
       readonly contentType: string;
       readonly size: number;
@@ -105,7 +106,7 @@ export interface ShapeContext {
   readonly limits: Pick<RuntimeLimits, "modelFileBytes">;
   readonly config: ToolResultConfig;
   /**
-   * False when the call's agent has no `read_artifact` (an `agent-folder/2` agent
+   * False when the call's agent has no `read_result` (an `agent-folder/2` agent
    * without `engine.artifacts.read`): a cut result says `retrievable: false`, since the model
    * cannot read the rest. It is stored all the same, for people. Default true.
    */
@@ -341,17 +342,17 @@ async function shapeBinary(
   const name = nameOf(ctx, contentType, index);
   const kept = await ctx.store(fromBase64(data), { name, contentType, index });
   // An image the turn's model reads goes to it as a file, beside the part.
-  if (part.type === "image" && "artifactId" in kept) {
+  if (part.type === "image" && "fileId" in kept) {
     const file: ToolResultFile = {
       mediaType: contentType,
-      reference: { artifactId: kept.artifactId, version: kept.version, name, size: kept.size },
+      reference: { artifactId: kept.fileId, version: kept.version, name, size: kept.size },
     };
     if (fileView(file, ctx.model, ctx.limits).kind === "media") files.push(file);
   }
   return {
     type: part.type,
     ...(resource && typeof resource.uri === "string" ? { uri: resource.uri } : {}),
-    ...("artifactId" in kept ? kept : { contentType, ...kept }),
+    ...("fileId" in kept ? kept : { contentType, ...kept }),
   };
 }
 

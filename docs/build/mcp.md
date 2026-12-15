@@ -242,8 +242,8 @@ defaults; a harness built on our engine sets its own with
 
 Our harness stores an MCP tool result over 32 KiB, and every image, audio or
 file part of an MCP result, as a file artifact of the session. The model gets
-a preview (the first 4 KiB and the last 1 KiB) and the artifact's id, and
-reads on with `read_artifact` (`{ artifactId, version?, offset?, length? }`,
+a preview (the first 4 KiB and the last 1 KiB) and the file's id, and
+reads on with `read_result` (`{ fileId, version?, offset?, length? }`,
 up to 32 KiB a call).
 
 These artifacts count toward the Tenant's artifact limits. An answer over the

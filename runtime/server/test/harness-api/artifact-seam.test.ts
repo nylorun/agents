@@ -81,7 +81,7 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 async function upload(runtime: Started, query: string, body: string | Uint8Array, contentType = "text/plain") {
-  const response = await fetch(`${runtime.url}/v1/artifacts?${query}`, {
+  const response = await fetch(`${runtime.url}/v1/files?${query}`, {
     method: "POST",
     headers: { authorization: server.authorization, "content-type": contentType },
     body,
@@ -178,7 +178,8 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
       eof: true,
     });
     const named = await read(held, { artifactId: held.ids.named, offset: 7 });
-    expect(named).toMatchObject({ artifact: { tenantWide: true }, offset: 7, eof: true });
+    // The message gave it to the session (protocol 22): it is now the session's input.
+    expect(named).toMatchObject({ artifact: { tenantWide: false }, offset: 7, eof: true });
     expect(new TextDecoder().decode(fromBase64(named.base64))).toBe("wide");
     // Metadata alone.
     expect(await read(held, { artifactId: held.ids.own, length: 0 })).toMatchObject({ base64: "", eof: false });
@@ -234,7 +235,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const done = await write(held, { op: "commit", uploadId });
     expect(done).toMatchObject({ status: "written", created: true, artifact: { name: "report.md", contentType: "text/markdown", size: 10, version: 1 } });
     const artifactId = (done as { artifact: { artifactId: string } }).artifact.artifactId;
-    const content = await fetch(`${held.runtime.url}/v1/artifacts/${artifactId}/versions/1/content`, { headers: { authorization: server.authorization } });
+    const content = await fetch(`${held.runtime.url}/v1/files/${artifactId}/versions/1/content`, { headers: { authorization: server.authorization } });
     expect(await content.text()).toBe("# Report\n.");
     // The upload is gone once committed; an abort of it is answered all the same.
     await expect(write(held, { op: "commit", uploadId })).rejects.toMatchObject({ code: "invalid" });
@@ -258,15 +259,15 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const out = await write(held, { op: "begin", key: "out1", name: "report.md", base64: toBase64(new TextEncoder().encode("# Report")) });
     const outId = (out as { artifact: { artifactId: string } }).artifact.artifactId;
     // Readable by id, marked for the model.
-    const got = await call(held.runtime, "GET", `/v1/artifacts/${artifactId}`);
+    const got = await call(held.runtime, "GET", `/v1/files/${artifactId}`);
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ artifactId, audience: "model" });
-    expect((await call(held.runtime, "GET", `/v1/artifacts/${outId}`)).body.audience).toBeUndefined();
+    expect((await call(held.runtime, "GET", `/v1/files/${outId}`)).body.audience).toBeUndefined();
     // Never listed: not in the session's list, not in a page of the Tenant's.
-    const listed = (await call(held.runtime, "GET", "/v1/artifacts?sessionId=s1")).body.artifacts as { artifactId: string }[];
+    const listed = (await call(held.runtime, "GET", "/v1/files?sessionId=s1")).body.artifacts as { artifactId: string }[];
     expect(listed.map((a) => a.artifactId)).toContain(outId);
     expect(listed.map((a) => a.artifactId)).not.toContain(artifactId);
-    const paged = (await call(held.runtime, "GET", "/v1/artifacts?limit=100")).body.artifacts as { artifactId: string }[];
+    const paged = (await call(held.runtime, "GET", "/v1/files?limit=100")).body.artifacts as { artifactId: string }[];
     expect(paged.map((a) => a.artifactId)).not.toContain(artifactId);
     // Its event says who it is for; an output's says nothing.
     const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
@@ -278,14 +279,20 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
 
   it("writes a new version only of the session's own file artifacts", async () => {
     const held = await hold(transport);
+    const first = await writeArtifactBytes(
+      held.harness,
+      { runId: held.run.runId, key: "v1", name: "out.txt", contentType: "text/plain", chunkBytes: held.input.limits.chunkBytes },
+      new TextEncoder().encode("first"),
+    );
     const again = await writeArtifactBytes(
       held.harness,
-      { runId: held.run.runId, key: "v2", artifactId: held.ids.own, chunkBytes: held.input.limits.chunkBytes },
+      { runId: held.run.runId, key: "v2", artifactId: first.artifact.artifactId, chunkBytes: held.input.limits.chunkBytes },
       new TextEncoder().encode("second"),
     );
-    expect(again).toMatchObject({ created: true, artifact: { artifactId: held.ids.own, version: 2, name: "own.txt" } });
+    expect(again).toMatchObject({ created: true, artifact: { artifactId: first.artifact.artifactId, version: 2, name: "out.txt" } });
     expect((await items(held.runtime)).some((item) => item.type === "file.version_created")).toBe(true);
-    for (const artifactId of [held.ids.others, held.ids.named])
+    // Another session's file, and the session's own inputs (an upload, one a message gave it).
+    for (const artifactId of [held.ids.others, held.ids.own, held.ids.named])
       await expect(write(held, { op: "begin", key: `x-${artifactId}`, artifactId, base64: "" })).rejects.toMatchObject({
         code: "not_found",
       });
@@ -297,7 +304,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
 
   it("refuses a write past the artifact limits before and while it streams", async () => {
     const held = await hold(transport, { chunkBytes: 4 });
-    await putLimits(held.runtime, "/v1/tenant/artifacts", { fileBytes: 6 });
+    await putLimits(held.runtime, "/v1/tenant/files", { fileBytes: 6 });
     await expect(write(held, { op: "begin", key: "big", name: "big.bin", size: 7 })).rejects.toMatchObject({
       code: "limit_exceeded",
       message: "A file may hold at most 6 bytes (limitBytes 6)",
@@ -322,12 +329,16 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const first = await write(held, begin);
     expect(first).toMatchObject({ status: "written", created: true });
     expect(await write(held, begin)).toEqual({ ...first, created: false });
-    const racing = { ...begin, key: "race" };
+    // Another name: a content share of the same name would be a new version of once.txt.
+    const racing = { ...begin, key: "race", name: "race.txt" };
     const both = await Promise.all([write(held, racing), write(held, racing)]);
     expect(both.map((answer) => (answer as { created: boolean }).created).sort()).toEqual([false, true]);
     expect(new Set(both.map((answer) => JSON.stringify((answer as { artifact: unknown }).artifact))).size).toBe(1);
     const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
     expect(created).toHaveLength(2);
+    // The same name under a new key: the next version of that output (share_file's content).
+    const again = await write(held, { ...begin, key: "again", base64: toBase64(new TextEncoder().encode("twice")) });
+    expect(again).toMatchObject({ status: "written", created: true, artifact: { artifactId: first.artifact.artifactId, version: 2 } });
   });
 
   it("links an artifact to a tool call of the run's turn, and refuses any other effect", async () => {

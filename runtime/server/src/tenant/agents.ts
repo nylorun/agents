@@ -770,11 +770,14 @@ export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantC
       code: "sandbox_lost",
     });
   const now = new Date().toISOString();
-  // A computer wakes on its first command: its run goes to the harness container,
+  // A computer never opened wakes on its first command: its run goes to the harness container,
   // and the run's first sandbox call opens it (`computer.open` → `computerAccess` → `wakePod`).
-  // A failed one is still asked to run, so a turn revives it; a running one counts the turn as use.
+  // One opened before (a pod joined it) that idle stopped is asked to run now, without the turn
+  // waiting: idle counts from a turn's end, so a session in use is likely to use it again
+  // (protocol 22). A failed one is still asked to run, so a turn revives it; a running one
+  // counts the turn as use.
   if (ctx?.pods?.computer !== undefined) {
-    if (pod.observed === "failed") {
+    if (pod.observed === "failed" || (pod.desired !== "running" && pod.podUid !== undefined)) {
       await wantRunning(t, environment as PodEnvironment, now);
       await reconcileAfter(t, id);
     } else if (pod.desired === "running") await t.updateEnvironmentPod(id, { lastActiveAt: now }, now);

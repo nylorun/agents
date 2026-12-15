@@ -27,7 +27,7 @@ import {
   type RuntimePluginEntry,
   virtualKindRefusal,
 } from "../contracts.js";
-import { pluginOf, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
+import { LEGACY_PLUGIN_NAMES, pluginOf, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { enginePlugins, v3Declarations } from "../folder/v3.js";
 import { compiledEngine, engineBlocksOf, engineDeclarations } from "../folder/engine.js";
 import type { HarnessEngine, PluginManifest } from "../types/manifest.js";
@@ -132,12 +132,14 @@ export function lowerManifestV9Checked(manifest: AgentManifestV9): { manifest?: 
   if (removed) issue(["runtime", "kind"], removed);
   if (manifest.runtime?.selfWake !== undefined)
     issue(["runtime", "selfWake"], "runtime.selfWake is not part of agent manifest v9: nylorun-triggers books the agent's follow-ups (in or at, session: this)");
-  if (runtimeHarness.outputs === true && !computer)
-    issue(["runtime", "harness", "outputs"], `runtime.harness.outputs saves /workspace/outputs, a folder of the sandbox, and runtime.kind ${JSON.stringify(kind)} has none: use pod`);
 
   // The Runtime plugins, by their index in plugin.plugins, and the bundled ones.
   const entries = (plugin.plugins ?? []).map((entry, index) => ({ entry, index }));
-  const runtimeEntries = entries.filter((item): item is { entry: RuntimePluginEntry; index: number } => isRuntimePluginEntry(item.entry));
+  // A legacy name (`nylorun-artifacts`) stands for a core plugin every agent has: it lowers to nothing.
+  const runtimeEntries = entries.filter(
+    (item): item is { entry: RuntimePluginEntry & { name: PluginName }; index: number } =>
+      isRuntimePluginEntry(item.entry) && !(item.entry.name in LEGACY_PLUGIN_NAMES),
+  );
   const bundled = entries.filter((item) => !isRuntimePluginEntry(item.entry)).map((item) => item.entry as PluginManifest);
   for (const { entry, index } of runtimeEntries)
     if (pluginOf(entry.name).requires.includes("computer") && !computer)
@@ -154,7 +156,6 @@ export function lowerManifestV9Checked(manifest: AgentManifestV9): { manifest?: 
     ...(Object.keys(off).length === 0 ? {} : { mcpServers: { [RUNTIME_SERVER]: { tools: off } } }),
     ...(runtimeHarness.loop === undefined ? {} : { loop: runtimeHarness.loop }),
     engine: {
-      ...(runtimeHarness.outputs === undefined ? {} : { outputs: runtimeHarness.outputs }),
       ...(runtimeHarness.toolSearch === undefined ? {} : { toolSearch: runtimeHarness.toolSearch }),
     },
   };

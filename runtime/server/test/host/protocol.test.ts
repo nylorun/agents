@@ -60,27 +60,27 @@ it("the Admin API's old paths require the protocol first, as any route does", as
   expect(bad.status).toBe(426);
 });
 
-it("the Host serves protocol 21 clients, and refuses 4 to 20 and 22 with 426", async () => {
+it("the Host serves protocol 22 clients, and refuses 4 to 21 and 23 with 426", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
-  for (const version of ["4", "8", "11", "15", "16", "17", "18", "19", "20", "22"]) {
+  for (const version of ["4", "8", "11", "15", "16", "17", "18", "19", "20", "21", "23"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 21, max: 21 });
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 22, max: 22 });
   }
-  // Protocol 21 gives each session its own sandbox: a clean cut, so 19 and 20 are not served.
-  const current = await getJson(`${url}/v1/agents`, { headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: "21" } });
+  // Protocol 22 moves files to /v1/files: a clean cut, so 21 is not served.
+  const current = await getJson(`${url}/v1/agents`, { headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: "22" } });
   expect(current.status).toBe(200);
   // Only a capability link is served without the header (protocol 6).
   const { [PROTOCOL_HEADER]: _protocol, ...unversioned } = tenantHeaders();
-  const link = await getJson(`${url}/v1/artifact-links/not-a-token`, { headers: unversioned });
+  const link = await getJson(`${url}/v1/file-links/not-a-token`, { headers: unversioned });
   expect(link.status).not.toBe(426);
   const noProtocol = await getJson(`${url}/v1/agents`, { headers: unversioned });
   expect(noProtocol.status).toBe(426);
 });
 
-it("lets only an artifact upload carry a body that is not JSON", async () => {
+it("lets only a file upload carry a body that is not JSON", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
   const send = (path: string) =>
     fetch(`${url}${path}`, {
@@ -89,17 +89,17 @@ it("lets only an artifact upload carry a body that is not JSON", async () => {
       body: new Uint8Array([1, 2, 3]),
     });
   expect((await send("/v1/sessions/s1/commands")).status).toBe(415);
-  expect((await send("/v1/artifacts?name=a.png")).status).not.toBe(415);
-  expect((await send(`/v1/artifacts/af_${"0".repeat(26)}/versions`)).status).not.toBe(415);
+  expect((await send("/v1/files?name=a.png")).status).not.toBe(415);
+  expect((await send(`/v1/files/af_${"0".repeat(26)}/versions`)).status).not.toBe(415);
 });
 
-it("serves protocol 21 clients only: 18, 19 and 20 clients are answered 426", async () => {
+it("serves protocol 22 clients only: 19, 20 and 21 clients are answered 426", async () => {
   const { url } = await startTestHost({ module: createFakeModule() });
-  for (const version of ["15", "18", "19", "20", "22"]) {
+  for (const version of ["15", "19", "20", "21", "23"]) {
     const { status, body } = await getJson(`${url}/v1/agents`, {
       headers: { ...tenantHeaders(), [PROTOCOL_HEADER]: version },
     });
     expect(status, `protocol ${version}`).toBe(426);
-    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 21, max: 21 });
+    expect(ProtocolRejectedResponseSchema.parse(body).protocol).toMatchObject({ min: 22, max: 22 });
   }
 });

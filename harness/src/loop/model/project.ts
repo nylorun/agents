@@ -20,6 +20,7 @@ import {
   FILES_MESSAGE_HEADER,
   fileKeyOf,
   mediaReferenceLine,
+  type FileLines,
   type FilePart,
   type LiveFile,
 } from "./files.js";
@@ -44,7 +45,7 @@ export interface ProjectModelCallOptions {
 export function projectModelCall(
   request: ModelRequest,
   files?: ReadonlyMap<string, readonly PromptContentPart[]>,
-  readable = true,
+  readable: FileLines = true,
   options?: ProjectModelCallOptions,
 ): ModelCall {
   const seenFiles = new Set<string>();
@@ -139,7 +140,7 @@ export function projectModelCall(
  */
 export function liveFilesOf(
   request: ModelRequest,
-  readable = true,
+  readable: FileLines = true,
   options?: { readonly promptGc?: PromptGcState },
 ): LiveFile[] {
   const live = new Map<string, LiveFile>();
@@ -245,7 +246,7 @@ function projectEntry(
   entry: TranscriptEntry,
   files: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
   seenFiles: Set<string>,
-  readable: boolean,
+  readable: FileLines,
   gc: {
     readonly collapsed: boolean;
     readonly masked: boolean;
@@ -339,7 +340,7 @@ function projectToolResult(
   files: ReadonlyMap<string, readonly PromptContentPart[]> | undefined,
   seenFiles: Set<string>,
   attachedMedia: PromptContentPart[],
-  readable: boolean,
+  readable: FileLines,
   gc: {
     readonly collapsed: boolean;
     readonly masked: boolean;

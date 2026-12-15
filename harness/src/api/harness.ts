@@ -19,7 +19,6 @@ import { sandboxToolLimitsOf, type SandboxToolLimits } from "../tools/sandbox.js
 import { DEFAULT_SKILL_READ_BYTES } from "../tools/skills.js";
 import { mcpToolConfigOf, type McpToolConfig } from "../tools/mcp.js";
 import { toolResultConfigOf, type ToolResultConfig } from "../tools/results.js";
-import { outputsConfigOf, type OutputsConfig } from "../tools/outputs.js";
 import { ABORT_MESSAGES, RunAbort } from "./abort.js";
 import type { HarnessExecutors, HarnessRun } from "./executors.js";
 import { runTurn } from "./run.js";
@@ -69,7 +68,7 @@ export interface HarnessOptions {
    */
   readonly partialOutputChars?: number;
   /**
-   * The most bytes one `read_artifact` page holds, escaped as JSON: what one call shows the model
+   * The most bytes one `read_result` page holds, escaped as JSON: what one call shows the model
    * of a text artifact. Default `DEFAULT_ARTIFACT_PAGE_BYTES` (32 KiB). A page is also held to the
    * run's `turn.start.limits.chunkBytes`.
    */
@@ -100,12 +99,6 @@ export interface HarnessOptions {
    * (`DEFAULT_TOOL_RESULT_CONFIG`).
    */
   readonly toolResults?: Partial<ToolResultConfig>;
-  /**
-   * Our engine's outputs folder: the directory it saves as the session's `outputs` folder artifact
-   * when a turn completes in a sandbox, and the most bytes one save stores. Each left out is its
-   * default (`DEFAULT_OUTPUTS_CONFIG`: `/workspace/outputs`, 1 GiB).
-   */
-  readonly outputs?: Partial<OutputsConfig>;
   readonly name?: string;
   readonly version?: string;
   /** What `hello` declares: `sandbox` when this harness serves the Tenant's sandboxes. */
@@ -141,7 +134,7 @@ export interface Harness {
   readonly runs: number;
 }
 
-/** The default of the harness's `artifactPageBytes` setting: one `read_artifact` page. */
+/** The default of the harness's `artifactPageBytes` setting: one `read_result` page. */
 export const DEFAULT_ARTIFACT_PAGE_BYTES = 32 * 1024;
 
 interface Live extends HarnessRun {
@@ -162,7 +155,6 @@ export function createHarness(options: HarnessOptions): Harness {
     skillReadBytes: options.skillReadBytes ?? DEFAULT_SKILL_READ_BYTES,
     mcpTools: mcpToolConfigOf(options.mcpTools),
     toolResults: toolResultConfigOf(options.toolResults),
-    outputs: outputsConfigOf(options.outputs),
     loop: loopConfigOf({
       ...(options.compaction ? { compaction: options.compaction } : {}),
       ...(options.partialOutputChars === undefined

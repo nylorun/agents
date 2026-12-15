@@ -10,7 +10,7 @@
  * - **Checked by its first bytes.** A `.png` that doesn't start like a PNG fails
  *   `sandbox.binary_file`, so the model never sees bytes as an image they aren't.
  * - **No output.** The artifact is the model's: no A2A task file, never listed. The user's files
- *   still come from `save_artifact` and the outputs folder.
+ *   still come from `share_file`.
  * - **Text is the sandbox's.** Text files and SVG (text the model reads as such) go to the
  *   sandbox's `read` as before; so does everything when the run has no sandbox files.
  */

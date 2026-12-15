@@ -91,7 +91,7 @@ export type StudioProxyOptions = {
   allowedOrigins?: ReadonlySet<string>;
   /**
    * The largest file a message attachment upload forwards. Default: no cap of Studio's own; the
-   * Runtime holds the upload to the Tenant's artifact limits (`/v1/tenant/artifacts`).
+   * Runtime holds the upload to the Tenant's artifact limits (`/v1/tenant/files`).
    */
   maxUploadBytes?: number;
 };
@@ -173,19 +173,19 @@ export async function proxyRuntime(
   };
   const health = method === "GET" && path === "/health";
   const capabilityRead =
-    method === "GET" && /^\/v1\/artifact-links\/[^/]+$/.test(path);
+    method === "GET" && /^\/v1\/file-links\/[^/]+$/.test(path);
   const artifactLink =
-    method === "POST" && /^\/v1\/artifacts\/[^/]+\/links$/.test(path);
+    method === "POST" && /^\/v1\/files\/[^/]+\/links$/.test(path);
   const resourceRead =
     method === "GET" &&
     (isResourceRead(method, path) ||
-      /^\/v1\/artifacts(?:\/[^/]+(?:\/versions\/(?:latest|[1-9]\d*)\/(?:content|tree|diff|zip|files\/[^/]+))?)?$/.test(
+      /^\/v1\/files(?:\/(?!sha256:)[^/]+(?:\/versions\/(?:latest|[1-9]\d*)\/(?:content|tree|diff|zip|files\/[^/]+))?)?$/.test(
         path,
       ));
   const artifactContent =
     capabilityRead ||
     (resourceRead &&
-      /^\/v1\/artifacts\/[^/]+\/versions\/(?:latest|[1-9]\d*)\/(?:content|zip|files\/[^/]+)$/.test(
+      /^\/v1\/files\/[^/]+\/versions\/(?:latest|[1-9]\d*)\/(?:content|zip|files\/[^/]+)$/.test(
         path,
       )) ||
     // A file of a version's source is delivered as an artifact's is: a download, never a page.
@@ -200,7 +200,7 @@ export async function proxyRuntime(
       path === "/v1/tenant" ||
       // The Tenant's page: its models, settings, spend, tool policy, keys and audit (it shows no
       // secret). The audit is read only: a sign-in is Studio's server's to record, never the browser's.
-      /^\/v1\/tenant\/(?:model|models|providers|limits|sandbox|artifacts|skills|usage|budgets|tool-policy|keys|signing-keys|audit)$/.test(
+      /^\/v1\/tenant\/(?:model|models|providers|limits|sandbox|files|skills|usage|budgets|tool-policy|keys|signing-keys|audit)$/.test(
         path,
       ) ||
       resourceRead ||
@@ -215,12 +215,12 @@ export async function proxyRuntime(
   // removed or a signing key it revoked could lock out an application.
   const tenantWrite =
     (method === "PUT" &&
-      /^\/v1\/tenant\/(?:model|model\/selection|models\/inputs|limits|sandbox|artifacts|skills|budgets|tool-policy)$/.test(
+      /^\/v1\/tenant\/(?:model|model\/selection|models\/inputs|limits|sandbox|files|skills|budgets|tool-policy)$/.test(
         path,
       )) ||
     (method === "POST" && path === "/v1/tenant/reset");
   // A message attachment: one file into one session, streamed to the Runtime.
-  const upload = method === "POST" && path === "/v1/artifacts";
+  const upload = method === "POST" && path === "/v1/files";
   // A folder's files by hash, for Upload folder: whether the Runtime holds one, and its upload.
   const fileCheck = method === "HEAD" && matches(DEFINITION_FILE, path);
   const fileUpload = method === "PUT" && matches(DEFINITION_FILE, path);

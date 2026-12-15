@@ -449,6 +449,13 @@
       "when": 1797192139224,
       "tag": "0063_sandbox_session",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797335085126,
+      "tag": "0064_session_files",
+      "breakpoints": true
     }
   ]
 }

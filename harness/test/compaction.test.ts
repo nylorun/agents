@@ -287,7 +287,7 @@ describe("compaction and files (protocol 12)", () => {
           trigger: "threshold",
           tokensBefore: 1,
           tokensAfter: 1,
-          files: ['[Uploaded artifact "old" · af_old v1 · read_artifact to view]'],
+          files: ['[Input "old" · af_old v1 · read_input to view]'],
         },
         ...transcript,
       ],
@@ -299,10 +299,10 @@ describe("compaction and files (protocol 12)", () => {
       invoke: summarizer(calls),
       signal: new AbortController().signal,
     });
-    const line = '[Uploaded artifact "af_a.bin" · af_a v1 · read_artifact to view]';
+    const line = '[Input "af_a.bin" · af_a v1 · read_input to view]';
     expect(next![0]).toMatchObject({
       kind: "compaction",
-      files: ['[Uploaded artifact "old" · af_old v1 · read_artifact to view]', line],
+      files: ['[Input "old" · af_old v1 · read_input to view]', line],
     });
     // The summarizer reads the file as its line, never as media.
     expect(JSON.stringify(calls[0]!.call.prompt)).toContain("af_a v1");
@@ -322,8 +322,8 @@ describe("compaction and files (protocol 12)", () => {
           tokensBefore: 1,
           tokensAfter: 1,
           files: [
-            '[Uploaded artifact "spec.md" · af_spec v1 · read_artifact to view]',
-            '[Uploaded artifact "other.txt" · af_other v1 · read_artifact to view]',
+            '[Input "spec.md" · af_spec v1 · read_input to view]',
+            '[Input "other.txt" · af_other v1 · read_input to view]',
           ],
         },
         upload("t1", "af_spec", "text/plain", 20, 2, "spec.md"),
@@ -348,8 +348,8 @@ describe("compaction and files (protocol 12)", () => {
     expect(next![0]).toMatchObject({
       kind: "compaction",
       files: [
-        '[Uploaded artifact "spec.md" · af_spec v3 · read_artifact to view]',
-        '[Uploaded artifact "other.txt" · af_other v1 · read_artifact to view]',
+        '[Input "spec.md" · af_spec v3 · read_input to view]',
+        '[Input "other.txt" · af_other v1 · read_input to view]',
       ],
     });
   });
@@ -374,7 +374,7 @@ describe("compaction and files (protocol 12)", () => {
       invoke: summarizer(calls),
       signal: new AbortController().signal,
     });
-    expect(next![0]).toMatchObject({ files: ['[Uploaded artifact "af_a.bin" · af_a v1]'] });
+    expect(next![0]).toMatchObject({ files: ['[Input "af_a.bin" · af_a v1]'] });
     expect(JSON.stringify(calls[0]!.call.prompt)).not.toContain("read_artifact");
   });
 

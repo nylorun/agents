@@ -1,111 +1,34 @@
 /**
- * Folder artifacts and the turn-end export: a turn that writes files into `/workspace/outputs` of
- * its sandbox (its pod Agent's computer) yields the session's `outputs` folder, whose tree
- * matches the workspace; later turns add versions only when something changed, unchanged files
- * are not stored again, and the folder reads as a tree, one file by path with Range, a diff
- * between versions, a zip and capability links. Every test runs on the `fs` BlobStore.
+ * Folder artifacts over HTTP: a version's tree, one file by path with Range, a diff between
+ * versions, a zip, capability links, the Tenant total, and delete. The folder versions are written
+ * as a harness writes them (`artifact.write` with `kind: "folder"`, the seam a sandbox's disk
+ * versions and another harness's folders use); a fake harness holds a real run over the memory
+ * channel. Since protocol 22 our engine saves no outputs folder at turn end: a turn that writes
+ * `/workspace/outputs` stores nothing.
  */
 import { createHash } from "node:crypto";
 import { crc32, inflateRawSync } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import { createClient } from "@nylorun/agents";
+import { HARNESS_API_VERSION, memoryChannels, toBase64, type HarnessChannel, type RunGrant } from "@nylorun/core/harness-api";
 import type { BlobStore } from "../src/blob/index.js";
 import type { ModelProvider } from "../src/core/provider.js";
-import type { RuntimeSection } from "@nylorun/core/contracts";
 import { startTestTenant } from "./support/tenant.js";
 import { deploy, openSession as open } from "./support/agents.js";
+import { boot as bootHeld, openSession as openHeld, server } from "./host/execution-support.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "21" };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "22" };
 const json = { ...auth, "content-type": "application/json" };
 
-const closers: (() => Promise<void>)[] = [];
+const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {
-  await Promise.all(closers.splice(0).map((close) => close()));
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-type Runtime = Awaited<ReturnType<typeof startTestTenant>>;
 type Item = { type: string; turnId: string | null; payload: any };
-
-/** A model that plays `turns[k]`'s tool calls in the k-th turn it sees, one per step. */
-function turns(script: readonly (readonly { name: string; args: Record<string, unknown> }[])[]): ModelProvider {
-  const order = new Map<string, { index: number; baseline: number }>();
-  return async (effect) => {
-    const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
-    const results = prompt.filter((item) => item.kind === "tool-result").length;
-    if (!order.has(effect.turnId)) order.set(effect.turnId, { index: order.size, baseline: results });
-    const { index, baseline } = order.get(effect.turnId)!;
-    const call = script[index]?.[results - baseline];
-    if (!call) return { output: [{ type: "text", text: "done" }] };
-    return {
-      output: [{ type: "tool-call", id: `call-${index}-${results - baseline}`, name: call.name, args: call.args }],
-    };
-  };
-}
-
-const bash = (command: string) => ({ name: "bash", args: { command } });
-
-async function boot(
-  modelProvider: ModelProvider,
-  options: { wrapBlobs?: (blobs: BlobStore) => BlobStore; harness?: "memory" | "json" | "ws" } = {},
-): Promise<Runtime> {
-  const runtime = await startTestTenant({
-    applicationKey: APP,
-    modelProvider,
-    ...options,
-  });
-  closers.push(() => runtime.close());
-  return runtime;
-}
-
-/**
- * Opens session `id`: of agent `agent` (a sandbox's, of kind pod unless `runtime` says
- * otherwise) in the workspace `agent`, or of agent `builder`, of kind none, in workspace `builder`.
- */
-async function openSession(runtime: Runtime, id: string, agent?: string, section: RuntimeSection = { kind: "pod" }) {
-  const builder = Agent({ id: "builder", name: "Builder" }).instructions("Build.").build();
-  await deploy(runtime.url, json, builder, agent === undefined ? {} : { name: agent, runtime: section });
-  const opened = await open(runtime.url, json, id, { agent: agent ?? "builder", ownerUserId: "ada" });
-  expect(opened.ok, await opened.clone().text()).toBe(true);
-}
-
-async function items(runtime: Runtime, sessionId: string): Promise<Item[]> {
-  const response = await fetch(`${runtime.url}/v1/sessions/${sessionId}/items`, { headers: auth });
-  return ((await response.json()) as { items: Item[] }).items;
-}
-
-/** Sends a message and waits for its turn to complete. */
-async function turn(runtime: Runtime, sessionId: string, key: string): Promise<void> {
-  const sent = await fetch(`${runtime.url}/v1/sessions/${sessionId}/commands`, {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({ type: "message", requestId: key, idempotencyKey: key, content: key }),
-  });
-  expect(sent.status, await sent.clone().text()).toBe(200);
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    const history = await items(runtime, sessionId);
-    const ended = history.filter((item) => item.type.startsWith("turn.") && item.type !== "turn.paused" && item.type !== "turn.started" && item.type !== "turn.resumed");
-    const accepted = history.filter((item) => item.type === "message.user").length;
-    if (ended.length === accepted) {
-      expect(ended.at(-1)!.type).toBe("turn.completed");
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error("the turn did not end");
-}
-
-/** Waits for the `count`-th event of `type`. */
-async function eventually(runtime: Runtime, sessionId: string, type: string, count = 1): Promise<Item[]> {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    const found = (await items(runtime, sessionId)).filter((item) => item.type === type);
-    if (found.length >= count) return found;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`no ${count} ${type}`);
-}
-
+const bytes = (text: string) => new TextEncoder().encode(text);
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** The files of a zip, read from its central directory, each checked against its CRC-32. */
@@ -138,62 +61,55 @@ function unzip(zip: Buffer): Map<string, string> {
   return files;
 }
 
-it("exports /workspace/outputs at turn end as a folder: tree, files with Range, diff, zip, links, dedupe", async () => {
-  const puts: string[] = [];
-  let store!: BlobStore;
-  const runtime = await boot(
-    turns([
-      [
-        bash(
-          "mkdir -p outputs/app/src && printf '<h1>v1</h1>' > outputs/app/index.html && " +
-            "printf 'body { color: red }' > outputs/app/src/style.css && printf '# Notes' > outputs/README.md && " +
-            "printf 'scratch' > not-an-output.txt",
-        ),
-      ],
-      [
-        bash(
-          "printf '<h1>v2</h1>' > outputs/app/index.html && printf 'run()' > outputs/app/new.js && rm outputs/README.md",
-        ),
-      ],
-      [],
-      [bash("printf 'more' > outputs/app/more.txt")],
-    ]),
-    {
-      wrapBlobs: (blobs) => {
-        store = blobs;
-        return {
-          ...blobs,
-          kind: blobs.kind,
-          put: (key, body, options) => {
-            puts.push(key);
-            return blobs.put(key, body, options);
-          },
-          get: (key, options) => blobs.get(key, options),
-          head: (key) => blobs.head(key),
-          delete: (key) => blobs.delete(key),
-          list: (prefix) => blobs.list(prefix),
-        };
-      },
-    },
-  );
-  await openSession(runtime, "s1", "env-s1");
-
-  await turn(runtime, "s1", "build");
-  const [created] = await eventually(runtime, "s1", "file.created");
-  expect(created!.payload).toMatchObject({
-    kind: "folder",
-    name: "outputs",
-    version: 1,
-    source: "engine",
-    claimed: true,
-    fileCount: 3,
-    size: "<h1>v1</h1>".length + "body { color: red }".length + "# Notes".length,
+/** A Runtime with only a fake harness connected, holding session s1's run. */
+async function hold() {
+  const runtime = await bootHeld({ harness: "remote" });
+  cleanups.push(() => runtime.close());
+  const channels = memoryChannels({ json: true });
+  const detach = runtime.handle.attachHarness!(channels.core, { name: "test" });
+  cleanups.push(() => {
+    channels.harness.close("test over");
+    detach();
   });
-  expect(created!.turnId).toEqual(expect.any(String));
-  const id = created!.payload.artifactId as string;
-  const base = `${runtime.url}/v1/artifacts/${id}/versions`;
+  const harness: HarnessChannel = channels.harness;
+  await harness.request("hello", { api: HARNESS_API_VERSION, name: "nylorun", version: "0", features: {} });
+  await openHeld(runtime, "s1");
+  const leased = harness.request("lease", {});
+  const sent = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
+    method: "POST",
+    headers: server,
+    body: JSON.stringify({ type: "message", requestId: "m1", idempotencyKey: "m1", parts: [{ type: "text", text: "go" }] }),
+  });
+  expect(sent.status).toBe(200);
+  const { run } = (await leased) as { run: RunGrant };
+  cleanups.unshift(async () => {
+    await harness.request("turn.completed", { runId: run.runId, status: "completed", state: {}, output: "done" }).catch(() => undefined);
+  });
+  /** Writes one version of the session's `site` folder with these files. */
+  const version = async (key: string, files: Record<string, string>) => {
+    const write = (params: Record<string, unknown>) =>
+      harness.request("artifact.write", { runId: run.runId, ...params } as never) as Promise<any>;
+    const { uploadId } = await write({ op: "begin", kind: "folder", key, name: "site", sameName: true });
+    for (const [path, text] of Object.entries(files))
+      await write({ op: "file", uploadId, path, size: bytes(text).byteLength, sha256: sha(text), base64: toBase64(bytes(text)) });
+    return write({ op: "commit", uploadId });
+  };
+  return { runtime, version };
+}
 
-  // The tree matches the workspace's outputs (and nothing outside them).
+it("reads a folder's versions: tree, files with Range, diff, zip, links, the Tenant total, delete", async () => {
+  const { runtime, version } = await hold();
+  const auth = { authorization: server.authorization, "nylorun-protocol": "22" };
+  const store = (runtime.handle as unknown as { ctx: { blobs: BlobStore } }).ctx.blobs;
+  const first = await version("v1", {
+    "README.md": "# Notes",
+    "app/index.html": "<h1>v1</h1>",
+    "app/src/style.css": "body { color: red }",
+  });
+  expect(first).toMatchObject({ status: "written", created: true, artifact: { kind: "folder", version: 1 } });
+  const id = first.artifact.artifactId as string;
+  const base = `${runtime.url}/v1/files/${id}/versions`;
+
   const tree = (await (await fetch(`${base}/1/tree`, { headers: auth })).json()) as {
     entries: { path: string; size: number; sha256: string; contentType: string }[];
   };
@@ -202,11 +118,8 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
     { path: "app/index.html", size: 11, sha256: sha("<h1>v1</h1>"), contentType: "text/html" },
     { path: "app/src/style.css", size: 19, sha256: sha("body { color: red }"), contentType: "text/css" },
   ]);
-  const view = (await (await fetch(`${runtime.url}/v1/artifacts/${id}`, { headers: auth })).json()) as {
-    kind: string;
-    versions: { source: string }[];
-  };
-  expect(view).toMatchObject({ kind: "folder", versions: [{ source: "engine" }] });
+  const view = (await (await fetch(`${runtime.url}/v1/files/${id}`, { headers: auth })).json()) as Record<string, unknown>;
+  expect(view).toMatchObject({ kind: "folder", role: "output", versions: [{ source: "engine" }] });
 
   // One file by path, whole and with Range; a folder has no content; a missing path is a 404.
   const style = `${base}/latest/files/${encodeURIComponent("app/src/style.css")}`;
@@ -233,15 +146,8 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
     ]),
   );
 
-  // A second turn changes, adds and removes files: version 2, and only new bytes are stored.
-  const before = puts.length;
-  await turn(runtime, "s1", "change");
-  const [second] = await eventually(runtime, "s1", "file.version_created");
-  expect(second!.payload).toMatchObject({ artifactId: id, version: 2, kind: "folder", fileCount: 3 });
-  const contentPuts = puts.slice(before).filter((key) => key.startsWith("blobs/sha256/"));
-  expect(contentPuts.sort()).toEqual(
-    [`blobs/sha256/${sha("<h1>v2</h1>")}`, `blobs/sha256/${sha("run()")}`].sort(),
-  );
+  // Version 2 changes, adds and removes files.
+  await version("v2", { "app/index.html": "<h1>v2</h1>", "app/new.js": "run()", "app/src/style.css": "body { color: red }" });
   const diff = (await (await fetch(`${base}/2/diff?from=1`, { headers: auth })).json()) as {
     from: number;
     to: number;
@@ -261,17 +167,18 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
   ]);
   // The default `from` is the version before.
   expect(((await (await fetch(`${base}/latest/diff`, { headers: auth })).json()) as { from: number }).from).toBe(1);
-
-  // A turn that changes nothing adds no version; the next one that does is version 3.
-  await turn(runtime, "s1", "idle");
-  await turn(runtime, "s1", "more");
-  const versions = await eventually(runtime, "s1", "file.version_created", 2);
-  expect(versions.map((item) => item.payload.version)).toEqual([2, 3]);
+  await version("v3", {
+    "app/index.html": "<h1>v2</h1>",
+    "app/more.txt": "more",
+    "app/new.js": "run()",
+    "app/src/style.css": "body { color: red }",
+  });
 
   // Capability links: one file of the folder by path, or the whole folder as a zip.
-  const client = createClient({ url: runtime.url, key: APP });
+  const client = createClient({ url: runtime.url, key: server.authorization.slice("Bearer ".length) });
   const fileLink = await client.artifacts.link(id, { version: 2, file: "app/new.js" });
   expect(fileLink.file).toBe("app/new.js");
+  expect(fileLink.path).toMatch(/^\/v1\/file-links\//);
   const opened = await fetch(fileLink.url);
   expect(opened.status).toBe(200);
   expect(await opened.text()).toBe("run()");
@@ -286,16 +193,14 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
     "app/new.js",
     "app/src/style.css",
   ]);
-  expect(await (await client.artifacts.file(id, "app/index.html", { range: { start: 4, end: 5 } })).text()).toBe(
-    "v2",
-  );
+  expect(await (await client.artifacts.file(id, "app/index.html", { range: { start: 4, end: 5 } })).text()).toBe("v2");
   expect((await client.artifacts.diff(id, { version: 3, from: 2 })).added.map((entry) => entry.path)).toEqual([
     "app/more.txt",
   ]);
   expect(unzip(Buffer.from(await (await client.artifacts.zip(id)).arrayBuffer())).size).toBe(4);
 
   // The Tenant total counts each stored file once.
-  const usage = (await (await fetch(`${runtime.url}/v1/tenant/artifacts`, { headers: runtime.managementHeaders() })).json()) as {
+  const usage = (await (await fetch(`${runtime.url}/v1/tenant/files`, { headers: runtime.managementHeaders() })).json()) as {
     usedBytes: number;
   };
   expect(usage.usedBytes).toBe(
@@ -306,88 +211,54 @@ it("exports /workspace/outputs at turn end as a folder: tree, files with Range, 
   );
 
   // Deleting the folder removes its manifests and the files nothing else names.
-  expect((await fetch(`${runtime.url}/v1/artifacts/${id}`, { method: "DELETE", headers: auth })).status).toBe(200);
+  expect((await fetch(`${runtime.url}/v1/files/${id}`, { method: "DELETE", headers: auth })).status).toBe(200);
   expect(await store.head(`blobs/sha256/${sha("body { color: red }")}`)).toBeUndefined();
-  const left: string[] = [];
-  for await (const entry of store.list("")) left.push(entry.key);
-  expect(left).toEqual([]);
 });
 
-it("exports nothing without a sandbox, or with no outputs in it", async () => {
-  const runtime = await boot(turns([[bash("printf 'x' > notes.txt")], [], [], []]));
-  await openSession(runtime, "boxed", "env-boxed");
-  await openSession(runtime, "plain");
-  // The second turn of each starts only once the first's advance (and its export) has ended.
-  await turn(runtime, "boxed", "one");
-  await turn(runtime, "boxed", "two");
-  await turn(runtime, "plain", "one");
-  await turn(runtime, "plain", "two");
-  for (const id of ["boxed", "plain"]) {
-    const listed = (await (
-      await fetch(`${runtime.url}/v1/artifacts?sessionId=${id}`, { headers: auth })
-    ).json()) as { artifacts: unknown[] };
-    expect(listed.artifacts).toEqual([]);
-    expect((await items(runtime, id)).filter((item) => item.type.startsWith("file."))).toEqual([]);
-  }
-});
+/** A model that plays `turns[k]`'s tool calls in the k-th turn it sees, one per step. */
+function turns(script: readonly (readonly { name: string; args: Record<string, unknown> }[])[]): ModelProvider {
+  const order = new Map<string, { index: number; baseline: number }>();
+  return async (effect) => {
+    const prompt = (effect.input as { prompt?: { kind?: string }[] }).prompt ?? [];
+    const results = prompt.filter((item) => item.kind === "tool-result").length;
+    if (!order.has(effect.turnId)) order.set(effect.turnId, { index: order.size, baseline: results });
+    const { index, baseline } = order.get(effect.turnId)!;
+    const call = script[index]?.[results - baseline];
+    if (!call) return { output: [{ type: "text", text: "done" }] };
+    return {
+      output: [{ type: "tool-call", id: `call-${index}-${results - baseline}`, name: call.name, args: call.args }],
+    };
+  };
+}
 
-it("skips an export past the per-file limit with file.export_skipped, and the turn still completes", async () => {
-  const runtime = await boot(turns([[bash("mkdir -p outputs && printf '0123456789abcdef' > outputs/big.bin")]]));
-  const limits = await fetch(`${runtime.url}/v1/tenant/artifacts`, {
-    method: "PUT",
-    headers: runtime.managementHeaders(),
-    body: JSON.stringify({ limits: { fileBytes: 8 } }),
+it("saves nothing at turn end, though the turn wrote /workspace/outputs (protocol 22)", async () => {
+  const runtime = await startTestTenant({
+    applicationKey: APP,
+    modelProvider: turns([[{ name: "bash", args: { command: "mkdir -p outputs && printf 'x' > outputs/notes.txt" } }], []]),
   });
-  expect(limits.status, await limits.clone().text()).toBe(200);
-  await openSession(runtime, "s1", "env-s1");
-  await turn(runtime, "s1", "build");
-  const [skipped] = await eventually(runtime, "s1", "file.export_skipped");
-  expect(skipped!.payload).toMatchObject({ name: "outputs", reason: "file_too_large", limit: 8, path: "big.bin" });
-  const listed = (await (await fetch(`${runtime.url}/v1/artifacts?sessionId=s1`, { headers: auth })).json()) as {
+  cleanups.push(() => runtime.close());
+  const builder = Agent({ id: "builder", name: "Builder" }).instructions("Build.").build();
+  await deploy(runtime.url, json, builder, { name: "env-boxed", runtime: { kind: "pod" } });
+  const opened = await open(runtime.url, json, "boxed", { agent: "env-boxed", ownerUserId: "ada" });
+  expect(opened.ok, await opened.clone().text()).toBe(true);
+  for (const key of ["one", "two"]) {
+    const sent = await fetch(`${runtime.url}/v1/sessions/boxed/commands`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ type: "message", requestId: key, idempotencyKey: key, content: key }),
+    });
+    expect(sent.status, await sent.clone().text()).toBe(200);
+  }
+  let history: Item[] = [];
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    history = ((await (await fetch(`${runtime.url}/v1/sessions/boxed/items`, { headers: auth })).json()) as { items: Item[] }).items;
+    if (history.filter((item) => item.type === "turn.completed").length === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  expect(history.filter((item) => item.type === "turn.completed")).toHaveLength(2);
+  const listed = (await (await fetch(`${runtime.url}/v1/files?sessionId=boxed`, { headers: auth })).json()) as {
     artifacts: unknown[];
   };
   expect(listed.artifacts).toEqual([]);
-});
-
-it("skips an export past its sandbox's own total, which its manifest sets", async () => {
-  const runtime = await boot(
-    turns([
-      [bash("mkdir -p outputs && printf 'first-file!!' > outputs/a.txt")],
-      [bash("rm outputs/a.txt && printf 'second-file!' > outputs/b.txt")],
-    ]),
-  );
-  await openSession(runtime, "s1", "env-s1", { kind: "pod", limits: { artifacts: { totalBytes: 20 } } });
-  // 12 bytes fit the Agent's 20; 12 more do not, though the Tenant's 10 GiB has room.
-  await turn(runtime, "s1", "first");
-  await eventually(runtime, "s1", "file.created");
-  await turn(runtime, "s1", "second");
-  const [skipped] = await eventually(runtime, "s1", "file.export_skipped");
-  expect(skipped!.payload).toMatchObject({
-    name: "outputs",
-    reason: "environment_total",
-    limit: 20,
-    message: expect.stringMatching(/^Sandbox sbx_\w+'s artifacts may hold at most 20 bytes; this folder version adds 12 to 12$/),
-  });
-});
-
-it("exports the outputs of a sandbox a harness holds over WebSocket", async () => {
-  const runtime = await boot(
-    turns([[bash("mkdir -p outputs/site && printf '<p>hi</p>' > outputs/site/index.html && printf 'x' > scratch.txt")]]),
-    { harness: "ws" },
-  );
-  await openSession(runtime, "s1", "env-s1");
-  await turn(runtime, "s1", "build");
-  const [created] = await eventually(runtime, "s1", "file.created");
-  expect(created!.payload).toMatchObject({ kind: "folder", name: "outputs", version: 1, source: "engine", fileCount: 1 });
-  const tree = (await (
-    await fetch(`${runtime.url}/v1/artifacts/${created!.payload.artifactId}/versions/1/tree`, { headers: auth })
-  ).json()) as { entries: { path: string; sha256: string }[] };
-  expect(tree.entries.map(({ path, sha256 }) => ({ path, sha256 }))).toEqual([
-    { path: "site/index.html", sha256: sha("<p>hi</p>") },
-  ]);
-  // The workspace is the harness's: its compute record is in the harness's file, mirrored by core.
-  const status = (await (await fetch(`${runtime.url}/v1/tenant`, { headers: runtime.managementHeaders() })).json()) as {
-    harness: { mode: string; workspace: boolean };
-  };
-  expect(status.harness).toMatchObject({ mode: "remote", sandboxes: true });
+  expect(history.filter((item) => item.type.startsWith("file."))).toEqual([]);
 });

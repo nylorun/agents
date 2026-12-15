@@ -421,14 +421,14 @@ describe("MCP credentials and client, end to end", () => {
     expect(image).toMatchObject({ contentType: "image/png", source: "engine" });
     expect(seen[0]!.payload).toEqual([
       { type: "text", text: "the page" },
-      { type: "image", artifactId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
+      { type: "image", fileId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
     ]);
     expect(seen[0]!.media).toEqual([
       expect.objectContaining({ type: "media", mediaType: "image/png", reference: expect.objectContaining({ artifactId: image!.artifactId }) }),
     ]);
     expect(seen[1]!.payload).toEqual({
       truncated: true,
-      artifactId: text!.artifactId,
+      fileId: text!.artifactId,
       version: 1,
       contentType: "text/plain; charset=utf-8",
       size: Buffer.byteLength(BIG),
@@ -436,7 +436,7 @@ describe("MCP credentials and client, end to end", () => {
     });
     expect(Buffer.byteLength(BIG)).toBeGreaterThan(200 * KiB);
     expect(seen[1]!.payload.preview.startsWith(BIG.slice(0, 3_000))).toBe(true);
-    const content = await fetch(`${runtime.url}/v1/artifacts/${text!.artifactId}/versions/latest/content`, {
+    const content = await fetch(`${runtime.url}/v1/files/${text!.artifactId}/versions/latest/content`, {
       headers: { authorization: `Bearer ${APP}` },
     });
     expect(await content.text()).toBe(BIG);

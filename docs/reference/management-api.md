@@ -491,8 +491,8 @@ The Tenant's sandbox backend and compute, artifact and skill settings, and its R
 | --- | --- |
 | [Get the Tenant's sandbox backend and Agent compute settings](#get-the-tenants-sandbox-backend-and-agent-compute-settings) | `GET /v1/tenant/sandbox` |
 | [Set the Tenant's Agent compute settings](#set-the-tenants-agent-compute-settings) | `PUT /v1/tenant/sandbox` |
-| [Get the Tenant's artifact limits](#get-the-tenants-artifact-limits) | `GET /v1/tenant/artifacts` |
-| [Set the Tenant's artifact limits](#set-the-tenants-artifact-limits) | `PUT /v1/tenant/artifacts` |
+| [Get the Tenant's artifact limits](#get-the-tenants-artifact-limits) | `GET /v1/tenant/files` |
+| [Set the Tenant's artifact limits](#set-the-tenants-artifact-limits) | `PUT /v1/tenant/files` |
 | [Get the Tenant's skill limit](#get-the-tenants-skill-limit) | `GET /v1/tenant/skills` |
 | [Set the Tenant's skill limit](#set-the-tenants-skill-limit) | `PUT /v1/tenant/skills` |
 | [Get the Tenant's Runtime limits](#get-the-tenants-runtime-limits) | `GET /v1/tenant/limits` |
@@ -523,7 +523,7 @@ Replaces the Tenant's settings (Tenant setting `environments.config`): the limit
 ### Get the Tenant's artifact limits
 
 ```http
-GET /v1/tenant/artifacts
+GET /v1/tenant/files
 ```
 
 <a id="set-the-tenants-artifact-limits"></a>
@@ -531,7 +531,7 @@ GET /v1/tenant/artifacts
 ### Set the Tenant's artifact limits
 
 ```http
-PUT /v1/tenant/artifacts
+PUT /v1/tenant/files
 ```
 
 The largest file one upload may store, and the most bytes all artifacts may hold.

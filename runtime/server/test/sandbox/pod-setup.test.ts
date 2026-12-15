@@ -96,7 +96,7 @@ beforeAll(async () => {
     hosts: async () => runtime.handle.hostAuthority?.(),
     logger: { info: () => undefined, warn: () => undefined },
   });
-  const uploaded = await fetch(`${runtime.url}/v1/artifacts?name=seed.txt`, {
+  const uploaded = await fetch(`${runtime.url}/v1/files?name=seed.txt`, {
     method: "POST",
     headers: { authorization: `Bearer ${APP}`, "content-type": "text/plain" },
     body: "seed bytes\n",

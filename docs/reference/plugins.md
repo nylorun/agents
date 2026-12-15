@@ -118,7 +118,7 @@ tools, and moves `update_plan`, `ask` and `request_connection` from our engine t
 
 - `{kind: "runtime", operation: "memory" | "triggers"}` for `memory` and `triggers`
   (`core/src/engine/tools.ts`), served by the Runtime;
-- `{kind: "harness"}` for the artifact tools, and for `update_plan`, `ask` and
+- `{kind: "harness"}` for the file tools, and for `update_plan`, `ask` and
   `request_connection` in a turn that started before the Runtime served them;
 - `{kind: "sandbox"}` for the sandbox tools.
 
@@ -127,7 +127,7 @@ skills when the folder has no skill of that name (`pluginSkill`, `harness/src/to
 
 ## What the six contain
 
-Six plugins, thirteen tools, two skills, eleven instruction sections, from
+Six plugins, fourteen tools, three skills, thirteen instruction sections, from
 `core/src/plugins/builtins.ts` and the folders in `plugins/`. No plugin ships an agent, a flow or a
 task.
 
@@ -137,7 +137,7 @@ task.
 | `nylorun-triggers` (not in this release) | `triggers` (runtime) | `triggers` | `triggers` | none |
 | `nylorun-plan` | `update_plan` (harness) | none | `update_plan` | none |
 | `nylorun-interactions` | `ask`, `request_connection` (harness) | none | `_`, `ask`, `request_connection` | none |
-| `nylorun-artifacts` | `read_artifact`, `save_artifact` (harness) | none | `_`, `read_artifact`, `save_artifact` | none |
+| `nylorun-files` | `share_file`, `read_result`, `read_input` (harness) | `files` | `_`, `share_file`, `read_result`, `read_input`, `inputs` | none |
 | `nylorun-sandbox` | `bash`, `read`, `write`, `edit`, `grep`, `glob` (sandbox) | none | `_` | `computer` |
 
 The effect is the one `PLUGIN_BUILTINS` names; in a turn whose `nylorun` server lists them, the
@@ -150,8 +150,12 @@ Runtime serves `update_plan`, `ask` and `request_connection` (above).
   `request_connection` asks them to connect an app. Both are interactions of kind `response`
   ([interactions/v1](../a2a/interactions/v1.md)). Its sections are one text: the heading
   `## Asking`, then each tool's. Root only.
-- **`nylorun-artifacts`**: `save_artifact` hands the person a file as an artifact of the session,
-  and `read_artifact` reads a stored one back, a page at a time. Saving needs a computer.
+- **`nylorun-files`** (core, on for every agent): `share_file` hands the person files from the
+  sandbox (`paths`) or text it wrote (`content`, `name`), each an output of the session; sharing a
+  path again adds a version. `read_result` reads a stored tool result or file back, a page at a
+  time; `read_input` reads an input, offered only without a computer (with one, the inputs are at
+  `/workspace/inputs`, and the `inputs` section says so). Its `files` skill says how to share.
+  The name `nylorun-artifacts` is accepted and ignored.
 - **`nylorun-sandbox`**: an isolated Linux sandbox with a persistent working directory. Its section
   fills `{workspace}`, `{tools}` and `{network}`, the last from the `hosts` the manifest records. It
   is the only plugin that requires a computer.

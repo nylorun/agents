@@ -161,7 +161,7 @@ describe("a declared plugin's skill", () => {
     );
     expect(outcome).toMatchObject({
       kind: "completed",
-      output: { unknown: "memory", available: ["triggers"] },
+      output: { unknown: "memory", available: ["files", "triggers"] },
     });
   });
 });
@@ -218,7 +218,13 @@ describe("a plugin tool's call in a durable run", () => {
         engineToolsFor(agent, undefined, options, { access: "read_write", root: true }),
     });
     expect(result.status).toBe("completed");
-    expect(offered[0]).toEqual(["load_skill", "nylorun__memory"]);
+    expect(offered[0]).toEqual([
+      "load_skill",
+      "nylorun__share_file",
+      "nylorun__read_result",
+      "nylorun__read_input",
+      "nylorun__memory",
+    ]);
     expect(tools).toHaveLength(1);
     expect(tools[0]).toMatchObject({
       toolName: "memory",

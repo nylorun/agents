@@ -17,13 +17,13 @@ const operation = (method: string, path: string) =>
   (document.paths?.[path] as Record<string, any> | undefined)?.[method];
 
 it("documents opt-in artifact pages and legacy metadata with the same artifact access", () => {
-  const op = operation("get", "/v1/artifacts");
+  const op = operation("get", "/v1/files");
   const parameters = Object.fromEntries(
     op.parameters
       .filter((p: { in: string }) => p.in === "query")
       .map((p: { name: string }) => [p.name, p]),
   );
-  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId"]);
+  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "role", "sessionId"]);
   // At most the Tenant's Runtime limit pageItems, checked by the route.
   expect(parameters.limit).toMatchObject({ required: false, schema: { minimum: 1 } });
   expect(parameters.limit.schema.maximum).toBeUndefined();

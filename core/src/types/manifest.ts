@@ -216,9 +216,9 @@ export type EngineSandboxTool = "bash" | "read" | "write" | "edit" | "grep" | "g
 export interface HarnessEngine {
   /** The sandbox tools offered, in our engine's order; needs a computer. */
   readonly sandbox?: readonly EngineSandboxTool[];
-  /** `read_artifact` and its text; `save_artifact` and its text (needs a computer). */
+  /** Retired in protocol 22, read and ignored: the file tools (`nylorun-files`) are always on. */
   readonly artifacts?: { readonly read?: boolean; readonly save?: boolean };
-  /** `/workspace/outputs` saved as the session's outputs folder when a turn ends; needs a computer. */
+  /** Retired in protocol 22, read and ignored: files reach the user with `share_file`. */
   readonly outputs?: boolean;
   /** MCP tools deferred behind `tool_search` when their schemas pass the threshold. */
   readonly toolSearch?: boolean;
@@ -237,7 +237,7 @@ export interface HarnessEngine {
 
 /** One of the Runtime's plugins as a manifest records it (`harness.engine.plugins`). */
 export interface HarnessEnginePlugin {
-  readonly name: "nylorun-memory" | "nylorun-triggers" | "nylorun-plan" | "nylorun-interactions" | "nylorun-artifacts" | "nylorun-sandbox";
+  readonly name: "nylorun-memory" | "nylorun-triggers" | "nylorun-plan" | "nylorun-interactions" | "nylorun-files" | "nylorun-sandbox" | "nylorun-artifacts";
   readonly tools: readonly string[];
   readonly sha256: string;
   readonly hosts?: readonly string[];

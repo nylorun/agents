@@ -40,6 +40,8 @@ export type TurnChangeRows = { turns: TurnRow[]; cursor: string; hasMore: boolea
 export type ArtifactFilters = {
   sessionId?: string;
   kind?: ArtifactKind;
+  /** Only inputs or only outputs (protocol 22). */
+  role?: "input" | "output";
   labels: Record<string, string>;
 };
 /** Public projections only. No execution-state methods or mutable transactions. */

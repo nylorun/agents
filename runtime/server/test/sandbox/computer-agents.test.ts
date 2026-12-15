@@ -281,7 +281,7 @@ describe("disk versions of a computer", { timeout: 90_000 }, () => {
     const snapshot = await call("POST", `${path("disk/computer")}/snapshot`);
     expect(snapshot.status, JSON.stringify(snapshot.body)).toBe(201);
     expect(snapshot.body).toMatchObject({ version: 1, files: 1, unchanged: false });
-    const tree = JSON.stringify((await call("GET", `/v1/artifacts/${snapshot.body.artifactId}/versions/1/tree`)).body);
+    const tree = JSON.stringify((await call("GET", `/v1/files/${snapshot.body.artifactId}/versions/1/tree`)).body);
     expect(tree).toContain("workspace/app/notes.txt");
     expect(tree).not.toContain("volume-id");
 

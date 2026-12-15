@@ -168,8 +168,8 @@ it("creates its Tenant once, as a Host does, and serves it again on the same dat
   expect(admin.status).toBe(401);
 });
 
-it("speaks protocol 21 by default: its range, its routes, and 426 to a protocol 20 client", async () => {
-  const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-21-"));
+it("speaks protocol 22 by default: its range, its routes, and 426 to a protocol 21 client", async () => {
+  const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-22-"));
   roots.push(hostRoot);
   const runtime = await startEphemeralRuntime({
     hostRoot,
@@ -178,7 +178,8 @@ it("speaks protocol 21 by default: its range, its routes, and 426 to a protocol 
   });
   closers.push(runtime);
   const health = (await (await fetch(`${runtime.url}/health`)).json()) as { protocol: { min: number; max: number; features: string[] } };
-  expect(health.protocol).toMatchObject({ min: 21, max: 21 });
+  expect(health.protocol).toMatchObject({ min: 22, max: 22 });
+  expect(health.protocol.features).toContain("session-files");
   expect(health.protocol.features).toContain("session-sandboxes");
   expect(health.protocol.features).not.toContain("workspaces");
   const headers = (protocol: number) => ({
@@ -186,8 +187,10 @@ it("speaks protocol 21 by default: its range, its routes, and 426 to a protocol 
     [PROTOCOL_HEADER]: String(protocol),
     "content-type": "application/json",
   });
-  expect((await fetch(`${runtime.url}/v1/sessions`, { headers: headers(20) })).status).toBe(426);
-  // Protocol 21 has no workspaces: a session owns its sandbox.
-  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(21) })).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(21) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/sessions`, { headers: headers(21) })).status).toBe(426);
+  // Protocol 21 has no workspaces: a session owns its sandbox. Protocol 22 serves files at /v1/files.
+  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(22) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(22) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/artifacts`, { headers: headers(22) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/files`, { headers: headers(22) })).status).toBe(200);
 });

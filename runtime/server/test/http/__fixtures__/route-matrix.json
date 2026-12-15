@@ -2775,7 +2775,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "POST /v1/artifacts?name=&sessionId=s1": {
+  "POST /v1/files?name=&sessionId=s1": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2844,7 +2844,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "POST /v1/artifacts/af_00000000000000000000000000/versions": {
+  "POST /v1/files/af_00000000000000000000000000/versions": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -2913,68 +2913,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts": {
-    "none": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_required",
-      "message": "A bearer credential is required"
-    },
-    "wrong": {
-      "status": 401,
-      "contentType": "application/json",
-      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
-      "code": "credential_invalid",
-      "message": "The credential is not valid here"
-    },
-    "application": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "application-browser": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "origin_rejected",
-      "message": "Application keys are not accepted from browsers"
-    },
-    "subject": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "subject-read": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "scope_required",
-      "message": "Scope sessions:own required",
-      "details": {
-        "scopes": [
-          "sessions:own"
-        ]
-      }
-    },
-    "token": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "token-browser": {
-      "status": 200,
-      "contentType": "application/json"
-    },
-    "management": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    },
-    "management-subject": {
-      "status": 403,
-      "contentType": "application/json",
-      "code": "key_role_mismatch",
-      "message": "A management key reaches only the Management API (/v1/tenant/*)"
-    }
-  },
-  "GET /v1/artifacts?sessionId=s1": {
+  "GET /v1/files": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3035,7 +2974,68 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000": {
+  "GET /v1/files?sessionId=s1": {
+    "none": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_required",
+      "message": "A bearer credential is required"
+    },
+    "wrong": {
+      "status": 401,
+      "contentType": "application/json",
+      "wwwAuthenticate": "Bearer error=\"invalid_token\", resource_metadata=\"<runtime>/.well-known/oauth-protected-resource\"",
+      "code": "credential_invalid",
+      "message": "The credential is not valid here"
+    },
+    "application": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "application-browser": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "origin_rejected",
+      "message": "Application keys are not accepted from browsers"
+    },
+    "subject": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "subject-read": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "scope_required",
+      "message": "Scope sessions:own required",
+      "details": {
+        "scopes": [
+          "sessions:own"
+        ]
+      }
+    },
+    "token": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "token-browser": {
+      "status": 200,
+      "contentType": "application/json"
+    },
+    "management": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    },
+    "management-subject": {
+      "status": 403,
+      "contentType": "application/json",
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
+    }
+  },
+  "GET /v1/files/af_00000000000000000000000000": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3104,7 +3104,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/content": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/content": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3173,7 +3173,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/tree": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/tree": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3242,7 +3242,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/1/files/app%2Findex.html": {
+  "GET /v1/files/af_00000000000000000000000000/versions/1/files/app%2Findex.html": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3311,7 +3311,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/2/diff?from=1": {
+  "GET /v1/files/af_00000000000000000000000000/versions/2/diff?from=1": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3380,7 +3380,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/zip": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/zip": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3449,7 +3449,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "POST /v1/artifacts/af_00000000000000000000000000/links": {
+  "POST /v1/files/af_00000000000000000000000000/links": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3518,7 +3518,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "DELETE /v1/artifacts/af_00000000000000000000000000": {
+  "DELETE /v1/files/af_00000000000000000000000000": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3587,7 +3587,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/artifact-links/not-a-token": {
+  "GET /v1/file-links/not-a-token": {
     "none": {
       "status": 404,
       "contentType": "application/json",
@@ -3650,7 +3650,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "GET /v1/tenant/artifacts": {
+  "GET /v1/tenant/files": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -3718,7 +3718,7 @@
       "message": "A management key acts as itself, never for a subject"
     }
   },
-  "PUT /v1/tenant/artifacts": {
+  "PUT /v1/tenant/files": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -11297,7 +11297,7 @@
       "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Route not found"
+      "message": "Artifact not found"
     },
     "application-browser": {
       "status": 403,
@@ -11309,37 +11309,42 @@
       "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Route not found"
+      "message": "Artifact not found"
     },
     "subject-read": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Route not found"
+      "code": "scope_required",
+      "message": "Scope sessions:own required",
+      "details": {
+        "scopes": [
+          "sessions:own"
+        ]
+      }
     },
     "token": {
       "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Route not found"
+      "message": "Artifact not found"
     },
     "token-browser": {
       "status": 404,
       "contentType": "application/json",
       "code": "request_rejected",
-      "message": "Route not found"
+      "message": "Artifact not found"
     },
     "management": {
-      "status": 404,
+      "status": 403,
       "contentType": "application/json",
-      "code": "request_rejected",
-      "message": "Route not found"
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
     },
     "management-subject": {
       "status": 403,
       "contentType": "application/json",
-      "code": "subject_invalid",
-      "message": "A management key acts as itself, never for a subject"
+      "code": "key_role_mismatch",
+      "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
   "OPTIONS /v1/agents": {

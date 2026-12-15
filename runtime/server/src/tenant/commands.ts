@@ -26,6 +26,7 @@
  * (`takeSteeredMessages`, the `inputs` effect); one it doesn't take starts the next turn like
  * any other.
  */
+import { sandboxWorkspaceOf } from "../sandbox/share.js";
 import { randomUUID } from "node:crypto";
 import type {
   EventPrincipal,
@@ -571,6 +572,13 @@ async function turnMessage(
   const parts =
     "parts" in command ? await resolveMessageParts(t, command.parts, id, accessOf(scope)) : undefined;
   const fileArtifacts = (parts?.pinned ?? []).flatMap((part) => (part.type === "file" ? [part.artifactId] : []));
+  // A Tenant upload given in a message becomes an input of the session whose sandbox runs it,
+  // so its computer mounts it at /workspace/inputs (protocol 22). One another session took stays its.
+  if (fileArtifacts.length > 0) {
+    const environmentId = sandboxWorkspaceOf(s).environmentId;
+    const owner = environmentId === undefined ? undefined : (await t.environment(environmentId))?.sessionId;
+    await t.claimInputs(owner ?? id, fileArtifacts);
+  }
   const data = "data" in command ? (command.data as JsonValue) : undefined;
   // A message's context rides as its input's metadata, for its own turn only.
   let context = "context" in command && command.context?.length ? command.context : undefined;

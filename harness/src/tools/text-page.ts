@@ -1,5 +1,5 @@
 /**
- * Pages of UTF-8 text for `read_artifact`: a page is whole characters, and at most a set number
+ * Pages of UTF-8 text for `read_result` and `read_input`: a page is whole characters, and at most a set number
  * of bytes once escaped as JSON, since the model reads it inside a JSON tool result.
  */
 

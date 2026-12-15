@@ -24,9 +24,9 @@ Studio ships only as the image `nylorun` pins.
 
 ## What this release speaks
 
-- **Runtime protocol 21.** Sessions own their sandboxes (see
-  [Migration notes](upgrading/migration.md#sessions-own-their-sandboxes-protocol-21)). A client of
-  protocol 20 or earlier gets `426` (`protocol_unsupported`), with the range the Runtime serves
+- **Runtime protocol 22.** A session's files are its inputs and outputs (see
+  [Migration notes](upgrading/migration.md#session-files-protocol-22)). A client of
+  protocol 21 or earlier gets `426` (`protocol_unsupported`), with the range the Runtime serves
   in the body. Upgrade the Runtime, `@nylorun/agents`, `@nylorun/admin`, Studio,
   and the CLI together.
 - **Agent manifest schemas 8 and 9.** Version 9, an agent as an Agent Plugin, needs the Host
@@ -37,7 +37,8 @@ Studio ships only as the image `nylorun` pins.
   three-file format (`agent.manifest.json` with harness manifest 1 and runtime manifest 1) is
   still read, with a warning.
 - **Agent Plugins 1.0.0** for vendored plugins: skills and MCP servers from `mcp.json`.
-- **Harness API 5.** A custom harness needs no change for this release.
+- **Harness API 6.1.** A custom harness needs no change: `turn.start.inputs` and the new
+  `artifact.write` fields are optional.
 
 The current JSON Schemas are `/schemas/agent-manifest/v8.7.json`, `/schemas/agent-manifest/v9.json`,
 `/schemas/harness-manifest/v1.7.json`, `/schemas/runtime-manifest/v1.2.json`,

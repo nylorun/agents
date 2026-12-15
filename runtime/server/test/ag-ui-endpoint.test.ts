@@ -206,7 +206,7 @@ const withParts = (threadId: string, messageId: string, content: unknown[]) => (
 /** The artifacts of a thread's session, as the application sees them. */
 async function artifactsOf(subject: string, threadId: string) {
   const id = sessionIdFor(subject, "bot", threadId);
-  return (await tenant.call("GET", `/v1/artifacts?sessionId=${encodeURIComponent(id)}`)).body
+  return (await tenant.call("GET", `/v1/files?sessionId=${encodeURIComponent(id)}`)).body
     .artifacts as { artifactId: string; name: string; contentType: string }[];
 }
 
@@ -237,7 +237,8 @@ describe("files in a message", () => {
       bearer(token)
     );
     expect(second.status, second.text).toBe(200);
-    expect((await artifactsOf("app:fay", "f1")).map((a) => a.name)).toEqual(["room.png", "file-2.pdf"]);
+    // Newest first by last version (protocol 22).
+    expect((await artifactsOf("app:fay", "f1")).map((a) => a.name)).toEqual(["file-2.pdf", "room.png"]);
     const messages = await (
       await fetch(`${tenant.runtime.url}/v1/ag-ui/agents/bot/threads/f1/messages`, { headers: bearer(token) })
     ).json();

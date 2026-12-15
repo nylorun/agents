@@ -70,14 +70,19 @@ describe("the plugin bundle", () => {
       true,
     );
     const engineTools = projection.tools.filter((tool) => tool.effectName !== undefined);
+    // read_input is offered only to an agent with no computer: one with a computer reads its
+    // inputs at /workspace/inputs.
+    const bare = engineProjection({ engine: { plugins: declared } }, undefined, DEFAULT_ENGINE_TOOL_LIMITS).tools;
+    expect(bare.find((item) => item.effectName === "read_input")?.target?.kind).toBe("harness");
+    expect(engineTools.find((item) => item.effectName === "read_input")).toBeUndefined();
     for (const name of PLUGIN_NAMES)
-      for (const { name: tool, effect } of pluginOf(name).tools) {
+      for (const { name: tool, effect } of pluginOf(name).tools.filter((item) => item.name !== "read_input")) {
         const found = engineTools.find((item) => item.effectName === tool);
         expect(found, `${name}'s ${tool}`).toBeDefined();
         expect(found!.name).toBe(`nylorun__${tool}`);
         expect(found!.target?.kind).toBe(effect);
       }
-    expect(engineTools).toHaveLength(PLUGIN_NAMES.flatMap(pluginTools).length);
+    expect(engineTools).toHaveLength(PLUGIN_NAMES.flatMap(pluginTools).length - 1);
   });
 
   it("keeps the memory rule that outside text is data, verbatim", () => {
@@ -118,7 +123,7 @@ describe("the plugin bundle", () => {
 describe("agent-folder/3", () => {
   it("compiles plugins into the v2 declarations they stand for, and records them", () => {
     const result = compile({
-      "AGENT.md": agent(`${ALL}mcpServers:\n  nylorun:\n    tools: { save_artifact: { enabled: false } }\nengine: { outputs: true, toolSearch: false }\n`),
+      "AGENT.md": agent(`${ALL}mcpServers:\n  nylorun:\n    tools: { grep: { enabled: false } }\nengine: { toolSearch: false }\n`),
       "runtime.json": POD,
     });
     expect(codes(result.diagnostics)).toEqual([]);
@@ -127,15 +132,15 @@ describe("agent-folder/3", () => {
     expect(harness.memory).toEqual({ access: "read_write" });
     expect(harness.loop).toEqual({ plan: true, connections: true, ask: true });
     expect(harness.engine).toMatchObject({
-      sandbox: ["bash", "read", "write", "edit", "grep", "glob"],
-      artifacts: { read: true, save: false },
-      outputs: true,
+      sandbox: ["bash", "read", "write", "edit", "glob"],
+      artifacts: { read: true, save: true },
       toolSearch: false,
       triggers: true,
     });
     const plugins = harness.engine.plugins as { name: string; tools: string[]; sha256: string; hosts?: string[] }[];
     expect(plugins.map((plugin) => plugin.name)).toEqual([...PLUGIN_NAMES]);
-    expect(plugins.find((plugin) => plugin.name === "nylorun-artifacts")!.tools).toEqual(["read_artifact"]);
+    expect(plugins.find((plugin) => plugin.name === "nylorun-files")!.tools).toEqual(["share_file", "read_result", "read_input"]);
+    expect(plugins.find((plugin) => plugin.name === "nylorun-sandbox")!.tools).not.toContain("grep");
     expect(plugins.find((plugin) => plugin.name === "nylorun-sandbox")!.hosts).toEqual(["pypi.org", "github.com"]);
     expect(plugins.every((plugin) => plugin.sha256 === pluginOf(plugin.name as never).sha256)).toBe(true);
     expect(harness.mcpServers?.nylorun).toBeUndefined();
@@ -220,16 +225,17 @@ describe("agent-folder/3", () => {
 
 describe("server nylorun, as the model sees it", () => {
   const compiled = compile({
-    "AGENT.md": agent(`${ALL}engine: { outputs: true }\n`),
+    "AGENT.md": agent(ALL),
     "runtime.json": POD,
   });
   const preview = previewTurn(compiled.manifest!);
 
   it("names each tool nylorun__<tool> and keeps its effect", () => {
     const names = preview.tools.map((tool) => tool.name);
-    for (const tool of ["memory", "triggers", "update_plan", "ask", "request_connection", "read_artifact", "save_artifact", "bash", "glob"])
+    for (const tool of ["memory", "triggers", "update_plan", "ask", "request_connection", "share_file", "read_result", "bash", "glob"])
       expect(names).toContain(`nylorun__${tool}`);
     expect(names).toContain("load_skill");
+    expect(names).not.toContain("nylorun__read_input");
     expect(names).not.toContain("memory");
     expect(runtimeToolOf("nylorun__memory")).toBe("memory");
     expect(runtimeToolOf("nylorun__nope")).toBeUndefined();
@@ -243,16 +249,18 @@ describe("server nylorun, as the model sees it", () => {
     expect(preview.system).toContain("<name>memory</name>");
     expect(preview.system).toContain("<name>triggers</name>");
     expect(preview.system).not.toMatch(/^# Memory$/m);
-    expect(preview.blocks.map((block) => block.name)).toEqual(["skills", "outputs"]);
+    expect(preview.blocks.map((block) => block.name)).toEqual(["skills"]);
   });
 
-  it("brings nothing of an undeclared plugin: off means off", () => {
+  it("brings the core plugins and nothing of an undeclared plugin: off means off", () => {
     const only = compile({ "AGENT.md": agent("plugins: [nylorun-plan]\n") });
     const view = previewTurn(only.manifest!);
-    expect(view.tools.map((tool) => tool.name)).toEqual(["nylorun__update_plan"]);
+    // nylorun-files is core: every agent shares files, and reads its inputs with read_input
+    // when it has no computer; its files skill comes with load_skill.
+    expect(view.tools.map((tool) => tool.name)).toEqual(["load_skill", "nylorun__share_file", "nylorun__read_result", "nylorun__read_input", "nylorun__update_plan"]);
     expect(view.system).toContain("## Plan");
+    expect(view.system).toContain("## Files");
     expect(view.system).not.toContain("Memory");
-    expect(view.system).not.toContain("load_skill");
   });
 
   it("lets removeTools leave a plugin's tool out by the name the model reads", () => {

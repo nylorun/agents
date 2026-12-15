@@ -107,10 +107,9 @@ async function run(start: TurnStart, extra: Partial<HarnessExecutors> = {}) {
 }
 
 describe("an agent that declares its engine features", () => {
-  it("saves the outputs folder only with engine.outputs", async () => {
-    expect((await run(turnStart(agent()))).listed).toEqual(["/workspace/outputs"]);
-    expect((await run(turnStart(agent({ outputs: true })))).listed).toEqual(["/workspace/outputs"]);
-    expect((await run(turnStart(agent({ sandbox: ["bash"] })))).listed).toEqual([]);
+  it("saves no outputs folder, engine.outputs or not: files reach the user with share_file", async () => {
+    expect((await run(turnStart(agent()))).listed).toEqual([]);
+    expect((await run(turnStart(agent({ outputs: true })))).listed).toEqual([]);
   });
 
   it("pins no memory index when turn.start.memory has none", async () => {
@@ -197,14 +196,12 @@ describe("an agent that declares its engine features", () => {
       reference: { artifactId: "af_1", version: 2, name: "a.png", size: 1 },
     };
     expect(mediaReferenceLine(part, "uploaded")).toBe(
-      '[Uploaded artifact "a.png" · af_1 v2 · read_artifact to view]',
+      '[Input "a.png" · af_1 v2 · read_input to view]',
     );
-    expect(mediaReferenceLine(part, "uploaded", false)).toBe(
-      '[Uploaded artifact "a.png" · af_1 v2]',
-    );
+    expect(mediaReferenceLine(part, "uploaded", false)).toBe('[Input "a.png" · af_1 v2]');
   });
 
-  it("offers read_artifact in no reference line of a turn's prompt when it does not declare it", async () => {
+  it("names an input in a turn's prompt with read_input, or by its path when it is mounted", async () => {
     const files = { read: true };
     const input = {
       content: [
@@ -216,9 +213,10 @@ describe("an agent that declares its engine features", () => {
         },
       ],
     };
-    const start = (engine?: AgentManifest["engine"]) => {
+    const start = (engine?: AgentManifest["engine"], extra: Partial<TurnStart> = {}) => {
       const manifest = agent(engine);
       return turnStart(manifest, {
+        ...extra,
         checkpoint: createDurableCheckpoint({
           manifest,
           sessionId: "s1",
@@ -228,8 +226,22 @@ describe("an agent that declares its engine features", () => {
       });
     };
     const text = (call: any) => JSON.stringify(call.prompt);
-    expect(text((await run(start())).first)).toContain("read_artifact to view");
-    expect(text((await run(start({ artifacts: files }))).first)).toContain("read_artifact to view");
-    expect(text((await run(start({}))).first)).not.toContain("read_artifact");
+    expect(text((await run(start())).first)).toContain("read_input to view");
+    expect(text((await run(start({ artifacts: files }))).first)).toContain("read_input to view");
+    // Every agent reads its files since protocol 22, one that declares its engine too.
+    expect(text((await run(start({}))).first)).toContain("read_input to view");
+    const inputs = [
+      {
+        artifactId: "af_p",
+        version: 1,
+        name: "a.png",
+        path: "/workspace/inputs/a.png",
+        contentType: "image/png",
+        size: 9,
+        sha256: "b".repeat(64),
+      },
+    ];
+    const named = text((await run(start({ sandbox: ["read"] }, { inputs }))).first);
+    expect(named).toContain("[Input /workspace/inputs/a.png (image/png) · af_p v1]");
   });
 });

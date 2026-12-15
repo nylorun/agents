@@ -9,8 +9,9 @@ import { testAgent, model, tool, toolCalls, toolSet, turn } from "./fixtures.js"
 
 /**
  * The first model call of an agent with skills, with and without a sandbox, as the Runtime's
- * `runtime` block made it before protocol 15 moved the text and tools into our engine. The bytes
- * must not change: they are the prompt cache's prefix.
+ * `runtime` block made it before protocol 15 moved the text and tools into our engine, with protocol
+ * 22's file tools (`share_file`, `read_result`, `read_input`) in place of the artifact tools. The
+ * bytes must not change within a protocol: they are the prompt cache's prefix.
  */
 const BEFORE = JSON.parse(
   readFileSync(new URL("./fixtures/engine-prompt.json", import.meta.url), "utf8"),

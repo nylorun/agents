@@ -7,8 +7,9 @@
  * defines the tools, in one order, which keeps the prompt's prefix stable:
  *
  * - instructions: the skills' usage and catalog; the sandbox note; the skills' folder note;
- *   the artifact notes; the wake note; the memory rules; the plan and connection notes;
- * - tools: the sandbox tools; the skill tools; `save_artifact`; `read_artifact`;
+ *   the file notes; the wake note; the memory rules; the plan and connection notes;
+ * - tools: the sandbox tools; the skill tools; `share_file`; `read_result` (and `read_input`
+ *   without sandbox tools);
  *   `schedule_wake` when the session's version sets `runtime.selfWake`; `memory`
  *   when it sets `harness.memory`; and, for the root agent, `triggers` when it
  *   declares `harness.engine.triggers` (`turn.start.agent.triggers`), `update_plan` when it
@@ -36,11 +37,10 @@ import type { DurableSessionTool } from "../run/durable.js";
 import type { SandboxToolLimits } from "./sandbox.js";
 import type { McpToolConfig } from "./mcp.js";
 import type { ToolResultConfig } from "./results.js";
-import type { OutputsConfig } from "./outputs.js";
 
 /** The harness's configuration of our engine's own tools. */
 export interface EngineToolOptions {
-  /** The most bytes one `read_artifact` page holds, escaped as JSON. */
+  /** The most bytes one `read_result` or `read_input` page holds, escaped as JSON. */
   readonly artifactPageBytes: number;
   /** The sandbox tools' limits: their schemas' maxima and defaults. */
   readonly sandboxTools: SandboxToolLimits;
@@ -50,8 +50,6 @@ export interface EngineToolOptions {
   readonly mcpTools: McpToolConfig;
   /** How our engine shapes tool results to fit the record: inline caps, previews, step budget. */
   readonly toolResults: ToolResultConfig;
-  /** Where our engine finds a turn's outputs folder, and the most bytes it saves of it. */
-  readonly outputs: OutputsConfig;
 }
 
 /** Our engine's tools for one agent, and the text the model reads with them, in order. */

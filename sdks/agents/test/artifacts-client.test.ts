@@ -27,7 +27,7 @@ function fake(features: readonly string[] = HOST_PROTOCOL.features) {
       });
       if (String(url).includes("/links"))
         return Response.json({
-          path: "/v1/artifact-links/a.b.c",
+          path: "/v1/file-links/a.b.c",
           artifactId: "af_1",
           version: 1,
           expiresAt: "2026-10-03T00:00:00.000Z",
@@ -55,9 +55,9 @@ it("pages artifact metadata with default size, filters and cancellation, preserv
     signal: abort.signal,
   });
   expect(calls.map((call) => call.url)).toEqual([
-    `${URL_}/v1/artifacts`,
-    `${URL_}/v1/artifacts?limit=50`,
-    `${URL_}/v1/artifacts?limit=2&cursor=opaque&sessionId=s+1&kind=folder&label=team%3Done&label=status%3Da%3Db`,
+    `${URL_}/v1/files`,
+    `${URL_}/v1/files?limit=50`,
+    `${URL_}/v1/files?limit=2&cursor=opaque&sessionId=s+1&kind=folder&label=team%3Done&label=status%3Da%3Db`,
   ]);
   expect(calls.every((call) => call.method === "GET" && call.body === undefined)).toBe(true);
   expect(calls[2]!.signal).toBe(abort.signal);
@@ -69,9 +69,9 @@ it("lists and pages one session's artifacts, and uploads into a session", async 
   await client.artifacts.page({ sessionId: "s1", limit: 10 });
   await client.artifacts.upload("hello", { name: "a.txt", sessionId: "s1" });
   expect(calls.map((call) => call.url)).toEqual([
-    `${URL_}/v1/artifacts?sessionId=s+1`,
-    `${URL_}/v1/artifacts?limit=10&sessionId=s1`,
-    `${URL_}/v1/artifacts?name=a.txt&sessionId=s1`,
+    `${URL_}/v1/files?sessionId=s+1`,
+    `${URL_}/v1/files?limit=10&sessionId=s1`,
+    `${URL_}/v1/files?name=a.txt&sessionId=s1`,
   ]);
 });
 
@@ -93,7 +93,7 @@ it("uploads with the file's type, names it in the query, and sends parts", async
     labels: { kind: "photo" },
   });
   expect(calls[0]!.method).toBe("POST");
-  expect(calls[0]!.url).toBe(`${URL_}/v1/artifacts?name=room+photo.png&sessionId=s+1&label=kind%3Dphoto`);
+  expect(calls[0]!.url).toBe(`${URL_}/v1/files?name=room+photo.png&sessionId=s+1&label=kind%3Dphoto`);
   expect(calls[0]!.headers.get("content-type")).toBe("image/png");
 
   await client.artifacts.upload("hello", { name: "a.txt" });
@@ -122,24 +122,24 @@ it("downloads a range and turns a link's path into a URL", async () => {
   const { client, calls } = fake();
   const response = await client.artifacts.download("af_1", { version: 2, range: { start: 3 } });
   expect(await response.text()).toBe("bytes");
-  expect(calls[0]!.url).toBe(`${URL_}/v1/artifacts/af_1/versions/2/content`);
+  expect(calls[0]!.url).toBe(`${URL_}/v1/files/af_1/versions/2/content`);
   expect(calls[0]!.headers.get("range")).toBe("bytes=3-");
   const link = await client.artifacts.link("af_1", { expiresIn: 60 });
-  expect(link.url).toBe(`${URL_}/v1/artifact-links/a.b.c`);
+  expect(link.url).toBe(`${URL_}/v1/file-links/a.b.c`);
   expect(JSON.parse(String(calls[1]!.body))).toEqual({ expiresIn: 60 });
 });
 
 it("reads a folder: tree, one file by path with Range, diff, zip and a file's link", async () => {
   const { client, calls } = fake();
   await client.artifacts.tree("af_1");
-  expect(calls[0]!.url).toBe(`${URL_}/v1/artifacts/af_1/versions/latest/tree`);
+  expect(calls[0]!.url).toBe(`${URL_}/v1/files/af_1/versions/latest/tree`);
   await client.artifacts.file("af_1", "app/src/main file.js", { version: 2, range: { start: 0, end: 9 } });
-  expect(calls[1]!.url).toBe(`${URL_}/v1/artifacts/af_1/versions/2/files/app%2Fsrc%2Fmain%20file.js`);
+  expect(calls[1]!.url).toBe(`${URL_}/v1/files/af_1/versions/2/files/app%2Fsrc%2Fmain%20file.js`);
   expect(calls[1]!.headers.get("range")).toBe("bytes=0-9");
   await client.artifacts.diff("af_1", { version: 3, from: 1 });
-  expect(calls[2]!.url).toBe(`${URL_}/v1/artifacts/af_1/versions/3/diff?from=1`);
+  expect(calls[2]!.url).toBe(`${URL_}/v1/files/af_1/versions/3/diff?from=1`);
   await client.artifacts.zip("af_1", { version: 3 });
-  expect(calls[3]!.url).toBe(`${URL_}/v1/artifacts/af_1/versions/3/zip`);
+  expect(calls[3]!.url).toBe(`${URL_}/v1/files/af_1/versions/3/zip`);
   await client.artifacts.link("af_1", { file: "app/index.html" });
   expect(JSON.parse(String(calls[4]!.body))).toEqual({ file: "app/index.html" });
 });

@@ -62,7 +62,7 @@ async function withStudio(
         "resource browsing never mutates a session, sandbox or artifact",
       );
     assert.equal(
-      runtime.requests.filter((r) => r.path === "/v1/artifacts").length,
+      runtime.requests.filter((r) => r.path === "/v1/files").length,
       0,
       "never fetch an unbounded tenant artifact list",
     );
@@ -167,7 +167,7 @@ test("a session's Agent tab, Sandbox view: its state, keep, version, coverage, d
     // Its files: every session's on it.
     await page.getByRole("tablist", { name: "Sandbox tabs" }).getByRole("tab", { name: "Files", exact: true }).click();
     await page.getByRole("cell", { name: "report.html", exact: true }).waitFor();
-    assert.ok(requests.some((r) => r.path.startsWith(`/v1/artifacts?sessionId=${SESSION}`)));
+    assert.ok(requests.some((r) => r.path.startsWith(`/v1/files?sessionId=${SESSION}`)));
     // A session with no pod has no disk, nothing to stop or reset.
     await page.goto(base + `/sessions/${ASKING}?inspector=agent&view=sandbox`);
     await page.getByRole("tab", { name: "Secrets", exact: true }).waitFor();
@@ -412,7 +412,7 @@ test("a sandbox's Disk tab keeps, browses, restores and deletes disk versions", 
       await page.waitForURL(/diskArtifact=a-disk&diskVersion=1/u);
       await page.getByRole("button", { name: /nested\/a \+b.html/u }).click();
       await page.getByText("Report version 1", { exact: false }).waitFor();
-      assert.ok(requests.some((r) => r.path.startsWith("/v1/artifacts/a-disk/versions/1/")));
+      assert.ok(requests.some((r) => r.path.startsWith("/v1/files/a-disk/versions/1/")));
 
       let confirmation = "";
       page.once("dialog", (dialog) => {
@@ -474,8 +474,8 @@ test("the Tenant's artifacts are one paged table, filtered by kind, session and 
     await page.getByRole("button", { name: "Load more artifacts" }).click();
     await page.getByRole("button", { name: "report.html", exact: true }).waitFor();
     assert.deepEqual(
-      requests.filter((r) => r.path.startsWith("/v1/artifacts?")).map((r) => r.path),
-      ["/v1/artifacts?limit=50", "/v1/artifacts?limit=50&cursor=artifacts2"],
+      requests.filter((r) => r.path.startsWith("/v1/files?")).map((r) => r.path),
+      ["/v1/files?limit=50", "/v1/files?limit=50&cursor=artifacts2"],
     );
     // Owners: the Tenant's own file, a sandbox's disk, a session's outputs.
     const row = (name: string) => page.getByRole("row").filter({ hasText: name });
@@ -488,7 +488,7 @@ test("the Tenant's artifacts are one paged table, filtered by kind, session and 
     await page.waitForURL(/kind=folder/);
     await page.getByRole("button", { name: "requirements.txt", exact: true }).waitFor({ state: "detached" });
     await page.getByRole("button", { name: "outputs", exact: true }).waitFor();
-    assert.ok(requests.some((r) => r.path === "/v1/artifacts?limit=50&kind=folder"));
+    assert.ok(requests.some((r) => r.path === "/v1/files?limit=50&kind=folder"));
 
     await page.getByRole("combobox", { name: "Kind" }).selectOption("");
     await page.getByRole("textbox", { name: "Artifact labels" }).fill("purpose=input");
@@ -497,7 +497,7 @@ test("the Tenant's artifacts are one paged table, filtered by kind, session and 
     await page.getByRole("button", { name: "outputs", exact: true }).waitFor({ state: "detached" });
     await page.getByRole("button", { name: "requirements.txt", exact: true }).click();
     await page.getByRole("heading", { name: "requirements.txt", exact: true }).waitFor();
-    assert.ok(requests.some((r) => r.path === "/v1/artifacts?limit=50&label=purpose%3Dinput"));
+    assert.ok(requests.some((r) => r.path === "/v1/files?limit=50&label=purpose%3Dinput"));
 
   });
 });
@@ -670,13 +670,13 @@ test("an embedded artifact inspector navigates and downloads without a Studio be
     assert.equal(await download.failure(), null);
     assert.match(
       download.url(),
-      /\/_studio\/tenants\/[^/]+\/runtime\/v1\/artifact-links\/v1$/,
+      /\/_studio\/tenants\/[^/]+\/runtime\/v1\/file-links\/v1$/,
     );
     await frame.getByRole("tab", { name: "Versions", exact: true }).click();
     await frame.getByRole("button", { name: "Version 2", exact: true }).click();
     await frame.getByText("Report version 2", { exact: true }).waitFor();
     assert.ok(
-      runtime.requests.some((r) => r.path.endsWith("/artifact-links/v1")),
+      runtime.requests.some((r) => r.path.endsWith("/file-links/v1")),
     );
   } finally {
     await browser.close();
@@ -849,7 +849,7 @@ test("the Tenant's tool policy, limits, budgets and compute are edited in a pane
         placement: { nylorun: { hosts: ["sandbox"] } },
       });
       // Only what changed is saved: the storage limits stay as they were.
-      assert.equal(put("/v1/tenant/artifacts"), undefined);
+      assert.equal(put("/v1/tenant/files"), undefined);
 
       let confirmation = "";
       page.once("dialog", (dialog) => {

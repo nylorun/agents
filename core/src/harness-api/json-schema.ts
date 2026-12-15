@@ -98,8 +98,10 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `features.sandbox` (was `workspace`), core sends it `sandbox.read`, `sandbox.write`,
  `sandbox.exec`, `sandbox.report`, `sandbox.sweep` (answered `{ sandboxes }`) and
  `sandbox.remove` (were `workspace.*`), and `turn.start.agent.id` is the session's sandbox's id.
+ Revision 1 (protocol 22): `artifact.write` `begin` takes `path` and `title`, and `turn.start`
+ carries `inputs`, the session's input files; a harness that sends and reads neither is unchanged.
  */
-const SCHEMA_REVISION = 0;
+const SCHEMA_REVISION = 1;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

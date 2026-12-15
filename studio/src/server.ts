@@ -137,7 +137,7 @@ export type StudioServerOptions = Readonly<{
    */
   analyticsId?: string;
   /**
-   * The largest file a message attachment uploads through the proxy (`POST /v1/artifacts`).
+   * The largest file a message attachment uploads through the proxy (`POST /v1/files`).
    * Default: none of Studio's own; the Runtime holds it to the Tenant's artifact limits.
    */
   maxUploadBytes?: number;
@@ -1099,7 +1099,7 @@ export async function startStudioServer(
     // The existing public Runtime capability is the credential for a native
     // download, including an embed whose bearer cannot be put on an <a>.
     // Runtime verifies its signature, version, expiry and resource on every read.
-    const download = /^\/_studio\/tenants\/([^/]+)\/runtime\/v1\/artifact-links\/[^/]+$/.exec(pathname);
+    const download = /^\/_studio\/tenants\/([^/]+)\/runtime\/v1\/file-links\/[^/]+$/.exec(pathname);
     if (method === "GET" && download) {
       const tenant = await tenantIdOrCause();
       if (tenant.id === null) return fail(response, 503, tenant.message);

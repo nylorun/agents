@@ -70,7 +70,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": "21" };
+  const base = { "nylorun-protocol": "22" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -234,22 +234,22 @@ function tenantOperations(): Operation[] {
     { method: "DELETE", path: "/v1/sessions/s1/secrets/missing" },
     { method: "GET", path: "/v1/sessions/missing/secrets" },
     // File artifacts (protocol 6): an empty name fails validation, so nothing is stored.
-    { method: "POST", path: "/v1/artifacts?name=&sessionId=s1", body: INVALID },
-    { method: "POST", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions`, body: INVALID },
-    { method: "GET", path: "/v1/artifacts" },
-    { method: "GET", path: "/v1/artifacts?sessionId=s1" },
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}` },
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions/latest/content` },
+    { method: "POST", path: "/v1/files?name=&sessionId=s1", body: INVALID },
+    { method: "POST", path: `/v1/files/${MISSING_ARTIFACT}/versions`, body: INVALID },
+    { method: "GET", path: "/v1/files" },
+    { method: "GET", path: "/v1/files?sessionId=s1" },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}` },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}/versions/latest/content` },
     // Folder artifacts.
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions/latest/tree` },
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions/1/files/app%2Findex.html` },
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions/2/diff?from=1` },
-    { method: "GET", path: `/v1/artifacts/${MISSING_ARTIFACT}/versions/latest/zip` },
-    { method: "POST", path: `/v1/artifacts/${MISSING_ARTIFACT}/links`, body: INVALID },
-    { method: "DELETE", path: `/v1/artifacts/${MISSING_ARTIFACT}` },
-    { method: "GET", path: "/v1/artifact-links/not-a-token" },
-    { method: "GET", path: "/v1/tenant/artifacts" },
-    { method: "PUT", path: "/v1/tenant/artifacts", body: INVALID },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}/versions/latest/tree` },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}/versions/1/files/app%2Findex.html` },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}/versions/2/diff?from=1` },
+    { method: "GET", path: `/v1/files/${MISSING_ARTIFACT}/versions/latest/zip` },
+    { method: "POST", path: `/v1/files/${MISSING_ARTIFACT}/links`, body: INVALID },
+    { method: "DELETE", path: `/v1/files/${MISSING_ARTIFACT}` },
+    { method: "GET", path: "/v1/file-links/not-a-token" },
+    { method: "GET", path: "/v1/tenant/files" },
+    { method: "PUT", path: "/v1/tenant/files", body: INVALID },
     { method: "GET", path: "/v1/tenant/skills" },
     { method: "PUT", path: "/v1/tenant/skills", body: INVALID },
     { method: "GET", path: "/v1/tenant/limits" },
@@ -447,10 +447,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": "21", authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "22", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": "21" },
+      "protocol-only": { "nylorun-protocol": "22" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

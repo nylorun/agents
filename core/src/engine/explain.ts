@@ -22,7 +22,7 @@ import {
   ASK_TOOL,
 } from "./tools.js";
 import { runtimeToolOf } from "../plugins/index.js";
-import { READ_ARTIFACT_TOOL, SAVE_ARTIFACT_TOOL } from "../utils/runtime-tools.js";
+import { READ_INPUT_TOOL, READ_RESULT_TOOL, SHARE_FILE_TOOL } from "../utils/runtime-tools.js";
 import { loopManifestOf } from "../definition/sections.js";
 
 /** The engine features, in the order the harness adds them. */
@@ -66,9 +66,9 @@ export interface ExplainedAgent {
 const TOOLS: Readonly<Record<EngineFeature, readonly string[]>> = {
   skills: [LOAD_SKILL_TOOL, READ_SKILL_RESOURCE_TOOL],
   sandbox: SANDBOX_TOOL_NAMES,
-  "artifacts.save": [SAVE_ARTIFACT_TOOL],
+  "artifacts.save": [SHARE_FILE_TOOL],
   outputs: [],
-  "artifacts.read": [READ_ARTIFACT_TOOL],
+  "artifacts.read": [READ_RESULT_TOOL, READ_INPUT_TOOL],
   selfWake: [SCHEDULE_WAKE_TOOL],
   triggers: [TRIGGERS_TOOL],
   memory: [MEMORY_TOOL],
@@ -79,8 +79,8 @@ const TOOLS: Readonly<Record<EngineFeature, readonly string[]>> = {
 /** The Runtime plugin that declares each feature in an `agent-folder/3` folder. */
 const PLUGIN_OF: Readonly<Partial<Record<EngineFeature, string>>> = {
   sandbox: "nylorun-sandbox",
-  "artifacts.save": "nylorun-artifacts",
-  "artifacts.read": "nylorun-artifacts",
+  "artifacts.save": "nylorun-files",
+  "artifacts.read": "nylorun-files",
   selfWake: "nylorun-triggers",
   triggers: "nylorun-triggers",
   memory: "nylorun-memory",
@@ -137,10 +137,10 @@ function explainOne(
     const text = BLOCKS[feature].filter((name) => blocks.has(name)).map((name) => `${name}@${ENGINE_BLOCK_VERSIONS[name]}`);
     let on = added.length > 0 || text.length > 0;
     let note: string | undefined;
-    if (feature === "outputs" && on)
-      note = facts.root
-        ? "/workspace/outputs is saved as the session's outputs folder when a turn ends"
-        : "what it writes to /workspace/outputs is saved when its parent's turn ends";
+    if (feature === "outputs") {
+      on = false;
+      note = "retired in protocol 22: files reach the user with share_file";
+    }
     if (feature === "memory" && on)
       note = !facts.root
         ? "view only: the root agent's memory"

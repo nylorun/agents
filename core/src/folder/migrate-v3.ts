@@ -62,12 +62,7 @@ export function folderV3Edit(input: { readonly agentMd: string; readonly runtime
     plugins.push("nylorun-interactions");
     off.push("ask");
   }
-  const artifacts = isObject(engine.artifacts) ? engine.artifacts : {};
-  if (artifacts.read === true || artifacts.save === true) {
-    plugins.push("nylorun-artifacts");
-    if (artifacts.read !== true) off.push("read_artifact");
-    if (artifacts.save !== true) off.push("save_artifact");
-  }
+  // engine.artifacts: nylorun-files is a core plugin since protocol 22, on for every agent.
   const sandbox = Array.isArray(engine.sandbox) ? (engine.sandbox as string[]) : [];
   if (sandbox.length > 0) {
     plugins.push("nylorun-sandbox");
@@ -84,7 +79,8 @@ export function folderV3Edit(input: { readonly agentMd: string; readonly runtime
   } else doc.delete("loop");
   const engineNode = doc.get("engine", true);
   if (isMap(engineNode)) {
-    for (const key of ["sandbox", "artifacts", "triggers", "instructions"]) engineNode.delete(key);
+    // outputs: retired in protocol 22 (files reach the person with share_file).
+    for (const key of ["sandbox", "artifacts", "outputs", "triggers", "instructions"]) engineNode.delete(key);
     if (engineNode.items.length === 0) doc.delete("engine");
   }
   if (input.role === "root") {

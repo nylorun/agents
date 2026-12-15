@@ -384,8 +384,8 @@ describe("agents used as tools, in process", () => {
         }),
     });
     expect(result.status).toBe("completed");
-    expect(offered.support).toEqual(["researcher", "read_artifact"]);
-    expect(offered.researcher).toEqual(["load_skill", "read_artifact"]);
+    expect(offered.support).toEqual(["researcher", "share_file", "read_result", "read_input"]);
+    expect(offered.researcher).toEqual(["load_skill", "share_file", "read_result", "read_input"]);
     expect(skillCalls).toMatchObject([
       {
         toolName: "load_skill",

@@ -29,7 +29,7 @@ const textOf = (call: ModelCall) => JSON.stringify(call.prompt);
 
 /** The artifacts of a session, as the application sees them. */
 async function artifactsOf(sessionId: string): Promise<unknown[]> {
-  const listed = await tenant.call("GET", `/v1/artifacts?sessionId=${encodeURIComponent(sessionId)}`);
+  const listed = await tenant.call("GET", `/v1/files?sessionId=${encodeURIComponent(sessionId)}`);
   expect(listed.status, listed.text).toBe(200);
   return listed.body.artifacts;
 }

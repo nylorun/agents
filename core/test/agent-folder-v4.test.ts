@@ -70,7 +70,7 @@ describe("agent-folder/4: subagent files", () => {
     expect(harness.tools).toBeUndefined();
     expect(Object.keys(harness.mcpServers as object)).toEqual(["wiki"]);
     const plugins = ((harness.engine as { plugins: { name: string }[] }).plugins ?? []).map((plugin) => plugin.name);
-    expect(plugins).toEqual(["nylorun-artifacts", "nylorun-sandbox"]);
+    expect(plugins).toEqual(["nylorun-sandbox"]);
   });
 
   it("narrows with tools, disallowedTools and readonly, and reads Claude Code's names", () => {

@@ -276,7 +276,7 @@ export function sandboxRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: [TAG],
       summary: "List a session's disk versions",
       description:
-        "Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`, or start a new session's disk from one (`PUT /v1/sessions/{id}` with `from`).",
+        "Newest first. Read a version's tree, files, diff and zip through `/v1/files/{file}/versions/{version}/…`, or start a new session's disk from one (`PUT /v1/sessions/{id}` with `from`).",
       request: { params: sessionPath },
       responses: { 200: json(SandboxDiskVersions, "The versions") },
     },
