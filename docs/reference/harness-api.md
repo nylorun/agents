@@ -89,9 +89,10 @@ Which token:
     mounts each skill version of the tree read-only at `/skills/<name>@<hash>/` (`skillFolderOf`)
     before each sandbox call (`mountSkills`, `sandboxSkillsOf` and `definitionFileChunks` in
     `@nylorun/harness`); the Runtime mounts nothing, its operator sandbox route included.
-  - Outputs: core exports none. Our engine saves `/workspace/outputs` as the session's
-    `outputs` folder at a completed turn's end (`saveOutputs`, §4b); a harness of your own saves
-    one only if it writes it.
+  - Inputs and outputs: core writes nothing into the sandbox. Our engine mounts the session's
+    inputs (`turn.start.inputs`) read-only at `/workspace/inputs` before a sandbox call
+    (`mountInputs`), and its `share_file` writes outputs over the artifact seam (§4b). Since
+    protocol 22 it saves no `outputs` folder.
   - Artifacts: reading and saving them is yours to offer, over the artifact seam (§4b).
 - `definition` (optional): `{name, version}`, the agent manifest version the session pinned, for
   your records.
@@ -399,9 +400,10 @@ by file:
   `environment_total` (the Agent's), and nothing is stored.
 - **Unchanged.** A version whose files are the folder's latest is not added: `written` with
   `created: false` and `unchanged: true` names that version.
-- Our engine's outputs folder writes one at each completed turn's end, keyed `outputs:<turnId>`,
-  and claims `file.export_skipped` (`{name, reason, message, limit?, path?}`) or
-  `file.export_failed` (`{name, message}`) with `event` when it stores nothing.
+- Before protocol 22, our engine's outputs folder wrote one at each completed turn's end, keyed
+  `outputs:<turnId>`, and claimed `file.export_skipped` (`{name, reason, message, limit?, path?}`)
+  or `file.export_failed` (`{name, message}`) with `event` when it stored nothing. Core still
+  accepts both claims.
 - Our engine's `update_plan` claims `plan.updated` (`{steps: [{label, state, note?}]}`, the whole
   plan, at most 20 steps, labels of 120 and notes of 280 characters) with `event`, for the run's
   turn, in a turn whose `nylorun` server doesn't list it; when it does, core records it as it
@@ -473,7 +475,8 @@ A tool's answer can be far larger than one record entry. Fitting it is the harne
   share it.
 - **Spill the rest.** Store what does not fit as file artifacts with `artifact.write` (§4b),
   with the call's `effectId`, so `file.created` names the call. Report a preview the model
-  can act on, and let it read the rest (ours: `read_artifact`).
+  can act on, and let it read the rest (ours: `read_result`). Ours stores them with
+  `audience: "model"`: records, never listed.
 - **Key each store by the call.** A crash can run a call again, and the gate answers it with
   the same bytes. A key made from the effect id and the bytes' hash writes nothing new then.
 - **Binary parts.** An MCP `image`, `audio` or blob `resource` part is base64 in the answer.
@@ -657,9 +660,16 @@ There are three numbers:
 - the messages: `HARNESS_API_VERSION`, 6;
 - the Runtime protocol, which only the Runtime and Management APIs carry.
 
-v6's schemas are strict, and v6 is frozen: a change to a message is a new version. Core speaks
-one version: a harness that says `api: 5` is refused. Its JSON Schema document is
-`harness-api/v6.0.json`.
+v6's schemas are strict; a change to a message is a new version, or an optional field a v6
+harness may ignore (a revision). Core speaks one version: a harness that says `api: 5` is
+refused. Its JSON Schema document is `harness-api/v6.1.json`.
+
+Revision 1 (protocol 22, session files) added optional fields only: `turn.start.inputs`, the
+session's inputs (each `{artifactId, version, name, path, contentType, size, sha256}`, `path`
+under `/workspace/inputs`, unique in the session), and `path` and `title` on `artifact.write`'s
+`begin` for a file. A `begin` with neither `audience` nor `artifactId` is a share: it versions the
+session's output of the same `path` (or, without one, of the same name). A v6.0 harness that
+sends and reads neither is unchanged.
 
 What v6 changed (protocol 21, sessions own their sandboxes):
 

@@ -3,6 +3,32 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Session files (protocol 22)
+
+**Breaking.** A session's files are its inputs (uploads) and its outputs (files the model
+shares). The Host serves protocol 22 only: a protocol 21 client gets `426`.
+
+| Before (protocol 21)                                        | Now (protocol 22)                                                                  |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `/v1/artifacts/…`, `/v1/artifact-links/{token}`, `/v1/tenant/artifacts` | `/v1/files/…`, `/v1/file-links/{token}`, `/v1/tenant/files`. No alias.  |
+| Tools `save_artifact`, `read_artifact`                      | `share_file` (a path in the sandbox, or content), `read_result` (a record), `read_input` (an upload, without a computer). They take `fileId`; errors are `file.*` |
+| `/workspace/outputs` saved as a folder at each turn's end   | Nothing is saved at turn end. The model shares each file with `share_file`.        |
+| Uploads read with `read_artifact`                           | Mounted read-only at `/workspace/inputs/<name>`; each turn's message lists them    |
+| Plugin `nylorun-artifacts`                                  | `nylorun-files`, a core plugin every agent has; the old name is accepted and ignored |
+| Manifest `engine.artifacts`, `engine.outputs`; tuning `engine.outputs` | Ignored; the tuning key is removed                                      |
+| Lists oldest first, every kind                              | Newest first by `updatedAt`, with `role=input\|output`; records and disk versions aren't listed |
+| Tool-result stubs' `artifactId`                             | `fileId`                                                                           |
+| `nylorun artifacts …`                                       | `nylorun files …` (`--role`)                                                       |
+| Harness API 6.0                                             | 6.1: `turn.start.inputs`; `artifact.write` begins carry `path` and `title`         |
+
+What moves for you:
+
+- **Stored data is kept.** Uploads become inputs and shared files outputs; a turn's old
+  `outputs` folder stays readable by id but isn't listed.
+- **Prompts that name `/workspace/outputs` or `save_artifact`** should say "share the file"
+  instead; the `files` skill of `nylorun-files` tells the model how.
+- **Clients** change their paths to `/v1/files` and read `role` on each file.
+
 # Sessions own their sandboxes (protocol 21)
 
 **Breaking.** Workspaces are gone. Each session owns its sandbox: a computer with its

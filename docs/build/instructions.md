@@ -40,7 +40,7 @@ sandbox. Our harness writes, in this order:
 * a note on the sandbox and its `/workspace`, when the runtime section has a
   sandbox (kind `pod`), naming the hosts it may reach, and a note on where
   each skill's files are in it;
-* the notes on reading and saving artifacts, and on the outputs folder;
+* the notes on sharing files and reading inputs and stored results;
 * the notes for `update_plan`, `ask` and `request_connection`, when the agent
   declares them;
 * a note on deferred MCP tools and `tool_search`, when its MCP tools are

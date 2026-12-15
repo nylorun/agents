@@ -12,7 +12,7 @@ Generated from the snapshot; regenerate it when the snapshot changes. Each opera
 | [Session sandboxes](#tag-session-sandboxes) | 13 |
 | [AG-UI](#tag-ag-ui) | 4 |
 | [A2A](#tag-a2a) | 3 |
-| [Artifacts](#tag-artifacts) | 12 |
+| [Files](#tag-files) | 12 |
 | [Service](#tag-service) | 6 |
 
 <a id="tag-agents"></a>
@@ -610,20 +610,20 @@ GET /v1/a2a/files/{artifactId}/versions/{version}
 
 Where the `url` parts of an A2A task's file artifacts point (Host feature `a2a-profile-v2`, `files/v1`): a file version's bytes, with Range, or a folder version as a zip.
 
-<a id="tag-artifacts"></a>
+<a id="tag-files"></a>
 
-## Artifacts
+## Files
 
-Files and folders agents and people produce, versioned, with short-lived capability links to share them. In `@nylorun/agents`.
+A session's files: its inputs (files given to it) and its outputs (files the agent shared with `share_file`), versioned, with short-lived capability links to share them.
 
 | Operation | Method and path |
 | --- | --- |
-| [List artifacts](#list-artifacts) | `GET /v1/files` |
-| [Upload a file as a new artifact](#upload-a-file-as-a-new-artifact) | `POST /v1/files` |
-| [Get an artifact](#get-an-artifact) | `GET /v1/files/{file}` |
-| [Delete an artifact](#delete-an-artifact) | `DELETE /v1/files/{file}` |
-| [Upload a new version of an artifact](#upload-a-new-version-of-an-artifact) | `POST /v1/files/{file}/versions` |
-| [Download a version of an artifact](#download-a-version-of-an-artifact) | `GET /v1/files/{file}/versions/{version}/content` |
+| [Get a file](#get-a-file) | `GET /v1/files/{file}` |
+| [Delete a file](#delete-a-file) | `DELETE /v1/files/{file}` |
+| [List files](#list-files) | `GET /v1/files` |
+| [Upload a file](#upload-a-file) | `POST /v1/files` |
+| [Upload a new version of a file](#upload-a-new-version-of-a-file) | `POST /v1/files/{file}/versions` |
+| [Download a version of a file](#download-a-version-of-a-file) | `GET /v1/files/{file}/versions/{version}/content` |
 | [List a folder version's files](#list-a-folder-versions-files) | `GET /v1/files/{file}/versions/{version}/tree` |
 | [Download one file of a folder version](#download-one-file-of-a-folder-version) | `GET /v1/files/{file}/versions/{version}/files/{path}` |
 | [Compare two folder versions](#compare-two-folder-versions) | `GET /v1/files/{file}/versions/{version}/diff` |
@@ -631,29 +631,9 @@ Files and folders agents and people produce, versioned, with short-lived capabil
 | [Mint a capability link](#mint-a-capability-link) | `POST /v1/files/{file}/links` |
 | [Open a capability link](#open-a-capability-link) | `GET /v1/file-links/{token}` |
 
-<a id="list-artifacts"></a>
+<a id="get-a-file"></a>
 
-### List artifacts
-
-```http
-GET /v1/files
-```
-
-Without limit, the existing metadata list, oldest first. Explicit limit (1–200) opts into metadata pages ordered by creation time and artifact ID descending, with an opaque nextCursor bound to the Tenant and filters. sessionId selects only that session's artifacts, excluding Tenant-owned artifacts.
-
-<a id="upload-a-file-as-a-new-artifact"></a>
-
-### Upload a file as a new artifact
-
-```http
-POST /v1/files
-```
-
-Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`).
-
-<a id="get-an-artifact"></a>
-
-### Get an artifact
+### Get a file
 
 ```http
 GET /v1/files/{file}
@@ -661,19 +641,39 @@ GET /v1/files/{file}
 
 Its metadata and every version, oldest first.
 
-<a id="delete-an-artifact"></a>
+<a id="delete-a-file"></a>
 
-### Delete an artifact
+### Delete a file
 
 ```http
 DELETE /v1/files/{file}
 ```
 
-Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history.
+Deletes every version and its bytes; its links stop working.
 
-<a id="upload-a-new-version-of-an-artifact"></a>
+<a id="list-files"></a>
 
-### Upload a new version of an artifact
+### List files
+
+```http
+GET /v1/files
+```
+
+Inputs and outputs, newest first by their last version.
+
+<a id="upload-a-file"></a>
+
+### Upload a file
+
+```http
+POST /v1/files
+```
+
+Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`).
+
+<a id="upload-a-new-version-of-a-file"></a>
+
+### Upload a new version of a file
 
 ```http
 POST /v1/files/{file}/versions
@@ -681,15 +681,15 @@ POST /v1/files/{file}/versions
 
 Streams the body as the artifact's next version, with the same limits as a new artifact.
 
-<a id="download-a-version-of-an-artifact"></a>
+<a id="download-a-version-of-a-file"></a>
 
-### Download a version of an artifact
+### Download a version of a file
 
 ```http
 GET /v1/files/{file}/versions/{version}/content
 ```
 
-Streams the bytes through the Runtime. One `Range: bytes=…` gives `206` with `Content-Range`; several ranges give the whole file.
+Streams the bytes through the Runtime.
 
 <a id="list-a-folder-versions-files"></a>
 

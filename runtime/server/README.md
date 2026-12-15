@@ -171,7 +171,9 @@ are refused from browsers before they are looked up. The Runtime sends no CORS h
 `OPTIONS` with `204` and `Allow` only: the operator's reverse proxy answers preflights
 ([Docker Compose reference](../../docs/self-hosting/docker-compose.md#calling-the-runtime-from-browsers-and-apps)). Missing or
 unsupported protocol → `426` before authentication, unless the request sends neither
-`Nylorun-Protocol` nor `Authorization` (the Host serves protocol 19, below; protocol 15 moves
+`Nylorun-Protocol` nor `Authorization` (the Host serves protocol 22; protocol 22 serves a
+session's files, its inputs and the outputs its agent shares with `share_file`, at `/v1/files`,
+`/v1/file-links` and `/v1/tenant/files` with no alias, and saves no outputs folder; protocol 15 moves
 `read_artifact` and `save_artifact` to our harness, which runs them over the Harness API's
 artifact seam, and closes every agent session that pinned them; protocol 14 adds
 environment manifests (`/v1/environment-manifests/{name}`): an Environment is made from one
@@ -196,8 +198,8 @@ credential_required` or `credential_invalid` with a `WWW-Authenticate: Bearer` c
 token without a route's scope gets `error="insufficient_scope"`, and
 `/.well-known/oauth-protected-resource` lists the trusted issuers (RFC 9728); protocol 8 gives keys roles, moves vaults and signing keys under `/v1/tenant` and removes
 the Admin API, and those old paths answer `404` with no alias; protocol 7 removes subject tokens, the access policy, revocations, browser keys and
-derived principals, whose routes answer `404`; protocol 6 adds file and folder artifacts and message `parts`; at each turn's end
-our harness saves `/workspace/outputs` of the session's sandbox as a version of its
+derived principals, whose routes answer `404`; protocol 6 adds file and folder artifacts and message `parts`; until
+protocol 22, at each turn's end our harness saved `/workspace/outputs` of the session's sandbox as a version of its
 `outputs` folder (over the artifact seam since protocol 15), read at `/v1/files/{id}/versions/{n|latest}/tree`, `/files/{path}`,
 `/diff?from=` and `/zip`). Clients name no Tenant (since protocol 5). A Tenant that
 could not be opened → opaque `404` with identical body. A path or method no route serves is `404 Route not found`
@@ -285,7 +287,7 @@ an epoch; a Worker that takes over after a crash marks in-flight model effects
 `uncertain`, and sends an interrupted MCP tool call again with the same key. Vault ciphertext needs that Tenant's own KEK.
 
 A session whose agent version has a runtime of kind `pod` runs in its own sandbox (its root
-session's, for a subagent or a flow), its spec pinned on the session: our harness offers the sandbox tools and `save_artifact` and writes their notes
+session's, for a subagent or a flow), its spec pinned on the session: our harness offers the sandbox tools, mounts the session's inputs at `/workspace/inputs`, and writes their notes
 (protocol 15), and runs the calls in it. The agent declares nothing, and no tool name is
 reserved: each call names what runs it. The Tenant owns each sandbox; backend names are
 prefixed `nylorun-<tenant-id>-`.

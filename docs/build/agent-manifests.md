@@ -261,33 +261,28 @@ Analyse the files in /workspace and write a short report.
 
 The `nylorun` harness adds tools and text of its own to an agent. Under
 `agent-folder/1`, the default, it adds them whether or not the agent asks: with
-a sandbox (`runtime.json` of kind `pod`), the six sandbox tools,
-`save_artifact` and the outputs folder; always `read_artifact`; and, past a
+a sandbox (`runtime.json` of kind `pod`), the six sandbox tools; and, past a
 share of the model's context window, the agent's MCP tools behind
 `tool_search`. Under `format: agent-folder/2`, an agent gets only what it
-declares, and a feature that is off adds no tool and no text.
+declares, and a feature that is off adds no tool and no text. In every format,
+the file tools are always on: `share_file`, `read_result`, and `read_input`
+without a sandbox (the core plugin `nylorun-files`; see [Files](../run/files.md)).
 
 | Feature              | Declared by                                                                                  | Adds                                                                                                |
 | -------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Shell and file tools | `engine.sandbox`: any of `bash`, `read`, `write`, `edit`, `grep`, `glob`. Needs a sandbox.   | Those tools and the sandbox text.                                                                   |
-| Reading artifacts    | `engine.artifacts.read`                                                                      | `read_artifact`, and text on cut-off results and earlier turns' files.                              |
-| Saving artifacts     | `engine.artifacts.save`. Needs a sandbox.                                                    | `save_artifact` and its text.                                                                       |
-| Outputs folder       | `engine.outputs`. Needs a sandbox.                                                           | `/workspace/outputs` is saved as the session's outputs when a turn ends, and the text that says so. |
 | Tool search          | `engine.toolSearch`                                                                          | `tool_search` and `tool_call` when the agent's MCP tool schemas pass the deferral threshold.        |
 | Plan, connections    | `loop.plan`, `loop.connections`, `loop.ask`                                                  | `update_plan`, `request_connection`, `ask`, and their text. See [Loop settings](#loop-settings).    |
 | Skills               | `skills/`                                                                                    | `load_skill`, `read_skill_resource`, and the skills catalog.                                        |
 
 What turns off with a feature:
 
-* Without `artifacts.read`, a tool result past its inline cap is cut to its
-  preview and says `retrievable: false`, and file lines don't offer
-  `read_artifact`.
 * Without `toolSearch`, MCP tools are never deferred automatically; a server's
   own `deferred` still applies. A session whose inline MCP tools pass the
   threshold records an `engine.diagnostic` event (`mcp_tools_inline`).
 * A sandbox with no `engine.sandbox` has no shell or file tools, and `check`
-  warns (`sandbox_undeclared`). `sandbox`, `artifacts.save` or `outputs`
-  without a sandbox is an error.
+  warns (`sandbox_undeclared`). `sandbox` without a sandbox is an error.
+* `engine.artifacts` and `engine.outputs` are read and ignored since protocol 22.
 
 Each feature's text is a named, versioned block, such as `sandbox@1`. The
 compiled manifest lists the blocks the agent gets in `harness.engine.blocks`,
@@ -310,14 +305,14 @@ is refused (`400 builtin_unavailable`).
 name: reporter
 description: Analyses the files the person sends and writes a report.
 format: agent-folder/4
-plugins: [nylorun-plan, nylorun-artifacts, nylorun-sandbox]
+plugins: [nylorun-plan, nylorun-sandbox]
 mcpServers:
   nylorun:
-    tools: { save_artifact: { enabled: false } }
-engine: { outputs: true, toolSearch: false }
+    tools: { write: { enabled: false } }
+engine: { toolSearch: false }
 ---
-Analyse the files in /workspace and write a short report. Keep your plan with
-nylorun__update_plan.
+Analyse the files in /workspace/inputs and share a short report. Keep your plan
+with nylorun__update_plan.
 ```
 
 <!-- doc-test: folder reporter runtime.json -->
@@ -328,12 +323,14 @@ nylorun__update_plan.
 Under `agent-folder/3` and `4`, an agent declares the Runtime's features as
 the Runtime's own plugins, by name, under `plugins:`. Each is an Agent Plugin
 that ships with the Runtime: it has no version of its own and follows the
-Runtime the agent runs on. A plugin the folder doesn't name adds nothing.
+Runtime the agent runs on. A plugin the folder doesn't name adds nothing, except
+the core plugins, which every agent gets: `nylorun-files`, and `nylorun-sandbox`
+when the agent has a sandbox and its folder predates plugins.
 
 | Plugin                 | Tools                                                             | Stands for in `agent-folder/2`  |
 | ---------------------- | ----------------------------------------------------------------- | ------------------------------- |
 | `nylorun-sandbox`      | `bash`, `read`, `write`, `edit`, `grep`, `glob`. Needs a sandbox. | `engine.sandbox`                |
-| `nylorun-artifacts`    | `read_artifact`, `save_artifact`                                  | `engine.artifacts`              |
+| `nylorun-files`        | `share_file`, `read_result`, `read_input` (without a sandbox), and the `files` skill. Always on. | (none: always on)               |
 | `nylorun-plan`         | `update_plan`                                                     | `loop.plan`                     |
 | `nylorun-interactions` | `ask`, `request_connection`                                       | `loop.ask`, `loop.connections`  |
 | `nylorun-memory`       | Not in this release: the publish is refused (`builtin_unavailable`). | `memory`                     |
@@ -363,8 +360,9 @@ offered to the root agent only.
 An `agent-folder/3` or `4` folder may not use the keys the plugins replace:
 `memory`, `loop.plan`, `loop.connections`, `loop.ask`, `runtime.selfWake`, and
 `engine.sandbox`, `engine.artifacts`, `engine.triggers` and
-`engine.instructions` (`v3_refused`). `engine:` keeps `outputs` and
-`toolSearch`. The folder's own MCP server may not be named `nylorun`
+`engine.instructions` (`v3_refused`). `engine:` keeps `toolSearch`
+(`outputs` is read and ignored). `nylorun-artifacts`, the plugin's old name, is
+accepted and ignored. The folder's own MCP server may not be named `nylorun`
 (`server_reserved`), and its own skill may not take a plugin's skill name
 (`skill_reserved`). `plugins:` in an older format is `v3_key`.
 
@@ -378,11 +376,11 @@ adds:
 $ npx nylorun check reporter --explain
 reporter: ok, agent manifest reporter (2 files, agent-folder/4)
   reporter: declares the Runtime's plugins (agent-folder/3)
-    off skills (skills/ and the plugins' skills)
-    on  sandbox (nylorun-sandbox): tools nylorun__bash, nylorun__read, nylorun__write, nylorun__edit, nylorun__grep, nylorun__glob
-    off artifacts.save (nylorun-artifacts)
-    on  outputs (engine.outputs): text outputs@1; /workspace/outputs is saved as the session's outputs folder when a turn ends
-    on  artifacts.read (nylorun-artifacts): tools nylorun__read_artifact
+    on  skills (skills/ and the plugins' skills): tools load_skill; text skills@1
+    on  sandbox (nylorun-sandbox): tools nylorun__bash, nylorun__read, nylorun__edit, nylorun__grep, nylorun__glob
+    on  artifacts.save (nylorun-files): tools nylorun__share_file
+    off outputs (engine.outputs)
+    on  artifacts.read (nylorun-files): tools nylorun__read_result
     off selfWake (nylorun-triggers)
     off triggers (nylorun-triggers)
     off memory (nylorun-memory)

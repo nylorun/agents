@@ -215,7 +215,7 @@ Each key names a server; its `name` defaults to the key and, when given, must eq
 
 Set a server's tools one by one with `tools`, keyed by the server's own tool names, `"*"` for the rest: `{ "*": { enabled: false }, search_issues: { enabled: true }, create_issue: { enabled: true } }` is an allowlist (whether a call waits for a person is the [tool policy](#tool-policy)). When an agent's MCP tools would fill more than a tenth of the model's context window, the Runtime defers them: the model finds them with `tool_search` and runs them with `tool_call`. `deferred: true` or `false`, on a tool or on the server, decides instead.
 
-A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each session's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.secrets.put`); the session and its subagents use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, session })` in `@nylorun/admin` says which credential each server of an agent version would get from a session's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes an artifact of the session that it reads with `read_artifact`.
+A manifest never carries a server's credential, and its `headers` hold no secret. A server may name the runtime section's secret slot it authenticates with (`credential`: a `bearer` or `headers` slot bound to its URL, checked when the agent is published), and you write the credential into each session's vault (a token or a header map, or a gateway's key with `via`, its tool prefix (`toolPrefix`) and an identity header for servers that need each person's sign-in, with `client.secrets.put`); the session and its subagents use it: [Docker Compose reference](../../docs/self-hosting/docker-compose.md#mcp-servers), which also shows `nylorun tenant mcp inspect` for listing a server's tools first. `admin.coverage({ agent, session })` in `@nylorun/admin` says which credential each server of an agent version would get from a session's vault ([Checking an agent's credentials](../../docs/self-hosting/docker-compose.md#checking-an-agents-credentials)). The model knows each tool as `server__tool`, with characters outside `[A-Za-z0-9_-]` replaced by `_`; a failed call reaches it with a code (`credential_rejected` on a `401`, `mcp.unreachable`, …), and a result past 32 KiB, or an image, becomes a record of the session that it reads with `read_result`.
 
 <a id="agents-workspaces-and-sessions"></a>
 
@@ -775,14 +775,16 @@ await session.inputParts(
   { idempotencyKey: crypto.randomUUID() },
 );
 
-const files = await client.artifacts.list({ sessionId }); // what the user and the agent saved
+const files = await client.artifacts.list({ sessionId }); // its inputs and outputs, newest first
 const part = await client.artifacts.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
 const { url } = await client.artifacts.link(files[0].artifactId); // no credential needed, 5 minutes
 ```
 
-A session with a sandbox gives the agent `save_artifact`, which saves a file it
-made as an artifact of the session; each new artifact or version appears in the
-session's events as `file.created` or `file.version_created`. The Tenant's
+Each file has a `role`: `input` (uploaded for the session) or `output` (shared by
+its agent with `share_file`); `list({ sessionId, role: "output" })` keeps one kind.
+Every agent has `share_file`, which shares sandbox files by path or text it wrote;
+sharing the same path again adds a version, and each new file or version appears
+in the session's events as `file.created` or `file.version_created`. The Tenant's
 limits (`PUT /v1/tenant/files`: 100 MiB per file and 10 GiB in all by default),
 and those a version's runtime section sets for its sessions' artifacts (`runtime.limits.artifacts`,
 at most the Tenant's), refuse a larger upload with `413 limit_exceeded`, and nothing
@@ -810,31 +812,23 @@ artifacts are included; acting for a person also applies ownership and agent
 grants on every page. Every label must match exactly. Pages omit version histories
 and bytes: use `get()` and the existing version/download methods for those.
 Cursors bind to the Tenant and filters. Pages are independent reads; refresh from
-the beginning for newer artifacts. The existing unbounded `list()` keeps its
-oldest-first behavior and does not require `artifact-reads`.
+the beginning for newer files. The unbounded `list()` is newest first too and does
+not require `artifact-reads`.
 
-### Outputs: folder artifacts
+### Folders
 
-At the end of each turn, our harness saves the files the agent wrote into
-`/workspace/outputs` of its sandbox as a version of the session's **folder**
-artifact `outputs` (kind `folder`): the first save creates it, and each later
-turn whose outputs changed adds a version, announced by `file.created` or
-`file.version_created` with `source: "engine"` (`"export"` before protocol 15). A file that did not change is
-stored once. Read a folder as a tree, one file by path, a diff or a zip:
+A sandbox's [disk versions](../../docs/run/sandboxes.md#disk-versions) are folders
+(kind `folder`). Read one as a tree, one file by path, a diff or a zip:
 
 ```ts
-const outputs = (await client.artifacts.list({ sessionId })).find((a) => a.kind === "folder");
-const { entries } = await client.artifacts.tree(outputs.artifactId); // [{ path, size, sha256, contentType }]
-const page = await client.artifacts.file(outputs.artifactId, "app/index.html", { range: { start: 0 } });
-const { added, removed, changed } = await client.artifacts.diff(outputs.artifactId, { from: 1 });
-const zip = await client.artifacts.zip(outputs.artifactId); // a streamed Response
-const { url } = await client.artifacts.link(outputs.artifactId, { file: "app/index.html" }); // or the zip without `file`
+const { entries } = await client.artifacts.tree(folderId); // [{ path, size, sha256, contentType }]
+const page = await client.artifacts.file(folderId, "app/index.html", { range: { start: 0 } });
+const { added, removed, changed } = await client.artifacts.diff(folderId, { from: 1 });
+const zip = await client.artifacts.zip(folderId); // a streamed Response
+const { url } = await client.artifacts.link(folderId, { file: "app/index.html" }); // or the zip without `file`
 ```
 
-A save past a limit (the Runtime limit `folderEntries`, 10,000 files by default;
-1 GiB, our harness's own bound; the per-file limit or the Tenant total) stores
-nothing, and our harness records `file.export_skipped`; the turn still
-completes.
+Since protocol 22 our harness saves no `outputs` folder at a turn's end.
 
 ## Acting for a person (app servers)
 

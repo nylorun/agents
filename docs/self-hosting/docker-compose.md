@@ -836,7 +836,8 @@ a model credential.
   `turn.start.model`, inlines text, and tells the model about a file it does not read; the gate
   refuses a part the model cannot take (`unsupported_input`). A file goes to the model only in the
   turn that brought it;
-  later turns name it by a reference line, and the model reads it again with `read_artifact`.
+  later turns name it by a reference line, and the model reads it again with `read_input` (or at
+  its path under `/workspace/inputs` with a sandbox).
 - A custom endpoint behind a model gateway (LiteLLM, for example) can carry headers that are not
   credentials (#493). `settings.headers` go on every call, and `settings.callHeaders` take their
   value per call from the calling session (a subagent's, from the session whose sandbox it runs
@@ -1285,7 +1286,7 @@ each option left out is the engine's own default, listed with `createHarness` in
 | --- | --- | --- |
 | `engine.maxRuns` | 64 | Runs held at once by a harness process |
 | `engine.transcriptCacheMb` | 256 | The transcript cache's budget, in MiB |
-| `engine.artifactPageBytes` | 32 KiB | The most bytes one `read_artifact` page holds |
+| `engine.artifactPageBytes` | 32 KiB | The most bytes one `read_result` or `read_input` page holds |
 | `engine.skillReadBytes` | 10 MiB | The most bytes of one skill file read into the model's context |
 | `engine.leaseRetryMs` | 100 ms | How soon a failed `lease` request is sent again |
 | `engine.resendDelaysMs` | `[1000, 2000, 4000]` | The waits before each resend of a tool call whose gate hop lost its answer; the last repeats |
@@ -1295,7 +1296,6 @@ each option left out is the engine's own default, listed with `createHarness` in
 | `engine.sandboxTools` | `DEFAULT_SANDBOX_TOOL_LIMITS` | The `bash` timeouts and output, `read`, `grep` and `glob` counts |
 | `engine.mcpTools` | `DEFAULT_MCP_TOOL_CONFIG` | When MCP tools are deferred, and `tool_search`'s limits |
 | `engine.toolResults` | `DEFAULT_TOOL_RESULT_CONFIG` | Inline caps, previews (the smallest a stub keeps, `minPreviewBytes`, 64) and the step budget of tool results |
-| `engine.outputs` | `DEFAULT_OUTPUTS_CONFIG` | The outputs folder (`dir`, absolute) and the most bytes one save stores |
 
 ### The CLI
 
@@ -1707,8 +1707,8 @@ Agent({ id: "triage" }).mcp({
   server is still called by its own name, and the tool policy, approvals and the tool call log
   name it by `server` and its own name.
 - **Results.** Our harness stores a result past 32 KiB, and every image, audio or file part of
-  one, as a file artifact of the session, and the model gets a preview and the artifact's id. It
-  reads on with `read_artifact`, 32 KiB a call. These artifacts count toward the Tenant's artifact
+  one, as a record of the session (never listed), and the model gets a preview and the file's id.
+  It reads on with `read_result`, 32 KiB a call. Records count toward the Tenant's file
   limits (`PUT /v1/tenant/files`). An answer past the Runtime limit `toolAnswerBytes`
   (8 MiB by default, [Runtime limits](#runtime-limits)) is not kept, and the Runtime records no
   outcome past `recordEntryBytes`.

@@ -141,12 +141,11 @@ engine adds:
 
 | Option                                                           | What it sets                                                                       |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `artifactPageBytes`                                              | The most one `read_artifact` page holds (32 KiB).                                  |
+| `artifactPageBytes`                                              | The most one `read_result` or `read_input` page holds (32 KiB).                    |
 | `sandboxTools`                                                   | The sandbox tools' limits: `bash` timeouts, `read` and `grep` counts.              |
 | `skillReadBytes`                                                 | The most of one skill file the skill tools read into the model's context.          |
 | `mcpTools`                                                       | When MCP tools are deferred, and `tool_search`'s limits.                           |
 | `toolResults`                                                    | How tool results are cut to fit: inline cap, preview, step budget.                 |
-| `outputs`                                                        | The outputs folder saved at a completed turn's end (`/workspace/outputs`, 1 GiB).  |
 | `compaction`                                                     | The kept tail, the reply's reserve, the estimate.                                  |
 | `partialOutputChars`                                             | How much of a failed subagent's output its parent sees (4,000 characters).         |
 | `maxRuns`, `transcriptCacheMb`, `leaseRetryMs`, `resendDelaysMs` | Runs held at once, the transcript cache, and retry timing.                         |
@@ -159,6 +158,7 @@ engine adds:
 * A custom harness cannot pause a turn itself. The Tenant's [tool policy](../run/tool-policy.md)
   still holds the MCP calls it makes and pauses the turn for approval without it.
 * It runs no flows: the Runtime runs every flow itself, as a tool an agent calls.
-* It gets no outputs folder and no skill folders unless it writes them: those are our harness's.
+* It gets no inputs mounted and no skill folders unless it writes them: those are our harness's
+  (`turn.start.inputs` lists the session's inputs).
 * Without `features.sandbox` it serves no sandbox files, and the session's sandbox routes
   answer `503`. It is sent no sandbox requests of another harness.

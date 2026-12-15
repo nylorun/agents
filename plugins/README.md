@@ -16,10 +16,12 @@ projection, the harness and the Runtime read.
 - `nylorun-plan/`: the plan for a task, as steps with states. Its tool is `update_plan`.
 - `nylorun-interactions/`: the two ways to reach the person. Its tools are `ask` and
   `request_connection`.
-- `nylorun-artifacts/`: the files handed to the person. Its tools are `read_artifact` and
-  `save_artifact`.
+- `nylorun-files/`: the session's files: inputs, the files shared with the person, and results too
+  large to show; the `files` skill. Its tools are `share_file`, `read_result` and `read_input`. A
+  core plugin: every agent has it, declared or not (`nylorun-artifacts`, its old name, is
+  accepted and ignored).
 - `nylorun-sandbox/`: the Linux sandbox. Its tools are `bash`, `read`, `write`, `edit`, `grep` and
-  `glob`.
+  `glob`. A core plugin for an agent with a sandbox.
 
 The Runtime refuses a new agent version that declares `nylorun-memory` or `nylorun-triggers`
 (`builtin_unavailable`, `removedBuiltinRefusal` in `core/src/definition/sections.ts`): both are

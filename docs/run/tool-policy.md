@@ -161,7 +161,7 @@ as `server / tool` (and "as `<toolName>`", the model's name), why it is held, an
 | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Remote MCP server tools, deferred ones run through `tool_call` included                                        | Yes                                                                               |
 | Sandbox tools (`bash`, `read`, `write`, …)                                                                     | No. Their network side is the sandbox's egress, in [its events](sandboxes.md#events). |
-| The harness's own tools (`read_artifact`, `save_artifact`, `load_skill`, `read_skill_resource`, `tool_search`) | No                                                                                |
+| The harness's own tools (`share_file`, `read_result`, `read_input`, `load_skill`, `read_skill_resource`, `tool_search`) | No                                                                                |
 | A [custom harness's](../build/harness.md#tools-of-your-own) own tools                                          | No. They run in the harness's own process.                                        |
 
 A call a [subagent](../build/subagents.md) makes is decided like any other: a rule matches it by
