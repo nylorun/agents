@@ -179,6 +179,19 @@ const RUNTIME_TAGS: readonly Tag[] = [
     operations: ["PUT /v1/files/{file}", "HEAD /v1/files/{file}"],
   },
   {
+    name: "Agent webhooks",
+    group: "Agents",
+    description:
+      "Where an agent's sessions' lifecycle events go: each webhook gets `turn.started`, `turn.paused` (a person is needed), `turn.completed`, `turn.failed` and `turn.cancelled`, or the ones it lists, POSTed at least once with Standard Webhooks signatures and its own secret, retried for up to a day, and kept in a delivery log. Kept per agent, outside its versions.",
+    operations: [
+      "GET /v1/agents/{name}/webhooks",
+      "POST /v1/agents/{name}/webhooks",
+      "DELETE /v1/agents/{name}/webhooks/{webhookId}",
+      "POST /v1/agents/{name}/webhooks/{webhookId}/test",
+      "GET /v1/agents/{name}/webhooks/deliveries",
+    ],
+  },
+  {
     name: "Sessions API",
     group: "Sessions",
     description:
@@ -238,6 +251,13 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "GET /v1/ag-ui/agents/{agentId}/threads/{threadId}/messages",
       "POST /v1/ag-ui/agents/{agentId}/threads/{threadId}/cancel",
     ],
+  },
+  {
+    name: "MCP",
+    group: "Sessions",
+    description:
+      "The same sessions through MCP: an agent as a Streamable HTTP MCP server with three tools (`run_agent`, `check_run`, `answer`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.",
+    operations: ["POST /v1/mcp/agents/{agentId}"],
   },
   {
     name: "A2A",

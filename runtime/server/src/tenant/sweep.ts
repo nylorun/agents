@@ -70,6 +70,7 @@ import { hostTuning } from "../tuning.js";
 import { idleMsOf } from "./agent-versions.js";
 import { readSandboxConfig } from "../sandbox/tenant-config.js";
 import { pumpPushes, pushRetry } from "../api/a2a/push.js";
+import { pruneWebhookLog, webhookRetry } from "./webhooks.js";
 import type { OutboxRequest } from "../store/types.js";
 
 /*
@@ -160,6 +161,8 @@ export async function sweep(ctx: TenantContext): Promise<void> {
     ["mcp", async () => ctx.mcp?.sweep()],
     // A2A pushes: new events of sessions with push configs become push outbox rows.
     ["a2a-push", () => pumpPushes(ctx)],
+    // Agent webhooks: the delivery log past its retention.
+    ["webhooks", () => pruneWebhookLog(ctx, now.getTime())],
     [
       "signals",
       () =>
@@ -264,7 +267,9 @@ export function outboxFields(request: OutboxRequest): Record<string, unknown> {
     ? { sessionId: request.sessionId, reason: request.wake.reason }
     : request.kind === "push"
       ? { sessionId: request.push.sessionId, taskId: request.push.taskId, pushId: request.push.id }
-      : { sandboxId: request.sandboxId, signal: request.signal.kind };
+      : request.kind === "webhook"
+        ? { sessionId: request.webhook.sessionId, webhookId: request.webhook.webhookId, deliveryId: request.webhook.id }
+        : { sandboxId: request.sandboxId, signal: request.signal.kind };
 }
 
 /**
@@ -292,6 +297,18 @@ async function failed(
       await ctx.store.tx((t) => t.failOutbox(row, { retryInMs: retry.retryInMs, park: false }));
       ctx.config.logger.warn("a2a push failed; the sweep sends it again", fields);
     }
+    return;
+  }
+  if (row.kind === "webhook") {
+    // Given up on (parked, kept in the delivery log) once too old, else tried again.
+    const retry = webhookRetry(attempts, row.createdAt);
+    await ctx.store.tx((t) =>
+      t.failOutbox(row, retry === "park" ? { retryInMs: 0, park: true } : { retryInMs: retry.retryInMs, park: false }),
+    );
+    ctx.config.logger.warn(
+      retry === "park" ? "webhook delivery given up after its last retry" : "webhook delivery failed; the sweep sends it again",
+      fields,
+    );
     return;
   }
   // Parked after `sweep.outboxAttempts` failed deliveries (`Tx.failOutbox`); tried again after

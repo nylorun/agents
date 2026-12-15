@@ -66,6 +66,7 @@ import {
 import { advance } from "./advance.js";
 import { outboxFields, sweep } from "./sweep.js";
 import { deliverPush } from "../api/a2a/push.js";
+import { deliverWebhook } from "./webhooks.js";
 import { recordTurnEnds } from "../telemetry/core.js";
 import {
   TenantWorkers,
@@ -457,7 +458,10 @@ export class TenantRuntime implements TenantHandle {
             : request.kind === "push"
               ? // An A2A push goes to the caller's URL, not to the execution (`api/a2a/push.ts`).
                 deliverPush(ctx, request.push)
-              : ctx.sandboxSignal(request.sandboxId, request.signal),
+              : request.kind === "webhook"
+                ? // So does an agent webhook's delivery (`tenant/webhooks.ts`).
+                  deliverWebhook(ctx, request.webhook)
+                : ctx.sandboxSignal(request.sandboxId, request.signal),
         ...(hooks.execution?.stuckInvocations
           ? {
               stuckInvocations: () =>

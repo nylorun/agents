@@ -8,7 +8,8 @@
  *   principals, vaults and credentials, signing keys, settings, the model usage
  *   ledger, the model budgets, the Tool Gate's crossings, file artifacts with their versions,
  *   the workspaces and agent manifests, the definition files those manifests name, the control
- *   bus's signals, the wake and deletion outboxes, and A2A push configs with their outbox.
+ *   bus's signals, the wake and deletion outboxes, A2A push configs with their outbox, and agent
+ *   webhooks with theirs.
  * - `nylorun_streams` holds the record: `session_events`,
  *   `session_log_heads`, the workspaces' `workspace_events`, the Tenant's `tenant_events` and the relay's
  *   `relay_slots`. The relay's publication is custom SQL
@@ -1254,6 +1255,72 @@ export const a2aPushes = nylorun.table(
   ],
 );
 
+/**
+ * An agent's webhooks: where the Runtime POSTs its sessions' lifecycle events (`turn.started`,
+ * `turn.paused`, `turn.completed`, `turn.failed`, `turn.cancelled`), signed with Standard
+ * Webhooks. Not part of the agent's versions: a URL changes no behaviour, so a change applies to
+ * the next event of every session of the agent. `events` empty means every lifecycle event. The
+ * signing secret is sealed by the keys service with the vault key for this row
+ * (`keys/webhooks.ts`), and only the keys service opens it.
+ */
+export const agentWebhooks = nylorun.table(
+  "agent_webhooks",
+  {
+    id: textC().notNull(),
+    agentId: textC().notNull(),
+    url: text().notNull(),
+    events: jsonText().notNull(),
+    secret: jsonText().notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [
+    primaryKey({ name: "agent_webhooks_pkey", columns: [t.id, t.tenantId] }),
+    index("agent_webhooks_agent").on(t.agentId),
+  ],
+);
+
+/**
+ * The webhook outbox (outbox kind `webhook`), which is also the webhooks' delivery log: one row
+ * per event a webhook is owed, written in the event's transaction (`Tx.event`), its body the
+ * exact JSON sent. It is delivered after commit and by the Tenant sweep as the other outbox rows
+ * are (`attempts`, `retry_at`, `parked_at`); the row id is the Standard Webhooks `webhook-id`,
+ * the same on every attempt. A delivered row is kept (`delivered_at`), and one that kept failing
+ * for the Host tuning's `webhooks.maxAgeMs` is parked, not deleted: both stay for the agent's
+ * delivery log until `webhooks.logRetentionMs`, when the sweep deletes them.
+ */
+export const webhookDeliveries = nylorun.table(
+  "webhook_deliveries",
+  {
+    id: textC().notNull(),
+    webhookId: textC().notNull(),
+    agentId: textC().notNull(),
+    sessionId: textC(),
+    event: text().notNull(),
+    body: text().notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    attempts: integer().notNull().default(0),
+    retryAt: timestamp({ withTimezone: true, mode: "date" }),
+    parkedAt: timestamp({ withTimezone: true, mode: "date" }),
+    deliveredAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** The last attempt's HTTP status, or null when it got no answer. */
+    lastStatus: integer(),
+    lastError: text(),
+    /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
+    tenantId: tenantIdColumn(),
+  },
+  (t) => [
+    primaryKey({ name: "webhook_deliveries_pkey", columns: [t.id, t.tenantId] }),
+    index("webhook_deliveries_created_at").on(t.createdAt),
+    index("webhook_deliveries_agent").on(t.agentId, t.createdAt),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // nylorun_streams: the record
 
@@ -1435,6 +1502,8 @@ export const TENANT_TABLES = [
   workspaceEvents,
   a2aPushes,
   a2aPushConfigs,
+  webhookDeliveries,
+  agentWebhooks,
   sandboxSignals,
   wakes,
   controlSignals,

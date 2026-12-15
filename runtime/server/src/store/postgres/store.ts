@@ -134,6 +134,8 @@ import type {
   QueuedMessageRow,
   A2aPushConfigRow,
   OutboxPush,
+  AgentWebhookRow,
+  WebhookDeliveryRow,
   AgentTriggerRow,
   TriggerRunRow,
   MemoryRow,
@@ -158,6 +160,7 @@ import { expectedSchemaVersion, readSchemaVersion } from "./migrate.js";
 import { hostTuning } from "../../tuning.js";
 import { createPostgresRecordReader } from "./record.js";
 import { indexTurn, listTurns, turnOfQueuedMessage, turnRow, type TurnListQuery } from "./turns.js";
+import * as webhookStore from "./webhooks.js";
 import { postgresAgentRecordWriter, postgresRecordWriter, postgresTenantRecordWriter } from "./record-writer.js";
 import {
   artifacts,
@@ -182,6 +185,7 @@ import {
   deletions,
   a2aPushConfigs,
   a2aPushes,
+  webhookDeliveries,
   agentTriggers,
   triggerRuns,
   memories,
@@ -347,7 +351,8 @@ class PostgresSessionStore implements SessionStore {
           await inTenant(this.db, this.tenantId, async (db) => {
             if (sent === false)
               await db.update(table).set({ retryAt: sql`clock_timestamp()` }).where(eq(table.id, id));
-            else await db.delete(table).where(eq(table.id, id));
+            // A webhook delivery stays as the agent's delivery log; its sender marked it.
+            else if (kind !== "webhook") await db.delete(table).where(eq(table.id, id));
           });
         } catch (error) {
           // The row stays as it was: the sweep sends it again, under the same key.
@@ -538,6 +543,7 @@ const OUTBOX = {
   wake: wakes,
   sandbox: sandboxSignals as unknown as typeof wakes,
   push: a2aPushes as unknown as typeof wakes,
+  webhook: webhookDeliveries as unknown as typeof wakes,
 } as const satisfies Record<OutboxRef["kind"], unknown>;
 
 /** A push outbox row as it is delivered. */
@@ -674,6 +680,8 @@ class PostgresTx implements Tx {
     });
     // The turn index changes with the log, in this transaction (Host feature `turns`).
     await indexTurn(db, event);
+    // An agent's webhooks are owed the lifecycle events, written with the event.
+    this.outbox.push(...(await webhookStore.queueWebhooks(db, event)));
     this.events.push(event);
     this.generations.push(generation);
     return structuredClone(event);
@@ -782,6 +790,33 @@ class PostgresTx implements Tx {
         kind: "push" as const,
         id: row.id,
         request: { kind: "push" as const, push: outboxPush(row) },
+        createdAt: row.createdAt.toISOString(),
+        attempts: row.attempts,
+        due: row.dueSeconds,
+      })),
+    );
+    const hook = DUE(OUTBOX.webhook, graceMs);
+    const hookRows = await this.db
+      .select({ ...rowOf(webhookDeliveries), dueSeconds: hook.dueSeconds })
+      .from(webhookDeliveries)
+      .where(and(isNull(webhookDeliveries.parkedAt), isNull(webhookDeliveries.deliveredAt), lte(hook.due, now)))
+      .orderBy(hook.due, webhookDeliveries.id)
+      .limit(limit);
+    rows.push(
+      ...hookRows.map((row) => ({
+        kind: "webhook" as const,
+        id: row.id,
+        request: {
+          kind: "webhook" as const,
+          webhook: {
+            id: row.id,
+            webhookId: row.webhookId,
+            agentId: row.agentId,
+            sessionId: row.sessionId,
+            event: row.event,
+            body: row.body,
+          },
+        },
         createdAt: row.createdAt.toISOString(),
         attempts: row.attempts,
         due: row.dueSeconds,
@@ -1019,6 +1054,58 @@ class PostgresTx implements Tx {
     const id = `push_${randomUUID()}`;
     await this.db.insert(a2aPushes).values({ id, ...push });
     this.outbox.push({ kind: "push", id, request: { kind: "push", push: { id, ...push } } });
+  }
+
+  // --- agent webhooks --------------------------------------------------------
+
+  async agentWebhooks(agentId: string): Promise<AgentWebhookRow[]> {
+    this.check();
+    return webhookStore.listAgentWebhooks(this.db, agentId);
+  }
+
+  async agentWebhook(agentId: string, id: string): Promise<AgentWebhookRow | undefined> {
+    this.check();
+    return webhookStore.getAgentWebhook(this.db, agentId, id);
+  }
+
+  async webhookById(id: string): Promise<AgentWebhookRow | undefined> {
+    this.check();
+    return webhookStore.webhookById(this.db, id);
+  }
+
+  async insertAgentWebhook(row: Omit<AgentWebhookRow, "createdAt">): Promise<AgentWebhookRow> {
+    this.check();
+    return webhookStore.insertAgentWebhook(this.db, row);
+  }
+
+  async deleteAgentWebhook(agentId: string, id: string): Promise<boolean> {
+    this.check();
+    return webhookStore.deleteAgentWebhook(this.db, agentId, id);
+  }
+
+  async enqueueTestWebhook(webhook: { id: string; agentId: string }): Promise<string> {
+    this.check();
+    const queued = await webhookStore.queueTestWebhook(this.db, webhook, this.now());
+    this.outbox.push(queued);
+    return queued.id;
+  }
+
+  async recordWebhookAttempt(
+    id: string,
+    result: { status: number | null; error: string | null; delivered: boolean },
+  ): Promise<void> {
+    this.check();
+    await webhookStore.recordWebhookAttempt(this.db, id, result);
+  }
+
+  async webhookDeliveries(agentId: string, options: { webhookId?: string; limit: number }): Promise<WebhookDeliveryRow[]> {
+    this.check();
+    return webhookStore.listWebhookDeliveries(this.db, agentId, options);
+  }
+
+  async pruneWebhookDeliveries(before: Date): Promise<number> {
+    this.check();
+    return webhookStore.pruneWebhookDeliveries(this.db, before);
   }
 
   // --- ownership -----------------------------------------------------------

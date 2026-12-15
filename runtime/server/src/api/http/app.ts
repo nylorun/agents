@@ -27,6 +27,8 @@ import { tenantRoutes } from "./routes/tenant.js";
 import { coverageRoutes } from "./routes/coverage.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { agentDefinitionRoutes } from "./routes/agent-definitions.js";
+import { webhookRoutes } from "./routes/webhooks.js";
+import { mcpServerRoutes } from "../mcp/endpoint.js";
 import { sandboxRoutes } from "./routes/sandbox.js";
 
 export type TenantBindings = NodeBindings & { readonly tenant: TenantContext };
@@ -79,6 +81,7 @@ function build(): OpenAPIHono<TenantEnv> {
   sessionRoutes(api);
   fileRoutes(api);
   agentDefinitionRoutes(api);
+  webhookRoutes(api);
   artifactRoutes(api);
   tenantRoutes(api);
   keyRoutes(api);
@@ -90,6 +93,7 @@ function build(): OpenAPIHono<TenantEnv> {
   meRoutes(api);
   agUiRoutes(api);
   a2aRoutes(api);
+  mcpServerRoutes(api);
   api.notFound(routeNotFound);
   api.onError((error, c) => {
     const { outgoing, tenant } = c.env;
