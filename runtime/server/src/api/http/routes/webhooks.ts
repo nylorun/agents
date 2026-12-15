@@ -100,7 +100,7 @@ export function webhookRoutes(api: OpenAPIHono<TenantEnv>): void {
       path: "/v1/agents/{name}/webhooks",
       tags: [TAG],
       summary: "Add a webhook to an agent",
-      description: `Every session of the agent POSTs the lifecycle events the webhook lists (${WEBHOOK_EVENTS.join(", ")}; all of them when \`events\` is empty) to \`url\`, at least once, with Standard Webhooks headers (\`webhook-id\`, \`webhook-timestamp\`, \`webhook-signature\`). The body is \`{ type, timestamp, data }\`; \`data\` names the session, agent, turn and the session's metadata, and a receiver reads the session for the rest. A failed delivery is retried with backoff for up to a day. The answer carries the signing secret this once. Not part of the agent's versions: it applies to the next event of every session.`,
+      description: `Every session of the agent POSTs the lifecycle events the webhook lists (${WEBHOOK_EVENTS.join(", ")}; all of them when \`events\` is empty) to \`url\`, at least once, with Standard Webhooks headers (\`webhook-id\`, \`webhook-timestamp\`, \`webhook-signature\`). The body is \`{ type, timestamp, data }\`; \`data\` names the session, agent, turn and the session's metadata, and a completed turn's \`output\` (left out past the Host tuning's \`webhooks.outputBytes\`). A failed delivery is retried with backoff for up to a day. The answer carries the signing secret this once. Not part of the agent's versions: it applies to the next event of every session.`,
       request: { params: namePath, body: { required: true, content: { "application/json": { schema: CreateWebhookRequest } } } },
       responses: {
         201: json(CreatedWebhook, "The webhook, with its secret"),
