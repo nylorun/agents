@@ -5,7 +5,12 @@
  * again, whole, when the session gains an input; the host answers `present` for one it holds.
  */
 import { INPUTS_MOUNT } from "@nylorun/core/define";
-import { readArtifact, type ArtifactRequester, type TurnInput } from "@nylorun/core/harness-api";
+import {
+  HarnessApiError,
+  readArtifact,
+  type ArtifactRequester,
+  type TurnInput,
+} from "@nylorun/core/harness-api";
 import type { FailedFileOutcome, HarnessFiles, HarnessRun } from "../api/executors.js";
 
 /** The inputs' files, by their path under `/workspace/inputs`, as `HarnessFiles.mount` takes them. */
@@ -54,7 +59,8 @@ async function* chunksOf(
   input: TurnInput | undefined,
   signal: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
-  if (input === undefined) throw new Error("The input is not one of the session's");
+  if (input === undefined)
+    throw new HarnessApiError("not_found", "The input is not one of the session's");
   const opened = await readArtifact(channel, {
     runId: run.runId,
     artifactId: input.artifactId,

@@ -24,15 +24,16 @@ describe("the Skills agent", () => {
       },
     });
     expect(JSON.stringify(agent.manifest)).not.toContain("## Claim");
-    // Our harness adds the catalog and load_skill when it runs a turn (protocol 15); with no file
-    // besides SKILL.md there is no read_skill_resource.
+    // Our harness adds the catalog and load_skill when it runs a turn (protocol 15), and the file
+    // tools every agent has (protocol 22); with no file besides SKILL.md there is no
+    // read_skill_resource.
     const engine = engineToolsFor(agent.manifest, undefined, {
       artifactPageBytes: 1024,
       sandboxTools: DEFAULT_SANDBOX_TOOL_LIMITS,
       skillReadBytes: 1024,
     });
     expect(engine.instructions.join("\n")).toContain("<name>structured-summary</name>");
-    expect(engine.tools.map((tool) => tool.name)).toEqual(["load_skill", "read_artifact"]);
+    expect(engine.tools.map((tool) => tool.name)).toEqual(["load_skill", "share_file", "read_result", "read_input"]);
     // `.skills(dir)` names its part after the folder.
     const declaration = agent.getBinding().parts.find((item) => item.id === "skills:catalog");
     expect(Object.keys(declaration?.skillFiles ?? {}).sort()).toEqual(

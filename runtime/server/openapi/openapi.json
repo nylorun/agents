@@ -10112,7 +10112,7 @@
               }
             },
             "additionalProperties": false,
-            "description": "read: read_artifact and its text; save: save_artifact and its text (needs a computer)"
+            "description": "Retired in protocol 22: read and ignored. share_file, read_result and read_input are always on"
           },
           "outputs": {
             "type": "boolean",
