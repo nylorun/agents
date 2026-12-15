@@ -111,8 +111,8 @@ describe("B3 /health compatibility cache", () => {
               ? healthBody()
               : healthBody({
                   protocol: {
-                    min: 22,
-                    max: 22,
+                    min: 23,
+                    max: 23,
                     features: [...PROTOCOL_FEATURES],
                   },
                 }),
@@ -128,7 +128,7 @@ describe("B3 /health compatibility cache", () => {
             status: "rejected",
             code: "protocol_unsupported",
             message: "upgrade",
-            protocol: { min: 21, max: 21, features: [...PROTOCOL_FEATURES] },
+            protocol: { min: 22, max: 22, features: [...PROTOCOL_FEATURES] },
           }),
         );
         return;

@@ -413,7 +413,11 @@ describe("a harness", () => {
       core,
       executors(async () => ({ output: [{ type: "text", text: "done" }] }), {
         files: {
-          read: async (_run, path) => ({ kind: "read", path, bytes: new TextEncoder().encode("x") }),
+          read: async (_run, path) => ({
+            kind: "read",
+            path,
+            bytes: new TextEncoder().encode("x"),
+          }),
           write: async () => ({ kind: "failed", code: "unused", message: "unused" }),
           mount: async () => ({ kind: "present" }),
           async list(_run, dir) {
@@ -423,7 +427,9 @@ describe("a harness", () => {
         },
       }),
     );
-    await core.offer(start({ agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } } }));
+    await core.offer(
+      start({ agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } } }),
+    );
     expect(listed).toEqual([]);
     expect(core.calls.some(([method]) => method === "artifact.write")).toBe(false);
   });

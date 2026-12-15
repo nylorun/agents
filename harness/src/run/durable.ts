@@ -351,9 +351,7 @@ export async function runDurable(options: {
           ...Object.keys(
             withPersonStartedSkills(agent, ref === undefined ? started : undefined).skills ?? {},
           ),
-          ...pluginSkills(pluginNamesOf(agent.engine)).map(
-            (skill) => skill.name,
-          ),
+          ...pluginSkills(pluginNamesOf(agent.engine)).map((skill) => skill.name),
         ])
       : undefined;
     const tools: Record<string, any> = {};

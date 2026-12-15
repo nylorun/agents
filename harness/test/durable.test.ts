@@ -270,7 +270,12 @@ describe("our engine's own tools (protocol 15)", () => {
     expect(checkpoint.manifestHash).toBe(hashManifest(manifest));
     // Without a sandbox: the skill tools and the file tools, read_input among them, without path.
     const bare = engineToolsFor(manifest, undefined, options);
-    expect(bare.tools.map((tool) => tool.name)).toEqual(["load_skill", "share_file", "read_result", "read_input"]);
+    expect(bare.tools.map((tool) => tool.name)).toEqual([
+      "load_skill",
+      "share_file",
+      "read_result",
+      "read_input",
+    ]);
     expect(Object.keys(bare.tools[1]!.inputSchema.properties as object)).not.toContain("path");
     expect(bare.instructions.join("\n")).not.toContain("sandbox, read-only");
   });

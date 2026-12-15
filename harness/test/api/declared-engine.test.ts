@@ -198,9 +198,7 @@ describe("an agent that declares its engine features", () => {
     expect(mediaReferenceLine(part, "uploaded")).toBe(
       '[Input "a.png" · af_1 v2 · read_input to view]',
     );
-    expect(mediaReferenceLine(part, "uploaded", false)).toBe(
-      '[Input "a.png" · af_1 v2]',
-    );
+    expect(mediaReferenceLine(part, "uploaded", false)).toBe('[Input "a.png" · af_1 v2]');
   });
 
   it("names an input in a turn's prompt with read_input, or by its path when it is mounted", async () => {
@@ -232,7 +230,17 @@ describe("an agent that declares its engine features", () => {
     expect(text((await run(start({ artifacts: files }))).first)).toContain("read_input to view");
     // Every agent reads its files since protocol 22, one that declares its engine too.
     expect(text((await run(start({}))).first)).toContain("read_input to view");
-    const inputs = [{ artifactId: "af_p", version: 1, name: "a.png", path: "/workspace/inputs/a.png", contentType: "image/png", size: 9, sha256: "b".repeat(64) }];
+    const inputs = [
+      {
+        artifactId: "af_p",
+        version: 1,
+        name: "a.png",
+        path: "/workspace/inputs/a.png",
+        contentType: "image/png",
+        size: 9,
+        sha256: "b".repeat(64),
+      },
+    ];
     const named = text((await run(start({ sandbox: ["read"] }, { inputs }))).first);
     expect(named).toContain("[Input /workspace/inputs/a.png (image/png) · af_p v1]");
   });

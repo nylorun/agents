@@ -17,7 +17,12 @@
  * read and write, and holds the limits. Expected problems (no such file, too large, not a file)
  * are failed outcomes the model sees; only the run's own failures throw.
  */
-import { READ_INPUT_TOOL, READ_RESULT_TOOL, SANDBOX_WORKSPACE, SHARE_FILE_TOOL } from "@nylorun/core/define";
+import {
+  READ_INPUT_TOOL,
+  READ_RESULT_TOOL,
+  SANDBOX_WORKSPACE,
+  SHARE_FILE_TOOL,
+} from "@nylorun/core/define";
 import {
   ARTIFACTS_READ_TEXT,
   ARTIFACTS_SAVE_TEXT,
@@ -45,7 +50,6 @@ import type { DurableSessionTool, HostEffect } from "../run/durable.js";
 import type { FailedFileOutcome, HarnessFiles, HarnessRun } from "../api/executors.js";
 import { textPage } from "./text-page.js";
 import { fileView } from "../loop/model/files.js";
-
 
 /** The harness's configuration of its file tools. */
 export interface FileToolOptions {
@@ -100,7 +104,11 @@ export async function runFileTool(effect: HostEffect, context: FileToolContext):
   try {
     return effect.toolName === SHARE_FILE_TOOL
       ? await share(effect, context)
-      : await read(effect, context, effect.toolName === READ_INPUT_TOOL ? READ_INPUT_TOOL : READ_RESULT_TOOL);
+      : await read(
+          effect,
+          context,
+          effect.toolName === READ_INPUT_TOOL ? READ_INPUT_TOOL : READ_RESULT_TOOL,
+        );
   } catch (error) {
     // The seam's refusals are the model's to see; anything else is the run's.
     if (error instanceof HarnessApiError) {
@@ -197,7 +205,10 @@ async function read(effect: HostEffect, context: FileToolContext, tool: string):
     };
     const view = fileView(file, run.start.model, run.start.limits);
     if (view.kind === "note")
-      return failed("file.unsupported", `${artifact.name} is ${essence(artifact.contentType)}: ${view.why}.`);
+      return failed(
+        "file.unsupported",
+        `${artifact.name} is ${essence(artifact.contentType)}: ${view.why}.`,
+      );
     return { kind: "completed", output: about(artifact), files: [file] };
   }
   if (offset > artifact.size || (offset === artifact.size && artifact.size > 0))
@@ -240,14 +251,17 @@ async function share(effect: HostEffect, context: FileToolContext): Promise<Outc
   const paths = Array.isArray(input.paths) ? input.paths : undefined;
   const content = typeof input.content === "string" ? input.content : undefined;
   const name = typeof input.name === "string" && input.name !== "" ? input.name : undefined;
-  const title = typeof input.title === "string" && input.title !== "" ? input.title.slice(0, 200) : undefined;
+  const title =
+    typeof input.title === "string" && input.title !== "" ? input.title.slice(0, 200) : undefined;
   if ((paths === undefined) === (content === undefined))
     return failed("file.invalid_input", "Give paths or content, not both.");
-  if (content !== undefined && name === undefined) return failed("file.invalid_input", "Give the content a name, e.g. report.md.");
+  if (content !== undefined && name === undefined)
+    return failed("file.invalid_input", "Give the content a name, e.g. report.md.");
   let declared: string | undefined;
   if (typeof input.contentType === "string") {
     declared = normalizeContentType(input.contentType);
-    if (declared === undefined) return failed("file.invalid_input", `${input.contentType} is not a media type.`);
+    if (declared === undefined)
+      return failed("file.invalid_input", `${input.contentType} is not a media type.`);
   }
   const base = {
     runId: run.runId,
@@ -267,7 +281,8 @@ async function share(effect: HostEffect, context: FileToolContext): Promise<Outc
     );
     return { kind: "completed", output: { files: [shared(written.artifact)] } };
   }
-  if (!sandboxed(context)) return failed("file.no_sandbox", "This session has no sandbox to read a path from.");
+  if (!sandboxed(context))
+    return failed("file.no_sandbox", "This session has no sandbox to read a path from.");
   if (
     paths!.length === 0 ||
     paths!.length > SHARE_FILE_MAX_PATHS ||
@@ -310,13 +325,16 @@ async function shareFromSandbox(
     const file = await context.files!.read(run, path, upload.maxBytes, signal);
     if (file.kind !== "read") {
       await upload.abort().catch(() => undefined);
-      return file.kind === "missing" ? failed("file.not_found", `${file.path} does not exist in the sandbox.`) : file;
+      return file.kind === "missing"
+        ? failed("file.not_found", `${file.path} does not exist in the sandbox.`)
+        : file;
     }
     await upload.write(file.bytes);
     return { kind: "shared", artifact: (await upload.commit()).artifact };
   } catch (error) {
     await upload.abort().catch(() => undefined);
-    if (error instanceof HarnessApiError && error.code === "limit_exceeded") return failed("file.too_large", `${path}: ${error.message}`);
+    if (error instanceof HarnessApiError && error.code === "limit_exceeded")
+      return failed("file.too_large", `${path}: ${error.message}`);
     throw error;
   }
 }

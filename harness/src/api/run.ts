@@ -316,7 +316,10 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
 function sandboxToolsOf(engine: AgentManifest["engine"]): boolean {
   if (engine?.plugins !== undefined) {
     const declared = engine.plugins.find((plugin) => plugin.name === "nylorun-sandbox");
-    return pluginNamesOf(engine).includes("nylorun-sandbox") && (declared === undefined || declared.tools.length > 0);
+    return (
+      pluginNamesOf(engine).includes("nylorun-sandbox") &&
+      (declared === undefined || declared.tools.length > 0)
+    );
   }
   return engineFeaturesOf(engine, { computer: true }).sandbox.length > 0;
 }

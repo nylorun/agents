@@ -51,9 +51,7 @@
               "maximum": 600
             }
           },
-          "required": [
-            "command"
-          ],
+          "required": ["command"],
           "additionalProperties": false
         }
       },
@@ -81,9 +79,7 @@
               "maximum": 5000
             }
           },
-          "required": [
-            "path"
-          ],
+          "required": ["path"],
           "additionalProperties": false
         }
       },
@@ -102,10 +98,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "path",
-            "content"
-          ],
+          "required": ["path", "content"],
           "additionalProperties": false
         }
       },
@@ -131,11 +124,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "path",
-            "old_string",
-            "new_string"
-          ],
+          "required": ["path", "old_string", "new_string"],
           "additionalProperties": false
         }
       },
@@ -170,9 +159,7 @@
               "maximum": 1000
             }
           },
-          "required": [
-            "pattern"
-          ],
+          "required": ["pattern"],
           "additionalProperties": false
         }
       },
@@ -193,9 +180,7 @@
               "minLength": 1
             }
           },
-          "required": [
-            "pattern"
-          ],
+          "required": ["pattern"],
           "additionalProperties": false
         }
       },
@@ -208,15 +193,10 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": [
-                "notes",
-                "pdf"
-              ]
+              "enum": ["notes", "pdf"]
             }
           },
-          "required": [
-            "name"
-          ],
+          "required": ["name"],
           "additionalProperties": false
         }
       },
@@ -229,20 +209,14 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": [
-                "notes",
-                "pdf"
-              ]
+              "enum": ["notes", "pdf"]
             },
             "path": {
               "type": "string",
               "minLength": 1
             }
           },
-          "required": [
-            "name",
-            "path"
-          ],
+          "required": ["name", "path"],
           "additionalProperties": false
         }
       },
@@ -324,9 +298,7 @@
               "minLength": 1
             }
           },
-          "required": [
-            "fileId"
-          ],
+          "required": ["fileId"],
           "additionalProperties": false
         }
       },
@@ -388,15 +360,10 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": [
-                "notes",
-                "pdf"
-              ]
+              "enum": ["notes", "pdf"]
             }
           },
-          "required": [
-            "name"
-          ],
+          "required": ["name"],
           "additionalProperties": false
         }
       },
@@ -409,20 +376,14 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": [
-                "notes",
-                "pdf"
-              ]
+              "enum": ["notes", "pdf"]
             },
             "path": {
               "type": "string",
               "minLength": 1
             }
           },
-          "required": [
-            "name",
-            "path"
-          ],
+          "required": ["name", "path"],
           "additionalProperties": false
         }
       },
@@ -455,10 +416,7 @@
               "minLength": 1
             }
           },
-          "required": [
-            "content",
-            "name"
-          ],
+          "required": ["content", "name"],
           "additionalProperties": false
         }
       },
@@ -493,9 +451,7 @@
               "maximum": 32768
             }
           },
-          "required": [
-            "fileId"
-          ],
+          "required": ["fileId"],
           "additionalProperties": false
         }
       },
@@ -530,9 +486,7 @@
               "maximum": 32768
             }
           },
-          "required": [
-            "fileId"
-          ],
+          "required": ["fileId"],
           "additionalProperties": false
         }
       },

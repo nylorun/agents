@@ -421,14 +421,14 @@ describe("MCP credentials and client, end to end", () => {
     expect(image).toMatchObject({ contentType: "image/png", source: "engine" });
     expect(seen[0]!.payload).toEqual([
       { type: "text", text: "the page" },
-      { type: "image", artifactId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
+      { type: "image", fileId: image!.artifactId, version: 1, contentType: "image/png", size: 70 },
     ]);
     expect(seen[0]!.media).toEqual([
       expect.objectContaining({ type: "media", mediaType: "image/png", reference: expect.objectContaining({ artifactId: image!.artifactId }) }),
     ]);
     expect(seen[1]!.payload).toEqual({
       truncated: true,
-      artifactId: text!.artifactId,
+      fileId: text!.artifactId,
       version: 1,
       contentType: "text/plain; charset=utf-8",
       size: Buffer.byteLength(BIG),

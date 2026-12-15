@@ -36,7 +36,13 @@ export async function mountInputs(
     run,
     INPUTS_MOUNT,
     mounted,
-    (sha256) => chunksOf(channel, run, bySha.get(sha256.startsWith("sha256:") ? sha256 : `sha256:${sha256}`), signal),
+    (sha256) =>
+      chunksOf(
+        channel,
+        run,
+        bySha.get(sha256.startsWith("sha256:") ? sha256 : `sha256:${sha256}`),
+        signal,
+      ),
     signal,
   );
   return outcome.kind === "failed" ? outcome : undefined;

@@ -135,12 +135,17 @@ export function fileNote(name: string, type: string, why: string): string {
  * (`read_result`, and `read_input` for an input), `false` when it reads none; or, with the
  * session's mounted inputs, both.
  */
-export type FileLines = boolean | { readonly reads: boolean; readonly inputs: ReadonlyMap<string, string> };
+export type FileLines =
+  boolean | { readonly reads: boolean; readonly inputs: ReadonlyMap<string, string> };
 
 /** The reference lines' options for a file context. */
-export function fileLinesOf(files: Pick<FileViewContext, "artifactReads" | "inputPaths"> | undefined): FileLines {
+export function fileLinesOf(
+  files: Pick<FileViewContext, "artifactReads" | "inputPaths"> | undefined,
+): FileLines {
   const reads = files?.artifactReads !== false;
-  return files?.inputPaths === undefined || files.inputPaths.size === 0 ? reads : { reads, inputs: files.inputPaths };
+  return files?.inputPaths === undefined || files.inputPaths.size === 0
+    ? reads
+    : { reads, inputs: files.inputPaths };
 }
 
 /**
@@ -160,8 +165,12 @@ export function mediaReferenceLine(
   const what = origin === "uploaded" ? "Input" : `Tool ${origin.tool} returned file`;
   if (!reference) return `[${what} (${part.mediaType})]`;
   const name = JSON.stringify(reference.name ?? reference.artifactId);
-  const path = origin === "uploaded" && typeof readable !== "boolean" ? readable.inputs.get(reference.artifactId) : undefined;
-  if (path !== undefined) return `[${what} ${path} (${part.mediaType}) · ${reference.artifactId} v${reference.version}]`;
+  const path =
+    origin === "uploaded" && typeof readable !== "boolean"
+      ? readable.inputs.get(reference.artifactId)
+      : undefined;
+  if (path !== undefined)
+    return `[${what} ${path} (${part.mediaType}) · ${reference.artifactId} v${reference.version}]`;
   const tool = origin === "uploaded" ? "read_input" : "read_result";
   return `[${what} ${name} · ${reference.artifactId} v${reference.version}${reads ? ` · ${tool} to view` : ""}]`;
 }

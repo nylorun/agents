@@ -371,10 +371,7 @@ describe("read_result", () => {
     };
     const core = fakeCore([file("af_t", "log.txt", "text/plain", "abc"), folder]);
     const run = (input: unknown, pageBytes?: number) =>
-      runFileTool(
-        call("read_result", input),
-        tool(core.channel, pageBytes ? { pageBytes } : {}),
-      );
+      runFileTool(call("read_result", input), tool(core.channel, pageBytes ? { pageBytes } : {}));
     for (const input of [
       {},
       { fileId: "af_t", version: 0 },
@@ -428,10 +425,7 @@ describe("read_result", () => {
     expect(core.requests.map((request) => request.params.offset)).toEqual([0, 4, 8]);
     // Without a sandbox, a path has nowhere to go.
     expect(
-      await runFileTool(
-        call("read_result", { fileId: "af_b", path: "x" }),
-        tool(core.channel),
-      ),
+      await runFileTool(call("read_result", { fileId: "af_b", path: "x" }), tool(core.channel)),
     ).toMatchObject({
       code: "file.no_sandbox",
     });
@@ -448,7 +442,15 @@ describe("share_file", () => {
     expect(outcome).toEqual({
       kind: "completed",
       output: {
-        files: [{ fileId: "af_1", version: 1, name: "note", contentType: "text/plain; charset=utf-8", size: 5 }],
+        files: [
+          {
+            fileId: "af_1",
+            version: 1,
+            name: "note",
+            contentType: "text/plain; charset=utf-8",
+            size: 5,
+          },
+        ],
       },
     });
     // One begin with the whole body: the effect and its index are the key, the effect the provenance.
@@ -463,11 +465,17 @@ describe("share_file", () => {
     });
     expect(core.requests[0]!.params).not.toHaveProperty("path");
     // The same call again (a repeat after a lost answer) answers the version it wrote.
-    const again = await runFileTool(call("share_file", { content: "hello", name: "note" }), tool(core.channel, { sandbox: true }));
+    const again = await runFileTool(
+      call("share_file", { content: "hello", name: "note" }),
+      tool(core.channel, { sandbox: true }),
+    );
     expect(again).toEqual(outcome);
     expect(core.saved).toHaveLength(1);
     // A name with an extension types the file by it; content needs no sandbox.
-    await runFileTool(call("share_file", { content: "# t", name: "t.md" }, "t1:0:tool:c2"), tool(core.channel));
+    await runFileTool(
+      call("share_file", { content: "# t", name: "t.md" }, "t1:0:tool:c2"),
+      tool(core.channel),
+    );
     expect(core.saved[1]!.begin).toMatchObject({ contentType: "text/markdown" });
   });
 
@@ -478,7 +486,9 @@ describe("share_file", () => {
       "/workspace/chart.png": new Uint8Array(3).fill(2),
     });
     const outcome = await runFileTool(
-      call("share_file", { paths: ["out/report.pdf", "/workspace/chart.png", "./out/../chart.png"] }),
+      call("share_file", {
+        paths: ["out/report.pdf", "/workspace/chart.png", "./out/../chart.png"],
+      }),
       tool(core.channel, { files: files.port, chunkBytes: 4 }),
     );
     expect(outcome).toMatchObject({
@@ -514,15 +524,24 @@ describe("share_file", () => {
 
   it("shares what it can, names what it couldn't, and refuses what it cannot share", async () => {
     const core = fakeCore([]);
-    const files = sandboxFiles({ "/workspace/big": new Uint8Array(2000), "/workspace/ok.txt": new Uint8Array(2) });
+    const files = sandboxFiles({
+      "/workspace/big": new Uint8Array(2000),
+      "/workspace/ok.txt": new Uint8Array(2),
+    });
     const share = (input: unknown, options: Parameters<typeof tool>[1] = { files: files.port }) =>
-      runFileTool(call("share_file", input, `t1:0:tool:${JSON.stringify(input).length}`), tool(core.channel, options));
+      runFileTool(
+        call("share_file", input, `t1:0:tool:${JSON.stringify(input).length}`),
+        tool(core.channel, options),
+      );
     expect(await share({ paths: ["nope.txt"] })).toEqual({
       kind: "failed",
       code: "file.not_found",
       message: "/workspace/nope.txt does not exist in the sandbox.",
     });
-    expect(await share({ paths: ["big"] })).toMatchObject({ kind: "failed", code: "file.too_large" });
+    expect(await share({ paths: ["big"] })).toMatchObject({
+      kind: "failed",
+      code: "file.too_large",
+    });
     expect(core.requests.filter((request) => request.params.op === "abort")).toHaveLength(2);
     expect(core.uploads.size).toBe(0);
     expect(core.saved).toEqual([]);
@@ -538,8 +557,14 @@ describe("share_file", () => {
       message: "Give paths or content, not both.",
     });
     expect(await share({})).toMatchObject({ code: "file.invalid_input" });
-    expect(await share({ paths: [] })).toMatchObject({ code: "file.invalid_input", message: "Give 1 to 20 paths." });
-    expect(await share({ content: "x" })).toMatchObject({ code: "file.invalid_input", message: "Give the content a name, e.g. report.md." });
+    expect(await share({ paths: [] })).toMatchObject({
+      code: "file.invalid_input",
+      message: "Give 1 to 20 paths.",
+    });
+    expect(await share({ content: "x" })).toMatchObject({
+      code: "file.invalid_input",
+      message: "Give the content a name, e.g. report.md.",
+    });
     expect(await share({ content: "x", name: "x", contentType: "not a type" })).toMatchObject({
       code: "file.invalid_input",
       message: "not a type is not a media type.",
@@ -548,7 +573,10 @@ describe("share_file", () => {
     // Past a Runtime limit: too large, with core's message.
     const small = fakeCore([], { maxBytes: 4 });
     expect(
-      await runFileTool(call("share_file", { content: "too long", name: "x.txt" }), tool(small.channel, { sandbox: true })),
+      await runFileTool(
+        call("share_file", { content: "too long", name: "x.txt" }),
+        tool(small.channel, { sandbox: true }),
+      ),
     ).toEqual({
       kind: "failed",
       code: "file.too_large",
@@ -610,7 +638,9 @@ describe("the API host", () => {
 describe("read_input and the session's inputs", () => {
   it("reads an input by its fileId as read_result reads a record", async () => {
     const core = fakeCore([file("af_i", "data.csv", "text/csv", "a,b\n1,2\n")]);
-    expect(await runFileTool(call("read_input", { fileId: "af_i" }), tool(core.channel))).toMatchObject({
+    expect(
+      await runFileTool(call("read_input", { fileId: "af_i" }), tool(core.channel)),
+    ).toMatchObject({
       kind: "completed",
       output: { fileId: "af_i", name: "data.csv", content: "a,b\n1,2\n" },
     });
@@ -620,7 +650,15 @@ describe("read_input and the session's inputs", () => {
     const { mountInputs, inputFilesOf } = await import("../src/tools/inputs.js");
     const core = fakeCore([file("af_i", "data.csv", "text/csv", "a,b\n")]);
     const inputs = [
-      { artifactId: "af_i", version: 1, name: "data.csv", path: "/workspace/inputs/data.csv", contentType: "text/csv", size: 4, sha256: "a".repeat(64) },
+      {
+        artifactId: "af_i",
+        version: 1,
+        name: "data.csv",
+        path: "/workspace/inputs/data.csv",
+        contentType: "text/csv",
+        size: 4,
+        sha256: "a".repeat(64),
+      },
     ];
     expect(inputFilesOf(inputs)).toEqual({ "data.csv": `sha256:${"a".repeat(64)}` });
     const mounts: { folder: string; files: Record<string, string>; bytes: Uint8Array[] }[] = [];
@@ -628,16 +666,30 @@ describe("read_input and the session's inputs", () => {
       ...sandboxFiles().port,
       async mount(_run, folder, mounted, read) {
         const bytes: Uint8Array[] = [];
-        for (const sha256 of Object.values(mounted)) for await (const chunk of read(sha256)) bytes.push(chunk);
+        for (const sha256 of Object.values(mounted))
+          for await (const chunk of read(sha256)) bytes.push(chunk);
         mounts.push({ folder, files: { ...mounted }, bytes });
         return { kind: "mounted" };
       },
     };
-    const withInputs = { ...run({ sandbox: true }), start: { ...run({ sandbox: true }).start, inputs } } as HarnessRun;
-    expect(await mountInputs(files, core.channel, withInputs, new AbortController().signal)).toBeUndefined();
-    expect(mounts).toEqual([{ folder: "/workspace/inputs", files: { "data.csv": `sha256:${"a".repeat(64)}` }, bytes: [new TextEncoder().encode("a,b\n")] }]);
+    const withInputs = {
+      ...run({ sandbox: true }),
+      start: { ...run({ sandbox: true }).start, inputs },
+    } as HarnessRun;
+    expect(
+      await mountInputs(files, core.channel, withInputs, new AbortController().signal),
+    ).toBeUndefined();
+    expect(mounts).toEqual([
+      {
+        folder: "/workspace/inputs",
+        files: { "data.csv": `sha256:${"a".repeat(64)}` },
+        bytes: [new TextEncoder().encode("a,b\n")],
+      },
+    ]);
     // A session with no inputs mounts nothing.
-    expect(await mountInputs(files, core.channel, run({ sandbox: true }), new AbortController().signal)).toBeUndefined();
+    expect(
+      await mountInputs(files, core.channel, run({ sandbox: true }), new AbortController().signal),
+    ).toBeUndefined();
     expect(mounts).toHaveLength(1);
   });
 });

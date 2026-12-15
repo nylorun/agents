@@ -344,7 +344,12 @@ describe("previewTurn and the harness", () => {
     expect(preview.system).not.toContain("index of the memory files");
     expect(preview.pinned).toEqual([]);
     // Memory, view-only, as an agent-folder/1 subagent has it.
-    expect(preview.agents.scout!.tools.map((tool) => tool.name)).toEqual(["read", "share_file", "read_result", "memory"]);
+    expect(preview.agents.scout!.tools.map((tool) => tool.name)).toEqual([
+      "read",
+      "share_file",
+      "read_result",
+      "memory",
+    ]);
     const bare = previewTurn(compiled(FOLDERS["agent-folder/2, nothing declared"]!), {
       mcpFacts: MCP_FACTS,
       model: MODEL,
@@ -359,8 +364,8 @@ describe("previewTurn and the harness", () => {
       "tool_search",
       "tool_call",
     ]);
-    expect(bare.system.startsWith("Help the person.\n\nThe user sees a file only when you share it")).toBe(
-      true,
-    );
+    expect(
+      bare.system.startsWith("Help the person.\n\nThe user sees a file only when you share it"),
+    ).toBe(true);
   });
 });
