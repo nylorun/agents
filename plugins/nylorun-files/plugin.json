@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nylorun-files",
+  "description": "The session's files: the inputs the user gave, the files the agent shares with the user, and results too large to show.",
+  "author": {
+    "name": "Nylorun"
+  },
+  "license": "Apache-2.0"
+}

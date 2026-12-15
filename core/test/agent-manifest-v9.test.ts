@@ -114,7 +114,7 @@ describe("agent manifest v9: the schema", () => {
 describe("agent manifest v9: lowering", () => {
   it("never lowers to a body without engine, even with no plugin", () => {
     const lowered = lowerManifestV9(v9({ manifestSchemaVersion: 9, name: "bare", plugin: { instructions: ["Hi."] } }));
-    expect(lowered.harness).toMatchObject({ instructions: ["Hi."], engine: { sandbox: [], artifacts: { read: false, save: false }, plugins: [] } });
+    expect(lowered.harness).toMatchObject({ instructions: ["Hi."], engine: { sandbox: [], artifacts: { read: true, save: true }, plugins: [] } });
     expect(lowered.runtime).toBeUndefined();
   });
 
@@ -184,8 +184,7 @@ describe("agent manifest v9: lowering", () => {
           plugins: [
             { name: "nylorun-memory" },
             { name: "nylorun-interactions", tools: ["request_connection"] },
-            { name: "nylorun-artifacts", tools: ["read_artifact"] },
-            { name: "nylorun-sandbox", tools: ["read", "edit", "grep", "glob"] },
+                  { name: "nylorun-sandbox", tools: ["read", "edit", "grep", "glob"] },
           ],
         },
         runtime: {
@@ -226,7 +225,7 @@ describe("agent manifest v9: lowering", () => {
         runtime: { kind: "none", selfWake: true, harness: { outputs: true } },
       }),
     ).issues;
-    expect(issues.map((item) => item.path.join("."))).toEqual(["runtime.selfWake", "runtime.harness.outputs", "plugin.plugins.0.name"]);
+    expect(issues.map((item) => item.path.join("."))).toEqual(["runtime.selfWake", "plugin.plugins.0.name"]);
   });
 
   it("keeps a bundled plugin whose name begins with nylorun-, and refuses one that takes or nearly takes a Runtime plugin's", () => {
@@ -292,7 +291,6 @@ describe("agent plugin folders", () => {
     expect(document.plugin.plugins).toEqual([
       { name: "nylorun-memory" },
       { name: "nylorun-plan" },
-      { name: "nylorun-artifacts" },
       { name: "nylorun-sandbox", tools: ["bash", "read", "grep", "glob"] },
     ]);
     expect(document.runtime).toEqual({ kind: "pod", harness: { loop: { compaction: { threshold: 40000 } } }, roles: { builder: "anthropic/claude-opus-4-1" } });
@@ -419,7 +417,6 @@ describe("migrating a folder to an agent plugin", () => {
     expect(now.document!.plugin.plugins).toEqual([
       { name: "nylorun-memory" },
       { name: "nylorun-plan" },
-      { name: "nylorun-artifacts", tools: ["read_artifact"] },
       { name: "nylorun-sandbox", tools: ["read", "grep"] },
     ]);
   });
@@ -439,7 +436,6 @@ describe("migrating a folder to an agent plugin", () => {
       { name: "nylorun-memory", settings: { access: "read_only", instructions: "Keep it short.", index: false } },
       { name: "nylorun-plan" },
       { name: "nylorun-interactions", tools: ["request_connection"] },
-      { name: "nylorun-artifacts", tools: ["read_artifact"] },
       { name: "nylorun-sandbox", tools: ["read"] },
     ]);
   });
@@ -453,8 +449,8 @@ describe("migrating a folder to an agent plugin", () => {
     };
     const now = compile(migrated(before, 1, true, ["kit"]));
     expect(errors(now.diagnostics)).toEqual([]);
-    expect(now.document!.plugin.plugins!.map((plugin) => plugin.name)).toEqual(["nylorun-artifacts", "nylorun-sandbox", "kit"]);
-    expect(now.document!.runtime).toEqual({ kind: "pod", harness: { toolSearch: true, outputs: true } });
+    expect(now.document!.plugin.plugins!.map((plugin) => plugin.name)).toEqual(["nylorun-sandbox", "kit"]);
+    expect(now.document!.runtime).toEqual({ kind: "pod", harness: { toolSearch: true } });
   });
 
   it("refuses a replaced wording", () => {

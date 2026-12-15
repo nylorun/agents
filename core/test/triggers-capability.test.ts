@@ -57,13 +57,17 @@ const agent = (front: string, body = "Help.") => `---\nname: helper\ndescription
 const sub = (front: string) => `---\nname: scout\ndescription: Looks around.\n${front}---\nLook.\n`;
 const engineOf = (manifest: unknown) => (manifest as { harness: { engine?: Record<string, unknown> } }).harness.engine;
 
+/** The file tools and blocks every agent gets since protocol 22 (nylorun-files is core). */
+const FILE_BLOCKS = (["artifacts_save", "artifacts_read"] as const).map((name) => ({ name, version: ENGINE_BLOCK_VERSIONS[name], sha256: blockHash(name) }));
+const notFiles = (name: string) => !["share_file", "read_result", "read_input", "artifacts_save", "artifacts_read"].includes(name);
+
 describe("engine.triggers in an agent folder", () => {
   it("compiles to harness.engine.triggers with the triggers@1 block, after wake", () => {
     const compiled = compile({ "AGENT.md": agent("format: agent-folder/2\nengine:\n  triggers: true\n") });
     expect(codes(compiled.diagnostics)).toEqual([]);
     expect(engineOf(compiled.manifest)).toEqual({
       triggers: true,
-      blocks: [{ name: "triggers", version: 1, sha256: blockHash("triggers") }],
+      blocks: [...FILE_BLOCKS, { name: "triggers", version: 1, sha256: blockHash("triggers") }],
     });
     expect(ENGINE_BLOCK_VERSIONS.triggers).toBe(1);
     expect(ENGINE_BLOCK_NAMES.indexOf("triggers")).toBe(ENGINE_BLOCK_NAMES.indexOf("wake") + 1);
@@ -109,7 +113,7 @@ describe("engine.triggers in an agent folder", () => {
     const preview = previewTurn(compiled.manifest!);
     expect(preview.tools.map((tool) => tool.name)).toContain(TRIGGERS_TOOL);
     expect(preview.system).toContain(TRIGGERS_TEXT);
-    expect(preview.blocks).toEqual([{ name: "triggers", version: 1 }]);
+    expect(preview.blocks).toEqual([...FILE_BLOCKS.map(({ name, version }) => ({ name, version })), { name: "triggers", version: 1 }]);
     expect(preview.agents.scout!.tools.map((tool) => tool.name)).not.toContain(TRIGGERS_TOOL);
     expect(preview.agents.scout!.system).not.toContain(TRIGGERS_TEXT);
     // A preview can turn it off, as a session on a version without it.
@@ -124,6 +128,7 @@ describe("engine.triggers in an agent folder", () => {
     expect(codes(compiled.diagnostics)).toEqual([]);
     const engine = engineOf(compiled.manifest)!;
     expect(engine.blocks).toEqual([
+      ...FILE_BLOCKS,
       {
         name: "triggers",
         version: 1,
@@ -161,7 +166,7 @@ describe("engine.triggers in an agent folder", () => {
       $id: string;
       properties: { engine: { properties: Record<string, unknown> } };
     };
-    expect(schema.$id).toBe("https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.6.json");
+    expect(schema.$id).toBe("https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.7.json");
     expect(schema.properties.engine.properties.triggers).toMatchObject({ type: "boolean" });
   });
 
@@ -183,10 +188,10 @@ describe("the triggers tool", () => {
 
   it("comes with the projection's triggers flag, after schedule_wake, as a runtime effect", () => {
     const projection = engineProjection(manifest, { selfWake: true }, DEFAULT_ENGINE_TOOL_LIMITS, undefined, false, false, true);
-    expect(projection.tools.map((tool) => tool.name)).toEqual(["schedule_wake", TRIGGERS_TOOL]);
-    expect(projection.blocks.map((block) => block.name)).toEqual(["wake", "triggers"]);
-    expect(projection.tools[1]!.target).toEqual(RUNTIME_TRIGGERS);
-    expect(engineProjection(manifest, undefined, DEFAULT_ENGINE_TOOL_LIMITS).tools).toEqual([]);
+    expect(projection.tools.map((tool) => tool.name).filter(notFiles)).toEqual(["schedule_wake", TRIGGERS_TOOL]);
+    expect(projection.blocks.map((block) => block.name).filter(notFiles)).toEqual(["wake", "triggers"]);
+    expect(projection.tools.find((tool) => tool.name === TRIGGERS_TOOL)!.target).toEqual(RUNTIME_TRIGGERS);
+    expect(engineProjection(manifest, undefined, DEFAULT_ENGINE_TOOL_LIMITS).tools.map((tool) => tool.name).filter(notFiles)).toEqual([]);
     expect(EffectTargetSchema.parse({ kind: "runtime", operation: "triggers" })).toEqual(RUNTIME_TRIGGERS);
     expect(TurnAgentSchema.parse({ id: "a", kind: "none", triggers: true })).toMatchObject({ triggers: true });
   });
@@ -194,8 +199,8 @@ describe("the triggers tool", () => {
   it("keeps an agent's own tool named triggers", () => {
     const own = { ...manifest, tools: [{ name: TRIGGERS_TOOL, inputSchema: { type: "object" } }] } as never;
     const projection = engineProjection(own, undefined, DEFAULT_ENGINE_TOOL_LIMITS, undefined, false, false, true);
-    expect(projection.tools).toEqual([]);
-    expect(projection.blocks).toEqual([]);
+    expect(projection.tools.map((tool) => tool.name).filter(notFiles)).toEqual([]);
+    expect(projection.blocks.map((block) => block.name).filter(notFiles)).toEqual([]);
   });
 
   it("takes list, create and delete, with exactly one of schedule, at and in", () => {

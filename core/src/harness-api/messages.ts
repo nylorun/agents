@@ -28,6 +28,7 @@ import type {
   TurnMemorySchema,
   TurnOutputSchema,
   TurnStartSchema,
+  TurnInputSchema,
   SandboxToolCallSchema,
   SandboxDiskCallSchema,
   HostedSandboxSchema,
@@ -144,6 +145,9 @@ export type ModelDescriptor = z.infer<typeof ModelDescriptorSchema>;
 
 /** What a run starts from: `turn.start` (message, continue, resume) or `approval.answer`. */
 export type TurnStart = z.infer<typeof TurnStartSchema>;
+
+/** One of the session's inputs, as `turn.start.inputs` lists them (protocol 22). */
+export type TurnInput = z.infer<typeof TurnInputSchema>;
 
 /**
  * A segment's end. `state` is the agent's engine state without its transcript; `transcript`

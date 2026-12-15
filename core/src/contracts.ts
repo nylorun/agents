@@ -386,7 +386,7 @@ export const HarnessEngineSchema = z
       .strictObject({ read: z.boolean().optional(), save: z.boolean().optional() })
       .optional()
       .meta({ description: "read: read_artifact and its text; save: save_artifact and its text (needs a computer)" }),
-    outputs: z.boolean().optional().meta({ description: "Save /workspace/outputs when a turn ends; needs a computer" }),
+    outputs: z.boolean().optional().meta({ description: "Retired in protocol 22: read and ignored. Files reach the user with share_file" }),
     toolSearch: z
       .boolean()
       .optional()
@@ -403,7 +403,7 @@ export const HarnessEngineSchema = z
     plugins: z
       .array(
         z.strictObject({
-          name: z.enum(["nylorun-memory", "nylorun-triggers", "nylorun-plan", "nylorun-interactions", "nylorun-artifacts", "nylorun-sandbox"]),
+          name: z.enum(["nylorun-memory", "nylorun-triggers", "nylorun-plan", "nylorun-interactions", "nylorun-files", "nylorun-sandbox", "nylorun-artifacts"]),
           tools: z.array(z.string().min(1)),
           sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/),
           hosts: z.array(z.string().min(1)).optional(),
@@ -2585,8 +2585,11 @@ export const RUNTIME_PLUGIN_NAMES = [
   "nylorun-triggers",
   "nylorun-plan",
   "nylorun-interactions",
-  "nylorun-artifacts",
+  "nylorun-files",
   "nylorun-sandbox",
+  // Before protocol 22: `nylorun-files`'s name. Still read in stored manifests; changes nothing,
+  // since every agent has `nylorun-files`.
+  "nylorun-artifacts",
 ] as const;
 /** What a Runtime plugin's name begins with. A bundled plugin may share it, but never take one of their names. */
 export const RUNTIME_PLUGIN_PREFIX = "nylorun-";
@@ -2758,7 +2761,7 @@ export const RuntimeHarnessSchema = z
       })
       .meta({ description: "The harness's own settings, passed to it each turn (ours reads compaction); the Runtime never reads them" }),
     toolSearch: z.boolean().optional().meta({ description: "Defer MCP tools behind tool_search when their schemas pass the threshold" }),
-    outputs: z.boolean().optional().meta({ description: "Save /workspace/outputs when a turn ends; needs a computer" }),
+    outputs: z.boolean().optional().meta({ description: "Retired in protocol 22: read and ignored. Files reach the user with share_file" }),
   })
   .meta({ id: "RuntimeHarness" });
 export type RuntimeHarness = z.infer<typeof RuntimeHarnessSchema>;

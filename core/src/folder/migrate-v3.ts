@@ -62,12 +62,7 @@ export function folderV3Edit(input: { readonly agentMd: string; readonly runtime
     plugins.push("nylorun-interactions");
     off.push("ask");
   }
-  const artifacts = isObject(engine.artifacts) ? engine.artifacts : {};
-  if (artifacts.read === true || artifacts.save === true) {
-    plugins.push("nylorun-artifacts");
-    if (artifacts.read !== true) off.push("read_artifact");
-    if (artifacts.save !== true) off.push("save_artifact");
-  }
+  // engine.artifacts: nylorun-files is a core plugin since protocol 22, on for every agent.
   const sandbox = Array.isArray(engine.sandbox) ? (engine.sandbox as string[]) : [];
   if (sandbox.length > 0) {
     plugins.push("nylorun-sandbox");

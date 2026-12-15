@@ -51,6 +51,7 @@ export {
   TranscriptUpdateSchema,
   TurnOutputSchema,
   TurnStartSchema,
+  TurnInputSchema,
   TurnMemorySchema,
   coreMessages,
   coreRequests,

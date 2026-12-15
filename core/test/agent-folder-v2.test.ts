@@ -39,6 +39,9 @@ const codes = (diagnostics: readonly AgentFolderDiagnostic[], severity: AgentFol
 const agent = (front: string, body = "Help.") => `---\nname: helper\ndescription: Helps.\n${front}---\n${body}\n`;
 const COMPUTER = JSON.stringify({ kind: "pod" });
 
+/** The file blocks every agent gets since protocol 22 (nylorun-files is core). */
+const FILE_BLOCKS = (["artifacts_save", "artifacts_read"] as const).map((name) => ({ name, version: ENGINE_BLOCK_VERSIONS[name], sha256: blockHash(name) }));
+
 describe("agent-folder/2", () => {
   it("keeps agent-folder/1, and a folder with no format, exactly as before", () => {
     const none = compile({ "AGENT.md": agent(""), "runtime.json": COMPUTER });
@@ -68,9 +71,9 @@ describe("agent-folder/2", () => {
     expect(engine).toEqual({
       sandbox: ["bash", "read"],
       artifacts: { read: true, save: false },
-      outputs: true,
       toolSearch: false,
-      blocks: ["sandbox", "outputs", "artifacts_read", "memory"].map((name) => ({
+      // The file blocks come to every agent since protocol 22; outputs is read and ignored.
+      blocks: ["sandbox", "artifacts_save", "artifacts_read", "memory"].map((name) => ({
         name,
         version: ENGINE_BLOCK_VERSIONS[name as keyof typeof ENGINE_BLOCK_VERSIONS],
         sha256: blockHash(name as never),
@@ -80,15 +83,15 @@ describe("agent-folder/2", () => {
     expect((loopManifestOf(compiled.manifest!) as AgentManifest).engine).toEqual(engine);
   });
 
-  it("needs a computer for the sandbox tools, save_artifact and the outputs folder, and warns of a computer with no sandbox tools", () => {
+  it("needs a computer for the sandbox tools, not for the file tools, and warns of a computer with no sandbox tools", () => {
     const without = compile({
       "AGENT.md": agent("format: agent-folder/2\nengine:\n  sandbox: [bash]\n  artifacts: { save: true }\n  outputs: true\n"),
     });
-    expect(codes(without.diagnostics)).toEqual(["engine_needs_computer", "engine_needs_computer", "engine_needs_computer"]);
+    expect(codes(without.diagnostics)).toEqual(["engine_needs_computer"]);
     const bare = compile({ "AGENT.md": agent("format: 2\n"), "runtime.json": COMPUTER });
     expect(codes(bare.diagnostics)).toEqual([]);
     expect(codes(bare.diagnostics, "warning")).toEqual(["sandbox_undeclared"]);
-    expect((bare.manifest!.harness as { engine?: unknown }).engine).toEqual({ blocks: [] });
+    expect((bare.manifest!.harness as { engine?: unknown }).engine).toEqual({ blocks: FILE_BLOCKS });
   });
 
   it("refuses an unknown engine key, sandbox tool or block", () => {
@@ -109,6 +112,7 @@ describe("agent-folder/2", () => {
     const engine = (compiled.manifest!.harness as { engine: { instructions: unknown; blocks: unknown } }).engine;
     expect(engine.instructions).toEqual({ memory: "# What to remember\nOnly the person's preferences." });
     expect(engine.blocks).toEqual([
+      ...FILE_BLOCKS,
       {
         name: "memory",
         version: ENGINE_BLOCK_VERSIONS.memory,
@@ -151,16 +155,17 @@ describe("agent-folder/2", () => {
     expect(codes(ok.diagnostics)).toEqual([]);
     const tools = (ok.manifest!.harness as { tools: { name: string; agent: AgentManifest }[] }).tools;
     expect(tools.find((tool) => tool.name === "scout")!.agent.engine).toMatchObject({ sandbox: ["read"] });
-    expect(tools.find((tool) => tool.name === "plain")!.agent.engine).toEqual({ blocks: [] });
+    expect(tools.find((tool) => tool.name === "plain")!.agent.engine).toEqual({ blocks: FILE_BLOCKS });
     const preview = previewTurn(ok.manifest!);
-    expect(preview.agents.scout!.tools.map((tool) => tool.name)).toEqual(["read"]);
-    expect(preview.agents.plain!.tools).toEqual([]);
+    expect(preview.agents.scout!.tools.map((tool) => tool.name)).toEqual(["read", "share_file", "read_result"]);
+    // With no sandbox tools a subagent reads its inputs with read_input and shares content.
+    expect(preview.agents.plain!.tools.map((tool) => tool.name)).toEqual(["share_file", "read_result", "read_input"]);
     const wider = compile({
       "AGENT.md": agent(parent),
       "runtime.json": COMPUTER,
       "agents/scout/AGENT.md": sub("engine:\n  sandbox: [write]\n  artifacts: { save: true }\n  outputs: true\n  toolSearch: true\n"),
     });
-    expect(codes(wider.diagnostics)).toEqual(["engine_subset", "engine_subset", "engine_subset", "engine_subset"]);
+    expect(codes(wider.diagnostics)).toEqual(["engine_subset", "engine_subset"]);
     expect(wider.diagnostics.every((item) => item.severity !== "error" || item.file === "agents/scout/AGENT.md")).toBe(true);
   });
 });
@@ -194,13 +199,13 @@ describe("what an agent-folder/2 agent gets", () => {
   });
 
   it("is everything for a v1 agent, and only what it declares for a v2 one", () => {
-    expect(engineFeaturesOf(undefined, { computer: true })).toMatchObject({ sandbox: ["bash", "read", "write", "edit", "grep", "glob"], artifactsRead: true, artifactsSave: true, outputs: true, toolSearch: true });
-    expect(engineFeaturesOf({}, { computer: true })).toMatchObject({ sandbox: [], artifactsRead: false, artifactsSave: false, outputs: false, toolSearch: false });
+    expect(engineFeaturesOf(undefined, { computer: true })).toMatchObject({ sandbox: ["bash", "read", "write", "edit", "grep", "glob"], artifactsRead: true, artifactsSave: true, toolSearch: true });
+    expect(engineFeaturesOf({}, { computer: true })).toMatchObject({ sandbox: [], artifactsRead: true, artifactsSave: true, toolSearch: false });
     const v1 = previewTurn(manifest(undefined), { sandbox: true });
-    expect(v1.tools.map((tool) => tool.name)).toEqual(["bash", "read", "write", "edit", "grep", "glob", "save_artifact", "read_artifact"]);
+    expect(v1.tools.map((tool) => tool.name)).toEqual(["bash", "read", "write", "edit", "grep", "glob", "share_file", "read_result"]);
     const v2 = previewTurn(manifest({}), { sandbox: true });
-    expect(v2.tools).toEqual([]);
-    expect(v2.system).toBe("Help.");
+    expect(v2.tools.map((tool) => tool.name)).toEqual(["share_file", "read_result", "read_input"]);
+    expect(v2.system).toMatch(/^Help\.\n\nThe user sees a file only when you share it with share_file/);
   });
 
   it("migrated declarations give a v1 agent's exact text and tools", () => {

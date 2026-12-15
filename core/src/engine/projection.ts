@@ -23,8 +23,6 @@ import {
   ENGINE_BLOCK_VERSIONS,
   MEMORY_DATA_RULE,
   MEMORY_READ_ONLY_DATA_RULE,
-  OUTPUTS_AFTER_SAVE_TEXT,
-  OUTPUTS_TEXT,
   PLAN_TEXT,
   SKILLS_USAGE,
   TRIGGERS_TEXT,
@@ -43,7 +41,7 @@ import {
   REQUEST_CONNECTION_TOOL,
   TRIGGERS_TOOL,
   UPDATE_PLAN_TOOL,
-  artifactTools,
+  fileTools,
   askToolOf,
   connectionToolOf,
   memoryToolOf,
@@ -55,7 +53,8 @@ import {
   type EngineTool,
   type SandboxToolLimits,
 } from "./tools.js";
-import { PLUGIN_NAMES, pluginOf, pluginSkills, runtimeToolName, type PluginName } from "../plugins/index.js";
+import { PLUGIN_NAMES, pluginOf, pluginSkills, runtimeToolName, withCorePlugins, type PluginName } from "../plugins/index.js";
+import { READ_INPUT_TOOL, READ_RESULT_TOOL, SHARE_FILE_TOOL } from "../utils/runtime-tools.js";
 import type { HarnessEnginePlugin } from "../types/manifest.js";
 
 /** The harness's configuration of our engine's own tools that their definitions name. */
@@ -142,12 +141,11 @@ export function engineProjection(
       instructions.push(own === undefined ? skillFolderNote(skills) : `${own}\n${skillFolderNote(skills)}`);
     }
   }
-  // The artifact notes: saving, the outputs folder, and reading.
-  const saving = features.artifactsSave ? text("artifacts_save", ARTIFACTS_SAVE_TEXT) : undefined;
-  const outputs = features.outputs ? text("outputs", saving === undefined ? OUTPUTS_TEXT : OUTPUTS_AFTER_SAVE_TEXT) : undefined;
-  if (saving !== undefined) use("artifacts_save");
-  if (outputs !== undefined) use("outputs");
-  if (saving !== undefined || outputs !== undefined) instructions.push([saving, outputs].filter((item) => item !== undefined).join(" "));
+  // The files notes: sharing, and reading records and inputs.
+  if (features.artifactsSave) {
+    use("artifacts_save");
+    instructions.push(text("artifacts_save", ARTIFACTS_SAVE_TEXT));
+  }
   if (features.artifactsRead) {
     use("artifacts_read");
     instructions.push(text("artifacts_read", ARTIFACTS_READ_TEXT));
@@ -190,8 +188,8 @@ export function engineProjection(
     tools: [
       ...(sandboxed ? sandboxTools(options.sandboxTools, workspace!, features.sandbox) : []),
       ...skillTools(skills),
-      ...artifactTools(
-        { read: features.artifactsRead, save: features.artifactsSave, sandboxed },
+      ...fileTools(
+        { read: features.artifactsRead, share: features.artifactsSave, sandboxed },
         { pageBytes: options.artifactPageBytes },
       ),
       ...(wake ? [wakeToolOf()] : []),
@@ -226,7 +224,7 @@ function networkSentence(hosts: readonly string[] | undefined): string {
  */
 function pluginProjection(
   agent: Pick<AgentManifest, "skills" | "tools" | "engine">,
-  declared: readonly HarnessEnginePlugin[],
+  declaredByAgent: readonly HarnessEnginePlugin[],
   runsOn: Pick<TurnAgent, "sandbox" | "selfWake"> | undefined,
   options: Pick<EngineToolLimits, "artifactPageBytes" | "sandboxTools">,
   memory: EngineMemory | undefined,
@@ -235,6 +233,8 @@ function pluginProjection(
   triggers: boolean,
   ask: boolean,
 ): EngineProjection {
+  // The core plugins are every agent's, declared or not (protocol 22).
+  const declared = withCorePlugins(declaredByAgent);
   const names = PLUGIN_NAMES.filter((name) => declared.some((plugin) => plugin.name === name));
   const on = (plugin: PluginName, tool: string) => declared.some((item) => item.name === plugin && item.tools.includes(tool));
   const own = (name: string) => (agent.tools ?? []).some((tool) => tool.name === name);
@@ -245,8 +245,8 @@ function pluginProjection(
   const features = engineFeaturesOf(agent.engine, { computer: workspace !== undefined });
   const sandbox = features.sandbox.filter((tool) => on("nylorun-sandbox", tool));
   const sandboxed = sandbox.length > 0;
-  const readArtifacts = features.artifactsRead && on("nylorun-artifacts", "read_artifact");
-  const saveArtifacts = features.artifactsSave && on("nylorun-artifacts", "save_artifact");
+  const readFiles = features.artifactsRead && on("nylorun-files", READ_RESULT_TOOL);
+  const shareFiles = features.artifactsSave && on("nylorun-files", SHARE_FILE_TOOL);
   const triggering = triggers && on("nylorun-triggers", "triggers") && !own(TRIGGERS_TOOL);
   const remembering = memory !== undefined && (memory.root === false || on("nylorun-memory", "memory"));
   const writes = memory !== undefined && memory.root && memory.access === "read_write";
@@ -265,10 +265,6 @@ function pluginProjection(
     use("skill_folder");
     instructions.push(skillFolderNote(folderSkills));
   }
-  if (features.outputs) {
-    use("outputs");
-    instructions.push(saveArtifacts ? OUTPUTS_AFTER_SAVE_TEXT : OUTPUTS_TEXT);
-  }
   // Server nylorun: the declared plugins' sections, in plugin order.
   const text = (plugin: PluginName, section: string) => pluginOf(plugin).instructions[section];
   const sections: string[] = [];
@@ -277,8 +273,15 @@ function pluginProjection(
   if (planning) sections.push(text("nylorun-plan", "update_plan")!);
   if (asking || connecting)
     sections.push([text("nylorun-interactions", "_")!, ...(asking ? [text("nylorun-interactions", "ask")!] : []), ...(connecting ? [text("nylorun-interactions", "request_connection")!] : [])].join("\n"));
-  if (readArtifacts || saveArtifacts)
-    sections.push([text("nylorun-artifacts", "_")!, ...(saveArtifacts ? [text("nylorun-artifacts", "save_artifact")!] : []), ...(readArtifacts ? [text("nylorun-artifacts", "read_artifact")!] : [])].join("\n"));
+  if (readFiles || shareFiles)
+    sections.push(
+      [
+        text("nylorun-files", "_")!,
+        ...(shareFiles ? [text("nylorun-files", SHARE_FILE_TOOL)!] : []),
+        ...(readFiles ? [text("nylorun-files", READ_RESULT_TOOL)!] : []),
+        ...(readFiles && !sandboxed ? [text("nylorun-files", READ_INPUT_TOOL)!] : []),
+      ].join("\n"),
+    );
   if (sandboxed) {
     const hosts = declared.find((plugin) => plugin.name === "nylorun-sandbox")?.hosts;
     sections.push(
@@ -299,7 +302,7 @@ function pluginProjection(
     tools: [
       ...(sandboxed ? sandboxTools(options.sandboxTools, workspace!, sandbox).map(named) : []),
       ...skillTools(skillManifests),
-      ...artifactTools({ read: readArtifacts, save: saveArtifacts, sandboxed }, { pageBytes: options.artifactPageBytes }).map(named),
+      ...fileTools({ read: readFiles, share: shareFiles, sandboxed }, { pageBytes: options.artifactPageBytes }).map(named),
       ...(triggering ? [named(triggersToolOf())] : []),
       ...(remembering ? [named(memoryToolOf(writes))] : []),
       ...(planning ? [named(planToolOf())] : []),
@@ -308,6 +311,6 @@ function pluginProjection(
     ],
     instructions,
     blocks,
-    features: { ...features, sandbox, artifactsRead: readArtifacts, artifactsSave: saveArtifacts },
+    features: { ...features, sandbox, artifactsRead: readFiles, artifactsSave: shareFiles },
   };
 }

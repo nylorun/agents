@@ -414,6 +414,20 @@ export const TurnMemorySchema = z
   })
   .strict();
 
+/** One input of the session (`turn.start.inputs`): a file the user gave it. */
+export const TurnInputSchema = z
+  .object({
+    artifactId: id,
+    version: z.number().int().min(1),
+    name: z.string().min(1),
+    /** Where a computer has it, read-only: `/workspace/inputs/<name>`, unique in the session. */
+    path: z.string().min(1),
+    contentType: z.string(),
+    size: z.number().int().nonnegative(),
+    sha256: hex64,
+  })
+  .strict();
+
 /** What a run starts from: `turn.start` (message, continue, resume) or `approval.answer`. */
 export const TurnStartSchema = z
   .object({
@@ -442,6 +456,12 @@ export const TurnStartSchema = z
     role: z.string().min(1).max(64).optional(),
     /** The Agent's memory, when the version its session runs sets `harness.memory`. Absent for a flow. */
     memory: TurnMemorySchema.optional(),
+    /**
+     * Revision 1 (protocol 22): the session's inputs, the files the user gave it, each latest
+     * version with the path it is mounted at under `/workspace/inputs` when the session has a
+     * computer. Absent when the session has none.
+     */
+    inputs: z.array(TurnInputSchema).readonly().optional(),
     /**
      * Set at the first segment of a turn whose session moved to another version of its agent
      * (`session.agent_changed`): the harness summarizes the history before the turn first, so the
@@ -752,6 +772,14 @@ export const harnessRequests = {
            * output. Only our own engine sends it; core accepts it within v5.
            */
           audience: ArtifactAudienceSchema.optional(),
+          /**
+           * Revision 1 (protocol 22): the sandbox path the file was shared from (`share_file`),
+           * kept on the version. A new file shared from a path the session shared before is a
+           * new version of that file.
+           */
+          path: z.string().min(1).max(1024).optional(),
+          /** Revision 1: a short title the user sees beside the name. */
+          title: z.string().min(1).max(200).optional(),
         })
         .strict(),
       runId

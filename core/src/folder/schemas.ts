@@ -90,11 +90,13 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * as `agent-md.1.json`, then `format: agent-folder/2` and `engine`, as `agent-md.2.json`,
  * then `engine.triggers`, as `agent-md.3.json`, then `format: agent-folder/3` and
  * `plugins`, as `agent-md.4.json`, then `roles`, as `agent-md.5.json`, then
- * `format: agent-folder/4` and a subagent file's keys, as `agent-md.6.json`;
+ * `format: agent-folder/4` and a subagent file's keys, as `agent-md.6.json`, then the
+ * core plugin `nylorun-files` (protocol 22), as `agent-md.7.json`, as did `agent-plugin-md.json`, as
+ * `agent-plugin-md.1.json`;
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
  * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 6, runtime: 2 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 7, runtime: 2, "agent-plugin-md": 1 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {
@@ -175,7 +177,7 @@ function agentMd(): Json {
       items: { enum: [...PLUGIN_NAMES] },
       uniqueItems: true,
       description:
-        "agent-folder/3: the Runtime's plugins the agent uses, which share the server nylorun (mcpServers.nylorun.tools turns one of their tools off): nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-artifacts, nylorun-sandbox (needs a computer)",
+        "agent-folder/3: the Runtime's plugins the agent uses, which share the server nylorun (mcpServers.nylorun.tools turns one of their tools off): nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-files (every agent has it), nylorun-sandbox (needs a computer; every agent with one has it)",
     },
     model: fromZod(AgentModelSchema, defs, "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"),
     roles: fromZod(
@@ -186,7 +188,7 @@ function agentMd(): Json {
     engine: {
       type: "object",
       description:
-        "agent-folder/2: the engine features the agent uses, and nothing else is added: sandbox (the sandbox tools), artifacts (read_artifact, save_artifact), outputs (the outputs folder), toolSearch (MCP tools deferred past the threshold), triggers (the triggers tool, the root agent's), instructions (a block's wording, from a file under engine/)",
+        "agent-folder/2: the engine features the agent uses, and nothing else is added: sandbox (the sandbox tools), artifacts (ignored since protocol 22: every agent has the files tools), outputs (ignored since protocol 22), toolSearch (MCP tools deferred past the threshold), triggers (the triggers tool, the root agent's), instructions (a block's wording, from a file under engine/)",
       properties: {
         sandbox: {
           type: "array",

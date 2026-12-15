@@ -4,10 +4,10 @@
  *
  * ```yaml
  * format: agent-folder/3
- * plugins: [nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-artifacts, nylorun-sandbox]
+ * plugins: [nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-files, nylorun-sandbox]
  * mcpServers:
  *   nylorun:
- *     tools: { save_artifact: { enabled: false } }
+ *     tools: { grep: { enabled: false } }
  * engine: { outputs: true, toolSearch: false }     # the harness's own, as in agent-folder/2
  * ```
  *
@@ -18,6 +18,8 @@
  * `nylorun` (`engineProjection`).
  */
 import {
+  LEGACY_FILE_TOOLS,
+  LEGACY_PLUGIN_NAMES,
   PLUGIN_NAMES,
   RUNTIME_SERVER,
   isPluginName,
@@ -103,6 +105,8 @@ export function v3Declarations(
     if (!Array.isArray(front.plugins)) fail("value_invalid", `plugins is a list of the Runtime's plugins: ${PLUGIN_NAMES.join(", ")}`, ["plugins"]);
     else
       for (const [index, name] of front.plugins.entries()) {
+        // nylorun-artifacts, the files plugin's name before protocol 22: a core plugin, declared or not.
+        if (typeof name === "string" && name in LEGACY_PLUGIN_NAMES) continue;
         if (!isPluginName(name)) {
           const close = typeof name === "string" ? suggestion(name, PLUGIN_NAMES) : undefined;
           fail("plugin_unknown", `${JSON.stringify(name)} is not one of the Runtime's plugins: ${PLUGIN_NAMES.join(", ")}.${close ? ` Did you mean '${close}'?` : ""}`, ["plugins", index]);
@@ -127,6 +131,8 @@ export function v3Declarations(
       if (!isObject(settings.tools)) fail("value_invalid", "mcpServers.nylorun.tools is a map of tool names to { enabled: false }", [...at, "tools"]);
       else
         for (const [tool, value] of Object.entries(settings.tools)) {
+          // read_artifact and save_artifact, nylorun-artifacts' tools before protocol 22: files are core.
+          if (LEGACY_FILE_TOOLS.includes(tool)) continue;
           if (tool !== "*" && !known.includes(tool)) {
             const close = suggestion(tool, known);
             fail("tool_unknown", `${tool} is not a tool of the plugins this folder declares (${known.join(", ") || "none"}).${close ? ` Did you mean '${close}'?` : ""}`, [...at, "tools", tool], { key: true });
@@ -158,7 +164,8 @@ export function v3Declarations(
   const engine: Record<string, unknown> = {
     ...(isObject(front.engine) ? front.engine : {}),
     sandbox: SANDBOX_TOOL_NAMES.filter((tool) => on(tool)),
-    artifacts: { read: on("read_artifact"), save: computer && on("save_artifact") },
+    // nylorun-files is a core plugin since protocol 22: every agent reads and shares files.
+    artifacts: { read: true, save: true },
     ...(role === "root" && on("triggers") ? { triggers: true } : {}),
   };
   return {

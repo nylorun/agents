@@ -237,7 +237,7 @@ export interface HarnessEngine {
 
 /** One of the Runtime's plugins as a manifest records it (`harness.engine.plugins`). */
 export interface HarnessEnginePlugin {
-  readonly name: "nylorun-memory" | "nylorun-triggers" | "nylorun-plan" | "nylorun-interactions" | "nylorun-artifacts" | "nylorun-sandbox";
+  readonly name: "nylorun-memory" | "nylorun-triggers" | "nylorun-plan" | "nylorun-interactions" | "nylorun-files" | "nylorun-sandbox" | "nylorun-artifacts";
   readonly tools: readonly string[];
   readonly sha256: string;
   readonly hosts?: readonly string[];

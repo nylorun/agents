@@ -1,6 +1,17 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 22: session files. A session's files are its inputs (what the user gave) and its
+ * outputs (what the agent shared), at `/v1/files` (`/v1/artifacts` answers 404),
+ * `/v1/file-links` and `/v1/tenant/files`. A file has a `role` (`input` or `output`), a `title`
+ * and `metadata`, and each version its `path`, `turnId` and `callId`; the list is newest first by
+ * `updatedAt`. Records the model keeps for itself (large tool results, media a tool returned)
+ * are never listed. The agent shares a file with `share_file` (paths in its sandbox, or content),
+ * reads a record with `read_result`, and, with no computer, an input with `read_input`; with a
+ * computer, the inputs are mounted read-only at `/workspace/inputs`. `save_artifact`,
+ * `read_artifact` and the turn's `outputs` folder are gone. The plugin `nylorun-artifacts` is
+ * `nylorun-files`, and it and `nylorun-sandbox` are core plugins every agent has. A turn wakes a
+ * stopped computer the session opened before, as the turn starts. Harness API 6, revision 1.
  * Protocol 21: sessions own their sandboxes; workspaces are gone. A session gets its own sandbox
  * (a computer with its `/workspace` disk, disk versions and secrets) when it opens, and the
  * subagents and flows it opens run on it. `/v1/workspaces` answers 404; a session's sandbox is
@@ -144,8 +155,8 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 21;
-/** What a client of this protocol (21) requires of a Host. */
+export const PROTOCOL_VERSION = 22;
+/** What a client of this protocol (22) requires of a Host. */
 export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
@@ -193,6 +204,11 @@ export const PROTOCOL_FEATURES = [
    * (`/v1/sessions/{id}/secrets`); agents are definitions at `/v1/agents/{name}`.
    */
   "session-sandboxes",
+  /**
+   * Protocol 22: session files at `/v1/files`: inputs and outputs, with `role`, `title`,
+   * `metadata` and each version's `path`, `turnId` and `callId`.
+   */
+  "session-files",
   /**
    * Protocol 19: a session names its agent and version and pins that version when it opens; no
    * turn moves it to another.
@@ -434,12 +450,12 @@ export interface ProtocolRange {
 }
 export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
- * What this Host serves: protocol 21. Protocol 21 is not additive: an older client is answered
- * `426`.
+ * What this Host serves: protocol 22. Protocol 22 is not additive (`/v1/artifacts` is
+ * `/v1/files`): an older client is answered `426`.
  */
 export const HOST_PROTOCOL: ProtocolRange = {
-  min: 21,
-  max: 21,
+  min: 22,
+  max: 22,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;

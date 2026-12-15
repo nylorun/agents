@@ -38,7 +38,7 @@ import {
   type RuntimePluginEntry,
 } from "../contracts.js";
 import { lowerManifestV9Checked, memoryOfPlugins, ownLoopOf, runtimeToolsOff } from "../definition/agent-plugin.js";
-import { isPluginName, PLUGIN_NAMES, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
+import { isPluginName, LEGACY_PLUGIN_NAMES, PLUGIN_NAMES, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { canonical } from "../utils/canonical.js";
 import type { AgentFolderDiagnostic, CompileAgentFolderInput, CompiledAgentFolder } from "./compile.js";
 import { parseMarkdown } from "./frontmatter.js";
@@ -121,7 +121,6 @@ export function applyPluginFacts(front: Record<string, unknown>, facts: PluginFo
   if (harness.id !== undefined) front.harness = harness.id;
   if (harness.loop !== undefined) front.loop = harness.loop;
   const engine = {
-    ...(harness.outputs === undefined ? {} : { outputs: harness.outputs }),
     ...(harness.toolSearch === undefined ? {} : { toolSearch: harness.toolSearch }),
   };
   if (Object.keys(engine).length > 0) front.engine = engine;
@@ -157,7 +156,6 @@ export function documentOf(manifest: AgentManifestV8, facts: PluginFolderFacts):
     ...(harness.id === undefined ? {} : { id: harness.id }),
     ...(loop === undefined ? {} : { loop }),
     ...(harness.engine?.toolSearch === undefined ? {} : { toolSearch: harness.engine.toolSearch }),
-    ...(harness.engine?.outputs === undefined ? {} : { outputs: harness.engine.outputs }),
   };
   const configuration =
     manifest.runtime === undefined && Object.keys(runtimeHarness).length === 0 && harness.roles === undefined
@@ -246,6 +244,8 @@ export function compileAgentPlugin(
       continue;
     }
     listed.add(name);
+    // nylorun-artifacts, the files plugin's name before protocol 22: a core plugin, declared or not.
+    if (name in LEGACY_PLUGIN_NAMES) continue;
     if (!isPluginName(name)) {
       if (settings !== undefined) error("value_invalid", `${name} is vendored under plugins/${name}/, and takes no settings here`, AGENT_FILE, at);
       else if (!vendored.has(name)) {

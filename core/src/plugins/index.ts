@@ -27,10 +27,26 @@ export const PLUGIN_NAMES = [
   "nylorun-triggers",
   "nylorun-plan",
   "nylorun-interactions",
-  "nylorun-artifacts",
+  "nylorun-files",
   "nylorun-sandbox",
 ] as const;
 export type PluginName = (typeof PLUGIN_NAMES)[number];
+
+/**
+ * The core plugins: every agent has them, whether it declares them or not (protocol 22).
+ * `nylorun-files` gives every agent its session's files; `nylorun-sandbox` gives an agent with a
+ * computer its workspace tools. An agent may still narrow the sandbox tools it declares.
+ */
+export const CORE_PLUGINS = ["nylorun-files", "nylorun-sandbox"] as const satisfies readonly PluginName[];
+
+/**
+ * Plugin names a stored manifest may still hold, and the plugin each became: `nylorun-artifacts`
+ * is `nylorun-files` since protocol 22. Accepted where a manifest is read, never written.
+ */
+export const LEGACY_PLUGIN_NAMES: Readonly<Record<string, PluginName>> = Object.freeze({ "nylorun-artifacts": "nylorun-files" });
+
+/** nylorun-artifacts' tools before protocol 22, which a stored folder may still turn off: ignored. */
+export const LEGACY_FILE_TOOLS: readonly string[] = Object.freeze(["read_artifact", "save_artifact"]);
 
 /** What runs a plugin tool's calls: the Runtime (`runtime`), the harness, or the sandbox. */
 export type PluginToolEffect = "runtime" | "harness" | "sandbox";
@@ -111,6 +127,21 @@ export interface DeclaredPlugin {
   readonly sha256: string;
   /** `nylorun-sandbox`: the hosts the runtime allows, from `runtime.json`. */
   readonly hosts?: readonly string[];
+}
+
+/**
+ * `declared` with the core plugins every agent has: a legacy name (`LEGACY_PLUGIN_NAMES`) is
+ * dropped for the plugin it became, `nylorun-files` is on with all its tools, and
+ * `nylorun-sandbox` is added with all its tools when the agent did not declare it (an agent that
+ * did keeps the tools it left on, and its hosts). In plugin order.
+ */
+export function withCorePlugins(declared: readonly { readonly name: string; readonly tools: readonly string[]; readonly sha256?: string; readonly hosts?: readonly string[] }[] | undefined): DeclaredPlugin[] {
+  const own = (declared ?? []).filter((plugin): plugin is DeclaredPlugin => isPluginName(plugin.name) && plugin.sha256 !== undefined);
+  const all = (name: PluginName): DeclaredPlugin => ({ name, tools: pluginTools(name), sha256: pluginOf(name).sha256 });
+  const out = own.filter((plugin) => plugin.name !== "nylorun-files");
+  out.push(all("nylorun-files"));
+  if (!out.some((plugin) => plugin.name === "nylorun-sandbox")) out.push(all("nylorun-sandbox"));
+  return PLUGIN_NAMES.flatMap((name) => out.filter((plugin) => plugin.name === name));
 }
 
 /** The tools of `declared` that are on, across every plugin. */

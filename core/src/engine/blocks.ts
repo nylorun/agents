@@ -27,9 +27,9 @@ export const ENGINE_BLOCK_VERSIONS: Readonly<Record<EngineBlockName, number>> = 
   skills: 1,
   sandbox: 1,
   skill_folder: 1,
-  artifacts_save: 1,
+  artifacts_save: 2,
   outputs: 1,
-  artifacts_read: 1,
+  artifacts_read: 2,
   wake: 1,
   triggers: 1,
   memory: 1,
@@ -81,20 +81,19 @@ export function skillFolderNote(skills: readonly { readonly name: string; readon
     .join(", ")}): read them there and run their scripts with bash.`;
 }
 
-/** `artifacts_save`: what `save_artifact` is for. */
+/** `artifacts_save`: what `share_file` is for (protocol 22). */
 export const ARTIFACTS_SAVE_TEXT =
-  "Use save_artifact to hand the user a file you made: a path in the sandbox, or text you pass as content. " +
-  "The user sees it as an artifact of this session and can download it; reply with its name, not its bytes.";
+  "The user sees a file only when you share it with share_file; anything else you write is private scratch. " +
+  "Share the finished file; sharing the same path or name again makes a new version. Name the file in your reply, not its bytes.";
 
-/** `outputs`: the outputs folder, after `artifacts_save` and alone. */
+/** `outputs`: retired with the outputs folder in protocol 22; kept so stored manifests still read. */
 export const OUTPUTS_AFTER_SAVE_TEXT = `Files you write under ${SANDBOX_WORKSPACE}/outputs reach the user too: when your turn ends, they become the session's outputs folder.`;
 export const OUTPUTS_TEXT = `Files you write under ${SANDBOX_WORKSPACE}/outputs reach the user: when your turn ends, they become the session's outputs folder.`;
 
-/** `artifacts_read`: results too large to show, files the tools returned, files of earlier turns. */
+/** `artifacts_read`: results too large to show, files the tools returned, and the user's files. */
 export const ARTIFACTS_READ_TEXT =
-  "A tool result too large to show is saved as an artifact of this session: the result says truncated: true, with its artifactId, its size in bytes and a preview of its start and end. " +
-  "Images and other files a tool returns are saved as artifacts too. Use read_artifact to read more of one, a page at a time, only when the preview is not enough. " +
-  'Files from earlier turns appear as lines like [Uploaded artifact "name" · <artifactId> v<version> · read_artifact to view]: call read_artifact with that artifactId and version only when you need the file again.';
+  "A tool result too large to show, or a file a tool returned, is kept for you: the result says truncated: true, with its fileId and a preview. Use read_result to read more of it only when the preview is not enough. " +
+  'The user\'s files appear as lines like [Input /workspace/inputs/name (type, size)], already in your sandbox, or, without one, [Input "name" · <fileId> v<version> · read_input to view].';
 
 /** `wake`. */
 export const WAKE_TEXT =

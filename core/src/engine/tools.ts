@@ -10,7 +10,7 @@ import { ARTIFACT_NAME_MAX, PLAN_LIMITS, PLAN_STEP_STATES, TRIGGER_DELAY_PATTERN
 import { MEMORY_ROOT } from "../utils/memory.js";
 import { SANDBOX_TOOL_NAMES, SANDBOX_WORKSPACE, type SandboxToolName } from "../utils/sandbox.js";
 import { SKILL_ENTRY } from "../utils/definition-files.js";
-import { READ_ARTIFACT_TOOL, SAVE_ARTIFACT_TOOL } from "../utils/runtime-tools.js";
+import { READ_INPUT_TOOL, READ_RESULT_TOOL, SHARE_FILE_TOOL } from "../utils/runtime-tools.js";
 import { tool } from "../definition/helpers.js";
 import { normalizedSchemasFor } from "../definition/schema.js";
 import { ToolError } from "../definition/tool-error.js";
@@ -217,41 +217,60 @@ export function sandboxTools(
   return tools.filter((item) => names.includes(item.name as SandboxToolName)).map((item) => ({ ...item, target: SANDBOX }));
 }
 
-// --- The artifact tools ----------------------------------------------------------------------
+// --- The file tools (nylorun-files) ----------------------------------------------------------
 
-const SAVE_DESCRIPTION =
-  `Save a file as an artifact of this session, for the user to download. Give path (a file in the sandbox; relative paths resolve under ${SANDBOX_WORKSPACE}) or content (text), not both. ` +
-  "Returns the artifact's id and version. Pass artifactId to save a new version of an artifact you saved before.";
+/** The most paths one `share_file` call shares. */
+export const SHARE_FILE_MAX_PATHS = 20;
 
-const SAVE_SCHEMA: JsonObject = {
-  $schema: SCHEMA,
-  type: "object",
-  properties: {
-    path: { description: "A file in the sandbox.", type: "string", minLength: 1 },
-    content: { description: "Text to save instead of a file.", type: "string" },
-    name: {
-      description: "The artifact's name. Default: the file's name.",
-      type: "string",
-      minLength: 1,
-      maxLength: ARTIFACT_NAME_MAX,
+function shareDescription(sandboxed: boolean): string {
+  return sandboxed
+    ? `Share files with the user: the only way they see a file you made. Give paths (files in the sandbox; relative paths resolve under ${SANDBOX_WORKSPACE}), or content (text) with a name. ` +
+        "Sharing a path you shared before makes a new version of that file. Returns each file's fileId and version."
+    : "Share a file with the user: the only way they see a file you made. Give content (text) and a name. Sharing the same name again makes a new version. Returns the file's fileId and version.";
+}
+
+function shareSchema(sandboxed: boolean): JsonObject {
+  return {
+    $schema: SCHEMA,
+    type: "object",
+    properties: {
+      ...(sandboxed
+        ? {
+            paths: {
+              description: "Files in the sandbox to share.",
+              type: "array",
+              items: { type: "string", minLength: 1 },
+              minItems: 1,
+              maxItems: SHARE_FILE_MAX_PATHS,
+            },
+          }
+        : {}),
+      content: { description: sandboxed ? "Text to share instead of files." : "The text to share.", type: "string" },
+      name: {
+        description: sandboxed ? "The file's name, with content. Default: each file's own name." : "The file's name, e.g. report.md.",
+        type: "string",
+        minLength: 1,
+        maxLength: ARTIFACT_NAME_MAX,
+      },
+      title: { description: "A short title the user sees beside the name, when the name alone doesn't say what it is.", type: "string", minLength: 1, maxLength: 200 },
+      contentType: {
+        description: "The media type, e.g. image/png. Default: from the name's extension.",
+        type: "string",
+        minLength: 1,
+      },
     },
-    contentType: {
-      description: "The media type, e.g. image/png. Default: from the name's extension.",
-      type: "string",
-      minLength: 1,
-    },
-    artifactId: { description: "Save a new version of this artifact.", type: "string", minLength: 1 },
-  },
-  additionalProperties: false,
-};
+    ...(sandboxed ? {} : { required: ["content", "name"] }),
+    additionalProperties: false,
+  };
+}
 
-function readDescription(pageBytes: number, sandboxed: boolean): string {
+function readDescription(tool: "result" | "input", pageBytes: number, sandboxed: boolean): string {
   return (
-    `Read an artifact of this session, such as a tool result marked truncated or a file from an earlier turn. A text file returns up to ${pageBytes} bytes from offset, ` +
-    "with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you." +
-    (sandboxed
-      ? ` Pass path to copy the whole artifact into the sandbox instead (relative paths resolve under ${SANDBOX_WORKSPACE}), for a command to use.`
-      : "")
+    (tool === "result"
+      ? "Read a tool result marked truncated, or a file a tool returned, by its fileId. "
+      : "Read one of the user's files by its fileId. ") +
+    `A text file returns up to ${pageBytes} bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you.` +
+    (sandboxed ? ` Pass path to copy the whole file into the sandbox instead (relative paths resolve under ${SANDBOX_WORKSPACE}), for a command to use.` : "")
   );
 }
 
@@ -260,7 +279,7 @@ function readSchema(pageBytes: number, sandboxed: boolean): JsonObject {
     $schema: SCHEMA,
     type: "object",
     properties: {
-      artifactId: { type: "string", minLength: 1, description: "The artifact to read, e.g. a truncated result's artifactId." },
+      fileId: { type: "string", minLength: 1, description: "The file to read, e.g. a truncated result's fileId." },
       version: {
         description: "The version to read. Default: the latest.",
         type: "integer",
@@ -282,31 +301,45 @@ function readSchema(pageBytes: number, sandboxed: boolean): JsonObject {
       ...(sandboxed
         ? {
             path: {
-              description: "Copy the artifact to this file in the sandbox instead of reading it.",
+              description: "Copy the file to this path in the sandbox instead of reading it.",
               type: "string",
               minLength: 1,
             },
           }
         : {}),
     },
-    required: ["artifactId"],
+    required: ["fileId"],
     additionalProperties: false,
   };
 }
 
-/** `save_artifact` (with `save`) and `read_artifact` (with `read`), which takes `path` with a sandbox. */
-export function artifactTools(
-  offer: { readonly read: boolean; readonly save: boolean; readonly sandboxed: boolean },
+/**
+ * The file tools of `nylorun-files`: `share_file` (`share`; paths with a sandbox, content
+ * always), `read_result` (`read`), and `read_input` (`read`, without a sandbox: with one, the
+ * inputs are in it at `/workspace/inputs`).
+ */
+export function fileTools(
+  offer: { readonly read: boolean; readonly share: boolean; readonly sandboxed: boolean },
   options: { readonly pageBytes: number },
 ): EngineTool[] {
   return [
-    ...(offer.save ? [{ name: SAVE_ARTIFACT_TOOL, description: SAVE_DESCRIPTION, inputSchema: SAVE_SCHEMA, target: HARNESS }] : []),
+    ...(offer.share ? [{ name: SHARE_FILE_TOOL, description: shareDescription(offer.sandboxed), inputSchema: shareSchema(offer.sandboxed), target: HARNESS }] : []),
     ...(offer.read
       ? [
           {
-            name: READ_ARTIFACT_TOOL,
-            description: readDescription(options.pageBytes, offer.sandboxed),
+            name: READ_RESULT_TOOL,
+            description: readDescription("result", options.pageBytes, offer.sandboxed),
             inputSchema: readSchema(options.pageBytes, offer.sandboxed),
+            target: HARNESS,
+          },
+        ]
+      : []),
+    ...(offer.read && !offer.sandboxed
+      ? [
+          {
+            name: READ_INPUT_TOOL,
+            description: readDescription("input", options.pageBytes, false),
+            inputSchema: readSchema(options.pageBytes, false),
             target: HARNESS,
           },
         ]
