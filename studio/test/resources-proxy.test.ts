@@ -56,10 +56,10 @@ test(
           "/v1/sessions/team%2Fa/sandbox/events?from=2",
           "/v1/sessions/team%2Fa/secrets",
           "/v1/agents/triage/versions",
-          "/v1/artifacts?sessionId=s1",
-          "/v1/artifacts/a",
-          "/v1/artifacts/a/versions/3/tree",
-          "/v1/artifacts/a/versions/3/diff?from=2",
+          "/v1/files?sessionId=s1",
+          "/v1/files/a",
+          "/v1/files/a/versions/3/tree",
+          "/v1/files/a/versions/3/diff?from=2",
         ];
         for (const path of reads)
           assert.equal((await fetch(base + path)).status, 200, path);
@@ -73,9 +73,9 @@ test(
           "/v1/sessions/a/sandbox/snapshot",
           "/v1/agent-manifests/triage/versions",
           "/v1/agents/a/memories",
-          "/v1/artifacts/a/versions",
-          "/v1/artifacts/a/versions/0/content",
-          "/v1/artifacts/a/versions/2/files/raw/path",
+          "/v1/files/a/versions",
+          "/v1/files/a/versions/0/content",
+          "/v1/files/a/versions/2/files/raw/path",
         ])
           assert.equal((await fetch(base + path)).status, 404, path);
         for (const method of ["DELETE", "PUT", "POST"])
@@ -116,7 +116,7 @@ test(
         assert.equal(req.headers["if-range"], '"sha"');
         assert.equal(
           req.url,
-          "/v1/artifacts/a/versions/2/files/nested%2Fa.html",
+          "/v1/files/a/versions/2/files/nested%2Fa.html",
         );
         if (req.headers.range === "bytes=99-") {
           res.writeHead(416, { "content-range": "bytes */6" });
@@ -135,7 +135,7 @@ test(
         res.end("c");
       },
       async (base) => {
-        const url = base + "/v1/artifacts/a/versions/2/files/nested%2Fa.html";
+        const url = base + "/v1/files/a/versions/2/files/nested%2Fa.html";
         const response = await fetch(url, {
           headers: { range: "bytes=0-2", "if-range": '"sha"' },
         });
@@ -173,7 +173,7 @@ test(
           let raw = "";
           for await (const chunk of req) raw += chunk;
           bodies.push(JSON.parse(raw));
-          res.end('{"path":"/v1/artifact-links/token"}');
+          res.end('{"path":"/v1/file-links/token"}');
         } else {
           assert.equal(req.headers.authorization, undefined);
           res.writeHead(401, { "content-type": "application/json" });
@@ -181,7 +181,7 @@ test(
         }
       },
       async (base) => {
-        const url = base + "/v1/artifacts/a/links";
+        const url = base + "/v1/files/a/links";
         assert.equal(
           (
             await fetch(url, {
@@ -224,7 +224,7 @@ test(
         assert.deepEqual(bodies, [
           { version: 2, file: "nested/a.html", expiresIn: 60 },
         ]);
-        const expired = await fetch(base + "/v1/artifact-links/token");
+        const expired = await fetch(base + "/v1/file-links/token");
         assert.equal(expired.status, 401);
         assert.equal((await expired.json()).code, "token_expired");
       },
@@ -254,7 +254,7 @@ test("proxied Studio requires a session for metadata and link minting, but accep
       return res.end(
         JSON.stringify({ tenant: { id: "tn_test", name: "Test" } }),
       );
-    if (!path.startsWith("/v1/artifact-links/")) return res.end("{}");
+    if (!path.startsWith("/v1/file-links/")) return res.end("{}");
     seen.push(path);
     assert.equal(req.headers.authorization, undefined);
     if (path.endsWith("/expired")) {
@@ -314,12 +314,12 @@ test("proxied Studio requires a session for metadata and link minting, but accep
     });
   try {
     assert.equal(
-      (await fetchWithHost(base + "/v1/artifacts/a", { headers })).status,
+      (await fetchWithHost(base + "/v1/files/a", { headers })).status,
       401,
     );
     assert.equal(
       (
-        await fetchWithHost(base + "/v1/artifacts/a/links", {
+        await fetchWithHost(base + "/v1/files/a/links", {
           method: "POST",
           headers: {
             ...headers,
@@ -331,29 +331,29 @@ test("proxied Studio requires a session for metadata and link minting, but accep
       ).status,
       401,
     );
-    const download = await fetchWithHost(base + "/v1/artifact-links/valid", {
+    const download = await fetchWithHost(base + "/v1/file-links/valid", {
       headers,
     });
     assert.equal(download.status, 200);
     assert.equal(download.headers.get("content-disposition"), "attachment");
     assert.equal(await download.text(), "<p>Export</p>");
     assert.equal(
-      (await fetchWithHost(base + "/v1/artifact-links/expired", { headers }))
+      (await fetchWithHost(base + "/v1/file-links/expired", { headers }))
         .status,
       401,
     );
     assert.equal(
       (
         await fetchWithHost(
-          base.replace("tn_test", "tn_other") + "/v1/artifact-links/valid",
+          base.replace("tn_test", "tn_other") + "/v1/file-links/valid",
           { headers },
         )
       ).status,
       404,
     );
     assert.deepEqual(seen, [
-      "/v1/artifact-links/valid",
-      "/v1/artifact-links/expired",
+      "/v1/file-links/valid",
+      "/v1/file-links/expired",
     ]);
   } finally {
     await studio.close();

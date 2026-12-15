@@ -146,7 +146,7 @@ options**, folded, hold the rest with their defaults, and their header says them
 
 **Start** sends `PUT /v1/sessions/{id} { agent, keep?, from?, metadata? }` (owner
 `local-developer`; `from` is `{ session, version }`),
-uploads the files into the session (`POST /v1/artifacts?sessionId=`), sends the message as
+uploads the files into the session (`POST /v1/files?sessionId=`), sends the message as
 text and file parts, and opens the session; with no message and no files it opens waiting for
 one. A refusal shows the Runtime's message and its fix, such as a disk version the earlier
 session does not have. A session that opened but whose message was refused stays; **Start**
@@ -184,10 +184,10 @@ The message card's paperclip, a paste or a drop attaches files; each shows as a 
 sent. Any file goes, whatever the active model reads (protocol 15): the agent's
 harness decides how its model sees each one, and tells the model when it cannot read
 one. Studio sends files as they are: it resizes and converts nothing. On **Send** each new file is uploaded into the session
-(`POST /v1/artifacts?name=…&sessionId=…` through the proxy, which checks the session
+(`POST /v1/files?name=…&sessionId=…` through the proxy, which checks the session
 exists, needs a `Content-Length` and streams the bytes, refusing a file over
 `maxUploadBytes` when the Studio server sets one; it has no default, so a file is held only to
-the Tenant's artifact limits, `/v1/tenant/artifacts`), then the message goes as text and file parts
+the Tenant's artifact limits, `/v1/tenant/files`), then the message goes as text and file parts
 (`session.inputParts`). When the message fails, the draft and its chips stay, and a
 resend reuses the files already uploaded. In the chat, a message's files
 show their name, type and an image's thumbnail, and open the artifact.
@@ -335,7 +335,7 @@ and tabs in the URL.
 Artifacts open from where they belong: a session's Files tab, its
 sandbox's Files and Disk tabs; the sidebar has no entry for
 them. `/artifacts` is every artifact the Tenant holds, newest first, 50 at a
-time with **Load more** (`GET /v1/artifacts?limit=50`, Host feature
+time with **Load more** (`GET /v1/files?limit=50`, Host feature
 `artifact-reads`), filtered by kind, session and labels (`?kind=`,
 `?sessionId=`, repeated `?label=key=value`). Each row names its owner: a session
 (linked to it), a sandbox's disk (linked to its session's Disk tab), or

@@ -55,8 +55,9 @@ Groups, each with its own --help:
                 usage | calls | trace | exec | sandbox | secrets
                                       the Tenant's sessions, each on an agent version with a
                                       sandbox and secrets of its own (Runtime API)
-  artifacts     list | get | upload | download | tree | diff | zip | link | rm
-                                      the Tenant's file artifacts (Runtime API)
+  files         list | get | upload | download | tree | diff | zip | link | rm
+                                      sessions' files: inputs given and outputs shared
+                                      (Runtime API)
   tenant        reset | keys | signing-keys | models | usage | calls | budgets | tool-policy |
                 settings | coverage | mcp
                                       the Tenant's settings (Management API, a management key)
@@ -68,7 +69,7 @@ project) the default Tenant; NYLORUN_HOME sets its Host root (default
 ~/.nylorun/tenants/<name>). Without --tenant, NYLORUN_RUNTIME_URL names a remote installation:
 with NYLORUN_MANAGEMENT_KEY for status, doctor sandbox and tenant; with NYLORUN_SERVER_KEY, or an
 identity provider's token in NYLORUN_TOKEN, for apply, agents, sessions and
-artifacts.
+files.
 The Runtime API groups act for a person with --as <subject> [--scope <scope>]...`;
 
 const localUsage = `nylorun local <command>
@@ -214,7 +215,7 @@ async function main() {
     command === "chat" ||
     command === "agents" ||
     command === "sessions" ||
-    command === "artifacts"
+    command === "files"
   ) {
     const group = {
       apply: async () => (await import("./client/apply.js")).applyCommand,
@@ -226,7 +227,7 @@ async function main() {
       chat: async () => (await import("./client/chat.js")).chatCommand,
       agents: async () => (await import("./client/agents.js")).agentsCommand,
       sessions: async () => (await import("./client/sessions.js")).sessionsCommand,
-      artifacts: async () => (await import("./client/artifacts.js")).artifactsCommand,
+      files: async () => (await import("./client/artifacts.js")).filesCommand,
     }[command];
     process.exitCode = await (await group())(defaultStackDeps(env), args);
     return;

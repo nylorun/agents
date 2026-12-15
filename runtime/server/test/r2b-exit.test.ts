@@ -436,7 +436,7 @@ describe("MCP credentials and client, end to end", () => {
     });
     expect(Buffer.byteLength(BIG)).toBeGreaterThan(200 * KiB);
     expect(seen[1]!.payload.preview.startsWith(BIG.slice(0, 3_000))).toBe(true);
-    const content = await fetch(`${runtime.url}/v1/artifacts/${text!.artifactId}/versions/latest/content`, {
+    const content = await fetch(`${runtime.url}/v1/files/${text!.artifactId}/versions/latest/content`, {
       headers: { authorization: `Bearer ${APP}` },
     });
     expect(await content.text()).toBe(BIG);

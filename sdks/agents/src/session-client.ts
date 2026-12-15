@@ -201,7 +201,7 @@ export class AgentsClient {
   get secrets(): SessionSecretsClient {
     return new SessionSecretsClient(this.transport);
   }
-  /** File artifacts: upload, list, download with Range, capability links (protocol 6). */
+  /** Session files (`/v1/files`): inputs and outputs; upload, list, download with Range, capability links. */
   get artifacts(): ArtifactsClient {
     return new ArtifactsClient(this.transport);
   }

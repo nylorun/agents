@@ -233,6 +233,9 @@ export async function commitFolderVersion(
         source: input.source,
         createdAt,
         writeKey: input.writeKey ?? null,
+        path: null,
+        turnId: null,
+        callId: null,
       };
       if (input.artifactId !== undefined) {
         const prior = await t.artifact(input.artifactId, { lock: true });
@@ -255,6 +258,8 @@ export async function commitFolderVersion(
           environmentId: null,
           workspaceId,
           audience: null,
+          role: "output",
+          title: null,
         };
         await t.insertArtifact(row, version);
       }

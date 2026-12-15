@@ -931,11 +931,21 @@ export const artifacts = nylorun.table(
      * Such an artifact is readable by id and never listed.
      */
     audience: text({ enum: ["model"] }),
+    /** A short title the user sees beside the name (`share_file`'s `title`); null for none. */
+    title: text(),
+    /**
+     * What the file is to the session (protocol 22): `input`, what the user gave it (an upload);
+     * `output`, what the agent shared; `record`, what the engine kept for the model
+     * (`audience: model`). Null for a sandbox's disk versions.
+     */
+    role: text({ enum: ["input", "output", "record"] }),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
   (t) => [
     index("artifacts_session").on(t.sessionId, t.createdAt, t.id),
+    // Protocol 22: a session's files newest first by their last version.
+    index("artifacts_session_updated").on(t.sessionId, t.updatedAt, t.id),
     uniqueIndex("artifacts_environment_disk").on(t.environmentId, t.tenantId).where(sql`environment_id IS NOT NULL`),
     index("artifacts_creation_order").on(t.createdAt, t.id),
     index("artifacts_workspace").on(t.workspaceId, t.createdAt, t.id),
@@ -963,6 +973,15 @@ export const artifactVersions = nylorun.table(
      * this version. Null for every other write.
      */
     writeKey: textC(),
+    /**
+     * The sandbox path a version was shared from (`share_file`, protocol 22): a later share of
+     * the same path in the session is a new version of the same file. Null for every other write.
+     */
+    path: text(),
+    /** The turn that wrote the version, for a write a turn made; null for an upload. */
+    turnId: textC(),
+    /** The tool call that wrote the version (its call id), for a tool's write. */
+    callId: textC(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },

@@ -255,7 +255,7 @@ way in. Nothing in the Runtime changes but the URL it names itself by.
 | Optional: answer `/v1/tenant/*` with `403` unless the request comes from your operator networks | Defense in depth for the Management API, on top of the key role |
 | Pass every other header through: `Authorization`, `Nylorun-Protocol`, `Nylorun-Subject`, `Nylorun-Scopes`, and `Origin` | Your app server sets the `Nylorun-*` headers. The Runtime refuses keys sent with an `Origin` |
 | Answer CORS yourself, for your app's origins only, when browsers call the Runtime: preflights (`OPTIONS`) and `Access-Control-Allow-Origin`; allow `Authorization`, `Content-Type`, `Nylorun-Protocol`, `Nylorun-Client` and `Last-Event-ID`, and expose `Retry-After` and `WWW-Authenticate` | The Runtime sends no CORS headers (protocol 7); browsers present a trusted issuer's token |
-| Allow request bodies as large as the Tenant's upload limits: an artifact (`POST /v1/artifacts`, 100 MiB by default, `/v1/tenant/artifacts`) and a skill file (`PUT /v1/files/sha256:…`, 2 GiB by default, `/v1/tenant/skills`). Caddy sets no limit; nginx's `client_max_body_size` is 1 MiB unless you raise it | A smaller limit refuses uploads, and `nylorun apply` and `agents.publish` for an agent with skill files |
+| Allow request bodies as large as the Tenant's upload limits: an artifact (`POST /v1/files`, 100 MiB by default, `/v1/tenant/files`) and a skill file (`PUT /v1/files/sha256:…`, 2 GiB by default, `/v1/tenant/skills`). Caddy sets no limit; nginx's `client_max_body_size` is 1 MiB unless you raise it | A smaller limit refuses uploads, and `nylorun apply` and `agents.publish` for an agent with skill files |
 | Don't buffer responses; allow idle streams | Event streams are long-lived SSE with a keepalive every 15 seconds |
 | Restrict source addresses where you can; rate-limit at the edge | Limits scanning and guessing |
 
@@ -367,7 +367,7 @@ API is on [Sandboxes](../run/sandboxes.md); what follows is what an operator set
 - **Limits**: `limits.artifacts.fileBytes` and `limits.artifacts.totalBytes` cap the artifacts
   of a session and its disk versions, and `limits.skills.totalBytes` the files one skill of an
   agent may hold (checked when the agent is published). Each is at most the Tenant's
-  (`PUT /v1/tenant/artifacts`, `PUT /v1/tenant/skills`; a higher one is `400`), and one left out
+  (`PUT /v1/tenant/files`, `PUT /v1/tenant/skills`; a higher one is `400`), and one left out
   is the Tenant's as it is when checked. The sandbox view's `limits` says what is in force. The
   Tenant holds at most `limits.environments` sandboxes (default 100), set with
   `PUT /v1/tenant/sandbox` (Tenant setting `environments.config`).
@@ -420,7 +420,7 @@ API is on [Sandboxes](../run/sandboxes.md); what follows is what an operator set
   seeded from the version before its next turn (`disk.operation` in the view
   until then). `GET .../versions` lists them, `DELETE .../versions/{n}` deletes
   one, and their trees, files, diffs and zips read through
-  `/v1/artifacts/{artifactId}/versions/{n}/…`. A pod whose volume is lost and
+  `/v1/files/{file}/versions/{n}/…`. A pod whose volume is lost and
   that has a version gets a new volume seeded from the latest one, instead of
   refusing turns until a reset. A snapshot or restore during a turn is
   `409 sandbox_busy`; a version holds at most 200,000 entries and 10 GiB, within
@@ -1709,7 +1709,7 @@ Agent({ id: "triage" }).mcp({
 - **Results.** Our harness stores a result past 32 KiB, and every image, audio or file part of
   one, as a file artifact of the session, and the model gets a preview and the artifact's id. It
   reads on with `read_artifact`, 32 KiB a call. These artifacts count toward the Tenant's artifact
-  limits (`PUT /v1/tenant/artifacts`). An answer past the Runtime limit `toolAnswerBytes`
+  limits (`PUT /v1/tenant/files`). An answer past the Runtime limit `toolAnswerBytes`
   (8 MiB by default, [Runtime limits](#runtime-limits)) is not kept, and the Runtime records no
   outcome past `recordEntryBytes`.
 - **Secrets.** A credential value a server echoes back is replaced with `[redacted]` before the

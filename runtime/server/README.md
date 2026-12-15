@@ -160,11 +160,11 @@ The Host root is `NYLORUN_HOME` or `~/.nylorun` (for a local Tenant,
 | `/v1/tenant/*` Management API routes | management key | Require `Nylorun-Protocol`. An application key, alone or acting for a subject, is `403 key_role_mismatch`; a management key with `Nylorun-Subject` or `Nylorun-Scopes` is `403 subject_invalid` |
 | `PUT /v1/tenant/keys/{keyId}` | management key | Creates application key `keyId` or rotates it, and returns it once; `GET /v1/tenant/keys` lists every key (id, role, when issued, never the keys) and `DELETE` deletes one. `studio`, `bootstrap` and management keys are refused |
 | `PUT /v1/tenant/models/inputs` | management key | What a catalog model reads beyond its catalog's inputs (protocol 12): only inputs in its `addableInputs`; an empty list removes them. `GET /v1/tenant/models` gives each model `inputs` and `addableInputs`. A custom endpoint sets `settings.inputs` on `PUT /v1/tenant/model` (text only by default) |
-| `GET /v1/artifact-links/{token}` | the link itself | A capability link to one artifact version (protocol 6): no credential, no `Nylorun-Protocol`, Range supported; a folder's link opens its zip, or one of its files |
+| `GET /v1/file-links/{token}` | the link itself | A capability link to one artifact version (protocol 6): no credential, no `Nylorun-Protocol`, Range supported; a folder's link opens its zip, or one of its files |
 
 Every route checks `Host` first (`421 host_rejected`) and rejects non-JSON bodies
-with `415 unsupported_media_type`, except an artifact upload (`POST /v1/artifacts`,
-`POST /v1/artifacts/{id}/versions`), whose body is the file in any media type. An `Origin` is `403 origin_rejected` on
+with `415 unsupported_media_type`, except an artifact upload (`POST /v1/files`,
+`POST /v1/files/{id}/versions`), whose body is the file in any media type. An `Origin` is `403 origin_rejected` on
 `/health`, `/ready` and the OpenAPI documents. On `/v1` routes a browser
 presents a trusted issuer's token; keys (application and management)
 are refused from browsers before they are looked up. The Runtime sends no CORS headers, and answers
@@ -198,7 +198,7 @@ token without a route's scope gets `error="insufficient_scope"`, and
 the Admin API, and those old paths answer `404` with no alias; protocol 7 removes subject tokens, the access policy, revocations, browser keys and
 derived principals, whose routes answer `404`; protocol 6 adds file and folder artifacts and message `parts`; at each turn's end
 our harness saves `/workspace/outputs` of the session's sandbox as a version of its
-`outputs` folder (over the artifact seam since protocol 15), read at `/v1/artifacts/{id}/versions/{n|latest}/tree`, `/files/{path}`,
+`outputs` folder (over the artifact seam since protocol 15), read at `/v1/files/{id}/versions/{n|latest}/tree`, `/files/{path}`,
 `/diff?from=` and `/zip`). Clients name no Tenant (since protocol 5). A Tenant that
 could not be opened → opaque `404` with identical body. A path or method no route serves is `404 Route not found`
 once the caller is known.
@@ -370,8 +370,8 @@ reports the range it serves. Under protocol 21:
   running, the sandbox is repointed to the session's version and keeps `/workspace`; a setup
   that differs runs again on it, so setup must be idempotent. Storage is fixed once the sandbox
   has a volume.
-- **Files**: `POST /v1/artifacts?sessionId=` uploads into a session, and `GET
-  /v1/artifacts?sessionId=` lists a session's files, uploads and outputs alike.
+- **Files**: `POST /v1/files?sessionId=` uploads into a session, and `GET
+  /v1/files?sessionId=` lists a session's files, uploads and outputs alike.
 - **Deleting an agent** is refused while a session pins one of its versions (`409 agent_in_use`).
 - **A2A and AG-UI** name an agent: `/v1/a2a/agents/{name}` and `/v1/ag-ui/agents/{name}` (or
   `name@n`, percent-encoded). Each A2A context and AG-UI thread opens a session on it, with a
@@ -407,7 +407,7 @@ from the same index.
 
 ## Artifact pages
 
-Hosts advertising `artifact-reads` accept `GET /v1/artifacts?limit=50`, returning
+Hosts advertising `artifact-reads` accept `GET /v1/files?limit=50`, returning
 `{ artifacts: ArtifactListItem[], nextCursor: string | null }`. An explicit `limit`
 of 1–200 opts into paging; without it the existing `{ artifacts: ArtifactView[] }`
 list remains oldest first. Pages order by `(createdAt DESC, artifactId DESC)` and

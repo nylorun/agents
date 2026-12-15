@@ -334,8 +334,8 @@ export class ManagementClient {
         put: (request) => call("PUT", "/v1/tenant/sandbox", withId(request)),
       },
       artifacts: {
-        get: () => call("GET", "/v1/tenant/artifacts"),
-        put: (request) => call("PUT", "/v1/tenant/artifacts", withId(request)),
+        get: () => call("GET", "/v1/tenant/files"),
+        put: (request) => call("PUT", "/v1/tenant/files", withId(request)),
       },
       skills: {
         get: () => call("GET", "/v1/tenant/skills"),

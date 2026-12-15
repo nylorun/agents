@@ -2388,20 +2388,51 @@ class PostgresTx implements Tx {
     return row;
   }
 
-  async listArtifacts(filter: { sessionId?: string; workspaceId?: string } = {}): Promise<ArtifactRow[]> {
+  async listArtifacts(
+    filter: { sessionId?: string; workspaceId?: string; role?: "input" | "output" } = {},
+  ): Promise<ArtifactRow[]> {
     this.check();
     return this.db
       .select(rowOf(artifacts))
       .from(artifacts)
-      // A file stored only for the model is never listed.
+      // A file stored only for the model is never listed, nor a sandbox's disk versions.
       .where(
         and(
           isNull(artifacts.audience),
+          isNotNull(artifacts.role),
+          filter.role === undefined ? undefined : eq(artifacts.role, filter.role),
           filter.sessionId === undefined ? undefined : eq(artifacts.sessionId, filter.sessionId),
           filter.workspaceId === undefined ? undefined : eq(artifacts.workspaceId, filter.workspaceId),
         ),
       )
-      .orderBy(artifacts.createdAt, artifacts.id);
+      .orderBy(desc(artifacts.updatedAt), desc(artifacts.id));
+  }
+
+  async sharedArtifact(
+    sessionId: string,
+    at: { readonly path: string } | { readonly name: string },
+  ): Promise<ArtifactRow | undefined> {
+    this.check();
+    const [row] = await this.db
+      .select(rowOf(artifacts))
+      .from(artifacts)
+      .innerJoin(
+        artifactVersions,
+        and(eq(artifactVersions.artifactId, artifacts.id), eq(artifactVersions.version, artifacts.latestVersion)),
+      )
+      .where(
+        and(
+          eq(artifacts.sessionId, sessionId),
+          eq(artifacts.role, "output"),
+          eq(artifacts.kind, "file"),
+          "path" in at
+            ? eq(artifactVersions.path, at.path)
+            : and(eq(artifacts.name, at.name), isNull(artifactVersions.path)),
+        ),
+      )
+      .orderBy(desc(artifacts.updatedAt), desc(artifacts.id))
+      .limit(1);
+    return row;
   }
 
   async insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void> {
@@ -2410,7 +2441,7 @@ class PostgresTx implements Tx {
     await this.db.insert(artifactVersions).values(version);
   }
 
-  async insertArtifactVersion(version: ArtifactVersionRow): Promise<void> {
+  async insertArtifactVersion(version: ArtifactVersionRow, title?: string): Promise<void> {
     this.check();
     await this.db.insert(artifactVersions).values(version);
     await this.db
@@ -2419,6 +2450,7 @@ class PostgresTx implements Tx {
         latestVersion: version.version,
         contentType: version.contentType,
         updatedAt: version.createdAt,
+        ...(title === undefined ? {} : { title }),
       })
       .where(eq(artifacts.id, version.artifactId));
   }

@@ -442,19 +442,19 @@ describe("nylorun artifacts", () => {
       updatedAt: "t",
     };
     const deps = await remote((method, path) => {
-      if (method === "POST" && path.startsWith("/v1/artifacts?"))
+      if (method === "POST" && path.startsWith("/v1/files?"))
         return json({ artifact: view, version: { version: 1, size: 5, sha256: "x", contentType: "text/plain", source: "upload", createdAt: "t" } }, 201);
-      if (method === "POST" && path === "/v1/artifacts/a1/links")
-        return json({ token: "tok", path: "/v1/artifact-links/tok", expiresAt: "t", artifactId: "a1", version: 1 }, 201);
-      if (method === "GET" && path === "/v1/artifacts/a1/versions/latest/content")
+      if (method === "POST" && path === "/v1/files/a1/links")
+        return json({ token: "tok", path: "/v1/file-links/tok", expiresAt: "t", artifactId: "a1", version: 1 }, 201);
+      if (method === "GET" && path === "/v1/files/a1/versions/latest/content")
         return new Response("hello", { headers: { "content-type": "text/plain" } });
       return undefined;
     });
     expect(await artifactsCommand(deps, ["upload", join(dir, "brief.txt"), "--session", "s1", "--label", "kind=brief"])).toBe(0);
-    expect(calls(deps)[0]).toBe("POST /v1/artifacts?name=brief.txt&sessionId=s1&label=kind%3Dbrief");
+    expect(calls(deps)[0]).toBe("POST /v1/files?name=brief.txt&sessionId=s1&label=kind%3Dbrief");
     expect(deps.lines).toEqual(["a1"]);
     expect(await artifactsCommand(deps, ["link", "a1", "--expires-in", "60"])).toBe(0);
-    expect(deps.lines.at(-1)).toMatch(/^http:\/\/runtime\.test\/v1\/artifact-links\/tok/);
+    expect(deps.lines.at(-1)).toMatch(/^http:\/\/runtime\.test\/v1\/file-links\/tok/);
     const output = join(dir, "copy.txt");
     expect(await artifactsCommand(deps, ["download", "a1", "--output", output])).toBe(0);
     expect(await readFile(output, "utf8")).toBe("hello");

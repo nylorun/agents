@@ -469,7 +469,7 @@ Puts disk version `version` (or `latest`) back. The pod gets a new volume seeded
 GET /v1/sessions/{sessionId}/sandbox/versions
 ```
 
-Newest first. Read a version's tree, files, diff and zip through `/v1/artifacts/{artifactId}/versions/{version}/…`, or start a new session's disk from one (`PUT /v1/sessions/{id}` with `from`).
+Newest first. Read a version's tree, files, diff and zip through `/v1/files/{file}/versions/{version}/…`, or start a new session's disk from one (`PUT /v1/sessions/{id}` with `from`).
 
 <a id="delete-a-sessions-disk-version"></a>
 
@@ -618,25 +618,25 @@ Files and folders agents and people produce, versioned, with short-lived capabil
 
 | Operation | Method and path |
 | --- | --- |
-| [List artifacts](#list-artifacts) | `GET /v1/artifacts` |
-| [Upload a file as a new artifact](#upload-a-file-as-a-new-artifact) | `POST /v1/artifacts` |
-| [Get an artifact](#get-an-artifact) | `GET /v1/artifacts/{artifactId}` |
-| [Delete an artifact](#delete-an-artifact) | `DELETE /v1/artifacts/{artifactId}` |
-| [Upload a new version of an artifact](#upload-a-new-version-of-an-artifact) | `POST /v1/artifacts/{artifactId}/versions` |
-| [Download a version of an artifact](#download-a-version-of-an-artifact) | `GET /v1/artifacts/{artifactId}/versions/{version}/content` |
-| [List a folder version's files](#list-a-folder-versions-files) | `GET /v1/artifacts/{artifactId}/versions/{version}/tree` |
-| [Download one file of a folder version](#download-one-file-of-a-folder-version) | `GET /v1/artifacts/{artifactId}/versions/{version}/files/{path}` |
-| [Compare two folder versions](#compare-two-folder-versions) | `GET /v1/artifacts/{artifactId}/versions/{version}/diff` |
-| [Download a folder version as a zip](#download-a-folder-version-as-a-zip) | `GET /v1/artifacts/{artifactId}/versions/{version}/zip` |
-| [Mint a capability link](#mint-a-capability-link) | `POST /v1/artifacts/{artifactId}/links` |
-| [Open a capability link](#open-a-capability-link) | `GET /v1/artifact-links/{token}` |
+| [List artifacts](#list-artifacts) | `GET /v1/files` |
+| [Upload a file as a new artifact](#upload-a-file-as-a-new-artifact) | `POST /v1/files` |
+| [Get an artifact](#get-an-artifact) | `GET /v1/files/{file}` |
+| [Delete an artifact](#delete-an-artifact) | `DELETE /v1/files/{file}` |
+| [Upload a new version of an artifact](#upload-a-new-version-of-an-artifact) | `POST /v1/files/{file}/versions` |
+| [Download a version of an artifact](#download-a-version-of-an-artifact) | `GET /v1/files/{file}/versions/{version}/content` |
+| [List a folder version's files](#list-a-folder-versions-files) | `GET /v1/files/{file}/versions/{version}/tree` |
+| [Download one file of a folder version](#download-one-file-of-a-folder-version) | `GET /v1/files/{file}/versions/{version}/files/{path}` |
+| [Compare two folder versions](#compare-two-folder-versions) | `GET /v1/files/{file}/versions/{version}/diff` |
+| [Download a folder version as a zip](#download-a-folder-version-as-a-zip) | `GET /v1/files/{file}/versions/{version}/zip` |
+| [Mint a capability link](#mint-a-capability-link) | `POST /v1/files/{file}/links` |
+| [Open a capability link](#open-a-capability-link) | `GET /v1/file-links/{token}` |
 
 <a id="list-artifacts"></a>
 
 ### List artifacts
 
 ```http
-GET /v1/artifacts
+GET /v1/files
 ```
 
 Without limit, the existing metadata list, oldest first. Explicit limit (1–200) opts into metadata pages ordered by creation time and artifact ID descending, with an opaque nextCursor bound to the Tenant and filters. sessionId selects only that session's artifacts, excluding Tenant-owned artifacts.
@@ -646,7 +646,7 @@ Without limit, the existing metadata list, oldest first. Explicit limit (1–200
 ### Upload a file as a new artifact
 
 ```http
-POST /v1/artifacts
+POST /v1/files
 ```
 
 Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`).
@@ -656,7 +656,7 @@ Streams the body to the Object store in one request, up to the Tenant's per-file
 ### Get an artifact
 
 ```http
-GET /v1/artifacts/{artifactId}
+GET /v1/files/{file}
 ```
 
 Its metadata and every version, oldest first.
@@ -666,7 +666,7 @@ Its metadata and every version, oldest first.
 ### Delete an artifact
 
 ```http
-DELETE /v1/artifacts/{artifactId}
+DELETE /v1/files/{file}
 ```
 
 Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history.
@@ -676,7 +676,7 @@ Deletes every version and its bytes; its links stop working. A session's artifac
 ### Upload a new version of an artifact
 
 ```http
-POST /v1/artifacts/{artifactId}/versions
+POST /v1/files/{file}/versions
 ```
 
 Streams the body as the artifact's next version, with the same limits as a new artifact.
@@ -686,7 +686,7 @@ Streams the body as the artifact's next version, with the same limits as a new a
 ### Download a version of an artifact
 
 ```http
-GET /v1/artifacts/{artifactId}/versions/{version}/content
+GET /v1/files/{file}/versions/{version}/content
 ```
 
 Streams the bytes through the Runtime. One `Range: bytes=…` gives `206` with `Content-Range`; several ranges give the whole file.
@@ -696,7 +696,7 @@ Streams the bytes through the Runtime. One `Range: bytes=…` gives `206` with `
 ### List a folder version's files
 
 ```http
-GET /v1/artifacts/{artifactId}/versions/{version}/tree
+GET /v1/files/{file}/versions/{version}/tree
 ```
 
 The folder version's manifest: every file's path, size, SHA-256 and media type, sorted by path.
@@ -706,7 +706,7 @@ The folder version's manifest: every file's path, size, SHA-256 and media type, 
 ### Download one file of a folder version
 
 ```http
-GET /v1/artifacts/{artifactId}/versions/{version}/files/{path}
+GET /v1/files/{file}/versions/{version}/files/{path}
 ```
 
 Streams the file at `path` (its path in the folder, with `/` percent-encoded as `%2F`) through the Runtime, with Range as for a file artifact.
@@ -716,7 +716,7 @@ Streams the file at `path` (its path in the folder, with `/` percent-encoded as 
 ### Compare two folder versions
 
 ```http
-GET /v1/artifacts/{artifactId}/versions/{version}/diff
+GET /v1/files/{file}/versions/{version}/diff
 ```
 
 The files added, removed and changed from version `from` (default: the one before) to this one.
@@ -726,7 +726,7 @@ The files added, removed and changed from version `from` (default: the one befor
 ### Download a folder version as a zip
 
 ```http
-GET /v1/artifacts/{artifactId}/versions/{version}/zip
+GET /v1/files/{file}/versions/{version}/zip
 ```
 
 Streams the folder's files as one zip archive (deflated, UTF-8 names), read from the Object store as it goes.
@@ -736,7 +736,7 @@ Streams the folder's files as one zip archive (deflated, UTF-8 names), read from
 ### Mint a capability link
 
 ```http
-POST /v1/artifacts/{artifactId}/links
+POST /v1/files/{file}/links
 ```
 
 A short-lived path that downloads one version, with Range, with no other credential: for `<img>` tags, UIs and sharing.
@@ -746,7 +746,7 @@ A short-lived path that downloads one version, with Range, with no other credent
 ### Open a capability link
 
 ```http
-GET /v1/artifact-links/{token}
+GET /v1/file-links/{token}
 ```
 
 Downloads the version the link names, with Range, until it expires (`401 token_expired`): a file, a folder's file, or a folder's zip.

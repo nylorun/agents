@@ -92,7 +92,7 @@ async function settled(sessionId: string): Promise<void> {
 }
 
 async function upload(sessionId: string, name: string): Promise<string> {
-  const uploaded = await call("POST", `/v1/artifacts?name=${name}&sessionId=${sessionId}`, "hello", {
+  const uploaded = await call("POST", `/v1/files?name=${name}&sessionId=${sessionId}`, "hello", {
     "content-type": "text/plain",
   });
   expect(uploaded.status, JSON.stringify(uploaded.body)).toBe(201);
@@ -161,7 +161,7 @@ describe("DELETE /v1/sessions/{id}", { timeout: 60_000 }, () => {
       expect(deleted).toEqual({ status: 200, body: { id: "s1", deleted: true, sandboxDeleted: true } });
       expect((await call("GET", "/v1/sessions/s1")).status).toBe(404);
       expect((await call("GET", "/v1/sessions/s1/items")).status).toBe(404);
-      expect((await call("GET", `/v1/artifacts/${artifact}`)).status).toBe(404);
+      expect((await call("GET", `/v1/files/${artifact}`)).status).toBe(404);
       // Its sandbox went with it.
       expect((await call("GET", "/v1/sessions/s1/sandbox")).status).toBe(404);
       await store.tx(async (t) => {

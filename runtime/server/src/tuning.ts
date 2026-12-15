@@ -639,10 +639,6 @@ export const HostTuningSchema = z
           minPreviewBytes: positiveInt(),
           entryEnvelopeBytes: positiveInt(),
         }),
-        outputs: enginePart({
-          dir: z.string().startsWith("/"),
-          maxBytes: positiveInt(),
-        }),
       })
       .prefault({}),
   })

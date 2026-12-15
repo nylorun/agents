@@ -1,13 +1,14 @@
 /**
- * Artifacts (protocol 6): `client.artifacts`. A file is uploaded in one streamed request and
- * kept as an artifact with numbered versions; a session's artifacts appear in its history as
- * `artifact.*` events. Download through the Runtime (with Range), or mint a capability link: a
- * short-lived URL that needs no credential, for `<img>` tags and sharing. A message names an
- * artifact in a file part (`session.inputParts`), and the model reads it.
+ * Session files (`/v1/files`, protocol 22): `client.artifacts`. A session's files are its inputs
+ * (files uploaded for it, `role: "input"`) and its outputs (files the agent shared with
+ * `share_file`, `role: "output"`), each with numbered versions, newest first by their last
+ * version; they appear in its history as `file.*` events. A file is uploaded in one streamed
+ * request. Download through the Runtime (with Range), or mint a capability link: a short-lived URL
+ * that needs no credential, for `<img>` tags and sharing. A message names a file in a file part
+ * (`session.inputParts`), and the model reads it.
  *
- * Folders: at the end of each turn the Runtime exports `/workspace/outputs` of the
- * session's sandbox as a version of its `outputs` folder. Read one as a tree, one file by path,
- * a diff between versions or a zip.
+ * Folders (a sandbox's disk versions) read as a tree, one file by path, a diff between versions
+ * or a zip.
  *
  * Acting for a person (`client.as`, or a trusted issuer's token), only the artifacts of their own sessions.
  */
@@ -39,8 +40,10 @@ export interface UploadArtifactOptions {
 }
 
 export interface ArtifactPageOptions {
-  /** Only this session's artifacts; excludes Tenant-owned artifacts. */
+  /** Only this session's files; excludes Tenant-owned files. */
   readonly sessionId?: string;
+  /** Only inputs or only outputs (protocol 22). */
+  readonly role?: "input" | "output";
   readonly kind?: ArtifactKind;
   /** Every label must match exactly. */
   readonly labels?: Readonly<Record<string, string>>;
@@ -82,7 +85,7 @@ export class ArtifactsClient {
   }
 
   /**
-   * Uploads a file as a new artifact (`POST /v1/artifacts`), in one streamed request. A file past
+   * Uploads a file as a new artifact (`POST /v1/files`), in one streamed request. A file past
    * the Tenant's per-file limit, or past its total, is refused with `413 limit_exceeded`.
    */
   upload(body: ArtifactBody, options: UploadArtifactOptions): Promise<UploadArtifactResponse> {
@@ -91,7 +94,7 @@ export class ArtifactsClient {
     for (const [key, value] of Object.entries(options.labels ?? {}))
       query.append("label", `${key}=${value}`);
     return this.send(
-      `/v1/artifacts?${query}`,
+      `/v1/files?${query}`,
       body,
       contentTypeOf(body, options.contentType),
       options.signal,
@@ -105,7 +108,7 @@ export class ArtifactsClient {
     options: { contentType?: string; signal?: AbortSignal } = {},
   ): Promise<UploadArtifactResponse> {
     return this.send(
-      `/v1/artifacts/${segment(artifactId)}/versions`,
+      `/v1/files/${segment(artifactId)}/versions`,
       body,
       contentTypeOf(body, options.contentType),
       options.signal,
@@ -113,16 +116,18 @@ export class ArtifactsClient {
   }
 
   /**
-   * The artifacts of one session, or of every session this client reaches; oldest first.
+   * The files of one session, or of every session this client reaches; newest first by their
+   * last version. `role` keeps only inputs or only outputs.
    */
   async list(
-    options: { sessionId?: string; signal?: AbortSignal } = {},
+    options: { sessionId?: string; role?: "input" | "output"; signal?: AbortSignal } = {},
   ): Promise<ArtifactView[]> {
     const search = new URLSearchParams();
     if (options.sessionId !== undefined) search.set("sessionId", options.sessionId);
+    if (options.role !== undefined) search.set("role", options.role);
     const query = search.size === 0 ? "" : `?${search}`;
     const reply = await this.transport.json<{ artifacts: ArtifactView[] }>(
-      `/v1/artifacts${query}`,
+      `/v1/files${query}`,
       "GET",
       undefined,
       options.signal,
@@ -136,17 +141,18 @@ export class ArtifactsClient {
     const query = new URLSearchParams({ limit: String(options.limit ?? 50) });
     if (options.cursor !== undefined) query.set("cursor", options.cursor);
     if (options.sessionId !== undefined) query.set("sessionId", options.sessionId);
+    if (options.role !== undefined) query.set("role", options.role);
     if (options.kind !== undefined) query.set("kind", options.kind);
     for (const [key, value] of Object.entries(options.labels ?? {}))
       query.append("label", `${key}=${value}`);
     return ArtifactPageSchema.parse(
-      await this.transport.json(`/v1/artifacts?${query}`, "GET", undefined, options.signal),
+      await this.transport.json(`/v1/files?${query}`, "GET", undefined, options.signal),
     );
   }
 
   /** The artifact, with every version. */
   get(artifactId: string, options: { signal?: AbortSignal } = {}): Promise<ArtifactView> {
-    return this.transport.json(`/v1/artifacts/${segment(artifactId)}`, "GET", undefined, options.signal);
+    return this.transport.json(`/v1/files/${segment(artifactId)}`, "GET", undefined, options.signal);
   }
 
   /**
@@ -164,7 +170,7 @@ export class ArtifactsClient {
   ): Promise<Response> {
     const range = options.range;
     return this.transport.request(
-      `/v1/artifacts/${segment(artifactId)}/versions/${options.version ?? "latest"}/content`,
+      `/v1/files/${segment(artifactId)}/versions/${options.version ?? "latest"}/content`,
       {
         method: "GET",
         ...(range ? { headers: { range: `bytes=${range.start}-${range.end ?? ""}` } } : {}),
@@ -183,7 +189,7 @@ export class ArtifactsClient {
     options: { version?: number; expiresIn?: number; file?: string; signal?: AbortSignal } = {},
   ): Promise<ArtifactLinkWithUrl> {
     const link = await this.transport.json<ArtifactLink>(
-      `/v1/artifacts/${segment(artifactId)}/links`,
+      `/v1/files/${segment(artifactId)}/links`,
       "POST",
       {
         ...(options.version === undefined ? {} : { version: options.version }),
@@ -256,11 +262,11 @@ export class ArtifactsClient {
   }
 
   private versionPath(artifactId: string, version: number | undefined): string {
-    return `/v1/artifacts/${segment(artifactId)}/versions/${version ?? "latest"}`;
+    return `/v1/files/${segment(artifactId)}/versions/${version ?? "latest"}`;
   }
 
   /** Deletes the artifact, every version and its bytes; its links stop working. */
   delete(artifactId: string, options: { signal?: AbortSignal } = {}): Promise<DeleteArtifactResponse> {
-    return this.transport.json(`/v1/artifacts/${segment(artifactId)}`, "DELETE", undefined, options.signal);
+    return this.transport.json(`/v1/files/${segment(artifactId)}`, "DELETE", undefined, options.signal);
   }
 }

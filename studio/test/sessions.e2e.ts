@@ -399,7 +399,7 @@ async function fakeRuntime(sessionReads = false, sessionModel = false) {
       });
     }
     if (path === "/v1/sessions") return send(200, { sessions: [...sessions.keys()].map(summary) });
-    if (req.method === "POST" && path === "/v1/artifacts") {
+    if (req.method === "POST" && path === "/v1/files") {
       const params = new URLSearchParams(query);
       const contentType = req.headers["content-type"] ?? "";
       uploads.push({ query, contentType, length: req.headers["content-length"] ?? "", bytes });

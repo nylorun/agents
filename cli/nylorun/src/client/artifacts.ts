@@ -1,5 +1,5 @@
 /**
- * `nylorun artifacts`: the Tenant's file artifacts (`/v1/artifacts`, Runtime API): upload a file
+ * `nylorun files`: sessions' files (`/v1/files`, Runtime API): upload a file
  * (to name in a message with `sessions send --file`), list, download, browse a folder artifact
  * (a session sandbox's disk versions), share a version with a capability link, and delete.
  */
@@ -24,12 +24,13 @@ import {
   usageError,
 } from "./runtime.js";
 
-export const artifactsUsage = `nylorun artifacts <command>
+export const filesUsage = `nylorun files <command>
 
-The Tenant's file artifacts, through the Runtime API with an application key (or NYLORUN_TOKEN).
+Sessions' files (inputs given, outputs shared), through the Runtime API with an application key
+(or NYLORUN_TOKEN).
 
-  list [--session <id>] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
-                                      newest first: id, kind, name, latest version, owner
+  list [--session <id>] [--role input|output] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
+                                      newest first: id, role, kind, name, latest version, owner
   get <id>                            the artifact and its versions, as JSON
   upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]...
                                       upload a file as a new artifact (--to <id>: as its next
@@ -48,14 +49,17 @@ The Tenant's file artifacts, through the Runtime API with an application key (or
 ${runtimeFlagsUsage}`;
 
 async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts list [--session <id>] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]";
+  const usage =
+    "nylorun files list [--session <id>] [--role input|output] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]";
   const flags = parseFlags(
     args,
-    { booleans: ["--json"], values: ["--session", "--limit", "--cursor"], lists: ["--label"] },
+    { booleans: ["--json"], values: ["--session", "--role", "--limit", "--cursor"], lists: ["--label"] },
     usage,
   );
   positional(flags, 0, usage);
   const sessionId = flags.values.get("--session");
+  const role = flags.values.get("--role");
+  if (role !== undefined && role !== "input" && role !== "output") throw usageError(usage);
   const cursor = flags.values.get("--cursor");
   const limit = integerFlag(flags, "--limit");
   const labels = labelsOf(flags);
@@ -63,6 +67,7 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
   const page = await runtimeCall(() =>
     client.artifacts.page({
       ...(sessionId ? { sessionId } : {}),
+      ...(role ? { role } : {}),
       ...(labels ? { labels } : {}),
       ...(limit === undefined ? {} : { limit }),
       ...(cursor ? { cursor } : {}),
@@ -72,12 +77,13 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
     printJson(deps, page);
     return 0;
   }
-  if (page.artifacts.length === 0) deps.out("No artifacts.");
+  if (page.artifacts.length === 0) deps.out("No files.");
   else
     printTable(deps, [
-      ["ID", "KIND", "NAME", "VERSION", "OWNER"],
+      ["ID", "ROLE", "KIND", "NAME", "VERSION", "OWNER"],
       ...page.artifacts.map((item) => [
         item.artifactId,
+        item.role ?? "-",
         item.kind,
         item.name,
         String(item.latestVersion),
@@ -93,7 +99,7 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
 }
 
 async function get(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts get <id>";
+  const usage = "nylorun files get <id>";
   const flags = parseFlags(args, {}, usage);
   const [id] = positional(flags, 1, usage);
   const { client } = await runtimeClient(deps, flags);
@@ -103,7 +109,7 @@ async function get(deps: StackDeps, args: readonly string[]): Promise<number> {
 
 async function upload(deps: StackDeps, args: readonly string[]): Promise<number> {
   const usage =
-    "nylorun artifacts upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]";
+    "nylorun files upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]";
   const flags = parseFlags(
     args,
     { values: ["--name", "--content-type", "--session", "--to"], lists: ["--label"] },
@@ -143,7 +149,7 @@ async function save(response: Response, output: string | undefined): Promise<voi
 }
 
 async function download(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts download <id> [--version <n>] [--output <file>]";
+  const usage = "nylorun files download <id> [--version <n>] [--output <file>]";
   const flags = parseFlags(args, { values: ["--version", "--output"] }, usage);
   const [id] = positional(flags, 1, usage);
   const version = integerFlag(flags, "--version");
@@ -156,7 +162,7 @@ async function download(deps: StackDeps, args: readonly string[]): Promise<numbe
 }
 
 async function tree(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts tree <id> [--version <n>]";
+  const usage = "nylorun files tree <id> [--version <n>]";
   const flags = parseFlags(args, { values: ["--version"] }, usage);
   const [id] = positional(flags, 1, usage);
   const version = integerFlag(flags, "--version");
@@ -166,7 +172,7 @@ async function tree(deps: StackDeps, args: readonly string[]): Promise<number> {
 }
 
 async function diff(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts diff <id> [--version <n>] [--from <n>]";
+  const usage = "nylorun files diff <id> [--version <n>] [--from <n>]";
   const flags = parseFlags(args, { values: ["--version", "--from"] }, usage);
   const [id] = positional(flags, 1, usage);
   const version = integerFlag(flags, "--version");
@@ -185,7 +191,7 @@ async function diff(deps: StackDeps, args: readonly string[]): Promise<number> {
 }
 
 async function zip(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts zip <id> [--version <n>] --output <file>";
+  const usage = "nylorun files zip <id> [--version <n>] --output <file>";
   const flags = parseFlags(args, { values: ["--version", "--output"] }, usage);
   const [id] = positional(flags, 1, usage);
   const output = flags.values.get("--output");
@@ -198,7 +204,7 @@ async function zip(deps: StackDeps, args: readonly string[]): Promise<number> {
 }
 
 async function link(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts link <id> [--version <n>] [--expires-in <s>] [--file <path>]";
+  const usage = "nylorun files link <id> [--version <n>] [--expires-in <s>] [--file <path>]";
   const flags = parseFlags(args, { values: ["--version", "--expires-in", "--file"] }, usage);
   const [id] = positional(flags, 1, usage);
   const version = integerFlag(flags, "--version");
@@ -218,7 +224,7 @@ async function link(deps: StackDeps, args: readonly string[]): Promise<number> {
 }
 
 async function rm(deps: StackDeps, args: readonly string[]): Promise<number> {
-  const usage = "nylorun artifacts rm <id>";
+  const usage = "nylorun files rm <id>";
   const flags = parseFlags(args, {}, usage);
   const [id] = positional(flags, 1, usage);
   const { client } = await runtimeClient(deps, flags);
@@ -241,15 +247,15 @@ const COMMANDS: Record<string, (deps: StackDeps, args: readonly string[]) => Pro
   delete: rm,
 };
 
-/** `nylorun artifacts <command> ...` */
-export async function artifactsCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
+/** `nylorun files <command> ...` */
+export async function filesCommand(deps: StackDeps, args: readonly string[]): Promise<number> {
   const [sub, ...rest] = args;
   if (sub === "--help" || sub === "-h") {
-    deps.out(artifactsUsage);
+    deps.out(filesUsage);
     return 0;
   }
   const command = sub !== undefined && Object.hasOwn(COMMANDS, sub) ? COMMANDS[sub] : undefined;
-  if (!command) throw usageError(sub ? `Unknown artifacts command ${sub}.\n${artifactsUsage}` : artifactsUsage);
+  if (!command) throw usageError(sub ? `Unknown files command ${sub}.\n${filesUsage}` : filesUsage);
   return command(deps, rest);
 }
 

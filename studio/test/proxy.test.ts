@@ -553,7 +553,7 @@ test("proxy streams a same-origin attachment upload into a session that exists, 
       await once(studio, "listening");
       const address = studio.address();
       assert.ok(address && typeof address === "object");
-      const base = `http://127.0.0.1:${address.port}/_studio/runtime/v1/artifacts`;
+      const base = `http://127.0.0.1:${address.port}/_studio/runtime/v1/files`;
       const post = (query: string, body: BodyInit, headers: Record<string, string> = {}) =>
         fetch(`${base}${query}`, { method: "POST", headers: { origin, ...headers }, body });
       try {
@@ -565,7 +565,7 @@ test("proxy streams a same-origin attachment upload into a session that exists, 
         assert.equal(uploaded.status, 201);
         assert.deepEqual(
           seen.map((s) => s.line),
-          ["GET /v1/sessions/s1", "POST /v1/artifacts?name=chart.png&sessionId=s1"],
+          ["GET /v1/sessions/s1", "POST /v1/files?name=chart.png&sessionId=s1"],
           "only name and sessionId reach the Runtime",
         );
         const forwarded = seen[1]!;

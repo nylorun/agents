@@ -207,7 +207,7 @@ const largest = (recorded: readonly LiveEvent[]) =>
   );
 
 async function download(artifactId: string): Promise<Buffer> {
-  const response = await fetch(`${runtime.url}/v1/artifacts/${artifactId}/versions/latest/content`, {
+  const response = await fetch(`${runtime.url}/v1/files/${artifactId}/versions/latest/content`, {
     headers: { authorization: `Bearer ${APP}` },
   });
   expect(response.status).toBe(200);
@@ -478,8 +478,8 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   }
 
   it("reads a Tenant-wide artifact the session's messages named, at a version", async () => {
-    const notes = await upload("/v1/artifacts?name=notes.txt", "first", "text/plain");
-    await upload(`/v1/artifacts/${notes}/versions`, "second", "text/plain");
+    const notes = await upload("/v1/files?name=notes.txt", "first", "text/plain");
+    await upload(`/v1/files/${notes}/versions`, "second", "text/plain");
     await client.createSession({ id: "named-1", agent: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-1", [notes], { artifactId: notes, version: 1 })).payload).toMatchObject({
       artifactId: notes,
@@ -496,7 +496,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
 
   it("refuses a file of a type the turn's model does not read (protocol 15)", async () => {
     await client.createSession({ id: "named-3", agent: "plain", ownerUserId: "u:ada" });
-    const pdf = await upload("/v1/artifacts?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
+    const pdf = await upload("/v1/files?name=own.pdf&sessionId=named-3", "%PDF-1.4", "application/pdf");
     // Our engine decides by the model descriptor: none here, so text and images only.
     expect((await turn("named-3", [], { artifactId: pdf })).payload).toEqual({
       kind: "failed",
@@ -506,7 +506,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
   });
 
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
-    const notes = await upload("/v1/artifacts?name=brief.md", "# Brief", "text/markdown");
+    const notes = await upload("/v1/files?name=brief.md", "# Brief", "text/markdown");
     await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
     // The model reads it once more with read_artifact; the turn's calls carry it inlined inside the user message.
     expect((await turn("named-4", [notes], { artifactId: notes })).payload).toMatchObject({ content: "# Brief" });
@@ -519,7 +519,7 @@ describe("read_artifact and the files of messages (protocol 12)", () => {
 describe("when the artifact cannot be stored", () => {
   it("keeps the preview, says the rest was dropped, and stays under the cap", async () => {
     const limits = (body: unknown) =>
-      fetch(`${runtime.url}/v1/tenant/artifacts`, {
+      fetch(`${runtime.url}/v1/tenant/files`, {
         method: "PUT",
         headers: { ...runtime.managementHeaders(), "content-type": "application/json" },
         body: JSON.stringify(body),

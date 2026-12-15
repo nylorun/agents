@@ -605,7 +605,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         manifest: { manifestSchemaVersion: 7, id: "analyst-box", instructions: ["Analyse the data."] },
         manifestHash: "h",
       });
-    if (path === "/v1/artifacts" && url.searchParams.has("limit")) {
+    if (path === "/v1/files" && url.searchParams.has("limit")) {
       // Newest first; page 2 holds the oldest. Filters as the Runtime applies them.
       const sessionFilter = url.searchParams.get("sessionId");
       const kindFilter = url.searchParams.get("kind");
@@ -627,7 +627,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         nextCursor: !second && all.length > 3 ? "artifacts2" : null,
       });
     }
-    if (path === "/v1/artifacts")
+    if (path === "/v1/files")
       return send(200, {
         // A session's: the resource session's report and outputs.
         artifacts: (url.searchParams.has("sessionId") && url.searchParams.get("sessionId") !== SESSION
@@ -635,11 +635,11 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
           : [file, folder]
         ).map(({ versions: _, ...a }) => a),
       });
-    if (path === "/v1/artifacts/a-report") return send(200, file);
-    if (path === "/v1/artifacts/a-disk") return send(200, disk);
-    if (path === `/v1/artifacts/${INPUT_ARTIFACT}`) return send(200, input);
-    if (path === "/v1/artifacts/a-folder") return send(200, folder);
-    if (path === "/v1/artifacts/a-slow") {
+    if (path === "/v1/files/a-report") return send(200, file);
+    if (path === "/v1/files/a-disk") return send(200, disk);
+    if (path === `/v1/files/${INPUT_ARTIFACT}`) return send(200, input);
+    if (path === "/v1/files/a-folder") return send(200, folder);
+    if (path === "/v1/files/a-slow") {
       setTimeout(() => {
         if (!res.destroyed)
           send(200, { ...file, artifactId: "a-slow", name: "Stale report" });
@@ -649,7 +649,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
     if (/^\/v1\/artifacts\/(a-report|a-folder)\/links$/.test(path)) {
       const body = JSON.parse(raw);
       return send(200, {
-        path: `/v1/artifact-links/v${body.version}`,
+        path: `/v1/file-links/v${body.version}`,
         artifactId: path.split("/")[3],
         version: body.version,
         expiresAt: time,
@@ -682,7 +682,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
       res.writeHead(200, { "content-type": "text/html" });
       return res.end(path.includes("/versions/1/") ? html : text);
     }
-    if (path.startsWith("/v1/artifacts/"))
+    if (path.startsWith("/v1/files/"))
       return send(404, { code: "not_found", message: "Artifact not found" });
     if (path === "/v1/tenant/limits" && req.method === "PUT") {
       limitOverrides = JSON.parse(raw).limits ?? {};
@@ -709,7 +709,7 @@ export async function resourceRuntime({ artifactReads = true } = {}) {
         cluster: null,
       });
     }
-    if (path === "/v1/tenant/artifacts")
+    if (path === "/v1/tenant/files")
       return send(200, { limits: { fileBytes: 100 * MiB, totalBytes: 10 * 1024 * MiB }, usedBytes: 12 * MiB });
     if (path === "/v1/tenant/skills") return send(200, { limits: { totalBytes: 2 * 1024 * MiB } });
     if (path === "/v1/tenant/usage") {

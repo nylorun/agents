@@ -260,6 +260,10 @@ export function createArtifactSeam(ctx: TenantContext): ArtifactSeam {
       turnId: scope.turnId,
       ...(begun.callId === undefined ? {} : { callId: begun.callId }),
       writeKey,
+      // A file the agent shares (not a record for its model) versions by its path or name.
+      ...(params.audience === undefined ? { share: true } : {}),
+      ...(params.path === undefined ? {} : { path: params.path }),
+      ...(params.title === undefined ? {} : { title: params.title }),
     };
     // Our engine saves into its own session only: the session's owner reaches it.
     const access = { owner: begun.owner };

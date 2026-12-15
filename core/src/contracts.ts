@@ -972,7 +972,7 @@ export const AgentManifestRefSchema = z
 
 /**
  * What an Environment's artifacts, its sessions' skills and its disk versions may hold: part of
- * its manifest, fixed for its life. Each limit left out is the Tenant's (`/v1/tenant/artifacts`,
+ * its manifest, fixed for its life. Each limit left out is the Tenant's (`/v1/tenant/files`,
  * `/v1/tenant/skills`, `/v1/tenant/limits`) as it is when the limit is checked, and none may be
  * above the Tenant's.
  */
@@ -1221,7 +1221,7 @@ export const SandboxDiskVersionsSchema = z
   .object({
     /** The session that owns the sandbox. */
     sessionId: z.string(),
-    /** The folder artifact that holds them (read trees, files and diffs through `/v1/artifacts`). */
+    /** The folder artifact that holds them (read trees, files and diffs through `/v1/files`). */
     artifactId: z.string().nullable(),
     latest: z.number().int().positive().nullable(),
     versions: z.array(
@@ -4442,7 +4442,7 @@ export const TranscriptUpdatedPayloadSchema = z
 
 /**
  * Where an artifact version's bytes came from: a client's upload, a harness over the artifact
- * seam (our engine's `save_artifact`, its tool results and its outputs folder), an Environment's
+ * seam (our engine's `share_file` and its tool results; its outputs folder before protocol 22), an Environment's
  * disk version (`snapshot`), or core's turn-end export of a sandbox's outputs, which versions
  * before protocol 15 name (`export`).
  */
@@ -4463,6 +4463,13 @@ export type ArtifactAudience = z.infer<typeof ArtifactAudienceSchema>;
 export const ArtifactKindSchema = z.enum(["file", "folder"]);
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 /**
+ * What a file is to its session (protocol 22): `input`, a file the user gave it (an upload);
+ * `output`, a file the agent shared (`share_file`); `record`, a file the engine kept for its
+ * model (a tool result too large to show), readable by id and never listed.
+ */
+export const FileRoleSchema = z.enum(["input", "output", "record"]);
+export type FileRole = z.infer<typeof FileRoleSchema>;
+/**
  * `file.created` and `file.version_created` (protocol 6): a file or folder artifact of the
  * session, or a new version of one, committed. Ids, sizes and hashes, never bytes. A folder's
  * `size` is the sum of its files' and its `sha256` is its manifest's.
@@ -4479,8 +4486,14 @@ export const ArtifactVersionPayloadSchema = z
     source: ArtifactSourceSchema,
     /** `model`: stored only for the model to see; absent for an output. */
     audience: ArtifactAudienceSchema.optional(),
-    /** The tool call that saved it (`save_artifact`), when our engine did. */
+    /** The tool call that shared it (`share_file`), when our engine did. */
     callId: z.string().optional(),
+    /** `input` (given to the session), `output` (shared by its agent) or `record` (protocol 22). */
+    role: FileRoleSchema.optional(),
+    /** A title the agent gave it with `share_file`. */
+    title: z.string().optional(),
+    /** The sandbox path it was shared from. */
+    path: z.string().optional(),
     /** A folder's number of files. */
     fileCount: z.number().int().nonnegative().optional(),
     /**
@@ -6214,9 +6227,16 @@ export const ArtifactVersionViewSchema = z
     contentType: z.string(),
     source: ArtifactSourceSchema,
     createdAt: z.string(),
+    /** The sandbox path it was shared from (`share_file`, protocol 22); absent otherwise. */
+    path: z.string().optional(),
+    /** The turn that wrote it; absent for an upload. */
+    turnId: z.string().optional(),
+    /** The tool call that wrote it (its call id); absent when no tool did. */
+    callId: z.string().optional(),
   })
   .strict();
 export type ArtifactVersionView = z.infer<typeof ArtifactVersionViewSchema>;
+
 
 /**
  * An artifact: an id, a name and numbered versions, its bytes in the Object store. A file's
@@ -6242,9 +6262,13 @@ export const ArtifactViewSchema = z
      * never in a list of artifacts. Absent for every other artifact.
      */
     audience: ArtifactAudienceSchema.optional(),
+    /** What it is to its session (protocol 22); absent for a sandbox's disk versions. */
+    role: FileRoleSchema.optional(),
+    /** A short title the user sees beside the name; absent for none. */
+    title: z.string().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
-    /** Every version, oldest first (`GET /v1/artifacts/{id}` only). */
+    /** Every version, oldest first (`GET /v1/files/{file}` only). */
     versions: z.array(ArtifactVersionViewSchema).optional(),
   })
   .strict();
@@ -6286,7 +6310,7 @@ export const DeleteArtifactResponseSchema = z
   .strict();
 export type DeleteArtifactResponse = z.infer<typeof DeleteArtifactResponseSchema>;
 
-/** `POST /v1/artifacts/{id}/links`: a capability link to one version. */
+/** `POST /v1/files/{id}/links`: a capability link to one version. */
 export const CreateArtifactLinkRequestSchema = z
   .object({
     requestId: RequestIdSchema.optional(),
@@ -6306,7 +6330,7 @@ export type CreateArtifactLinkRequest = z.infer<typeof CreateArtifactLinkRequest
 /** A capability link: `GET` its path on the Runtime with no credential, until it expires. */
 export const ArtifactLinkSchema = z
   .object({
-    /** `/v1/artifact-links/<token>`, on the Runtime that minted it. */
+    /** `/v1/file-links/<token>`, on the Runtime that minted it. */
     path: z.string(),
     artifactId: z.string(),
     version: z.number().int().positive(),
@@ -6367,7 +6391,7 @@ export const FolderManifestSchema = z
   .strict();
 export type FolderManifest = z.infer<typeof FolderManifestSchema>;
 
-/** `GET /v1/artifacts/{id}/versions/{n|latest}/tree`: a folder version's files. */
+/** `GET /v1/files/{id}/versions/{n|latest}/tree`: a folder version's files. */
 export const ArtifactTreeSchema = z
   .object({
     artifactId: z.string(),
@@ -6378,7 +6402,7 @@ export const ArtifactTreeSchema = z
   .strict();
 export type ArtifactTree = z.infer<typeof ArtifactTreeSchema>;
 
-/** `GET /v1/artifacts/{id}/versions/{n|latest}/diff?from=m`: what changed between two versions. */
+/** `GET /v1/files/{id}/versions/{n|latest}/diff?from=m`: what changed between two versions. */
 export const ArtifactDiffSchema = z
   .object({
     artifactId: z.string(),
@@ -6412,7 +6436,7 @@ export const TenantArtifactsConfigSchema = z
   })
   .strict();
 export type TenantArtifactsConfig = z.infer<typeof TenantArtifactsConfigSchema>;
-/** `PUT /v1/tenant/artifacts`: replaces the Tenant's artifact configuration. */
+/** `PUT /v1/tenant/files`: replaces the Tenant's artifact configuration. */
 export const PutTenantArtifactsRequestSchema = TenantArtifactsConfigSchema.extend({
   requestId: RequestIdSchema.optional(),
 }).strict();

@@ -67,7 +67,7 @@ Management keys are issued on the Tenant's machine only:
 | `admin.mcp` | `preview({ url, type?, name?, session? })` | `POST /v1/tenant/mcp/preview` |
 | `admin.toolPolicy` | `get()`, `put({ rules })`: which MCP tool calls run, wait for a person (`ask`) or are refused (`deny`) | `/v1/tenant/tool-policy` |
 | `admin.signingKeys` | `list()`, `rotate({ force? })`, `revoke(kid)` | `/v1/tenant/signing-keys…` |
-| `admin.settings` | `sandbox.get()`, `sandbox.put(request)`, `artifacts.get()`, `artifacts.put(request)`, `skills.get()`, `skills.put(request)`, `limits.get()`, `limits.put(request)` | `/v1/tenant/sandbox`, `/v1/tenant/artifacts`, `/v1/tenant/skills`, `/v1/tenant/limits` |
+| `admin.settings` | `sandbox.get()`, `sandbox.put(request)`, `artifacts.get()`, `artifacts.put(request)`, `skills.get()`, `skills.put(request)`, `limits.get()`, `limits.put(request)` | `/v1/tenant/sandbox`, `/v1/tenant/files`, `/v1/tenant/skills`, `/v1/tenant/limits` |
 
 A request body's `requestId` is optional: the client makes one.
 

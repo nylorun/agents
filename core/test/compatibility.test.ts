@@ -170,7 +170,7 @@ describe("Wave 0 schemas", () => {
 
 describe("checkCompatibility", () => {
   it("serves protocol 22 clients only; they require session files, session sandboxes and pinned sessions", () => {
-    // Protocol 22 moved /v1/artifacts to /v1/files: it is not additive.
+    // Protocol 22 moved /v1/files to /v1/files: it is not additive.
     expect(PROTOCOL_VERSION).toBe(22);
     expect(HOST_PROTOCOL).toMatchObject({ min: 22, max: 22 });
     // Protocol 8 clients require the Management API (key roles); protocol 9 clients the OAuth

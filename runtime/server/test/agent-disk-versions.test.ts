@@ -98,15 +98,15 @@ describe("disk versions of a session's pod sandbox", { timeout: 60_000 }, () => 
     expect(versions.body).toMatchObject({ sessionId: "disk-disk-a", artifactId: first.body.artifactId, latest: 2 });
     expect(versions.body.versions.map((v: { version: number }) => v.version)).toEqual([2, 1]);
     // The artifact names the sandbox whose disk it holds, also in artifact pages.
-    const artifact = await call("GET", `/v1/artifacts/${first.body.artifactId}`);
+    const artifact = await call("GET", `/v1/files/${first.body.artifactId}`);
     expect(artifact.body).toMatchObject({ sandboxId: sandboxIds.get("disk/a"), name: "disk", kind: "folder" });
     expect(artifact.body.agentId).toBeUndefined();
     expect(artifact.body.sessionId).toBeUndefined();
-    const page = await call("GET", "/v1/artifacts?limit=200");
+    const page = await call("GET", "/v1/files?limit=200");
     expect(page.body.artifacts.find((a: { artifactId: string }) => a.artifactId === first.body.artifactId))
       .toMatchObject({ sandboxId: sandboxIds.get("disk/a") });
     // A version reads as any folder artifact's.
-    const tree = await call("GET", `/v1/artifacts/${first.body.artifactId}/versions/1/tree`);
+    const tree = await call("GET", `/v1/files/${first.body.artifactId}/versions/1/tree`);
     expect(tree.status).toBe(200);
     expect(JSON.stringify(tree.body)).toContain("workspace/app/src/main.ts");
 
@@ -196,8 +196,8 @@ describe("disk versions of a session's pod sandbox", { timeout: 60_000 }, () => 
     expect((await call("POST", `${path("disk/a")}/restore`, { version: 1 })).status).toBe(404);
     expect((await call("DELETE", `${path("disk/a")}/versions/x`)).status).toBe(400);
     const { artifactId } = (await call("GET", `${path("disk/a")}/versions`)).body;
-    expect((await call("DELETE", `/v1/artifacts/${artifactId}`)).status).toBe(409);
+    expect((await call("DELETE", `/v1/files/${artifactId}`)).status).toBe(409);
     expect((await call("DELETE", "/v1/sessions/disk-disk-a")).body).toMatchObject({ deleted: true, sandboxDeleted: true });
-    expect((await call("GET", `/v1/artifacts/${artifactId}`)).status).toBe(404);
+    expect((await call("GET", `/v1/files/${artifactId}`)).status).toBe(404);
   });
 });

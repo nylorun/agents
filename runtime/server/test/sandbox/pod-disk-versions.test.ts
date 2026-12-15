@@ -209,7 +209,7 @@ describe("disk versions of a pod sandbox", { timeout: 90_000 }, () => {
       const snapshot = await call("POST", `${path("disk/pod")}/snapshot`);
       expect(snapshot.status, JSON.stringify(snapshot.body)).toBe(201);
       expect(snapshot.body).toMatchObject({ version: 1, files: 3, unchanged: false });
-      const tree = JSON.stringify((await call("GET", `/v1/artifacts/${snapshot.body.artifactId}/versions/1/tree`)).body);
+      const tree = JSON.stringify((await call("GET", `/v1/files/${snapshot.body.artifactId}/versions/1/tree`)).body);
       expect(tree).toContain("workspace/from-pod.txt");
       expect(tree).toContain("harness/codex/state.json");
       for (const own of ["volume-id", "sandboxes"]) expect(tree).not.toContain(`harness/${own}`);

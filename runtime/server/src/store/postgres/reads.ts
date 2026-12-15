@@ -8,6 +8,7 @@ import {
   exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lt,
   ne,
@@ -269,25 +270,28 @@ export function createPostgresReadStore(source: PostgresClient, tenantId: string
                 ? undefined
                 : eq(artifacts.sessionId, filters.sessionId),
               filters.kind === undefined ? undefined : eq(artifacts.kind, filters.kind),
-              // A file stored only for the model is never listed.
+              filters.role === undefined ? undefined : eq(artifacts.role, filters.role),
+              // A file stored only for the model is never listed, nor a sandbox's disk versions.
               isNull(artifacts.audience),
+              isNotNull(artifacts.role),
               // Labels are a flat string map serialized by JSON.stringify. Match its exact
               // key/value pair: jsonb rejects NUL/unpaired surrogate escapes labels may hold.
               ...Object.entries(filters.labels).map(
                 ([k, v]) =>
                   sql`strpos(${artifacts.labelsJson}, ${JSON.stringify(k) + ":" + JSON.stringify(v)}) > 0`,
               ),
-              key ? sql`(${artifacts.createdAt}, ${artifacts.id}) < (${key[0]}, ${key[1]})` : undefined,
+              key ? sql`(${artifacts.updatedAt}, ${artifacts.id}) < (${key[0]}, ${key[1]})` : undefined,
             ),
           )
-          .orderBy(desc(artifacts.createdAt), desc(artifacts.id))
+          // Newest first by their last version (protocol 22).
+          .orderBy(desc(artifacts.updatedAt), desc(artifacts.id))
           .limit(page.limit + 1);
         const items = rows.slice(0, page.limit);
         const last = items.at(-1);
         return {
           artifacts: items.map((row) => artifactView(row)),
           nextCursor:
-            rows.length > page.limit && last ? cursor.encode([last.createdAt, last.id]) : null,
+            rows.length > page.limit && last ? cursor.encode([last.updatedAt, last.id]) : null,
         };
       }),
     sessions: (filters, page, access) =>

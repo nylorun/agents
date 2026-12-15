@@ -3,7 +3,7 @@ import type { ComposerAttachment } from "@/attachments";
 
 /**
  * Sends a message to a session (protocol 12, 15): each attached file is uploaded into the session
- * once (`POST /v1/artifacts?sessionId=`), then the message goes as text, or as text and file
+ * once (`POST /v1/files?sessionId=`), then the message goes as text, or as text and file
  * parts. `mark` records each upload on its attachment, so a resend after a refusal names the
  * artifacts already uploaded; a failed upload is marked and thrown.
  */

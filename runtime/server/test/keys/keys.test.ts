@@ -134,14 +134,14 @@ describe("the Tenant API through the keys service", () => {
     const jwks = await call(runtime, "GET", "/v1/access/jwks");
     expect(jwks.status).toBe(200);
     expect(jwks.body.keys).toHaveLength(2);
-    const uploaded = await fetch(`${runtime.url}/v1/artifacts?name=notes.txt`, {
+    const uploaded = await fetch(`${runtime.url}/v1/files?name=notes.txt`, {
       method: "POST",
       headers: { ...headers, "content-type": "text/plain" },
       body: "hello",
     });
     expect(uploaded.status, await uploaded.clone().text()).toBe(201);
     const { artifact } = (await uploaded.json()) as { artifact: { artifactId: string } };
-    const minted = await call(runtime, "POST", `/v1/artifacts/${artifact.artifactId}/links`, {
+    const minted = await call(runtime, "POST", `/v1/files/${artifact.artifactId}/links`, {
       expiresIn: 60,
     });
     expect(minted.status).toBe(200);

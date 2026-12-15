@@ -22,8 +22,8 @@ import { hostTuning } from "../tuning.js";
 
 /** The audience of every capability link. */
 export const ARTIFACT_LINK_AUDIENCE = "nylorun-artifact";
-/** Where a capability link is served: `GET /v1/artifact-links/<token>`. */
-export const ARTIFACT_LINK_PATH = "/v1/artifact-links";
+/** Where a capability link is served: `GET /v1/file-links/<token>`. */
+export const ARTIFACT_LINK_PATH = "/v1/file-links";
 
 export interface MintedArtifactLink {
   path: string;

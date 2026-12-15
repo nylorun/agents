@@ -17,7 +17,7 @@ const operation = (method: string, path: string) =>
   (document.paths?.[path] as Record<string, any> | undefined)?.[method];
 
 it("documents opt-in artifact pages and legacy metadata with the same artifact access", () => {
-  const op = operation("get", "/v1/artifacts");
+  const op = operation("get", "/v1/files");
   const parameters = Object.fromEntries(
     op.parameters
       .filter((p: { in: string }) => p.in === "query")

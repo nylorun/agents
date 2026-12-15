@@ -34,7 +34,7 @@ const bytes = (n: number) =>
 /**
  * A session's disk versions (Host feature `environment-disk-versions`): keep one between turns
  * (the toolbar's ⋯), and from each row's ⋯ browse its files, put it back or delete it. The
- * versions are versions of one folder artifact its sandbox owns, read through `/v1/artifacts`;
+ * versions are versions of one folder artifact its sandbox owns, read through `/v1/files`;
  * a row opens it in the artifact inspector on the right.
  */
 export function SandboxDisk({

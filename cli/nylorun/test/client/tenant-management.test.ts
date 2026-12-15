@@ -72,9 +72,9 @@ function route(url: string, init?: RequestInit): Response | undefined {
     return json({ rules: body.rules, updatedAt: "2026-10-14T01:00:00.000Z" });
   if (method === "GET" && path === "/v1/tenant/sandbox") return json({ preference: "auto", backend: null });
   if (method === "PUT" && path === "/v1/tenant/sandbox") return json({ preference: "auto", backend: null, put: body });
-  if (method === "GET" && path === "/v1/tenant/artifacts")
+  if (method === "GET" && path === "/v1/tenant/files")
     return json({ limits: { fileBytes: 100, totalBytes: 1000 }, usedBytes: 5 });
-  if (method === "PUT" && path === "/v1/tenant/artifacts")
+  if (method === "PUT" && path === "/v1/tenant/files")
     return json({ limits: body.limits, usedBytes: 5 });
   if (method === "GET" && path === "/v1/tenant/skills") return json({ limits: { totalBytes: 2048 } });
   if (method === "PUT" && path === "/v1/tenant/skills") return json({ limits: body.limits });
@@ -257,7 +257,7 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
       "GET /v1/tenant/budgets",
       "GET /v1/tenant/tool-policy",
       "GET /v1/tenant/sandbox",
-      "GET /v1/tenant/artifacts",
+      "GET /v1/tenant/files",
       "GET /v1/tenant/skills",
       "GET /v1/tenant/limits",
     ]);
@@ -295,7 +295,7 @@ describe("nylorun tenant budgets, tool-policy and settings", () => {
     expect(puts.map((r) => `${r.method} ${r.path}`)).toEqual([
       "PUT /v1/tenant/budgets",
       "PUT /v1/tenant/tool-policy",
-      "PUT /v1/tenant/artifacts",
+      "PUT /v1/tenant/files",
       "PUT /v1/tenant/sandbox",
       "PUT /v1/tenant/skills",
       "PUT /v1/tenant/limits",

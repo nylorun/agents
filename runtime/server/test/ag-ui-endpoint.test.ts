@@ -206,7 +206,7 @@ const withParts = (threadId: string, messageId: string, content: unknown[]) => (
 /** The artifacts of a thread's session, as the application sees them. */
 async function artifactsOf(subject: string, threadId: string) {
   const id = sessionIdFor(subject, "bot", threadId);
-  return (await tenant.call("GET", `/v1/artifacts?sessionId=${encodeURIComponent(id)}`)).body
+  return (await tenant.call("GET", `/v1/files?sessionId=${encodeURIComponent(id)}`)).body
     .artifacts as { artifactId: string; name: string; contentType: string }[];
 }
 

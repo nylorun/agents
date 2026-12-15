@@ -60,7 +60,7 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}) {
   return { rt, client, ids };
 }
 async function get(rt: Runtime, query: string, headers = rt.headers()) {
-  return fetch(`${rt.url}/v1/artifacts${query ? `?${query}` : ""}`, {
+  return fetch(`${rt.url}/v1/files${query ? `?${query}` : ""}`, {
     headers,
   });
 }

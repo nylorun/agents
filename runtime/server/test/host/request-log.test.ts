@@ -26,7 +26,7 @@ let rt: EphemeralRuntime;
 const lines: string[] = [];
 
 const app = {
-  "nylorun-protocol": "21",
+  "nylorun-protocol": "22",
   authorization: `Bearer ${APPLICATION_KEY}`,
 };
 
@@ -85,10 +85,10 @@ it("logs each request's outcome as recorded", async () => {
     body: "x",
   });
   await fetch(`${rt.url}/v1/agents`, { headers: { ...app, "nylorun-protocol": "1" } });
-  await fetch(`${rt.url}/v1/agents`, { headers: { "nylorun-protocol": "21" } });
+  await fetch(`${rt.url}/v1/agents`, { headers: { "nylorun-protocol": "22" } });
   // A client naming another Tenant: the opaque 404, without the id it named.
   await fetch(`${rt.url}/v1/agents`, {
-    headers: { ...app, "nylorun-protocol": "21", "nylorun-tenant": `tn_${"0".repeat(22)}dead` },
+    headers: { ...app, "nylorun-protocol": "22", "nylorun-tenant": `tn_${"0".repeat(22)}dead` },
   });
   await fetch(`${rt.url}/v1/agents`, { headers: app });
   await fetch(`${rt.url}/v1/sessions/s1?cursor=secret-query`, { headers: app });
@@ -98,7 +98,7 @@ it("logs each request's outcome as recorded", async () => {
   });
   // The Admin API is gone (protocol 8): the admin key is an unknown key there, as anywhere.
   await fetch(`${rt.url}/v1/admin/status`, {
-    headers: { "nylorun-protocol": "21", authorization: `Bearer ${ADMIN_KEY}` },
+    headers: { "nylorun-protocol": "22", authorization: `Bearer ${ADMIN_KEY}` },
   });
   const stream = new AbortController();
   const events = await fetch(`${rt.url}/v1/sessions/s1/events`, {

@@ -1251,15 +1251,24 @@ export interface Tx {
   artifact(id: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
   /** The folder artifact that holds Environment `environmentId`'s disk versions. */
   diskArtifact(environmentId: string, options?: { lock?: boolean }): Promise<ArtifactRow | undefined>;
-  /** Artifacts by creation time, then id: those of one session when `sessionId` is given. */
-  listArtifacts(filter?: { sessionId?: string; workspaceId?: string }): Promise<ArtifactRow[]>;
+  /**
+   * A session's files and the Tenant's (inputs and outputs, never records or disk versions),
+   * newest first by their last version (protocol 22): those of one session when `sessionId` is
+   * given.
+   */
+  listArtifacts(filter?: { sessionId?: string; workspaceId?: string; role?: "input" | "output" }): Promise<ArtifactRow[]>;
+  /**
+   * The session's output a share versions (protocol 22): the one whose latest version came from
+   * `path`, or, for `name`, the one of that name whose latest version came from no path.
+   */
+  sharedArtifact(sessionId: string, at: { readonly path: string } | { readonly name: string }): Promise<ArtifactRow | undefined>;
   /** Writes a new artifact with its first version. Rejects on a duplicate id. */
   insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void>;
   /**
    * Adds the next version of a locked artifact and makes it the latest (its content type and
-   * `updatedAt` follow the version).
+   * `updatedAt` follow the version, and its title when one is given).
    */
-  insertArtifactVersion(version: ArtifactVersionRow): Promise<void>;
+  insertArtifactVersion(version: ArtifactVersionRow, title?: string): Promise<void>;
   /** One version, or every version oldest first. */
   artifactVersion(artifactId: string, version: number): Promise<ArtifactVersionRow | undefined>;
   artifactVersions(artifactId: string): Promise<ArtifactVersionRow[]>;

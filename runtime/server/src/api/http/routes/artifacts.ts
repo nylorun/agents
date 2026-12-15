@@ -1,9 +1,11 @@
 /**
- * Artifacts (`/v1/artifacts/**`, protocol 6): upload a file in one streamed request (a new
- * artifact, or a new version of one), list and read them, download a version with HTTP Range
- * through the Runtime, mint a capability link, and delete. `GET /v1/artifact-links/{token}`
+ * Files (`/v1/files/{file}/**`, protocol 22; `/v1/files` before): upload a file in one
+ * streamed request (a new file, or a new version of one), list and read them, download a version
+ * with HTTP Range through the Runtime, mint a capability link, and delete. A session's files are
+ * its inputs (uploads) and outputs (what `share_file` shared). `GET /v1/file-links/{token}`
  * opens a capability link with no other credential and no `Nylorun-Protocol`. The Tenant's
- * limits are `GET`/`PUT /v1/tenant/artifacts`.
+ * limits are `GET`/`PUT /v1/tenant/files`. `PUT`/`HEAD /v1/files/{file}` are definition files
+ * (`files.ts`), addressed by `sha256:`.
  *
  * Folders come from turn-end exports: a version's tree, one file by path (with Range), a
  * diff between two versions and a streamed zip. A folder's capability link opens its zip, or
@@ -84,7 +86,7 @@ const LINK: RouteAccess = {
   anonymous: true,
   unversioned: true,
 };
-/** The Tenant's artifact limits: a Management API route (`/v1/tenant/artifacts`). */
+/** The Tenant's file limits: a Management API route (`/v1/tenant/files`). */
 const SETTINGS: RouteAccess = { credentials: ["management"], scopes: "never" };
 
 const json = (schema: z.ZodType, description: string) => ({
@@ -112,8 +114,12 @@ const ranged = {
   206: fileContent("The bytes the `Range` header asked for"),
   416: { description: "The `Range` starts past the end of the file" },
 };
-const artifactId = z.object({ artifactId: z.string() });
+const fileParam = z.object({ file: z.string().meta({ description: "The file's id" }) });
 const versionParam = z.object({
+  file: z.string().meta({ description: "The file's id" }),
+  version: z.string().meta({ description: "A version number, or `latest`" }),
+});
+const a2aVersionParam = z.object({
   artifactId: z.string(),
   version: z.string().meta({ description: "A version number, or `latest`" }),
 });
@@ -127,6 +133,9 @@ const artifactPageQuery = pageQuery
       description: "Only artifacts belonging to this session; excludes Tenant-owned artifacts",
     }),
     kind: ArtifactKindSchema.optional(),
+    role: z.enum(["input", "output"]).optional().meta({
+      description: "Only the session's inputs (files given to it) or only its outputs (files it shared)",
+    }),
     label: labelQuery,
   })
   .strict();
@@ -339,9 +348,9 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     UPLOAD,
     {
       method: "post",
-      path: "/v1/artifacts",
-      tags: ["Artifacts"],
-      summary: "Upload a file as a new artifact",
+      path: "/v1/files",
+      tags: ["Files"],
+      summary: "Upload a file",
       description:
         "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `file.created`.",
       request: {
@@ -387,12 +396,12 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     UPLOAD,
     {
       method: "post",
-      path: "/v1/artifacts/{artifactId}/versions",
-      tags: ["Artifacts"],
-      summary: "Upload a new version of an artifact",
+      path: "/v1/files/{file}/versions",
+      tags: ["Files"],
+      summary: "Upload a new version of a file",
       description:
         "Streams the body as the artifact's next version, with the same limits as a new artifact. A session's artifact gets `file.version_created` in its history.",
-      request: { params: artifactId, body: fileBody },
+      request: { params: fileParam, body: fileBody },
       responses: {
         201: json(UploadArtifactResponse, "The artifact and the version the upload created"),
         413: { description: "Larger than the per-file limit, or past the Tenant's total (`limit_exceeded`)" },
@@ -404,7 +413,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const uploaded = await uploadArtifact(
         c.env.tenant,
         {
-          artifactId: c.req.param("artifactId")!,
+          artifactId: c.req.param("file")!,
           ...(contentType === undefined ? {} : { contentType }),
           ...(declaredLength(request) === undefined ? {} : { declaredBytes: declaredLength(request)! }),
           source: "upload",
@@ -422,12 +431,12 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts",
-      tags: ["Artifacts"],
-      summary: "List artifacts",
+      path: "/v1/files",
+      tags: ["Files"],
+      summary: "List files",
       description:
-        "Without limit, the existing metadata list, oldest first. Explicit limit (1–200) opts into metadata pages ordered by creation time and artifact ID descending, with an opaque nextCursor bound to the Tenant and filters. " +
-        "sessionId selects only that session's artifacts, excluding Tenant-owned artifacts. Paged reads support kind and repeated label=key=value equality filters. " +
+        "Inputs and outputs, newest first by their last version. Without limit, one list; an explicit limit (1–200) opts into pages ordered by last update and file ID descending, with an opaque nextCursor bound to the Tenant and filters. " +
+        "sessionId selects only that session's files, excluding Tenant-owned files. role selects only inputs or only outputs. Paged reads also support kind and repeated label=key=value equality filters. Files stored only for the model (records) are never listed. " +
         "An application key as itself sees all artifacts, including Tenant-owned; a caller acting for a person sees only their sessions' artifacts of allowed agents. Authorization is checked on every page. " +
         "Newer inserts appear on a fresh traversal, not in pages already passed.",
       request: {
@@ -439,6 +448,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     },
     async (c) => {
       const sessionId = c.req.query("sessionId");
+      const role = c.req.query("role");
+      if (role !== undefined && role !== "input" && role !== "output") return fail(400, "role must be input or output");
       if (c.req.query("limit") !== undefined) {
         const { limit: asked, cursor, kind } = parseQuery(pageQueryOf, c.req.query());
         if (asked === undefined) return fail(400, "Pagination requires limit");
@@ -449,6 +460,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
             {
               sessionId,
               kind,
+              ...(role === undefined ? {} : { role }),
               labels: labelsOf(c.req.queries("label")) ?? {},
             },
             { limit, cursor },
@@ -460,7 +472,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
         200,
         await listArtifacts(
           c.env.tenant,
-          sessionId === undefined ? {} : { sessionId },
+          { ...(sessionId === undefined ? {} : { sessionId }), ...(role === undefined ? {} : { role }) },
           accessOf(c.get("scope")),
         ),
       );
@@ -472,17 +484,17 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}",
-      tags: ["Artifacts"],
-      summary: "Get an artifact",
+      path: "/v1/files/{file}",
+      tags: ["Files"],
+      summary: "Get a file",
       description: "Its metadata and every version, oldest first.",
-      request: { params: artifactId },
+      request: { params: fileParam },
       responses: { 200: json(ArtifactView, "The artifact") },
     },
     async (c) =>
       jsonResponse(
         200,
-        await getArtifact(c.env.tenant, c.req.param("artifactId")!, accessOf(c.get("scope"))),
+        await getArtifact(c.env.tenant, c.req.param("file")!, accessOf(c.get("scope"))),
       ),
   );
 
@@ -491,9 +503,9 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}/versions/{version}/content",
-      tags: ["Artifacts"],
-      summary: "Download a version of an artifact",
+      path: "/v1/files/{file}/versions/{version}/content",
+      tags: ["Files"],
+      summary: "Download a version of a file",
       description:
         "Streams the bytes through the Runtime. One `Range: bytes=…` gives `206` with `Content-Range`; several ranges give the whole file. A folder is a `400`: read its tree, its files or its zip.",
       request: { params: versionParam },
@@ -503,7 +515,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const ctx = c.env.tenant;
       const { artifact, version } = await artifactContent(
         ctx,
-        c.req.param("artifactId")!,
+        c.req.param("file")!,
         versionNumber(c.req.param("version")),
         accessOf(c.get("scope")),
       );
@@ -516,8 +528,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}/versions/{version}/tree",
-      tags: ["Artifacts"],
+      path: "/v1/files/{file}/versions/{version}/tree",
+      tags: ["Files"],
       summary: "List a folder version's files",
       description:
         "The folder version's manifest: every file's path, size, SHA-256 and media type, sorted by path. A file artifact is a `400`.",
@@ -527,7 +539,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const { artifact, version, manifest } = await folderContent(
         c.env.tenant,
-        c.req.param("artifactId")!,
+        c.req.param("file")!,
         versionNumber(c.req.param("version")),
         accessOf(c.get("scope")),
       );
@@ -544,8 +556,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}/versions/{version}/files/{path}",
-      tags: ["Artifacts"],
+      path: "/v1/files/{file}/versions/{version}/files/{path}",
+      tags: ["Files"],
       summary: "Download one file of a folder version",
       description:
         "Streams the file at `path` (its path in the folder, with `/` percent-encoded as `%2F`) through the Runtime, with Range as for a file artifact.",
@@ -560,7 +572,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const ctx = c.env.tenant;
       const { manifest } = await folderContent(
         ctx,
-        c.req.param("artifactId")!,
+        c.req.param("file")!,
         versionNumber(c.req.param("version")),
         accessOf(c.get("scope")),
       );
@@ -573,8 +585,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}/versions/{version}/diff",
-      tags: ["Artifacts"],
+      path: "/v1/files/{file}/versions/{version}/diff",
+      tags: ["Files"],
       summary: "Compare two folder versions",
       description:
         "The files added, removed and changed from version `from` (default: the one before) to this one. Version 1 without `from` lists every file as added.",
@@ -589,7 +601,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const ctx = c.env.tenant;
       const access = accessOf(c.get("scope"));
-      const id = c.req.param("artifactId")!;
+      const id = c.req.param("file")!;
       const to = await folderContent(ctx, id, versionNumber(c.req.param("version")), access);
       const query = c.req.query("from");
       const fromVersion =
@@ -616,8 +628,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "get",
-      path: "/v1/artifacts/{artifactId}/versions/{version}/zip",
-      tags: ["Artifacts"],
+      path: "/v1/files/{file}/versions/{version}/zip",
+      tags: ["Files"],
       summary: "Download a folder version as a zip",
       description:
         "Streams the folder's files as one zip archive (deflated, UTF-8 names), read from the Object store as it goes. A file artifact is a `400`.",
@@ -633,7 +645,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const ctx = c.env.tenant;
       const { artifact, version, manifest } = await folderContent(
         ctx,
-        c.req.param("artifactId")!,
+        c.req.param("file")!,
         versionNumber(c.req.param("version")),
         accessOf(c.get("scope")),
       );
@@ -651,7 +663,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       summary: "Download a file an A2A task wrote",
       description:
         "Where the `url` parts of an A2A task's file artifacts point (Host feature `a2a-profile-v2`, `files/v1`): a file version's bytes, with Range, or a folder version as a zip. Served only to the subject whose session wrote it, as the A2A endpoint is: send the same credential, `Nylorun-Subject` and `Nylorun-Scopes`. Another subject's artifact is a `404`.",
-      request: { params: versionParam },
+      request: { params: a2aVersionParam },
       responses: { 200: fileContent("The file, or the folder's zip"), ...ranged },
     },
     async (c) => {
@@ -677,13 +689,13 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "post",
-      path: "/v1/artifacts/{artifactId}/links",
-      tags: ["Artifacts"],
+      path: "/v1/files/{file}/links",
+      tags: ["Files"],
       summary: "Mint a capability link",
       description:
         "A short-lived path that downloads one version, with Range, with no other credential: for `<img>` tags, UIs and sharing. Signed by the Runtime with the Tenant's signing key; at most 15 minutes; it opens nothing once the artifact is deleted. A folder's link opens its zip, or with `file` that one file.",
       request: {
-        params: artifactId,
+        params: fileParam,
         body: { required: true, content: { "application/json": { schema: CreateArtifactLinkRequest } } },
       },
       responses: { 200: json(ArtifactLink, "The link") },
@@ -691,7 +703,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const ctx = c.env.tenant;
       const request = CreateArtifactLinkRequestSchema.parse(await readJson(c));
-      const id = c.req.param("artifactId")!;
+      const id = c.req.param("file")!;
       const { artifact, version } = await ctx.store.tx(async (t) => {
         const artifact = await readableArtifact(t, id, accessOf(c.get("scope")));
         return { artifact, version: await versionOf(t, artifact, request.version) };
@@ -717,12 +729,12 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     OWN,
     {
       method: "delete",
-      path: "/v1/artifacts/{artifactId}",
-      tags: ["Artifacts"],
-      summary: "Delete an artifact",
+      path: "/v1/files/{file}",
+      tags: ["Files"],
+      summary: "Delete a file",
       description:
         "Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
-      request: { params: artifactId },
+      request: { params: fileParam },
       responses: {
         200: json(DeleteArtifactResponse, "Deleted"),
         409: { description: "The artifact holds an Agent's disk versions" },
@@ -731,7 +743,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) =>
       jsonResponse(
         200,
-        await deleteArtifact(c.env.tenant, c.req.param("artifactId")!, accessOf(c.get("scope"))),
+        await deleteArtifact(c.env.tenant, c.req.param("file")!, accessOf(c.get("scope"))),
       ),
   );
 
@@ -740,8 +752,8 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     LINK,
     {
       method: "get",
-      path: "/v1/artifact-links/{token}",
-      tags: ["Artifacts"],
+      path: "/v1/file-links/{token}",
+      tags: ["Files"],
       summary: "Open a capability link",
       description:
         "Downloads the version the link names, with Range, until it expires (`401 token_expired`): a file, a folder's file, or a folder's zip. Needs no credential and no `Nylorun-Protocol`.",
@@ -768,9 +780,9 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     SETTINGS,
     {
       method: "get",
-      path: "/v1/tenant/artifacts",
+      path: "/v1/tenant/files",
       tags: ["Tenant"],
-      summary: "Get the Tenant's artifact limits",
+      summary: "Get the Tenant's file limits",
       responses: { 200: json(TenantArtifactsView, "The limits in force and the bytes used") },
     },
     async (c) => jsonResponse(200, await artifactsView(c.env.tenant)),
@@ -781,9 +793,9 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
     SETTINGS,
     {
       method: "put",
-      path: "/v1/tenant/artifacts",
+      path: "/v1/tenant/files",
       tags: ["Tenant"],
-      summary: "Set the Tenant's artifact limits",
+      summary: "Set the Tenant's file limits",
       description: "The largest file one upload may store, and the most bytes all artifacts may hold. Unset limits take the defaults (100 MiB and 10 GiB).",
       request: {
         body: { required: true, content: { "application/json": { schema: PutTenantArtifactsRequest } } },

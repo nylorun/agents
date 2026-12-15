@@ -59,7 +59,7 @@ type Row = {
 
 /**
  * A sandbox's files: what the sessions on it (its session, its subagents' and its flows') made
- * and were sent (`GET /v1/artifacts?sessionId=` for each), and the input files the agent version
+ * and were sent (`GET /v1/files?sessionId=` for each), and the input files the agent version
  * it was last pointed at copies in. A row opens the artifact's inspector on the right.
  */
 export function SandboxFiles({ tenantId, sandbox }: { tenantId: string; sandbox: SandboxView }) {

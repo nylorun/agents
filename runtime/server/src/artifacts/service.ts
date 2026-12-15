@@ -23,6 +23,7 @@ import type {
   ArtifactSource,
   ArtifactVersionView,
   ArtifactView,
+  FileRole,
   FolderManifest,
 } from "@nylorun/core/contracts";
 import { ARTIFACT_NAME_MAX } from "@nylorun/core/contracts";
@@ -78,6 +79,16 @@ export interface UploadInput {
    * answered instead, and this upload's bytes are dropped. Needs `sessionId` or `artifactId`.
    */
   readonly writeKey?: string;
+  /**
+   * The sandbox path a shared file came from (`share_file`, protocol 22). A new file of a session
+   * shared from a path it shared before is that file's next version; a shared text (no path) is
+   * the next version of the session's shared file of the same name that came from no path.
+   */
+  readonly path?: string;
+  /** A short title the user sees beside the name; a new version keeps the last one when absent. */
+  readonly title?: string;
+  /** `share`: the file is the agent's output, and versions by `path` or name (see `path`). */
+  readonly share?: boolean;
 }
 
 export interface Uploaded {
@@ -146,7 +157,15 @@ export function versionView(row: ArtifactVersionRow): ArtifactVersionView {
     contentType: row.contentType,
     source: row.source,
     createdAt: row.createdAt,
+    ...(row.path === null ? {} : { path: row.path }),
+    ...(row.turnId === null ? {} : { turnId: row.turnId }),
+    ...(row.callId === null ? {} : { callId: row.callId }),
   };
+}
+
+/** What a new file is to its session: an upload is an input, a record the model's, else output. */
+export function roleOf(source: ArtifactSource, audience: ArtifactAudience | null | undefined): FileRole {
+  return audience === "model" ? "record" : source === "upload" ? "input" : "output";
 }
 
 export function artifactView(row: ArtifactRow, versions?: ArtifactVersionRow[]): ArtifactView {
@@ -160,6 +179,8 @@ export function artifactView(row: ArtifactRow, versions?: ArtifactVersionRow[]):
     latestVersion: row.latestVersion,
     ...(row.labelsJson === null ? {} : { labels: JSON.parse(row.labelsJson) as Record<string, string> }),
     ...(row.audience === null ? {} : { audience: row.audience }),
+    ...(row.role === null ? {} : { role: row.role }),
+    ...(row.title === null ? {} : { title: row.title }),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     ...(versions === undefined ? {} : { versions: versions.map(versionView) }),
@@ -286,6 +307,13 @@ export async function uploadArtifact(
         const row = await t.artifact(known.artifactId);
         if (row) return { artifact: artifactView(row), version: versionView(known), created: false };
       }
+      // A shared file versions by its path (or, for text, its name): under the session's lock, so
+      // two shares of one path make two versions of one file.
+      const sharedAs =
+        input.share === true && input.artifactId === undefined && sessionId !== null && input.audience === undefined
+          ? await t.sharedArtifact(sessionId, input.path === undefined ? { name: name! } : { path: input.path })
+          : undefined;
+      const priorId = input.artifactId ?? sharedAs?.id;
       await t.lockArtifactQuota();
       for (const { total, usedBytes } of await artifactUsage(t, quota))
         if (usedBytes + stored.size > total.limitBytes)
@@ -295,8 +323,14 @@ export async function uploadArtifact(
           );
       let row: ArtifactRow;
       let version: ArtifactVersionRow;
-      if (input.artifactId !== undefined) {
-        const prior = await readableArtifact(t, input.artifactId, access, { lock: true });
+      const provenance = {
+        writeKey: input.writeKey ?? null,
+        path: input.path ?? null,
+        turnId: input.turnId ?? null,
+        callId: input.callId ?? null,
+      };
+      if (priorId !== undefined) {
+        const prior = await readableArtifact(t, priorId, access, { lock: true });
         version = {
           artifactId: prior.id,
           version: prior.latestVersion + 1,
@@ -306,14 +340,15 @@ export async function uploadArtifact(
           contentType,
           source: input.source,
           createdAt,
-          writeKey: input.writeKey ?? null,
+          ...provenance,
         };
-        await t.insertArtifactVersion(version);
+        await t.insertArtifactVersion(version, input.title);
         row = {
           ...prior,
           latestVersion: version.version,
           contentType: version.contentType,
           updatedAt: createdAt,
+          ...(input.title === undefined ? {} : { title: input.title }),
         };
       } else {
         row = {
@@ -332,6 +367,8 @@ export async function uploadArtifact(
           environmentId: null,
           workspaceId,
           audience: input.audience ?? null,
+          title: input.title ?? null,
+          role: roleOf(input.source, input.audience),
         };
         version = {
           artifactId,
@@ -342,7 +379,7 @@ export async function uploadArtifact(
           contentType,
           source: input.source,
           createdAt,
-          writeKey: input.writeKey ?? null,
+          ...provenance,
         };
         await t.insertArtifact(row, version);
       }
@@ -361,6 +398,9 @@ export async function uploadArtifact(
             sha256: version.sha256,
             source: version.source,
             ...(row.audience === null ? {} : { audience: row.audience }),
+            ...(row.role === null ? {} : { role: row.role }),
+            ...(row.title === null ? {} : { title: row.title }),
+            ...(version.path === null ? {} : { path: version.path }),
             ...(input.callId === undefined ? {} : { callId: input.callId }),
           },
         );
@@ -379,15 +419,15 @@ export async function uploadArtifact(
 /** The caller's artifacts: of one session, or of every session it reaches. */
 export async function listArtifacts(
   ctx: TenantContext,
-  filter: { sessionId?: string },
+  filter: { sessionId?: string; role?: "input" | "output" },
   access: ArtifactAccess,
 ): Promise<{ artifacts: ArtifactView[] }> {
   return ctx.store.tx(async (t) => {
     if (filter.sessionId !== undefined) {
       await sessionOf(t, filter.sessionId, access);
-      return { artifacts: (await t.listArtifacts({ sessionId: filter.sessionId })).map((row) => artifactView(row)) };
+      return { artifacts: (await t.listArtifacts({ sessionId: filter.sessionId, ...(filter.role === undefined ? {} : { role: filter.role }) })).map((row) => artifactView(row)) };
     }
-    const rows = await t.listArtifacts();
+    const rows = await t.listArtifacts(filter.role === undefined ? {} : { role: filter.role });
     if (access === undefined) return { artifacts: rows.map((row) => artifactView(row)) };
     const owned = new Map<string, boolean>();
     const reachable: ArtifactRow[] = [];

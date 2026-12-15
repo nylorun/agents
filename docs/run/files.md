@@ -33,22 +33,22 @@ artifacts of the session; files you upload with no session are the Tenant's. A s
 
 ## API
 
-`client.artifacts` wraps `/v1/artifacts`:
+`client.artifacts` wraps `/v1/files`:
 
 | Method                                                                  | HTTP                                                       | Does                                                                         |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `upload(body, { name, sessionId?, contentType?, labels? })`             | `POST /v1/artifacts?name=…`                                | Create an artifact. Its first version is the body.                           |
-| `uploadVersion(id, body)`                                               | `POST /v1/artifacts/{id}/versions`                         | Add a version.                                                               |
-| `list({ sessionId? })`                                                  | `GET /v1/artifacts`                                        | List artifacts, oldest first.                                                |
-| `page({ sessionId?, kind?, labels?, limit?, cursor? })`                 | `GET /v1/artifacts?limit=…`                                | Page artifact metadata, newest first. `limit` defaults to 50, at most 200.  |
-| `get(id)`                                                               | `GET /v1/artifacts/{id}`                                   | Metadata and every version.                                                  |
-| `download(id, { version?, range? })`                                    | `GET /v1/artifacts/{id}/versions/{v}/content`              | Bytes through the Runtime, with `Range`.                                     |
-| `link(id, { version?, expiresIn?, file? })`                             | `POST /v1/artifacts/{id}/links`                            | A credential-free URL, valid at most 15 minutes. A folder's opens its zip, or with `file` that one file. |
-| `tree(id, { version? })`                                                | `GET /v1/artifacts/{id}/versions/{v}/tree`                 | A folder's files: path, size, SHA-256 and media type.                        |
-| `file(id, path, { version?, range? })`                                  | `GET /v1/artifacts/{id}/versions/{v}/files/{path}`         | One file of a folder.                                                        |
-| `diff(id, { version?, from? })`                                         | `GET /v1/artifacts/{id}/versions/{v}/diff`                 | The files added, removed and changed from `from` (default the version before). |
-| `zip(id, { version? })`                                                 | `GET /v1/artifacts/{id}/versions/{v}/zip`                  | A folder as a zip.                                                           |
-| `delete(id)`                                                            | `DELETE /v1/artifacts/{id}`                                | Delete the artifact, every version and its links.                            |
+| `upload(body, { name, sessionId?, contentType?, labels? })`             | `POST /v1/files?name=…`                                | Create an artifact. Its first version is the body.                           |
+| `uploadVersion(id, body)`                                               | `POST /v1/files/{id}/versions`                         | Add a version.                                                               |
+| `list({ sessionId? })`                                                  | `GET /v1/files`                                        | List artifacts, oldest first.                                                |
+| `page({ sessionId?, kind?, labels?, limit?, cursor? })`                 | `GET /v1/files?limit=…`                                | Page artifact metadata, newest first. `limit` defaults to 50, at most 200.  |
+| `get(id)`                                                               | `GET /v1/files/{id}`                                   | Metadata and every version.                                                  |
+| `download(id, { version?, range? })`                                    | `GET /v1/files/{id}/versions/{v}/content`              | Bytes through the Runtime, with `Range`.                                     |
+| `link(id, { version?, expiresIn?, file? })`                             | `POST /v1/files/{id}/links`                            | A credential-free URL, valid at most 15 minutes. A folder's opens its zip, or with `file` that one file. |
+| `tree(id, { version? })`                                                | `GET /v1/files/{id}/versions/{v}/tree`                 | A folder's files: path, size, SHA-256 and media type.                        |
+| `file(id, path, { version?, range? })`                                  | `GET /v1/files/{id}/versions/{v}/files/{path}`         | One file of a folder.                                                        |
+| `diff(id, { version?, from? })`                                         | `GET /v1/files/{id}/versions/{v}/diff`                 | The files added, removed and changed from `from` (default the version before). |
+| `zip(id, { version? })`                                                 | `GET /v1/files/{id}/versions/{v}/zip`                  | A folder as a zip.                                                           |
+| `delete(id)`                                                            | `DELETE /v1/files/{id}`                                | Delete the artifact, every version and its links.                            |
 
 A version defaults to the latest (`latest` in the path). An upload past the Tenant's per-file
 limit or its total stores nothing (`413 limit_exceeded`). Routes and schemas are on

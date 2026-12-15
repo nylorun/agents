@@ -167,63 +167,63 @@
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/artifacts?name=&sessionId=s1": {
+  "POST /v1/files?name=&sessionId=s1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/artifacts/af_00000000000000000000000000/versions": {
+  "POST /v1/files/af_00000000000000000000000000/versions": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts": {
+  "GET /v1/files": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts?sessionId=s1": {
+  "GET /v1/files?sessionId=s1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000": {
+  "GET /v1/files/af_00000000000000000000000000": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/content": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/content": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/tree": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/tree": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/1/files/app%2Findex.html": {
+  "GET /v1/files/af_00000000000000000000000000/versions/1/files/app%2Findex.html": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/2/diff?from=1": {
+  "GET /v1/files/af_00000000000000000000000000/versions/2/diff?from=1": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifacts/af_00000000000000000000000000/versions/latest/zip": {
+  "GET /v1/files/af_00000000000000000000000000/versions/latest/zip": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "POST /v1/artifacts/af_00000000000000000000000000/links": {
+  "POST /v1/files/af_00000000000000000000000000/links": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "DELETE /v1/artifacts/af_00000000000000000000000000": {
+  "DELETE /v1/files/af_00000000000000000000000000": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/artifact-links/not-a-token": {
+  "GET /v1/file-links/not-a-token": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "GET /v1/tenant/artifacts": {
+  "GET /v1/tenant/files": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
-  "PUT /v1/tenant/artifacts": {
+  "PUT /v1/tenant/files": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },

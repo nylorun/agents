@@ -18,6 +18,7 @@ import type {
   RecordedOutcome,
   RuntimeLimits,
   TurnAgent,
+  TurnInput,
   TurnMemory,
   TurnStart,
 } from "@nylorun/core/harness-api";
@@ -47,6 +48,7 @@ import { mcpFactsOf } from "../mcp/snapshot.js";
 import { runtimeServerFacts, type RuntimeServerTurn } from "@nylorun/core/engine";
 import type { McpFacts } from "@nylorun/core/harness-api";
 import { bulkOutcomes } from "./record.js";
+import { turnInputsOf } from "../artifacts/inputs.js";
 import { renderMemoryIndex } from "../memory/service.js";
 import { memorySettingsOf } from "../memory/tool.js";
 import { traceKey } from "../traces/key.js";
@@ -102,6 +104,11 @@ export interface SegmentStart {
   readonly model?: ModelDescriptor;
   /** The Agent's memory: its access, instructions and the index the harness pins. */
   readonly memory?: TurnMemory;
+  /**
+   * The session's inputs (protocol 22): the files given to the session whose sandbox it runs on,
+   * as `turn.start.inputs` lists them. Absent for a flow and when there are none.
+   */
+  readonly inputs?: readonly TurnInput[];
 }
 
 /** The segment's starting transaction and fold. */
@@ -169,11 +176,14 @@ export async function startSegment(
       const noted = current.memoryIndex;
       const memory = isWorkflowManifest(current.manifest) ? undefined : await turnMemoryOf(t, current, limits);
       if (current.memoryIndex !== noted) await t.put("sessions", id, current);
+      // A subagent's session reads the inputs of the session whose sandbox it shares.
+      const inputs = isWorkflowManifest(current.manifest) ? [] : await turnInputsOf(t, resource?.sessionId ?? id);
       return {
         current,
         fixtureModel,
         limits,
         ...(memory ? { memory } : {}),
+        ...(inputs.length > 0 ? { inputs } : {}),
         outcomes: current.checkpoint ? await bulkOutcomes(t, current, current.checkpoint) : [],
         sandbox,
         ...(resource ? { agent: agentOf(resource, current.sandbox, await pinnedEngineFacts(t, current)) } : {}),
@@ -300,6 +310,8 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
     // may not know the field.
     ...(current.role === undefined || harnessOf(current) !== HARNESS_ID ? {} : { role: current.role }),
     ...(segment.memory ? { memory: segment.memory } : {}),
+    // The session's input files (Harness API 6.1): only our harness is sent them.
+    ...(segment.inputs && harnessOf(current) === HARNESS_ID ? { inputs: segment.inputs } : {}),
     // The turn starts on a version the session moved to: our harness summarizes the history first.
     ...(compactsFirst(current) ? { compact: "agent_changed" as const } : {}),
   };

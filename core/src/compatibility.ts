@@ -2,7 +2,7 @@ export { hashManifest } from "./utils/hash.js";
 
 /**
  * Protocol 22: session files. A session's files are its inputs (what the user gave) and its
- * outputs (what the agent shared), at `/v1/files` (`/v1/artifacts` answers 404),
+ * outputs (what the agent shared), at `/v1/files` (`/v1/files` answers 404),
  * `/v1/file-links` and `/v1/tenant/files`. A file has a `role` (`input` or `output`), a `title`
  * and `metadata`, and each version its `path`, `turnId` and `callId`; the list is newest first by
  * `updatedAt`. Records the model keeps for itself (large tool results, media a tool returned)
@@ -150,7 +150,7 @@ export { hashManifest } from "./utils/hash.js";
  * Protocol 7: open-source auth. Subject tokens (`POST /v1/tokens`), the access policy,
  * revocations, browser keys (`Nylorun-Key`), the Runtime's own CORS and derived principals are gone; their
  * routes answer 404. Browsers and apps present a trusted issuer's token, servers an operator key.
- * Protocol 6: file artifacts (`/v1/artifacts/**`, Runtime-signed capability links) and user
+ * Protocol 6: file artifacts (`/v1/files/**`, Runtime-signed capability links) and user
  * messages with `parts`. Protocol 5: a Host serves one Tenant, and nothing in a request selects
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
@@ -304,7 +304,7 @@ export const OPTIONAL_HOST_FEATURES = [
   "environment-disk-versions",
   "tool-policy",
   "traces",
-  /** Opt-in artifact metadata pages (`GET /v1/artifacts?limit=…`). */
+  /** Opt-in artifact metadata pages (`GET /v1/files?limit=…`). */
   "artifact-reads",
   "gateway-credentials",
   "agent-folders",
@@ -450,7 +450,7 @@ export interface ProtocolRange {
 }
 export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
- * What this Host serves: protocol 22. Protocol 22 is not additive (`/v1/artifacts` is
+ * What this Host serves: protocol 22. Protocol 22 is not additive (`/v1/files` is
  * `/v1/files`): an older client is answered `426`.
  */
 export const HOST_PROTOCOL: ProtocolRange = {

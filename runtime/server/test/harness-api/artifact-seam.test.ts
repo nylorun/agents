@@ -81,7 +81,7 @@ async function call(runtime: Started, method: string, path: string, body?: unkno
 }
 
 async function upload(runtime: Started, query: string, body: string | Uint8Array, contentType = "text/plain") {
-  const response = await fetch(`${runtime.url}/v1/artifacts?${query}`, {
+  const response = await fetch(`${runtime.url}/v1/files?${query}`, {
     method: "POST",
     headers: { authorization: server.authorization, "content-type": contentType },
     body,
@@ -234,7 +234,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const done = await write(held, { op: "commit", uploadId });
     expect(done).toMatchObject({ status: "written", created: true, artifact: { name: "report.md", contentType: "text/markdown", size: 10, version: 1 } });
     const artifactId = (done as { artifact: { artifactId: string } }).artifact.artifactId;
-    const content = await fetch(`${held.runtime.url}/v1/artifacts/${artifactId}/versions/1/content`, { headers: { authorization: server.authorization } });
+    const content = await fetch(`${held.runtime.url}/v1/files/${artifactId}/versions/1/content`, { headers: { authorization: server.authorization } });
     expect(await content.text()).toBe("# Report\n.");
     // The upload is gone once committed; an abort of it is answered all the same.
     await expect(write(held, { op: "commit", uploadId })).rejects.toMatchObject({ code: "invalid" });
@@ -258,15 +258,15 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const out = await write(held, { op: "begin", key: "out1", name: "report.md", base64: toBase64(new TextEncoder().encode("# Report")) });
     const outId = (out as { artifact: { artifactId: string } }).artifact.artifactId;
     // Readable by id, marked for the model.
-    const got = await call(held.runtime, "GET", `/v1/artifacts/${artifactId}`);
+    const got = await call(held.runtime, "GET", `/v1/files/${artifactId}`);
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ artifactId, audience: "model" });
-    expect((await call(held.runtime, "GET", `/v1/artifacts/${outId}`)).body.audience).toBeUndefined();
+    expect((await call(held.runtime, "GET", `/v1/files/${outId}`)).body.audience).toBeUndefined();
     // Never listed: not in the session's list, not in a page of the Tenant's.
-    const listed = (await call(held.runtime, "GET", "/v1/artifacts?sessionId=s1")).body.artifacts as { artifactId: string }[];
+    const listed = (await call(held.runtime, "GET", "/v1/files?sessionId=s1")).body.artifacts as { artifactId: string }[];
     expect(listed.map((a) => a.artifactId)).toContain(outId);
     expect(listed.map((a) => a.artifactId)).not.toContain(artifactId);
-    const paged = (await call(held.runtime, "GET", "/v1/artifacts?limit=100")).body.artifacts as { artifactId: string }[];
+    const paged = (await call(held.runtime, "GET", "/v1/files?limit=100")).body.artifacts as { artifactId: string }[];
     expect(paged.map((a) => a.artifactId)).not.toContain(artifactId);
     // Its event says who it is for; an output's says nothing.
     const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
@@ -297,7 +297,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
 
   it("refuses a write past the artifact limits before and while it streams", async () => {
     const held = await hold(transport, { chunkBytes: 4 });
-    await putLimits(held.runtime, "/v1/tenant/artifacts", { fileBytes: 6 });
+    await putLimits(held.runtime, "/v1/tenant/files", { fileBytes: 6 });
     await expect(write(held, { op: "begin", key: "big", name: "big.bin", size: 7 })).rejects.toMatchObject({
       code: "limit_exceeded",
       message: "A file may hold at most 6 bytes (limitBytes 6)",
