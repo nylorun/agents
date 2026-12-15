@@ -13,6 +13,7 @@ shares). The Host serves protocol 22 only: a protocol 21 client gets `426`.
 | `/v1/artifacts/…`, `/v1/artifact-links/{token}`, `/v1/tenant/artifacts` | `/v1/files/…`, `/v1/file-links/{token}`, `/v1/tenant/files`. No alias.  |
 | Tools `save_artifact`, `read_artifact`                      | `share_file` (a path in the sandbox, or content), `read_result` (a record), `read_input` (an upload, without a computer). They take `fileId`; errors are `file.*` |
 | `/workspace/outputs` saved as a folder at each turn's end   | Nothing is saved at turn end. The model shares each file with `share_file`.        |
+| A Tenant upload any session's message could name            | The first session a message gives it to takes it as an input; upload it again for another session |
 | Uploads read with `read_artifact`                           | Mounted read-only at `/workspace/inputs/<name>`; each turn's message lists them    |
 | Plugin `nylorun-artifacts`                                  | `nylorun-files`, a core plugin every agent has; the old name is accepted and ignored |
 | Manifest `engine.artifacts`, `engine.outputs`; tuning `engine.outputs` | Ignored; the tuning key is removed                                      |

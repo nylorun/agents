@@ -71,7 +71,7 @@ Each version has its `source` (`upload` or `engine`), and an output's version al
 | Upload with                 | The artifact belongs to                                                                                          |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `sessionId`                 | The session, as an input. It appears in the session's history as `file.created`. Deleting the session deletes it. |
-| No `sessionId`              | The Tenant, for every session to name in a message, and for an agent's runtime `files`.                         |
+| No `sessionId`              | The Tenant, for an agent's runtime `files`, until a message names it: the first session given it takes it as an input, and another session is then refused it (`400`). |
 
 Acting for a person,
 an upload names one of their sessions, and the lists hold only their sessions' files.

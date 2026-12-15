@@ -1262,6 +1262,12 @@ export interface Tx {
    * `path`, or, for `name`, the one of that name whose latest version came from no path.
    */
   sharedArtifact(sessionId: string, at: { readonly path: string } | { readonly name: string }): Promise<ArtifactRow | undefined>;
+  /**
+   * Makes each Tenant upload among `ids` (an input with no session yet) an input of `sessionId`:
+   * the first session a message gives it to takes it, so its computer mounts it. Answers the ids
+   * it took; a file that already has a session is left as it is.
+   */
+  claimInputs(sessionId: string, ids: readonly string[]): Promise<string[]>;
   /** Writes a new artifact with its first version. Rejects on a duplicate id. */
   insertArtifact(row: ArtifactRow, version: ArtifactVersionRow): Promise<void>;
   /**

@@ -706,6 +706,43 @@ it("mounts the session's inputs read-only at /workspace/inputs, named in the tur
   expect(inputs.artifacts.map((item) => item.artifactId)).toContain(artifact.artifactId);
 });
 
+it("makes a Tenant upload given in a message the session's input, mounted at /workspace/inputs (protocol 22)", async () => {
+  const seen: unknown[] = [];
+  const steps: { name: string; args: Record<string, unknown> }[] = [];
+  const runtime = await boot({ modelProvider: scripted(steps, seen) });
+  await openSession(runtime, "s1", "ada", "env-s1");
+  await openSession(runtime, "s2", "ada", "env-s2");
+  // Uploaded with no session: the Tenant's, until a message gives it to one.
+  const { artifact } = await uploaded(await upload(runtime, "name=brief.txt", "the brief\n", auth, "text/plain"));
+  steps.push({ name: "bash", args: { command: "cat /workspace/inputs/brief.txt" } });
+  const send = (session: string, id: string) =>
+    fetch(`${runtime.url}/v1/sessions/${session}/commands`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        type: "message",
+        requestId: id,
+        idempotencyKey: id,
+        parts: [{ type: "text", text: "Read it" }, { type: "file", artifactId: artifact.artifactId }],
+      }),
+    });
+  const sent = await send("s1", "m1");
+  expect(sent.status, await sent.clone().text()).toBe(200);
+  expect(await settle(runtime, "s1")).toBe("completed");
+  const completed = (await items(runtime, "s1")).filter((item) => item.type === "tool.completed");
+  expect(JSON.stringify(completed[0]!.payload.output)).toContain("the brief");
+  const listed = async (session: string) =>
+    ((await (await fetch(`${runtime.url}/v1/files?sessionId=${session}&role=input`, { headers: auth })).json()) as {
+      artifacts: { artifactId: string }[];
+    }).artifacts.map((item) => item.artifactId);
+  expect(await listed("s1")).toEqual([artifact.artifactId]);
+  // The first session to get it keeps it: another session is refused it, as any session's file.
+  const other = await send("s2", "m2");
+  expect(other.status).toBe(400);
+  expect(await other.text()).toContain("belongs to another session");
+  expect(await listed("s2")).toEqual([]);
+});
+
 it("keeps uploaded text files inline across warm turns and collapses them after cold cache expiry", async () => {
   let virtualNowMs = Date.UTC(2026, 11, 13, 10, 0, 0);
   const prompts: unknown[] = [];

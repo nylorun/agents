@@ -178,7 +178,8 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
       eof: true,
     });
     const named = await read(held, { artifactId: held.ids.named, offset: 7 });
-    expect(named).toMatchObject({ artifact: { tenantWide: true }, offset: 7, eof: true });
+    // The message gave it to the session (protocol 22): it is now the session's input.
+    expect(named).toMatchObject({ artifact: { tenantWide: false }, offset: 7, eof: true });
     expect(new TextDecoder().decode(fromBase64(named.base64))).toBe("wide");
     // Metadata alone.
     expect(await read(held, { artifactId: held.ids.own, length: 0 })).toMatchObject({ base64: "", eof: false });
@@ -278,14 +279,20 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
 
   it("writes a new version only of the session's own file artifacts", async () => {
     const held = await hold(transport);
+    const first = await writeArtifactBytes(
+      held.harness,
+      { runId: held.run.runId, key: "v1", name: "out.txt", contentType: "text/plain", chunkBytes: held.input.limits.chunkBytes },
+      new TextEncoder().encode("first"),
+    );
     const again = await writeArtifactBytes(
       held.harness,
-      { runId: held.run.runId, key: "v2", artifactId: held.ids.own, chunkBytes: held.input.limits.chunkBytes },
+      { runId: held.run.runId, key: "v2", artifactId: first.artifact.artifactId, chunkBytes: held.input.limits.chunkBytes },
       new TextEncoder().encode("second"),
     );
-    expect(again).toMatchObject({ created: true, artifact: { artifactId: held.ids.own, version: 2, name: "own.txt" } });
+    expect(again).toMatchObject({ created: true, artifact: { artifactId: first.artifact.artifactId, version: 2, name: "out.txt" } });
     expect((await items(held.runtime)).some((item) => item.type === "file.version_created")).toBe(true);
-    for (const artifactId of [held.ids.others, held.ids.named])
+    // Another session's file, and the session's own inputs (an upload, one a message gave it).
+    for (const artifactId of [held.ids.others, held.ids.own, held.ids.named])
       await expect(write(held, { op: "begin", key: `x-${artifactId}`, artifactId, base64: "" })).rejects.toMatchObject({
         code: "not_found",
       });
