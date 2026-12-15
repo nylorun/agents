@@ -100,6 +100,7 @@ const MOVED: Record<string, string> = {
   workspaces:
     "nylorun workspaces was removed: each session owns its sandbox and secrets. Use nylorun sessions sandbox <command> <session> and nylorun sessions secrets <command> <session>, and group sessions with --metadata <key=value>.",
   "agent-manifests": "nylorun agent-manifests is nylorun agents: agents are the named, versioned definitions (list, get, versions, diff, rm).",
+  artifacts: "nylorun artifacts is nylorun files: a session's inputs and outputs (list, get, upload, download, tree, diff, zip, link, rm).",
   key: "nylorun key moved: nylorun tenant keys put|list|rm",
   keys: "nylorun keys is nylorun tenant keys put|list|rm",
   mcp: "nylorun mcp moved: nylorun tenant mcp inspect <url>",

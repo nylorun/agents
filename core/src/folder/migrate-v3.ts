@@ -79,7 +79,8 @@ export function folderV3Edit(input: { readonly agentMd: string; readonly runtime
   } else doc.delete("loop");
   const engineNode = doc.get("engine", true);
   if (isMap(engineNode)) {
-    for (const key of ["sandbox", "artifacts", "triggers", "instructions"]) engineNode.delete(key);
+    // outputs: retired in protocol 22 (files reach the person with share_file).
+    for (const key of ["sandbox", "artifacts", "outputs", "triggers", "instructions"]) engineNode.delete(key);
     if (engineNode.items.length === 0) doc.delete("engine");
   }
   if (input.role === "root") {

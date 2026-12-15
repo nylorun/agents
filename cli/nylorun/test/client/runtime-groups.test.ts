@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROTOCOL_FEATURES, PROTOCOL_VERSION } from "@nylorun/core/compatibility";
 import { applyCommand } from "../../src/client/apply.js";
-import { artifactsCommand } from "../../src/client/artifacts.js";
+import { filesCommand } from "../../src/client/artifacts.js";
 import { migrateCommand } from "../../src/client/migrate.js";
 import { sessionsCommand } from "../../src/client/sessions.js";
 import { CliError } from "../../src/errors.js";
@@ -428,7 +428,7 @@ describe("nylorun sessions sandbox and secrets", () => {
   });
 });
 
-describe("nylorun artifacts", () => {
+describe("nylorun files", () => {
   it("upload names the file after its path and prints the id; link prints the URL; download writes the bytes", async () => {
     const dir = await temporaryDir();
     await writeFile(join(dir, "brief.txt"), "hello");
@@ -450,13 +450,13 @@ describe("nylorun artifacts", () => {
         return new Response("hello", { headers: { "content-type": "text/plain" } });
       return undefined;
     });
-    expect(await artifactsCommand(deps, ["upload", join(dir, "brief.txt"), "--session", "s1", "--label", "kind=brief"])).toBe(0);
+    expect(await filesCommand(deps, ["upload", join(dir, "brief.txt"), "--session", "s1", "--label", "kind=brief"])).toBe(0);
     expect(calls(deps)[0]).toBe("POST /v1/files?name=brief.txt&sessionId=s1&label=kind%3Dbrief");
     expect(deps.lines).toEqual(["a1"]);
-    expect(await artifactsCommand(deps, ["link", "a1", "--expires-in", "60"])).toBe(0);
+    expect(await filesCommand(deps, ["link", "a1", "--expires-in", "60"])).toBe(0);
     expect(deps.lines.at(-1)).toMatch(/^http:\/\/runtime\.test\/v1\/file-links\/tok/);
     const output = join(dir, "copy.txt");
-    expect(await artifactsCommand(deps, ["download", "a1", "--output", output])).toBe(0);
+    expect(await filesCommand(deps, ["download", "a1", "--output", output])).toBe(0);
     expect(await readFile(output, "utf8")).toBe("hello");
   });
 });

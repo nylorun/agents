@@ -35,8 +35,9 @@ describe("nylorun check --explain", () => {
     expect(deps.lines).toContain("helper: ok, agent manifest helper (2 files, agent-folder/2)");
     expect(deps.lines).toContain("  helper: declares its engine features (agent-folder/2)");
     expect(deps.lines).toContain("    on  sandbox (engine.sandbox): tools read; text sandbox@1");
-    expect(deps.lines).toContain("    on  artifacts.read (engine.artifacts.read): tools read_artifact; text artifacts_read@1");
-    expect(deps.lines).toContain("    off artifacts.save (engine.artifacts.save)");
+    // The file tools are always on since protocol 22, whatever engine.artifacts says.
+    expect(deps.lines).toContain("    on  artifacts.read (engine.artifacts.read): tools read_result; text artifacts_read@2");
+    expect(deps.lines).toContain("    on  artifacts.save (engine.artifacts.save): tools share_file; text artifacts_save@2");
     expect(deps.lines).toContain("    off outputs (engine.outputs)");
   });
 
@@ -65,7 +66,7 @@ describe("nylorun migrate folder --to 2", () => {
     const root = await readFile(join(dir, "helper", "AGENT.md"), "utf8");
     expect(root).toBe(
       "---\nformat: agent-folder/2\nname: helper\ndescription: Helps.\nmemory:\n  instructions: Keep preferences.\nloop:\n  plan: true\n" +
-        "engine:\n  sandbox: [bash, read, write, edit, grep, glob]\n  artifacts: { read: true, save: true }\n  outputs: true\n  toolSearch: true\n---\nHelp the person.\n",
+        "engine:\n  sandbox: [bash, read, write, edit, grep, glob]\n  toolSearch: true\n---\nHelp the person.\n",
     );
     expect(await readFile(join(dir, "helper", "agents/scout/AGENT.md"), "utf8")).toContain("engine:\n  sandbox: [bash");
     expect(await checkCommand(deps, ["helper"])).toBe(0);
@@ -75,11 +76,11 @@ describe("nylorun migrate folder --to 2", () => {
     expect(deps.lines.at(-1)).toBe("helper is agent-folder/2 already: nothing to do.");
   });
 
-  it("declares read_artifact only, and no computer's features, without a computer", async () => {
+  it("declares no computer's features without a computer", async () => {
     const { dir, deps } = await folder({ "AGENT.md": AGENT.replace("format: 1\n", "") });
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "2"])).toBe(0);
     expect(await readFile(join(dir, "helper", "AGENT.md"), "utf8")).toContain(
-      "engine:\n  artifacts: { read: true, save: false }\n  toolSearch: true\n---",
+      "engine:\n  toolSearch: true\n---",
     );
   });
 
@@ -98,8 +99,10 @@ describe("nylorun migrate folder --to 2", () => {
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "3"])).toBe(0);
     const text = await readFile(join(dir, "helper", "AGENT.md"), "utf8");
     expect(text).toContain("format: agent-folder/3");
-    expect(text).toContain("plugins: [ nylorun-memory, nylorun-plan, nylorun-artifacts, nylorun-sandbox ]");
-    expect(text).toContain("save_artifact:\n        enabled: false");
+    // nylorun-files is a core plugin (protocol 22): engine.artifacts and engine.outputs go.
+    expect(text).toContain("plugins: [ nylorun-memory, nylorun-plan, nylorun-sandbox ]");
+    expect(text).not.toContain("save_artifact");
+    expect(text).not.toContain("outputs");
     expect(text).toContain("write:\n        enabled: false");
     expect(text).not.toContain("memory:\n  access");
     expect(text.trimEnd().endsWith("Help.\n\nKeep notes short.")).toBe(true);
@@ -197,7 +200,7 @@ describe("nylorun migrate folder --to plugin", () => {
     expect(await migrateCommand(deps, ["folder", "helper", "--to", "plugin"])).toBe(0);
     const agent = await readFile(join(dir, "helper", "AGENT.md"), "utf8");
     expect(agent).toContain("nylorun-memory: { access: read_only }");
-    expect(agent).toContain("nylorun-artifacts: { tools: [ read_artifact ] }");
+    expect(agent).not.toContain("nylorun-artifacts");
   });
 
   it("stops, writing nothing, on a replaced wording and on subagent folders", async () => {

@@ -22,11 +22,17 @@ describe("previewTurn", () => {
     });
     const { manifest } = await checkFolder(await packFolder(dir));
     const preview = previewTurn(manifest!);
-    expect(preview.tools.map((tool) => tool.name)).toEqual(["bash", "memory"]);
+    // The file tools are always on (protocol 22); engine.outputs is read and ignored.
+    expect(preview.tools.map((tool) => tool.name)).toEqual(["bash", "share_file", "read_result", "memory"]);
     expect(preview.system.split("\n\n")[0]).toBe("Help the person.");
-    expect(preview.system).toContain("Files you write under /workspace/outputs reach the user:");
+    expect(preview.system).not.toContain("/workspace/outputs");
     expect(preview.system).not.toContain("save_artifact");
-    expect(preview.blocks.map((block) => `${block.name}@${block.version}`)).toEqual(["sandbox@1", "outputs@1", "memory@1"]);
+    expect(preview.blocks.map((block) => `${block.name}@${block.version}`)).toEqual([
+      "sandbox@1",
+      "artifacts_save@2",
+      "artifacts_read@2",
+      "memory@1",
+    ]);
     expect(preview.pinned).toEqual([expect.stringContaining("<memory-index>")]);
   });
 
@@ -36,14 +42,22 @@ describe("previewTurn", () => {
     });
     const { manifest } = await checkFolder(await packFolder(dir));
     const preview = previewTurn(manifest!);
-    expect(preview.tools.map((tool) => tool.name)).toEqual(["triggers"]);
-    expect(preview.blocks.map((block) => `${block.name}@${block.version}`)).toEqual(["triggers@1"]);
-    expect(previewTurn(manifest!, { triggers: false }).tools).toEqual([]);
+    expect(preview.tools.map((tool) => tool.name)).toEqual(["share_file", "read_result", "read_input", "triggers"]);
+    expect(preview.blocks.map((block) => `${block.name}@${block.version}`)).toEqual([
+      "artifacts_save@2",
+      "artifacts_read@2",
+      "triggers@1",
+    ]);
+    expect(previewTurn(manifest!, { triggers: false }).tools.map((tool) => tool.name)).toEqual([
+      "share_file",
+      "read_result",
+      "read_input",
+    ]);
   });
 
   it("previews an SDK-built agent with every default, with the session's facts it is given", () => {
     const { manifest } = Agent({ id: "bot" }).instructions("Be brief.").build();
-    expect(previewTurn(manifest).tools.map((tool) => tool.name)).toEqual(["read_artifact"]);
+    expect(previewTurn(manifest).tools.map((tool) => tool.name)).toEqual(["share_file", "read_result", "read_input"]);
     const sandboxed = previewTurn(manifest, { sandbox: true, selfWake: true });
     expect(sandboxed.tools.map((tool) => tool.name)).toEqual([
       "bash",
@@ -52,8 +66,8 @@ describe("previewTurn", () => {
       "edit",
       "grep",
       "glob",
-      "save_artifact",
-      "read_artifact",
+      "share_file",
+      "read_result",
       "schedule_wake",
     ]);
     expect(sandboxed.system.startsWith("Be brief.\n\nYou have an isolated Linux sandbox")).toBe(true);

@@ -53,7 +53,7 @@ describe("nylorun", () => {
     expect(stdout).not.toMatch(/^ {2}workspaces/m);
     expect(stdout).toMatch(/^ {2}sessions {6}list \| create \| get \| rm \| send/m);
     expect(stdout).not.toMatch(/^ {2}environments/m);
-    expect(stdout).toMatch(/^ {2}artifacts {5}list \| get \| upload/m);
+    expect(stdout).toMatch(/^ {2}files {9}list \| get \| upload/m);
     expect(stdout).toMatch(
       /^ {2}tenant {8}reset \| keys \| signing-keys \| models \| usage \| calls \| budgets \| tool-policy \|\n {16}settings \| coverage \| mcp$/m,
     );
@@ -84,7 +84,7 @@ describe("nylorun", () => {
     [["sessions", "sandbox"], /^nylorun sessions sandbox <command>/],
     [["sessions", "secrets"], /^nylorun sessions secrets <command>/],
     [["sessions", "exec", "s1"], /^Usage: nylorun sessions exec <id>/],
-    [["artifacts", "zip"], /^Usage: nylorun artifacts zip/],
+    [["files", "zip"], /^Usage: nylorun files zip/],
     [["tenant", "reset"], /^Usage: nylorun tenant reset /],
     [["tenant", "keys"], /^Usage:\n {2}keys put <id>/],
     [["tenant", "keys", "put"], /^Usage: nylorun tenant keys put <id>/],
@@ -131,7 +131,7 @@ describe("nylorun", () => {
     expect(nylorun(["sessions", "--help"]).stdout).toMatch(/^ {2}sandbox <command> /m);
     expect(nylorun(["agents", "--help"]).stdout).toMatch(/^ {2}versions <name> /m);
     expect(nylorun(["sessions", "--help"]).stdout).toMatch(/^ {2}exec <id> \[--timeout <s>\] -- <command>/m);
-    expect(nylorun(["artifacts", "--help"]).stdout).toMatch(/^ {2}upload <file\|->/m);
+    expect(nylorun(["files", "--help"]).stdout).toMatch(/^ {2}upload <file\|->/m);
     expect(nylorun(["local", "sandbox", "--help"]).stdout).toMatch(/sandbox enable \[--context <name>\]/);
   });
 
@@ -199,7 +199,8 @@ describe("nylorun", () => {
     [["migrate", "v7", "a.json"], /nylorun migrate knows v8, folder and pod only/],
     [["sessions", "create", "--agent", "a", "--owner", "u", "--environment", "e"], /--environment was removed: a session names an agent/],
     [["sessions", "nope"], /^Unknown sessions command nope\./m],
-    [["artifacts"], /^nylorun artifacts <command>/m],
+    [["files"], /^nylorun files <command>/m],
+    [["artifacts"], /^nylorun artifacts is nylorun files/m],
     [["sessions", "send", "s1"], /Nothing to send/],
     [["sessions", "send", "s1", "hi", "--data", "1"], /--data is a message of its own/],
     [["sessions", "exec", "s1", "ls"], /Usage: nylorun sessions exec <id>/],
@@ -209,8 +210,8 @@ describe("nylorun", () => {
     [["sessions", "sandbox", "restore", "s1", "v2"], /The version is a positive number or latest/],
     [["sessions", "list", "--metadata", "nokey"], /--metadata must be key=value/],
     [["sessions", "create", "--agent", "a", "--from", "s0@x"], /--from is <session>/],
-    [["artifacts", "upload", "-"], /Name the file with --name/],
-    [["artifacts", "zip", "a1"], /Usage: nylorun artifacts zip/],
+    [["files", "upload", "-"], /Name the file with --name/],
+    [["files", "zip", "a1"], /Usage: nylorun files zip/],
     [["doctor", "sandbox", "--tenant"], /Usage: nylorun doctor sandbox \[--tenant <name>\] \[--json\]/],
   ])("%j names its replacement (exit 2)", (args, message) => {
     const { code, stderr } = nylorun(args);
