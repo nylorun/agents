@@ -13,7 +13,7 @@ versioned with the code it describes. Start with the [Quickstart](./quickstart.m
 | Build: harnesses | [Bring your own harness](./build/harness.md) · [Harness API](./build/harness-api.md) · [Examples](./build/examples.md) |
 | [Run](./run/README.md): configure | [Local Tenants](./run/tenants.md) · [Models](./run/models.md) · [Tool policy](./run/tool-policy.md) · [Runtime limits](./run/limits.md) · [CLI](./run/cli.md) |
 | Run: agents and sandboxes | [Publishing agents](./run/agents.md) · [Sandboxes](./run/sandboxes.md) · [Secrets and credentials](./run/credentials.md) · [Agent manifests are agents](./run/agent-manifests.md) |
-| Run: sessions | [Sessions](./run/sessions.md) · [Events](./run/events.md) · [Traces](./run/traces.md) · [Pauses and control](./run/control.md) · [Files](./run/files.md) · [Studio](./run/studio.md) |
+| Run: sessions | [Sessions](./run/sessions.md) · [Events](./run/events.md) · [Traces](./run/traces.md) · [Pauses and control](./run/control.md) · [Files](./run/files.md) · [Studio](./run/studio.md) · [Webhooks](./run/webhooks.md) · [Agents as MCP servers](./run/mcp.md) |
 | Not in this release | [Agent memory](./run/memory.md) · [Triggers and wakes](./run/triggers.md) |
 | [A2A](./a2a/README.md) | [Profile v2](./a2a/profile/v2.md) · [Push notifications](./a2a/push.md) · [A2A client](./a2a/client.md) · [A2A conformance](./a2a/conformance.md) |
 | A2A extensions | [interactions/v1](./a2a/interactions/v1.md) · [effects/v1](./a2a/effects/v1.md) · [progress/v1](./a2a/progress/v1.md) · [telemetry/v1](./a2a/telemetry/v1.md) · [files/v1](./a2a/files/v1.md) |

@@ -84,12 +84,14 @@ it("describes and groups the tags, every operation in one of them, in the order 
   expect(runtime["x-tagGroups"].find((group) => group.name === "Agents")?.tags).toEqual([
     "Agents",
     "Definition files",
+    "Agent webhooks",
   ]);
   for (const path of Object.keys(runtime.paths)) expect(path).not.toMatch(/^\/v1\/(environment|workspace)/);
   expect(runtime["x-tagGroups"].find((group) => group.name === "Sessions")?.tags).toEqual([
     "Sessions API",
     "Session sandboxes",
     "AG-UI",
+    "MCP",
     "A2A",
   ]);
   // Every tag is in a group (Scalar hides the others) and described.

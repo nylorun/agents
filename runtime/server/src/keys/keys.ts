@@ -46,7 +46,7 @@ export interface Signed {
   readonly keyId: string;
 }
 
-import { makeWebhookSecret, verifyWebhook, type SealedWebhookSecret, type WebhookDelivery } from "./webhooks.js";
+import { makeWebhookSecret, signSealedWebhook, verifyWebhook, type SealedWebhookSecret, type WebhookDelivery } from "./webhooks.js";
 import { VaultCryptoError } from "../vault/crypto.js";
 
 export interface Keys {
@@ -116,6 +116,11 @@ export interface Keys {
   makeWebhookSecret(agentId: string, triggerId: string): Promise<{ secret: string; sealed: SealedWebhookSecret }>;
   /** Whether a delivery to that trigger carries a signature its sealed secret made. */
   verifyWebhook(agentId: string, triggerId: string, sealed: SealedWebhookSecret, delivery: WebhookDelivery): Promise<boolean>;
+  /**
+   * The `webhook-signature` of a delivery to Agent `agentId`'s webhook `webhookId`, made with its
+   * sealed secret (`makeWebhookSecret` with the webhook's id). The body is base64.
+   */
+  signWebhook(agentId: string, webhookId: string, sealed: SealedWebhookSecret, delivery: Omit<WebhookDelivery, "signature">): Promise<string>;
 }
 
 /** The operations, by the name the HTTP route carries. */
@@ -134,6 +139,7 @@ export const KEYS_OPERATIONS = [
   "signEgressLeaf",
   "makeWebhookSecret",
   "verifyWebhook",
+  "signWebhook",
 ] as const satisfies readonly (keyof Keys)[];
 
 export type KeysOperation = (typeof KEYS_OPERATIONS)[number];
@@ -215,5 +221,6 @@ export function inProcessKeys(options: InProcessKeysOptions): Keys {
         throw error;
       }
     },
+    signWebhook: async (agentId, webhookId, sealed, delivery) => signSealedWebhook(kek(), agentId, webhookId, sealed, delivery),
   };
 }

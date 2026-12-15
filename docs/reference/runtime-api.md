@@ -8,9 +8,11 @@ Generated from the snapshot; regenerate it when the snapshot changes. Each opera
 | --- | --- |
 | [Agents](#tag-agents) | 9 |
 | [Definition files](#tag-definition-files) | 2 |
+| [Agent webhooks](#tag-agent-webhooks) | 5 |
 | [Sessions API](#tag-sessions-api) | 20 |
 | [Session sandboxes](#tag-session-sandboxes) | 13 |
 | [AG-UI](#tag-ag-ui) | 4 |
+| [MCP](#tag-mcp) | 1 |
 | [A2A](#tag-a2a) | 3 |
 | [Files](#tag-files) | 12 |
 | [Service](#tag-service) | 6 |
@@ -151,6 +153,71 @@ HEAD /v1/files/{file}
 ```
 
 `200` when the Tenant holds the file, `404` when it does not: upload it.
+
+<a id="tag-agent-webhooks"></a>
+
+## Agent webhooks
+
+Where an agent's sessions' lifecycle events go: each webhook gets `turn.started`, `turn.paused` (a person is needed), `turn.completed`, `turn.failed` and `turn.cancelled`, or the ones it lists, POSTed at least once with Standard Webhooks signatures and its own secret, retried for up to a day, and kept in a delivery log. Kept per agent, outside its versions.
+
+| Operation | Method and path |
+| --- | --- |
+| [List an agent's webhooks](#list-an-agents-webhooks) | `GET /v1/agents/{name}/webhooks` |
+| [Add a webhook to an agent](#add-a-webhook-to-an-agent) | `POST /v1/agents/{name}/webhooks` |
+| [Delete an agent's webhook](#delete-an-agents-webhook) | `DELETE /v1/agents/{name}/webhooks/{webhookId}` |
+| [Send a webhook a test event](#send-a-webhook-a-test-event) | `POST /v1/agents/{name}/webhooks/{webhookId}/test` |
+| [List an agent's webhook deliveries](#list-an-agents-webhook-deliveries) | `GET /v1/agents/{name}/webhooks/deliveries` |
+
+<a id="list-an-agents-webhooks"></a>
+
+### List an agent's webhooks
+
+```http
+GET /v1/agents/{name}/webhooks
+```
+
+The webhooks the agent's sessions' lifecycle events go to, oldest first.
+
+<a id="add-a-webhook-to-an-agent"></a>
+
+### Add a webhook to an agent
+
+```http
+POST /v1/agents/{name}/webhooks
+```
+
+Every session of the agent POSTs the lifecycle events the webhook lists (turn.started, turn.paused, turn.completed, turn.failed, turn.cancelled; all of them when `events` is empty) to `url`, at least once, with Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+
+<a id="delete-an-agents-webhook"></a>
+
+### Delete an agent's webhook
+
+```http
+DELETE /v1/agents/{name}/webhooks/{webhookId}
+```
+
+No event is sent to it again; its deliveries stay in the delivery log until they age out.
+
+<a id="send-a-webhook-a-test-event"></a>
+
+### Send a webhook a test event
+
+```http
+POST /v1/agents/{name}/webhooks/{webhookId}/test
+```
+
+Sends a `webhook.test` event (`data`: the agent and webhook) like any other delivery, signed and retried; its outcome is in the delivery log.
+
+<a id="list-an-agents-webhook-deliveries"></a>
+
+### List an agent's webhook deliveries
+
+```http
+GET /v1/agents/{name}/webhooks/deliveries
+```
+
+The delivery log, newest first: each event sent to one of the agent's webhooks, with its status (`pending` while it is retried, `delivered`, or `failed` once given up), attempts and the last answer.
+
 
 <a id="tag-sessions-api"></a>
 
@@ -569,6 +636,27 @@ GET /v1/ag-ui/agents/{agentId}/threads/{threadId}/messages
 ```http
 POST /v1/ag-ui/agents/{agentId}/threads/{threadId}/cancel
 ```
+
+<a id="tag-mcp"></a>
+
+## MCP
+
+The same sessions through MCP: an agent as a Streamable HTTP MCP server with three tools (`run_agent`, `check_run`, `answer`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.
+
+| Operation | Method and path |
+| --- | --- |
+| [Use an agent as an MCP server](#use-an-agent-as-an-mcp-server) | `POST /v1/mcp/agents/{agentId}` |
+
+<a id="use-an-agent-as-an-mcp-server"></a>
+
+### Use an agent as an MCP server
+
+```http
+POST /v1/mcp/agents/{agentId}
+```
+
+Streamable HTTP (MCP 2025-06-18), stateless, for a subject.
+
 
 <a id="tag-a2a"></a>
 

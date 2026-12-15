@@ -1120,6 +1120,13 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `a2a.pushMaxAgeMs` | 24 h | How long an A2A push is retried before it is dropped (the change feed covers it) |
 | `a2a.pushTimeoutMs` | 10 s | How long one A2A push's request may take |
 | `a2a.pushConfigRetentionMs` | 7 days | How long a finished task's push configs are kept |
+| `webhooks.retry` | 5 s to 10 min | The wait after an agent webhook's failed delivery, doubled after each |
+| `webhooks.maxAgeMs` | 24 h | How long an agent webhook delivery is retried before it is given up |
+| `webhooks.timeoutMs` | 10 s | How long one agent webhook delivery's request may take |
+| `webhooks.logRetentionMs` | 7 days | How long delivered and given-up deliveries stay in the delivery log |
+| `webhooks.outputBytes` | 16 KiB | The largest turn output a `turn.completed` delivery carries; a larger one is left out |
+| `mcpServer.waitMs` | 50 s | How long an MCP tool call waits for a run to settle before it answers `working` |
+| `mcpServer.pollMs` | 500 ms | How often an MCP tool call reads its run while it waits |
 | `triggers.lateGraceMs` | 2 min | Accepted and unused: triggers are not served |
 | `triggers.intervalCheckFires` | 100 | Accepted and unused: triggers are not served |
 | `triggers.webhookToleranceMs` | 5 min | Accepted and unused: triggers are not served |

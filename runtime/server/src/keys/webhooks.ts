@@ -91,3 +91,29 @@ export function verifyWebhook(
     key.fill(0);
   }
 }
+
+/**
+ * The `webhook-signature` value (`v1,<base64>`) of an outgoing delivery to an agent's webhook
+ * `webhookId`, signed with its sealed secret: the secret is opened here and nowhere else.
+ */
+export function signSealedWebhook(
+  kek: Buffer,
+  agentId: string,
+  webhookId: string,
+  sealed: SealedWebhookSecret,
+  delivery: Omit<WebhookDelivery, "signature">,
+): string {
+  const key = decryptSecret(
+    kek,
+    aadOf(agentId, webhookId),
+    Buffer.from(sealed.nonce, "base64"),
+    Buffer.from(sealed.ciphertext, "base64"),
+    Buffer.from(sealed.wrappedDek, "base64"),
+    sealed.kekId,
+  );
+  try {
+    return `v1,${signWebhook(key, delivery.id, delivery.timestamp, Buffer.from(delivery.body, "base64"))}`;
+  } finally {
+    key.fill(0);
+  }
+}

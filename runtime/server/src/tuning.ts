@@ -244,6 +244,29 @@ export const HostTuningSchema = z
       /** How long a finished task's push configs are kept, for `GetTaskPushNotificationConfig`. */
       pushConfigRetentionMs: ms(7 * 24 * HOUR),
     }),
+    /** An agent as an MCP server (`/v1/mcp/agents/{agentId}`). */
+    mcpServer: group({
+      /**
+       * How long `run_agent` and `answer` wait for a run to settle before answering it still
+       * working; MCP clients time a tool call out after about a minute.
+       */
+      waitMs: ms(50_000),
+      /** How often a waiting tool reads the run again. */
+      pollMs: ms(500),
+    }),
+    /** Agent webhooks: delivery of a session's lifecycle events to an agent's URLs. */
+    webhooks: group({
+      /** The wait after a delivery's failed attempt, doubled after each. */
+      retry: backoff(5_000, 10 * MINUTE),
+      /** How long a delivery is tried before it is given up on (parked in the delivery log). */
+      maxAgeMs: ms(24 * HOUR),
+      /** How long one attempt's request may take. */
+      timeoutMs: ms(10_000),
+      /** How long the delivery log keeps a delivered or given-up delivery. */
+      logRetentionMs: ms(7 * 24 * HOUR),
+      /** The largest turn output a `turn.completed` delivery carries; a larger one is left out. */
+      outputBytes: bytes(16 * KIB),
+    }),
     /** Triggers: server timing; the Tenant's own bounds are its Runtime limits. */
     triggers: group({
       /**

@@ -552,7 +552,47 @@ export interface OutboxPush {
 export type OutboxRequest =
   | { kind: "wake"; sessionId: string; wake: OutboxWake }
   | { kind: "sandbox"; sandboxId: string; signal: SandboxSignal }
-  | { kind: "push"; push: OutboxPush };
+  | { kind: "push"; push: OutboxPush }
+  | { kind: "webhook"; webhook: OutboxWebhook };
+
+/**
+ * One agent webhook delivery as the outbox delivers it (`Tx.event` writes them for an agent's
+ * webhooks): the webhook it goes to and the exact body. `id` is its Standard Webhooks
+ * `webhook-id`. `sessionId` is null for a test event.
+ */
+export interface OutboxWebhook {
+  id: string;
+  webhookId: string;
+  agentId: string;
+  sessionId: string | null;
+  event: string;
+  body: string;
+}
+
+/** An agent's webhook (`agent_webhooks`): `events` empty means every lifecycle event. */
+export interface AgentWebhookRow {
+  id: string;
+  agentId: string;
+  url: string;
+  events: string[];
+  /** The signing secret, sealed by the keys service (`SealedWebhookSecret`). */
+  secret: unknown;
+  createdAt: Date;
+}
+
+/** One delivery of an agent's delivery log (`webhook_deliveries`). */
+export interface WebhookDeliveryRow {
+  id: string;
+  webhookId: string;
+  sessionId: string | null;
+  event: string;
+  createdAt: Date;
+  attempts: number;
+  deliveredAt: Date | null;
+  parkedAt: Date | null;
+  lastStatus: number | null;
+  lastError: string | null;
+}
 
 /**
  * Hands an outbox request to Durable Session Execution (`SessionStore.deliverTo`). Resolving
@@ -784,6 +824,27 @@ export interface Tx {
    * the sweep with backoff until it is delivered or too old.
    */
   enqueuePush(push: Omit<OutboxPush, "id">): Promise<void>;
+
+  // --- agent webhooks ----------------------------------------------------
+
+  /** An agent's webhooks, oldest first. */
+  agentWebhooks(agentId: string): Promise<AgentWebhookRow[]>;
+  /** One webhook of an agent. */
+  agentWebhook(agentId: string, id: string): Promise<AgentWebhookRow | undefined>;
+  /** One webhook by id, whatever its agent (its sender's lookup). */
+  webhookById(id: string): Promise<AgentWebhookRow | undefined>;
+  /** Saves a new webhook. */
+  insertAgentWebhook(row: Omit<AgentWebhookRow, "createdAt">): Promise<AgentWebhookRow>;
+  /** Deletes a webhook; whether it was there. Its deliveries stay in the log until pruned. */
+  deleteAgentWebhook(agentId: string, id: string): Promise<boolean>;
+  /** Writes a test delivery for `webhook` to the outbox; its id. */
+  enqueueTestWebhook(webhook: { id: string; agentId: string }): Promise<string>;
+  /** Records one delivery attempt's answer; `delivered` takes it out of the outbox. */
+  recordWebhookAttempt(id: string, result: { status: number | null; error: string | null; delivered: boolean }): Promise<void>;
+  /** An agent's delivery log, newest first. */
+  webhookDeliveries(agentId: string, options: { webhookId?: string; limit: number }): Promise<WebhookDeliveryRow[]>;
+  /** Deletes delivered or given-up deliveries written before `before`; how many. */
+  pruneWebhookDeliveries(before: Date): Promise<number>;
 
   // --- ownership ---------------------------------------------------
 
