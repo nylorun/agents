@@ -127,7 +127,7 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
 
 /**
  * Runs `use` on the run's sandbox (the session's, which its agents used as tools share), or
- * answers `artifact.no_sandbox` for a session without one.
+ * answers `file.no_sandbox` for a session without one.
  */
 async function withSandbox<T>(
   run: HarnessRun,
@@ -136,7 +136,7 @@ async function withSandbox<T>(
   const routing = routingOf(run);
   const { spec } = routing;
   if (spec === undefined)
-    return { kind: "failed", code: "artifact.no_sandbox", message: "This session has no sandbox." };
+    return { kind: "failed", code: "file.no_sandbox", message: "This session has no sandbox." };
   return use(
     {
       id: routing.sandboxOwnerId,

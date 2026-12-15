@@ -65,10 +65,3 @@ export {
   type Stored,
   type ToolResultConfig,
 } from "./tools/results.js";
-export {
-  DEFAULT_OUTPUTS_CONFIG,
-  outputsConfigOf,
-  saveOutputs,
-  type OutputsConfig,
-  type OutputsContext,
-} from "./tools/outputs.js";

@@ -259,9 +259,9 @@ describe("a harness", () => {
     const userMessage = prompts[0].prompt.at(-1);
     expect(userMessage.content).toEqual([
       { type: "text", text: "look" },
-      { type: "text", text: '[Uploaded artifact "data.csv" · af_c v1 · read_artifact to view]' },
+      { type: "text", text: '[Input "data.csv" · af_c v1 · read_input to view]' },
       { type: "text", text: '<file name="data.csv" type="text/csv">\na,b\n1,2\n</file>' },
-      { type: "text", text: '[Uploaded artifact "a.png" · af_p v2 · read_artifact to view]' },
+      { type: "text", text: '[Input "a.png" · af_p v2 · read_input to view]' },
       {
         type: "text",
         text: '(File "a.png", image/png, is not shown: this model does not read images.)',
@@ -406,77 +406,26 @@ describe("a harness", () => {
     expect(core.calls.at(-1)).toEqual(["lease.release", { runId: "r1", reason: "shutdown" }]);
   });
 
-  it("saves the outputs folder before it reports a completed turn in a sandbox, and only then", async () => {
-    const core = fakeCore({
-      answer: (method, params) =>
-        method === "artifact.write"
-          ? params.op === "begin"
-            ? {
-                status: "open",
-                uploadId: "u1",
-                maxBytes: 1_000,
-                maxFileBytes: 1_000,
-                maxEntries: 10,
-                received: 0,
-              }
-            : params.op === "file"
-              ? { status: "open", uploadId: "u1", maxBytes: 1_000, received: 1 }
-              : {
-                  status: "written",
-                  artifact: {
-                    artifactId: "art_1",
-                    kind: "folder",
-                    name: "outputs",
-                    version: 1,
-                    contentType: "application/vnd.nylorun.folder+json",
-                    size: 1,
-                    sha256: "0".repeat(64),
-                    tenantWide: false,
-                  },
-                  created: true,
-                }
-          : method === "event"
-            ? {}
-            : undefined,
-    });
+  it("saves no outputs folder when a turn completes in a sandbox (protocol 22)", async () => {
+    const core = fakeCore({ answer: (method) => (method === "event" ? {} : undefined) });
     const listed: string[] = [];
     await harnessFor(
       core,
       executors(async () => ({ output: [{ type: "text", text: "done" }] }), {
         files: {
-          read: async (_run, path) => ({
-            kind: "read",
-            path,
-            bytes: new TextEncoder().encode("x"),
-          }),
+          read: async (_run, path) => ({ kind: "read", path, bytes: new TextEncoder().encode("x") }),
           write: async () => ({ kind: "failed", code: "unused", message: "unused" }),
           mount: async () => ({ kind: "present" }),
           async list(_run, dir) {
             listed.push(dir);
-            return { kind: "listed", entries: [{ path: "a.txt", size: 1 }], truncated: false };
+            return { kind: "listed", entries: [], truncated: false };
           },
         },
       }),
     );
-    await core.offer(
-      start({ agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } } }),
-    );
-    expect(listed).toEqual(["/workspace/outputs"]);
-    const methods = core.calls.map(([method, params]) =>
-      method === "artifact.write" ? `artifact.write ${params.op}` : method,
-    );
-    const commit = methods.indexOf("artifact.write commit");
-    expect(commit).toBeGreaterThan(0);
-    expect(methods.indexOf("turn.completed")).toBeGreaterThan(commit);
-    expect(core.calls.find(([method]) => method === "artifact.write")![1]).toMatchObject({
-      kind: "folder",
-      key: "outputs:t1",
-    });
-
-    // Without a sandbox nothing is listed.
-    listed.length = 0;
-    await core.offer(start(), "t2");
+    await core.offer(start({ agent: { id: "env", kind: "pod", sandbox: { workspace: "/workspace" } } }));
     expect(listed).toEqual([]);
+    expect(core.calls.some(([method]) => method === "artifact.write")).toBe(false);
   });
 
   it("defaults maxRuns to a finite DEFAULT_MAX_RUNS (64) and caps concurrent runs", async () => {

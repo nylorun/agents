@@ -11,7 +11,7 @@ import { copyJson } from "@nylorun/core/define";
 import type { ObserveEmit } from "../observe.js";
 import { StepContext } from "./step-context.js";
 import { liveFilesOf, projectModelCall, type PromptTailHook } from "../model/project.js";
-import { representFiles } from "../model/files.js";
+import { fileLinesOf, representFiles } from "../model/files.js";
 import { structuredAnswer } from "../model/json-answer.js";
 import { resolveModelRequest } from "./resolve.js";
 import { sealStep, type SealedStepOutput } from "./seal.js";
@@ -95,7 +95,7 @@ export async function runStep(input: {
     requestedModelId = request.model?.id;
     // How each file of the turn reaches the model is ours to decide (protocol 15): text is read
     // and inlined here, the rest goes as its reference or a note.
-    const readable = input.agent.files?.artifactReads !== false;
+    const readable = fileLinesOf(input.agent.files);
     const files = await representFiles(
       liveFilesOf(request, readable, { promptGc: input.state.promptGc }),
       input.agent.files,

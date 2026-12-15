@@ -93,7 +93,7 @@ export const OUTPUTS_TEXT = `Files you write under ${SANDBOX_WORKSPACE}/outputs 
 /** `artifacts_read`: results too large to show, files the tools returned, and the user's files. */
 export const ARTIFACTS_READ_TEXT =
   "A tool result too large to show, or a file a tool returned, is kept for you: the result says truncated: true, with its fileId and a preview. Use read_result to read more of it only when the preview is not enough. " +
-  'The user\'s files appear as lines like [Input /workspace/inputs/name (type, size)], already in your sandbox, or, without one, [Input "name" · <fileId> v<version> · read_input to view].';
+  'The user\'s files appear as lines like [Input /workspace/inputs/name (type) · <fileId> v<version>], already in your sandbox, or, without one, [Input "name" · <fileId> v<version> · read_input to view].';
 
 /** `wake`. */
 export const WAKE_TEXT =

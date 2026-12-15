@@ -4,7 +4,6 @@ import { createExecutionState } from "../src/run/index.js";
 import { DEFAULT_SANDBOX_TOOL_LIMITS } from "../src/tools/sandbox.js";
 import { DEFAULT_MCP_TOOL_CONFIG } from "../src/tools/mcp.js";
 import { DEFAULT_TOOL_RESULT_CONFIG } from "../src/tools/results.js";
-import { DEFAULT_OUTPUTS_CONFIG } from "../src/tools/outputs.js";
 import { DEFAULT_LOOP_CONFIG } from "../src/loop/config.js";
 import { DEFAULT_RESEND_DELAYS_MS } from "../src/api/harness.js";
 import {
@@ -237,7 +236,6 @@ export function engineConfig(
     skillReadBytes: 1024,
     mcpTools: DEFAULT_MCP_TOOL_CONFIG,
     toolResults: DEFAULT_TOOL_RESULT_CONFIG,
-    outputs: DEFAULT_OUTPUTS_CONFIG,
     ...set,
   };
 }

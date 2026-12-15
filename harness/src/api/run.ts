@@ -35,10 +35,9 @@ import { runAbortKind } from "./abort.js";
 import type { HarnessExecutors, HarnessRun } from "./executors.js";
 import { apiHost, type EngineConfig } from "./host.js";
 import { engineToolsFor } from "../tools/engine-tools.js";
-import { engineFeaturesOf, withRuntimeServerFacts } from "@nylorun/core/engine";
+import { engineFeaturesOf, pluginNamesOf, withRuntimeServerFacts } from "@nylorun/core/engine";
 import { memoryIndexBlock } from "../tools/memory.js";
 import { mcpToolSet } from "../tools/mcp.js";
-import { saveOutputs } from "../tools/outputs.js";
 import type { TranscriptCache } from "./transcript-cache.js";
 import type { FileContext } from "../loop/model/files.js";
 import type { LoopConfig } from "../loop/config.js";
@@ -273,22 +272,6 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
         }
       },
     });
-    // Our engine's outputs folder: saved before the turn ends, while the run is held, for
-    // a root agent that declares nothing or declares `engine.outputs`.
-    if (
-      start.engine === "agent" &&
-      result.status === "completed" &&
-      start.agent?.sandbox !== undefined &&
-      engineFeaturesOf((start.manifest as AgentManifest).engine, { computer: true }).outputs &&
-      ctx.executors.files
-    )
-      await saveOutputs({
-        channel: ctx.channel,
-        run,
-        files: ctx.executors.files,
-        config: ctx.engine.outputs,
-        signal,
-      });
     ({ output, after } = outputOf(runId, result, transcript, start.limits.recordEntryBytes));
   } catch (error) {
     output = {
@@ -326,6 +309,19 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
 }
 
 /**
+ * Whether an agent with `engine` has sandbox tools in a session with a computer: an agent plugin
+ * has `nylorun-sandbox` (core) unless it turns all its tools off; an `agent-folder/2` agent the
+ * ones it lists; one that declares nothing, all.
+ */
+function sandboxToolsOf(engine: AgentManifest["engine"]): boolean {
+  if (engine?.plugins !== undefined) {
+    const declared = engine.plugins.find((plugin) => plugin.name === "nylorun-sandbox");
+    return pluginNamesOf(engine).includes("nylorun-sandbox") && (declared === undefined || declared.tools.length > 0);
+  }
+  return engineFeaturesOf(engine, { computer: true }).sandbox.length > 0;
+}
+
+/**
  * How the run's engine reads the turn's files (protocol 15): it decides from the model
  * descriptor and the Runtime limits, and reads text over the artifact seam.
  */
@@ -338,10 +334,14 @@ function filesOf(
   return {
     ...(start.model ? { model: start.model } : {}),
     limits: start.limits,
-    // Reference lines offer `read_artifact` only to an agent that has it.
+    // Reference lines offer a file tool only to an agent that has one.
     ...(engineFeaturesOf(engine, { computer: false }).artifactsRead
       ? {}
       : { artifactReads: false }),
+    // An input mounted in the sandbox is named by its path, for an agent with the sandbox tools.
+    ...(start.inputs !== undefined && start.agent?.sandbox !== undefined && sandboxToolsOf(engine)
+      ? { inputPaths: new Map(start.inputs.map((input) => [input.artifactId, input.path])) }
+      : {}),
     async read(reference, offset, length, signal) {
       const answer = await ctx.channel.request(
         "artifact.read",

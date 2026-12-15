@@ -49,7 +49,7 @@ describe("media input", () => {
     ]);
     expect(session.state.transcript[0]).toMatchObject({ event: { content: expected } });
     // The message keeps the file's reference line and inline media right where it appeared.
-    const line = "[Uploaded artifact (image/png)]";
+    const line = "[Input (image/png)]";
     expect(calls[0]?.prompt).toContainEqual({
       kind: "message",
       role: "user",
@@ -79,7 +79,7 @@ describe("media input", () => {
       onModelCall: async (call) => {
         // Warm later turns preserve the earlier turn's inline media block so its prefix stays unchanged.
         expect(JSON.stringify(call)).toContain("https://cdn.example.test/seed.png");
-        expect(JSON.stringify(call)).toContain("[Uploaded artifact (image/png)]");
+        expect(JSON.stringify(call)).toContain("[Input (image/png)]");
         return "ok";
       },
     });
@@ -116,7 +116,7 @@ describe("media input", () => {
       role: "user",
       content: [
         { type: "text", text: "Inspect." },
-        { type: "text", text: "[Uploaded artifact (application/pdf)]" },
+        { type: "text", text: "[Input (application/pdf)]" },
         pdf,
       ],
     });

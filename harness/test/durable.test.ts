@@ -197,8 +197,8 @@ describe("our engine's own tools (protocol 15)", () => {
                   {
                     type: "tool-call",
                     id: "r",
-                    name: "read_artifact",
-                    args: { artifactId: "af_1" },
+                    name: "read_result",
+                    args: { fileId: "af_1" },
                   },
                   {
                     type: "tool-call",
@@ -240,19 +240,19 @@ describe("our engine's own tools (protocol 15)", () => {
       "grep",
       "glob",
       "load_skill",
-      "save_artifact",
-      "read_artifact",
+      "share_file",
+      "read_result",
       "github__get_issue",
     ]);
-    // The agent's text, then the skills', the sandbox's, the artifacts', then the session tools'.
+    // The agent's text, then the skills', the sandbox's, the files', then the session tools'.
     const prompt = prompts[0]!;
     const order = [
       "Fix the tests.",
       "The following skills",
       "You have an isolated Linux sandbox",
       "Each skill's files are in the sandbox",
-      "Use save_artifact",
-      "Use read_artifact",
+      "The user sees a file only when you share it",
+      "A tool result too large to show",
       "MCP note.",
     ].map((text) => prompt.indexOf(text));
     expect(order.every((at) => at >= 0)).toBe(true);
@@ -260,17 +260,17 @@ describe("our engine's own tools (protocol 15)", () => {
     // Each call names what runs it; the skill a call ran comes with it. The author's code tool
     // names nothing: the record fails it.
     const byName = Object.fromEntries(tools.map((effect) => [effect.toolName, effect]));
-    expect(byName.read_artifact).toMatchObject({ target: { kind: "harness" } });
-    expect(byName.read_artifact).not.toHaveProperty("skill");
+    expect(byName.read_result).toMatchObject({ target: { kind: "harness" } });
+    expect(byName.read_result).not.toHaveProperty("skill");
     expect(byName.bash).toMatchObject({ target: { kind: "sandbox" }, skill: "pdf" });
     expect(byName.load_skill).toMatchObject({ target: { kind: "harness" }, skill: "pdf" });
     expect(byName.github__get_issue).toMatchObject({ target: { kind: "mcp" } });
     expect(byName.job).not.toHaveProperty("target");
     // The hash is the definition's: nothing of ours is in the manifest.
     expect(checkpoint.manifestHash).toBe(hashManifest(manifest));
-    // Without a sandbox: the skill tools and read_artifact, without path.
+    // Without a sandbox: the skill tools and the file tools, read_input among them, without path.
     const bare = engineToolsFor(manifest, undefined, options);
-    expect(bare.tools.map((tool) => tool.name)).toEqual(["load_skill", "read_artifact"]);
+    expect(bare.tools.map((tool) => tool.name)).toEqual(["load_skill", "share_file", "read_result", "read_input"]);
     expect(Object.keys(bare.tools[1]!.inputSchema.properties as object)).not.toContain("path");
     expect(bare.instructions.join("\n")).not.toContain("sandbox, read-only");
   });

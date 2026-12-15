@@ -78,6 +78,7 @@ For work of several steps, keep your plan with nylorun__update_plan: set it when
       share_file: `The user sees a file only when you share it with nylorun__share_file; anything else you write is private scratch. Before you first share a file, load the files skill.`,
       read_result: `A tool result too large to show, or a file a tool returned, is kept for you: the result says truncated: true, with its fileId and a preview. Read more of it with nylorun__read_result only when the preview is not enough.`,
       read_input: `The user's files appear as lines like [Input "name" · <fileId> v<version> · read_input to view]: read one with nylorun__read_input when you need it.`,
+      inputs: `The user's files appear as lines like [Input /workspace/inputs/name (type) · <fileId> v<version>]: each is already in your sandbox at that path, read-only.`,
     },
   },
   "nylorun-sandbox": {

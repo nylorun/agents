@@ -33,6 +33,7 @@ import {
 import {
   LOAD_SKILL_TOOL,
   READ_SKILL_RESOURCE_TOOL,
+  pluginNamesOf,
   pluginSkill,
   pluginSkills,
   SKILLS_USAGE,
@@ -149,7 +150,7 @@ export async function runSkillTool(
   const name = typeof input.name === "string" ? input.name : "";
   const skill = skills.get(name);
   // A skill of a Runtime plugin the agent declares is the plugin's: served from the bundle.
-  const declared = (context.agent.engine?.plugins ?? []).map((plugin) => plugin.name);
+  const declared = pluginNamesOf(context.agent.engine);
   const ofPlugin = skill ? undefined : pluginSkill(declared, name);
   if (ofPlugin)
     return effect.toolName === LOAD_SKILL_TOOL

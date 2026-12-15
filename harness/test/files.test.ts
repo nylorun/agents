@@ -97,14 +97,14 @@ describe("the text the model reads", () => {
       reference: { artifactId: "af_1", version: 2, name: "s.png" },
     };
     expect(mediaReferenceLine(shot, "uploaded")).toBe(
-      '[Uploaded artifact "s.png" · af_1 v2 · read_artifact to view]',
+      '[Input "s.png" · af_1 v2 · read_input to view]',
     );
     expect(mediaReferenceLine(shot, { tool: "screenshot" })).toBe(
-      '[Tool screenshot returned artifact "s.png" · af_1 v2 · read_artifact to view]',
+      '[Tool screenshot returned file "s.png" · af_1 v2 · read_result to view]',
     );
     // Another host's reference has no line of ours.
     expect(mediaReferenceLine({ mediaType: "image/png", reference: "blob:1" }, "uploaded")).toBe(
-      "[Uploaded artifact (image/png)]",
+      "[Input (image/png)]",
     );
   });
 });
@@ -174,7 +174,7 @@ describe("representFiles", () => {
     expect(shown.get("shot0")).toEqual([
       {
         type: "text",
-        text: '(File "shot0", image/png, is not shown: newer files from tools took its place in this call; read_artifact shows it again.)',
+        text: '(File "shot0", image/png, is not shown: newer files from tools took its place in this call; read_result shows it again.)',
       },
     ]);
     // Without a context (a local run) nothing is capped.

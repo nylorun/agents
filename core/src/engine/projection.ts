@@ -98,6 +98,15 @@ export interface EngineProjection {
 }
 
 /**
+ * The Runtime plugins an agent has: those it declares and the core plugins (`nylorun-files`,
+ * `nylorun-sandbox`), for an agent that declares plugins (`harness.engine.plugins`); none for
+ * one that doesn't, whose engine features come from `agent-folder/1` or `agent-folder/2`.
+ */
+export function pluginNamesOf(engine: Pick<NonNullable<AgentManifest["engine"]>, "plugins"> | undefined): PluginName[] {
+  return engine?.plugins === undefined ? [] : withCorePlugins(engine.plugins).map((plugin) => plugin.name);
+}
+
+/**
  * Our engine's tools and text for `agent`, in a session on Agent `runsOn` (`turn.start.agent`)
  * with its memory (`turn.start.memory`). `memory.root` is false for an agent used as a tool,
  * which may only view memory. `plan` offers `update_plan`: true for the session's root agent when
@@ -279,7 +288,7 @@ function pluginProjection(
         text("nylorun-files", "_")!,
         ...(shareFiles ? [text("nylorun-files", SHARE_FILE_TOOL)!] : []),
         ...(readFiles ? [text("nylorun-files", READ_RESULT_TOOL)!] : []),
-        ...(readFiles && !sandboxed ? [text("nylorun-files", READ_INPUT_TOOL)!] : []),
+        ...(readFiles ? [text("nylorun-files", sandboxed ? "inputs" : READ_INPUT_TOOL)!] : []),
       ].join("\n"),
     );
   if (sandboxed) {

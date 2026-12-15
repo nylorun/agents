@@ -31,9 +31,10 @@ import {
 import type { DurableHost, EffectResolution, HostEffect } from "../run/durable.js";
 import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
 import { engineFeaturesOf } from "@nylorun/core/engine";
-import { isArtifactTool, runArtifactTool } from "../tools/artifacts.js";
+import { isFileTool, runFileTool } from "../tools/files.js";
 import { mediaReadOf, runMediaRead } from "../tools/read-media.js";
 import { isSkillTool, mountSkills, runSkillTool } from "../tools/skills.js";
+import { mountInputs } from "../tools/inputs.js";
 import type { EngineToolOptions } from "../tools/engine-tools.js";
 import type { McpToolSet } from "../tools/mcp.js";
 import {
@@ -183,7 +184,7 @@ export function apiHost(
     });
   };
 
-  /** Whether the call's agent (the root, or the agent used as a tool) has `read_artifact`. */
+  /** Whether the call's agent (the root, or the agent used as a tool) has `read_result`. */
   const readsArtifacts = (effect: HostEffect): boolean => {
     const root = run.start.manifest as AgentManifest | undefined;
     if (!root || typeof root !== "object") return true;
@@ -210,6 +211,8 @@ export function apiHost(
           name: artifact.name,
           contentType: artifact.contentType,
           effectId: effect.effectId,
+          // A result too large to show is the model's record, never a file the user sees.
+          audience: "model",
           chunkBytes: limits.chunkBytes,
           signal,
         },
@@ -235,11 +238,13 @@ export function apiHost(
 
   /**
    * Before a `sandbox` call, the skill folders of the turn's tree, which our engine decides about
-   * (protocol 15): a failed outcome, the call's own, when one cannot be put in the sandbox.
+   * (protocol 15), and the session's inputs (protocol 22): a failed outcome, the call's own, when
+   * one cannot be put in the sandbox.
    */
   const mounted = async (effect: HostEffect) =>
     effect.target?.kind === "sandbox" && executors.files
-      ? mountSkills(executors.files, channel, run, signal)
+      ? ((await mountSkills(executors.files, channel, run, signal)) ??
+        (await mountInputs(executors.files, channel, run, signal)))
       : undefined;
 
   /**
@@ -262,8 +267,8 @@ export function apiHost(
     if (isPlanTool(effect)) return runPlanTool(effect, { channel, run, signal });
     if (isConnectionTool(effect)) return Promise.resolve(runConnectionTool(effect));
     if (isAskTool(effect)) return Promise.resolve(runAskTool(effect));
-    if (isArtifactTool(effect.toolName))
-      return runArtifactTool(effect, {
+    if (isFileTool(effect.toolName))
+      return runFileTool(effect, {
         channel,
         run,
         ...(executors.files ? { files: executors.files } : {}),

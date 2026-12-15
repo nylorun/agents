@@ -7,7 +7,7 @@
         "content": [
           {
             "type": "text",
-            "text": "Fix the tests.\n\nThe following skills provide specialized instructions. When a task matches a skill description, call load_skill with that name before proceeding.\n\n<available_skills>\n  <skill>\n    <name>pdf</name>\n    <description>Work with PDF &lt;files&gt; &amp; &quot;forms&quot;.</description>\n  </skill>\n  <skill>\n    <name>notes</name>\n    <description>Take notes.</description>\n  </skill>\n</available_skills>\n\nYou have an isolated Linux sandbox with a persistent working directory at /workspace. Use bash to run commands, read/write/edit to work with files, and grep/glob to search. Network egress is limited by policy; a failed download usually means the host is not allowed.\n\nEach skill's files are in the sandbox, read-only, in its own folder under /skills/ (pdf: /skills/pdf@a6a0d5926594/, notes: /skills/notes@8ffbdb27ab5e/): read them there and run their scripts with bash.\n\nUse save_artifact to hand the user a file you made: a path in the sandbox, or text you pass as content. The user sees it as an artifact of this session and can download it; reply with its name, not its bytes. Files you write under /workspace/outputs reach the user too: when your turn ends, they become the session's outputs folder.\n\nA tool result too large to show is saved as an artifact of this session: the result says truncated: true, with its artifactId, its size in bytes and a preview of its start and end. Images and other files a tool returns are saved as artifacts too. Use read_artifact to read more of one, a page at a time, only when the preview is not enough. Files from earlier turns appear as lines like [Uploaded artifact \"name\" · <artifactId> v<version> · read_artifact to view]: call read_artifact with that artifactId and version only when you need the file again.\n\nMCP note."
+            "text": "Fix the tests.\n\nThe following skills provide specialized instructions. When a task matches a skill description, call load_skill with that name before proceeding.\n\n<available_skills>\n  <skill>\n    <name>pdf</name>\n    <description>Work with PDF &lt;files&gt; &amp; &quot;forms&quot;.</description>\n  </skill>\n  <skill>\n    <name>notes</name>\n    <description>Take notes.</description>\n  </skill>\n</available_skills>\n\nYou have an isolated Linux sandbox with a persistent working directory at /workspace. Use bash to run commands, read/write/edit to work with files, and grep/glob to search. Network egress is limited by policy; a failed download usually means the host is not allowed.\n\nEach skill's files are in the sandbox, read-only, in its own folder under /skills/ (pdf: /skills/pdf@a6a0d5926594/, notes: /skills/notes@8ffbdb27ab5e/): read them there and run their scripts with bash.\n\nThe user sees a file only when you share it with share_file; anything else you write is private scratch. Share the finished file; sharing the same path or name again makes a new version. Name the file in your reply, not its bytes.\n\nA tool result too large to show, or a file a tool returned, is kept for you: the result says truncated: true, with its fileId and a preview. Use read_result to read more of it only when the preview is not enough. The user's files appear as lines like [Input /workspace/inputs/name (type) · <fileId> v<version>], already in your sandbox, or, without one, [Input \"name\" · <fileId> v<version> · read_input to view].\n\nMCP note."
           }
         ]
       },
@@ -51,7 +51,9 @@
               "maximum": 600
             }
           },
-          "required": ["command"],
+          "required": [
+            "command"
+          ],
           "additionalProperties": false
         }
       },
@@ -79,7 +81,9 @@
               "maximum": 5000
             }
           },
-          "required": ["path"],
+          "required": [
+            "path"
+          ],
           "additionalProperties": false
         }
       },
@@ -98,7 +102,10 @@
               "type": "string"
             }
           },
-          "required": ["path", "content"],
+          "required": [
+            "path",
+            "content"
+          ],
           "additionalProperties": false
         }
       },
@@ -124,7 +131,11 @@
               "type": "boolean"
             }
           },
-          "required": ["path", "old_string", "new_string"],
+          "required": [
+            "path",
+            "old_string",
+            "new_string"
+          ],
           "additionalProperties": false
         }
       },
@@ -159,7 +170,9 @@
               "maximum": 1000
             }
           },
-          "required": ["pattern"],
+          "required": [
+            "pattern"
+          ],
           "additionalProperties": false
         }
       },
@@ -180,7 +193,9 @@
               "minLength": 1
             }
           },
-          "required": ["pattern"],
+          "required": [
+            "pattern"
+          ],
           "additionalProperties": false
         }
       },
@@ -193,10 +208,15 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": ["notes", "pdf"]
+              "enum": [
+                "notes",
+                "pdf"
+              ]
             }
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "additionalProperties": false
         }
       },
@@ -209,64 +229,76 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": ["notes", "pdf"]
+              "enum": [
+                "notes",
+                "pdf"
+              ]
             },
             "path": {
               "type": "string",
               "minLength": 1
             }
           },
-          "required": ["name", "path"],
+          "required": [
+            "name",
+            "path"
+          ],
           "additionalProperties": false
         }
       },
       {
-        "name": "save_artifact",
-        "description": "Save a file as an artifact of this session, for the user to download. Give path (a file in the sandbox; relative paths resolve under /workspace) or content (text), not both. Returns the artifact's id and version. Pass artifactId to save a new version of an artifact you saved before.",
+        "name": "share_file",
+        "description": "Share files with the user: the only way they see a file you made. Give paths (files in the sandbox; relative paths resolve under /workspace), or content (text) with a name. Sharing a path you shared before makes a new version of that file. Returns each file's fileId and version.",
         "inputSchema": {
           "$schema": "http://json-schema.org/draft-07/schema#",
           "type": "object",
           "properties": {
-            "path": {
-              "description": "A file in the sandbox.",
-              "type": "string",
-              "minLength": 1
+            "paths": {
+              "description": "Files in the sandbox to share.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 20
             },
             "content": {
-              "description": "Text to save instead of a file.",
+              "description": "Text to share instead of files.",
               "type": "string"
             },
             "name": {
-              "description": "The artifact's name. Default: the file's name.",
+              "description": "The file's name, with content. Default: each file's own name.",
               "type": "string",
               "minLength": 1,
               "maxLength": 255
+            },
+            "title": {
+              "description": "A short title the user sees beside the name, when the name alone doesn't say what it is.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             },
             "contentType": {
               "description": "The media type, e.g. image/png. Default: from the name's extension.",
               "type": "string",
               "minLength": 1
-            },
-            "artifactId": {
-              "description": "Save a new version of this artifact.",
-              "type": "string",
-              "minLength": 1
             }
           },
           "additionalProperties": false
         }
       },
       {
-        "name": "read_artifact",
-        "description": "Read an artifact of this session, such as a tool result marked truncated or a file from an earlier turn. A text file returns up to 32768 bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you. Pass path to copy the whole artifact into the sandbox instead (relative paths resolve under /workspace), for a command to use.",
+        "name": "read_result",
+        "description": "Read a tool result marked truncated, or a file a tool returned, by its fileId. A text file returns up to 32768 bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you. Pass path to copy the whole file into the sandbox instead (relative paths resolve under /workspace), for a command to use.",
         "inputSchema": {
           "$schema": "http://json-schema.org/draft-07/schema#",
           "type": "object",
           "properties": {
-            "artifactId": {
+            "fileId": {
               "type": "string",
               "minLength": 1,
-              "description": "The artifact to read, e.g. a truncated result's artifactId."
+              "description": "The file to read, e.g. a truncated result's fileId."
             },
             "version": {
               "description": "The version to read. Default: the latest.",
@@ -287,12 +319,14 @@
               "maximum": 32768
             },
             "path": {
-              "description": "Copy the artifact to this file in the sandbox instead of reading it.",
+              "description": "Copy the file to this path in the sandbox instead of reading it.",
               "type": "string",
               "minLength": 1
             }
           },
-          "required": ["artifactId"],
+          "required": [
+            "fileId"
+          ],
           "additionalProperties": false
         }
       },
@@ -320,7 +354,7 @@
         "content": [
           {
             "type": "text",
-            "text": "Fix the tests.\n\nThe following skills provide specialized instructions. When a task matches a skill description, call load_skill with that name before proceeding.\n\n<available_skills>\n  <skill>\n    <name>pdf</name>\n    <description>Work with PDF &lt;files&gt; &amp; &quot;forms&quot;.</description>\n  </skill>\n  <skill>\n    <name>notes</name>\n    <description>Take notes.</description>\n  </skill>\n</available_skills>\n\nA tool result too large to show is saved as an artifact of this session: the result says truncated: true, with its artifactId, its size in bytes and a preview of its start and end. Images and other files a tool returns are saved as artifacts too. Use read_artifact to read more of one, a page at a time, only when the preview is not enough. Files from earlier turns appear as lines like [Uploaded artifact \"name\" · <artifactId> v<version> · read_artifact to view]: call read_artifact with that artifactId and version only when you need the file again.\n\nMCP note."
+            "text": "Fix the tests.\n\nThe following skills provide specialized instructions. When a task matches a skill description, call load_skill with that name before proceeding.\n\n<available_skills>\n  <skill>\n    <name>pdf</name>\n    <description>Work with PDF &lt;files&gt; &amp; &quot;forms&quot;.</description>\n  </skill>\n  <skill>\n    <name>notes</name>\n    <description>Take notes.</description>\n  </skill>\n</available_skills>\n\nThe user sees a file only when you share it with share_file; anything else you write is private scratch. Share the finished file; sharing the same path or name again makes a new version. Name the file in your reply, not its bytes.\n\nA tool result too large to show, or a file a tool returned, is kept for you: the result says truncated: true, with its fileId and a preview. Use read_result to read more of it only when the preview is not enough. The user's files appear as lines like [Input /workspace/inputs/name (type) · <fileId> v<version>], already in your sandbox, or, without one, [Input \"name\" · <fileId> v<version> · read_input to view].\n\nMCP note."
           }
         ]
       },
@@ -354,10 +388,15 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": ["notes", "pdf"]
+              "enum": [
+                "notes",
+                "pdf"
+              ]
             }
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "additionalProperties": false
         }
       },
@@ -370,28 +409,70 @@
           "properties": {
             "name": {
               "type": "string",
-              "enum": ["notes", "pdf"]
+              "enum": [
+                "notes",
+                "pdf"
+              ]
             },
             "path": {
               "type": "string",
               "minLength": 1
             }
           },
-          "required": ["name", "path"],
+          "required": [
+            "name",
+            "path"
+          ],
           "additionalProperties": false
         }
       },
       {
-        "name": "read_artifact",
-        "description": "Read an artifact of this session, such as a tool result marked truncated or a file from an earlier turn. A text file returns up to 32768 bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you.",
+        "name": "share_file",
+        "description": "Share a file with the user: the only way they see a file you made. Give content (text) and a name. Sharing the same name again makes a new version. Returns the file's fileId and version.",
         "inputSchema": {
           "$schema": "http://json-schema.org/draft-07/schema#",
           "type": "object",
           "properties": {
-            "artifactId": {
+            "content": {
+              "description": "The text to share.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The file's name, e.g. report.md.",
               "type": "string",
               "minLength": 1,
-              "description": "The artifact to read, e.g. a truncated result's artifactId."
+              "maxLength": 255
+            },
+            "title": {
+              "description": "A short title the user sees beside the name, when the name alone doesn't say what it is.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "contentType": {
+              "description": "The media type, e.g. image/png. Default: from the name's extension.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "content",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_result",
+        "description": "Read a tool result marked truncated, or a file a tool returned, by its fileId. A text file returns up to 32768 bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you.",
+        "inputSchema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {
+            "fileId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The file to read, e.g. a truncated result's fileId."
             },
             "version": {
               "description": "The version to read. Default: the latest.",
@@ -412,7 +493,46 @@
               "maximum": 32768
             }
           },
-          "required": ["artifactId"],
+          "required": [
+            "fileId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_input",
+        "description": "Read one of the user's files by its fileId. A text file returns up to 32768 bytes from offset, with nextOffset while more remains: pass it as offset to read on. An image or another file you can read is shown to you.",
+        "inputSchema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {
+            "fileId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The file to read, e.g. a truncated result's fileId."
+            },
+            "version": {
+              "description": "The version to read. Default: the latest.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "offset": {
+              "description": "The byte to start at. Default 0.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "length": {
+              "description": "How many bytes to read. Default and most: 32768.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32768
+            }
+          },
+          "required": [
+            "fileId"
+          ],
           "additionalProperties": false
         }
       },

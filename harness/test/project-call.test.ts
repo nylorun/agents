@@ -293,7 +293,7 @@ describe("projectModelCall", () => {
   it("names a result's files by reference lines inline, and anchors its media immediately after the result", () => {
     const reference = { artifactId: "af_1", version: 1, name: "shot.png", size: 10 };
     const line =
-      '[Tool files__screenshot returned artifact "shot.png" · af_1 v1 · read_artifact to view]';
+      '[Tool files__screenshot returned file "shot.png" · af_1 v1 · read_result to view]';
     const results = (turnId: string) => ({
       kind: "tool-results" as const,
       turnId,
@@ -410,15 +410,15 @@ describe("projectModelCall", () => {
       role: "user",
       content: [
         { type: "text", text: "Look." },
-        { type: "text", text: '[Uploaded artifact "a.png" · af_png v1 · read_artifact to view]' },
+        { type: "text", text: '[Input "a.png" · af_png v1 · read_input to view]' },
         {
           type: "media",
           mediaType: "image/png",
           reference: { artifactId: "af_png", version: 1, name: "a.png", size: 4 },
         },
-        { type: "text", text: '[Uploaded artifact "b.csv" · af_csv v1 · read_artifact to view]' },
+        { type: "text", text: '[Input "b.csv" · af_csv v1 · read_input to view]' },
         { type: "text", text: '<file name="b.csv" type="text/csv">\nx,y\n\n</file>' },
-        { type: "text", text: '[Uploaded artifact "c.zip" · af_zip v1 · read_artifact to view]' },
+        { type: "text", text: '[Input "c.zip" · af_zip v1 · read_input to view]' },
         {
           type: "text",
           text: '(File "c.zip", application/zip, is not shown: no model reads application/zip files.)',
@@ -434,7 +434,7 @@ describe("projectModelCall", () => {
         { type: "text", text: '{"saved":true}' },
         {
           type: "text",
-          text: '[Tool fetch returned artifact "out.csv" · af_tool_csv v1 · read_artifact to view]',
+          text: '[Tool fetch returned file "out.csv" · af_tool_csv v1 · read_result to view]',
         },
         { type: "text", text: '<file name="out.csv" type="text/csv">\nx,y\n\n</file>' },
       ],
@@ -444,9 +444,9 @@ describe("projectModelCall", () => {
       role: "user",
       content: [
         { type: "text", text: "Look." },
-        { type: "text", text: '[Uploaded artifact "a.png" · af_png v1 · read_artifact to view]' },
-        { type: "text", text: '[Uploaded artifact "b.csv" · af_csv v1 · read_artifact to view]' },
-        { type: "text", text: '[Uploaded artifact "c.zip" · af_zip v1 · read_artifact to view]' },
+        { type: "text", text: '[Input "a.png" · af_png v1 · read_input to view]' },
+        { type: "text", text: '[Input "b.csv" · af_csv v1 · read_input to view]' },
+        { type: "text", text: '[Input "c.zip" · af_zip v1 · read_input to view]' },
       ],
     });
     expect(
@@ -498,7 +498,7 @@ describe("projectModelCall", () => {
         ],
       },
     };
-    const line = '[Uploaded artifact "spec.pdf" · af_2 v3 · read_artifact to view]';
+    const line = '[Input "spec.pdf" · af_2 v3 · read_input to view]';
     const message = {
       kind: "message",
       role: "user",

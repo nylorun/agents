@@ -27,8 +27,8 @@ export interface HarnessFileEntry {
 
 /**
  * The run's sandbox files, which our engine decides about and the host only executes (protocol
- * 15): bytes for its artifact tools (`save_artifact` reads a file, `read_artifact` with `path`
- * writes one), a listing and reads for the outputs folder it saves at a turn's end, and the skill
+ * 15): bytes for its file tools (`share_file` reads a file, `read_result` with `path` writes one),
+ * a listing, and the skill
  * folders it mounts before a sandbox call. Each runs in the session's sandbox queue. Paths are the
  * model's: relative ones resolve in the workspace. A session without a sandbox, or a sandbox that
  * cannot start, answers a failed outcome.
@@ -136,8 +136,8 @@ export interface HarnessExecutors {
    */
   prepare?(run: HarnessRun, record: McpRecorder): Promise<PreparedRun | undefined>;
   /**
-   * The run's sandbox files. Undefined: a `path` of an artifact tool fails `artifact.no_sandbox`,
-   * no skill folder is mounted and no outputs folder is saved.
+   * The run's sandbox files. Undefined: a `path` of a file tool fails `file.no_sandbox`,
+   * and no skill folder or input is mounted.
    */
   readonly files?: HarnessFiles;
 }

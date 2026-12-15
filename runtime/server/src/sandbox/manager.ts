@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * Sandbox Manager: owns sandbox lifecycle for the Runtime. One workspace per sandbox resource
  * (`sandbox: { id }`, keyed by the sandbox id), or per owning session for a sandbox chosen
@@ -648,13 +649,16 @@ export class SandboxManager {
       if (this.closing) throw new Error("Runtime is shutting down");
       const handle = await this.started(live, session, spec);
       if ("kind" in handle) return handle;
-      let mounting = live.mounts.get(folder);
+      // Keyed by the folder and what it holds: a folder whose files change (the session's inputs
+      // at /workspace/inputs gain one) is mounted again, whole.
+      const key = `${folder}\0${filesKey(files)}`;
+      let mounting = live.mounts.get(key);
       const present = mounting !== undefined;
       if (!mounting) {
         const mount = mountFolderFiles(handle, folder, files, async (sha256) => read(sha256), signal);
-        live.mounts.set(folder, mount);
+        live.mounts.set(key, mount);
         void mount.catch(() => {
-          if (live.mounts.get(folder) === mount) live.mounts.delete(folder);
+          if (live.mounts.get(key) === mount) live.mounts.delete(key);
         });
         mounting = mount;
       }
@@ -818,4 +822,11 @@ export class SandboxManager {
 
 function claimOf(session: SandboxSessionRef): { claim?: string } {
   return session.claim === undefined ? {} : { claim: session.claim };
+}
+
+/** A folder's files, as one key: each path and its hash, in path order. */
+function filesKey(files: Readonly<Record<string, string>>): string {
+  return createHash("sha256")
+    .update(JSON.stringify(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
+    .digest("hex");
 }
