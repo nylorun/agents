@@ -83,7 +83,7 @@ export interface TranscriptCompactionEntry {
   readonly tokensAfter: number;
   /**
    * The reference lines of the files the summarized part named (protocol 12), carried across
-   * compactions so the model can still read them with `read_artifact`.
+   * compactions so the model can still read them (`read_result`, `read_input`).
    */
   readonly files?: readonly string[];
 }

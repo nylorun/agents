@@ -8,7 +8,8 @@
  * - text: `skills` (the usage and the catalog); `sandbox`; `skill_folder`; `artifacts_save` and
  *   `outputs`; `artifacts_read`; `wake`; `triggers`; `memory`, then the agent's memory
  *   instructions; `plan`; `connection`;
- * - tools: the sandbox tools; the skill tools; `save_artifact`; `read_artifact`; `schedule_wake`;
+ * - tools: the sandbox tools; the skill tools; `share_file`; `read_result` (and `read_input`
+ *   without a computer); `schedule_wake`;
  *   `triggers`; `memory`; `update_plan`; `request_connection`.
  *
  * They come after the agent's own and before the session's MCP tools (`mcpToolSet`), and are

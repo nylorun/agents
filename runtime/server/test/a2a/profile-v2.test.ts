@@ -41,7 +41,7 @@ const SCRIPTS: Record<string, { steps: Step[]; closing: string }> = {
   // `slow` with a disk (kind virtual), which a disk copy holds.
   disked: { steps: [{ text: "Starting.", call: { name: "tools__wait", args: {} } }], closing: "Finished." },
   writer: {
-    steps: [{ call: { name: "save_artifact", args: { content: "# Report", name: "report.md" } } }],
+    steps: [{ call: { name: "share_file", args: { content: "# Report", name: "report.md" } } }],
     closing: "Wrote the report.",
   },
 };

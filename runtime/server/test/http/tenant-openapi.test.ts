@@ -23,7 +23,7 @@ it("documents opt-in artifact pages and legacy metadata with the same artifact a
       .filter((p: { in: string }) => p.in === "query")
       .map((p: { name: string }) => [p.name, p]),
   );
-  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "sessionId"]);
+  expect(Object.keys(parameters).sort()).toEqual(["cursor", "kind", "label", "limit", "role", "sessionId"]);
   // At most the Tenant's Runtime limit pageItems, checked by the route.
   expect(parameters.limit).toMatchObject({ required: false, schema: { minimum: 1 } });
   expect(parameters.limit.schema.maximum).toBeUndefined();

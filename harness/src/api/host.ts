@@ -219,7 +219,7 @@ export function apiHost(
         bytes,
       );
       return {
-        artifactId: written.artifactId,
+        fileId: written.artifactId,
         version: written.version,
         contentType: written.contentType,
         size: written.size,

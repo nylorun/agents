@@ -72,7 +72,7 @@ function store(refuse?: string) {
     if (refuse) return { dropped: refuse, size: bytes.byteLength };
     kept.push({ bytes, ...artifact });
     return {
-      artifactId: `af_${kept.length}`,
+      fileId: `af_${kept.length}`,
       version: 1,
       contentType: artifact.contentType,
       size: bytes.byteLength,
@@ -101,7 +101,7 @@ describe("shaping one result", () => {
     expect(shaped).toMatchObject({
       kind: "completed",
       truncated: true,
-      output: { truncated: true, artifactId: "af_1", version: 1, size: Buffer.byteLength(BIG) },
+      output: { truncated: true, fileId: "af_1", version: 1, size: Buffer.byteLength(BIG) },
     });
     expect(new TextDecoder().decode(s.kept[0]!.bytes)).toBe(BIG);
     expect(s.kept[0]!.name).toBe("files__read-result.txt");
@@ -127,7 +127,7 @@ describe("shaping one result", () => {
     )) as any;
     expect(shaped.output).toEqual([
       { type: "text", text: "the page" },
-      { type: "image", artifactId: "af_1", version: 1, contentType: "image/png", size: 70 },
+      { type: "image", fileId: "af_1", version: 1, contentType: "image/png", size: 70 },
     ]);
     expect(shaped.files).toEqual([
       {
@@ -140,7 +140,7 @@ describe("shaping one result", () => {
       { kind: "completed", output },
       context({ store: store().write, model: reads(["text"]) }),
     )) as any;
-    expect(blind.output[1]).toMatchObject({ type: "image", artifactId: "af_1" });
+    expect(blind.output[1]).toMatchObject({ type: "image", fileId: "af_1" });
     expect(blind).not.toHaveProperty("files");
   });
 
@@ -340,7 +340,7 @@ describe("the API host", () => {
       engineConfig(),
     );
     const resolved = (await host.resolveEffect(effect("c1"))) as any;
-    expect(resolved.outcome.value.output).toMatchObject({ truncated: true, artifactId: "af_1" });
+    expect(resolved.outcome.value.output).toMatchObject({ truncated: true, fileId: "af_1" });
     expect(c.outcomes[0]).toEqual(resolved.outcome.value);
     expect([...c.written.values()]).toEqual([
       { size: Buffer.byteLength(BIG), effectId: "t1:0:tool:c1" },

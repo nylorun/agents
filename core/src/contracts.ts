@@ -385,7 +385,7 @@ export const HarnessEngineSchema = z
     artifacts: z
       .strictObject({ read: z.boolean().optional(), save: z.boolean().optional() })
       .optional()
-      .meta({ description: "read: read_artifact and its text; save: save_artifact and its text (needs a computer)" }),
+      .meta({ description: "Retired in protocol 22: read and ignored. share_file, read_result and read_input are always on" }),
     outputs: z.boolean().optional().meta({ description: "Retired in protocol 22: read and ignored. Files reach the user with share_file" }),
     toolSearch: z
       .boolean()

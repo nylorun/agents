@@ -226,7 +226,8 @@ describe("the Host tuning schema", () => {
     );
     expect(() => hostTuningOf({ postgres: { controlWindowSeconds: 1 } })).toThrow(/controlWindowSeconds/);
     expect(() => hostTuningOf({ engine: { compaction: { keepShare: 2 } } })).toThrow(/engine\.compaction\.keepShare/);
-    expect(() => hostTuningOf({ engine: { outputs: { dir: "outputs" } } })).toThrow(/engine\.outputs\.dir/);
+    // The outputs folder is gone (protocol 22): its group is an unknown key.
+    expect(() => hostTuningOf({ engine: { outputs: { dir: "/workspace/outputs" } } })).toThrow(/outputs/);
     // Postgres binds 65,535 parameters a statement, four a content row.
     expect(() => hostTuningOf({ postgres: { contentBatchRows: 16_384 } })).toThrow(/postgres\.contentBatchRows/);
     expect(hostTuningOf({ postgres: { contentBatchRows: 16_383 } }).postgres.contentBatchRows).toBe(16_383);
@@ -275,8 +276,6 @@ describe("the Host tuning schema", () => {
       harness: { pingMs: 1_000 },
       engine: { leaseRetryMs: 5 },
     });
-    const big = JSON.stringify({ engine: { outputs: { dir: `/${"a".repeat(5000)}` } } });
-    expect(() => parseHostTuning(big)).toThrow(/at most 4096 bytes/);
   });
 
   it("is listed whole in the deployment guide", () => {

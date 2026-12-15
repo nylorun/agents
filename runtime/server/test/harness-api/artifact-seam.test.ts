@@ -322,12 +322,16 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     const first = await write(held, begin);
     expect(first).toMatchObject({ status: "written", created: true });
     expect(await write(held, begin)).toEqual({ ...first, created: false });
-    const racing = { ...begin, key: "race" };
+    // Another name: a content share of the same name would be a new version of once.txt.
+    const racing = { ...begin, key: "race", name: "race.txt" };
     const both = await Promise.all([write(held, racing), write(held, racing)]);
     expect(both.map((answer) => (answer as { created: boolean }).created).sort()).toEqual([false, true]);
     expect(new Set(both.map((answer) => JSON.stringify((answer as { artifact: unknown }).artifact))).size).toBe(1);
     const created = (await items(held.runtime)).filter((item) => item.type === "file.created" && item.payload.source === "engine");
     expect(created).toHaveLength(2);
+    // The same name under a new key: the next version of that output (share_file's content).
+    const again = await write(held, { ...begin, key: "again", base64: toBase64(new TextEncoder().encode("twice")) });
+    expect(again).toMatchObject({ status: "written", created: true, artifact: { artifactId: first.artifact.artifactId, version: 2 } });
   });
 
   it("links an artifact to a tool call of the run's turn, and refuses any other effect", async () => {

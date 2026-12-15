@@ -237,7 +237,8 @@ describe("files in a message", () => {
       bearer(token)
     );
     expect(second.status, second.text).toBe(200);
-    expect((await artifactsOf("app:fay", "f1")).map((a) => a.name)).toEqual(["room.png", "file-2.pdf"]);
+    // Newest first by last version (protocol 22).
+    expect((await artifactsOf("app:fay", "f1")).map((a) => a.name)).toEqual(["file-2.pdf", "room.png"]);
     const messages = await (
       await fetch(`${tenant.runtime.url}/v1/ag-ui/agents/bot/threads/f1/messages`, { headers: bearer(token) })
     ).json();
