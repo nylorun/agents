@@ -179,7 +179,7 @@ export async function proxyRuntime(
   const resourceRead =
     method === "GET" &&
     (isResourceRead(method, path) ||
-      /^\/v1\/files(?:\/[^/]+(?:\/versions\/(?:latest|[1-9]\d*)\/(?:content|tree|diff|zip|files\/[^/]+))?)?$/.test(
+      /^\/v1\/files(?:\/(?!sha256:)[^/]+(?:\/versions\/(?:latest|[1-9]\d*)\/(?:content|tree|diff|zip|files\/[^/]+))?)?$/.test(
         path,
       ));
   const artifactContent =

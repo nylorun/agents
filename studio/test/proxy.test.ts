@@ -822,7 +822,7 @@ test("proxy reads the Tenant's page and forwards a same-origin settings change o
       assert.ok(address && typeof address === "object");
       const base = `http://127.0.0.1:${address.port}/_studio/runtime`;
       try {
-        const reads = ["", "/limits", "/sandbox", "/artifacts", "/skills", "/budgets", "/tool-policy", "/keys", "/signing-keys"];
+        const reads = ["", "/limits", "/sandbox", "/files", "/skills", "/budgets", "/tool-policy", "/keys", "/signing-keys"];
         for (const path of reads) assert.equal((await fetch(`${base}/v1/tenant${path}`)).status, 200, path);
         assert.equal((await fetch(`${base}/v1/tenant/usage?scope=tenant&period=day`)).status, 200);
         const send = (method: string, path: string, body: unknown, from = origin) =>
@@ -831,7 +831,7 @@ test("proxy reads the Tenant's page and forwards a same-origin settings change o
             headers: { origin: from, "content-type": "application/json" },
             body: JSON.stringify(body),
           });
-        for (const path of ["/limits", "/sandbox", "/artifacts", "/skills", "/budgets", "/tool-policy"])
+        for (const path of ["/limits", "/sandbox", "/files", "/skills", "/budgets", "/tool-policy"])
           assert.equal((await send("PUT", `/v1/tenant${path}`, { requestId: "r" })).status, 200, path);
         assert.equal((await send("POST", "/v1/tenant/reset", { scope: "sessions", activeWork: "drain" })).status, 200);
         assert.equal((await send("POST", "/v1/tenant/reset", { scope: "all" }, "https://evil.example")).status, 403);
@@ -839,7 +839,7 @@ test("proxy reads the Tenant's page and forwards a same-origin settings change o
         assert.deepEqual(seen, [
           ...reads.map((path) => `GET /v1/tenant${path}`),
           "GET /v1/tenant/usage?scope=tenant&period=day",
-          ...["/limits", "/sandbox", "/artifacts", "/skills", "/budgets", "/tool-policy"].map(
+          ...["/limits", "/sandbox", "/files", "/skills", "/budgets", "/tool-policy"].map(
             (path) => `PUT /v1/tenant${path} {"requestId":"r"}`,
           ),
           'POST /v1/tenant/reset {"scope":"sessions","activeWork":"drain"}',
