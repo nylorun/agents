@@ -68,6 +68,9 @@ type Options struct {
 	Ready func() bool
 	// Now is the clock; default time.Now.
 	Now func() time.Time
+	// ClientsDir is where the tools clients are (the agent's own folder): a command started with
+	// `tools: true` gets them on its paths (tools.go).
+	ClientsDir string
 }
 
 // Server is the computer's HTTP handler.
@@ -88,10 +91,14 @@ func New(o Options) *Server {
 		workspace := o.Workspace
 		o.Ready = func() bool { return syscall.Access(workspace, 2 /* W_OK */) == nil }
 	}
-	return &Server{o: o, commands: NewCommands(o.Runner.Exec, o.Now)}
+	commands := NewCommands(o.Runner.Exec, o.Now)
+	commands.bridge = &Bridge{ClientsDir: o.ClientsDir, commands: commands}
+	return &Server{o: o, commands: commands}
 }
 
 var commandRoute = regexp.MustCompile(`^/v1/exec/([^/]+)/(attach|cancel)$`)
+
+var callRoute = regexp.MustCompile(`^/v1/exec/([^/]+)/calls/([1-9][0-9]{0,8})$`)
 
 type failure struct {
 	status        int
@@ -173,8 +180,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
 				request.Env[k] = jsStringOf(v)
 			}
 		}
+		request.Tools = fields["tools"] == true
 		wait, present := fields["waitMs"]
-		send(w, http.StatusOK, s.commands.Start(id, request, waitOf(wait, present)))
+		send(w, http.StatusOK, s.commands.Start(id, request, waitOf(wait, present), seenOf(fields["seen"])))
 		return nil
 	}
 	if m := commandRoute.FindStringSubmatch(pathname); r.Method == http.MethodPost && m != nil {
@@ -197,16 +205,37 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
 		if body == nil {
 			return errors.New("Cannot destructure property 'waitMs' of '(intermediate value)' as it is null.")
 		}
-		var wait any
+		var wait, seen any
 		present := false
 		if fields, ok := body.(map[string]any); ok {
 			wait, present = fields["waitMs"]
+			seen = fields["seen"]
 		}
-		answer, known := s.commands.Attach(id, waitOf(wait, present))
+		answer, known := s.commands.Attach(id, waitOf(wait, present), seenOf(seen))
 		if !known {
 			return &failure{http.StatusNotFound, "unknown_command", "This computer doesn't know command " + id}
 		}
 		send(w, http.StatusOK, answer)
+		return nil
+	}
+	if m := callRoute.FindStringSubmatch(pathname); r.Method == http.MethodPost && m != nil {
+		id, err := url.PathUnescape(m[1])
+		if err != nil || !utf8.ValidString(id) {
+			return errors.New("URI malformed")
+		}
+		seq, _ := strconv.Atoi(m[2])
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			return err
+		}
+		var answer CallAnswer
+		if err := json.Unmarshal(raw, &answer); err != nil || (answer.Error == nil) == (len(answer.Output) == 0) {
+			return &failure{http.StatusBadRequest, "invalid_request", "Answer a call with output or error"}
+		}
+		if !s.commands.Answer(id, seq, answer) {
+			return &failure{http.StatusNotFound, "unknown_call", "This computer doesn't know call " + m[2] + " of command " + id}
+		}
+		send(w, http.StatusOK, map[string]bool{"answered": true})
 		return nil
 	}
 	if pathname == "/v1/files" {
@@ -286,6 +315,15 @@ func waitOf(raw any, present bool) time.Duration {
 	return time.Duration(ms * float64(time.Millisecond))
 }
 
+// seenOf is the last call a start or an attach says the harness took: 0 when it names none.
+func seenOf(raw any) int {
+	n, ok := raw.(float64)
+	if !ok || n < 0 || n != math.Trunc(n) || n > 1e9 {
+		return 0
+	}
+	return int(n)
+}
+
 // truthy is JavaScript's truthiness of a JSON value.
 func truthy(v any) bool {
 	switch x := v.(type) {
@@ -347,6 +385,8 @@ type Answer struct {
 	State   string  `json:"state"`
 	Result  *Result `json:"result,omitempty"`
 	Message *string `json:"message,omitempty"`
+	// Calls are a running command's tool calls after the seen the harness sent, unanswered.
+	Calls []Call `json:"calls,omitempty"`
 }
 
 // Commands are the commands a computer runs, by id: start, join, attach, cancel.
@@ -354,8 +394,13 @@ type Commands struct {
 	run func(ExecRequest, <-chan struct{}) (Result, error)
 	now func() time.Time
 
+	// bridge serves the tool calls of commands started with tools (tools.go).
+	bridge *Bridge
+
 	mu       sync.Mutex
 	commands map[string]*command
+	// tokens are the running commands with tools, by token.
+	tokens map[string]*command
 	// last is when a command last started or ended; zero before the first.
 	last time.Time
 }
@@ -393,25 +438,42 @@ type command struct {
 	result  *Result
 	err     string
 	endedAt time.Time
+	// Its tool calls, in order (seq is the index + 1), and a channel closed when one is added.
+	calls   []*toolCall
+	changed chan struct{}
+	token   string
 }
 
 // NewCommands keeps the commands run starts.
 func NewCommands(run func(ExecRequest, <-chan struct{}) (Result, error), now func() time.Time) *Commands {
-	return &Commands{run: run, now: now, commands: map[string]*command{}}
+	return &Commands{run: run, now: now, commands: map[string]*command{}, tokens: map[string]*command{}}
 }
 
-// Start runs the command id, or joins the one it names, and waits up to wait for it.
-func (c *Commands) Start(id string, request ExecRequest, wait time.Duration) Answer {
+// Start runs the command id, or joins the one it names, and waits up to wait for it, or for a
+// tool call after seen.
+func (c *Commands) Start(id string, request ExecRequest, wait time.Duration, seen int) Answer {
 	c.mu.Lock()
 	c.prune()
 	cmd, ok := c.commands[id]
 	if !ok {
-		cmd = &command{done: make(chan struct{}), cancel: make(chan struct{})}
+		cmd = &command{done: make(chan struct{}), cancel: make(chan struct{}), changed: make(chan struct{})}
+		if request.Tools && c.bridge != nil {
+			token := newToken()
+			if env, err := c.bridge.env(token); err == nil {
+				cmd.token = token
+				c.tokens[token] = cmd
+				request.tools = env
+			}
+		}
 		c.commands[id] = cmd
 		c.last = c.now()
 		go func() {
 			result, err := c.run(request, cmd.cancel)
 			c.mu.Lock()
+			if cmd.token != "" {
+				delete(c.tokens, cmd.token)
+			}
+			cmd.endCalls()
 			if err != nil {
 				cmd.err = err.Error()
 			} else {
@@ -424,18 +486,19 @@ func (c *Commands) Start(id string, request ExecRequest, wait time.Duration) Ans
 		}()
 	}
 	c.mu.Unlock()
-	return c.wait(cmd, wait)
+	return c.wait(cmd, wait, seen)
 }
 
-// Attach waits up to wait for command id; false when the computer doesn't know it.
-func (c *Commands) Attach(id string, wait time.Duration) (Answer, bool) {
+// Attach waits up to wait for command id, or for a tool call after seen; false when the computer
+// doesn't know it.
+func (c *Commands) Attach(id string, wait time.Duration, seen int) (Answer, bool) {
 	c.mu.Lock()
 	cmd, ok := c.commands[id]
 	c.mu.Unlock()
 	if !ok {
 		return Answer{}, false
 	}
-	return c.wait(cmd, wait), true
+	return c.wait(cmd, wait, seen), true
 }
 
 // Cancel kills command id; false when the computer doesn't know it.
@@ -449,12 +512,27 @@ func (c *Commands) Cancel(id string) bool {
 	return ok
 }
 
-func (c *Commands) wait(cmd *command, wait time.Duration) Answer {
+func (c *Commands) wait(cmd *command, wait time.Duration, seen int) Answer {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	select {
-	case <-cmd.done:
-	case <-timer.C:
+	for waiting := true; waiting; {
+		c.mu.Lock()
+		calls, changed := cmd.pendingAfter(seen), cmd.changed
+		c.mu.Unlock()
+		if len(calls) > 0 {
+			select {
+			case <-cmd.done:
+			default:
+				return Answer{State: "running", Calls: calls}
+			}
+		}
+		select {
+		case <-cmd.done:
+			waiting = false
+		case <-timer.C:
+			waiting = false
+		case <-changed:
+		}
 	}
 	select {
 	case <-cmd.done:

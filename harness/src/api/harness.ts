@@ -5,6 +5,7 @@
  * with `ownership.lost`, and `stop()` with `shutdown`. While a run is live it renews its lease
  * every `renewEveryMs`; renewing stops once the run is aborted.
  */
+import { DEFAULT_PROGRAM_TOOL_LIMITS, type ProgramToolLimits } from "./host.js";
 import {
   DEFAULT_HARNESS,
   HARNESS_API_VERSION,
@@ -57,6 +58,12 @@ export interface HarnessOptions {
    * repeats. Default `DEFAULT_RESEND_DELAYS_MS` (1, 2, then 4 s).
    */
   readonly resendDelaysMs?: readonly number[];
+  /**
+   * The tool calls one command's program may make (`calls`, default 200) and run at once
+   * (`concurrentCalls`, default 8), for an agent that calls tools from code. Each left out is
+   * its default (`DEFAULT_PROGRAM_TOOL_LIMITS`).
+   */
+  readonly programTools?: Partial<ProgramToolLimits>;
   /**
    * Compaction: the kept tail, the reply's reserve, the estimate. Each left out
    * is its default (`DEFAULT_COMPACTION_CONFIG`).
@@ -164,6 +171,7 @@ export function createHarness(options: HarnessOptions): Harness {
     resendDelaysMs: options.resendDelaysMs?.length
       ? options.resendDelaysMs
       : DEFAULT_RESEND_DELAYS_MS,
+    programTools: { ...DEFAULT_PROGRAM_TOOL_LIMITS, ...definedOf(options.programTools) },
   };
   const live = new Map<string, Live>();
   const finished = new Set<Promise<void>>();
@@ -337,4 +345,11 @@ export function createHarness(options: HarnessOptions): Harness {
       clearTimeout(timer);
     },
   };
+}
+
+/** The keys of `value` that are set. */
+function definedOf<T extends object>(value: T | undefined): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(value ?? {}).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
 }

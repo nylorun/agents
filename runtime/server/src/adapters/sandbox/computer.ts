@@ -11,6 +11,11 @@
  * and the computer joins the command it already runs. One the computer no longer knows (lost with
  * a crash or a revert) fails the call, saying so.
  *
+ * A command that may call the agent's tools from its code (`ExecRequest.toolCalls`) starts with
+ * `tools: true`: its running answers list the calls its program made after the last one taken
+ * (`seen`), each is answered by `toolCalls` and its answer posted to
+ * `POST /v1/exec/{id}/calls/{seq}`, where the program waits for it (programmatic tool calling).
+ *
  * A disk operation (disk versions: snapshot, restore, seed) runs on the computer's own disk with
  * `POST /v1/disk` (`diskOp`), asked again as a command is.
  *
@@ -21,6 +26,7 @@
 import { randomUUID } from "node:crypto";
 import { SANDBOX_WORKSPACE } from "@nylorun/core/define";
 import { fromWireAnswer, toWireOp, type DiskAnswer, type DiskOp } from "../../sandbox/disk-fs.js";
+import type { ProgramToolAnswer, ProgramToolCall } from "@nylorun/harness/api";
 import {
   SandboxFileTooLargeError,
   SandboxUnsupportedError,
@@ -134,6 +140,35 @@ export function computerBackend(options: ComputerBackendOptions): SandboxBackend
     const id = randomUUID();
     const deadline = now() + request.timeoutMs + retryMs;
     let started = false;
+    const { toolCalls } = request;
+    /** The last tool call handed to `toolCalls`. */
+    let seen = 0;
+    /** Posts a call's answer, asked again like the command while the way fails. */
+    const answerCall = async (seq: number, answer: ProgramToolAnswer) => {
+      const json = "error" in answer ? { error: answer.error } : { output: answer.output ?? null };
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const response = await call("POST", `/v1/exec/${encodeURIComponent(id)}/calls/${seq}`, { json });
+          // A command that ended (or a computer that lost it) has no one waiting.
+          if (response.ok || response.status === 404) return;
+          throw await failed(response);
+        } catch (error) {
+          if (signal.aborted || !transient(error) || now() > deadline) return;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(5_000, 250 * 2 ** attempt)));
+        }
+      }
+    };
+    const take = (calls: readonly ProgramToolCall[] | undefined) => {
+      for (const pending of calls ?? []) {
+        if (!toolCalls || pending.seq <= seen) continue;
+        seen = pending.seq;
+        void toolCalls(pending)
+          .catch((error: unknown): ProgramToolAnswer => ({
+            error: { code: "tool.failed", message: error instanceof Error ? error.message : String(error) },
+          }))
+          .then((answer) => answerCall(pending.seq, answer));
+      }
+    };
     const cancel = () => void call("POST", `/v1/exec/${encodeURIComponent(id)}/cancel`).catch(() => undefined);
     signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -141,9 +176,20 @@ export function computerBackend(options: ComputerBackendOptions): SandboxBackend
         if (signal.aborted) throw signal.reason ?? new Error("Turn cancelled");
         try {
           const response = started
-            ? await call("POST", `/v1/exec/${encodeURIComponent(id)}/attach`, { json: { waitMs: WAIT_MS }, signal })
+            ? await call("POST", `/v1/exec/${encodeURIComponent(id)}/attach`, {
+                json: { waitMs: WAIT_MS, ...(toolCalls ? { seen } : {}) },
+                signal,
+              })
             : await call("POST", "/v1/exec", {
-                json: { id, command: request.command, cwd: request.cwd, timeoutMs: request.timeoutMs, env: request.env ?? {}, waitMs: WAIT_MS },
+                json: {
+                  id,
+                  command: request.command,
+                  cwd: request.cwd,
+                  timeoutMs: request.timeoutMs,
+                  env: request.env ?? {},
+                  waitMs: WAIT_MS,
+                  ...(toolCalls ? { tools: true, seen } : {}),
+                },
                 signal,
               });
           if (response.status === 404 && started)
@@ -158,11 +204,12 @@ export function computerBackend(options: ComputerBackendOptions): SandboxBackend
           started = true;
           attempt = 0;
           const answer = (await response.json()) as
-            | { state: "running" }
+            | { state: "running"; calls?: readonly ProgramToolCall[] }
             | { state: "done"; result: ExecResult }
             | { state: "failed"; message: string };
           if (answer.state === "done") return answer.result;
           if (answer.state === "failed") throw new ComputerError(500, "command_failed", answer.message);
+          take(answer.calls);
         } catch (error) {
           if (!transient(error) || now() > deadline) throw error;
           await new Promise((resolve) => setTimeout(resolve, Math.min(5_000, 250 * 2 ** attempt)));

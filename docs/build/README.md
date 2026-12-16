@@ -22,7 +22,8 @@ runs inside the agent loop), and `runtime`, what the Runtime provides around
 it (a sandbox or none, network, secret slots). The Runtime runs each session
 from the version it opened on and never calls your code during a session. An
 agent's tools come from remote [MCP servers](mcp.md), [skills](skills.md), the
-Runtime's own plugins and other agents; see [Tools](tools.md).
+Runtime's own plugins and other agents; see [Tools](tools.md). Its code may call them too; see
+[Programmatic tool calling](programmatic-tools.md).
 
 An agent is driven by a model loop: the model decides what to call. A flow,
 whose stages decide what runs next, is a tool an agent calls. Start with an

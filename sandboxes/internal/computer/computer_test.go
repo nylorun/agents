@@ -44,20 +44,20 @@ func TestResultsAreKeptTenMinutes(t *testing.T) {
 		runs++
 		return Result{Stdout: "ok"}, nil
 	}, func() time.Time { return now })
-	if a := commands.Start("c", ExecRequest{}, time.Second); a.State != "done" || a.Result.Stdout != "ok" {
+	if a := commands.Start("c", ExecRequest{}, time.Second, 0); a.State != "done" || a.Result.Stdout != "ok" {
 		t.Fatalf("start: %+v", a)
 	}
 	now = now.Add(Keep)
-	if _, known := commands.Attach("c", 0); !known {
+	if _, known := commands.Attach("c", 0, 0); !known {
 		t.Fatal("forgot a result before 10 minutes")
 	}
-	commands.Start("other", ExecRequest{}, time.Second) // a start prunes, as the engine's does
-	if _, known := commands.Attach("c", 0); !known {
+	commands.Start("other", ExecRequest{}, time.Second, 0) // a start prunes, as the engine's does
+	if _, known := commands.Attach("c", 0, 0); !known {
 		t.Fatal("pruned a result at exactly 10 minutes")
 	}
 	now = now.Add(time.Millisecond)
-	commands.Start("other", ExecRequest{}, time.Second)
-	if _, known := commands.Attach("c", 0); known {
+	commands.Start("other", ExecRequest{}, time.Second, 0)
+	if _, known := commands.Attach("c", 0, 0); known {
 		t.Fatal("kept a result past 10 minutes")
 	}
 	if runs != 2 {

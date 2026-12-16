@@ -157,6 +157,7 @@ export function lowerManifestV9Checked(manifest: AgentManifestV9): { manifest?: 
     ...(runtimeHarness.loop === undefined ? {} : { loop: runtimeHarness.loop }),
     engine: {
       ...(runtimeHarness.toolSearch === undefined ? {} : { toolSearch: runtimeHarness.toolSearch }),
+      ...(runtimeHarness.programmaticTools === undefined ? {} : { programmaticTools: runtimeHarness.programmaticTools }),
     },
   };
   const fail = (_code: string, message: string) => issue(["plugin", "plugins"], message);

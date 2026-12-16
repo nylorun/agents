@@ -4,6 +4,7 @@
  * schemas name). Expected problems are returned as failed outcomes; only infrastructure errors
  * throw.
  */
+import type { ProgramToolCalls } from "@nylorun/harness/api";
 import { posix } from "node:path";
 import type { SandboxToolOutcome } from "@nylorun/core/contracts";
 import { SANDBOX_WORKSPACE, type SandboxToolName } from "@nylorun/core/define";
@@ -97,14 +98,16 @@ export async function runSandboxTool(
   limits: SandboxToolLimits = DEFAULT_SANDBOX_TOOL_LIMITS,
   /** Variables every command gets: secret names set to the sentinel, plain values. */
   environment?: Readonly<Record<string, string>>,
-  agentsMd?: { readonly known: Readonly<Record<string, string>> }
+  agentsMd?: { readonly known: Readonly<Record<string, string>> },
+  /** A `bash` command's program may call the agent's tools, each answered here. */
+  toolCalls?: ProgramToolCalls
 ): Promise<SandboxToolOutcome> {
   const lookup = agentsMd && agentsMdLimits().callBytes > 0
     ? () => discoverAgentsMd(handle, name, input, agentsMd.known, agentsMdLimits(), helperCommandTimeoutMs(), signal)
     : undefined;
   // A tool that changes nothing doesn't change what the lookup finds: both run at once.
   const early = lookup && LOOKS_ONLY.has(name) ? lookup() : undefined;
-  const outcome = await runTool(handle, name, input, signal, report, limits, environment);
+  const outcome = await runTool(handle, name, input, signal, report, limits, environment, toolCalls);
   if (!lookup || outcome.kind !== "completed") return outcome;
   const files = await (early ?? lookup());
   return files.length > 0 ? { ...outcome, agentsMd: { files } } : outcome;
@@ -117,7 +120,8 @@ async function runTool(
   signal: AbortSignal,
   report: (value: SandboxToolReport) => void,
   limits: SandboxToolLimits,
-  environment?: Readonly<Record<string, string>>
+  environment?: Readonly<Record<string, string>>,
+  toolCalls?: ProgramToolCalls
 ): Promise<SandboxToolOutcome> {
   const lineOf = (line: string) => (line.length > limits.lineChars ? `${line.slice(0, limits.lineChars)}…` : line);
   const workspace = handle.workspace ?? SANDBOX_WORKSPACE;
@@ -128,7 +132,9 @@ async function runTool(
     case "bash": {
       const command = String(input.command);
       const timeout = Math.min(input.timeout ?? limits.defaultTimeoutS, limits.maxTimeoutS) * 1000;
-      const result = await exec(command, timeout);
+      const result = toolCalls
+        ? await handle.exec({ command, cwd: workspace, timeoutMs: timeout, ...(environment ? { env: environment } : {}), toolCalls }, signal)
+        : await exec(command, timeout);
       report({ command, exitCode: result.exitCode, killed: result.killed });
       const stdout = truncateMiddle(result.stdout, limits.outputChars);
       const stderr = truncateMiddle(result.stderr, limits.outputChars);

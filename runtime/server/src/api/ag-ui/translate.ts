@@ -52,7 +52,8 @@ export function toolResultOf(
   switch (event.type) {
     case "tool.completed": {
       const p = event.payload;
-      if (p.agent) return undefined;
+      // A subagent's call stays inside it; a call from a command's code is the command's own.
+      if (p.agent || p.caller) return undefined;
       return {
         callId: p.callId,
         content:

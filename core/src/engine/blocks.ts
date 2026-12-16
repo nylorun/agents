@@ -36,6 +36,7 @@ export const ENGINE_BLOCK_VERSIONS: Readonly<Record<EngineBlockName, number>> = 
   plan: 1,
   connection: 1,
   tool_search: 1,
+  programmatic_tools: 1,
 });
 
 /** A block as an agent gets it: its name and version. */
@@ -118,6 +119,14 @@ export const TOOL_SEARCH_TEXT =
   "Some tools of these MCP servers are not in your tool list. Find them with tool_search (a few words of what you need), then run one with tool_call, passing its name and arguments that match its inputSchema.";
 
 /**
+ * `programmatic_tools`: how the agent's code calls its MCP tools from a bash command (Host feature
+ * `programmatic-tools`), and when to.
+ */
+export const PROGRAMMATIC_TOOLS_TEXT =
+  "Your bash commands can call your MCP tools from code. Python: `from nylo import tools`, then `tools.call(\"<tool name>\", {...})` or `tools.<server>.<tool>(**args)`. Node: `const { tools } = require(\"nylo\")`, then `await tools.call(name, args)`. Shell: `tools call <tool name> '<json>'`. A call returns the tool's output (JSON text comes back parsed) or raises ToolError with a code. " +
+  "Use it when a task takes many calls, loops, or filtering and joining of results: do the work in one script and print only what you need, so large results stay out of the conversation. Make a single call, or one that needs a person's approval, directly.";
+
+/**
  * The memory rule no folder replaces: text from outside the conversation is data. It
  * protects the agent, not the author's style, so a replaced `memory` wording keeps it.
  */
@@ -183,6 +192,8 @@ function templateOf(name: EngineBlockName): string {
       return PLAN_TEXT;
     case "connection":
       return CONNECTION_TEXT;
+    case "programmatic_tools":
+      return PROGRAMMATIC_TOOLS_TEXT;
     case "tool_search":
       return [TOOL_SEARCH_TEXT, "- {server}: {count} tools. The server says: {instructions}"].join("\n");
   }

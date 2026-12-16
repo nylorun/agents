@@ -668,6 +668,11 @@ export const HostTuningSchema = z
           toolSearchDefaultLimit: positiveInt(),
           toolSearchMaxLimit: positiveInt(),
         }),
+        /** A command's tool calls from code: how many in all, and how many at once. */
+        programTools: enginePart({
+          calls: positiveInt(),
+          concurrentCalls: positiveInt(),
+        }),
         toolResults: enginePart({
           resultInlineBytes: positiveInt(),
           previewHeadBytes: positiveInt(),

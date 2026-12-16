@@ -36,8 +36,16 @@ export type {
   McpRecorder,
   PreparedRun,
   ToolCallContext,
+  ProgramToolCall,
+  ProgramToolAnswer,
+  ProgramToolCalls,
 } from "./executors.js";
-export { apiHost, type EngineConfig } from "./host.js";
+export {
+  apiHost,
+  DEFAULT_PROGRAM_TOOL_LIMITS,
+  type EngineConfig,
+  type ProgramToolLimits,
+} from "./host.js";
 export {
   fileInstructions,
   fileToolsFor,

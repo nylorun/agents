@@ -122,6 +122,7 @@ export function applyPluginFacts(front: Record<string, unknown>, facts: PluginFo
   if (harness.loop !== undefined) front.loop = harness.loop;
   const engine = {
     ...(harness.toolSearch === undefined ? {} : { toolSearch: harness.toolSearch }),
+    ...(harness.programmaticTools === undefined ? {} : { programmaticTools: harness.programmaticTools }),
   };
   if (Object.keys(engine).length > 0) front.engine = engine;
   if (facts.roles !== undefined) front.roles = facts.roles;
@@ -156,6 +157,7 @@ export function documentOf(manifest: AgentManifestV8, facts: PluginFolderFacts):
     ...(harness.id === undefined ? {} : { id: harness.id }),
     ...(loop === undefined ? {} : { loop }),
     ...(harness.engine?.toolSearch === undefined ? {} : { toolSearch: harness.engine.toolSearch }),
+    ...(harness.engine?.programmaticTools === undefined ? {} : { programmaticTools: harness.engine.programmaticTools }),
   };
   const configuration =
     manifest.runtime === undefined && Object.keys(runtimeHarness).length === 0 && harness.roles === undefined

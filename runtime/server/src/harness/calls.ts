@@ -5,6 +5,7 @@
  * process and in core's alike (protocol 15): a Runtime with a scripted model serves it from a
  * gate too (`providerModelGate`).
  */
+import type { ProgramToolCalls } from "@nylorun/harness/api";
 import { isSandboxToolName, type AgentManifest, type SandboxManifest } from "@nylorun/core/define";
 import type { HostEffect } from "@nylorun/harness/run";
 import type { SandboxToolLimits } from "@nylorun/harness";
@@ -138,7 +139,8 @@ export async function callSandboxTool(
   routing: ToolRouting,
   request: HostEffect,
   signal: AbortSignal,
-  limits?: SandboxToolLimits
+  limits?: SandboxToolLimits,
+  toolCalls?: ProgramToolCalls
 ): Promise<unknown> {
   const { spec } = routing;
   if (!spec) throw new Error(`This session has no sandbox to run '${request.toolName ?? ""}' in`);
@@ -157,7 +159,9 @@ export async function callSandboxTool(
     request.input,
     signal,
     limits,
-    agentsMdOf(request.context)
+    agentsMdOf(request.context),
+    // Only a command can call tools from its code.
+    request.toolName === "bash" ? toolCalls : undefined
   );
 }
 

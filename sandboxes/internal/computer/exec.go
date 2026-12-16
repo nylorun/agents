@@ -22,6 +22,10 @@ type ExecRequest struct {
 	// TimeoutMs is the request's timeoutMs, as given; Node's setTimeout bounds apply.
 	TimeoutMs float64
 	Env       map[string]string
+	// Tools asks for the tools bridge (tools.go): the agent sets ToolsEnv's variables last.
+	Tools bool
+	// tools are those variables, set by Commands.Start.
+	tools map[string]string
 }
 
 // Result is what a command ended with, as the engine's ExecResult.
@@ -66,6 +70,7 @@ func (r *Runner) Exec(req ExecRequest, cancel <-chan struct{}) (Result, error) {
 			env[k] = v
 		}
 	}
+	withTools(env, req.tools)
 	list := make([]string, 0, len(env))
 	for k, v := range env {
 		list = append(list, k+"="+v)

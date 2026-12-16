@@ -509,12 +509,28 @@ async function bypolicy(
     });
     return { status: "completed", outcome };
   }
+  // A call from a command's code can't wait for a person: it fails there, and the model may make
+  // the call itself, which the policy then holds (programmatic tool calling).
+  if (isFromCode(row.request as HostEffect)) {
+    const outcome = await settleToolRow(t, s, row, {
+      kind: "failed",
+      code: "tool.needs_approval",
+      message: `'${(row.request as HostEffect).toolName ?? ""}' needs a person's approval (${decision.reason}), which a call from code can't wait for. Call it directly.`,
+      retryable: false,
+    });
+    return { status: "completed", outcome };
+  }
   // Held for a person, the call has started: its `tool.started` precedes the pause.
   await recordToolStarted(t, s, row);
   row.status = "held";
   row.hold = { reason: decision.reason, at: new Date().toISOString() };
   await t.put("effects", row.request.effectId, row);
   return { status: "pending" };
+}
+
+/** Whether a tool call came from a command's code (`context.caller.kind`, programmatic tool calling). */
+function isFromCode(request: HostEffect): boolean {
+  return (request.context as { caller?: { kind?: unknown } } | undefined)?.caller?.kind === "code";
 }
 
 /**

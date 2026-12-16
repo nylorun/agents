@@ -391,6 +391,7 @@ export const HarnessEngineSchema = z
       .boolean()
       .optional()
       .meta({ description: "Defer MCP tools behind tool_search when their schemas pass the threshold" }),
+    programmaticTools: z.boolean().optional().meta({ description: "Programmatic tool calling: the agent's code calls its MCP tools, from a bash command on a computer (Host feature programmatic-tools)" }),
     triggers: z
       .boolean()
       .optional()
@@ -2790,7 +2791,7 @@ export type AgentPluginSection = z.infer<typeof AgentPluginSectionSchema>;
 /**
  * `runtime.harness` of agent manifest v9: the harness that runs the loop (`id`), its own settings
  * (`loop`, passed to it each turn; plan, connections and ask are Runtime plugins instead), and the
- * engine settings no plugin holds: `toolSearch` and `outputs`.
+ * engine settings no plugin holds: `toolSearch`, `programmaticTools` and `outputs`.
  */
 export const RuntimeHarnessSchema = z
   .strictObject({
@@ -2808,6 +2809,7 @@ export const RuntimeHarnessSchema = z
       })
       .meta({ description: "The harness's own settings, passed to it each turn (ours reads compaction); the Runtime never reads them" }),
     toolSearch: z.boolean().optional().meta({ description: "Defer MCP tools behind tool_search when their schemas pass the threshold" }),
+    programmaticTools: z.boolean().optional().meta({ description: "Programmatic tool calling: the agent's code calls its MCP tools, from a bash command on a computer (Host feature programmatic-tools)" }),
     outputs: z.boolean().optional().meta({ description: "Retired in protocol 22: read and ignored. Files reach the user with share_file" }),
   })
   .meta({ id: "RuntimeHarness" });
@@ -3737,10 +3739,20 @@ export const AgentRefSchema = z
  */
 const eventAgent = { agent: AgentRefSchema.passthrough().optional() };
 const toolIds = {
-  /** The model's tool call id. */
+  /** The model's tool call id; a call from code: the command's, then `/c<seq>`. */
   callId: z.string().min(1),
   /** The harness invocation of the call; interactions refer to it. */
   invocationId: z.string().min(1),
+};
+/**
+ * Who made a tool call other than the model (Host feature `programmatic-tools`): the code a
+ * `bash` command ran (`kind: "code"`), named by that command's call id. Absent: the model.
+ */
+const toolCaller = {
+  caller: z
+    .object({ kind: z.literal("code"), callId: z.string().min(1) })
+    .passthrough()
+    .optional(),
 };
 /**
  * When a gate served a call: its own start and end, as it measured them. Absent when no
@@ -3935,6 +3947,7 @@ export type ToolCredential = z.infer<typeof ToolCredentialSchema>;
 export const ToolCompletedPayloadSchema = z
   .object({
     ...toolIds,
+    ...toolCaller,
     /** The tool call's effect id. */
     effectId: z.string().min(1).optional(),
     /** The name the model called the tool by, as its harness named it: for display. */
@@ -4006,6 +4019,7 @@ export const ToolCompletedPayloadSchema = z
 export const ToolStartedPayloadSchema = z
   .object({
     ...toolIds,
+    ...toolCaller,
     effectId: z.string().min(1).optional(),
     toolName: z.string().min(1),
     kind: z.enum(TOOL_CALL_KINDS).optional(),

@@ -153,6 +153,8 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
         connections && agent.id === rootId,
         triggers && agent.id === rootId,
         ask && agent.id === rootId,
+        // A computer serves the tools bridge commands call tools from code through.
+        start.routing.sandbox?.computer === true,
       );
       const facts = start.engine === "agent" ? start.mcp : undefined;
       return {
