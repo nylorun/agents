@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.79.0-beta
+
+### Minor Changes
+
+- 900ad02: A turn's trace has a span for each subagent's run (`invoke_agent <subagent>`), with the model it ran on, so a trace view can show the subagent and its model. `subagent.completed` carries `durationMs` and, for a subagent that names its own model, `model`.
+
 ## 0.78.0-beta
 
 ### Minor Changes
