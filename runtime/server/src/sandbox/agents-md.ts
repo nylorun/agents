@@ -194,13 +194,23 @@ function binary(text: string): boolean {
   return head.length > 0 && replaced / head.length > 0.1;
 }
 
+/** Drops HTML comments until none is left: removing one can join the pieces of another. */
+function withoutComments(text: string): string {
+  let previous: string;
+  do {
+    previous = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, "");
+  } while (text !== previous);
+  return text;
+}
+
 /** Drops block HTML comments outside code fences, and Unicode tag characters. */
 export function cleanAgentsMd(text: string): string {
   const out: string[] = [];
   let fence: string | undefined;
   let prose: string[] = [];
   const flush = () => {
-    if (prose.length) out.push(prose.join("\n").replace(/<!--[\s\S]*?-->/g, ""));
+    if (prose.length) out.push(withoutComments(prose.join("\n")));
     prose = [];
   };
   for (const line of text.split("\n")) {
