@@ -370,7 +370,9 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const scope = c.get("scope");
       const request = c.req.raw;
       const name = c.req.query("name");
-      const sessionId = c.req.query("sessionId")!;
+      const sessionId = c.req.query("sessionId");
+      // Every file is one session's (protocol 23): an upload names it.
+      if (!sessionId) fail(400, "A file belongs to a session: name sessionId, the session it is the input of");
       const labels = await settableLabels(c.env.tenant, labelsOf(c.req.queries("label")));
       const contentType = declaredType(request);
       const uploaded = await uploadArtifact(
@@ -378,7 +380,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
         {
           ...(name === undefined ? {} : { name }),
           ...(contentType === undefined ? {} : { contentType }),
-          sessionId,
+          sessionId: sessionId!,
           ...(labels === undefined ? {} : { labels }),
           ...(declaredLength(request) === undefined ? {} : { declaredBytes: declaredLength(request)! }),
           source: "upload",

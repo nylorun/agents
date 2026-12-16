@@ -190,7 +190,7 @@ it("reapplies subject ownership, agent grants and scopes before limiting every p
   const bob = await client
     .as("bob", { scopes: ["sessions:own"] })
     .files.page({ limit: 1 });
-  expect(bob.files.map((a) => a.artifactId)).toEqual([ids[5]]);
+  expect(bob.artifacts.map((a) => a.artifactId)).toEqual([ids[5]]);
 });
 
 it("resumes across concurrent insertion, deletion and Runtime restart without repeating earlier rows", async () => {
