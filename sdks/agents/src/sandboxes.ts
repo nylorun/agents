@@ -23,7 +23,7 @@ import {
   type SandboxSnapshot,
   type SandboxView,
 } from "@nylorun/core/contracts";
-import { definitionFileHash } from "./files.js";
+import { definitionFileHash } from "./definition-files.js";
 import { id, segment, type Transport } from "./http.js";
 
 /** What `sandboxes.patch` changes: the session's own computer settings (`null` clears them). */

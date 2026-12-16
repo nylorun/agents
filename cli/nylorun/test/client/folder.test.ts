@@ -268,7 +268,7 @@ describe("nylorun apply on an agent folder", () => {
     const held = new Set<string>();
     const deps = await remote(dir, (method, path, init) => {
       if (method === "HEAD") return new Response(null, { status: held.has(path) ? 200 : 404 });
-      if (method === "PUT" && path.startsWith("/v1/files/")) {
+      if (method === "PUT" && path.startsWith("/v1/definition-files/")) {
         held.add(path);
         return json({ sha256: path.slice(10), size: 1 }, 201);
       }
@@ -300,8 +300,8 @@ describe("nylorun apply on an agent folder", () => {
       .filter((request) => !request.url.endsWith("/health"))
       .map((request) => `${request.init?.method ?? "GET"} ${request.url.slice(URL_.length)}`);
     expect(calls.filter((call) => !call.startsWith("HEAD"))).toEqual([
-      `PUT /v1/files/sha256:${hex(AGENT)}`,
-      `PUT /v1/files/sha256:${hex("# Support\n")}`,
+      `PUT /v1/definition-files/sha256:${hex(AGENT)}`,
+      `PUT /v1/definition-files/sha256:${hex("# Support\n")}`,
       "PUT /v1/agents/support?dryRun=true",
       "PUT /v1/agents/support",
     ]);

@@ -15,7 +15,7 @@ import { startTestTenant } from "./support/tenant.js";
 import { openSession, putAgent, saveManifest, writeManifest } from "./support/agents.js";
 
 const APP = "agent-manifest-v9-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "22" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "23" };
 const encoder = new TextEncoder();
 
 /** The tool names of each model call. */
@@ -115,7 +115,7 @@ describe("saving agent manifest v9", () => {
       return { path, size: bytes.byteLength, sha256: hex(bytes), bytes };
     });
     for (const entry of entries) {
-      const uploaded = await fetch(`${runtime.url}/v1/files/sha256:${entry.sha256}`, {
+      const uploaded = await fetch(`${runtime.url}/v1/definition-files/sha256:${entry.sha256}`, {
         method: "PUT",
         headers: { ...headers, "content-type": "application/octet-stream" },
         body: entry.bytes,

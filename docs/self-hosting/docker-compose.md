@@ -255,7 +255,7 @@ way in. Nothing in the Runtime changes but the URL it names itself by.
 | Optional: answer `/v1/tenant/*` with `403` unless the request comes from your operator networks | Defense in depth for the Management API, on top of the key role |
 | Pass every other header through: `Authorization`, `Nylorun-Protocol`, `Nylorun-Subject`, `Nylorun-Scopes`, and `Origin` | Your app server sets the `Nylorun-*` headers. The Runtime refuses keys sent with an `Origin` |
 | Answer CORS yourself, for your app's origins only, when browsers call the Runtime: preflights (`OPTIONS`) and `Access-Control-Allow-Origin`; allow `Authorization`, `Content-Type`, `Nylorun-Protocol`, `Nylorun-Client` and `Last-Event-ID`, and expose `Retry-After` and `WWW-Authenticate` | The Runtime sends no CORS headers (protocol 7); browsers present a trusted issuer's token |
-| Allow request bodies as large as the Tenant's upload limits: an artifact (`POST /v1/files`, 100 MiB by default, `/v1/tenant/files`) and a skill file (`PUT /v1/files/sha256:…`, 2 GiB by default, `/v1/tenant/skills`). Caddy sets no limit; nginx's `client_max_body_size` is 1 MiB unless you raise it | A smaller limit refuses uploads, and `nylorun apply` and `agents.publish` for an agent with skill files |
+| Allow request bodies as large as the Tenant's upload limits: an artifact (`POST /v1/files`, 100 MiB by default, `/v1/tenant/files`) and a skill file (`PUT /v1/definition-files/sha256:…`, 2 GiB by default, `/v1/tenant/skills`). Caddy sets no limit; nginx's `client_max_body_size` is 1 MiB unless you raise it | A smaller limit refuses uploads, and `nylorun apply` and `agents.publish` for an agent with skill files |
 | Don't buffer responses; allow idle streams | Event streams are long-lived SSE with a keepalive every 15 seconds |
 | Restrict source addresses where you can; rate-limit at the edge | Limits scanning and guessing |
 
@@ -634,7 +634,7 @@ too, and `v8.json` without `harness.model` too)
 - **Files by hash.** A `files` entry may name files by content hash instead
   of an artifact version: `{ "path": "/workspace/kit", "files": { "bin/run.sh":
   "sha256:…" } }` copies each file under `path` before `setup` runs. Upload
-  each one first with `PUT /v1/files/sha256:<hex>` (at most the Tenant's skill
+  each one first with `PUT /v1/definition-files/sha256:<hex>` (at most the Tenant's skill
   limit, `PUT /v1/tenant/skills`, default 2 GiB);
   `runtimeFiles(path, contents)` in `@nylorun/agents` hashes them and
   `agents.publish(manifest, { files: kit.bytes })` uploads what the Runtime

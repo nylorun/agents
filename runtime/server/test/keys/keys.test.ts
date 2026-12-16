@@ -134,7 +134,9 @@ describe("the Tenant API through the keys service", () => {
     const jwks = await call(runtime, "GET", "/v1/access/jwks");
     expect(jwks.status).toBe(200);
     expect(jwks.body.keys).toHaveLength(2);
-    const uploaded = await fetch(`${runtime.url}/v1/files?name=notes.txt`, {
+    await deploy(runtime.url, headers, Agent({ id: "bot", name: "bot" }).build());
+    expect((await call(runtime, "PUT", "/v1/sessions/linked", { requestId: "linked", agent: "bot" })).status).toBe(200);
+    const uploaded = await fetch(`${runtime.url}/v1/files?name=notes.txt&sessionId=linked`, {
       method: "POST",
       headers: { ...headers, "content-type": "text/plain" },
       body: "hello",

@@ -136,7 +136,7 @@ turn start while a snapshot or restore copies the disk. Retry after `Retry-After
 A version holds files with their modes and times, links and empty directories, at most 200,000
 entries and 10 GiB by default, within the Tenant's artifact limits; a version's
 `runtime.limits.disk` may set less. Read a version's tree, files and diffs through
-[`client.artifacts`](files.md) with the `artifactId` from `versions(id)`. A pod whose volume is
+[`client.files`](files.md) with the `artifactId` from `versions(id)`. A pod whose volume is
 lost and that has a version starts again from the latest one. Kind `none` has no disk.
 
 The first time a sandbox's pod is ready, the Runtime records the image it pulled by digest
@@ -158,7 +158,7 @@ printf %s "$GITHUB_TOKEN" | npx nylorun sessions secrets put ses_01 GITHUB_TOKEN
 ## Files
 
 A session's files are artifacts: the files it uploaded and saved.
-`client.artifacts.list({ sessionId })` lists them. Its `/workspace` disk is something else: the
+`client.files.list({ sessionId })` lists them. Its `/workspace` disk is something else: the
 sandbox's files, which only its sandbox tools read and write, and which
 [disk versions](#disk-versions) keep. See [Files](files.md).
 

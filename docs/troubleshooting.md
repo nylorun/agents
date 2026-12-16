@@ -128,7 +128,7 @@ nothing.
 * **`400 definition_files_missing`.** The version names skill or runtime files the Runtime does
   not hold; the hashes are in `details.missing`. `client.agents.publish()` and `nylorun apply`
   upload them first. When you call `PUT /v1/agents/{name}` yourself, upload each file with
-  `PUT /v1/files/sha256:<hex>` first.
+  `PUT /v1/definition-files/sha256:<hex>` first.
 * **`413 limit_exceeded` for a skill.** A skill holds more than the Tenant's skill limit
   (`PUT /v1/tenant/skills`) or the runtime section's `limits.skills.totalBytes`.
 * **`409 agent_in_use`** on a delete: a session pins one of the agent's versions. Delete those

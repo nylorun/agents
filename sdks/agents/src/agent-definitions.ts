@@ -61,7 +61,7 @@ import {
   type SkillFileSource,
   type WorkflowManifest,
 } from "@nylorun/core/define";
-import { FilesClient } from "./files.js";
+import { DefinitionFilesClient } from "./definition-files.js";
 import { FolderInvalidError, type PackedFolder } from "./folder.js";
 import { id, segment, type Transport } from "./http.js";
 
@@ -348,7 +348,7 @@ export class AgentDefinitionsClient {
       for (const [sha256, bytes] of Object.entries(options.files ?? {}))
         files.set(sha256, { size: bytes.byteLength, read: async () => bytes });
     // Its files by hash: uploaded first, each only when the Runtime does not hold it.
-    await new FilesClient(this.transport).ensure(files, signal ? { signal } : {});
+    await new DefinitionFilesClient(this.transport).ensure(files, signal ? { signal } : {});
     const transport = ifMatch === undefined ? this.transport : this.transport.withHeaders({ "If-Match": String(ifMatch) });
     return transport.json<T>(`${path}${query}`, "PUT", { requestId: options.requestId ?? id(), ...prepared.manifest }, signal);
   }
@@ -410,7 +410,7 @@ export class AgentDefinitionsClient {
     if (query === "") refuseBuiltins(compiled.manifest);
     const path = this.path(compiled.manifest.name);
     const files = new Map(folder.entries.map((entry) => [`sha256:${entry.sha256}`, folder.files.get(entry.path)!]));
-    await new FilesClient(this.transport).ensure(files, signal ? { signal } : {});
+    await new DefinitionFilesClient(this.transport).ensure(files, signal ? { signal } : {});
     const transport = ifMatch === undefined ? this.transport : this.transport.withHeaders({ "If-Match": String(ifMatch) });
     const response = await transport.request(`${path}${query}`, {
       method: "PUT",

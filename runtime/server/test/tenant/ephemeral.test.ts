@@ -168,7 +168,7 @@ it("creates its Tenant once, as a Host does, and serves it again on the same dat
   expect(admin.status).toBe(401);
 });
 
-it("speaks protocol 22 by default: its range, its routes, and 426 to a protocol 21 client", async () => {
+it("speaks protocol 23 by default: its range, its routes, and 426 to a protocol 22 client", async () => {
   const hostRoot = await mkdtemp(join(tmpdir(), "nylorun-ephemeral-22-"));
   roots.push(hostRoot);
   const runtime = await startEphemeralRuntime({
@@ -178,8 +178,9 @@ it("speaks protocol 22 by default: its range, its routes, and 426 to a protocol 
   });
   closers.push(runtime);
   const health = (await (await fetch(`${runtime.url}/health`)).json()) as { protocol: { min: number; max: number; features: string[] } };
-  expect(health.protocol).toMatchObject({ min: 22, max: 22 });
+  expect(health.protocol).toMatchObject({ min: 23, max: 23 });
   expect(health.protocol.features).toContain("session-files");
+  expect(health.protocol.features).toContain("session-owned-files");
   expect(health.protocol.features).toContain("session-sandboxes");
   expect(health.protocol.features).not.toContain("workspaces");
   const headers = (protocol: number) => ({
@@ -187,10 +188,11 @@ it("speaks protocol 22 by default: its range, its routes, and 426 to a protocol 
     [PROTOCOL_HEADER]: String(protocol),
     "content-type": "application/json",
   });
-  expect((await fetch(`${runtime.url}/v1/sessions`, { headers: headers(21) })).status).toBe(426);
-  // Protocol 21 has no workspaces: a session owns its sandbox. Protocol 22 serves files at /v1/files.
-  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(22) })).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(22) })).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/artifacts`, { headers: headers(22) })).status).toBe(404);
-  expect((await fetch(`${runtime.url}/v1/files`, { headers: headers(22) })).status).toBe(200);
+  expect((await fetch(`${runtime.url}/v1/sessions`, { headers: headers(22) })).status).toBe(426);
+  // Protocol 21 has no workspaces: a session owns its sandbox. Protocol 23 serves a session's files at
+  // /v1/files and definition files at /v1/definition-files.
+  expect((await fetch(`${runtime.url}/v1/workspaces`, { headers: headers(23) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/agent-manifests`, { headers: headers(23) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/artifacts`, { headers: headers(23) })).status).toBe(404);
+  expect((await fetch(`${runtime.url}/v1/files`, { headers: headers(23) })).status).toBe(200);
 });

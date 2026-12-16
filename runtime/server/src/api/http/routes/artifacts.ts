@@ -4,8 +4,8 @@
  * with HTTP Range through the Runtime, mint a capability link, and delete. A session's files are
  * its inputs (uploads) and outputs (what `share_file` shared). `GET /v1/file-links/{token}`
  * opens a capability link with no other credential and no `Nylorun-Protocol`. The Tenant's
- * limits are `GET`/`PUT /v1/tenant/files`. `PUT`/`HEAD /v1/files/{file}` are definition files
- * (`files.ts`), addressed by `sha256:`.
+ * limits are `GET`/`PUT /v1/tenant/files`. Definition files are
+ * `/v1/definition-files/sha256:{hex}` (`files.ts`).
  *
  * Folders come from turn-end exports: a version's tree, one file by path (with Range), a
  * diff between two versions and a streamed zip. A folder's capability link opens its zip, or
@@ -352,11 +352,11 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       tags: ["Files"],
       summary: "Upload a file",
       description:
-        "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `file.created`.",
+        "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). A file always belongs to a session: the upload is that session's input (`role: input`), mounted read-only in its sandbox at `/workspace/inputs/<name>`, and appears in its history as `file.created`. To give the same file to another session, upload it into that one too; acting for a person, the session is one of theirs.",
       request: {
         query: z.object({
           name: z.string().meta({ description: "The file's name, e.g. `brief.pdf`" }),
-          sessionId: z.string().optional().meta({ description: "The session it belongs to" }),
+          sessionId: z.string().min(1).meta({ description: "The session it belongs to, as its input" }),
           label: labelQuery,
         }),
         body: fileBody,
@@ -370,7 +370,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
       const scope = c.get("scope");
       const request = c.req.raw;
       const name = c.req.query("name");
-      const sessionId = c.req.query("sessionId");
+      const sessionId = c.req.query("sessionId")!;
       const labels = await settableLabels(c.env.tenant, labelsOf(c.req.queries("label")));
       const contentType = declaredType(request);
       const uploaded = await uploadArtifact(
@@ -378,7 +378,7 @@ export function artifactRoutes(api: OpenAPIHono<TenantEnv>): void {
         {
           ...(name === undefined ? {} : { name }),
           ...(contentType === undefined ? {} : { contentType }),
-          ...(sessionId === undefined ? {} : { sessionId }),
+          sessionId,
           ...(labels === undefined ? {} : { labels }),
           ...(declaredLength(request) === undefined ? {} : { declaredBytes: declaredLength(request)! }),
           source: "upload",

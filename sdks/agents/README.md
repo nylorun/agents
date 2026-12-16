@@ -195,7 +195,7 @@ const assistant = Agent({ id: "assistant", name: "Order assistant" })
   .skills("./assistant-skills");
 ```
 
-Each subdirectory under the catalog must contain a `SKILL.md` with YAML frontmatter (`name`, `description`) per [Agent Skills](https://agentskills.io/home). Its `secrets` (`secrets: [GH_TOKEN]`, environment variable names) are the skill's `secrets` in the harness section: the `runtime.secrets` slots its scripts read, of type `environment_secret` or `environment_variable`; a skill whose `secrets` is not such a list is skipped with a warning. `secrets` is not an Agent Skills key, so it is deprecated in `SKILL.md` (still read, with a `DeprecationWarning`): an agent folder lists a skill's secrets in `AGENT.md`'s skills block (`skills: { <name>: { secrets: [GH_TOKEN] } }`). Every file of a skill's folder, binary included (not `.git/`, `node_modules/`, OS files like `.DS_Store`, or `.env` and `.env.*` files, which hold secrets), is part of the definition: the manifest names each one by path and SHA-256 (`skills.<name>.files`). A skill's files may hold together at most the Tenant's skill limit (`PUT /v1/tenant/skills`, default 2 GiB); no file and no count of files has a limit of its own, and a manifest's runtime section may set a lower limit for its sessions (`runtime.limits.skills.totalBytes`). Skills need a sandbox: the runtime section's kind is `pod`, which the Runtime checks when the agent is published. `agents.publish` uploads the files the Runtime does not hold (`client.files`, `PUT /v1/files/sha256:<hex>`) before it publishes the version, which the Runtime refuses while it names a file it lacks (`400 definition_files_missing`) or a skill past the Tenant's limit (`413 limit_exceeded`). `read_skill_resource` reads files of up to 10 MiB into the model's context; a larger one is used in the sandbox.
+Each subdirectory under the catalog must contain a `SKILL.md` with YAML frontmatter (`name`, `description`) per [Agent Skills](https://agentskills.io/home). Its `secrets` (`secrets: [GH_TOKEN]`, environment variable names) are the skill's `secrets` in the harness section: the `runtime.secrets` slots its scripts read, of type `environment_secret` or `environment_variable`; a skill whose `secrets` is not such a list is skipped with a warning. `secrets` is not an Agent Skills key, so it is deprecated in `SKILL.md` (still read, with a `DeprecationWarning`): an agent folder lists a skill's secrets in `AGENT.md`'s skills block (`skills: { <name>: { secrets: [GH_TOKEN] } }`). Every file of a skill's folder, binary included (not `.git/`, `node_modules/`, OS files like `.DS_Store`, or `.env` and `.env.*` files, which hold secrets), is part of the definition: the manifest names each one by path and SHA-256 (`skills.<name>.files`). A skill's files may hold together at most the Tenant's skill limit (`PUT /v1/tenant/skills`, default 2 GiB); no file and no count of files has a limit of its own, and a manifest's runtime section may set a lower limit for its sessions (`runtime.limits.skills.totalBytes`). Skills need a sandbox: the runtime section's kind is `pod`, which the Runtime checks when the agent is published. `agents.publish` uploads the files the Runtime does not hold (`client.files`, `PUT /v1/definition-files/sha256:<hex>`) before it publishes the version, which the Runtime refuses while it names a file it lacks (`400 definition_files_missing`) or a skill past the Tenant's limit (`413 limit_exceeded`). `read_skill_resource` reads files of up to 10 MiB into the model's context; a larger one is used in the sandbox.
 
 The Runtime serves the skills itself, with no call to your process. When our harness runs a turn, it adds the skill catalog to the instructions and two tools: `load_skill` returns a skill's `SKILL.md` body and the paths of its other files, and `read_skill_resource` returns a text file. A session with a sandbox also has each skill's files read-only under `/skills/<name>@<hash>/`, so the model can run a skill's scripts with `bash`.
 
@@ -763,21 +763,21 @@ The A2A 1.0 types (`Task`, `Message`, `Part`, `Artifact`,
 ## Files: artifacts and message parts
 
 Files users upload or agents make are **artifacts** (protocol 6): an id, a name and
-numbered versions, kept by the Runtime. `client.artifacts` uploads a file in one
+numbered versions, kept by the Runtime. `client.files` uploads a file in one
 streamed request, lists, downloads with Range, mints capability links and deletes;
 a message names files in its `parts`, and the model reads an image as an image and
 a text file as text:
 
 ```ts
-const { artifact } = await client.artifacts.upload(file, { name: "room.png", sessionId });
+const { artifact } = await client.files.upload(file, { name: "room.png", sessionId });
 await session.inputParts(
   [{ type: "text", text: "Redesign this room" }, { type: "file", artifactId: artifact.artifactId }],
   { idempotencyKey: crypto.randomUUID() },
 );
 
-const files = await client.artifacts.list({ sessionId }); // its inputs and outputs, newest first
-const part = await client.artifacts.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
-const { url } = await client.artifacts.link(files[0].artifactId); // no credential needed, 5 minutes
+const files = await client.files.list({ sessionId }); // its inputs and outputs, newest first
+const part = await client.files.download(files[0].artifactId, { range: { start: 0, end: 1023 } });
+const { url } = await client.files.link(files[0].artifactId); // no credential needed, 5 minutes
 ```
 
 Each file has a `role`: `input` (uploaded for the session) or `output` (shared by
@@ -800,7 +800,7 @@ and returns `{ artifacts, nextCursor }`. Pass the same filters on every page:
 const filters = { kind: "file" as const, labels: { team: "design" } };
 let cursor: string | undefined;
 do {
-  const page = await client.artifacts.page({ ...filters, cursor });
+  const page = await client.files.page({ ...filters, cursor });
   for (const artifact of page.artifacts) console.log(artifact.name, artifact.latestVersion);
   cursor = page.nextCursor ?? undefined;
 } while (cursor);
@@ -821,11 +821,11 @@ A sandbox's [disk versions](../../docs/run/sandboxes.md#disk-versions) are folde
 (kind `folder`). Read one as a tree, one file by path, a diff or a zip:
 
 ```ts
-const { entries } = await client.artifacts.tree(folderId); // [{ path, size, sha256, contentType }]
-const page = await client.artifacts.file(folderId, "app/index.html", { range: { start: 0 } });
-const { added, removed, changed } = await client.artifacts.diff(folderId, { from: 1 });
-const zip = await client.artifacts.zip(folderId); // a streamed Response
-const { url } = await client.artifacts.link(folderId, { file: "app/index.html" }); // or the zip without `file`
+const { entries } = await client.files.tree(folderId); // [{ path, size, sha256, contentType }]
+const page = await client.files.file(folderId, "app/index.html", { range: { start: 0 } });
+const { added, removed, changed } = await client.files.diff(folderId, { from: 1 });
+const zip = await client.files.zip(folderId); // a streamed Response
+const { url } = await client.files.link(folderId, { file: "app/index.html" }); // or the zip without `file`
 ```
 
 Since protocol 22 our harness saves no `outputs` folder at a turn's end.

@@ -16,7 +16,7 @@ import { withTestSessionStore } from "./support/store.js";
 import type { Session } from "../src/tenant/context.js";
 
 const APP = "builtins-refused-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "22" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "23" };
 const encoder = new TextEncoder();
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "ok" }] });
 const bot = Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build();
@@ -50,7 +50,7 @@ async function saveFolder(name: string, files: Record<string, string>): Promise<
     return { path, size: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex"), bytes };
   });
   for (const entry of entries) {
-    const uploaded = await fetch(`${runtime.url}/v1/files/sha256:${entry.sha256}`, {
+    const uploaded = await fetch(`${runtime.url}/v1/definition-files/sha256:${entry.sha256}`, {
       method: "PUT",
       headers: { ...headers, "content-type": "application/octet-stream" },
       body: entry.bytes,

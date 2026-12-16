@@ -41,7 +41,7 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}): Promis
 const sha256 = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 function put(runtime: Runtime, file: string, body: BodyInit, headers: Record<string, string> = auth) {
-  return fetch(`${runtime.url}/v1/files/${file}`, {
+  return fetch(`${runtime.url}/v1/definition-files/${file}`, {
     method: "PUT",
     headers: { ...headers, "content-type": "application/octet-stream" },
     body,
@@ -50,14 +50,14 @@ function put(runtime: Runtime, file: string, body: BodyInit, headers: Record<str
 }
 
 const head = (runtime: Runtime, file: string, headers: Record<string, string> = auth) =>
-  fetch(`${runtime.url}/v1/files/${file}`, { method: "HEAD", headers });
+  fetch(`${runtime.url}/v1/definition-files/${file}`, { method: "HEAD", headers });
 
 /** A PUT that declares `declared` bytes and sends a few: the Runtime answers before it reads on. */
 function putDeclaring(runtime: Runtime, file: string, declared: number): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const request = httpRequest(
-      `${runtime.url}/v1/files/${file}`,
+      `${runtime.url}/v1/definition-files/${file}`,
       {
         method: "PUT",
         headers: { ...auth, "content-type": "application/octet-stream", "content-length": String(declared) },
@@ -238,7 +238,7 @@ describe("PUT and HEAD /v1/files/{file}", () => {
       },
     };
     const client = new AgentsClient({ url: runtime.url, key: APP });
-    await client.files.ensure(new Map([[file, source]]));
+    await client.definitionFiles.ensure(new Map([[file, source]]));
     expect((await head(runtime, file)).status).toBe(200);
   });
 
@@ -253,7 +253,7 @@ describe("PUT and HEAD /v1/files/{file}", () => {
     const subject = { ...auth, "nylorun-subject": "ada", "nylorun-scopes": "sessions:own" };
     expect((await put(runtime, file, LABELS, subject)).status).toBe(403);
     // A GET of the path is no route.
-    expect((await fetch(`${runtime.url}/v1/files/${file}`, { headers: auth })).status).toBe(404);
+    expect((await fetch(`${runtime.url}/v1/definition-files/${file}`, { headers: auth })).status).toBe(404);
   });
 });
 

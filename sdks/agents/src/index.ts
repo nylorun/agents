@@ -172,14 +172,14 @@ export type {
   WorkflowHarnessSection,
 } from "@nylorun/core";
 export { AgentsClient, SessionClient, createClient } from "./client.js";
-export { ArtifactsClient } from "./artifacts.js";
-export { FilesClient, definitionFileHash } from "./files.js";
+export { FilesClient } from "./files.js";
+export { DefinitionFilesClient, definitionFileHash } from "./definition-files.js";
 export type {
-  ArtifactBody,
-  ArtifactPageOptions,
-  ArtifactLinkWithUrl,
-  UploadArtifactOptions,
-} from "./artifacts.js";
+  FileBody,
+  FilePageOptions,
+  FileLinkWithUrl,
+  UploadFileOptions,
+} from "./files.js";
 export type {
   ActAsOptions,
   AgentSource,

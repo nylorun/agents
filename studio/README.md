@@ -315,7 +315,7 @@ Agents are not edited in Studio: edit an agent's folder in its repository, and p
 its next version with `nylorun apply` or **Upload folder…**. Upload folder picks a
 directory in the browser and leaves out `.git`, `.hg`, `.svn` and `node_modules`, as
 `nylorun apply` does. Studio hashes each file (SHA-256, WebCrypto), uploads the ones the
-Runtime does not hold (`HEAD`, then `PUT /v1/files/sha256:<hex>`), and sends the folder by
+Runtime does not hold (`HEAD`, then `PUT /v1/definition-files/sha256:<hex>`), and sends the folder by
 hash for the plan (`PUT /v1/agents/{name}?dryRun=true`,
 `application/vnd.nylorun.folder+json`): what a save would change, its errors and warnings,
 and the compiler's diagnostics by file, line and column. **Save v<n>** saves it under

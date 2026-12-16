@@ -509,7 +509,7 @@ export async function saveAgentFolder(
   if (missing.length > 0)
     fail(
       400,
-      `The folder names ${missing.length} file(s) the Runtime does not hold; upload each with PUT /v1/files/sha256:<hex> first: ${missing
+      `The folder names ${missing.length} file(s) the Runtime does not hold; upload each with PUT /v1/definition-files/sha256:<hex> first: ${missing
         .slice(0, 20)
         .map((entry) => entry.path)
         .join(", ")}`,

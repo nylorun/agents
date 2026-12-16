@@ -3,6 +3,28 @@
 What changed between beta releases and what to do about it, newest first. For which
 versions work together, read [Compatibility](../compatibility.md).
 
+# Every file is a session's (protocol 23)
+
+**Breaking.** A file always belongs to one session: an upload names it. Definition files (an
+agent's skills and runtime `files`, by hash) have their own routes. The Host serves protocol 23
+only: a protocol 22 client gets `426`.
+
+| Before (protocol 22)                                         | Now (protocol 23)                                                                 |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `POST /v1/files` without `sessionId`: a Tenant upload        | `sessionId` is required (`400` without it). The upload is that session's input from the start |
+| The first session a message gave a Tenant upload to took it  | No claim step. To use a file in another session, upload it into that session too  |
+| `PUT`/`HEAD /v1/files/sha256:<hex>` (definition files)       | `PUT`/`HEAD /v1/definition-files/sha256:<hex>`. No alias                           |
+| `client.files` (definition files), `client.artifacts` (session files) | `client.definitionFiles`, `client.files`                                 |
+| Runtime `files: [{ artifactId, version, path }]`             | Refused at publish: name the files by hash (`{ path, files }`, `runtimeFiles`)    |
+| `nylorun files upload` with no `--session`                   | `--session` is required                                                           |
+
+What moves for you:
+
+- **Stored data is kept.** Files uploaded with no session stay readable by id.
+- **Clients** create the session first, upload into it, then send the message naming the file.
+- **Agents with artifact `files`** publish them by hash instead; see
+  [Files by hash](../run/agents.md#files-by-hash).
+
 # Session files (protocol 22)
 
 **Breaking.** A session's files are its inputs (uploads) and its outputs (files the model

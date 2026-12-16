@@ -172,8 +172,8 @@ export type SetupFile =
   | { readonly kind: "folder"; readonly entries: readonly { readonly path: string; readonly size: number }[] };
 
 /**
- * Input file `index` of Environment `id`'s applied recipe: a file artifact's bytes, a folder's
- * listing, or (with `path`) one of the folder's files. Undefined when there is no such file.
+ * Input file `index` of Environment `id`'s applied recipe: its folder of definition files'
+ * listing, or (with `path`) one of them. Undefined when there is no such file.
  */
 export async function setupFile(
   ctx: TenantContext,
@@ -185,51 +185,24 @@ export async function setupFile(
     const environment = await t.environment(id);
     return environment?.applied.files?.[index] as NonNullable<EnvironmentRecipe["files"]>[number] | undefined;
   });
-  if (!entry) return undefined;
-  if ("files" in entry) {
-    // Files by hash: a folder of definition files.
-    if (path === undefined) {
-      const sizes = await ctx.store.tx(async (t) => {
-        const found = new Map<string, number>();
-        for (const sha256 of new Set(Object.values(entry.files))) {
-          const row = await t.definitionFile(sha256);
-          if (row) found.set(sha256, row.size);
-        }
-        return found;
-      });
-      return {
-        kind: "folder",
-        entries: Object.entries(entry.files).map(([item, sha256]) => ({ path: item, size: sizes.get(sha256) ?? 0 })),
-      };
-    }
-    const sha256 = Object.hasOwn(entry.files, path) ? entry.files[path] : undefined;
-    if (sha256 === undefined) return undefined;
-    const got = await ctx.blobs.get(definitionFileKey(sha256));
-    return got ? { kind: "file", contentType: contentTypeFor(path), body: got.body } : undefined;
-  }
-  const file = entry;
-  const found = await ctx.store.tx(async (t) => {
-    const artifact = await t.artifact(file.artifactId);
-    if (!artifact || artifact.sessionId !== null) return undefined;
-    const version = await t.artifactVersion(file.artifactId, file.version);
-    return version ? { artifact, version } : undefined;
-  });
-  if (!found) return undefined;
-  if (found.artifact.kind === "file") {
-    if (path !== undefined) return undefined;
-    const got = await ctx.blobs.get(found.version.blobKey);
-    return got ? { kind: "file", contentType: found.version.contentType ?? found.artifact.contentType, body: got.body } : undefined;
-  }
-  const manifest: FolderManifest = await readManifest(ctx.blobs, found.version);
-  if (path === undefined)
+  if (!entry || !("files" in entry)) return undefined;
+  // Files by hash: a folder of definition files.
+  if (path === undefined) {
+    const sizes = await ctx.store.tx(async (t) => {
+      const found = new Map<string, number>();
+      for (const sha256 of new Set(Object.values(entry.files))) {
+        const row = await t.definitionFile(sha256);
+        if (row) found.set(sha256, row.size);
+      }
+      return found;
+    });
     return {
       kind: "folder",
-      entries: manifest.entries
-        .filter((entry) => entry.type === undefined)
-        .map((entry) => ({ path: entry.path, size: entry.size })),
+      entries: Object.entries(entry.files).map(([item, sha256]) => ({ path: item, size: sizes.get(sha256) ?? 0 })),
     };
-  const listed = manifest.entries.find((item) => item.path === path && item.type === undefined);
-  if (!listed) return undefined;
-  const got = await ctx.blobs.get(contentKey(listed.sha256));
-  return got ? { kind: "file", contentType: listed.contentType, body: got.body } : undefined;
+  }
+  const sha256 = Object.hasOwn(entry.files, path) ? entry.files[path] : undefined;
+  if (sha256 === undefined) return undefined;
+  const got = await ctx.blobs.get(definitionFileKey(sha256));
+  return got ? { kind: "file", contentType: contentTypeFor(path), body: got.body } : undefined;
 }

@@ -176,7 +176,7 @@ describe("composeManifest", () => {
         if (path === "/health") return Response.json({ status: "ok", protocol: HOST_PROTOCOL });
         sent.push(`${init?.method} ${path}`);
         if (init?.method === "HEAD") return new Response(null, { status: 404 });
-        if (path.startsWith("/v1/files/")) return Response.json({}, { status: 201 });
+        if (path.startsWith("/v1/definition-files/")) return Response.json({}, { status: 201 });
         return Response.json({ manifest: { name: "triage", version: 1 }, unchanged: false, warnings: [] });
       },
     });
@@ -185,7 +185,7 @@ describe("composeManifest", () => {
     expect(sent).toEqual([]);
     const { memory: _, ...harness } = composed.manifest.harness as typeof composed.manifest.harness & { memory?: unknown };
     await client.agents.publish({ ...composed, manifest: { ...composed.manifest, harness } }, { ifMatch: 0 });
-    expect(sent.filter((call) => call.startsWith("PUT /v1/files/"))).toHaveLength(4);
+    expect(sent.filter((call) => call.startsWith("PUT /v1/definition-files/"))).toHaveLength(4);
     expect(sent.at(-1)).toBe("PUT /v1/agents/triage");
   });
 

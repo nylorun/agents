@@ -452,7 +452,7 @@ compiler leaves out of the manifest.
 | `network.allowedHosts` | Hosts the sandbox may reach, within the Tenant's network limit. No egress without it. Pods also take `*.example.com` patterns. Private networks, loopback, the host and cloud metadata endpoints are always blocked.                     |
 | `lifecycle`            | `idle`: how long the sandbox may sit unused before it is paused, over the Tenant's `limits.idle`. `deleteAfter` is ignored, with a publish warning: retention is the Tenant's `lifecycle.deleteAfter`.                                    |
 | `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the sandbox's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`.               |
-| `files`                | Pods: files copied in when the disk is made or reset, before `setup`: `{ artifactId, version, path }` (a Tenant-wide artifact) or `{ path, files }` (files by hash, as [`files/`](#files) makes). `path` is `/workspace` or below.         |
+| `files`                | Pods: files copied in when the disk is made or reset, before `setup`: `{ path, files }` (files by hash, as [`files/`](#files) makes). `path` is `/workspace` or below. A session's file is refused (protocol 23). |
 | `limits`               | `artifacts` (`fileBytes`, `totalBytes`), `skills` (`totalBytes`) and `disk` (`versionBytes`, `versionEntries`): lower than the Tenant's limits for this agent. See [Runtime limits](../run/limits.md).                                 |
 | `secrets`              | The [secret slots](#secret-slots) the agent needs: each one's name, type, binding, whether it is `required`, and a `description`. Never a value.                                                                                         |
 | `triggers`, `selfWake` | Not in this release: the publish is refused (`400 builtin_unavailable`).                                                                                                                                                                   |
@@ -1524,7 +1524,7 @@ await client.createSession({ agent: `${published.manifest.name}@${published.mani
 `FolderInvalidError`, with every diagnostic, before they send anything.
 
 Any other client sends the folder by hash: each file with
-`PUT /v1/files/sha256:<hex>`, then `PUT /v1/agents/{name}` with
+`PUT /v1/definition-files/sha256:<hex>`, then `PUT /v1/agents/{name}` with
 `Content-Type: application/vnd.nylorun.folder+json` and the body
 `{ "format": "nylorun.folder.v2", "entries": [{ "path": "AGENT.md", "size": 182, "sha256": "<hex>" }] }`,
 every file listed. `?dryRun=true` and `If-Match` work as for a JSON body. A

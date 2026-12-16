@@ -642,10 +642,10 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
       assert.ok(address && typeof address === "object");
       const base = `http://127.0.0.1:${address.port}/_studio/runtime`;
       try {
-        assert.equal((await fetch(`${base}/v1/files/sha256:${sha}`, { method: "HEAD" })).status, 404);
+        assert.equal((await fetch(`${base}/v1/definition-files/sha256:${sha}`, { method: "HEAD" })).status, 404);
         const put = (path: string, body: BodyInit, headers: Record<string, string> = {}, from = origin) =>
           fetch(base + path, { method: "PUT", headers: { origin: from, ...headers }, body });
-        assert.equal((await put(`/v1/files/sha256:${sha}`, new Uint8Array([1, 2, 3]))).status, 200);
+        assert.equal((await put(`/v1/definition-files/sha256:${sha}`, new Uint8Array([1, 2, 3]))).status, 200);
         const folder = { requestId: "r", format: "nylorun.folder.v2", entries: [{ path: "AGENT.md", size: 3, sha256: sha }] };
         const folderType = { "content-type": "application/vnd.nylorun.folder+json" };
         assert.equal((await put("/v1/agents/triage?dryRun=true", JSON.stringify(folder), folderType)).status, 200);
@@ -664,8 +664,8 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
         assert.deepEqual(
           seen.map((s) => s.line),
           [
-            `HEAD /v1/files/sha256:${sha}`,
-            `PUT /v1/files/sha256:${sha}`,
+            `HEAD /v1/definition-files/sha256:${sha}`,
+            `PUT /v1/definition-files/sha256:${sha}`,
             "PUT /v1/agents/triage?dryRun=true",
             "PUT /v1/agents/triage",
             "GET /v1/agents/triage/versions/2/source",
@@ -684,8 +684,8 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
         const count = seen.length;
         // Refused before anything is forwarded: another origin, a hash that is none, no length, a
         // folder anywhere but a manifest save, and no other file route.
-        assert.equal((await put(`/v1/files/sha256:${sha}`, new Uint8Array([1]), {}, "https://evil.example")).status, 403);
-        assert.equal((await put("/v1/files/sha256:abc", new Uint8Array([1]))).status, 404);
+        assert.equal((await put(`/v1/definition-files/sha256:${sha}`, new Uint8Array([1]), {}, "https://evil.example")).status, 403);
+        assert.equal((await put("/v1/definition-files/sha256:abc", new Uint8Array([1]))).status, 404);
         assert.equal((await put(`/v1/files/${sha}`, new Uint8Array([1]))).status, 404);
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -693,7 +693,7 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
             controller.close();
           },
         });
-        const unsized = await fetch(`${base}/v1/files/sha256:${sha}`, {
+        const unsized = await fetch(`${base}/v1/definition-files/sha256:${sha}`, {
           method: "PUT",
           headers: { origin },
           body: stream,
@@ -703,8 +703,8 @@ test("proxy forwards Upload folder: file checks and uploads by hash, the folder'
         assert.equal((await put("/v1/sessions/a/secrets/x", JSON.stringify({ value: "m" }), folderType)).status, 415);
         assert.equal((await put("/v1/agents/triage", JSON.stringify(folder), { "content-type": "text/plain" })).status, 415);
         for (const [method, path] of [
-          ["GET", `/v1/files/sha256:${sha}`],
-          ["DELETE", `/v1/files/sha256:${sha}`],
+          ["GET", `/v1/definition-files/sha256:${sha}`],
+          ["DELETE", `/v1/definition-files/sha256:${sha}`],
           ["GET", "/v1/agents/triage/versions/latest/source"],
           ["GET", "/v1/agents/triage/source"],
           ["PUT", "/v1/agents/triage/versions/2/source/files/a"],

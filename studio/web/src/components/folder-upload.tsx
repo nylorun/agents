@@ -45,8 +45,8 @@ export function UploadFolder({
   const runtime = useMemo<FolderRuntime>(() => {
     const sdk = createTenantClient(tenantId);
     return {
-      has: (sha256, signal) => sdk.files.has(sha256, signal ? { signal } : {}),
-      upload: (bytes, sha256, signal) => sdk.files.upload(bytes, { sha256, ...(signal ? { signal } : {}) }),
+      has: (sha256, signal) => sdk.definitionFiles.has(sha256, signal ? { signal } : {}),
+      upload: (bytes, sha256, signal) => sdk.definitionFiles.upload(bytes, { sha256, ...(signal ? { signal } : {}) }),
       fetch: tenantRuntimeFetch(tenantId),
     };
   }, [tenantId]);

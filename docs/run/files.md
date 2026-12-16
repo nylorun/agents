@@ -10,7 +10,7 @@ import { createClient } from "@nylorun/agents";
 const client = await createClient();
 const session = client.session("support-u_7c41");
 
-const uploaded = await client.artifacts.upload(await readFile("brief.pdf"), {
+const uploaded = await client.files.upload(await readFile("brief.pdf"), {
   name: "brief.pdf",
   sessionId: session.id,
   contentType: "application/pdf",
@@ -30,7 +30,7 @@ store:
 
 | Role     | What it is                                                                       | How it gets there                                     |
 | -------- | -------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `input`  | A file given to the session.                                                     | An upload (`client.artifacts.upload`, a message file). |
+| `input`  | A file given to the session.                                                     | An upload (`client.files.upload`, a message file). |
 | `output` | A file the agent shared with the person.                                         | The agent's `share_file` tool.                        |
 
 Both are listed, newest first by their last version. A large tool result the harness stores for
@@ -40,12 +40,12 @@ person only when the agent shares them. See [Files in the sandbox](#files-in-the
 
 ## API
 
-`client.artifacts` wraps `/v1/files`. (`PUT` and `HEAD /v1/files/sha256:…` are a definition's
+`client.files` wraps `/v1/files`. (`PUT` and `HEAD /v1/definition-files/sha256:…` are a definition's
 files, a separate kind; see [Definition files](../reference/runtime-api.md).)
 
 | Method                                                                  | HTTP                                                       | Does                                                                         |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `upload(body, { name, sessionId?, contentType?, labels? })`             | `POST /v1/files?name=…`                                | Create an artifact. Its first version is the body.                           |
+| `upload(body, { name, sessionId, contentType?, labels? })`              | `POST /v1/files?name=…`                                | Create an artifact. Its first version is the body.                           |
 | `uploadVersion(id, body)`                                               | `POST /v1/files/{id}/versions`                         | Add a version.                                                               |
 | `list({ sessionId?, role? })`                                           | `GET /v1/files`                                        | List inputs and outputs, newest first by last version.                       |
 | `page({ sessionId?, role?, kind?, labels?, limit?, cursor? })`          | `GET /v1/files?limit=…`                                | Page file metadata, the same order. `limit` defaults to 50, at most 200.    |
@@ -68,10 +68,13 @@ Each version has its `source` (`upload` or `engine`), and an output's version al
 
 ### Whose files
 
-| Upload with                 | The artifact belongs to                                                                                          |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `sessionId`                 | The session, as an input. It appears in the session's history as `file.created`. Deleting the session deletes it. |
-| No `sessionId`              | The Tenant, for an agent's runtime `files`, until a message names it: the first session given it takes it as an input, and another session is then refused it (`400`). |
+Every file belongs to one session (protocol 23). An upload names it with `sessionId`
+(`400` without it): the file is that session's input from the start, mounted at
+`/workspace/inputs/<name>`, and appears in its history as `file.created`. Deleting the session
+deletes it. Another session is refused it (`400`); upload it into that session too, and the
+Tenant stores the bytes once. Create the session first, upload, then send the message that
+names the file. An agent's own files (skills, runtime `files`) are
+[definition files](agents.md#files-by-hash), named by hash, not session files.
 
 Acting for a person,
 an upload names one of their sessions, and the lists hold only their sessions' files.
@@ -83,9 +86,9 @@ an upload names one of their sessions, and the lists hold only their sessions' f
 import { createClient } from "@nylorun/agents";
 
 const client = await createClient();
-await client.artifacts.upload("region,revenue\nemea,120\n", { name: "revenue.csv", sessionId: "ses_01" });
+await client.files.upload("region,revenue\nemea,120\n", { name: "revenue.csv", sessionId: "ses_01" });
 
-const files = await client.artifacts.list({ sessionId: "ses_01", role: "output" });
+const files = await client.files.list({ sessionId: "ses_01", role: "output" });
 for (const file of files) console.log(file.artifactId, file.name, file.title, file.updatedAt);
 ```
 
@@ -202,8 +205,8 @@ nothing on it is a file of the API until the agent shares it:
 | ---------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `/workspace/inputs`          | The session's inputs, read-only, each at `/workspace/inputs/<name>` (a second file of the same name is `<name> (2).<ext>`). Written before the turn's first sandbox command. | The sandbox tools.                                                                                             |
 | The rest of `/workspace`     | The agent's working files, live.                                                        | The sandbox tools; `nylorun sessions exec <id> -- <command>`; or a [disk version](sandboxes.md#disk-versions). |
-| A file `share_file` shared   | An output of the session.                                                               | `client.artifacts`                                                                                             |
-| A disk version               | A snapshot of `/workspace`, as a version of the sandbox's disk-version folder.          | `client.artifacts` with the `artifactId` from `sandboxes.versions(sessionId)`                                  |
+| A file `share_file` shared   | An output of the session.                                                               | `client.files`                                                                                             |
+| A disk version               | A snapshot of `/workspace`, as a version of the sandbox's disk-version folder.          | `client.files` with the `artifactId` from `sandboxes.versions(sessionId)`                                  |
 
 ### Sharing files
 
@@ -250,7 +253,7 @@ become records too; a model that reads images also sees the image.
 The model reads more with `read_result { fileId, version?, offset?, length? }`, which
 returns up to 32 KiB of a text file per call, with `nextOffset` while more remains. Every
 agent our harness runs has it, with or without a sandbox. It reaches the session's own files
-and the Tenant-wide ones the session's messages named, never another session's.
+never another session's.
 
 | Limit                      | Value                                                                         |
 | -------------------------- | ----------------------------------------------------------------------------- |

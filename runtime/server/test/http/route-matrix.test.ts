@@ -70,7 +70,7 @@ const CALLERS: readonly Caller[] = [
 
 function callerHeaders(caller: Caller): Record<string, string> {
   // Protocol 5: nothing names the Tenant.
-  const base = { "nylorun-protocol": "22" };
+  const base = { "nylorun-protocol": "23" };
   const bearer = (key: string) => ({ ...base, authorization: `Bearer ${key}` });
   switch (caller) {
     case "none":
@@ -197,8 +197,8 @@ function tenantOperations(): Operation[] {
     { method: "GET", path: "/v1/agents/missing" },
     { method: "DELETE", path: "/v1/agents/missing" },
     // Definition files: the body does not hash to the name, so nothing is stored.
-    { method: "PUT", path: `/v1/files/${MISSING_FILE}`, body: INVALID },
-    { method: "HEAD", path: `/v1/files/${MISSING_FILE}` },
+    { method: "PUT", path: `/v1/definition-files/${MISSING_FILE}`, body: INVALID },
+    { method: "HEAD", path: `/v1/definition-files/${MISSING_FILE}` },
     { method: "GET", path: "/v1/sessions" },
     { method: "PUT", path: "/v1/sessions/s2", body: INVALID },
     { method: "GET", path: "/v1/sessions/s1" },
@@ -387,7 +387,7 @@ function edgeOperations(): Operation[] {
     { method: "HEAD", path: "/v1/agents" },
     { method: "HEAD", path: "/v1/sessions/s1" },
     { method: "HEAD", path: "/v1/sessions/s1/events" },
-    { method: "GET", path: `/v1/files/${MISSING_FILE}` },
+    { method: "GET", path: `/v1/definition-files/${MISSING_FILE}` },
     { method: "OPTIONS", path: "/v1/agents" },
   ];
 }
@@ -447,10 +447,10 @@ describe("route matrix", { timeout: 60_000 }, () => {
   });
 
   it("answers the Host operations, and the Admin API's old paths as unknown routes, as recorded", async () => {
-    const admin = (key: string) => ({ "nylorun-protocol": "22", authorization: `Bearer ${key}` });
+    const admin = (key: string) => ({ "nylorun-protocol": "23", authorization: `Bearer ${key}` });
     const callers: Record<string, Record<string, string>> = {
       none: {},
-      "protocol-only": { "nylorun-protocol": "22" },
+      "protocol-only": { "nylorun-protocol": "23" },
       "wrong-admin": admin("matrix-wrong-admin-key-000000000000"),
       admin: admin(ADMIN_KEY),
       application: callerHeaders("application"),

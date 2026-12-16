@@ -7,7 +7,7 @@ import {
 
 /** Multimodal image-editing agent backed by a host-owned OpenAI Images service. */
 export function createInteriorDesign(deps: AgentDependencies): ExampleAgent {
-  const design = interiorDesign(deps.artifacts, deps.imageEditor);
+  const design = interiorDesign(deps.files, deps.imageEditor);
   const agent = Agent({
     id: "interior-design",
     name: "Interior Design",

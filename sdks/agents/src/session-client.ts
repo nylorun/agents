@@ -37,8 +37,8 @@ import { SessionsReadClient } from "./reads.js";
 import { AccessClient } from "./access.js";
 import { SandboxesClient, SessionSecretsClient } from "./sandboxes.js";
 import { AgentDefinitionsClient, type AgentSource } from "./agent-definitions.js";
-import { ArtifactsClient } from "./artifacts.js";
 import { FilesClient } from "./files.js";
+import { DefinitionFilesClient } from "./definition-files.js";
 import { Transport, id, segment, type Destination } from "./http.js";
 import { observeSSE } from "./sse.js";
 
@@ -202,12 +202,12 @@ export class AgentsClient {
     return new SessionSecretsClient(this.transport);
   }
   /** Session files (`/v1/files`): inputs and outputs; upload, list, download with Range, capability links. */
-  get artifacts(): ArtifactsClient {
-    return new ArtifactsClient(this.transport);
-  }
-  /** Definition files: the skill files a definition names, by content hash. */
   get files(): FilesClient {
     return new FilesClient(this.transport);
+  }
+  /** Definition files (`/v1/definition-files`): the skill files a definition names, by content hash. `agents.publish` uploads them itself. */
+  get definitionFiles(): DefinitionFilesClient {
+    return new DefinitionFilesClient(this.transport);
   }
   /** The Runtime's protocol features, including optional ones such as `transcript-events`. */
   hostFeatures(options: { signal?: AbortSignal } = {}): Promise<readonly string[]> {
@@ -350,7 +350,7 @@ export class SessionClient {
   }
   /**
    * Start a turn with text and file parts (protocol 6): a file part names an artifact (upload
-   * it with `client.artifacts.upload`), at a version or its latest, and the model reads it, an
+   * it with `client.files.upload`), at a version or its latest, and the model reads it, an
    * image as an image and a text file as text.
    */
   async inputParts(parts: readonly MessagePart[], options: MessageOptions) {

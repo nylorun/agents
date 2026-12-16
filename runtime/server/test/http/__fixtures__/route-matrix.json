@@ -518,7 +518,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "PUT /v1/files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
+  "PUT /v1/definition-files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -598,7 +598,7 @@
       "message": "A management key reaches only the Management API (/v1/tenant/*)"
     }
   },
-  "HEAD /v1/files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
+  "HEAD /v1/definition-files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
     "none": {
       "status": 401,
       "contentType": "application/json",
@@ -11278,7 +11278,7 @@
       "contentType": "application/json"
     }
   },
-  "GET /v1/files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
+  "GET /v1/definition-files/sha256:0000000000000000000000000000000000000000000000000000000000000000": {
     "none": {
       "status": 401,
       "contentType": "application/json",

@@ -1,6 +1,6 @@
 /**
  * Definition files: the files a definition names by content hash, uploaded once
- * with `PUT /v1/files/sha256:<hex>` and held by the Runtime: the files of a skill's folder
+ * with `PUT /v1/definition-files/sha256:<hex>` and held by the Runtime: the files of a skill's folder
  * (`SkillManifest.files`), and those of an Agent Plugin mounted whole (`PluginManifest.files`).
  * Shared by the SDK, the wire schema and the Runtime.
  */

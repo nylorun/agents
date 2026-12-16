@@ -310,10 +310,9 @@ it("holds a sandbox's artifacts to its version's limits, within the Tenant's", a
     details: { limitBytes: 1000 },
   });
 
-  // Another session's sandbox, one of kind none and the Tenant's own artifacts: the Tenant's limits.
+  // Another session's sandbox and one of kind none: the Tenant's limits.
   await uploaded(await upload(runtime, "name=d.bin&sessionId=s2", new Uint8Array(601)));
   await uploaded(await upload(runtime, "name=e.bin&sessionId=s3", new Uint8Array(601)));
-  await uploaded(await upload(runtime, "name=f.bin", new Uint8Array(601)));
 
   // A Tenant that lowers its limit lowers it for every sandbox, whatever its version says.
   await fetch(`${runtime.url}/v1/tenant/files`, {
@@ -334,13 +333,15 @@ it("lets a person reach only the artifacts of their own sessions", async () => {
   const runtime = await boot();
   await openSession(runtime, "ada-1", "ada");
   await openSession(runtime, "bob-1", "bob");
+  await openSession(runtime, "app-1");
   const mine = await uploaded(await upload(runtime, "name=a.txt&sessionId=ada-1", "ada's", asAda));
-  // Not in another person's session, and not Tenant-wide.
+  // Not in another person's session, and never without a session (protocol 23).
   expect((await upload(runtime, "name=x.txt&sessionId=bob-1", "x", asAda)).status).toBe(404);
   expect((await upload(runtime, "name=x.txt", "x", asAda)).status).toBe(400);
-  // A Tenant-wide artifact an application made.
-  const shared = await uploaded(await upload(runtime, "name=t.txt", "tenant"));
-  expect(shared.artifact.sessionId).toBeUndefined();
+  expect((await upload(runtime, "name=x.txt", "x")).status).toBe(400);
+  // A file an application gave a session of its own.
+  const shared = await uploaded(await upload(runtime, "name=t.txt&sessionId=app-1", "tenant"));
+  expect(shared.artifact.sessionId).toBe("app-1");
 
   const id = mine.artifact.artifactId;
   const content = `${runtime.url}/v1/files/${id}/versions/1/content`;
@@ -487,18 +488,18 @@ it("works through the @nylorun/agents client: upload, list, Range, link, delete"
   await client.agents.publish({ agent: Agent({ id: "bot", name: "Bot" }).instructions("Answer.").build() });
   await client.createSession({ id: "s1", agent: "bot", ownerUserId: "ada" });
   const ada = client.as("ada");
-  const { artifact } = await ada.artifacts.upload(new Blob(["from a client"], { type: "text/plain" }), {
+  const { artifact } = await ada.files.upload(new Blob(["from a client"], { type: "text/plain" }), {
     name: "client.txt",
     sessionId: "s1",
   });
-  expect((await ada.artifacts.list({ sessionId: "s1" })).map((item) => item.name)).toEqual(["client.txt"]);
-  const part = await ada.artifacts.download(artifact.artifactId, { range: { start: 5 } });
+  expect((await ada.files.list({ sessionId: "s1" })).map((item) => item.name)).toEqual(["client.txt"]);
+  const part = await ada.files.download(artifact.artifactId, { range: { start: 5 } });
   expect(part.status).toBe(206);
   expect(await part.text()).toBe("a client");
-  const link = await ada.artifacts.link(artifact.artifactId);
+  const link = await ada.files.link(artifact.artifactId);
   expect(await (await fetch(link.url)).text()).toBe("from a client");
-  await ada.artifacts.delete(artifact.artifactId);
-  expect(await client.artifacts.list()).toEqual([]);
+  await ada.files.delete(artifact.artifactId);
+  expect(await client.files.list()).toEqual([]);
 });
 
 it("never skips the session check when model-gate reads a file", async () => {
@@ -515,33 +516,6 @@ it("never skips the session check when model-gate reads a file", async () => {
   await expect(files("s2")).rejects.toBeInstanceOf(FileUnavailableError);
   await expect(files(undefined)).rejects.toBeInstanceOf(FileUnavailableError);
   await expect(files("")).rejects.toBeInstanceOf(FileUnavailableError);
-});
-
-it("lets model-gate read a Tenant-wide file only once the session's messages named it", async () => {
-  const runtime = await boot();
-  await openSession(runtime, "s1");
-  const { artifact } = await uploaded(await upload(runtime, "name=shared.txt", "tenant-wide"));
-  const files = (sessionId: string) =>
-    artifactFiles({
-      store: (runtime.handle as unknown as { ctx: { store: SessionStore } }).ctx.store,
-      blobs: createFsBlobStore({ root: tenantPaths(runtime.root).blobs }),
-      sessionId,
-    })({ artifactId: artifact.artifactId, version: 1 });
-  await expect(files("s1")).rejects.toBeInstanceOf(FileUnavailableError);
-  const sent = await fetch(`${runtime.url}/v1/sessions/s1/commands`, {
-    method: "POST",
-    headers: json,
-    body: JSON.stringify({
-      type: "message",
-      requestId: "named",
-      idempotencyKey: "named",
-      parts: [{ type: "text", text: "Read this." }, { type: "file", artifactId: artifact.artifactId }],
-    }),
-  });
-  expect(sent.status).toBeLessThan(300);
-  expect(new TextDecoder().decode((await files("s1")).bytes)).toBe("tenant-wide");
-  await openSession(runtime, "s2");
-  await expect(files("s2")).rejects.toBeInstanceOf(FileUnavailableError);
 });
 
 it("refuses a file larger than the Tenant's modelFileBytes when model-gate reads it", async () => {
@@ -706,14 +680,14 @@ it("mounts the session's inputs read-only at /workspace/inputs, named in the tur
   expect(inputs.artifacts.map((item) => item.artifactId)).toContain(artifact.artifactId);
 });
 
-it("makes a Tenant upload given in a message the session's input, mounted at /workspace/inputs (protocol 22)", async () => {
+it("mounts a session's upload at /workspace/inputs, and refuses it to another session (protocol 23)", async () => {
   const seen: unknown[] = [];
   const steps: { name: string; args: Record<string, unknown> }[] = [];
   const runtime = await boot({ modelProvider: scripted(steps, seen) });
   await openSession(runtime, "s1", "ada", "env-s1");
   await openSession(runtime, "s2", "ada", "env-s2");
-  // Uploaded with no session: the Tenant's, until a message gives it to one.
-  const { artifact } = await uploaded(await upload(runtime, "name=brief.txt", "the brief\n", auth, "text/plain"));
+  // An upload names its session: it is that session's input from the start.
+  const { artifact } = await uploaded(await upload(runtime, "name=brief.txt&sessionId=s1", "the brief\n", auth, "text/plain"));
   steps.push({ name: "bash", args: { command: "cat /workspace/inputs/brief.txt" } });
   const send = (session: string, id: string) =>
     fetch(`${runtime.url}/v1/sessions/${session}/commands`, {
@@ -736,10 +710,9 @@ it("makes a Tenant upload given in a message the session's input, mounted at /wo
       artifacts: { artifactId: string }[];
     }).artifacts.map((item) => item.artifactId);
   expect(await listed("s1")).toEqual([artifact.artifactId]);
-  // The first session to get it keeps it: another session is refused it, as any session's file.
+  // Another session is refused it, as any session's file; it uploads its own copy instead.
   const other = await send("s2", "m2");
   expect(other.status).toBe(400);
-  expect(await other.text()).toContain("belongs to another session");
   expect(await listed("s2")).toEqual([]);
 });
 

@@ -328,33 +328,30 @@ order:
 
 <!-- doc-test: typescript -->
 ```ts
-import { createClient } from "@nylorun/agents";
+import { createClient, runtimeFiles } from "@nylorun/agents";
 
 const client = await createClient();
-const requirements = await client.artifacts.upload("pandas==2.2.3\n", { name: "requirements.txt" });
+const requirements = await runtimeFiles("/workspace", { "requirements.txt": "pandas==2.2.3\n" });
 
-await client.agents.publish({
-  name: "analyst",
-  harness: { instructions: ["Analyse the data you are given with pandas."] },
-  runtime: {
-    kind: "pod",
-    image: "python:3.13-slim",
-    network: { allowedHosts: ["pypi.org", "files.pythonhosted.org"] },
-    files: [
-      {
-        artifactId: requirements.artifact.artifactId,
-        version: requirements.version.version,
-        path: "/workspace/requirements.txt",
-      },
-    ],
-    setup: [{ command: "python -m venv .venv && .venv/bin/pip install -r requirements.txt", timeout: "15m" }],
+await client.agents.publish(
+  {
+    name: "analyst",
+    harness: { instructions: ["Analyse the data you are given with pandas."] },
+    runtime: {
+      kind: "pod",
+      image: "python:3.13-slim",
+      network: { allowedHosts: ["pypi.org", "files.pythonhosted.org"] },
+      files: [requirements.entry],
+      setup: [{ command: "python -m venv .venv && .venv/bin/pip install -r requirements.txt", timeout: "15m" }],
+    },
   },
-});
+  { files: requirements.bytes },
+);
 ```
 
 | Field     | Meaning                                                                                                                                                                                                                             |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `files[]` | `{ artifactId, version, path }`: a version of a Tenant-wide artifact. A file artifact is written at `path`; a folder artifact is unpacked under it. Or `{ path, files }`: [files by hash](#files-by-hash). `path` is `/workspace` or below. |
+| `files[]` | `{ path, files }`: [files by hash](#files-by-hash), copied under `path`. `path` is `/workspace` or below. A session's file (`{ artifactId, version, path }`) is refused at publish (protocol 23). |
 | `setup[]` | `{ command, cwd?, timeout? }`, run with `/bin/sh -c`. `cwd` defaults to `/workspace`; `timeout` defaults to `10m`, at most `30m` by default.                                                                                        |
 
 At most 16 of each by default; the Runtime limits `environmentSetupCommands`,
@@ -368,8 +365,8 @@ runs the setup again.
 
 ### Files by hash
 
-A `files` entry can name files by content hash instead of an artifact version, so the agent
-moves to another installation with its files. `runtimeFiles(path, contents)` hashes them, and
+A `files` entry names files by content hash, so the agent moves to another installation with
+its files. `runtimeFiles(path, contents)` hashes them, and
 `publish` uploads those the Runtime lacks:
 
 <!-- doc-test: typescript -->

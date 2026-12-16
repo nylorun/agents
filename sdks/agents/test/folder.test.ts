@@ -178,10 +178,10 @@ describe("client.agents folders", () => {
     );
     await client.agents.publishFolder(await packFolder(dir), { requestId: "req-1" });
     expect(sent.map((item) => `${item.method} ${item.path}`)).toEqual([
-      `HEAD /v1/files/sha256:${hex(AGENT)}`,
-      `PUT /v1/files/sha256:${hex(AGENT)}`,
-      `HEAD /v1/files/sha256:${hex("# Support\n")}`,
-      `PUT /v1/files/sha256:${hex("# Support\n")}`,
+      `HEAD /v1/definition-files/sha256:${hex(AGENT)}`,
+      `PUT /v1/definition-files/sha256:${hex(AGENT)}`,
+      `HEAD /v1/definition-files/sha256:${hex("# Support\n")}`,
+      `PUT /v1/definition-files/sha256:${hex("# Support\n")}`,
       "PUT /v1/agents/support",
     ]);
     expect(sent.at(-1)).toMatchObject({

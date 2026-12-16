@@ -1,7 +1,7 @@
 /**
  * Agent folders in Studio: Upload folder and a version's Source view. A folder picked
  * in the browser is hashed with WebCrypto, the files the Runtime does not hold are uploaded by
- * hash (`HEAD`, then `PUT /v1/files/sha256:<hex>`), and the folder is sent by hash to
+ * hash (`HEAD`, then `PUT /v1/definition-files/sha256:<hex>`), and the folder is sent by hash to
  * `PUT /v1/agents/{name}` (`application/vnd.nylorun.folder+json`): first with
  * `?dryRun=true` for the plan and the compiler's diagnostics, then, on confirm, to save it. The
  * Runtime compiles it, as `nylorun apply` has it do. No React here, so

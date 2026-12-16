@@ -211,6 +211,7 @@ describe("nylorun", () => {
     [["sessions", "list", "--metadata", "nokey"], /--metadata must be key=value/],
     [["sessions", "create", "--agent", "a", "--from", "s0@x"], /--from is <session>/],
     [["files", "upload", "-"], /Name the file with --name/],
+    [["files", "upload", "a.txt"], /Name the session the file is for with --session/],
     [["files", "zip", "a1"], /Usage: nylorun files zip/],
     [["doctor", "sandbox", "--tenant"], /Usage: nylorun doctor sandbox \[--tenant <name>\] \[--json\]/],
   ])("%j names its replacement (exit 2)", (args, message) => {

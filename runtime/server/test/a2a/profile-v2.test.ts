@@ -852,7 +852,7 @@ describe("files", () => {
       })
     ).body.result.task;
     expect(task.status.state).toBe("TASK_STATE_COMPLETED");
-    const stored = await createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId }).artifacts.list({
+    const stored = await createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId }).files.list({
       sessionId: contextSessionId("u:org:ada", "support", task.contextId),
     });
     expect(stored).toMatchObject([{ name: "notes.txt", contentType: "text/plain" }]);

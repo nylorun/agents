@@ -33,7 +33,7 @@ your server, never in a browser: the Runtime refuses a key sent with an
 | --- | --- |
 | `client.agents` (`publish`, `plan`, `publishFolder`, `planFolder`, `get`, `list`, `versions`, `delete`) | [Agents](runtime-api.md#publish-an-agent) |
 | `client.agents.source()`, `sourceFile()`, `sourceDiff()` | [A version's folder](runtime-api.md#get-the-folder-a-version-was-compiled-from), [one of its files](runtime-api.md#download-one-file-of-a-versions-folder), [two versions compared](runtime-api.md#compare-two-versions-folders) |
-| `client.files` (`has`, `upload`, `uploadStream`, `ensure`) | [Definition files](runtime-api.md#upload-a-definition-file) |
+| `client.definitionFiles` (`has`, `upload`, `uploadStream`, `ensure`) | [Definition files](runtime-api.md#upload-a-definition-file) |
 | `client.createSession()`, `client.session(id)`, `client.patchSession()` | [Open a session](runtime-api.md#open-a-session), [change a session](runtime-api.md#change-a-session) |
 | `client.sandboxes` (`get`, `patch`, `stop`, `reset`) | [A session's sandbox](runtime-api.md#get-a-sessions-sandbox) |
 | `client.sandboxes.snapshot()`, `restore()`, `versions()`, `deleteVersion()` | [Disk versions](runtime-api.md#snapshot-a-sessions-disk) |
@@ -48,7 +48,7 @@ your server, never in a browser: the Runtime refuses a key sent with an
 | `session.usage()`, `modelCalls()`, `toolCalls()` | [Usage](runtime-api.md#read-a-sessions-recorded-model-usage), [model calls](runtime-api.md#page-a-sessions-model-calls), [tool calls](runtime-api.md#page-a-sessions-tool-calls) |
 | `session.trace(turnId)` | [A turn's trace](runtime-api.md#read-a-turns-trace) |
 | `session.sandbox.<tool>(args)` | [Run a sandbox tool](runtime-api.md#run-a-sandbox-tool-in-a-session) |
-| `client.artifacts` (`upload`, `uploadVersion`, `list`, `page`, `get`, `download`, `link`, `tree`, `file`, `diff`, `zip`, `delete`) | [Files](runtime-api.md#tag-files) |
+| `client.files` (`upload`, `uploadVersion`, `list`, `page`, `get`, `download`, `link`, `tree`, `file`, `diff`, `zip`, `delete`) | [Files](runtime-api.md#tag-files) |
 | `client.hostFeatures()`, `client.access.jwks()` | [Runtime](runtime-api.md#check-the-runtime), [JWKS](runtime-api.md#get-the-public-keys-the-runtimes-tokens-are-signed-with) |
 | `client.as(subject, { scopes })` | Any of the above, for one signed-in person |
 
