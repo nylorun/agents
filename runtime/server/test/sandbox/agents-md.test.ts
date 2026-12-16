@@ -86,6 +86,9 @@ describe("cleaning a file", () => {
     const text = "Keep\n<!-- maintainers:\nnot for the model -->\nThis\n```\n<!-- in a fence -->\n```\nhid\u{E0041}\u{E0042}den";
     expect(cleanAgentsMd(text)).toBe("Keep\n\nThis\n```\n<!-- in a fence -->\n```\nhidden");
   });
+  it("leaves no comment that removing another one joins", () => {
+    expect(cleanAgentsMd("a<!<!-- x -->-- hidden -->b")).toBe("ab");
+  });
 });
 
 describe("finding AGENTS.md after a call", () => {
