@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.75.0-beta
+
+### Minor Changes
+
+- b35e22f: AGENTS.md in the workspace. When a session has a sandbox, our harness gives the model the `AGENTS.md` files of the folders it works in: after each sandbox tool call, the Runtime looks in `/workspace`, the folder the call names (for `bash`, the folders its command's path words name) and each folder between, and each file the conversation doesn't hold yet comes as a message right after that tool result. A changed file comes again and replaces the earlier copy; a deleted one gets a line saying it no longer applies. A compaction keeps them; a subagent gets its own. Only `AGENTS.md`, with HTML comments removed; `/workspace/inputs`, links out of the workspace and binary files are skipped. Each delivery is a `context.injected` event of kind `agents_md`.
+
+  Always on with a sandbox; the operator sets the limits in Host tuning: `harness.agentsMdFileBytes` (32 KiB), `harness.agentsMdCallBytes` (64 KiB, `0` turns it off), `harness.agentsMdFolders` (32) and `engine.compaction.agentsMdBytes` (64 KiB). The sandbox tool outcome, a completed tool result and the compaction entry gain an optional `agentsMd`; the system prompt and the Harness API version don't change.
+
+- 57a95c6: Reasoning effort (Host feature `model-effort`): `effort` (low, medium, high, xhigh, max) on an agent and each subagent (`AGENT.md`, subagent files, `plugin.effort`, `harness.effort`, the loop manifest's `effort`). The harness names it on every model call; a subagent with none takes its agent's on the same model. The Model Gate sends models that reason the call's level, else the operator's default (Host tuning `gates.effortDefault`, medium), capped at `gates.effortMax`, and a level the model lacks as the highest it has below. Model calls record the level (`effort`, migration 0066) and `GET /v1/tenant/models` lists each model's `efforts`.
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [b35e22f]
+- Updated dependencies [57a95c6]
+- Updated dependencies
+  - @nylorun/core@0.69.0-beta
+  - @nylorun/harness@0.43.0-beta
+
 ## 0.74.0-beta
 
 ### Minor Changes
