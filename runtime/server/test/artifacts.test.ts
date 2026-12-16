@@ -333,13 +333,13 @@ it("lets a person reach only the artifacts of their own sessions", async () => {
   const runtime = await boot();
   await openSession(runtime, "ada-1", "ada");
   await openSession(runtime, "bob-1", "bob");
-  await openSession(runtime, "app-1");
+  await openSession(runtime, "app-1", "carol");
   const mine = await uploaded(await upload(runtime, "name=a.txt&sessionId=ada-1", "ada's", asAda));
   // Not in another person's session, and never without a session (protocol 23).
   expect((await upload(runtime, "name=x.txt&sessionId=bob-1", "x", asAda)).status).toBe(404);
   expect((await upload(runtime, "name=x.txt", "x", asAda)).status).toBe(400);
   expect((await upload(runtime, "name=x.txt", "x")).status).toBe(400);
-  // A file an application gave a session of its own.
+  // A file an application gave another person's session.
   const shared = await uploaded(await upload(runtime, "name=t.txt&sessionId=app-1", "tenant"));
   expect(shared.artifact.sessionId).toBe("app-1");
 
