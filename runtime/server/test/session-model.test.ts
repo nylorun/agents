@@ -384,6 +384,16 @@ it("runs a subagent on the model it names, else on the agent's with why (subagen
   const started = async (id: string) =>
     (await call("GET", `/v1/sessions/${id}/items`)).body.items.find((item: any) => item.type === "subagent.started")?.payload;
   expect((await started("d1")).model).toEqual({ provider: "custom", model: "helper-model", source: "subagent" });
+  // The settled point names the model too, with how long the subagent ran, and the turn's
+  // trace has the subagent's own span.
+  const items = (await call("GET", `/v1/sessions/d1/items`)).body.items as any[];
+  const completed = items.find((item) => item.type === "subagent.completed");
+  expect(completed.payload.model).toEqual({ provider: "custom", model: "helper-model", source: "subagent" });
+  expect(completed.payload.durationMs).toBeGreaterThanOrEqual(0);
+  const trace = (await call("GET", `/v1/sessions/d1/turns/${completed.turnId}/trace`)).body;
+  const spans = trace.resourceSpans.flatMap((r: any) => r.scopeSpans.flatMap((s: any) => s.spans));
+  const sub = spans.find((span: any) => span.name === `invoke_agent ${completed.payload.agent.id}`);
+  expect(sub?.attributes).toEqual(expect.arrayContaining([{ key: "gen_ai.request.model", value: { stringValue: "helper-model" } }]));
 
   // A session's own model changes the agent's model only.
   expect((await call("PUT", "/v1/sessions/d1/model", { provider: "custom", model: "chosen-model" })).status).toBe(200);

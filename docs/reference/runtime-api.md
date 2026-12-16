@@ -414,7 +414,7 @@ GET /v1/sessions/{sessionId}/calls/tool
 GET /v1/sessions/{sessionId}/turns/{turnId}/trace
 ```
 
-The turn's spans as OTLP/HTTP JSON (`resourceSpans`), as the Runtime posts them to an OTLP collector: a root span for the turn (`invoke_agent`), a span for each model call (`chat`) and tool call (`execute_tool`), and markers for pauses and answers, ids derived so every read agrees.
+The turn's spans as OTLP/HTTP JSON (`resourceSpans`), as the Runtime posts them to an OTLP collector: a root span for the turn (`invoke_agent`), a span for each model call (`chat`), tool call (`execute_tool`) and subagent run (`invoke_agent <subagent>`), and markers for pauses and answers, ids derived so every read agrees.
 
 <a id="run-a-sandbox-tool-in-a-session"></a>
 

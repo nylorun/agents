@@ -338,6 +338,49 @@ describe("spanOf", () => {
     expect(span).toMatchObject({ spanId: effectSpanOf(key, `${TURN}:0:model:inv_1`), name: "chat", status: { code: STATUS.error } });
   });
 
+  it("maps a settled subagent to an invoke_agent span named for it, with the model it ran on", () => {
+    const span = spanOf(
+      row("subagent.completed", {
+        agent: { id: "helper", path: "root/helper", delegationId: "dlg_1" },
+        callId: "toolu_02",
+        status: "completed",
+        outcome: { kind: "completed", output: "391" },
+        durationMs: 1600,
+        model: { provider: "vercel-ai-gateway", model: "anthropic/claude-haiku-5.5", source: "subagent" },
+      }),
+      turnTraceOf(plain, ids),
+      plain,
+    );
+    expect(span).toMatchObject({
+      traceId: traceIdOf(key, TENANT, SESSION, TURN),
+      parentSpanId: turnSpanOf(key, TURN),
+      name: "invoke_agent helper",
+      kind: SPAN_KIND.internal,
+      status: { code: STATUS.ok },
+    });
+    expect(ms(span!.endTimeUnixNano) - ms(span!.startTimeUnixNano)).toBe(1600);
+    expect(attrs(span)).toMatchObject({
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.id": "helper",
+      "gen_ai.agent.name": "helper",
+      "gen_ai.tool.call.id": "toolu_02",
+      "gen_ai.request.model": "anthropic/claude-haiku-5.5",
+      "nylorun.agent.path": "root/helper",
+      "nylorun.subagent.model_source": "subagent",
+    });
+    // Its outcome is content: it leaves only when outputs are opted in.
+    expect(attrs(span)["gen_ai.output.messages"]).toBeUndefined();
+    const failed = spanOf(
+      row("subagent.completed", { agent: { id: "helper", path: "root/helper" }, status: "failed", outcome: { kind: "failed", code: "delegation.failed", message: "boom" } }),
+      turnTraceOf(plain, ids),
+      plain,
+    );
+    expect(failed).toMatchObject({ status: { code: STATUS.error } });
+    expect(attrs(failed)).toMatchObject({ "error.type": "delegation.failed" });
+    // The start is not a span: the settled row carries the whole window.
+    expect(spanOf(row("subagent.started", { agent: { id: "helper", path: "root/helper" } }), turnTraceOf(plain, ids), plain)).toBeUndefined();
+  });
+
   it("maps a flow's HTTP stage from node.completed", () => {
     const span = spanOf(
       row("flow.stage_completed", {
