@@ -152,10 +152,17 @@ export function spanOf(stored: LiveEvent, turn: TurnTrace, settings: SpanSetting
     .str("nylorun.source.id", row.source.kind === "client" ? undefined : row.source.id)
     .str("nylorun.evidence", row.evidence)
     .str("nylorun.run.id", row.runId ?? undefined);
-  const child = (spanId: string, name: string, kind: number) => ({
+  // A subagent's run is a span of its own (`subagent.completed`), keyed by its delegation; the
+  // model and tool calls it made sit under it.
+  const delegationSpan = (delegationId: string) => effectSpanOf(settings.key, `delegation|${delegationId}`);
+  const parentOf = (agent: unknown) => {
+    const id = (agent as { delegationId?: unknown } | undefined)?.delegationId;
+    return typeof id === "string" && id.length > 0 ? delegationSpan(id) : turn.spanId;
+  };
+  const child = (spanId: string, name: string, kind: number, parentSpanId = parentOf(row.type === "subagent.completed" ? undefined : p.agent)) => ({
     traceId: turn.traceId,
     spanId,
-    parentSpanId: turn.spanId,
+    parentSpanId,
     name,
     kind,
   });
@@ -282,7 +289,7 @@ export function spanOf(stored: LiveEvent, turn: TurnTrace, settings: SpanSetting
     case "subagent.completed": {
       // A subagent's run, as an agent invoked by the turn's: the settled row carries its window
       // (`durationMs`, from its start) and the model it ran on, so the start makes no span.
-      const agent = (p.agent ?? {}) as { id?: string; path?: string };
+      const agent = (p.agent ?? {}) as { id?: string; path?: string; delegationId?: string };
       const model = p.model as { provider?: string; model?: string; source?: string } | undefined;
       const outcome = p.outcome as { kind?: string; code?: string; message?: string; output?: unknown } | undefined;
       const failed = p.status === "failed" || p.status === "cancelled" || outcome?.kind === "failed";
@@ -304,7 +311,11 @@ export function spanOf(stored: LiveEvent, turn: TurnTrace, settings: SpanSetting
             : undefined,
         );
       return {
-        ...child(eventSpanOf(settings.key, row.sessionId, row.seq), agent.id ? `invoke_agent ${agent.id}` : "invoke_agent", SPAN_KIND.internal),
+        ...child(
+          agent.delegationId ? delegationSpan(agent.delegationId) : eventSpanOf(settings.key, row.sessionId, row.seq),
+          agent.id ? `invoke_agent ${agent.id}` : "invoke_agent",
+          SPAN_KIND.internal,
+        ),
         ...window(row.time, p.durationMs),
         attributes: attributes.list,
         status: failed ? errorStatus(text("errors", outcome?.message)) : { code: STATUS.ok },
