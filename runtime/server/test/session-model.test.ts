@@ -394,6 +394,11 @@ it("runs a subagent on the model it names, else on the agent's with why (subagen
   const spans = trace.resourceSpans.flatMap((r: any) => r.scopeSpans.flatMap((s: any) => s.spans));
   const sub = spans.find((span: any) => span.name === `invoke_agent ${completed.payload.agent.id}`);
   expect(sub?.attributes).toEqual(expect.arrayContaining([{ key: "gen_ai.request.model", value: { stringValue: "helper-model" } }]));
+  // It spans the subagent's run, and its model call sits under it.
+  expect(BigInt(sub.endTimeUnixNano) - BigInt(sub.startTimeUnixNano)).toBe(BigInt(completed.payload.durationMs) * 1_000_000n);
+  const helperCall = spans.find((span: any) => span.name === "chat helper-model");
+  expect(helperCall?.parentSpanId).toBe(sub.spanId);
+  expect(spans.filter((span: any) => span.name === "chat tenant-model").every((span: any) => span.parentSpanId !== sub.spanId)).toBe(true);
 
   // A session's own model changes the agent's model only.
   expect((await call("PUT", "/v1/sessions/d1/model", { provider: "custom", model: "chosen-model" })).status).toBe(200);

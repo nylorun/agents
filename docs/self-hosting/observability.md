@@ -99,7 +99,7 @@ from the log on each read, so it lasts as long as the session:
 - `invoke_agent <agent>`: the turn.
 - `chat <model>`: each model call, with the gate's own start, end, usage and cost.
 - `execute_tool <tool>`: each tool call.
-- `invoke_agent <subagent>`: each subagent's run, with the model it ran on (`gen_ai.request.model`).
+- `invoke_agent <subagent>`: each subagent's run, with the model it ran on (`gen_ai.request.model`); its model and tool calls sit under it.
 - Markers for each pause and answer.
 
 Each span carries `nylorun.event.cursor`, the log event it came from. Network egress is not in a
