@@ -34,7 +34,7 @@ import {
 } from "../../src/gates/egress-request.js";
 import { inProcessModelGate } from "../../src/gates/in-process.js";
 import type { ModelGateRequest } from "../../src/gates/model-gate.js";
-import { credentialMissingRecorder, type CredentialMissingFacts } from "../../src/gates/credential-missing.js";
+import { credentialMissingRecorder, credentialUsedRecorder, type CredentialMissingFacts } from "../../src/gates/credential-missing.js";
 import { releaseSessionVariable, sessionVariableFor } from "../../src/gates/tenant-vaults.js";
 import { HEADERS_UNSEEN } from "../../src/gates/egress-credentials.js";
 import { createCertificateAuthority, issueLeafCertificate, leafKeyPair } from "../../src/keys/x509.js";
@@ -256,8 +256,6 @@ describe("a provider variable the session's workspace can't use", () => {
       undefined,
       {},
       { authorization: "Bearer someone-elses-token" },
-      // The stand-in in another header than the variable's is not this variable's.
-      { "x-api-key": "nylorun_managed" },
     ])
       expect(await releaseSessionVariable(provider, "tn_1", ["ses_b"], "registry.npmjs.org", missing, headers)).toEqual({
         status: "none",
@@ -267,6 +265,15 @@ describe("a provider variable the session's workspace can't use", () => {
       await releaseSessionVariable(provider, "tn_1", ["ses_b"], "npmjs.org", missing, { authorization: "Bearer nylorun_managed" }),
     ).toEqual({ status: "none" });
     expect(reported).toEqual([]);
+  });
+
+  it("refuses a stand-in sent in another key header than the variable's: it is the variable's all the same", async () => {
+    const { provider } = stubProvider({ unavailable });
+    const { reported, missing } = reports();
+    expect(
+      await releaseSessionVariable(provider, "tn_1", ["ses_b"], "registry.npmjs.org", missing, { "x-api-key": "nylorun_managed" }),
+    ).toMatchObject({ status: "refused", reason: CREDENTIAL_UNAVAILABLE });
+    expect(reported).toHaveLength(1);
   });
 
   it("refuses and names it on Agent Substrate's decide route, which sees no request (HEADERS_UNSEEN)", async () => {
@@ -995,6 +1002,36 @@ describe("credential.missing", () => {
       expect.objectContaining({ turnId: "turn-1", payload: facts, source: { kind: "egress-gate", id: "runtime" } }),
       expect.objectContaining({ turnId: "turn-1", payload: { ...facts, host: "uploads.github.com" } }),
       expect.objectContaining({ turnId: "turn-2", payload: facts }),
+    ]);
+  });
+
+  it("writes credential.used once per turn, variable, host and header", async () => {
+    const store = await createTestSessionStore();
+    stores.push(store);
+    await store.tx((t) =>
+      t.put("sessions", "ses_1", {
+        id: "ses_1",
+        agentId: "bot",
+        ownerUserId: "user-1",
+        manifest: { id: "bot" },
+        manifestHash: "h",
+        status: "running",
+        activeTurnId: "turn-1",
+        creation: {},
+      }),
+    );
+    expect(EVENT_CATALOG["credential.used"]).toMatchObject({ layer: "runtime", source: "egress-gate", version: 1 });
+    const record = credentialUsedRecorder(store, quiet);
+    const facts = { name: "GEMINI_API_KEY", host: "generativelanguage.googleapis.com", header: "x-goog-api-key", source: "provider" as const };
+    const used = async () =>
+      (await store.record().readRange(store.tenantId, "ses_1", 0, 100)).map((row) => row.body).filter((event) => event.type === "credential.used");
+    record("ses_1", facts);
+    record("ses_1", facts);
+    record("ses_1", { ...facts, header: "authorization" });
+    await vi.waitFor(async () => expect(await used()).toHaveLength(2));
+    expect(await used()).toEqual([
+      expect.objectContaining({ turnId: "turn-1", payload: facts }),
+      expect.objectContaining({ turnId: "turn-1", payload: { ...facts, header: "authorization" } }),
     ]);
   });
 

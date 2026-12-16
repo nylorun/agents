@@ -99,7 +99,7 @@ import {
   ENVIRONMENT_SECRET_DEFAULT_INJECT,
   ENVIRONMENT_SECRET_SENTINEL,
   environmentSecretNameError,
-  renderInjectFormat,
+  injectValueFor,
 } from "@nylorun/core/contracts";
 import type {
   CoverageCredential,
@@ -670,11 +670,14 @@ export class VaultService {
    * `host`: the `environment_secret` of its vault bound to `host`, its value unsealed
    * and rendered into its format. `none` when no secret is bound to the host; `refused` when the
    * sealed value cannot be read. One query and one unseal per call; nothing is cached.
-   * Plaintext exists only in the returned header.
+   * Plaintext exists only in the returned header. `sent`, the request header that carries the
+   * secret's stand-in, is the header set, its value made for it (`injectValueFor`); left out, the
+   * secret's own header.
    */
   async releaseEnvironmentSecret(input: {
     environmentId: string;
     host: string;
+    sent?: string;
   }): Promise<
     | { status: "none" }
     | { status: "released"; header: string; value: string; credentialId: string; name: string; source: "session" }
@@ -695,8 +698,8 @@ export class VaultService {
     const inject = credentialBinding(row).inject ?? ENVIRONMENT_SECRET_DEFAULT_INJECT;
     return {
       status: "released",
-      header: inject.header,
-      value: renderInjectFormat(inject.format, payload.value),
+      header: input.sent ?? inject.header,
+      value: injectValueFor(inject, input.sent, payload.value),
       credentialId: row.id,
       name: row.name,
       source: "session",

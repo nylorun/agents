@@ -650,10 +650,13 @@ export async function startEgressGate(options: StartEgressGateOptions): Promise<
     sandboxes: { live: (sandboxId) => sandboxes.live(sandboxId) },
     // The egress sends no request here: a host keyed only for a variable the sandbox can't use
     // is refused and named (`HEADERS_UNSEEN`).
-    release: (sandboxId, host) =>
+    release: (sandboxId, host, header) =>
       options.credentials
-        ? options.credentials.release(sandboxId, host, HEADERS_UNSEEN)
+        ? options.credentials.release(sandboxId, host, HEADERS_UNSEEN, header)
         : Promise.resolve({ status: "none" as const }),
+    ...(options.credentials?.used
+      ? { used: options.credentials.used.bind(options.credentials) }
+      : {}),
     ...(options.provider ? { provider: options.provider } : {}),
     logger,
   });

@@ -411,6 +411,14 @@ the secret's value. `inject` names it, with both fields:
 
 `{value}` appears once in `format`; `{base64:…}` encodes its part.
 
+The secret goes where the command put its stand-in. When a request carries `nylorun_managed` in
+another header than `inject.header`, such as Google's `x-goog-api-key`, Anthropic's `x-api-key`
+or Azure's `api-key`, the gateway sets that header instead: `Bearer {value}` in `Authorization`,
+the bare value in any other. So a client that sends its key where its own API wants it works
+without `inject`. On Agent Substrate the stand-in is found in `inject.header`, `Authorization`,
+`x-api-key`, `x-goog-api-key` and `api-key`; egress-gate finds it in any header. A stand-in in a
+query string or a body is sent as it is.
+
 The value is read on every request, so a new value applies to the next one. A second
 `environment_secret` bound to a host another one has is `409 credential_conflict` at the write.
 The host must also be in the version's `network.allowedHosts`. A CLI that pins certificates or

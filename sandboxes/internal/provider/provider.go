@@ -100,8 +100,12 @@ var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,344}$`)
 // hostPattern matches a lowercase DNS name, or one with "*" as its leftmost label.
 var hostPattern = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// Reference is a parsed ate-secret://<name>/<sandbox>/<host>.
-type Reference struct{ Sandbox, Host string }
+// headerPattern matches a lowercase HTTP header name (RFC 9110 token).
+var headerPattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9a-z-]{1,128}$")
+
+// Reference is a parsed ate-secret://<name>/<sandbox>/<host>[/<header>]. Header, when set, is the
+// request header the reference fills; the Runtime makes the value for it.
+type Reference struct{ Sandbox, Host, Header string }
 
 // ParseReference reads a reference this provider serves.
 func ParseReference(name, raw string) (Reference, error) {
@@ -110,14 +114,19 @@ func ParseReference(name, raw string) (Reference, error) {
 		return Reference{}, fmt.Errorf("not a reference of %s", name)
 	}
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
-	if len(parts) != 2 || !segmentPattern.MatchString(parts[0]) || !hostPattern.MatchString(parts[1]) {
-		return Reference{}, errors.New("a reference is ate-secret://<name>/<base64url sandbox id>/<host>")
+	if len(parts) < 2 || len(parts) > 3 || !segmentPattern.MatchString(parts[0]) || !hostPattern.MatchString(parts[1]) ||
+		(len(parts) == 3 && !headerPattern.MatchString(parts[2])) {
+		return Reference{}, errors.New("a reference is ate-secret://<name>/<base64url sandbox id>/<host>[/<header>]")
 	}
 	id, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil || len(id) == 0 {
 		return Reference{}, errors.New("the reference's sandbox id is not base64url")
 	}
-	return Reference{Sandbox: string(id), Host: parts[1]}, nil
+	ref := Reference{Sandbox: string(id), Host: parts[1]}
+	if len(parts) == 3 {
+		ref.Header = parts[2]
+	}
+	return ref, nil
 }
 
 // Actor is an actor's identity as the egress gateway verified it.
@@ -148,7 +157,7 @@ func (s *Server) FetchSecret(ctx context.Context, req *credprovider.FetchSecretR
 		return nil, status.Error(codes.PermissionDenied, err.Error())
 	}
 	value, outcome, err := s.fetch(ctx, ref, actor)
-	log := s.Log.With("sandbox", ref.Sandbox, "host", ref.Host, "atespace", actor.Atespace, "actor", actor.Name, "ms", time.Since(started).Milliseconds())
+	log := s.Log.With("sandbox", ref.Sandbox, "host", ref.Host, "header", ref.Header, "atespace", actor.Atespace, "actor", actor.Name, "ms", time.Since(started).Milliseconds())
 	if err != nil {
 		log.Warn("keys: refused", "outcome", outcome, "code", status.Code(err).String(), "reason", status.Convert(err).Message())
 		return nil, err
@@ -184,9 +193,11 @@ func (s *Server) fetch(ctx context.Context, ref Reference, actor Actor) (string,
 			Host    string `json:"host"`
 		} `json:"fetch"`
 	}
-	if err := post(ctx, client, tenant.DecideURL, tenant.Token, map[string]string{
-		"actor": actor.Name, "sandboxId": ref.Sandbox, "host": ref.Host,
-	}, &decided); err != nil {
+	body := map[string]string{"actor": actor.Name, "sandboxId": ref.Sandbox, "host": ref.Host}
+	if ref.Header != "" {
+		body["header"] = ref.Header
+	}
+	if err := post(ctx, client, tenant.DecideURL, tenant.Token, body, &decided); err != nil {
 		return "", "decide", err
 	}
 	if decided.Value != nil {

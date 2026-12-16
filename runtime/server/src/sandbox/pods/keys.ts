@@ -15,10 +15,13 @@
  * use lists is keyed too, unless the sandbox's network already allows it: its keys provider call
  * is refused and the variable named (`credential.missing`), as egress-gate refuses its stand-in.
  * Substrate's egress shows the provider no request, so an allowed host stays passed through and
- * unnamed. `*.suffix` hosts can't be keyed one by one and are left out.
+ * unnamed. `*.suffix` hosts can't be keyed one by one and are left out. A vault's or a session's
+ * host names `headers` too: its own header and the common key headers (`keyHeadersFor`), each
+ * replaced when a request carries it, so a client's own key header gets the value.
  */
 import type { TenantContext } from "../../tenant/context.js";
 import type { SessionVariable } from "../../gates/credential-provider.js";
+import { keyHeadersFor } from "@nylorun/core/contracts";
 import { environmentSecretHosts } from "../../vault/service.js";
 import { withinCeiling } from "../resolve.js";
 import type { ResolvedNetwork } from "../types.js";
@@ -70,6 +73,9 @@ export async function podKeysOf(
       if (!hosts.has(host) && !networkAllows(input.network, host))
         hosts.set(host, header);
   }
+  // A vault secret's or a session variable's host takes its stand-in in any common key header;
+  // an outside source's key goes in its own header only.
+  const vaulted = new Set(hosts.keys());
   if (ctx.credentialProvider && input.owner !== undefined) {
     const provider = ctx.credentialProvider;
     const listed = provider.keyedHosts
@@ -84,6 +90,6 @@ export async function podKeysOf(
   const list = [...hosts.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, MAX_KEY_HOSTS)
-    .map(([host, header]) => ({ host, header }));
+    .map(([host, header]) => ({ host, header, ...(vaulted.has(host) ? { headers: keyHeadersFor(header) } : {}) }));
   return { sandbox: input.sandboxId, hosts: list };
 }

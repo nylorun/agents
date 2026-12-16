@@ -99,6 +99,11 @@ the keys provider no request, so every request to that host is refused with `403
 gets a [`credential.missing`](../run/events.md#egress-payloads) event naming the variable. A
 variable or vault attached after the sandbox started reaches its rules at its next resume.
 
+A keyed host's rule fills the secret's own header and the common key headers (`Authorization`,
+`x-api-key`, `x-goog-api-key`, `api-key`), whichever the request carries; the keys provider
+names the header to the Runtime, which makes the value for it and records a
+[`credential.used`](../run/events.md#egress-payloads) event.
+
 ## Wakes and suspends
 
 A sandbox that is idle for its idle time (the Tenant's `limits.idle`, or the agent version's

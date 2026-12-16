@@ -1872,6 +1872,31 @@ export function renderInjectFormat(format: string, value: string): string {
     .replace(BASE64_GROUP, (_, inner: string) => base64Utf8(inner.replace(/\{value\}/g, () => value)))
     .replace(/\{value\}/g, () => value);
 }
+/**
+ * The request headers an API key commonly travels in, lowercase: OpenAI's and most APIs'
+ * `Authorization`, Anthropic's `x-api-key`, Google's `x-goog-api-key` and Azure's `api-key`. A
+ * secret's stand-in sent in any of them on a host the secret is bound to gets the secret, whatever
+ * header the secret names, so a client that puts its key where its own API wants it just works.
+ */
+export const KEY_HEADERS: readonly string[] = ["authorization", "x-api-key", "x-goog-api-key", "api-key"];
+/**
+ * The header value a secret's `value` becomes in request header `sent`: the secret's own
+ * `inject` header (or `sent` left out) takes its format; `Authorization` otherwise takes
+ * `Bearer {value}`; any other header the bare value.
+ */
+export function injectValueFor(inject: { readonly header: string; readonly format: string }, sent: string | undefined, value: string): string {
+  const header = sent?.toLowerCase();
+  if (header === undefined || header === inject.header.toLowerCase()) return renderInjectFormat(inject.format, value);
+  if (header === "authorization") return `Bearer ${value}`;
+  return value;
+}
+/**
+ * The headers a request to a host bound to a secret with header `own` may carry its stand-in in,
+ * lowercase: `own` first, then `KEY_HEADERS`.
+ */
+export function keyHeadersFor(own: string): string[] {
+  return [...new Set([own.toLowerCase(), ...KEY_HEADERS])];
+}
 function base64Utf8(text: string): string {
   let binary = "";
   for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
@@ -4342,7 +4367,12 @@ export const EgressRequestPayloadSchema = z
     status: z.number().int().optional(),
     durationMs: z.number().nonnegative().optional(),
     credential: z
-      .object({ source: z.enum(["session", "workspace", "provider"]), name: z.string().optional() })
+      .object({
+        source: z.enum(["session", "workspace", "provider"]),
+        name: z.string().optional(),
+        /** The request header the value went in, lowercase. */
+        header: z.string().optional(),
+      })
       .passthrough()
       .optional(),
     tls: z
@@ -4372,6 +4402,23 @@ export const CredentialMissingPayloadSchema = z
     ...credentialMissingFacts,
     plugin: pluginLabelSchema.optional(),
     skill: z.string().min(1).optional(),
+  })
+  .passthrough();
+/**
+ * `credential.used`: a vault secret or a session's variable went out on a sandbox's request,
+ * where egress can't report the request itself (Agent Substrate's egress, through the keys
+ * provider: no method or status). It names the variable, the host and the header the request
+ * carried its stand-in in, which may differ from the one the secret names. Once per session,
+ * turn, variable, host and header in a process. Never a value.
+ */
+export const CredentialUsedPayloadSchema = z
+  .object({
+    /** The environment variable (or the vault secret's name). */
+    name: z.string().min(1),
+    host: z.string().min(1),
+    /** The request header the value went in, lowercase. */
+    header: z.string().min(1),
+    source: z.enum(["session", "provider"]),
   })
   .passthrough();
 /** `sandbox.command_completed`: one sandbox tool call finished. */
@@ -4745,6 +4792,7 @@ export const EVENT_CATALOG = {
     version: 1,
     layer: "runtime",
   },
+  "credential.used": { payload: CredentialUsedPayloadSchema, source: "egress-gate", version: 1, layer: "runtime" },
   "sandbox.attached": { payload: SandboxAttachedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "flow.stage_started": { payload: NodeStartedPayloadSchema, source: "loop", version: 1, layer: "agent" },
   "flow.stage_completed": { payload: NodeCompletedPayloadSchema, source: "loop", version: 1, layer: "agent" },

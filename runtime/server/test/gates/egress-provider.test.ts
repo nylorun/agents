@@ -526,7 +526,7 @@ describe("egress-gate and the credential provider", () => {
           method: "GET",
           status: 200,
           durationMs: expect.any(Number),
-          credential: { source: "provider", name: "GH_TOKEN" },
+          credential: { source: "provider", name: "GH_TOKEN", header: "authorization" },
           // The group is reported only where Node names the key exchange (not every Node 24 does for TLS 1.3).
           tls: expect.objectContaining({ version: expect.stringMatching(/^TLSv1\.[23]$/), cipher: expect.any(String) }),
         },
@@ -634,8 +634,17 @@ describe("egress-gate and the credential provider", () => {
     expect(named.body).toBe(STAND_IN_REFUSAL);
     expect(missing).toEqual([MISSING]);
 
+    // The stand-in in another key header is the variable's all the same: refused, already named.
+    const other = await connectThrough(proxy, "api.vercel.test:443");
+    const otherNamed = await send(await tlsThrough(other.socket, "api.vercel.test"), "api.vercel.test", "/v2/user", {
+      "x-api-key": "nylorun_managed",
+    });
+    expect({ status: otherNamed.status, body: otherNamed.body }).toEqual({ status: 502, body: STAND_IN_REFUSAL });
+    expect(missing).toEqual([MISSING, MISSING]);
+    missing.length = 1;
+
     // Without it: refused with the same status and body as the CONNECT above, and no event.
-    for (const headers of [{}, { authorization: "Bearer its-own" }, { "x-api-key": "nylorun_managed" }]) {
+    for (const headers of [{}, { authorization: "Bearer its-own" }]) {
       const next = await connectThrough(proxy, "api.vercel.test:443");
       expect(next.status).toBe(200);
       const plain = await send(await tlsThrough(next.socket, "api.vercel.test"), "api.vercel.test", "/v2/public", headers);
@@ -656,7 +665,7 @@ describe("egress-gate and the credential provider", () => {
     expect(written.filter((entry) => entry.host === "api.vercel.test").map((entry) => [entry.outcome, entry.reason])).toEqual([
       ["refused", "host_not_allowed"],
       ["refused", "credential_unavailable"],
-      ["refused", "host_not_allowed"],
+      ["refused", "credential_unavailable"],
       ["refused", "host_not_allowed"],
       ["refused", "host_not_allowed"],
     ]);

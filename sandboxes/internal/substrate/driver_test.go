@@ -644,6 +644,34 @@ func TestEgressPolicyKeyedHosts(t *testing.T) {
 	}
 }
 
+// A host with headers gets one replacement per header, each reference naming its header, so the
+// keys provider learns which header a request carried its stand-in in.
+func TestEgressPolicyKeyHeaders(t *testing.T) {
+	s := settings()
+	s.KeysProvider = DefaultKeysProvider
+	keys := &driver.SpecKeys{Sandbox: "sbx_01", Hosts: []driver.KeyHost{
+		{Host: "generativelanguage.googleapis.com", Header: "authorization", Headers: []string{"authorization", "x-api-key", "x-goog-api-key", "api-key"}},
+	}}
+	p, err := EgressPolicy(s, Network{Open: true}, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range p.GetRules() {
+		if h := r.GetHttps(); h != nil {
+			for _, inj := range h.GetEffects().GetReplaceHeaders() {
+				if want := KeyReference(DefaultKeysProvider, "sbx_01", h.GetHostnames()[0], inj.GetHeader()); inj.GetCredentialUri() != want {
+					t.Fatalf("reference %s, want %s", inj.GetCredentialUri(), want)
+				}
+				got = append(got, inj.GetHeader())
+			}
+		}
+	}
+	if strings.Join(got, ",") != "authorization,x-api-key,x-goog-api-key,api-key" {
+		t.Fatalf("headers %v", got)
+	}
+}
+
 func TestSpecKeysValidation(t *testing.T) {
 	good := spec("op-1", "Running")
 	good.Keys = &driver.SpecKeys{Sandbox: "sbx_01", Hosts: []driver.KeyHost{{Host: "API.OpenAI.com."}, {Host: "api.openai.com"}}}

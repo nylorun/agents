@@ -229,6 +229,27 @@ describe("egress-gate credentials", () => {
     expect(received[0]!.headers).toMatchObject({ "private-token": "glpat-secret", authorization: "Basic keep" });
   });
 
+  it("sets the value in the header the client sent the sentinel in, whatever header the credential names", async () => {
+    vault.set("api.bound.test", { status: "released", header: "Authorization", value: "Bearer AIza-real", credentialId: "cred_3" });
+    const sent: (string | undefined)[] = [];
+    const proxy = await gate({
+      async release(_sandboxId, _host, _headers, header) {
+        sent.push(header);
+        // The vault makes the value for the header it is asked for (`injectValueFor`).
+        return header === "x-goog-api-key"
+          ? { status: "released", header, value: "AIza-real", credentialId: "cred_3" }
+          : { status: "released", header: "Authorization", value: "Bearer AIza-real", credentialId: "cred_3" };
+      },
+    });
+    const secure = await tlsThrough((await connectThrough(proxy, "api.bound.test:443")).socket, "api.bound.test");
+    await get(secure, "api.bound.test", { "x-goog-api-key": "nylorun_managed" });
+    await get(secure, "api.bound.test", {});
+    expect(sent).toEqual(["x-goog-api-key", undefined]);
+    expect(received[0]!.headers).toMatchObject({ "x-goog-api-key": "AIza-real" });
+    expect(received[0]!.headers.authorization).toBeUndefined();
+    expect(received[1]!.headers).toMatchObject({ authorization: "Bearer AIza-real" });
+  });
+
   it("keeps a host no credential is bound to an opaque tunnel", async () => {
     const proxy = await gate();
     const { status, socket } = await connectThrough(proxy, "plain.test:443");
