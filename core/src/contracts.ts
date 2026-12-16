@@ -414,6 +414,18 @@ export const HarnessEngineSchema = z
   })
   .meta({ id: "HarnessEngine" });
 const harnessEngineField = HarnessEngineSchema.optional();
+/**
+ * How hard the model reasons (Host feature `model-effort`): `effort` of an agent and of each
+ * subagent. The Model Gate sends the level to models that reason, after the operator's default
+ * (`gates.effortDefault`) and ceiling (`gates.effortMax`), and a level the model lacks as the
+ * highest it has below (else its lowest). A subagent with none takes its agent's when it runs on
+ * the same model.
+ */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const EffortLevelSchema = z
+  .enum(EFFORT_LEVELS)
+  .meta({ id: "EffortLevel", description: "How hard the model reasons: low, medium, high, xhigh or max" });
+const effortField = EffortLevelSchema.optional();
 const agentManifestSchema = z
   .strictObject(
     {
@@ -432,6 +444,7 @@ const agentManifestSchema = z
       plugins: z.array(pluginManifestSchema).optional(),
       requires: agentRequirementsSchema.optional(),
       engine: harnessEngineField,
+      effort: effortField,
       // Reserved for Functions, which are deferred: developer code the Runtime will run from
       // uploaded definition files (a `functions/` folder). Any value is refused below.
       functions: z.unknown().optional().meta({ description: "Reserved: Functions are not available yet" }),
@@ -2176,6 +2189,7 @@ const agentHarnessObject = z
       loop: harnessLoopField,
       memory: harnessMemoryField,
       model: harnessModelField,
+      effort: effortField,
       roles: harnessRolesField,
       engine: harnessEngineField,
       functions: z.unknown().optional().meta({ description: "Reserved: Functions are not available yet" }),
@@ -2527,6 +2541,7 @@ export const HarnessManifestFileSchema = z
     loop: harnessLoopField,
     memory: harnessMemoryField,
     model: harnessModelField,
+    effort: effortField,
     roles: harnessRolesField,
     engine: harnessEngineField,
     /** MCP server name → the `runtime.secrets` slot it authenticates with. */
@@ -2677,6 +2692,7 @@ export const AgentPluginSectionSchema = z
     {
       instructions: z.array(z.string()).meta({ description: "The agent's instructions, in order" }),
       model: harnessModelField,
+      effort: effortField,
       outputSchema: definitionJson.optional(),
       tools: z.array(toolManifestSchema).optional().meta({ description: "Subagents (agents used as tools). A tool with http is no longer accepted: serve it from a remote MCP server" }),
       skills: z.record(z.string(), harnessSkillSchema).optional(),
@@ -5688,6 +5704,12 @@ export const HostModelCatalogSchema = z
                 name: z.string(),
                 inputs: z.array(ModelInputSchema),
                 addableInputs: z.array(ModelInputSchema),
+                /**
+                 * The reasoning effort levels the model takes, up to the operator's ceiling
+                 * (Host feature `model-effort`); empty for a model that doesn't reason. Absent
+                 * from an older Runtime's answer.
+                 */
+                efforts: z.array(EffortLevelSchema).optional(),
               })
               .strict(),
           ),
@@ -6651,6 +6673,12 @@ export const ModelCallSchema = z
      * kept, or one with no input reported. Absent from an older Runtime's read.
      */
     promptParts: PromptPartsSchema.nullable().optional(),
+    /**
+     * The reasoning effort the call was sent at (Host feature `model-effort`); null for a model
+     * that doesn't reason, or a call recorded before the level was kept. Absent from an older
+     * Runtime's read.
+     */
+    effort: EffortLevelSchema.nullable().optional(),
   })
   .strict();
 export type ModelCall = z.infer<typeof ModelCallSchema>;

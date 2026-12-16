@@ -118,6 +118,9 @@ export function normalizeCandidate(value: ModelCandidate | string): ModelCandida
   });
 }
 
+type Effort = NonNullable<ModelControls["effort"]>;
+const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
 function normalizeControls(value: unknown): ModelControls | HarnessError {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return new HarnessError(
@@ -129,14 +132,14 @@ function normalizeControls(value: unknown): ModelControls | HarnessError {
     );
   const keys = Object.keys(value);
   for (const key of keys) {
-    if (key !== "temperature" && key !== "maxOutputTokens")
+    if (key !== "temperature" && key !== "maxOutputTokens" && key !== "effort")
       return new HarnessError(
         "model.invalid-directive",
         `Model directive controls has unknown key '${key}'`,
         { details: { path: `controls.${key}` } },
       );
   }
-  const raw = value as { temperature?: unknown; maxOutputTokens?: unknown };
+  const raw = value as { temperature?: unknown; maxOutputTokens?: unknown; effort?: unknown };
   if (raw.temperature !== undefined && !isFiniteNumber(raw.temperature))
     return new HarnessError(
       "model.invalid-directive",
@@ -149,9 +152,16 @@ function normalizeControls(value: unknown): ModelControls | HarnessError {
       "Model directive maxOutputTokens must be a non-negative integer",
       { details: { path: "controls.maxOutputTokens" } },
     );
+  if (raw.effort !== undefined && !EFFORTS.includes(raw.effort as Effort))
+    return new HarnessError(
+      "model.invalid-directive",
+      `Model directive effort must be one of ${EFFORTS.join(", ")}`,
+      { details: { path: "controls.effort" } },
+    );
   return Object.freeze({
     ...(raw.temperature === undefined ? {} : { temperature: raw.temperature }),
     ...(raw.maxOutputTokens === undefined ? {} : { maxOutputTokens: raw.maxOutputTokens }),
+    ...(raw.effort === undefined ? {} : { effort: raw.effort as Effort }),
   });
 }
 

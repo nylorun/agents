@@ -99,6 +99,8 @@ export interface ModelFailureOutcome {
 export interface ModelControls {
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
+  /** How hard the model reasons; the Model Gate sends it to models that reason. */
+  readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
 }
 
 export interface ModelDirective {

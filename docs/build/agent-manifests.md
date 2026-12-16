@@ -193,6 +193,7 @@ Answer with one label (bug, feature, question or docs), a priority from p0
 | `engine`                   | `agent-folder/2`: the engine features the agent gets. `agent-folder/3` and `4`: only `outputs` and `toolSearch`. See [Engine features](#engine-features).                                                                   | None                          | `harness.engine`                                 |
 | `plugins`                  | `agent-folder/3` and `4`: the Runtime's plugins the agent uses, by name. See [The Runtime's plugins](#the-runtimes-plugins).                                                                                                | None                          | `harness.engine.plugins`                         |
 | `model`                    | The model the agent runs on, as `<provider>/<model>`, such as `anthropic/claude-sonnet-4-5`, at most 200 characters. Any other shape is `value_invalid`. See [The agent's model](#the-agents-model).                         | The Tenant's model            | `harness.model`                                  |
+| `effort`                   | How hard the model reasons: `low`, `medium`, `high`, `xhigh` or `max`. A subagent with none takes its agent's on the same model. See [Reasoning effort](../run/models.md#reasoning-effort). | The operator's default (`medium`) | `harness.effort`                                 |
 | `roles`                    | A map from a role's name (a lowercase letter, then up to 31 lowercase letters, digits and `-`) to a model, `<provider>/<model>`. See [The agent's model](#the-agents-model).                                               | None                          | `harness.roles`                                  |
 | `loop`                     | The harness's own settings, passed to it with each turn. See [Loop settings](#loop-settings).                                                                                                                                | None                          | `harness.loop`                                   |
 | `metadata`                 | A map of your own.                                                                                                                                                                                                             | None                          | `metadata`                                       |
@@ -821,11 +822,12 @@ stages are the sibling files under `agents/`; its file has no body. Each file
 under `agents/` is also a subagent of the root agent.
 
 Files written for Claude Code or Cursor read here. Their `model`, `color`,
-`permissionMode`, `hooks`, `maxTurns`, `background`, `isolation`, `effort`,
+`permissionMode`, `hooks`, `maxTurns`, `background`, `isolation`,
 `initialPrompt`, `license` and other host keys, and `memory` as a string, are
 noted (`host_key`) and ignored. Cursor's `readonly: true` reads as
 `tools: [read, grep, glob]`. Claude Code's `Read`, `Grep`, `Glob`, `Write`,
-`Edit` and `Bash` read as Nylorun's names (`tool_alias`).
+`Edit` and `Bash` read as Nylorun's names (`tool_alias`). Claude Code's `effort`
+is the subagent's own reasoning effort, as in `AGENT.md`.
 
 A folder under `agents/` in `agent-folder/4` is `subagent_folder`, and an
 `agents/<id>.md` in an older format is `subagent_file`.
@@ -1021,7 +1023,7 @@ $ npx nylorun check inbox
 inbox: ok, agent manifest inbox (3 files, agent-plugin/1)
 ```
 
-Its `AGENT.md` takes `name`, `description`, `model`, `metadata`,
+Its `AGENT.md` takes `name`, `description`, `model`, `effort`, `metadata`,
 `outputSchema`, `mcpServers`, `skills`, `tools`, `disallowedTools` and
 `plugins`. Each entry of `plugins` is one of:
 
@@ -1063,7 +1065,7 @@ the source.
 | `AGENT.md` `name`, `description`, `metadata`             | `name`, `description`, `metadata`                                                  |
 | `AGENT.md` `harness`                                     | `harness.id`                                                                       |
 | `AGENT.md` body, then `instructions/*.md`                | `harness.instructions`, one string per file                                        |
-| `AGENT.md` `outputSchema`, `loop`, `model`, `roles`      | `harness.outputSchema`, `harness.loop`, `harness.model`, `harness.roles`           |
+| `AGENT.md` `outputSchema`, `loop`, `model`, `effort`, `roles` | `harness.outputSchema`, `harness.loop`, `harness.model`, `harness.effort`, `harness.roles` |
 | `AGENT.md` `engine`, `plugins`                           | `harness.engine`, with `harness.engine.plugins` and `harness.engine.blocks`        |
 | `AGENT.md` `inputSchema` (a flow)                        | `harness.inputSchema`                                                              |
 | `mcp.json`, with `AGENT.md` `mcpServers`                 | `harness.mcpServers`, `credential` from `${NAME}`                                  |
@@ -1197,7 +1199,7 @@ published as JSON:
 | `$schema`               | For editors: `https://docs.nylorun.com/schemas/agent-manifest/v9.json`.                                                                                                                                                       |
 | `manifestSchemaVersion` | `9`. Required.                                                                                                                                                                                                                  |
 | `name`, `description`, `metadata` | As in v8.                                                                                                                                                                                                             |
-| `plugin`                | The agent: `instructions`, `model`, `outputSchema`, `tools` (subagents), `skills`, `mcpServers`, and one `plugins` list.                                                                                                       |
+| `plugin`                | The agent: `instructions`, `model`, `effort`, `outputSchema`, `tools` (subagents), `skills`, `mcpServers`, and one `plugins` list.                                                                                                       |
 | `plugin.plugins[]`      | A Runtime plugin, `{ name, tools? }`: `tools` lists the tools left on, all when left out, none when empty. Or a bundled Agent Plugin, `{ name, version?, files? }`, as v8's `harness.plugins` holds it.                         |
 | `runtime`               | The Runtime Configuration: the v8 runtime section (`kind` required), plus `harness` (`id`, `loop`, `toolSearch`, `outputs`) and `roles`.                                                                                       |
 

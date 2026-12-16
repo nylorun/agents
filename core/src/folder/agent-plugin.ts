@@ -55,7 +55,7 @@ const AGENT_FILE = "AGENT.md";
 const RUNTIME_FILE = "runtime.json";
 
 /** The keys of an agent plugin's `AGENT.md`: those of `agent-folder/4` it keeps. */
-export const AGENT_PLUGIN_KEYS = ["name", "description", "model", "plugins", "metadata", "outputSchema", "mcpServers", "skills", "tools", "disallowedTools"] as const;
+export const AGENT_PLUGIN_KEYS = ["name", "description", "model", "effort", "plugins", "metadata", "outputSchema", "mcpServers", "skills", "tools", "disallowedTools"] as const;
 /** The `agent-folder/4` keys an agent plugin's `AGENT.md` refuses, with where each went. */
 export const AGENT_PLUGIN_MOVED_KEYS: Readonly<Record<string, string>> = Object.freeze({
   format: "An agent plugin folder names no format: its plugin.json makes it one. Fix: remove format (or remove plugin.json to keep an agent-folder/1-4 folder)",
@@ -173,6 +173,7 @@ export function documentOf(manifest: AgentManifestV8, facts: PluginFolderFacts):
     plugin: {
       instructions: [...(harness.instructions ?? [])],
       ...(harness.model === undefined ? {} : { model: harness.model }),
+      ...(harness.effort === undefined ? {} : { effort: harness.effort }),
       ...(harness.outputSchema === undefined ? {} : { outputSchema: harness.outputSchema }),
       ...(harness.tools === undefined ? {} : { tools: harness.tools }),
       ...(harness.skills === undefined ? {} : { skills: harness.skills }),

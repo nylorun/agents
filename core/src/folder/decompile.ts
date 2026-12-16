@@ -182,6 +182,7 @@ interface AgentFields {
   readonly memory?: unknown;
   readonly loop?: unknown;
   readonly model?: unknown;
+  readonly effort?: unknown;
   readonly roles?: Readonly<Record<string, string>>;
   readonly engine?: HarnessEngine;
 }
@@ -361,6 +362,7 @@ function writeAgent(writer: Writer, place: Place, identity: Identity, harness: A
 
   if (harness.memory !== undefined) front.memory = harness.memory;
   if (harness.model !== undefined) front.model = harness.model;
+  if (harness.effort !== undefined) front.effort = harness.effort;
   if (harness.roles !== undefined) front.roles = { ...harness.roles };
   if (harness.loop !== undefined) {
     if (isObject(harness.loop)) front.loop = harness.loop;

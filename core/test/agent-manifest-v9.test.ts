@@ -159,6 +159,7 @@ describe("agent manifest v9: lowering", () => {
           "description: An agent.",
           "format: agent-folder/3",
           "model: anthropic/claude-sonnet-4-5",
+          "effort: xhigh",
           "roles: { builder: anthropic/claude-opus-4-1 }",
           "plugins: [nylorun-memory, nylorun-interactions, nylorun-artifacts, nylorun-sandbox]",
           "mcpServers:",
@@ -181,6 +182,7 @@ describe("agent manifest v9: lowering", () => {
         plugin: {
           instructions: ["Do the work."],
           model: "anthropic/claude-sonnet-4-5",
+          effort: "xhigh",
           plugins: [
             { name: "nylorun-memory" },
             { name: "nylorun-interactions", tools: ["request_connection"] },
@@ -197,6 +199,9 @@ describe("agent manifest v9: lowering", () => {
     );
     expect(lowered).toEqual(folder.manifest);
     expect(loopHash(lowered)).toBe(loopHash(folder.manifest!));
+    expect(lowered.harness).toMatchObject({ effort: "xhigh" });
+    // The loop manifest the harness runs carries it, so the harness names it on each call.
+    expect(loopManifestOf(lowered)).toMatchObject({ effort: "xhigh" });
   });
 
   it("lowers nylorun-memory's settings to harness.memory", () => {

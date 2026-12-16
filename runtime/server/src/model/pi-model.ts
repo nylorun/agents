@@ -39,6 +39,8 @@ import { hostIdentityRefused, VERTEX_ADC_MARKER } from "../vault/host-identity.j
 import { workloadToken, WorkloadTokenUnavailable } from "../vault/workload-token.js";
 import { NativeBlocks, nativeKindsOf, type NativeFileKind } from "./native-blocks.js";
 import { projectSecrets } from "./settings.js";
+import { effortFor } from "./effort.js";
+import { hostTuning } from "../tuning.js";
 
 export interface ModelPreview {
   readonly invocationId: string;
@@ -215,8 +217,11 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
       adapter: "runtime.pi-ai",
       call: scrub(call, secrets) as JsonValue,
     });
+    // The level the model is sent (Host feature `model-effort`); none to a model that doesn't reason.
+    const effort = effortFor(selected, call.model?.controls?.effort, hostTuning().gates);
     const invocationOptions = {
       temperature: call.model?.controls?.temperature,
+      ...(effort === undefined ? {} : { reasoning: effort }),
       maxTokens: call.model?.controls?.maxOutputTokens,
       ...(call.model?.config
         ? { samplingParams: { ...call.model.config } }
@@ -385,6 +390,8 @@ export function piModel(options: PiModelOptions = {}): RuntimeModelAdapter {
             api: selected.api,
             model: selected.id,
           },
+          // The reasoning effort the call was sent at: the usage ledger keeps it.
+          ...(effort === undefined ? {} : { effort }),
           // The engine keeps the next prompt inside this window.
           contextWindow: selected.contextWindow,
           maxOutputTokens: selected.maxTokens,

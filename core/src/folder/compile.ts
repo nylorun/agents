@@ -48,6 +48,8 @@ import {
   AGENT_MODEL_MAX_CHARS,
   AGENT_ROLE_PATTERN,
   AgentManifestV8Schema,
+  EFFORT_LEVELS,
+  EffortLevelSchema,
   ENVIRONMENT_NAME_PATTERN,
   HarnessIdSchema,
   RuntimeSectionSchema,
@@ -191,7 +193,7 @@ export const SCHEMA_URLS = {
   flow: [`${FOLDER_SCHEMAS}flow.json`],
 } as const;
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const AGENT_KEYS = ["name", "description", "format", "harness", "inputSchema", "outputSchema", "mcpServers", "skills", "memory", "loop", "model", "roles", "engine", "plugins", "metadata"] as const;
+export const AGENT_KEYS = ["name", "description", "format", "harness", "inputSchema", "outputSchema", "mcpServers", "skills", "memory", "loop", "model", "effort", "roles", "engine", "plugins", "metadata"] as const;
 /** Agent Skills' keys, and Claude Code's `disable-model-invocation`: a skill only a person starts. */
 const SKILL_KEYS = ["name", "description", "license", "compatibility", "metadata", "allowed-tools", "disable-model-invocation"];
 export const TRIGGER_KEYS = ["schedule", "timezone", "at", "webhook", "session"] as const;
@@ -816,6 +818,18 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
           ["model"],
         );
     }
+    // How hard the model reasons on the agent's calls (Host feature `model-effort`).
+    if (front.effort !== undefined) {
+      const effort = EffortLevelSchema.safeParse(front.effort);
+      if (effort.success) harness.effort = effort.data;
+      else
+        error(
+          "value_invalid",
+          `effort is one of ${EFFORT_LEVELS.join(", ")}${typeof front.effort === "string" ? `, not ${JSON.stringify(front.effort)}` : ""}`,
+          AGENT_FILE,
+          ["effort"],
+        );
+    }
     // The model of each role a session may be opened with (Host feature `model-roles`).
     if (front.roles !== undefined) {
       if (!isObject(front.roles))
@@ -846,7 +860,7 @@ function compileFolder(input: CompileAgentFolderInput, scope?: FolderScope, plug
     const body = trimBlankLines(agent.body);
     if (body !== "") instructions.push(body);
     origins.push([["harness", "instructions"], { file: AGENT_FILE, path: [] }]);
-    for (const key of ["memory", "loop", "model", "roles", "outputSchema"])
+    for (const key of ["memory", "loop", "model", "effort", "roles", "outputSchema"])
       origins.push([["harness", key], { file: AGENT_FILE, path: [key] }]);
     origins.push([["harness", "id"], { file: AGENT_FILE, path: ["harness"] }]);
   }

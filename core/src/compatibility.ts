@@ -454,6 +454,16 @@ export const OPTIONAL_HOST_FEATURES = [
    * (`409 session_busy`). A session of a flow is deleted with the session that opened it.
    */
   "session-delete",
+  /**
+   * Reasoning effort: an agent's `effort` (`harness.effort`, `plugin.effort`, `effort:` in
+   * `AGENT.md` and in a subagent file), `low` to `max`. The harness names it on each model call
+   * (`call.model.controls.effort`), a subagent with none taking its agent's when on the same
+   * model. The Model Gate sends models that reason a level: the call's, else the operator's
+   * default (`gates.effortDefault`), at most the operator's ceiling (`gates.effortMax`), and a level
+   * the model lacks as the highest it has below, else its lowest. The model call records it
+   * (`effort`), and `GET /v1/tenant/models` lists each model's levels (`efforts`).
+   */
+  "model-effort",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

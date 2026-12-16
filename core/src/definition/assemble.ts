@@ -1,6 +1,6 @@
 import type { DefinitionPart } from "./bound.js";
 import type { BuiltAgent } from "../types/agent.js";
-import type { AgentManifest, AgentRequirements, HarnessEngine } from "../types/manifest.js";
+import type { AgentManifest, AgentRequirements, EffortLevel, HarnessEngine } from "../types/manifest.js";
 import type { BuildDiagnostic, JsonObject } from "../types/shared.js";
 import type { ToolSchemaSource } from "../types/tool.js";
 import { bindAgent } from "./bind-agent.js";
@@ -31,6 +31,7 @@ export function assembleAgent(
     outputSchema?: ToolSchemaSource;
     requires?: AgentRequirements;
     engine?: HarnessEngine;
+    effort?: EffortLevel;
   }>
 ): BuildResult<BuiltAgent> {
   const diagnostics: BuildDiagnostic[] = [];
@@ -100,6 +101,7 @@ export function assembleAgent(
     outputSchema: identity.outputSchema,
     requires: identity.requires,
     engine: identity.engine,
+    effort: identity.effort,
     parts: frozenParts,
   });
   const agent = bindAgent(frozenParts, manifest, identity);

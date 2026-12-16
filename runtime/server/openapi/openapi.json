@@ -59,7 +59,8 @@
         "person-started-skills",
         "agent-manifest-v9",
         "flows-as-tools",
-        "session-delete"
+        "session-delete",
+        "model-effort"
       ]
     },
     "description": "For developers: agents, sessions and their sandboxes (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
@@ -8096,6 +8097,9 @@
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
                   },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
+                  },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
                   }
@@ -8467,6 +8471,9 @@
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
                   },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
+                  },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
                   }
@@ -8836,6 +8843,9 @@
                   },
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
+                  },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
                   },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
@@ -9341,6 +9351,9 @@
               "engine": {
                 "$ref": "#/components/schemas/HarnessEngine"
               },
+              "effort": {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
               "functions": {
                 "description": "Reserved: Functions are not available yet"
               }
@@ -9732,6 +9745,9 @@
                     },
                     "engine": {
                       "$ref": "#/components/schemas/HarnessEngine"
+                    },
+                    "effort": {
+                      "$ref": "#/components/schemas/EffortLevel"
                     },
                     "functions": {
                       "description": "Reserved: Functions are not available yet"
@@ -10272,6 +10288,17 @@
           }
         },
         "additionalProperties": false
+      },
+      "EffortLevel": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "description": "How hard the model reasons: low, medium, high, xhigh or max"
       },
       "JsonValue": {
         "anyOf": [
@@ -24114,6 +24141,9 @@
                     "engine": {
                       "$ref": "#/components/schemas/HarnessEngine"
                     },
+                    "effort": {
+                      "$ref": "#/components/schemas/EffortLevel"
+                    },
                     "functions": {
                       "description": "Reserved: Functions are not available yet"
                     }
@@ -24427,6 +24457,9 @@
             "maxLength": 200,
             "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
             "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/EffortLevel"
           },
           "roles": {
             "type": "object",
@@ -24913,6 +24946,9 @@
             "maxLength": 200,
             "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
             "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/EffortLevel"
           },
           "outputSchema": {
             "type": "object",
@@ -28172,6 +28208,19 @@
               "context"
             ],
             "additionalProperties": false
+          },
+          "effort": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
           }
         },
         "required": [
