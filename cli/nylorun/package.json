@@ -1,6 +1,6 @@
 {
   "name": "nylorun",
-  "version": "0.41.3-beta",
+  "version": "0.41.4-beta",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Set up and run local Nylorun Tenants (Runtime and Studio) with Docker Compose, and act on a Tenant through its Runtime and Management APIs",
@@ -30,9 +30,9 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@nylorun/admin": "0.27.3-beta",
-    "@nylorun/agents": "0.50.1-beta",
-    "@nylorun/core": "0.71.0-beta"
+    "@nylorun/admin": "0.27.4-beta",
+    "@nylorun/agents": "0.50.2-beta",
+    "@nylorun/core": "0.72.0-beta"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.9.0",
@@ -46,7 +46,7 @@
     "nylo": "dist/nylo.js"
   },
   "nylorun": {
-    "runtime": "0.77.0-beta",
-    "studio": "0.43.3-beta"
+    "runtime": "0.78.0-beta",
+    "studio": "0.43.4-beta"
   }
 }
