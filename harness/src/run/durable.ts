@@ -207,8 +207,10 @@ export async function runDurable(options: {
    * to another version of its agent at this turn's start. Not hashed.
    */
   compactFirst?: "agent_changed";
-  /** The model the turn's calls use (`turn.start.model`), for the root and every child. */
+  /** The model the turn's calls use (`turn.start.model`), for the root and every child without its own. */
   model?: ModelDescriptor;
+  /** The subagents' own models (`turn.start.agentModels`), by their path. */
+  agentModels?: Readonly<Record<string, ModelDescriptor>>;
   /** How the turn's files reach the model (`representFiles`), for the root and every child. */
   files?: FileContext;
   /** The loop's settings (compaction, a failed child's partial output). Default `DEFAULT_LOOP_CONFIG`. */
@@ -424,6 +426,7 @@ export async function runDurable(options: {
       artifactReads: engineFeaturesOf((delegate.manifest as AgentManifest).engine, {
         computer: false,
       }).artifactsRead,
+      ...(options.agentModels?.[ref.path] === undefined ? {} : { model: options.agentModels[ref.path] }),
     }),
     // A flow agent used as a tool runs in its own linked session, like a flow's agent
     // step: the host starts it, and the effect settles when its turn ends.

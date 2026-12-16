@@ -325,3 +325,81 @@ it("records the model a session's turns call and why, on the session and as sess
   await call("DELETE", "/v1/sessions/s1/model");
   expect((await call("GET", "/v1/sessions/s1")).body.model).toEqual(tenant);
 });
+
+/**
+ * A provider that answers a call with a call of the `helper` tool when it offers one and the
+ * last message is not a tool's answer, else with text: a root agent delegates once, its subagent answers. Returns
+ * the models it was called with, in order.
+ */
+function stubDelegatingProvider(): string[] {
+  const called: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith(PROVIDER)) return realFetch(input, init);
+      const body = JSON.parse(String(init?.body)) as {
+        model: string;
+        tools?: { function: { name: string } }[];
+        messages?: { role: string }[];
+      };
+      called.push(body.model);
+      const chunk = (delta: unknown, finish: string | null) =>
+        `data: ${JSON.stringify({ id: "r", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+      const helper = body.tools?.find((tool) => tool.function.name.includes("helper"))?.function.name;
+      const answered = body.messages?.at(-1)?.role === "tool";
+      const reply =
+        helper && !answered
+          ? chunk(
+              {
+                role: "assistant",
+                tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: helper, arguments: '{"task":"help"}' } }],
+              },
+              null,
+            ) + chunk({}, "tool_calls")
+          : chunk({ role: "assistant", content: "hello" }, null) + chunk({}, "stop");
+      return new Response(`${reply}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    }),
+  );
+  return called;
+}
+
+it("runs a subagent on the model it names, else on the agent's with why (subagent-model)", async () => {
+  const called = stubDelegatingProvider();
+  const { runtime, call, turn, settled } = await boot();
+  const lead = (model: string) =>
+    Agent({ id: "lead", name: "Lead" })
+      .instructions("Delegate.")
+      .subagents(Agent({ id: "helper", description: "Helps." }).instructions("Help.").model(model))
+      .build();
+  await deploy(runtime.url, runtime.headers(), lead("custom/helper-model"), { name: "own", id: "own" });
+  // A provider that is not connected: the subagent runs on the agent's model.
+  await deploy(runtime.url, runtime.headers(), lead("anthropic/claude-sonnet-4-5"), { name: "fallback", id: "fallback" });
+  for (const [id, agent] of [["d1", "own"], ["d2", "fallback"]])
+    expect((await call("PUT", `/v1/sessions/${id}`, { requestId: id, agent, ownerUserId: "ada" })).status).toBe(200);
+
+  await turn("d1", "d1-1");
+  expect(await settled("d1")).toBe("completed");
+  expect(called).toEqual(["tenant-model", "helper-model", "tenant-model"]);
+  const started = async (id: string) =>
+    (await call("GET", `/v1/sessions/${id}/items`)).body.items.find((item: any) => item.type === "subagent.started")?.payload;
+  expect((await started("d1")).model).toEqual({ provider: "custom", model: "helper-model", source: "subagent" });
+
+  // A session's own model changes the agent's model only.
+  expect((await call("PUT", "/v1/sessions/d1/model", { provider: "custom", model: "chosen-model" })).status).toBe(200);
+  await turn("d1", "d1-2");
+  expect(await settled("d1")).toBe("completed");
+  expect(called.slice(3)).toEqual(["chosen-model", "helper-model", "chosen-model"]);
+
+  called.length = 0;
+  await turn("d2", "d2-1");
+  expect(await settled("d2")).toBe("completed");
+  expect(called).toEqual(["tenant-model", "tenant-model", "tenant-model"]);
+  expect((await started("d2")).model).toEqual({
+    provider: "custom",
+    model: "tenant-model",
+    source: "inherit",
+    reason: "provider_not_connected",
+    requested: { provider: "anthropic", model: "claude-sonnet-4-5", by: "subagent" },
+  });
+});

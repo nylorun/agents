@@ -108,7 +108,7 @@ export function tenantModelGate(options: {
         // The Tenant's Runtime limits `model*`, read for this call.
         const gate = inProcessModelGate({
           root: options.root,
-          readHostModel: (request) => vault.readHostModel(request.sessionId),
+          readHostModel: (request) => vault.readHostModel(request.sessionId, request.call.model?.id),
           writeHostCredential: (credential, provider) => vault.updateHostCredential(credential, provider),
           settings: await modelCallSettings(options.store),
           ...(options.blobs ? { files: callFiles(options.store, options.blobs) } : {}),

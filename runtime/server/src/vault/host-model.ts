@@ -6,6 +6,8 @@
  *
  * Decryption runs after the read commits; the key is resolved before the write's transaction.
  */
+import { agentModelChoice, type SessionModelChoice } from "@nylorun/core/contracts";
+import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
 import type { CredentialProvider } from "../gates/credential-provider.js";
 import type { SessionStore } from "../store/types.js";
 import type { Session } from "../tenant/context.js";
@@ -64,12 +66,20 @@ export class HostModelVault {
    * Reads the host model secret a call uses, with the inputs the operator added to catalog
    * models (protocol 12): the session's own model while its provider is connected (Host feature
    * `session-model`), else the Tenant's active one. Decrypts after the read commits.
+   *
+   * `requested` is the model the call names (`model.id`): a subagent's own, `<provider>/<model>`
+   * (Host feature `subagent-model`). It is taken only when the session's version names it for one
+   * of its subagents and its provider is connected; otherwise the call runs as any other.
    */
-  async readHostModel(sessionId?: string): Promise<HostModelSecret | undefined> {
+  async readHostModel(sessionId?: string, requested?: string): Promise<HostModelSecret | undefined> {
     const { found, addedInputs } = await this.store.tx(async (t) => {
       const session = sessionId === undefined ? undefined : await t.get<Session>("sessions", sessionId);
+      const subagent = session && requested !== undefined ? subagentChoiceOf(session, requested) : undefined;
+      const own = subagent && (await hostCredentialRowFor(t, subagent.provider));
       return {
-        found: await hostCredentialRowOf(t, session?.model),
+        found: own
+          ? { row: own, binding: { ...modelBinding(own), model: subagent.model } }
+          : await hostCredentialRowOf(t, session?.model),
         addedInputs: await readAddedInputs(t),
       };
     });
@@ -199,4 +209,11 @@ export class HostModelVault {
       });
     });
   }
+}
+
+/** `requested` as the model one of session `s`'s subagents names (`model`), else undefined. */
+function subagentChoiceOf(s: Session, requested: string): SessionModelChoice | undefined {
+  if (!s.manifest || typeof s.manifest !== "object") return undefined;
+  const named = delegatesOf(s.manifest as AgentManifest).some(({ manifest }) => manifest.model === requested);
+  return named ? agentModelChoice(requested) : undefined;
 }

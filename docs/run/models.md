@@ -164,6 +164,15 @@ A turn calls one model, so the choice changes only while no turn runs or waits
 `422 request_rejected`. A trusted issuer's token cannot set it (`403 scope_required`). While the
 chosen provider is disconnected, the session calls the Tenant's model and keeps its `choice`.
 
+### A subagent's model
+
+A subagent may name its own model: `model:` in its `AGENT.md` or `agents/<name>.md`, or
+`.model()` in code. Its calls use it, through the same checks as `model`; when the Runtime can't
+use it, the subagent runs on the agent's model and `subagent.started` carries `model` with the
+`reason`. A session's own model and its role change only the agent's model. The Model Gate takes
+a model a call names only when the session's version names it for one of its subagents. Needs the
+Host feature `subagent-model`.
+
 ### Roles
 
 An agent may name a model per role, and a session opened with a role runs on that role's model.

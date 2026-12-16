@@ -202,9 +202,8 @@ it("rebuilds only what AgentManifestSchema accepts, refusing with its messages",
     }
     throw new Error("Agent.from accepted the manifest");
   };
-  expect(refusal({ ...manifest(), model: "gpt" })).toContain(
-    "Manifest must not include top-level model; Runtime owns model resolution"
-  );
+  // A model is <provider>/<model> (Host feature subagent-model): a bare id is refused.
+  expect(refusal({ ...manifest(), model: "gpt" })).toContain("model is <provider>/<model>");
   const { manifestSchemaVersion: _version, ...unversioned } = manifest();
   expect(refusal({ ...unversioned, schemaVersion: 2 })).toContain(
     "Manifest field schemaVersion was renamed to manifestSchemaVersion"

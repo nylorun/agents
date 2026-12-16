@@ -237,6 +237,7 @@ export async function runTurn(ctx: RunContext, run: HarnessRun): Promise<void> {
       // The session moved to another version at this turn's start: summarize the history first.
       ...(start.engine === "agent" && start.compact ? { compactFirst: start.compact } : {}),
       ...(start.model ? { model: start.model } : {}),
+      ...(start.engine === "agent" && start.agentModels ? { agentModels: start.agentModels } : {}),
       files: filesOf(ctx, run, start, (start.manifest as AgentManifest).engine),
       loop: await agentLoopOf(ctx, run, sessionId, start),
       promptTails: [planReminder],

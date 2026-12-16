@@ -44,16 +44,20 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json": "eb30c5bce859a38c6184b7aa36c7c4dc1ee1806f1d2a5fde423986bfb9261362",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.6.json": "c134dde982bec2702ea66466bb4079c8ea64ee5dbf4d6cf3391544d5f5dc3a6e",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.6.json": "4c7055e32def549bd9512f65f4ff235ccb037afbe2c74951114242c50a582fe7",
-  "https://docs.nylorun.com/schemas/agent-manifest/v8.8.json": "71c3d1be57323ae7e579b135743622b7e339ff461cbd36b5f4ec6cf7751c3cc4",
-  "https://docs.nylorun.com/schemas/harness-manifest/v1.8.json": "65e5b8bc653b9c1c306e4e5fe80e28beb992cfa69bdb53f5c67d1360be52f3de",
-  "https://docs.nylorun.com/schemas/agent-manifest/v9.1.json": "f73bb16797ef6d060f88f753a26811107c2f4ddbf5b46f858e4dd77f0dd0f866",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.7.json": "7d6bd13ed5be29b599ae216007cb10959a2c01549da8c3cbaf55e2bda10c42dd",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.1.json": "503b374bbccdbc953bba87d83a2a91f9c0e40ad9ce17e7e875ddbb64843ba8be",
-  "https://docs.nylorun.com/schemas/harness-api/v6.1.json": "92bf0c967398b4d334454a40ba785e161954b41635d477f09ce3e1c93533e724",
+  "https://docs.nylorun.com/schemas/agent-manifest/v8.9.json": "637a21821dd46ae97bde7e8bcb17efedbf6a2fe54042f20f904d4c0100f3143c",
+  "https://docs.nylorun.com/schemas/harness-manifest/v1.9.json": "711170937ddfa990a06d1ed35cd881fd592529cd0b562aec2079bdf380930628",
+  "https://docs.nylorun.com/schemas/agent-manifest/v9.2.json": "486db491aadc1300eafab23d39c749d50fff1e7a2e7c5d3332bff59e4dbfa791",
+  "https://docs.nylorun.com/schemas/harness-api/v6.2.json": "0390fd552ba9aa4492509d0d3100b3cc9bc1a42ad6f69d41135152af2b67a96b",
 };
 
 /** `$id`s published before and no longer built: never published again, with any content. */
 const RETIRED = [
+  "https://docs.nylorun.com/schemas/harness-api/v6.1.json",
+  "https://docs.nylorun.com/schemas/agent-manifest/v9.1.json",
+  "https://docs.nylorun.com/schemas/harness-manifest/v1.8.json",
+  "https://docs.nylorun.com/schemas/agent-manifest/v8.8.json",
   "https://docs.nylorun.com/schemas/harness-api/v6.0.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.json",
   "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.6.json",

@@ -8,7 +8,6 @@ export const REMOVED_PART_FIELDS: Readonly<Record<string, string>> = Object.free
 /** Manifest fields an older SDK wrote, and why each is refused. */
 export const REMOVED_MANIFEST_FIELDS: Readonly<Record<string, string>> = Object.freeze({
   schemaVersion: "Manifest field schemaVersion was renamed to manifestSchemaVersion",
-  model: "Manifest must not include top-level model; Runtime owns model resolution",
   hooks:
     "hooks were removed: the Runtime runs agents from their manifests alone. Use a remote MCP server, the Tenant's tool policy, or a loop verifier instead (see MIGRATION.md)",
   capabilities:

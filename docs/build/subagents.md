@@ -42,6 +42,13 @@ publishes both. Children run on the session's [sandbox](../run/sandboxes.md),
 with its disk and its vault's secrets, and keep their own tools, skills and
 MCP servers. Several delegation calls in one model response run in parallel.
 
+A child runs on the parent's model unless it names its own with
+`.model("openai/gpt-5.5")` (or `model:` in its file). Its calls then use that
+model while the Tenant has the provider connected and its catalog lists the
+model; otherwise the child runs on the parent's, and `subagent.started` says
+why in its `model` (`source: "inherit"`, `reason`, `requested`). A child with
+its own model has `model: { provider, model, source: "subagent" }` there.
+
 An empty answer, a failure (with the child's last text marked as evidence), or
 a cancelled child reaches the parent's model as a **failed** tool result, never
 as success. The Runtime emits `subagent.started` and `subagent.completed`.

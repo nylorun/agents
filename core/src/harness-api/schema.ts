@@ -463,6 +463,14 @@ export const TurnStartSchema = z
      */
     inputs: z.array(TurnInputSchema).readonly().optional(),
     /**
+     * Revision 2 (Host feature `subagent-model`): the model of each subagent that names its own
+     * and that the Tenant can use, by its agent path (`<root>/<subagent>`, an `AgentRef.path`).
+     * The harness reads that subagent's window and inputs from it, and names its `provider/id` as
+     * `call.model.id` on the subagent's model calls; the Model Gate calls that model. A subagent
+     * left out runs on `model`. Within v6, core sends it only to Nylorun's own harness.
+     */
+    agentModels: z.record(z.string(), ModelDescriptorSchema).optional(),
+    /**
      * Set at the first segment of a turn whose session moved to another version of its agent
      * (`session.agent_changed`): the harness summarizes the history before the turn first, so the
      * new version's turn starts from a summary rather than the old version's steps. Within v5,

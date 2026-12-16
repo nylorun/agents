@@ -454,6 +454,14 @@ export const OPTIONAL_HOST_FEATURES = [
    * (`409 session_busy`). A session of a flow is deleted with the session that opened it.
    */
   "session-delete",
+  /**
+   * A subagent's own model: an agent used as a tool may name `model` (`<provider>/<model>`, the
+   * loop manifest's; `model:` in `agents/<name>.md`). The Runtime checks it when each turn starts,
+   * as it checks the agent's model: usable, the subagent's model calls go to that provider and
+   * model (`call.model.id`, Harness API 6.2 `turn.start.agentModels`); else they use the agent's
+   * model, and `subagent.started` says why (`model`). Left out, a subagent runs on the agent's model.
+   */
+  "subagent-model",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

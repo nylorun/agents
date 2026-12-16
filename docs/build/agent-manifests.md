@@ -214,8 +214,13 @@ frontmatter only: see [Flows](#flows).
 `model` names the model a new session on the version runs on. The Runtime
 gives such a session the model as its own when the provider is connected and
 its catalog lists the model; otherwise the Tenant's model applies, and nothing
-fails. A subagent runs on the root agent's model, so `model` in a subagent's
-`AGENT.md` is refused.
+fails. A subagent runs on the root agent's model unless it names its own:
+`model` in a subagent's `AGENT.md` or `agents/<name>.md` runs that subagent's
+calls on it (Host feature `subagent-model`), through the same checks. When the
+Runtime can't use it, the subagent runs on the agent's model, and its
+`subagent.started` event says why. A session's own model or role changes the
+agent's model, never a subagent's own. Claude Code's `inherit` is the same as
+leaving `model` out.
 
 `roles` names a model per role. A session opened with a `role`
 (`createSession({ agent, role })`) runs on that role's model; a role the
@@ -820,7 +825,10 @@ subagent gets.
 stages are the sibling files under `agents/`; its file has no body. Each file
 under `agents/` is also a subagent of the root agent.
 
-Files written for Claude Code or Cursor read here. Their `model`, `color`,
+Files written for Claude Code or Cursor read here. A `model` of
+`<provider>/<model>` is the subagent's own; `inherit` is dropped, and Claude
+Code's `sonnet`, `opus` and `haiku` are noted (`host_key`) and ignored, so the
+subagent runs on the agent's model. Their `color`,
 `permissionMode`, `hooks`, `maxTurns`, `background`, `isolation`, `effort`,
 `initialPrompt`, `license` and other host keys, and `memory` as a string, are
 noted (`host_key`) and ignored. Cursor's `readonly: true` reads as
@@ -840,7 +848,7 @@ agent folder without what belongs to the folder it is in:
 | In a subagent                                                       | Refused as                                                                                                                                            |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `runtime.json`, `triggers/`, `files/`                               | `nested_refused`: they are the outer folder's.                                                                                                        |
-| `format`, `harness`, `memory`, `loop` or `model` in its `AGENT.md`  | `nested_refused`: it runs in the outer agent's harness, on its model. Under `agent-folder/2` it may declare `engine:`, a subset of the outer agent's. |
+| `format`, `harness`, `memory` or `loop` in its `AGENT.md`           | `nested_refused`: it runs in the outer agent's harness. Under `agent-folder/2` it may declare `engine:`, a subset of the outer agent's. A subagent may name its own `model`. |
 | `agents/` of its own                                                | `subagent_depth`: subagents nest one level deep.                                                                                                      |
 | A credential on its MCP servers, or `secrets` on its skills         | `credential_unsupported`: only the outer agent's servers and skills get them.                                                                         |
 

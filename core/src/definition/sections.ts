@@ -249,6 +249,8 @@ export function harnessSectionOf(
     ...(loop.mcpServers === undefined ? {} : { mcpServers: loop.mcpServers }),
     ...(loop.outputSchema === undefined ? {} : { outputSchema: loop.outputSchema }),
     ...(loop.engine === undefined ? {} : { engine: loop.engine }),
+    // A code-built agent's `.model()` is the harness section's (Host feature `agent-model`).
+    ...(loop.model === undefined ? {} : { model: loop.model }),
   };
 }
 

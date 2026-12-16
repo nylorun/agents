@@ -35,6 +35,7 @@ export function createManifest(input: {
   outputSchema?: ToolSchemaSource;
   requires?: AgentRequirements;
   engine?: HarnessEngine;
+  model?: string;
   parts: readonly DefinitionPart[];
 }): AgentManifest {
   const authored = input.parts.filter((part) => part.id !== SESSION_PART_ID);
@@ -71,6 +72,7 @@ export function createManifest(input: {
     ...(plugins.size === 0 ? {} : { plugins: [...plugins.values()].sort((a, b) => a.name.localeCompare(b.name)) }),
     ...(input.requires === undefined ? {} : { requires: copyRequirements(input.requires) }),
     ...(input.engine === undefined ? {} : { engine: JSON.parse(JSON.stringify(input.engine)) as HarnessEngine }),
+    ...(input.model === undefined ? {} : { model: input.model }),
   });
 }
 

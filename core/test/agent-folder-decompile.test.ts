@@ -322,6 +322,19 @@ describe("folderOfManifest: the folder compiles back to the same manifest", () =
     expect(text(folder, "agents/review/AGENT.md")).toBe("---\nname: review\ndescription: Reviews an answer.\n---\n");
   });
 
+  it("builds .model() on an agent and its subagent, and writes each as model:", () => {
+    const helper = Agent({ id: "helper", description: "Helps." }).instructions("Help.").model("openai/gpt-5.5");
+    const lead = Agent({ id: "lead", description: "Leads." }).instructions("Lead.").model("anthropic/claude-sonnet-5-5").subagents(helper).build();
+    expect(lead.manifest).toMatchObject({ model: "anthropic/claude-sonnet-5-5" });
+    expect(lead.manifest.tools?.find((tool) => tool.agent)?.agent).toMatchObject({ model: "openai/gpt-5.5" });
+    const harness = harnessSectionOf(lead.manifest);
+    expect(harness).toMatchObject({ model: "anthropic/claude-sonnet-5-5" });
+    const folder = roundTrip({ manifestSchemaVersion: 8, name: "lead", description: "Leads.", harness } as AgentManifestV8);
+    expect(text(folder, "AGENT.md")).toContain("model: anthropic/claude-sonnet-5-5");
+    expect(text(folder, "agents/helper/AGENT.md")).toContain("model: openai/gpt-5.5");
+    expect(() => Agent({ id: "x", description: "X." }).model("sonnet")).toThrow(/provider/);
+  });
+
   it("writes a flow: flow.json, and one flat agents/ for it and its sub-flow", () => {
     const agent = (id: string, extra: Record<string, unknown> = {}) => ({
       manifestSchemaVersion: 7,

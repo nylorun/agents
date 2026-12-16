@@ -31,6 +31,8 @@ export function assembleAgent(
     outputSchema?: ToolSchemaSource;
     requires?: AgentRequirements;
     engine?: HarnessEngine;
+    /** The model it runs on, `<provider>/<model>` (`.model()`). */
+    model?: string;
   }>
 ): BuildResult<BuiltAgent> {
   const diagnostics: BuildDiagnostic[] = [];
@@ -100,6 +102,7 @@ export function assembleAgent(
     outputSchema: identity.outputSchema,
     requires: identity.requires,
     engine: identity.engine,
+    model: identity.model,
     parts: frozenParts,
   });
   const agent = bindAgent(frozenParts, manifest, identity);
