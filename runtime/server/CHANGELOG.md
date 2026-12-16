@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.79.1-beta
+
+### Patch Changes
+
+- 01d0bf2: A subagent's model and tool calls sit under its `invoke_agent` span in the turn's trace.
+
 ## 0.79.0-beta
 
 ### Minor Changes
