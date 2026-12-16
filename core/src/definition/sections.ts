@@ -215,6 +215,8 @@ export function loopManifestOf(
     // What the agent declares of our engine: the harness reads it for this agent, and
     // an embedded subagent carries its own.
     ...(harness.engine === undefined ? {} : { engine: harness.engine }),
+    // The harness names it on each of the agent's model calls.
+    ...(harness.effort === undefined ? {} : { effort: harness.effort }),
   };
 }
 
@@ -249,6 +251,7 @@ export function harnessSectionOf(
     ...(loop.mcpServers === undefined ? {} : { mcpServers: loop.mcpServers }),
     ...(loop.outputSchema === undefined ? {} : { outputSchema: loop.outputSchema }),
     ...(loop.engine === undefined ? {} : { engine: loop.engine }),
+    ...(loop.effort === undefined ? {} : { effort: loop.effort }),
   };
 }
 

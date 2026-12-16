@@ -243,6 +243,8 @@ export function usageRow(
     // How many times the gate called the provider for this answer, and why again.
     ...attemptFacts(outcome.evidence?.extras?.attempts, outcome.evidence?.extras?.retries),
     ...(parts ? { promptParts: parts } : {}),
+    // The reasoning effort the gate sent the call at (Host feature `model-effort`).
+    ...(typeof outcome.evidence?.extras?.effort === "string" ? { effort: outcome.evidence.extras.effort } : {}),
   };
 }
 

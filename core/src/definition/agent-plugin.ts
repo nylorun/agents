@@ -191,6 +191,7 @@ export function lowerManifestV9Checked(manifest: AgentManifestV9): { manifest?: 
       ...(declarations.loop === undefined ? {} : { loop: declarations.loop }),
       ...(memory === undefined ? {} : { memory }),
       ...(plugin.model === undefined ? {} : { model: plugin.model }),
+      ...(plugin.effort === undefined ? {} : { effort: plugin.effort }),
       ...(roles === undefined ? {} : { roles }),
       engine,
     },

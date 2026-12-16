@@ -188,6 +188,33 @@ checks as `model`, so a provider that is not connected falls back to the Tenant'
 `reason`. A role the version does not declare is `400 unknown_role`, and `details.roles` lists the
 roles it declares.
 
+### Reasoning effort
+
+An agent may say how hard the model reasons: `effort:` in `AGENT.md` (and in a subagent's file),
+`plugin.effort` in an agent manifest v9, or `harness.effort`. The levels are `low`, `medium`,
+`high`, `xhigh` and `max`.
+
+```yaml
+---
+name: reviewer
+model: anthropic/claude-opus-5-5
+effort: high
+---
+```
+
+A subagent with no `effort` of its own takes its agent's when it runs on the same model, and the
+operator's default otherwise. The Model Gate sends the level only to models that reason:
+
+- A call that names no level is sent at the operator's default (Host tuning
+  `gates.effortDefault`, `medium`).
+- No call goes above the operator's ceiling (`gates.effortMax`, `max`).
+- A level the model lacks is sent as the highest level it has below, else its lowest. A model with
+  `low` to `high` asked for `max` is sent `high`.
+
+`GET /v1/tenant/models` lists each model's levels, up to the ceiling (`efforts`; empty for a model
+that doesn't reason), and each model call records the level it was sent at (`effort` in
+`GET /v1/sessions/{id}/model-calls`). Host feature `model-effort`.
+
 ## First-start seed
 
 On the first `nylorun start`, an empty Tenant can take its model from `.env`:

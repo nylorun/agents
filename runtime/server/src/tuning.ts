@@ -16,7 +16,7 @@
  * of `createHarness` in `@nylorun/harness`, whose defaults stay there.
  */
 import { z } from "zod";
-import { TIMER_MAX_MS } from "@nylorun/core/contracts";
+import { EFFORT_LEVELS, TIMER_MAX_MS } from "@nylorun/core/contracts";
 
 /**
  * The longest delay Node's timers take (`setTimeout`, `setInterval`): 2^31 - 1 ms, a signed
@@ -425,6 +425,12 @@ export const HostTuningSchema = z
       /** How long a settled model call's outcome is kept for a retry to join, and how many. */
       inflightTtlMs: ms(30 * MINUTE),
       inflightMax: count(10_000),
+      /**
+       * Reasoning effort (Host feature `model-effort`): the level a call that names none is sent
+       * at, and the highest any call is sent at. Models that don't reason are sent none.
+       */
+      effortDefault: z.enum(EFFORT_LEVELS).default("medium"),
+      effortMax: z.enum(EFFORT_LEVELS).default("max"),
     }),
     /** egress-gate: sandbox pods' CONNECT proxy. */
     egress: group({

@@ -68,6 +68,12 @@ describe("usageRow", () => {
     expect(untimed).not.toHaveProperty("firstTokenMs");
   });
 
+  it("keeps the reasoning effort the call was sent at", () => {
+    const sent = { ...answered, evidence: { ...answered.evidence, extras: { ...answered.evidence!.extras, effort: "high" } } };
+    expect(usageRow(request, sent, at)).toMatchObject({ effort: "high" });
+    expect(usageRow(request, answered, at)).not.toHaveProperty("effort");
+  });
+
   it("keeps the adapter's attempts and retries, well-formed retries only", () => {
     const extras = (more: Record<string, unknown>) => ({
       ...answered,

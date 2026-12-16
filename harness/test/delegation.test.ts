@@ -518,6 +518,37 @@ describe("agents used as tools, durable", () => {
     return { host, journal, executed };
   }
 
+  it("names each agent's reasoning effort on its model calls, a child on its agent's model taking the agent's", async () => {
+    const efforts = async (root?: string, child: Record<string, unknown> = {}) => {
+      const built = agents().manifest as any;
+      const manifest = {
+        ...built,
+        ...(root === undefined ? {} : { effort: root }),
+        tools: built.tools.map((item: any) =>
+          item.agent ? { ...item, agent: { ...item.agent, ...child } } : item,
+        ),
+      };
+      const { host, executed } = journalHost(scripted().adapter, () => ({ status: "pending" }));
+      const checkpoint = createDurableCheckpoint({
+        manifest,
+        sessionId: "s",
+        turnId: "t",
+        input: "help",
+      });
+      await runDurable({ manifest, checkpoint, host });
+      const level = (effect: HostEffect) =>
+        (effect.input as ModelCall).model?.controls?.effort ?? null;
+      const models = executed.filter((effect) => effect.kind === "model");
+      return {
+        root: models.filter((effect) => !effect.agent).map(level)[0],
+        child: [...new Set(models.filter((effect) => effect.agent).map(level))],
+      };
+    };
+    expect(await efforts("high")).toEqual({ root: "high", child: ["high"] });
+    expect(await efforts("high", { effort: "low" })).toEqual({ root: "high", child: ["low"] });
+    expect(await efforts()).toEqual({ root: null, child: [null] });
+  });
+
   it("journals children as namespaced effects and never repeats completed work", async () => {
     const parent = agents();
     const manifest = parent.manifest;

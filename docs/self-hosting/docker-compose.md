@@ -1037,6 +1037,15 @@ Every value in milliseconds (`…Ms`) is a whole number from 1 (0 where the tabl
 to the longest, with `minMs` at most `maxMs`. Tenant-facing limits are not here: they are the
 [Runtime limits](#runtime-limits) and the Tenant's settings.
 
+The `gates` group also holds the Model Gate's reasoning effort: `effortDefault` (default
+`medium`), the level a model call that names none is sent at, and `effortMax` (default `max`), the
+highest level any call is sent at. Each is `low`, `medium`, `high`, `xhigh` or `max`; see
+[Reasoning effort](../run/models.md#reasoning-effort).
+
+```sh
+NYLORUN_TUNING='{"gates":{"effortDefault":"low","effortMax":"high"}}' nylorun start
+```
+
 ### Kept as constants
 
 These are fixed by a standard or a dependency, so they are ceilings the tuning is checked
@@ -1211,6 +1220,8 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `gates.drainPollMs` | 50 ms | How often it checks meanwhile |
 | `gates.inflightTtlMs` | 30 min | How long a settled model call is kept for a retry to join |
 | `gates.inflightMax` | 10,000 | How many are kept, the oldest settled dropped first |
+| `gates.effortDefault` | `medium` | The reasoning effort a model call that names none is sent at (`low`, `medium`, `high`, `xhigh` or `max`); models that don't reason get none |
+| `gates.effortMax` | `max` | The highest reasoning effort any model call is sent at; `GET /v1/tenant/models` lists levels up to it |
 | `egress.maxTunnelsPerSandbox` | 64 | Tunnels one sandbox may hold open at once |
 | `egress.idleMs` | 5 min | A tunnel with no traffic for this long is closed |
 | `egress.cacheMs` | 5 s | How long a sandbox's epoch and allowlist are reused (0 allowed) |

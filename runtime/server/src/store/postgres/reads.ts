@@ -27,7 +27,7 @@ import type {
   SessionManifestView,
   SessionUsageTotals,
 } from "@nylorun/core/contracts";
-import { currentEvent, PromptPartsSchema, type PromptParts } from "@nylorun/core/contracts";
+import { currentEvent, EffortLevelSchema, PromptPartsSchema, type EFFORT_LEVELS, type PromptParts } from "@nylorun/core/contracts";
 import { isArtifactId } from "@nylorun/core/compatibility";
 import type { ReadAccess, ReadStore, SessionRow } from "../../reads/types.js";
 import { readCursor } from "../../reads/cursor.js";
@@ -117,7 +117,14 @@ function publicCall(row: ModelUsageRow): ModelCall {
       costSplit: costSplitOf(row),
     },
     promptParts: promptPartsOf(row.promptParts),
+    effort: effortOf(row.effort),
   };
+}
+
+/** The row's reasoning effort, when it is a level. */
+function effortOf(value: unknown): (typeof EFFORT_LEVELS)[number] | null {
+  const parsed = EffortLevelSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** The row's estimated input parts, when the gate kept them and they still read as such. */

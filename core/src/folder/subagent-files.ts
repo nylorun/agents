@@ -54,7 +54,6 @@ export const HOST_KEYS = [
   "maxTurns",
   "background",
   "isolation",
-  "effort",
   "initialPrompt",
   "omitClaudeMd",
   "autoCompactWindow",

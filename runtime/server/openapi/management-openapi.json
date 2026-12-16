@@ -59,7 +59,8 @@
         "person-started-skills",
         "agent-manifest-v9",
         "flows-as-tools",
-        "session-delete"
+        "session-delete",
+        "model-effort"
       ]
     },
     "description": "For operators: the Tenant's models, vaults, signing keys, settings and application keys, at `/v1/tenant/*` on the Tenant's URL, through `@nylorun/admin`. Every operation takes a management key, acting as itself: never for a subject and never from a browser. Management keys are issued only on the Tenant's machine (`nylorun tenant keys put <id> --management`) or from `NYLORUN_MANAGEMENT_KEY_FILE`."
@@ -220,6 +221,17 @@
           "protocol"
         ],
         "additionalProperties": false
+      },
+      "EffortLevel": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "description": "How hard the model reasons: low, medium, high, xhigh or max"
       },
       "JsonValue": {
         "anyOf": [
@@ -1286,6 +1298,12 @@
                             "audio",
                             "video"
                           ]
+                        }
+                      },
+                      "efforts": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/EffortLevel"
                         }
                       }
                     },
@@ -4770,6 +4788,19 @@
               "context"
             ],
             "additionalProperties": false
+          },
+          "effort": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
           }
         },
         "required": [
