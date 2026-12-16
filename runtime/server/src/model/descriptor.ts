@@ -32,15 +32,31 @@ export interface ModelBindingView {
 /**
  * The pi-ai selection for `binding`. A call may name another model of the same provider
  * (`requested`, as `<model>` or `<provider>/<model>`); a custom endpoint carries its settings.
+ * A call that names another provider's model (a subagent's own, Host feature `subagent-model`,
+ * that the Model Gate did not take) runs on `binding`'s model.
  */
 export function selectionOf(binding: ModelBindingView, requested?: string): Selection {
   return {
     provider: binding.provider,
     model: requested?.startsWith(`${binding.provider}/`)
       ? requested.slice(binding.provider.length + 1)
-      : (requested ?? binding.model),
+      : requested === undefined || namesOtherProvider(binding, requested)
+        ? binding.model
+        : requested,
     ...(binding.baseUrl ? { custom: { baseUrl: binding.baseUrl, ...(binding.settings ?? {}) } } : {}),
   };
+}
+
+/**
+ * True when `requested` is `<provider>/<model>` of a provider the Runtime knows other than
+ * `binding`'s, and not a model id of `binding`'s own (some providers' ids hold a slash).
+ */
+function namesOtherProvider(binding: ModelBindingView, requested: string): boolean {
+  const slash = requested.indexOf("/");
+  if (slash <= 0 || binding.baseUrl) return false;
+  const known = modelsFor({ provider: "", model: "" }, emptyStore, { environment: false });
+  if (known.getModel(binding.provider, requested)) return false;
+  return known.getProviders().some((provider) => provider.id === requested.slice(0, slash));
 }
 
 /** The inputs the operator added that apply to `selection`: a custom endpoint's own, or the Tenant's. */

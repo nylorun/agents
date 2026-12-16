@@ -46,6 +46,7 @@ import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { checkEntry } from "../record/index.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { takeSteeredMessages } from "../tenant/commands.js";
+import { subagentModelRecordOf } from "../tenant/session-model.js";
 import { isEnabledIn, manifestFor, mcpToolIn } from "../mcp/snapshot.js";
 import { findServer } from "../mcp/pool.js";
 import { httpToolRemoved } from "@nylorun/core/define";
@@ -224,6 +225,8 @@ export async function recordIntent(
       });
       const settled = request.effectId.endsWith(":settled");
       const callId = (request.context as { callId?: unknown } | undefined)?.callId;
+      // A subagent that names its own model: the one it runs on, and why when it is the agent's.
+      const model = settled || !request.agent ? undefined : await subagentModelRecordOf(t, s, request.agent.path);
       await t.event(
         s.id,
         s.activeTurnId,
@@ -232,6 +235,7 @@ export async function recordIntent(
           agent: request.agent!,
           ...(typeof callId === "string" ? { callId } : {}),
           ...(request.input as object),
+          ...(model ? { model } : {}),
         },
         scope.writer
       );

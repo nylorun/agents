@@ -60,7 +60,8 @@
         "agent-manifest-v9",
         "flows-as-tools",
         "session-delete",
-        "model-effort"
+        "model-effort",
+        "subagent-model"
       ]
     },
     "description": "For developers: agents, sessions and their sandboxes (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
@@ -8100,6 +8101,12 @@
                   "effort": {
                     "$ref": "#/components/schemas/EffortLevel"
                   },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                    "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
+                  },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
                   }
@@ -8474,6 +8481,12 @@
                   "effort": {
                     "$ref": "#/components/schemas/EffortLevel"
                   },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                    "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
+                  },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
                   }
@@ -8846,6 +8859,12 @@
                   },
                   "effort": {
                     "$ref": "#/components/schemas/EffortLevel"
+                  },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                    "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
                   },
                   "functions": {
                     "description": "Reserved: Functions are not available yet"
@@ -9354,6 +9373,12 @@
               "effort": {
                 "$ref": "#/components/schemas/EffortLevel"
               },
+              "model": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
+              },
               "functions": {
                 "description": "Reserved: Functions are not available yet"
               }
@@ -9748,6 +9773,12 @@
                     },
                     "effort": {
                       "$ref": "#/components/schemas/EffortLevel"
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                      "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
                     },
                     "functions": {
                       "description": "Reserved: Functions are not available yet"
@@ -17742,6 +17773,61 @@
               },
               "callId": {
                 "type": "string"
+              },
+              "model": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "subagent",
+                      "inherit"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "provider_not_connected",
+                      "not_in_catalog",
+                      "invalid_model"
+                    ]
+                  },
+                  "requested": {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string",
+                        "enum": [
+                          "subagent"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "model",
+                      "by"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "provider",
+                  "model",
+                  "source"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -17956,6 +18042,61 @@
               },
               "callId": {
                 "type": "string"
+              },
+              "model": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "subagent",
+                      "inherit"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "provider_not_connected",
+                      "not_in_catalog",
+                      "invalid_model"
+                    ]
+                  },
+                  "requested": {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "string",
+                        "enum": [
+                          "subagent"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "model",
+                      "by"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "provider",
+                  "model",
+                  "source"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -24143,6 +24284,12 @@
                     },
                     "effort": {
                       "$ref": "#/components/schemas/EffortLevel"
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
+                      "description": "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model"
                     },
                     "functions": {
                       "description": "Reserved: Functions are not available yet"

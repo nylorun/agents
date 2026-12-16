@@ -17,7 +17,9 @@ import {
   type SessionModelChoice,
   type SessionModelRecord,
   type SessionModelView,
+  type SubagentModel,
 } from "@nylorun/core/contracts";
+import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
 import type { Tx } from "../store/types.js";
 import { canonical } from "../store/canonical.js";
 import { catalogModel, hostModelCatalog } from "../model/catalog.js";
@@ -193,4 +195,58 @@ async function choiceIssue(
       reason: "not_in_catalog",
     };
   return undefined;
+}
+
+/**
+ * The subagents of `manifest` that name their own model (Host feature `subagent-model`), by the
+ * path a subagent's calls carry (`<agent id>/<subagent id>`), each with the model it names.
+ */
+export function subagentModelsOf(manifest: AgentManifest): ReadonlyMap<string, string> {
+  const named = new Map<string, string>();
+  for (const { manifest: child } of delegatesOf(manifest))
+    if (typeof child.model === "string") named.set(`${manifest.id}/${child.id}`, child.model);
+  return named;
+}
+
+/**
+ * The models session `s`'s subagents run on, by path: each one's own (`choice`) while the Tenant
+ * can use it, else why not (`fallback`), so it runs on the agent's model. The session's own model
+ * or role changes only the agent's model: a subagent that names its own keeps it.
+ */
+export async function subagentModelChoicesOf(
+  t: Tx,
+  manifest: AgentManifest,
+): Promise<ReadonlyMap<string, { choice: SessionModelChoice } | { fallback: ModelFallback["reason"]; requested: SessionModelChoice }>> {
+  const resolved = new Map<string, { choice: SessionModelChoice } | { fallback: ModelFallback["reason"]; requested: SessionModelChoice }>();
+  for (const [path, named] of subagentModelsOf(manifest)) {
+    const choice = agentModelChoice(named);
+    if (!choice) continue;
+    const issue = await choiceIssue(t, choice);
+    resolved.set(path, issue === undefined ? { choice } : { fallback: issue.reason, requested: choice });
+  }
+  return resolved;
+}
+
+/**
+ * The model the subagent at `path` runs on, for its `subagent.started`: its own, or the agent's
+ * (`s.modelRecord`) with why its own is not used. Undefined for a subagent that names none.
+ */
+export async function subagentModelRecordOf(
+  t: Tx,
+  s: Pick<Session, "manifest" | "modelRecord">,
+  path: string,
+): Promise<SubagentModel | undefined> {
+  const named = subagentModelsOf(s.manifest as AgentManifest).get(path);
+  if (named === undefined) return undefined;
+  const choice = agentModelChoice(named);
+  const issue = choice ? await choiceIssue(t, choice) : undefined;
+  if (choice && issue === undefined) return { provider: choice.provider, model: choice.model, source: "subagent" };
+  const requested = choice ?? { provider: named.split("/")[0] ?? "", model: named.slice(named.indexOf("/") + 1) };
+  return {
+    provider: s.modelRecord?.provider ?? "",
+    model: s.modelRecord?.model ?? "",
+    source: "inherit",
+    reason: issue?.reason ?? "invalid_model",
+    requested: { ...requested, by: "subagent" },
+  };
 }

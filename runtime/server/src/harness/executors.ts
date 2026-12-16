@@ -60,7 +60,8 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
   return {
     // Every call goes through the Model Gate (protocol 15); with the Tenant's fixture model on,
     // the gate answers it, metered like any call.
-    model: (effect, signal) => invokeModel(options.model, effect, signal),
+    // A subagent that runs on its own model (`turn.start.agentModels`) names it on each call.
+    model: (effect, signal, run) => invokeModel(options.model, withAgentModel(effect, run), signal),
     tool(effect, signal, run, call) {
       const routing = routingOf(run);
       const traceparent = call?.traceparent;
@@ -217,4 +218,18 @@ export function routingOf(run: HarnessRun): ToolRouting {
     activeTurnId: run.grant.turnId,
     claim: run.runId,
   };
+}
+
+/**
+ * `effect` naming its agent's own model as the call's (`model.id`, `<provider>/<model>`) when the
+ * turn runs that agent on one (`turn.start.agentModels`, Host feature `subagent-model`); the Model
+ * Gate takes it only for a subagent the session's version names it for. Named after the call is
+ * journaled, so a replay's request is the same whichever model the segment resolved.
+ */
+function withAgentModel(effect: Parameters<HarnessExecutors["model"]>[0], run: HarnessRun) {
+  const path = effect.agent?.path;
+  const descriptor = path === undefined ? undefined : run.start.agentModels?.[path];
+  if (!descriptor) return effect;
+  const call = (effect.input ?? {}) as { model?: Record<string, unknown> };
+  return { ...effect, input: { ...call, model: { ...call.model, id: `${descriptor.provider}/${descriptor.id}` } } };
 }

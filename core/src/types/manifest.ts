@@ -3,7 +3,7 @@ import type { EngineBlockName } from "../engine/names.js";
 import type { WorkflowManifest, WorkflowNode } from "./workflow.js";
 
 /**
- * Published manifest schema version (no top-level model — Runtime-owned). Version 7 is flat: the
+ * Published manifest schema version. Version 7 is flat: the
  * agent's instructions, tools, skills and MCP servers sit at the top level, with no capabilities.
  */
 export type ManifestSchemaVersion = 7;
@@ -208,6 +208,12 @@ export interface AgentManifest {
    * operator's default to a call that names none.
    */
   readonly effort?: EffortLevel;
+  /**
+   * The model the agent runs on, `<provider>/<model>` (Host feature `subagent-model`). An agent
+   * used as a tool reads it: left out, it runs on its parent's model. The root agent's model is
+   * the harness section's `model`.
+   */
+  readonly model?: string;
 }
 
 /** How hard the model reasons: `low`, `medium`, `high`, `xhigh` or `max`. */

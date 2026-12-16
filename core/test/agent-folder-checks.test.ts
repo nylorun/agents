@@ -450,14 +450,28 @@ describe("agent folders: messages in the compiler's own words", () => {
     ]);
   });
 
-  it("refuses model in an agent under agents/: it runs on the root agent's", () => {
+  it("keeps the model a subagent under agents/ names: it runs on it", () => {
     const result = compile({
       "AGENT.md": AGENT,
       "agents/helper/AGENT.md": "---\nname: helper\ndescription: Helps.\nmodel: anthropic/claude-haiku-4-5\n---\nHelp.\n",
     });
-    expect(errors(result.diagnostics)).toEqual([
-      expect.objectContaining({ code: "nested_refused", file: "agents/helper/AGENT.md", message: expect.stringContaining("model is the root agent's") }),
-    ]);
+    expect(errors(result.diagnostics)).toEqual([]);
+    const helper = (result.manifest?.harness.tools ?? []).find((tool) => tool.agent && tool.agent.id === "helper");
+    expect(helper?.agent).toMatchObject({ model: "anthropic/claude-haiku-4-5" });
+  });
+
+  it("keeps a subagent file's provider/model, drops inherit and notes a Claude Code alias", () => {
+    const AGENT = "---\nname: shop\ndescription: Looks up orders.\nformat: agent-folder/4\n---\nLook up the order the user names.\n";
+    const named = compile({ "AGENT.md": AGENT, "agents/helper.md": "---\nname: helper\ndescription: Helps.\nmodel: openai/gpt-5.5\n---\nHelp.\n" });
+    expect(errors(named.diagnostics)).toEqual([]);
+    expect((named.manifest?.harness.tools ?? []).find((tool) => tool.agent)?.agent).toMatchObject({ model: "openai/gpt-5.5" });
+    const inherit = compile({ "AGENT.md": AGENT, "agents/helper.md": "---\nname: helper\ndescription: Helps.\nmodel: inherit\n---\nHelp.\n" });
+    expect(inherit.diagnostics).toEqual([]);
+    expect((inherit.manifest?.harness.tools ?? []).find((tool) => tool.agent)?.agent).not.toHaveProperty("model");
+    const alias = compile({ "AGENT.md": AGENT, "agents/helper.md": "---\nname: helper\ndescription: Helps.\nmodel: sonnet\n---\nHelp.\n" });
+    expect(errors(alias.diagnostics)).toEqual([]);
+    expect(alias.diagnostics).toEqual([expect.objectContaining({ code: "host_key", message: expect.stringContaining("anthropic/claude-sonnet-5-5") })]);
+    expect((alias.manifest?.harness.tools ?? []).find((tool) => tool.agent)?.agent).not.toHaveProperty("model");
   });
 
   it("warns on an agent with no instructions, and compiles it", () => {

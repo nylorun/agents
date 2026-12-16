@@ -12,7 +12,13 @@
  * sessions' credentials, each variable it names for the session, set to `nylorun_managed`.
  * The provider is asked after the transaction, and one that fails adds nothing.
  */
-import { ENVIRONMENT_SECRET_SENTINEL, currentEvent, harnessLimitsOf, type LiveEvent } from "@nylorun/core/contracts";
+import {
+  ENVIRONMENT_SECRET_SENTINEL,
+  currentEvent,
+  harnessLimitsOf,
+  type LiveEvent,
+  type SessionModelChoice,
+} from "@nylorun/core/contracts";
 import type {
   ModelDescriptor,
   RecordedOutcome,
@@ -29,7 +35,7 @@ import { sandboxWorkspaceOf } from "../sandbox/share.js";
 import { ownedTx } from "../store/ownership.js";
 import type { SandboxPodState, Tx } from "../store/types.js";
 import { harnessOf, type Lease, type Session, type TenantContext } from "../tenant/context.js";
-import { noteSessionModel, sessionModelRecordOf } from "../tenant/session-model.js";
+import { noteSessionModel, sessionModelRecordOf, subagentModelChoicesOf } from "../tenant/session-model.js";
 import { HARNESS_ID } from "../sandbox/placement.js";
 import {
   checkParity,
@@ -41,7 +47,7 @@ import {
   type TranscriptUpdate,
 } from "../tenant/history.js";
 import { usesFixtureModel } from "../tenant/model-setting.js";
-import { currentModelDescriptor } from "../model/descriptor.js";
+import { currentModelDescriptor, FIXTURE_DESCRIPTOR } from "../model/descriptor.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { turnManifestOf } from "../tenant/session.js";
 import { mcpFactsOf } from "../mcp/snapshot.js";
@@ -109,6 +115,11 @@ export interface SegmentStart {
    * as `turn.start.inputs` lists them. Absent for a flow and when there are none.
    */
   readonly inputs?: readonly TurnInput[];
+  /**
+   * The models of the subagents that name their own and can use it now (Host feature
+   * `subagent-model`), by their path: what `TurnStart.agentModels` hands our harness.
+   */
+  readonly agentModels?: Readonly<Record<string, ModelDescriptor>>;
 }
 
 /** The segment's starting transaction and fold. */
@@ -123,7 +134,9 @@ export async function startSegment(
   const key = options.harness ? await traceKey(ctx.store) : undefined;
   // The pod Agent and its owner the credential provider is asked about, once the transaction ends.
   let providerAsk: { agentId: string; owner: string } | undefined;
-  const opened = await ownedTx<Omit<SegmentStart, "transcript" | "cursor" | "model">, Session>(
+  // The subagents' own models, by path, that our harness's subagents run on.
+  let subagentChoices: ReadonlyMap<string, SessionModelChoice> = new Map();
+  const opened = await ownedTx<Omit<SegmentStart, "transcript" | "cursor" | "model" | "agentModels">, Session>(
     ctx.store,
     id,
     lease.epoch,
@@ -178,6 +191,8 @@ export async function startSegment(
       if (current.memoryIndex !== noted) await t.put("sessions", id, current);
       // A subagent's session reads the inputs of the session whose sandbox it shares.
       const inputs = isWorkflowManifest(current.manifest) ? [] : await turnInputsOf(t, resource?.sessionId ?? id);
+      if (options.harness && !isWorkflowManifest(current.manifest) && harnessOf(current) === HARNESS_ID)
+        subagentChoices = usableChoices(await subagentModelChoicesOf(t, current.manifest));
       return {
         current,
         fixtureModel,
@@ -210,7 +225,12 @@ export async function startSegment(
     await withProviderVariables(ctx, opened, providerAsk),
     options.harness ? id : undefined,
   );
-  const started = model ? { ...provided, model } : provided;
+  const agentModels = model && model.provider !== FIXTURE_DESCRIPTOR.provider ? await agentModelsOf(ctx, subagentChoices) : {};
+  const started = {
+    ...provided,
+    ...(model ? { model } : {}),
+    ...(Object.keys(agentModels).length > 0 ? { agentModels } : {}),
+  };
   // One history: the engine resumes from the transcript folded from the record.
   const { current } = started;
   const cp = current.checkpoint as DurableCheckpoint | undefined;
@@ -224,6 +244,28 @@ export async function startSegment(
   const { transcript, cursor } = await foldSession(ctx, current);
   checkParity(id, transcript, transcriptOf(cp.state));
   return { ...started, transcript, cursor };
+}
+
+/** The subagent models the Tenant can use now, by path. */
+function usableChoices(
+  resolved: Awaited<ReturnType<typeof subagentModelChoicesOf>>,
+): ReadonlyMap<string, SessionModelChoice> {
+  const usable = new Map<string, SessionModelChoice>();
+  for (const [path, entry] of resolved) if ("choice" in entry) usable.set(path, entry.choice);
+  return usable;
+}
+
+/** Each usable subagent model's descriptor, by path; one the catalog does not know is left out. */
+async function agentModelsOf(
+  ctx: TenantContext,
+  choices: ReadonlyMap<string, SessionModelChoice>,
+): Promise<Record<string, ModelDescriptor>> {
+  const described: Record<string, ModelDescriptor> = {};
+  for (const [path, choice] of choices) {
+    const descriptor = await currentModelDescriptor(ctx, choice);
+    if (descriptor?.provider === choice.provider && descriptor.id === choice.model) described[path] = descriptor;
+  }
+  return described;
 }
 
 /**
@@ -312,6 +354,9 @@ export function buildTurnStart(ctx: TenantContext, segment: SegmentStart): TurnS
     ...(segment.memory ? { memory: segment.memory } : {}),
     // The session's input files (Harness API 6.1): only our harness is sent them.
     ...(segment.inputs && harnessOf(current) === HARNESS_ID ? { inputs: segment.inputs } : {}),
+    // The subagents' own models (Harness API 6.2, Host feature subagent-model): only our harness
+    // is sent them; it names each as its subagent's calls' model.
+    ...(segment.agentModels && harnessOf(current) === HARNESS_ID ? { agentModels: segment.agentModels } : {}),
     // The turn starts on a version the session moved to: our harness summarizes the history first.
     ...(compactsFirst(current) ? { compact: "agent_changed" as const } : {}),
   };

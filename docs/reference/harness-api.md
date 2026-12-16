@@ -662,7 +662,7 @@ There are three numbers:
 
 v6's schemas are strict; a change to a message is a new version, or an optional field a v6
 harness may ignore (a revision). Core speaks one version: a harness that says `api: 5` is
-refused. Its JSON Schema document is `harness-api/v6.1.json`.
+refused. Its JSON Schema document is `harness-api/v6.2.json`.
 
 Revision 1 (protocol 22, session files) added optional fields only: `turn.start.inputs`, the
 session's inputs (each `{artifactId, version, name, path, contentType, size, sha256}`, `path`
@@ -670,6 +670,12 @@ under `/workspace/inputs`, unique in the session), and `path` and `title` on `ar
 `begin` for a file. A `begin` with neither `audience` nor `artifactId` is a share: it versions the
 session's output of the same `path` (or, without one, of the same name). A v6.0 harness that
 sends and reads neither is unchanged.
+
+Revision 2 (Host feature `subagent-model`) added `turn.start.agentModels`, sent only to the
+Runtime's own harness: the models of the subagents that name their own and that the Tenant can use
+now, by path (`<agent id>/<subagent id>`), each a `ModelDescriptorSchema`. A subagent's model calls
+name theirs as `model.id` (`<provider>/<model>`); the Model Gate takes such an id only when the
+session's version names it for one of its subagents, and otherwise calls the session's model.
 
 What v6 changed (protocol 21, sessions own their sandboxes):
 

@@ -17,6 +17,7 @@ import { textFromOutput } from "./model/normalize.js";
 import { HostSuspension } from "./host-suspension.js";
 import type { LoopConfig } from "./config.js";
 import type { PromptTailHook } from "./model/project.js";
+import type { ModelDescriptor } from "@nylorun/core/harness-api";
 
 /** How one agent used as a tool is built and journaled. Durable hosts supply their own. */
 export interface DelegationHost {
@@ -28,6 +29,8 @@ export interface DelegationHost {
     readonly onModelCall: ModelAdapter;
     /** Whether the child has `read_result`, when it is not the parent's. */
     readonly artifactReads?: boolean;
+    /** The child's own model, when it runs on one (`model` on its manifest); else the parent's. */
+    readonly model?: ModelDescriptor;
   };
   /**
    * Run a flow agent used as a tool: the host starts it in its own linked session and
@@ -152,6 +155,7 @@ export async function runDelegation(
       status = outcome.kind === "completed" ? "completed" : "failed";
     } else {
       const child = host.child(delegate, ref);
+      const childModel = child.model ?? options.model;
       const listener = options.onEvent;
       const result = await withNestedIds(call.invocationId, () =>
         execute(
@@ -160,16 +164,19 @@ export async function runDelegation(
             input: task,
             onModelCall: child.onModelCall,
             signal,
-            // A child calls the same model, and reads its files as the parent does, with
-            // `read_result` as it declares.
-            ...(options.model === undefined ? {} : { model: options.model }),
+            // A child calls its own model when it has one, else the parent's, and reads its
+            // files as the parent does, as its model reads them, with `read_result` as it declares.
+            ...(childModel === undefined ? {} : { model: childModel }),
             ...(options.files === undefined
               ? {}
               : {
-                  files:
-                    child.artifactReads === undefined
-                      ? options.files
-                      : { ...options.files, artifactReads: child.artifactReads },
+                  files: {
+                    ...options.files,
+                    ...(child.model === undefined ? {} : { model: child.model }),
+                    ...(child.artifactReads === undefined
+                      ? {}
+                      : { artifactReads: child.artifactReads }),
+                  },
                 }),
             ...(options.info === undefined ? {} : { info: options.info }),
             state: initializeExecutionState(child.definition, {

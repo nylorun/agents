@@ -28,6 +28,7 @@ import type { AgentFolderDiagnostic, AgentFolderEntry, CompileAgentFolderInput, 
 import { parseMarkdown } from "./frontmatter.js";
 import { PLUGIN_NAMES, pluginOfTool, pluginTools, RUNTIME_SERVER, type PluginName } from "../plugins/index.js";
 import { suggestion } from "./suggest.js";
+import { agentModelChoice } from "../contracts.js";
 import type { ReportOptions } from "./context.js";
 
 /** The format name a v4 folder writes. */
@@ -47,7 +48,6 @@ export const ROOT_V4_KEYS = ["tools", "disallowedTools"] as const;
  * in. `memory` is one only as a string (Claude Code's `user`, `project` or `local`).
  */
 export const HOST_KEYS = [
-  "model",
   "color",
   "permissionMode",
   "hooks",
@@ -324,6 +324,18 @@ export function narrowFront(front: Record<string, unknown>, options: NarrowOptio
   const { role, error, note } = options;
   const subagent = role === "subagent";
   if (subagent) {
+    // Its own model (Host feature `subagent-model`): `<provider>/<model>`. Claude Code's `inherit`
+    // is what leaving it out means; its aliases (`sonnet`, `opus`) name no provider.
+    if (front.model === "inherit") delete front.model;
+    else if (front.model !== undefined && (typeof front.model !== "string" || agentModelChoice(front.model.trim()) === undefined)) {
+      note(
+        "host_key",
+        `model ${JSON.stringify(front.model)} names no provider (Claude Code's sonnet, opus and haiku are its own aliases): ignored, so the subagent runs on the agent's model. Name one as <provider>/<model>, such as anthropic/claude-sonnet-5-5`,
+        ["model"],
+        { key: true },
+      );
+      delete front.model;
+    }
     for (const key of HOST_KEYS)
       if (front[key] !== undefined) {
         note("host_key", `${key} is a key other hosts write (Claude Code, Cursor), with no meaning here: ignored`, [key], { key: true });

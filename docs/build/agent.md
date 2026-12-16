@@ -33,8 +33,10 @@ The `@nylorun/agents` builder is one way to write an agent; an
 publish the same agent manifest. The Runtime runs the agent from its manifest
 and never calls your code during a session.
 
-Do not set a model on the agent in code. The Tenant chooses it, or the
-manifest's `harness.model`; see [Models](../run/models.md).
+`.model("<provider>/<model>")` names the model the agent runs on, as `model:`
+in `AGENT.md` does; on a subagent, the model its calls use. Left out, the
+Tenant chooses it, and a subagent runs on its parent's. See
+[Models](../run/models.md).
 
 ## The builder's methods
 

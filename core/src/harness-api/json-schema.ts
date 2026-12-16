@@ -100,8 +100,10 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  `sandbox.remove` (were `workspace.*`), and `turn.start.agent.id` is the session's sandbox's id.
  Revision 1 (protocol 22): `artifact.write` `begin` takes `path` and `title`, and `turn.start`
  carries `inputs`, the session's input files; a harness that sends and reads neither is unchanged.
+ Revision 2: `turn.start` carries `agentModels`, the models of the subagents that run on their own
+ (Host feature `subagent-model`), sent only to the Runtime's own harness.
  */
-const SCHEMA_REVISION = 1;
+const SCHEMA_REVISION = 2;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

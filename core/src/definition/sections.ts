@@ -252,6 +252,8 @@ export function harnessSectionOf(
     ...(loop.outputSchema === undefined ? {} : { outputSchema: loop.outputSchema }),
     ...(loop.engine === undefined ? {} : { engine: loop.engine }),
     ...(loop.effort === undefined ? {} : { effort: loop.effort }),
+    // A code-built agent's `.model()` is the harness section's (Host feature `agent-model`).
+    ...(loop.model === undefined ? {} : { model: loop.model }),
   };
 }
 

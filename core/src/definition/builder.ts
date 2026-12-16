@@ -55,7 +55,7 @@ export interface AgentOptions<
   readonly instructions?: string | readonly string[];
   /** @deprecated Use `.tools(...)` and `.subagents(...)`. */
   readonly tools?: readonly (ToolDefinition<any, any, any> | AgentTool)[];
-  // model is intentionally absent — Runtime owns model resolution via onModelCall.
+  // The model is set with `.model()`: it asks for one, and the Runtime still resolves it.
 }
 
 type Body = "none" | "react" | "flow";
@@ -69,6 +69,8 @@ interface BuilderSnapshot {
   readonly inputSchema?: ToolSchemaSource;
   /** What the agent needs of its session's Environment. */
   readonly requires?: AgentRequirements;
+  /** The model it runs on, `<provider>/<model>` (`.model()`). */
+  readonly model?: string;
   readonly entries: readonly DefinitionPart[];
   /** Builder-level problems, reported with the assembly diagnostics. */
   readonly diagnostics?: readonly BuildDiagnostic[];
@@ -304,6 +306,22 @@ export class AgentBuilder<
     return this.spawn({ ...snapshot, requires: requirements }) as unknown as AgentBuilder<Info, Schema, Id>;
   }
 
+  /**
+   * The model the agent runs on, `<provider>/<model>` such as `anthropic/claude-sonnet-5-5`: the
+   * root agent's is its harness section's `model` (Host feature `agent-model`), a subagent's its
+   * own (Host feature `subagent-model`). Left out, the Tenant's model applies, and a subagent runs
+   * on its parent's. A model the Tenant cannot use falls back the same way. Set once.
+   */
+  model(id: string): this {
+    const snapshot = this.#snapshot;
+    const body = this.bodyFor("react", "model()");
+    if (typeof id !== "string" || id.length > 200 || !/^[A-Za-z0-9._-]+\/\S+$/.test(id))
+      throw new HarnessError("configuration.invalid", ".model() takes <provider>/<model>, such as anthropic/claude-sonnet-5-5");
+    if (snapshot.model !== undefined)
+      return this.spawn({ ...snapshot, ...body, diagnostics: addDiagnostics(body.diagnostics ?? snapshot.diagnostics, [singleValue(snapshot.id, "model")]) });
+    return this.spawn({ ...snapshot, ...body, model: id });
+  }
+
   // ── Flow: the manifest decides ─────────────────────────────────────────────
 
   /** The flow agent's input. Set once. */
@@ -413,6 +431,7 @@ export class AgentBuilder<
       metadata: snapshot.metadata,
       outputSchema: snapshot.outputSchema,
       requires: snapshot.requires,
+      model: snapshot.model,
     });
     if (!result.ok) {
       this.#error = new AgentBuildError(result.diagnostics);

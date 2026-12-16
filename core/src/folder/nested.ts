@@ -201,9 +201,12 @@ function nestedChecks(ctx: FolderContext): void {
     harness: `${what} runs in the harness of the agent that holds it: set harness in the root's AGENT.md`,
     memory: `memory is the root agent's: ${what} keeps none of its own`,
     loop: `loop settings are the root agent's: ${what} has none of its own`,
-    model: `model is the root agent's: ${what} runs in the root agent's session, on its model`,
     roles: `roles are the root agent's: ${what} runs in the root agent's session, on its model`,
   };
+  // A subagent may name its own model (Host feature `subagent-model`); a stage runs in its own
+  // linked session, on the root agent's.
+  if (ctx.scope!.role !== "subagent")
+    keys.model = `model is the root agent's: ${what} runs in the root agent's session, on its model`;
   for (const [key, message] of Object.entries(keys)) if (ctx.front[key] !== undefined) refuse(message, AGENT_FILE, [key]);
   // Triggers are the root agent's: a subagent of a parent without them fails engine_subset.
   if (
@@ -272,7 +275,8 @@ function composeAgent(ctx: FolderContext, mounted: FoldedPlugins["mounted"]): vo
         name: id,
         ...(manifest.description === undefined ? {} : { description: manifest.description }),
         inputSchema: cloneJson(DELEGATE_INPUT_SCHEMA),
-        agent: loopManifestOf(manifest),
+        // Its own model, when it names one (Host feature `subagent-model`): the v7 manifest's `model`.
+        agent: withSubagentModel(loopManifestOf(manifest), manifest.harness),
       });
     }
     if (tools.length > 0) harness.tools = tools;
@@ -418,4 +422,13 @@ function composeFlow(ctx: FolderContext): boolean {
   for (const agent of Object.keys(translated.agents))
     ctx.origins.push([["harness", "agents", agent], { file: isRoot ? `agents/${agent}/${AGENT_FILE}` : FLOW_FILE, path: [] }]);
   return true;
+}
+
+/** An agent used as a tool with the model its harness section names, if any. */
+function withSubagentModel(
+  agent: ReturnType<typeof loopManifestOf>,
+  harness: object,
+): ReturnType<typeof loopManifestOf> {
+  const model = "model" in harness ? harness.model : undefined;
+  return typeof model === "string" && !("kind" in agent) ? { ...agent, model } : agent;
 }

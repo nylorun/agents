@@ -50,7 +50,7 @@ export function createModelCallHandler(options: ModelCallHandlerOptions): ModelC
         request = call;
         const gate = inProcessModelGate({
           root: vault.root,
-          readHostModel: (request) => vault.readHostModel(request.sessionId),
+          readHostModel: (request) => vault.readHostModel(request.sessionId, request.call.model?.id),
           writeHostCredential: (credential, provider) => vault.writeHostCredential(credential, provider),
           // The Tenant's Runtime limits `model*`, read for this call.
           settings: await modelCallSettings(vault.store),

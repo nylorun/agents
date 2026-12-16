@@ -37,6 +37,7 @@ export function createManifest(input: {
   requires?: AgentRequirements;
   engine?: HarnessEngine;
   effort?: EffortLevel;
+  model?: string;
   parts: readonly DefinitionPart[];
 }): AgentManifest {
   const authored = input.parts.filter((part) => part.id !== SESSION_PART_ID);
@@ -74,6 +75,7 @@ export function createManifest(input: {
     ...(input.requires === undefined ? {} : { requires: copyRequirements(input.requires) }),
     ...(input.engine === undefined ? {} : { engine: JSON.parse(JSON.stringify(input.engine)) as HarnessEngine }),
     ...(input.effort === undefined ? {} : { effort: input.effort }),
+    ...(input.model === undefined ? {} : { model: input.model }),
   });
 }
 

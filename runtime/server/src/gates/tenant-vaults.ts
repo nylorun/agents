@@ -48,8 +48,11 @@ export interface TenantVault {
   readonly store: SessionStore;
   /** The Tenant's home: secrets found there are redacted from failure messages. */
   readonly root: string;
-  /** The host model a call uses: its session's own model (`session-model`), else the Tenant's. */
-  readHostModel(sessionId?: string): Promise<HostModelSecret | undefined>;
+  /**
+   * The host model a call uses: the subagent's own model it names (`requested`, `subagent-model`),
+   * else its session's own model (`session-model`), else the Tenant's.
+   */
+  readHostModel(sessionId?: string, requested?: string): Promise<HostModelSecret | undefined>;
   /** Writes back a credential pi-ai refreshed (OAuth) to `provider`'s, else the active one's. */
   writeHostCredential(credential: Credential, provider?: string): Promise<void>;
   /** A session, for the remote MCP servers its pinned manifest declares. */
@@ -166,7 +169,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
       hosted,
       store,
       root: paths.home,
-      readHostModel: (sessionId) => vault.readHostModel(sessionId),
+      readHostModel: (sessionId, requested) => vault.readHostModel(sessionId, requested),
       writeHostCredential: (credential, provider) => vault.updateHostCredential(credential, provider),
       session,
       authorizeMcp: (sessionId, request) =>

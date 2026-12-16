@@ -36,16 +36,19 @@ import {
  * (Host feature `person-started-skills`), published as agent manifest `v8.7` and harness file `v1.7`, then the core plugin `nylorun-files`
  * (protocol 22), published as agent manifest `v8.8` and harness file `v1.8`, then `harness.effort`
  * and a loop manifest's `effort` (Host feature `model-effort`), published as agent manifest `v8.9`
- * and harness file `v1.9`.
+ * and harness file `v1.9`, then an inlined
+ * subagent's own `model` (Host feature `subagent-model`), published as agent manifest `v8.10` and
+ * harness file `v1.10`.
  */
-const AGENT_MANIFEST_REVISION = 9;
-const HARNESS_MANIFEST_FILE_REVISION = 9;
+const AGENT_MANIFEST_REVISION = 10;
+const HARNESS_MANIFEST_FILE_REVISION = 10;
 const RUNTIME_MANIFEST_FILE_REVISION = 2;
 /**
  * Agent manifest v9 took the core plugin `nylorun-files` (protocol 22), published as `v9.1`, then
- * `plugin.effort` (Host feature `model-effort`), as `v9.2`.
+ * `plugin.effort` (Host feature `model-effort`), as `v9.2`, then an inlined subagent's own `model` (Host feature `subagent-model`),
+ * as `v9.3`.
  */
-const AGENT_MANIFEST_V9_REVISION = 2;
+const AGENT_MANIFEST_V9_REVISION = 3;
 
 function document(schema: z.ZodType, id: string, title: string): Record<string, unknown> {
   const { $schema: _, ...definition } = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<

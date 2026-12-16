@@ -413,6 +413,26 @@ export const HarnessEngineSchema = z
       .meta({ description: "The Runtime's plugins the agent declares (agent-folder/3): each with the tools left on and the hash of its files" }),
   })
   .meta({ id: "HarnessEngine" });
+/**
+ * `harness.model` (Host feature `agent-model`): the model the agent runs on, `<provider>/<model>`
+ * (the provider's id, then its model's id, which may itself hold `/`). A session opened on a
+ * version that names one starts with it as its own model (`Session.model`), when the provider is
+ * connected and lists the model; otherwise the Tenant's model applies. A later
+ * `PUT /v1/sessions/{id}/model` still chooses another.
+ */
+export const AGENT_MODEL_PATTERN = /^[A-Za-z0-9._-]+\/\S+$/;
+export const AGENT_MODEL_MAX_CHARS = 200;
+export const AgentModelSchema = z
+  .string()
+  .max(AGENT_MODEL_MAX_CHARS)
+  .regex(AGENT_MODEL_PATTERN, "model is <provider>/<model>, such as anthropic/claude-sonnet-4-5")
+  .meta({ description: "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5" });
+/** `harness.model` as a session's model choice: the provider before the first `/`, the model after. */
+export function agentModelChoice(value: string): { provider: string; model: string } | undefined {
+  if (value.length > AGENT_MODEL_MAX_CHARS || !AGENT_MODEL_PATTERN.test(value)) return undefined;
+  const slash = value.indexOf("/");
+  return { provider: value.slice(0, slash), model: value.slice(slash + 1) };
+}
 const harnessEngineField = HarnessEngineSchema.optional();
 /**
  * How hard the model reasons (Host feature `model-effort`): `effort` of an agent and of each
@@ -445,6 +465,10 @@ const agentManifestSchema = z
       requires: agentRequirementsSchema.optional(),
       engine: harnessEngineField,
       effort: effortField,
+      model: AgentModelSchema.optional().meta({
+        description:
+          "An agent used as a tool: the model it runs on, <provider>/<model> (Host feature subagent-model). Left out, it runs on its parent's model",
+      }),
       // Reserved for Functions, which are deferred: developer code the Runtime will run from
       // uploaded definition files (a `functions/` folder). Any value is refused below.
       functions: z.unknown().optional().meta({ description: "Reserved: Functions are not available yet" }),
@@ -2136,26 +2160,6 @@ export const HarnessMemorySchema = z.strictObject({
 });
 const harnessMemoryField = HarnessMemorySchema.optional()
   .meta({ description: "The Agent's memory: Markdown files under /memories it keeps across sessions" });
-/**
- * `harness.model` (Host feature `agent-model`): the model the agent runs on, `<provider>/<model>`
- * (the provider's id, then its model's id, which may itself hold `/`). A session opened on a
- * version that names one starts with it as its own model (`Session.model`), when the provider is
- * connected and lists the model; otherwise the Tenant's model applies. A later
- * `PUT /v1/sessions/{id}/model` still chooses another.
- */
-export const AGENT_MODEL_PATTERN = /^[A-Za-z0-9._-]+\/\S+$/;
-export const AGENT_MODEL_MAX_CHARS = 200;
-export const AgentModelSchema = z
-  .string()
-  .max(AGENT_MODEL_MAX_CHARS)
-  .regex(AGENT_MODEL_PATTERN, "model is <provider>/<model>, such as anthropic/claude-sonnet-4-5")
-  .meta({ description: "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5" });
-/** `harness.model` as a session's model choice: the provider before the first `/`, the model after. */
-export function agentModelChoice(value: string): { provider: string; model: string } | undefined {
-  if (value.length > AGENT_MODEL_MAX_CHARS || !AGENT_MODEL_PATTERN.test(value)) return undefined;
-  const slash = value.indexOf("/");
-  return { provider: value.slice(0, slash), model: value.slice(slash + 1) };
-}
 const harnessModelField = AgentModelSchema.optional();
 /**
  * `harness.roles` (Host feature `model-roles`): a model for each role a session may be
@@ -4120,11 +4124,40 @@ export const QueueFailedPayloadSchema = z
 export const QueueCancelledPayloadSchema = z
   .object({ queuedMessageIds: z.array(z.string()).min(1), reason: z.string().optional() })
   .passthrough();
+/** Where the model a session's turns call comes from (`SessionModelRecord.source`). */
+export const SESSION_MODEL_SOURCES = ["manifest", "role", "session", "tenant"] as const;
+/**
+ * Why a session's turns call the Tenant's model and not the one its manifest (`harness.model`) or
+ * its own choice (`PUT /v1/sessions/{id}/model`) names: that model's provider is not connected,
+ * its provider's catalog does not list it, or it is no `<provider>/<model>` the Tenant takes.
+ */
+export const SESSION_MODEL_FALLBACK_REASONS = ["provider_not_connected", "not_in_catalog", "invalid_model"] as const;
+/**
+ * The model a subagent that names its own (`model` on its manifest, Host feature `subagent-model`)
+ * runs on, on `subagent.started`: `source` `subagent` when its own is used, `inherit` when it runs on
+ * the agent's model in its place, with `reason` and the model `requested`. Absent for a subagent
+ * that names none: it runs on the agent's model.
+ */
+export const SubagentModelSchema = z
+  .object({
+    provider: z.string(),
+    model: z.string(),
+    source: z.enum(["subagent", "inherit"]),
+    reason: z.enum(SESSION_MODEL_FALLBACK_REASONS).optional(),
+    requested: z
+      .object({ provider: z.string(), model: z.string(), by: z.literal("subagent") })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type SubagentModel = z.infer<typeof SubagentModelSchema>;
 /** Lifecycle of an agent used as a tool. `agent.delegationId` is the parent call's invocation. */
 export const DelegationPayloadSchema = z
   .object({
     agent: AgentRefSchema.passthrough(),
     callId: z.string().optional(),
+    /** On `subagent.started`: the model of a subagent that names its own. */
+    model: SubagentModelSchema.optional(),
   })
   .passthrough();
 /** Context or prompt management injection during a turn. */
@@ -4578,14 +4611,6 @@ export const EngineDiagnosticPayloadSchema = z
   })
   .passthrough();
 
-/** Where the model a session's turns call comes from (`SessionModelRecord.source`). */
-export const SESSION_MODEL_SOURCES = ["manifest", "role", "session", "tenant"] as const;
-/**
- * Why a session's turns call the Tenant's model and not the one its manifest (`harness.model`) or
- * its own choice (`PUT /v1/sessions/{id}/model`) names: that model's provider is not connected,
- * its provider's catalog does not list it, or it is no `<provider>/<model>` the Tenant takes.
- */
-export const SESSION_MODEL_FALLBACK_REASONS = ["provider_not_connected", "not_in_catalog", "invalid_model"] as const;
 /**
  * The model a session's turns call, and why (`model` on `GET /v1/sessions/{id}`, and the
  * `session.model_changed` event): `source` `manifest` for the model its Agent's version names
