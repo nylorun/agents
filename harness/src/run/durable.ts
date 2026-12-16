@@ -459,7 +459,9 @@ export async function runDurable(options: {
       artifactReads: engineFeaturesOf((delegate.manifest as AgentManifest).engine, {
         computer: false,
       }).artifactsRead,
-      ...(options.agentModels?.[ref.path] === undefined ? {} : { model: options.agentModels[ref.path] }),
+      ...(options.agentModels?.[ref.path] === undefined
+        ? {}
+        : { model: options.agentModels[ref.path] }),
     }),
     // A flow agent used as a tool runs in its own linked session, like a flow's agent
     // step: the host starts it, and the effect settles when its turn ends.

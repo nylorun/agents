@@ -548,7 +548,10 @@ describe("agents used as tools, durable", () => {
     expect(await efforts("high", { effort: "low" })).toEqual({ root: "high", child: ["low"] });
     expect(await efforts()).toEqual({ root: null, child: [null] });
     // A child on its own model doesn't take its agent's effort.
-    expect(await efforts("high", { model: "openai/gpt-5" })).toEqual({ root: "high", child: [null] });
+    expect(await efforts("high", { model: "openai/gpt-5" })).toEqual({
+      root: "high",
+      child: [null],
+    });
   });
 
   it("journals children as namespaced effects and never repeats completed work", async () => {

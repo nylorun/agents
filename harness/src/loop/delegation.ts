@@ -173,7 +173,9 @@ export async function runDelegation(
                   files: {
                     ...options.files,
                     ...(child.model === undefined ? {} : { model: child.model }),
-                    ...(child.artifactReads === undefined ? {} : { artifactReads: child.artifactReads }),
+                    ...(child.artifactReads === undefined
+                      ? {}
+                      : { artifactReads: child.artifactReads }),
                   },
                 }),
             ...(options.info === undefined ? {} : { info: options.info }),
