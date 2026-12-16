@@ -4114,7 +4114,7 @@ export const DelegationPayloadSchema = z
 /** Context or prompt management injection during a turn. */
 export const ContextInjectedPayloadSchema = z
   .object({
-    kind: z.enum(["pinned", "message_context", "skills", "plan_reminder", "prompt_gc"]),
+    kind: z.enum(["pinned", "message_context", "skills", "plan_reminder", "prompt_gc", "agents_md"]),
     turnId: z.string().optional(),
     stepId: z.string().optional(),
     source: z.string().optional(),
@@ -5637,9 +5637,30 @@ const sessionViewBase = z
   })
   .strict();
 
-/** A sandbox tool call's answer (`POST …/sandbox/:tool`): its output, or why it failed. */
+/** An AGENTS.md file a sandbox call's folders brought (`AgentsMdFile`). */
+export const AgentsMdFileSchema = z
+  .object({
+    path: z.string(),
+    status: z.enum(["new", "updated", "removed"]),
+    sha256: z.string().optional(),
+    text: z.string().optional(),
+    bytes: z.number().int().nonnegative().optional(),
+    truncated: z.literal(true).optional(),
+  })
+  .strict();
+
+/**
+ * A sandbox tool call's answer (`POST …/sandbox/:tool`): its output, or why it failed. A call our
+ * engine makes in a run may also carry the AGENTS.md files its folders brought (`agentsMd`).
+ */
 export const SandboxToolOutcomeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("completed"), output: z.unknown() }).strict(),
+  z
+    .object({
+      kind: z.literal("completed"),
+      output: z.unknown(),
+      agentsMd: z.object({ files: z.array(AgentsMdFileSchema) }).strict().optional(),
+    })
+    .strict(),
   z
     .object({ kind: z.literal("failed"), code: z.string(), message: z.string() })
     .strict(),

@@ -14,6 +14,7 @@ import type { ToolResult } from "@nylorun/core/define";
 import { copyJson, freezeGraph } from "@nylorun/core/define";
 import { outputSchemaInstruction } from "@nylorun/core/engine";
 import { summaryPrompt } from "../compaction/index.js";
+import { agentsMdPrompt } from "../agents-md.js";
 import { maskedToolOutput, type PromptGcState } from "../compaction/mask.js";
 import { contextItemsOf } from "../step/step-context.js";
 import {
@@ -318,20 +319,37 @@ function projectEntry(
     const items = entry.results.map((result) =>
       projectToolResult(result, files, seenFiles, attachedMedia, readable, gc),
     );
-    if (attachedMedia.length === 0) return items;
+    // The AGENTS.md files the results brought, read right after them (masking leaves them be).
+    const instructions = agentsMdPrompt(
+      entry.results.flatMap((result) =>
+        result.kind === "completed" ? (result.agentsMd ?? []) : [],
+      ),
+    );
     return [
       ...items,
-      freezeItem({
-        kind: "message",
-        role: "user",
-        content: [textPart(FILES_MESSAGE_HEADER), ...attachedMedia],
-      }),
+      ...(attachedMedia.length === 0
+        ? []
+        : [
+            freezeItem({
+              kind: "message",
+              role: "user",
+              content: [textPart(FILES_MESSAGE_HEADER), ...attachedMedia],
+            }),
+          ]),
+      ...(instructions === undefined
+        ? []
+        : [freezeItem({ kind: "context", role: "user", content: [textPart(instructions)] })]),
     ];
   }
-  if (entry.kind === "compaction")
+  if (entry.kind === "compaction") {
+    const instructions = agentsMdPrompt(entry.agentsMd ?? []);
     return [
       freezeItem({ kind: "message", role: "user", content: [textPart(summaryPrompt(entry))] }),
+      ...(instructions === undefined
+        ? []
+        : [freezeItem({ kind: "context", role: "user", content: [textPart(instructions)] })]),
     ];
+  }
   return [];
 }
 

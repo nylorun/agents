@@ -55,6 +55,11 @@ export interface CompactionConfig {
   readonly maskMinToolChars: number;
   /** Minimum estimated token reduction required to commit a masking batch. */
   readonly maskMinSavingsTokens: number;
+  /**
+   * The bytes of AGENTS.md text a compaction carries word for word past its summary, newest
+   * first; the rest come back when the agent next works in their folders. 0 carries none.
+   */
+  readonly agentsMdBytes: number;
 }
 
 /** Compaction when the harness sets none. */
@@ -81,6 +86,7 @@ export const DEFAULT_COMPACTION_CONFIG: CompactionConfig = Object.freeze({
   maskKeepToolSteps: 6,
   maskMinToolChars: 600,
   maskMinSavingsTokens: 10_000,
+  agentsMdBytes: 65_536,
 });
 
 /** `set` over the defaults. */

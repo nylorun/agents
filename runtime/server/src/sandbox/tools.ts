@@ -10,6 +10,7 @@ import { SANDBOX_WORKSPACE, type SandboxToolName } from "@nylorun/core/define";
 import { DEFAULT_SANDBOX_TOOL_LIMITS, type SandboxToolLimits } from "@nylorun/harness";
 import type { ExecResult, SandboxHandle } from "./types.js";
 import { hostTuning } from "../tuning.js";
+import { discoverAgentsMd, type AgentsMdLimits } from "./agents-md.js";
 
 export type { SandboxToolOutcome };
 
@@ -73,6 +74,20 @@ const failed = (code: string, message: string): SandboxToolOutcome => ({
   message,
 });
 
+/** The operator's AGENTS.md limits (`harness.agentsMd*`). */
+export function agentsMdLimits(): AgentsMdLimits {
+  const tuning = hostTuning().harness;
+  return { fileBytes: tuning.agentsMdFileBytes, callBytes: tuning.agentsMdCallBytes, folders: tuning.agentsMdFolders };
+}
+
+/** The tools that change nothing, whose AGENTS.md lookup runs beside them. */
+const LOOKS_ONLY: ReadonlySet<SandboxToolName> = new Set(["read", "grep", "glob"]);
+
+/**
+ * Runs one sandbox tool. With `agentsMd` (our engine's call, naming the files its conversation
+ * holds), a completed outcome also carries the AGENTS.md files the call's folders bring
+ * (`./agents-md.ts`); a lookup that fails leaves the outcome as it is.
+ */
 export async function runSandboxTool(
   handle: SandboxHandle,
   name: SandboxToolName,
@@ -81,6 +96,27 @@ export async function runSandboxTool(
   report: (value: SandboxToolReport) => void,
   limits: SandboxToolLimits = DEFAULT_SANDBOX_TOOL_LIMITS,
   /** Variables every command gets: secret names set to the sentinel, plain values. */
+  environment?: Readonly<Record<string, string>>,
+  agentsMd?: { readonly known: Readonly<Record<string, string>> }
+): Promise<SandboxToolOutcome> {
+  const lookup = agentsMd && agentsMdLimits().callBytes > 0
+    ? () => discoverAgentsMd(handle, name, input, agentsMd.known, agentsMdLimits(), helperCommandTimeoutMs(), signal)
+    : undefined;
+  // A tool that changes nothing doesn't change what the lookup finds: both run at once.
+  const early = lookup && LOOKS_ONLY.has(name) ? lookup() : undefined;
+  const outcome = await runTool(handle, name, input, signal, report, limits, environment);
+  if (!lookup || outcome.kind !== "completed") return outcome;
+  const files = await (early ?? lookup());
+  return files.length > 0 ? { ...outcome, agentsMd: { files } } : outcome;
+}
+
+async function runTool(
+  handle: SandboxHandle,
+  name: SandboxToolName,
+  input: Record<string, any>,
+  signal: AbortSignal,
+  report: (value: SandboxToolReport) => void,
+  limits: SandboxToolLimits,
   environment?: Readonly<Record<string, string>>
 ): Promise<SandboxToolOutcome> {
   const lineOf = (line: string) => (line.length > limits.lineChars ? `${line.slice(0, limits.lineChars)}…` : line);

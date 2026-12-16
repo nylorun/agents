@@ -156,6 +156,20 @@ export async function callSandboxTool(
     request.toolName,
     request.input,
     signal,
-    limits
+    limits,
+    agentsMdOf(request.context)
   );
+}
+
+/**
+ * The AGENTS.md files our engine's conversation already holds, which it puts in a sandbox call's
+ * context (`agentsMd.known`): present only when the engine asks for the lookup.
+ */
+function agentsMdOf(context: Record<string, unknown> | undefined): { known: Record<string, string> } | undefined {
+  const value = context?.agentsMd as { known?: unknown } | undefined;
+  if (!value || typeof value !== "object" || !value.known || typeof value.known !== "object") return undefined;
+  const known: Record<string, string> = {};
+  for (const [path, sha256] of Object.entries(value.known as Record<string, unknown>))
+    if (typeof sha256 === "string") known[path] = sha256;
+  return { known };
 }

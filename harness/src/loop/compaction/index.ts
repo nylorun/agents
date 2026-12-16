@@ -5,6 +5,7 @@
  * The cut rules and the summary format are adapted from the compaction in pi's
  * `pi-agent-core` (MIT, Copyright (c) Earendil Works), rewritten for Nylorun's transcript.
  */
+import { carriedAgentsMd } from "../agents-md.js";
 import type {
   JsonObject,
   JsonValue,
@@ -321,6 +322,8 @@ export async function compact(
       (entry.event.kind === "user-message" || entry.event.kind === "interrupt"),
   );
   const tail = [...request, ...transcript.slice(cut)];
+  // The AGENTS.md files the summarized part held go on word for word, never into the summary.
+  const agentsMd = carriedAgentsMd(previous?.agentsMd, older, tail, config.agentsMdBytes);
   // The files the summarized part named stay readable by their reference lines (protocol 12),
   // kept at one entry per artifact id with its highest seen version.
   const files = dedupeFileLines([
@@ -469,6 +472,7 @@ export async function compact(
     tokensBefore,
     tokensAfter: keptTokens + Math.ceil(summary.length / config.charsPerToken),
     ...(files.length > 0 ? { files } : {}),
+    ...(agentsMd.length > 0 ? { agentsMd } : {}),
   };
   return Object.freeze([Object.freeze(entry), ...tail]);
 }

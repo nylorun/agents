@@ -1258,6 +1258,9 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `harness.helperCommandExcerptChars` | 120 | How much of such a command a failure quotes |
 | `harness.scrubMinChars` | 8 | The shortest credential value scrubbed from what a tool, command or model returns; every process that scrubs reads it |
 | `harness.execCommandChars` | 500 | How much of a command an `sandbox.command_completed` event keeps |
+| `harness.agentsMdFileBytes` | 32 KiB | The most of one AGENTS.md file in a session's workspace the model reads after a sandbox tool call; the rest is cut at a line |
+| `harness.agentsMdCallBytes` | 64 KiB | The most AGENTS.md text one sandbox tool call adds; the rest come at the agent's next call in those folders. `0` turns AGENTS.md off for the installation |
+| `harness.agentsMdFolders` | 32 | The most folders one sandbox tool call is looked up for: the workspace, a file tool's path, the words of a `bash` command that name a file or folder |
 | `harness.commandStreamBytes` | 4 MiB | The local sandbox backend: what it keeps of each of a command's output streams |
 | `harness.podRenewMs` | 5 min | How often a pod's engine renews its host and egress tokens |
 | `harness.podRenewEarlyMs` | 60 s | It renews before a call when its token expires sooner than this (0 allowed) |
@@ -1299,7 +1302,7 @@ each option left out is the engine's own default, listed with `createHarness` in
 | `engine.resendDelaysMs` | `[1000, 2000, 4000]` | The waits before each resend of a tool call whose gate hop lost its answer; the last repeats |
 | `engine.partialOutputChars` | 4000 | How much of a failed agent-as-tool's last output its parent sees |
 | `engine.flowValueChars` | 80 | How much of a value a flow's failure message quotes |
-| `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4) |
+| `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4), `agentsMdBytes` (65,536; the AGENTS.md text a compaction carries word for word, `0` none) |
 | `engine.sandboxTools` | `DEFAULT_SANDBOX_TOOL_LIMITS` | The `bash` timeouts and output, `read`, `grep` and `glob` counts |
 | `engine.mcpTools` | `DEFAULT_MCP_TOOL_CONFIG` | When MCP tools are deferred, and `tool_search`'s limits |
 | `engine.toolResults` | `DEFAULT_TOOL_RESULT_CONFIG` | Inline caps, previews (the smallest a stub keeps, `minPreviewBytes`, 64) and the step budget of tool results |

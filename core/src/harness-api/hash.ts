@@ -4,14 +4,22 @@ import type { EffectIntent } from "./messages.js";
 
 /**
  * What an effect's journal row must match on replay. A delegation's context carries only the
- * parent's tool call id, for its events; rows journaled before it existed still match.
+ * parent's tool call id, for its events; rows journaled before it existed still match. A sandbox
+ * call's `agentsMd` (the AGENTS.md files the conversation holds, for the Runtime's lookup) is a
+ * hint, not what the call is: rows journaled without it still match.
  */
 export function requestIdentity<T extends Pick<EffectIntent, "kind" | "context">>(
   request: T
 ): Omit<T, "context"> | T {
-  if (request.kind !== "delegation") return request;
-  const { context: _, ...identity } = request;
-  return identity;
+  if (request.kind === "delegation") {
+    const { context: _, ...identity } = request;
+    return identity;
+  }
+  if (request.context && typeof request.context === "object" && "agentsMd" in request.context) {
+    const { agentsMd: _, ...context } = request.context as Record<string, unknown>;
+    return { ...request, context };
+  }
+  return request;
 }
 
 /**
