@@ -308,6 +308,11 @@ export async function runDurable(options: {
               info: ctx.info,
               state: ctx.state.entries(),
               resume: ctx.resume,
+              // A sandbox call names the AGENTS.md files the conversation holds, for the
+              // Runtime's lookup after it (derived from the transcript, so a replay matches).
+              ...(tool.target?.kind === "sandbox" && ctx.agentsMd
+                ? { agentsMd: ctx.agentsMd }
+                : {}),
             },
             scoped(ref, ctx.invocationId),
             identityOf(agent, tool, args, ref),

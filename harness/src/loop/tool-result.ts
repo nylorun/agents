@@ -4,6 +4,7 @@ import type { SavedToolCall } from "../types/execution.js";
 import type { JsonValue } from "@nylorun/core/define";
 import type { ToolOutcome, ToolResult, ToolResultFile } from "@nylorun/core/define";
 import { copyJson } from "@nylorun/core/define";
+import { agentsMdOf } from "./agents-md.js";
 
 export function toolResult(
   call: SavedToolCall,
@@ -28,6 +29,7 @@ export function toolResult(
       kind: "completed",
       output: checked?.ok ? (checked.value as JsonValue) : outcome.output,
       ...(outcome.files?.length ? { files: outcome.files.map(fileOf) } : {}),
+      ...withAgentsMd(outcome.agentsMd),
     });
   }
   if (
@@ -60,4 +62,10 @@ function fileOf(file: ToolResultFile): ToolResultFile {
       "A tool result file needs a mediaType and a reference",
     );
   return { mediaType: file.mediaType, reference: file.reference };
+}
+
+/** The AGENTS.md files a sandbox call brought, which the model reads after its result. */
+function withAgentsMd(value: unknown): { agentsMd?: ReturnType<typeof agentsMdOf> } {
+  const files = agentsMdOf(value);
+  return files ? { agentsMd: files } : {};
 }

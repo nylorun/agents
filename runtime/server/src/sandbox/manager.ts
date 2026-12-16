@@ -69,6 +69,11 @@ import { hostTuning } from "../tuning.js";
 
 export type { SandboxRecord, SandboxRecords, SandboxState } from "./records.js";
 
+/** The AGENTS.md files our engine's conversation already holds: path to sha256. */
+export interface AgentsMdKnown {
+  readonly known: Readonly<Record<string, string>>;
+}
+
 export interface SandboxSessionRef {
   /** The session whose log records the sandbox's events: the owning session. */
   readonly id: string;
@@ -244,7 +249,8 @@ export class SandboxManager {
 
   /**
    * Runs sandbox operation `toolName` in the session's sandbox, held to `limits`: the harness's
-   * sandbox tool limits (`DEFAULT_SANDBOX_TOOL_LIMITS` when it names none).
+   * sandbox tool limits (`DEFAULT_SANDBOX_TOOL_LIMITS` when it names none). With `agentsMd`
+   * (our engine's call), a completed outcome also carries the AGENTS.md files the call brings.
    */
   async run(
     session: SandboxSessionRef,
@@ -252,13 +258,14 @@ export class SandboxManager {
     toolName: SandboxToolName,
     input: unknown,
     signal: AbortSignal,
-    limits: SandboxToolLimits = DEFAULT_SANDBOX_TOOL_LIMITS
+    limits: SandboxToolLimits = DEFAULT_SANDBOX_TOOL_LIMITS,
+    agentsMd?: AgentsMdKnown
   ): Promise<SandboxToolOutcome> {
     const prepared = await this.prepare(session, sandbox);
     if ("kind" in prepared) return prepared;
     const { live: entry, spec } = prepared;
     return this.inLane(entry, session.id, () =>
-      this.execute(entry, session, spec, toolName, input, signal, limits)
+      this.execute(entry, session, spec, toolName, input, signal, limits, agentsMd)
     );
   }
 
@@ -537,11 +544,12 @@ export class SandboxManager {
     toolName: SandboxToolName,
     input: unknown,
     signal: AbortSignal,
-    limits: SandboxToolLimits
+    limits: SandboxToolLimits,
+    agentsMd?: AgentsMdKnown
   ): Promise<SandboxToolOutcome> {
     if (signal.aborted) throw new Error("Turn cancelled");
     if (this.closing) throw new Error("Runtime is shutting down");
-    return this.executeOpen(live, session, spec, toolName, input, signal, limits);
+    return this.executeOpen(live, session, spec, toolName, input, signal, limits, agentsMd);
   }
 
   /**
@@ -580,7 +588,8 @@ export class SandboxManager {
     toolName: SandboxToolName,
     input: unknown,
     signal: AbortSignal,
-    limits: SandboxToolLimits
+    limits: SandboxToolLimits,
+    agentsMd?: AgentsMdKnown
   ): Promise<SandboxToolOutcome> {
     const handle = await this.started(live, session, spec);
     if ("kind" in handle) return handle;
@@ -596,7 +605,8 @@ export class SandboxManager {
           report = value;
         },
         limits,
-        session.environment
+        session.environment,
+        agentsMd
       );
       await this.options.emit(
         session.id,

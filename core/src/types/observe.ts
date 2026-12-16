@@ -283,7 +283,7 @@ export type ObserveEvent =
       readonly type: "context.injected";
       readonly turnId: string;
       readonly stepId?: string;
-      readonly kind: "pinned" | "message_context" | "skills" | "plan_reminder" | "prompt_gc";
+      readonly kind: "pinned" | "message_context" | "skills" | "plan_reminder" | "prompt_gc" | "agents_md";
       readonly source?: string;
       readonly count?: number;
       readonly bytes?: number;

@@ -176,6 +176,11 @@ interface ToolExecutionContextBase {
   readonly session: { readonly id: string };
   /** The agent this call belongs to: the root agent, or an agent used as a tool. */
   readonly agent?: AgentRef;
+  /**
+   * The AGENTS.md files already in this agent's conversation (path to sha256), which our engine
+   * gives a sandbox tool's call so the Runtime returns only new, changed or removed ones.
+   */
+  readonly agentsMd?: { readonly known: Readonly<Record<string, string>> };
   /** Live progress stub — emits an observation when a listener is present. */
   progress(message: string, data?: JsonObject): void;
   /** Durable wait: park for a human/app response. */
@@ -209,12 +214,31 @@ export type ToolResultFile = {
   readonly reference: JsonValue;
 };
 
+/**
+ * An AGENTS.md file in the session's workspace that applies to a folder a sandbox call touched,
+ * which the model reads right after the call's result: `new` the first time, `updated` when its
+ * bytes changed since (it replaces the earlier copy), `removed` when it is gone (no text).
+ * `sha256` is of the bytes read (the first `harness.agentsMdFileBytes` + 1); `text` is cleaned
+ * (block HTML comments and Unicode tag characters dropped) and cut at a line when `truncated`.
+ */
+export type AgentsMdFile = {
+  readonly path: string;
+  readonly status: "new" | "updated" | "removed";
+  readonly sha256?: string;
+  readonly text?: string;
+  /** The file's size on disk. */
+  readonly bytes?: number;
+  readonly truncated?: true;
+};
+
 export type ToolOutcome<Output = ToolContent> =
   | {
       readonly kind: "completed";
       readonly output: Output;
       /** Files the model sees beside the output. */
       readonly files?: readonly ToolResultFile[];
+      /** AGENTS.md files the call's folders brought (a sandbox tool's, our engine's). */
+      readonly agentsMd?: { readonly files: readonly AgentsMdFile[] };
       /**
        * The output is the Runtime's preview of a larger result it stored as an artifact, not
        * the tool's own, so the tool's output schema is not checked against it.
@@ -249,6 +273,8 @@ export type ToolResult =
       readonly output: ToolContent;
       /** The outcome's `files`, when it has any. */
       readonly files?: readonly ToolResultFile[];
+      /** The AGENTS.md files the model reads right after this result. */
+      readonly agentsMd?: readonly AgentsMdFile[];
     }
   | {
       readonly callId: string;

@@ -22750,7 +22750,8 @@
                   "message_context",
                   "skills",
                   "plan_reminder",
-                  "prompt_gc"
+                  "prompt_gc",
+                  "agents_md"
                 ]
               },
               "turnId": {
@@ -23571,7 +23572,56 @@
                   "completed"
                 ]
               },
-              "output": {}
+              "output": {},
+              "agentsMd": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "new",
+                            "updated",
+                            "removed"
+                          ]
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "files"
+                ],
+                "additionalProperties": false
+              }
             },
             "required": [
               "kind"

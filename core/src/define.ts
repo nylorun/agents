@@ -223,6 +223,7 @@ export type {
   ToolOutcome,
   ToolResult,
   ToolResultFile,
+  AgentsMdFile,
   ToolValidationFailureDetails,
   ToolEffects,
   ToolApproval,

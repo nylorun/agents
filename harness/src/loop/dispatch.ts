@@ -8,6 +8,7 @@ import { copyJson } from "@nylorun/core/define";
 import { createSessionStateBag } from "./initial-state.js";
 import type { Invocation } from "./invocation.js";
 import { toolResult } from "./tool-result.js";
+import { dedupeStepAgentsMd, knownAgentsMd } from "./agents-md.js";
 import { isWaitSignal, WaitSignal } from "./waits.js";
 import { INTERACTION_UNSUPPORTED, runDelegation } from "./delegation.js";
 import { execute } from "./run.js";
@@ -57,6 +58,9 @@ export async function dispatchPlan(invocation: Invocation): Promise<"paused" | u
     (call) => call.status === "pending" || call.status === "active",
   );
   const redelivering = plan.calls.some((call) => call.status === "active");
+  // The AGENTS.md files the conversation holds before this step's results: a sandbox call
+  // passes them on, so the Runtime returns only new, changed or removed ones.
+  const known = knownAgentsMd(invocation.state.transcript);
   if (pending.length) {
     invocation.state = {
       ...invocation.state,
@@ -152,6 +156,7 @@ export async function dispatchPlan(invocation: Invocation): Promise<"paused" | u
             ...(redelivering || call.status === "active" ? { redelivery: true } : {}),
             state: stateApi,
             session: { id: invocation.state.executionId },
+            agentsMd: { known },
             agent: invocation.delegated ?? {
               id: invocation.agent.id,
               path: invocation.agent.id,
@@ -369,9 +374,23 @@ export async function dispatchPlan(invocation: Invocation): Promise<"paused" | u
     ...plan.immediate,
     ...plan.calls.flatMap((call) => (call.result ? [call.result] : [])),
   ];
-  const ordered = plan.order.map((item) =>
-    results.find((result) => result.callId === item.callId && result.toolName === item.toolName)!,
+  const ordered = dedupeStepAgentsMd(
+    plan.order.map((item) =>
+      results.find((result) => result.callId === item.callId && result.toolName === item.toolName)!,
+    ),
   );
+  for (const result of ordered)
+    if (result.kind === "completed")
+      for (const file of result.agentsMd ?? [])
+        observe({
+          type: "context.injected",
+          turnId: plan.turnId,
+          stepId: plan.stepId,
+          kind: "agents_md",
+          source: file.path,
+          bytes: new TextEncoder().encode(file.text ?? "").byteLength,
+          summary: file.status,
+        });
   const { plan: _, ...rest } = invocation.state;
   invocation.state = {
     ...rest,

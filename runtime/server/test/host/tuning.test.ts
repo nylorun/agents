@@ -162,6 +162,9 @@ describe("the Host tuning schema", () => {
       helperCommandExcerptChars: 120,
       scrubMinChars: 8,
       execCommandChars: 500,
+      agentsMdFileBytes: 32 * 1024,
+      agentsMdCallBytes: 64 * 1024,
+      agentsMdFolders: 32,
       commandStreamBytes: 4 * 1024 * 1024,
     });
     expect(t.streams).toMatchObject({

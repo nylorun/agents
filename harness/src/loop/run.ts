@@ -1,4 +1,5 @@
 import { HostSuspension } from "./host-suspension.js";
+import { dedupeStepAgentsMd } from "./agents-md.js";
 import type { AgentDefinition } from "../definition/agent-definition.js";
 import type { ExecutionSnapshot } from "./step/runtime.js";
 import { HarnessError, isHarnessError } from "@nylorun/core/define";
@@ -490,10 +491,12 @@ async function finishInvocation(
           kind: "tool-results",
           turnId: plan.turnId,
           stepId: plan.stepId,
-          results: plan.order.map((item) =>
-            results.find(
-              (result) => result.callId === item.callId && result.toolName === item.toolName,
-            )!,
+          results: dedupeStepAgentsMd(
+            plan.order.map((item) =>
+              results.find(
+                (result) => result.callId === item.callId && result.toolName === item.toolName,
+              )!,
+            ),
           ),
         },
       ],
