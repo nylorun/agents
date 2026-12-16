@@ -279,6 +279,37 @@ export function spanOf(stored: LiveEvent, turn: TurnTrace, settings: SpanSetting
         status: row.type === "model.failed" ? errorStatus(text("errors", p.message)) : { code: STATUS.ok },
       };
     }
+    case "subagent.completed": {
+      // A subagent's run, as an agent invoked by the turn's: the settled row carries its window
+      // (`durationMs`, from its start) and the model it ran on, so the start makes no span.
+      const agent = (p.agent ?? {}) as { id?: string; path?: string };
+      const model = p.model as { provider?: string; model?: string; source?: string } | undefined;
+      const outcome = p.outcome as { kind?: string; code?: string; message?: string; output?: unknown } | undefined;
+      const failed = p.status === "failed" || p.status === "cancelled" || outcome?.kind === "failed";
+      const attributes = base
+        .str("gen_ai.operation.name", "invoke_agent")
+        .str("gen_ai.agent.id", agent.id)
+        .str("gen_ai.agent.name", agent.id)
+        .str("gen_ai.tool.call.id", p.callId)
+        .str("gen_ai.provider.name", model?.provider)
+        .str("gen_ai.request.model", model?.model)
+        .str("nylorun.agent.path", agent.path)
+        .str("nylorun.subagent.model_source", model?.source)
+        .str("nylorun.subagent.status", p.status)
+        .str("error.type", failed ? (outcome?.code ?? `subagent.${p.status ?? "failed"}`) : undefined)
+        .any(
+          "gen_ai.output.messages",
+          !failed && outcome?.output !== undefined && outcome.output !== null
+            ? content("outputs", [{ role: "assistant", parts: [textPart(outcome.output)] }])
+            : undefined,
+        );
+      return {
+        ...child(eventSpanOf(settings.key, row.sessionId, row.seq), agent.id ? `invoke_agent ${agent.id}` : "invoke_agent", SPAN_KIND.internal),
+        ...window(row.time, p.durationMs),
+        attributes: attributes.list,
+        status: failed ? errorStatus(text("errors", outcome?.message)) : { code: STATUS.ok },
+      };
+    }
     case "tool.completed":
     case "flow.stage_completed": {
       const node = row.type === "flow.stage_completed";

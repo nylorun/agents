@@ -226,7 +226,13 @@ export async function recordIntent(
       const settled = request.effectId.endsWith(":settled");
       const callId = (request.context as { callId?: unknown } | undefined)?.callId;
       // A subagent that names its own model: the one it runs on, and why when it is the agent's.
-      const model = settled || !request.agent ? undefined : await subagentModelRecordOf(t, s, request.agent.path);
+      // The settled point names it too, with how long the subagent ran from its start, so the
+      // turn's trace makes the subagent's span from that one row.
+      const model = request.agent ? await subagentModelRecordOf(t, s, request.agent.path) : undefined;
+      const started = settled
+        ? await t.get<StoredEffect>("effects", `${request.effectId.slice(0, -":settled".length)}:started`)
+        : undefined;
+      const durationMs = started?.startedAt ? Math.max(0, Date.parse(at) - Date.parse(started.startedAt)) : undefined;
       await t.event(
         s.id,
         s.activeTurnId,
@@ -236,6 +242,7 @@ export async function recordIntent(
           ...(typeof callId === "string" ? { callId } : {}),
           ...(request.input as object),
           ...(model ? { model } : {}),
+          ...(durationMs !== undefined && Number.isFinite(durationMs) ? { durationMs } : {}),
         },
         scope.writer
       );
