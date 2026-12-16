@@ -236,6 +236,7 @@ export function engineConfig(
     skillReadBytes: 1024,
     mcpTools: DEFAULT_MCP_TOOL_CONFIG,
     toolResults: DEFAULT_TOOL_RESULT_CONFIG,
+    programTools: { calls: 200, concurrentCalls: 8 },
     ...set,
   };
 }

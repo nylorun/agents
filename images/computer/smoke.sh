@@ -2,7 +2,8 @@
 # smoke.sh IMAGE: the computer agent as a computer's template runs it: /computer taken out of IMAGE
 # and mounted at /nylo/computer in a plain Debian image, with the variables the template sets. It
 # checks /ready without a ticket, a refused ticket, /v1/info and a command with a ticket signed
-# here (openssl, RSA 3072 and RS384), and that SIGTERM on Substrate leaves it serving.
+# here (openssl, RSA 3072 and RS384), a command that calls a tool from code with the `tools` CLI
+# (in the image only), and that SIGTERM on Substrate leaves it serving.
 # BINARY=path smoke.sh runs a built binary on this machine instead, without Docker.
 # Needs openssl 3 and curl. Exits non-zero on the first failure.
 set -euo pipefail
@@ -44,10 +45,11 @@ if [ -n "${BINARY:-}" ]; then
 else
   [ -n "$image" ] || { echo "usage: smoke.sh IMAGE (or BINARY=path smoke.sh)"; exit 2; }
   made=$(docker create "$image")
-  docker cp "$made:/computer" "$work/computer"
+  mkdir -p "$work/nylo"
+  for part in computer bin python node; do docker cp "$made:/$part" "$work/nylo/$part"; done
   docker rm "$made" >/dev/null
   container=$(docker run -d -p 127.0.0.1::8080 \
-    -v "$work/computer:/nylo/computer:ro" -v "$work/actor:/run/nylorun/actor:ro" \
+    -v "$work/nylo:/nylo:ro" -v "$work/actor:/run/nylorun/actor:ro" \
     -e NYLORUN_COMPUTER_PORT=8080 -e NYLORUN_COMPUTER_TICKET_KEY="$public" \
     -e NYLORUN_COMPUTER_NAME_FILE=/run/nylorun/actor/actor-name -e NYLORUN_SANDBOX_SUBSTRATE=1 \
     -e HOME=/harness/home --entrypoint /nylo/computer debian:bookworm-slim)
@@ -65,6 +67,14 @@ test "$(curl -s -o /dev/null -w '%{http_code}' -H "x-nylorun-ticket: $(ticket sb
 curl -fsS -H "x-nylorun-ticket: $good" "$url/v1/info" | grep -q "\"workspace\":\"$workspace\""
 answer=$(curl -fsS -H "x-nylorun-ticket: $good" -d '{"id":"smoke","command":"echo \"$HOME\"; test -n \"$SSL_CERT_FILE\" || echo no-trust","timeoutMs":10000,"waitMs":10000}' "$url/v1/exec")
 echo "$answer" | grep -q "\"stdout\":\"$workspace\\\\nno-trust\\\\n\"" || { echo "exec: $answer"; exit 1; }
+if [ -z "${BINARY:-}" ] || [ -x "$(dirname "$BINARY")/bin/tools" ]; then
+  # A program's tool call: listed in the running answer, answered, then the command ends with it.
+  answer=$(curl -fsS -H "x-nylorun-ticket: $good" -d '{"id":"tools","command":"tools call demo__echo","timeoutMs":20000,"waitMs":10000,"tools":true}' "$url/v1/exec")
+  echo "$answer" | grep -q '"calls":\[{"seq":1,"name":"demo__echo","input":{}}\]' || { echo "tools: $answer"; exit 1; }
+  curl -fsS -H "x-nylorun-ticket: $good" -d '{"output":{"echoed":true}}' "$url/v1/exec/tools/calls/1" | grep -q '"answered":true'
+  answer=$(curl -fsS -H "x-nylorun-ticket: $good" -d '{"waitMs":10000,"seen":1}' "$url/v1/exec/tools/attach")
+  echo "$answer" | grep -q '"stdout":"{\\"echoed\\":true}\\n"' || { echo "tools result: $answer"; exit 1; }
+fi
 stop
 sleep 1
 alive

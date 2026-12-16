@@ -111,6 +111,7 @@ describe("public API", () => {
         "DEFAULT_LOOP_CONFIG",
         "DEFAULT_MAX_RUNS",
         "DEFAULT_PARTIAL_OUTPUT_CHARS",
+        "DEFAULT_PROGRAM_TOOL_LIMITS",
         "DEFAULT_RESEND_DELAYS_MS",
         "DEFAULT_TRANSCRIPT_CACHE_MB",
         "compactionConfigOf",

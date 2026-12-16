@@ -237,6 +237,12 @@ export interface HarnessEngine {
   readonly outputs?: boolean;
   /** MCP tools deferred behind `tool_search` when their schemas pass the threshold. */
   readonly toolSearch?: boolean;
+  /**
+   * Programmatic tool calling (Host feature `programmatic-tools`): a `bash` command on a computer
+   * may call the agent's MCP tools from its code (`from nylo import tools`, `require("nylo")`,
+   * `tools call`), each call journaled and run like the model's.
+   */
+  readonly programmaticTools?: boolean;
   /** The `triggers` tool and its text: the root agent sets up its own triggers. */
   readonly triggers?: boolean;
   /** A block's wording replaced by the folder's text, by block name. */

@@ -278,6 +278,7 @@ without a sandbox (the core plugin `nylorun-files`; see [Files](../run/files.md)
 | -------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Shell and file tools | `engine.sandbox`: any of `bash`, `read`, `write`, `edit`, `grep`, `glob`. Needs a sandbox.   | Those tools and the sandbox text.                                                                   |
 | Tool search          | `engine.toolSearch`                                                                          | `tool_search` and `tool_call` when the agent's MCP tool schemas pass the deferral threshold.        |
+| Tools from code      | `engine.programmaticTools`. Needs a computer and `bash`; allowed in every format.             | Commands may call the agent's MCP tools from code, and the `programmatic_tools` text. See [Programmatic tool calling](programmatic-tools.md). |
 | Plan, connections    | `loop.plan`, `loop.connections`, `loop.ask`                                                  | `update_plan`, `request_connection`, `ask`, and their text. See [Loop settings](#loop-settings).    |
 | Skills               | `skills/`                                                                                    | `load_skill`, `read_skill_resource`, and the skills catalog.                                        |
 

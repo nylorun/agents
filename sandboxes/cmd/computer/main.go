@@ -29,6 +29,9 @@ func main() {
 		fmt.Println(computer.Version)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "tools" {
+		os.Exit(toolsCommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -74,8 +77,14 @@ func run() error {
 		Base:  computer.BaseEnv(computer.BaselineFrom(os.Environ()), cfg.Workspace),
 		Trust: trust,
 	}
+	// The tools clients ship beside the agent, in its image (/nylo/bin, /nylo/python, /nylo/node).
+	clients := ""
+	if self, err := os.Executable(); err == nil {
+		clients = filepath.Dir(self)
+	}
 	handler := computer.New(computer.Options{
 		Workspace: cfg.Workspace, HarnessRoot: cfg.HarnessRoot, Public: cfg.Public, Name: name, Runner: runner,
+		ClientsDir: clients,
 	})
 	listener, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(cfg.Port)))
 	if err != nil {

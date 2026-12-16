@@ -1316,6 +1316,7 @@ each option left out is the engine's own default, listed with `createHarness` in
 | `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4), `agentsMdBytes` (65,536; the AGENTS.md text a compaction carries word for word, `0` none) |
 | `engine.sandboxTools` | `DEFAULT_SANDBOX_TOOL_LIMITS` | The `bash` timeouts and output, `read`, `grep` and `glob` counts |
 | `engine.mcpTools` | `DEFAULT_MCP_TOOL_CONFIG` | When MCP tools are deferred, and `tool_search`'s limits |
+| `engine.programTools` | `calls` 200, `concurrentCalls` 8 | How many tool calls one command's program may make, and how many run at once ([programmatic tool calling](../build/programmatic-tools.md)) |
 | `engine.toolResults` | `DEFAULT_TOOL_RESULT_CONFIG` | Inline caps, previews (the smallest a stub keeps, `minPreviewBytes`, 64) and the step budget of tool results |
 
 ### The CLI

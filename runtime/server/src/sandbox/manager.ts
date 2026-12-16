@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
  * protocol 15) is written read-only, once per open handle: the harness decides which folders
  * and when, and gives their bytes; the manager only writes them (`skills.ts`).
  */
+import type { ProgramToolCalls } from "@nylorun/harness/api";
 import { posix } from "node:path";
 import type { EventPayload } from "@nylorun/core/contracts";
 import { SANDBOX_WORKSPACE, type SandboxManifest, type SandboxToolName } from "@nylorun/core/define";
@@ -259,13 +260,14 @@ export class SandboxManager {
     input: unknown,
     signal: AbortSignal,
     limits: SandboxToolLimits = DEFAULT_SANDBOX_TOOL_LIMITS,
-    agentsMd?: AgentsMdKnown
+    agentsMd?: AgentsMdKnown,
+    toolCalls?: ProgramToolCalls
   ): Promise<SandboxToolOutcome> {
     const prepared = await this.prepare(session, sandbox);
     if ("kind" in prepared) return prepared;
     const { live: entry, spec } = prepared;
     return this.inLane(entry, session.id, () =>
-      this.execute(entry, session, spec, toolName, input, signal, limits, agentsMd)
+      this.execute(entry, session, spec, toolName, input, signal, limits, agentsMd, toolCalls)
     );
   }
 
@@ -545,11 +547,12 @@ export class SandboxManager {
     input: unknown,
     signal: AbortSignal,
     limits: SandboxToolLimits,
-    agentsMd?: AgentsMdKnown
+    agentsMd?: AgentsMdKnown,
+    toolCalls?: ProgramToolCalls
   ): Promise<SandboxToolOutcome> {
     if (signal.aborted) throw new Error("Turn cancelled");
     if (this.closing) throw new Error("Runtime is shutting down");
-    return this.executeOpen(live, session, spec, toolName, input, signal, limits, agentsMd);
+    return this.executeOpen(live, session, spec, toolName, input, signal, limits, agentsMd, toolCalls);
   }
 
   /**
@@ -589,7 +592,8 @@ export class SandboxManager {
     input: unknown,
     signal: AbortSignal,
     limits: SandboxToolLimits,
-    agentsMd?: AgentsMdKnown
+    agentsMd?: AgentsMdKnown,
+    toolCalls?: ProgramToolCalls
   ): Promise<SandboxToolOutcome> {
     const handle = await this.started(live, session, spec);
     if ("kind" in handle) return handle;
@@ -606,7 +610,8 @@ export class SandboxManager {
         },
         limits,
         session.environment,
-        agentsMd
+        agentsMd,
+        toolCalls
       );
       await this.options.emit(
         session.id,

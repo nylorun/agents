@@ -81,9 +81,20 @@ export function engineToolsFor(
   connections = false,
   triggers = false,
   ask = false,
+  computer = false,
 ): EngineTools {
   if (!hasPersonStartedSkills(agent))
-    return engineProjection(agent, runsOn, options, memory, plan, connections, triggers, ask);
+    return engineProjection(
+      agent,
+      runsOn,
+      options,
+      memory,
+      plan,
+      connections,
+      triggers,
+      ask,
+      computer,
+    );
   const projected = engineProjection(
     withPersonStartedSkills(agent, undefined),
     runsOn,
@@ -93,6 +104,7 @@ export function engineToolsFor(
     connections,
     triggers,
     ask,
+    computer,
   );
   return { ...projected, tools: stableSkillTools(agent, projected.tools) };
 }

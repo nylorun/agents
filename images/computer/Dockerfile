@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# ghcr.io/nylorun/computer: the computer agent, one static file at /computer.
+# ghcr.io/nylorun/computer: the computer agent, one static file at /computer, and the clients
+# commands call the agent's tools with (/bin/tools, /python/nylo, /node/nylo).
 # A computer's template mounts this image at /nylo, as an image volume, and runs /nylo/computer in
 # the Agent's own image (any Linux image with /bin/sh). It is versioned by its protocol, not with
 # the Runtime: a new tag is a new template for new computers only. Build from the monorepo root:
@@ -23,4 +24,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM scratch
 COPY --from=build --chmod=0755 /out/computer /computer
+COPY --chmod=0755 images/computer/clients/bin/ /bin/
+COPY images/computer/clients/python/ /python/
+COPY images/computer/clients/node/ /node/
 ENTRYPOINT ["/computer"]

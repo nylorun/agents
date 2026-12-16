@@ -145,7 +145,33 @@ export interface HarnessExecutors {
 /** What core's `execute` answer says of a tool call beside running it. */
 export interface ToolCallContext {
   readonly traceparent?: string;
+  /**
+   * A `bash` call of an agent that calls tools from code, on a computer: the command may call the
+   * agent's tools, and each call its program makes is answered here (programmatic tool calling).
+   */
+  readonly toolCalls?: ProgramToolCalls;
 }
+
+/**
+ * One tool call a command's program made: by the name the model knows the tool by (`name`), or by
+ * its identity (`server`, and `tool`, its name on that server). `seq` counts the command's calls
+ * from 1.
+ */
+export interface ProgramToolCall {
+  readonly seq: number;
+  readonly name?: string;
+  readonly server?: string;
+  readonly tool?: string;
+  readonly input: Record<string, unknown>;
+}
+
+/** What a program's call gets: the tool's output, or why it failed. */
+export type ProgramToolAnswer =
+  | { readonly output: unknown }
+  | { readonly error: { readonly code: string; readonly message: string } };
+
+/** Answers each tool call a command's program makes. Never rejects. */
+export type ProgramToolCalls = (call: ProgramToolCall) => Promise<ProgramToolAnswer>;
 
 /** Records a session's MCP discovery in core (`session.mcp`). */
 export type McpRecorder = (

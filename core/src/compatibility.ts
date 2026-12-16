@@ -472,6 +472,17 @@ export const OPTIONAL_HOST_FEATURES = [
    * model, and `subagent.started` says why (`model`). Left out, a subagent runs on the agent's model.
    */
   "subagent-model",
+  /**
+   * Programmatic tool calling: an agent that declares `programmaticTools` (`harness.engine`, v9
+   * `runtime.harness`, `engine:` in a folder) may call its MCP tools from the code a `bash`
+   * command runs on a computer (the computer agent 1.1's tools bridge: `from nylo import tools`,
+   * `require("nylo")`, `tools call`). Each call is journaled as an effect nested in the command's,
+   * under the same tool policy and Tool Gate; a call the policy would hold for a person fails in
+   * the program (`tool.needs_approval`). `tool.started` and `tool.completed` name the command's
+   * call as `caller` (`{kind: "code", callId}`). Operators set the limits per command
+   * (`engine.programTools`: `calls`, `concurrentCalls`).
+   */
+  "programmatic-tools",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

@@ -2,6 +2,7 @@
  * Backend contract for Runtime-owned sandboxes. Only files under `adapters/sandbox/` implement it
  * and import a substrate SDK; everything else in the Runtime talks to this interface.
  */
+import type { ProgramToolCalls } from "@nylorun/harness/api";
 import type { SandboxNetworkPreset } from "@nylorun/core/define";
 
 /**
@@ -51,6 +52,11 @@ export interface ExecRequest {
    * proxy and trust variables win over them.
    */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The command may call the agent's tools from its code, each call answered here: a computer
+   * backend serves them (programmatic tool calling); every other backend ignores it.
+   */
+  readonly toolCalls?: ProgramToolCalls;
 }
 
 export interface ExecResult {

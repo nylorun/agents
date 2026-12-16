@@ -124,6 +124,7 @@ export function folderPluginEdit(input: {
     ...(typeof data.harness === "string" ? { id: data.harness } : {}),
     ...(Object.keys(loop).length === 0 ? {} : { loop }),
     ...(typeof engine.toolSearch === "boolean" ? { toolSearch: engine.toolSearch } : {}),
+    ...(typeof engine.programmaticTools === "boolean" ? { programmaticTools: engine.programmaticTools } : {}),
   };
   const roles = isObject(data.roles) ? data.roles : undefined;
   let runtimeJson = input.runtimeJson;

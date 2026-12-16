@@ -25,6 +25,7 @@ import {
   MEMORY_DATA_RULE,
   MEMORY_READ_ONLY_DATA_RULE,
   PLAN_TEXT,
+  PROGRAMMATIC_TOOLS_TEXT,
   SKILLS_USAGE,
   TRIGGERS_TEXT,
   WAKE_TEXT,
@@ -115,7 +116,9 @@ export function pluginNamesOf(engine: Pick<NonNullable<AgentManifest["engine"]>,
  * (`harness.loop.connections`). An agent whose own tools name one of them keeps its own.
  * `triggers` offers the `triggers` tool and its text: true for the session's root agent when
  * the version declares `harness.engine.triggers` (`turn.start.agent.triggers`). What the agent
- * declares (`agent.engine`) decides the rest; a block it replaces is in its words.
+ * declares (`agent.engine`) decides the rest; a block it replaces is in its words. `computer`
+ * says the session's sandbox is a computer, whose commands may call the agent's MCP tools from
+ * code when it declares `engine.programmaticTools` and has `bash`.
  */
 export function engineProjection(
   agent: Pick<AgentManifest, "skills" | "tools" | "engine">,
@@ -126,9 +129,10 @@ export function engineProjection(
   connections = false,
   triggers = false,
   ask = false,
+  computer = false,
 ): EngineProjection {
   if (agent.engine?.plugins !== undefined)
-    return pluginProjection(agent, agent.engine.plugins, runsOn, options, memory, plan, connections, triggers, ask);
+    return pluginProjection(agent, agent.engine.plugins, runsOn, options, memory, plan, connections, triggers, ask, computer);
   const skills = Object.values(agent.skills ?? {});
   const workspace = runsOn?.sandbox?.workspace;
   const features = engineFeaturesOf(agent.engine, { computer: workspace !== undefined });
@@ -149,6 +153,10 @@ export function engineProjection(
       use("skill_folder");
       const own = replaced.skill_folder;
       instructions.push(own === undefined ? skillFolderNote(skills) : `${own}\n${skillFolderNote(skills)}`);
+    }
+    if (computer && agent.engine?.programmaticTools === true && features.sandbox.includes("bash")) {
+      use("programmatic_tools");
+      instructions.push(text("programmatic_tools", PROGRAMMATIC_TOOLS_TEXT));
     }
   }
   // The files notes: sharing, and reading records and inputs.
@@ -242,6 +250,7 @@ function pluginProjection(
   connections: boolean,
   triggers: boolean,
   ask: boolean,
+  computer: boolean,
 ): EngineProjection {
   // The core plugins are every agent's, declared or not (protocol 22).
   const declared = withCorePlugins(declaredByAgent);
@@ -302,6 +311,10 @@ function pluginProjection(
     );
   }
   if (sections.length > 0) instructions.push([RUNTIME_SERVER_HEADING, ...sections].join("\n\n"));
+  if (computer && agent.engine?.programmaticTools === true && sandbox.includes("bash")) {
+    use("programmatic_tools");
+    instructions.push(PROGRAMMATIC_TOOLS_TEXT);
+  }
 
   const named = (tool: EngineTool): EngineTool => ({ ...tool, name: runtimeToolName(tool.name), effectName: tool.name });
   const skillManifests = [

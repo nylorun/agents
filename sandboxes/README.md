@@ -173,6 +173,15 @@ not with the Runtime.
   `PATH`, `LANG`, `TZ` and `LC_*`, then `HOME=/workspace`, then the request's `env`, then the trust
   variables. Each stream keeps its first 4 MiB and notes `… [N bytes dropped]`. A timeout kills the
   group with SIGKILL (124), a cancel too (130); a result is kept 10 minutes.
+- **Tools from code** (agent 1.1): `POST /v1/exec` with `tools: true` gives the command a token and
+  a loopback bridge, `NYLO_TOOLS_URL` and `NYLO_TOOLS_TOKEN`, with the clients beside the agent on
+  `PATH` (`/nylo/bin/tools`, last), `PYTHONPATH` (`/nylo/python`) and `NODE_PATH` (`/nylo/node`).
+  A program's `POST /call` waits at the bridge; start and attach take `seen` (the last call the
+  harness took), and a running answer lists the calls after it (`calls`), answering early when one
+  arrives. `POST /v1/exec/{id}/calls/{seq}` delivers `{output}` or `{error}` (404 `unknown_call`).
+  When the command ends, its waiting calls fail (`command_ended`) and its token stops working.
+  `computer tools call NAME [JSON]` is the CLI client. See
+  [Programmatic tool calling](../docs/build/programmatic-tools.md).
 - **Trust:** with `NYLORUN_SANDBOX_EGRESS_CA_FILE` readable, the agent writes the image's CA bundle
   (the first of `/etc/ssl/certs/ca-certificates.crt` and the other usual paths) and that CA to
   `/tmp/nylorun-trust.pem` (`NYLORUN_COMPUTER_TRUST_FILE`), and points `SSL_CERT_FILE`,

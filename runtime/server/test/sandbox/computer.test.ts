@@ -323,3 +323,52 @@ describe("the disk measure before an idle suspend", () => {
     expect(diskBytesOf("du: cannot access '/workspace': No such file or directory\n")).toBeUndefined();
   });
 });
+
+describe("a command's tool calls from code on a computer", () => {
+  it("are taken from running answers after seen, answered, and their answers posted", async () => {
+    const posted: { path: string; body: unknown }[] = [];
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
+        posted.push({ path: request.url ?? "", body });
+        const send = (value: unknown) => {
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify(value));
+        };
+        if (request.url === "/v1/exec")
+          return send({ state: "running", calls: [{ seq: 1, name: "billing__refund", input: { charge: "ch_1" } }] });
+        if (request.url === "/v1/exec/" + String(posted[0]!.body.id) + "/calls/1") return send({ answered: true });
+        // The attach: once the answer is in, the command ends with it.
+        if (!posted.some((item) => item.path.endsWith("/calls/1")))
+          return send({ state: "running", calls: [{ seq: 1, name: "billing__refund", input: { charge: "ch_1" } }] });
+        return send({ state: "done", result: { exitCode: 0, stdout: "refunded", stderr: "", killed: false, timedOut: false } });
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const backend = computerBackend({ open: async () => ({ url, ticket: "t", expiresAt: Date.now() + 600_000 }) });
+    const handle = await backend.open({ key: "k", cpus: 1, memoryMiB: 512, network: { preset: "none", hosts: [], suffixes: [] } });
+    const asked: unknown[] = [];
+    const result = await handle.exec(
+      {
+        command: "python3 run.py",
+        cwd: "/workspace",
+        timeoutMs: 10_000,
+        toolCalls: async (call) => {
+          asked.push(call);
+          return { output: { refunded: call.input.charge } };
+        },
+      },
+      new AbortController().signal,
+    );
+    expect(result.stdout).toBe("refunded");
+    // Each call is answered once, though the attach before its answer listed it again.
+    expect(asked).toEqual([{ seq: 1, name: "billing__refund", input: { charge: "ch_1" } }]);
+    expect(posted[0]!.body).toMatchObject({ tools: true, seen: 0 });
+    expect(posted.find((item) => item.path.endsWith("/calls/1"))!.body).toEqual({ output: { refunded: "ch_1" } });
+    expect(posted.filter((item) => item.path.endsWith("/attach")).every((item) => item.body.seen === 1)).toBe(true);
+  });
+});

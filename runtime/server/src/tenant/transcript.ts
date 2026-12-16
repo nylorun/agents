@@ -19,11 +19,24 @@ export type ToolCallKind = (typeof TOOL_CALL_KINDS)[number];
 /** The model's tool call id and the harness invocation, for tool effects. */
 export function toolIds(
   context: unknown
-): { callId: string; invocationId: string } | Record<string, never> {
-  const c = context as { callId?: unknown; invocationId?: unknown } | null;
-  return typeof c?.callId === "string" && typeof c.invocationId === "string"
-    ? { callId: c.callId, invocationId: c.invocationId }
-    : {};
+): { callId: string; invocationId: string; caller?: ToolCaller } | Record<string, never> {
+  const c = context as { callId?: unknown; invocationId?: unknown; caller?: unknown } | null;
+  if (typeof c?.callId !== "string" || typeof c.invocationId !== "string") return {};
+  const caller = c.caller as { kind?: unknown; callId?: unknown } | undefined;
+  return {
+    callId: c.callId,
+    invocationId: c.invocationId,
+    // A call a command's code made names that command's call (programmatic tool calling).
+    ...(caller?.kind === "code" && typeof caller.callId === "string"
+      ? { caller: { kind: "code" as const, callId: caller.callId } }
+      : {}),
+  };
+}
+
+/** Who made a tool call other than the model: a command's code, by the command's call id. */
+export interface ToolCaller {
+  readonly kind: "code";
+  readonly callId: string;
 }
 
 const agentOf = (request: HostEffect) =>

@@ -94,11 +94,13 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * `format: agent-folder/4` and a subagent file's keys, as `agent-md.6.json`, then the
  * core plugin `nylorun-files` (protocol 22), as `agent-md.7.json`, as did `agent-plugin-md.json`, as
  * `agent-plugin-md.1.json`, then `effort` (Host feature `model-effort`), as `agent-md.8.json` and
- * `agent-plugin-md.2.json`;
+ * `agent-plugin-md.2.json`, then `engine.programmaticTools` (Host feature `programmatic-tools`), as
+ * `agent-md.9.json`, and the agent plugin folder's `runtime.json` its harness's
+ * `programmaticTools`, as `agent-plugin-runtime.1.json`;
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
  * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 8, runtime: 2, "agent-plugin-md": 2 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 2, "agent-plugin-md": 2, "agent-plugin-runtime": 1 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {
@@ -195,7 +197,7 @@ function agentMd(): Json {
     engine: {
       type: "object",
       description:
-        "agent-folder/2: the engine features the agent uses, and nothing else is added: sandbox (the sandbox tools), artifacts (ignored since protocol 22: every agent has the files tools), outputs (ignored since protocol 22), toolSearch (MCP tools deferred past the threshold), triggers (the triggers tool, the root agent's), instructions (a block's wording, from a file under engine/)",
+        "agent-folder/2: the engine features the agent uses, and nothing else is added: sandbox (the sandbox tools), artifacts (ignored since protocol 22: every agent has the files tools), outputs (ignored since protocol 22), toolSearch (MCP tools deferred past the threshold), programmaticTools (code calls the MCP tools, on a computer), triggers (the triggers tool, the root agent's), instructions (a block's wording, from a file under engine/)",
       properties: {
         sandbox: {
           type: "array",
@@ -215,6 +217,10 @@ function agentMd(): Json {
         toolSearch: {
           type: "boolean",
           description: "Defer the MCP tools behind tool_search when their schemas pass the threshold; a server's own deferred applies either way",
+        },
+        programmaticTools: {
+          type: "boolean",
+          description: "Programmatic tool calling: a bash command on a computer may call the agent's MCP tools from its code",
         },
         triggers: {
           type: "boolean",

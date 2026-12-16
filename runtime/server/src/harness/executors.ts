@@ -75,7 +75,9 @@ export function harnessExecutors(options: HarnessExecutorsOptions): HarnessExecu
           traceparent ? { ...routing, environment: { ...routing.environment, TRACEPARENT: traceparent } } : routing,
           effect,
           signal,
-          sandboxTools
+          sandboxTools,
+          // A computer serves a command's tool calls; another backend has no bridge.
+          run.start.routing.sandbox?.computer === true ? call?.toolCalls : undefined
         );
       if (effect.target?.kind !== "mcp")
         throw new Error(`This harness runs no ${effect.target?.kind ?? "untargeted"} call of '${effect.toolName ?? ""}'`);

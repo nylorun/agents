@@ -15,6 +15,14 @@
  * A tool call whose gate hop lost its answer (`executors.resends`) is sent again with the same
  * key: the harness waits a moment and asks core again with the same intent, and core
  * counts the send, answering `execute` again or the call's outcome once it reached its cap.
+ *
+ * Programmatic tool calling: a `bash` call of an agent that calls tools from code
+ * (`engine.programmaticTools`), on a computer, may call the agent's MCP tools from its program.
+ * Each such call is resolved here as an effect of its own, nested in the command's
+ * (`<effectId>/c<seq>`): core journals it under the same tool policy, the Tool Gate runs it, and
+ * its events name the command's call as their `caller`. The program gets the tool's whole result;
+ * the record keeps it shaped. A call the policy would hold for a person fails in the program
+ * (`tool.needs_approval`), and the model can make it directly.
  */
 import { startedSkillsOf, withPersonStartedSkills } from "../tools/person-started.js";
 import {
@@ -29,7 +37,7 @@ import {
   type ResultOf,
 } from "@nylorun/core/harness-api";
 import type { DurableHost, EffectResolution, HostEffect } from "../run/durable.js";
-import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
+import { delegatesOf, schemaFromJSON, type AgentManifest } from "@nylorun/core/define";
 import { engineFeaturesOf } from "@nylorun/core/engine";
 import { isFileTool, runFileTool } from "../tools/files.js";
 import { mediaReadOf, runMediaRead } from "../tools/read-media.js";
@@ -50,7 +58,13 @@ import { isPlanTool, runPlanTool } from "../tools/plan.js";
 import { isConnectionTool, runConnectionTool } from "../tools/connection.js";
 import { isAskTool, runAskTool } from "../tools/ask.js";
 import { runAbortKind } from "./abort.js";
-import type { HarnessExecutors, HarnessRun } from "./executors.js";
+import type {
+  HarnessExecutors,
+  HarnessRun,
+  ProgramToolAnswer,
+  ProgramToolCall,
+  ProgramToolCalls,
+} from "./executors.js";
 import type { LoopConfig } from "../loop/config.js";
 
 /**
@@ -61,7 +75,21 @@ export interface EngineConfig extends EngineToolOptions {
   readonly loop: LoopConfig;
   /** The waits before each resend; the last repeats for every resend after. */
   readonly resendDelaysMs: readonly number[];
+  /** How many tool calls one command's program may make, and how many may run at once. */
+  readonly programTools: ProgramToolLimits;
 }
+
+/** The limits of a command's tool calls from code (host tuning `engine.programTools`). */
+export interface ProgramToolLimits {
+  readonly calls: number;
+  readonly concurrentCalls: number;
+}
+
+/** The defaults of `ProgramToolLimits`. */
+export const DEFAULT_PROGRAM_TOOL_LIMITS: ProgramToolLimits = Object.freeze({
+  calls: 200,
+  concurrentCalls: 8,
+});
 
 /**
  * The host of one run. A `harness` tool call is one of our engine's own tools, run here: the skill
@@ -101,6 +129,7 @@ export function apiHost(
     effect: HostEffect,
     requestHash: string,
     traceparent: string | undefined,
+    keep?: (value: unknown) => void,
   ): Promise<EffectResolution> => {
     const model = effect.kind === "model";
     for (let resent = 0; ; resent += 1) {
@@ -111,7 +140,11 @@ export function apiHost(
             ? await engineTool(effect)
             : ((await mounted(effect)) ??
               (await media(effect)) ??
-              (await executors.tool(effect, signal, run, traceparent ? { traceparent } : {})));
+              (await executors.tool(effect, signal, run, {
+                ...(traceparent ? { traceparent } : {}),
+                ...(programmatic(effect) ? { toolCalls: programCalls(effect) } : {}),
+              })));
+        keep?.(value);
         const outcome = model ? value : await shape(effect, value);
         const answer = await ask("effect.outcome", {
           runId,
@@ -189,6 +222,128 @@ export function apiHost(
       budget.count(effect, fitted);
       return fitted;
     });
+  };
+
+  /**
+   * Whether `effect` is a command whose program may call its agent's tools: a `bash` call of an
+   * agent that declares `engine.programmaticTools`, in a session whose sandbox is a computer.
+   */
+  const programmatic = (effect: HostEffect): boolean => {
+    if (effect.kind !== "tool" || effect.target?.kind !== "sandbox" || effect.toolName !== "bash")
+      return false;
+    if (run.start.routing?.sandbox?.computer !== true) return false;
+    const root = run.start.manifest as AgentManifest | undefined;
+    if (!root || typeof root !== "object") return false;
+    return agentOf(root, effect).engine?.programmaticTools === true;
+  };
+
+  /** Answers the tool calls of `parent`'s program, within the limits of one command. */
+  const programCalls = (parent: HostEffect): ProgramToolCalls => {
+    const { calls, concurrentCalls } = engine.programTools ?? DEFAULT_PROGRAM_TOOL_LIMITS;
+    let made = 0;
+    let running = 0;
+    const waiting: (() => void)[] = [];
+    return async (call) => {
+      made += 1;
+      if (made > calls)
+        return failedCall(
+          "tool.call_limit",
+          `One command may make at most ${calls} tool calls; this was call ${made}. Split the work across commands.`,
+        );
+      while (running >= concurrentCalls)
+        await new Promise<void>((resolve) => waiting.push(resolve));
+      running += 1;
+      try {
+        return await programCall(parent, call);
+      } catch (error) {
+        if (signal.aborted) return failedCall("tool.cancelled", "The turn stopped");
+        return failedCall("tool.failed", error instanceof Error ? error.message : String(error));
+      } finally {
+        running -= 1;
+        waiting.shift()?.();
+      }
+    };
+  };
+
+  /** One call of `parent`'s program, resolved as an effect nested in `parent`'s. */
+  const programCall = async (
+    parent: HostEffect,
+    call: ProgramToolCall,
+  ): Promise<ProgramToolAnswer> => {
+    const rootId = (run.start.manifest as AgentManifest).id;
+    const agentId = parent.agent?.id ?? rootId;
+    const tool = mcp?.tools.find(
+      (candidate) =>
+        (candidate.agentId ?? rootId) === agentId &&
+        candidate.target?.kind === "mcp" &&
+        (call.name !== undefined
+          ? candidate.name === call.name
+          : candidate.target.server === call.server && candidate.target.tool === call.tool),
+    );
+    const named = call.name ?? `${call.server ?? ""}.${call.tool ?? ""}`;
+    if (!tool)
+      return failedCall(
+        "tool.unknown",
+        `This agent has no MCP tool '${named}'. Code calls the agent's MCP tools, by the name the model knows them by.`,
+      );
+    const checked = schemaFromJSON(tool.inputSchema).validate(call.input ?? {});
+    if (!checked.ok)
+      return failedCall(
+        "tool.invalid-arguments",
+        `The input does not match the inputSchema of '${tool.name}': ${checked.issues
+          .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+          .join("; ")}`,
+      );
+    const context = parent.context as {
+      executionId?: unknown;
+      turnId?: unknown;
+      callId?: unknown;
+      invocationId?: unknown;
+      idempotencyKey?: unknown;
+      info?: unknown;
+    };
+    const suffix = `/c${call.seq}`;
+    const effect: HostEffect = JSON.parse(
+      JSON.stringify({
+        effectId: `${parent.effectId}${suffix}`,
+        sessionId: parent.sessionId,
+        turnId: parent.turnId,
+        agentId: parent.agentId,
+        manifestHash: parent.manifestHash,
+        kind: "tool",
+        input: checked.value,
+        // No stepId: a call from code is no model step's, and shares no step's budget.
+        context: {
+          executionId: context.executionId,
+          turnId: context.turnId,
+          ...(typeof context.callId === "string" ? { callId: `${context.callId}${suffix}` } : {}),
+          invocationId: context.invocationId,
+          ...(typeof context.idempotencyKey === "string"
+            ? { idempotencyKey: `${context.idempotencyKey}${suffix}` }
+            : {}),
+          info: context.info,
+          caller: {
+            kind: "code",
+            ...(typeof context.callId === "string" ? { callId: context.callId } : {}),
+          },
+        },
+        toolName: tool.name,
+        target: tool.target,
+        ...(parent.agent ? { agent: parent.agent } : {}),
+      }),
+    );
+    let raw: unknown;
+    let kept = false;
+    const resolution = await resolve(effect, (value) => {
+      raw = value;
+      kept = true;
+    });
+    if (resolution.status !== "completed")
+      return failedCall(
+        "tool.needs_approval",
+        `'${tool.name}' needs a person's approval, which a call from code can't wait for. Call it directly.`,
+      );
+    return answerOf(kept ? raw : resolution.outcome.value);
   };
 
   /** Whether the call's agent (the root, or the agent used as a tool) has `read_result`. */
@@ -304,24 +459,47 @@ export function apiHost(
     });
   };
 
-  return {
-    async resolveEffect(effect) {
-      if (signal.aborted) throw signal.reason;
-      const requestHash = effectRequestHash(effect);
-      const known = recorded.get(effect.effectId);
-      if (known) {
-        if (known.requestHash !== requestHash)
-          throw new HarnessApiError("effect_drift", "Effect identity request drift");
-        // A replayed result took its share of its step's budget.
-        budget.count(effect, known.outcome.value);
-        return { status: "completed", outcome: known.outcome };
-      }
-      const answer = await ask("effect.intent", { runId, effect: intentOf(effect), requestHash });
-      if (answer.status === "execute") return execute(effect, requestHash, answer.traceparent);
-      if (answer.status === "completed") budget.count(effect, answer.outcome.value);
-      return answer;
-    },
+  const resolve = async (
+    effect: HostEffect,
+    keep?: (value: unknown) => void,
+  ): Promise<EffectResolution> => {
+    if (signal.aborted) throw signal.reason;
+    const requestHash = effectRequestHash(effect);
+    const known = recorded.get(effect.effectId);
+    if (known) {
+      if (known.requestHash !== requestHash)
+        throw new HarnessApiError("effect_drift", "Effect identity request drift");
+      // A replayed result took its share of its step's budget.
+      budget.count(effect, known.outcome.value);
+      return { status: "completed", outcome: known.outcome };
+    }
+    const answer = await ask("effect.intent", { runId, effect: intentOf(effect), requestHash });
+    if (answer.status === "execute") return execute(effect, requestHash, answer.traceparent, keep);
+    if (answer.status === "completed") budget.count(effect, answer.outcome.value);
+    return answer;
   };
+
+  return {
+    resolveEffect: (effect) => resolve(effect),
+  };
+}
+
+/** A program's call that failed. */
+function failedCall(code: string, message: string): ProgramToolAnswer {
+  return { error: { code, message } };
+}
+
+/** What a program gets of a tool's result: its output, or its failure. */
+function answerOf(value: unknown): ProgramToolAnswer {
+  const outcome = value as {
+    kind?: unknown;
+    output?: unknown;
+    code?: unknown;
+    message?: unknown;
+  } | null;
+  if (outcome?.kind === "failed")
+    return failedCall(String(outcome.code ?? "tool.failed"), String(outcome.message ?? ""));
+  return { output: outcome?.kind === "completed" ? outcome.output : value };
 }
 
 /** A tool result our engine could not make fit its step: the model sees why. */

@@ -18,6 +18,7 @@ export const ENGINE_BLOCK_NAMES = Object.freeze([
   "plan",
   "connection",
   "tool_search",
+  "programmatic_tools",
 ] as const);
 export type EngineBlockName = (typeof ENGINE_BLOCK_NAMES)[number];
 

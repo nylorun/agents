@@ -30,7 +30,7 @@ import { suggestion } from "./suggest.js";
 import type { ReportOptions } from "./context.js";
 
 /** The keys of `AGENT.md`'s `engine:` block. */
-export const ENGINE_KEYS = ["sandbox", "artifacts", "outputs", "toolSearch", "triggers", "instructions"] as const;
+export const ENGINE_KEYS = ["sandbox", "artifacts", "outputs", "toolSearch", "programmaticTools", "triggers", "instructions"] as const;
 const ARTIFACT_KEYS = ["read", "save"] as const;
 /** Where a folder keeps the files that replace a block's wording. */
 export const ENGINE_TEXT_DIR = "engine";
@@ -165,6 +165,12 @@ export function engineDeclarations(
       if (role === "subagent" && value.toolSearch && parent?.toolSearch !== true) subset("engine.toolSearch is true", at);
       engine.toolSearch = value.toolSearch;
     }
+  }
+  if (value.programmaticTools !== undefined) {
+    const at = ["engine", "programmaticTools"];
+    if (typeof value.programmaticTools !== "boolean")
+      fail("value_invalid", "engine.programmaticTools is true or false: true lets a bash command on a computer call the agent's MCP tools from its code", at);
+    else engine.programmaticTools = value.programmaticTools;
   }
   // triggers: the root agent's. A subagent whose parent declares them is refused in
   // `nested.ts`; one whose parent does not, here.
