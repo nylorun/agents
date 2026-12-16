@@ -15,6 +15,8 @@ import {
   PutAgentSecretRequestSchema,
   PutAgentSecretValueRequestSchema,
   renderInjectFormat,
+  injectValueFor,
+  keyHeadersFor,
 } from "../src/contracts.js";
 
 const put = (body: Record<string, unknown>) => PutAgentSecretRequestSchema.safeParse(body);
@@ -149,6 +151,20 @@ describe("shell credentials", () => {
       `Basic ${Buffer.from("x-access-token:ghp_x").toString("base64")}`,
     );
     expect(ENVIRONMENT_SECRET_SENTINEL).toBe("nylorun_managed");
+  });
+
+  it("makes the value for the header a request carries the stand-in in", () => {
+    const bearer = { header: "Authorization", format: "Bearer {value}" };
+    expect(injectValueFor(bearer, undefined, "k")).toBe("Bearer k");
+    expect(injectValueFor(bearer, "authorization", "k")).toBe("Bearer k");
+    // Google, Anthropic and Azure clients send the bare key in their own header.
+    expect(injectValueFor(bearer, "x-goog-api-key", "k")).toBe("k");
+    expect(injectValueFor(bearer, "x-api-key", "k")).toBe("k");
+    const google = { header: "x-goog-api-key", format: "{value}" };
+    expect(injectValueFor(google, "X-Goog-Api-Key", "k")).toBe("k");
+    expect(injectValueFor(google, "authorization", "k")).toBe("Bearer k");
+    expect(keyHeadersFor("X-Stripe")).toEqual(["x-stripe", "authorization", "x-api-key", "x-goog-api-key", "api-key"]);
+    expect(keyHeadersFor("Authorization")).toEqual(["authorization", "x-api-key", "x-goog-api-key", "api-key"]);
   });
 
   it("keeps the sentinel to word characters, which CLIs that check a token's format accept", () => {

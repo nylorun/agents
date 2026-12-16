@@ -44,7 +44,9 @@
  *   another `reason`, or a name `variables` holds, is dropped; a `vault` that is not a short name
  *   is left out. Names, hosts and header only: never a value;
  * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, target }`, where `target` is
- *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host }` →
+ *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host,
+ *   header? }` (`header`: the request carried the stand-in in that header, not the variable's own,
+ *   so the value is for it: `Bearer {value}` in `authorization`, the bare value in any other) →
  *   `{ headers }`, `{ apiKey }` or `{ value }` (the whole header value), each with an optional
  *   `expiresAt` (ISO 8601); `404 { code: "not_found", reason?, vault? }` when there is none, where
  *   `reason` (`none`, `needs_sign_in` or `needs_value`) and `vault` say why, passed on as they are
@@ -118,7 +120,17 @@ export interface CredentialProviderSettings {
 export type SessionCredentialTarget =
   | { readonly kind: "mcp"; readonly url: string }
   | { readonly kind: "model"; readonly provider: string }
-  | { readonly kind: "variable"; readonly name: string; readonly host: string };
+  | {
+      readonly kind: "variable";
+      readonly name: string;
+      readonly host: string;
+      /**
+       * The request header the value goes in, lowercase, when it isn't the variable's own: the
+       * provider answers the value for that header (`Bearer {value}` for `authorization`, the bare
+       * value for any other), not in the variable's format.
+       */
+      readonly header?: string;
+    };
 
 /** One variable a session's sandbox sees, and the hosts its value may be set on. */
 export interface SessionVariable {
@@ -517,7 +529,7 @@ function targetKey(target: SessionCredentialTarget): string {
     case "model":
       return JSON.stringify(["model", target.provider]);
     case "variable":
-      return JSON.stringify(["variable", target.name, target.host.toLowerCase()]);
+      return JSON.stringify(["variable", target.name, target.host.toLowerCase(), target.header?.toLowerCase() ?? null]);
   }
 }
 

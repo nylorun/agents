@@ -10,7 +10,6 @@
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
 import { isTenantId } from "@nylorun/core/compatibility";
-import { ENVIRONMENT_SECRET_SENTINEL } from "@nylorun/core/contracts";
 import { failure } from "../model/classify.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import { database } from "../store/postgres/db.js";
@@ -28,10 +27,15 @@ import {
   type SessionCredentialSource,
 } from "../vault/sources.js";
 import type { CredentialProvider, SessionVariable, UnavailableSessionVariable } from "./credential-provider.js";
-import { HEADERS_UNSEEN, type EgressCredentialRelease, type EgressReleaseHeaders } from "./egress-credentials.js";
+import { HEADERS_UNSEEN, standInHeader, type EgressCredentialRelease, type EgressReleaseHeaders } from "./egress-credentials.js";
 import { egressAllows } from "./egress.js";
 import { sessionEgressRecorder, type EgressRequestFacts } from "./egress-request.js";
-import { credentialMissingRecorder, type CredentialMissingReport } from "./credential-missing.js";
+import {
+  credentialMissingRecorder,
+  credentialUsedRecorder,
+  type CredentialMissingReport,
+  type CredentialUsedFacts,
+} from "./credential-missing.js";
 import type { Logger } from "../tenant/types.js";
 import type { SessionStore } from "../store/types.js";
 import type { OutboundPolicy } from "../tenant/outbound.js";
@@ -71,9 +75,15 @@ export interface TenantVault {
    * bound to it, else the variable of a session running there whose value the credential provider
    * may set on `host` (when it answers sessions'). `headers` are the request's own, as the sandbox
    * sent them, or `HEADERS_UNSEEN` (the decide route): a request that sends the stand-in of a
-   * variable the sandbox can't use is refused.
+   * variable the sandbox can't use is refused. `sent` is the request header the stand-in travels
+   * in (`standInHeader`, or the decide route's reference): the header set, its value made for it.
    */
-  releaseEnvironmentSecret(environmentId: string, host: string, headers?: EgressReleaseHeaders): Promise<EgressCredentialRelease>;
+  releaseEnvironmentSecret(
+    environmentId: string,
+    host: string,
+    headers?: EgressReleaseHeaders,
+    sent?: string,
+  ): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
    * value may be set on `host` (`true`: egress-gate lets it through on 443 and sets it), or only one
@@ -89,6 +99,11 @@ export interface TenantVault {
    * `sessionId`'s record, else on the one session running on the sandbox (none when several are).
    */
   reportEgress?(environmentId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
+  /**
+   * Records that a value went out where egress can't report the request (the decide route), as
+   * `credential.used`: on `sessionId`'s record, else on the one session running on the sandbox.
+   */
+  reportUsed?(environmentId: string, sessionId: string | undefined, facts: CredentialUsedFacts): void;
 }
 
 export interface TenantVaults {
@@ -147,6 +162,7 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
     const source: SessionCredentialSource | undefined = sessions ? { tenantId, provider: sessions } : undefined;
     const recorder = options.logger ? sessionEgressRecorder(store, options.logger, "egress-gate") : undefined;
     const missing = sessions ? credentialMissingRecorder(store, options.logger) : undefined;
+    const used = credentialUsedRecorder(store, options.logger);
     /** The sessions running on the sandbox now, by id: at most 16, as `agent.egress` names them. */
     const running = async (environmentId: string) =>
       (await store.tx((t) => t.sessionsOnEnvironment<Session>(environmentId)))
@@ -176,10 +192,10 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
         authorizeSessionMcp(credentials, session, sessionId, request, source),
       keys: () => keys,
       environmentSecretBound: (environmentId, host) => credentials.environmentSecretBound(environmentId, host),
-      async releaseEnvironmentSecret(environmentId, host, headers) {
-        const own = await credentials.releaseEnvironmentSecret({ environmentId, host });
+      async releaseEnvironmentSecret(environmentId, host, headers, sent) {
+        const own = await credentials.releaseEnvironmentSecret({ environmentId, host, ...(sent ? { sent } : {}) });
         if (own.status !== "none" || !sessions) return own;
-        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host, missing, headers);
+        return releaseSessionVariable(sessions, tenantId, await running(environmentId), host, missing, headers, sent);
       },
       ...(sessions
         ? {
@@ -197,6 +213,14 @@ export function createTenantVaults(options: TenantVaultsOptions): TenantVaults {
               void running(environmentId)
                 .then((ids) => {
                   if (ids.length === 1) recorder(ids[0]!, facts);
+                })
+                .catch(() => undefined);
+            },
+            reportUsed(environmentId: string, sessionId: string | undefined, facts: CredentialUsedFacts) {
+              if (sessionId !== undefined) return used(sessionId, facts);
+              void running(environmentId)
+                .then((ids) => {
+                  if (ids.length === 1) used(ids[0]!, facts);
                 })
                 .catch(() => undefined);
             },
@@ -296,14 +320,12 @@ export async function sessionVariableFor(
 }
 
 /**
- * Whether a request's `header` sends the stand-in a provider variable is set to, as a whole value
- * or a part of one (`Bearer nylorun_managed`).
+ * Whether a request sends the stand-in a provider variable is set to, in `header` or any other
+ * header, as a whole value or a part of one (`Bearer nylorun_managed`).
  */
 function sendsStandIn(headers: EgressReleaseHeaders | undefined, header: string): boolean {
   if (headers === HEADERS_UNSEEN) return true;
-  const sent = headers?.[header.toLowerCase()];
-  const values = sent === undefined ? [] : Array.isArray(sent) ? sent : [sent];
-  return values.some((value) => value.includes(ENVIRONMENT_SECRET_SENTINEL));
+  return standInHeader(headers ?? {}, header) !== undefined;
 }
 
 /** The refusal's message for a variable the session's sandbox can't use: its name, never a value. */
@@ -331,6 +353,7 @@ export async function releaseSessionVariable(
   host: string,
   missing?: CredentialMissingReport,
   headers?: EgressReleaseHeaders,
+  sent?: string,
 ): Promise<EgressCredentialRelease> {
   const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
   if (!found) return { status: "none" };
@@ -347,7 +370,15 @@ export async function releaseSessionVariable(
     return { status: "refused", reason: CREDENTIAL_UNAVAILABLE, message: unavailableVariableMessage(variable.name, host) };
   }
   const { sessionId, variable } = found;
-  const answer = await provider.sessionCredential!(tenantId, sessionId, { kind: "variable", name: variable.name, host });
+  // The header the value goes in, when it isn't the variable's own: the provider makes the value
+  // for it (`injectValueFor`), so a stand-in in `x-goog-api-key` gets the bare key.
+  const into = sent !== undefined && sent !== variable.header.toLowerCase() ? sent : undefined;
+  const answer = await provider.sessionCredential!(tenantId, sessionId, {
+    kind: "variable",
+    name: variable.name,
+    host,
+    ...(into ? { header: into } : {}),
+  });
   if (answer.status === "none")
     missing?.(sessionId, {
       kind: "variable",
@@ -359,7 +390,7 @@ export async function releaseSessionVariable(
   if (answer.status !== "found" || answer.value === undefined) return { status: "refused", reason: CREDENTIAL_UNAVAILABLE };
   return {
     status: "released",
-    header: variable.header,
+    header: into ?? variable.header,
     value: answer.value,
     credentialId: `provider:${variable.name}`,
     name: variable.name,

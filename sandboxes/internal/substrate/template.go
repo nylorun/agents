@@ -242,8 +242,15 @@ const DefaultKeysProvider = "keys.nylorun.dev"
 
 // KeyReference is the credential URI of a keyed host: where the keys provider asks, never a value.
 // The sandbox id is base64url-encoded (an id may hold a slash; Substrate refuses percent-encoding).
-func KeyReference(provider, sandbox, host string) string {
-	return "ate-secret://" + provider + "/" + base64.RawURLEncoding.EncodeToString([]byte(sandbox)) + "/" + host
+//
+// A header, when given, is the request header this reference fills: the provider tells the
+// Runtime, which makes the value for it.
+func KeyReference(provider, sandbox, host string, header ...string) string {
+	ref := "ate-secret://" + provider + "/" + base64.RawURLEncoding.EncodeToString([]byte(sandbox)) + "/" + host
+	if len(header) > 0 && header[0] != "" {
+		ref += "/" + header[0]
+	}
+	return ref
 }
 
 // Resolved are a spec's images pinned by digest (Substrate refuses tags).
@@ -577,14 +584,27 @@ func EgressPolicy(s Settings, network Network, keys *driver.SpecKeys) (*ateapi.E
 	if s.KeysProvider != "" && keys != nil {
 		for _, k := range keys.Hosts {
 			keyed[k.Host] = true
+			// One header, or each of the host's headers with a reference naming it: Substrate
+			// replaces only a header the request carries, so a client's own key header is filled.
+			replace := []any{map[string]any{
+				"header":        k.Header,
+				"prefix":        "",
+				"credentialUri": KeyReference(s.KeysProvider, keys.Sandbox, k.Host),
+			}}
+			if len(k.Headers) > 0 {
+				replace = make([]any, 0, len(k.Headers))
+				for _, h := range k.Headers {
+					replace = append(replace, map[string]any{
+						"header":        h,
+						"prefix":        "",
+						"credentialUri": KeyReference(s.KeysProvider, keys.Sandbox, k.Host, h),
+					})
+				}
+			}
 			rules = append(rules, map[string]any{"https": map[string]any{
 				"hostnames": []any{k.Host},
 				"ports":     map[string]any{"numbers": []any{443}},
-				"effects": map[string]any{"replaceHeaders": []any{map[string]any{
-					"header":        k.Header,
-					"prefix":        "",
-					"credentialUri": KeyReference(s.KeysProvider, keys.Sandbox, k.Host),
-				}}},
+				"effects":   map[string]any{"replaceHeaders": replace},
 			}})
 		}
 	}

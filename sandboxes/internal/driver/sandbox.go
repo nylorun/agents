@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,11 +117,17 @@ type SpecKeys struct {
 	Hosts   []KeyHost `json:"hosts,omitempty"`
 }
 
-// KeyHost is one keyed host (exact, or "*.suffix") and the header its key goes in.
+// KeyHost is one keyed host (exact, or "*.suffix") and the header its key goes in. Headers,
+// when set, are every header the rule replaces (a vault secret's own header and the common key
+// headers), each with its own reference, so the keys provider learns which one a request used.
 type KeyHost struct {
-	Host   string `json:"host"`
-	Header string `json:"header,omitempty"`
+	Host    string   `json:"host"`
+	Header  string   `json:"header,omitempty"`
+	Headers []string `json:"headers,omitempty"`
 }
+
+// MaxKeyHeaders is the most headers one keyed host's rule replaces: Substrate's bound.
+const MaxKeyHeaders = 16
 
 // MaxKeyHosts bounds a sandbox's keyed hosts, so its egress policy stays under Substrate's 256
 // rules.
@@ -154,6 +161,23 @@ func (k *SpecKeys) normalize() error {
 		}
 		if !keyHeaderPattern.MatchString(h.Header) {
 			return invalid("keys.hosts: %q is not a header name", h.Header)
+		}
+		if len(h.Headers) > 0 {
+			// The rule's headers, lowercase and once each (Substrate refuses a repeat in any
+			// case), the host's own header first.
+			names := []string{strings.ToLower(h.Header)}
+			for _, name := range h.Headers {
+				if !keyHeaderPattern.MatchString(name) {
+					return invalid("keys.hosts: %q is not a header name", name)
+				}
+				if name = strings.ToLower(name); !slices.Contains(names, name) {
+					names = append(names, name)
+				}
+			}
+			if len(names) > MaxKeyHeaders {
+				return invalid("keys.hosts: %q names more than %d headers", h.Host, MaxKeyHeaders)
+			}
+			h.Headers = names
 		}
 		if seen[h.Host] {
 			continue

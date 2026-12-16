@@ -53,6 +53,30 @@ describe("decide", () => {
     expect(d).toMatchObject({ status: 200, body: { value: "Bearer sk-real" }, outcome: "vault", credentialId: "cred_1" });
   });
 
+  it("asks for the value in the header the request used, and records it as used", async () => {
+    const asked: (string | undefined)[] = [];
+    const used: unknown[] = [];
+    const d = await decide(
+      options({
+        release: async (_id, _host, header) => {
+          asked.push(header);
+          return { status: "released", header: header ?? "Authorization", value: "AIza-real", credentialId: "provider:GEMINI_API_KEY", name: "GEMINI_API_KEY", source: "provider", sessionId: "ses_1" };
+        },
+        used: (sandboxId, sessionId, facts) => used.push({ sandboxId, sessionId, facts }),
+      }),
+      { ...input, host: "generativelanguage.googleapis.com", header: "x-goog-api-key" },
+    );
+    expect(d).toMatchObject({ status: 200, body: { value: "AIza-real" } });
+    expect(asked).toEqual(["x-goog-api-key"]);
+    expect(used).toEqual([
+      {
+        sandboxId: "local/probe",
+        sessionId: "ses_1",
+        facts: { name: "GEMINI_API_KEY", host: "generativelanguage.googleapis.com", header: "x-goog-api-key", source: "provider" },
+      },
+    ]);
+  });
+
   it("refuses an actor that is not the sandbox's current incarnation", async () => {
     expect(await decide(options(), { ...input, actor: "sbx-abc-g0" })).toMatchObject({ status: 403 });
     expect(await decide(options(), { ...input, sandboxId: "gone" })).toMatchObject({ status: 403 });
@@ -115,6 +139,18 @@ describe("the route", () => {
     expect(wrong.status).toBe(401);
     const bad = await fetch(url + EGRESS_DECIDE_PATH, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: "{}" });
     expect(bad.status).toBe(400);
+    const badHeader = await fetch(url + EGRESS_DECIDE_PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ actor: "sbx-abc-g1", sandboxId: "local/probe", host: "api.openai.com", header: "x bad" }),
+    });
+    expect(badHeader.status).toBe(400);
+    const withHeader = await fetch(url + EGRESS_DECIDE_PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ actor: "sbx-abc-g1", sandboxId: "local/probe", host: "api.openai.com", header: "authorization" }),
+    });
+    expect(withHeader.status).toBe(200);
     const other = await fetch(url + "/other", { method: "POST", body });
     expect(other.status).toBe(405);
   });

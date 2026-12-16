@@ -6,6 +6,7 @@
  * variables, and those only a variable it can't use lists when the network doesn't allow them.
  */
 import { describe, expect, it } from "vitest";
+import { keyHeadersFor } from "@nylorun/core/contracts";
 import { podKeysOf } from "../../src/sandbox/pods/keys.js";
 import type { CredentialProvider, SessionVariables } from "../../src/gates/credential-provider.js";
 
@@ -23,6 +24,9 @@ const secret = (name: string, hosts: string[], header?: string) => ({
   name,
   bindingJson: JSON.stringify({ secretName: name, allowedHosts: hosts, ...(header ? { inject: { header, format: "Bearer {value}" } } : {}) }),
 });
+
+/** A vault secret's or a session variable's keyed host: its own header and the common key headers. */
+const vaulted = (host: string, header: string) => ({ host, header, headers: keyHeadersFor(header) });
 
 function provider(entries: { host: string; header: string }[], v1 = false): CredentialProvider {
   return {
@@ -52,8 +56,8 @@ describe("podKeysOf", () => {
       sandbox: "local/probe",
       hosts: [
         { host: "api.github.com", header: "Authorization" },
-        { host: "api.openai.com", header: "Authorization" },
-        { host: "api.stripe.com", header: "X-Stripe" },
+        vaulted("api.openai.com", "Authorization"),
+        vaulted("api.stripe.com", "X-Stripe"),
       ],
     });
   });
@@ -67,7 +71,7 @@ describe("podKeysOf", () => {
       },
       { sandboxId: "a" },
     );
-    expect(keys.hosts).toEqual([{ host: "uploads.github.com", header: "X-Gh" }]);
+    expect(keys.hosts).toEqual([vaulted("uploads.github.com", "X-Gh")]);
   });
 
   it("asks no source for an Agent with no owner, and reads a v1 provider as Authorization", async () => {
@@ -135,8 +139,8 @@ describe("podKeysOf", () => {
         { sandboxId: "ws_1", ceiling: ["api.vercel.com", "api.stripe.com", "*.stripe.com"] },
       );
       expect(keys.hosts).toEqual([
-        { host: "api.stripe.com", header: "X-Stripe" },
-        { host: "api.vercel.com", header: "Authorization" },
+        vaulted("api.stripe.com", "X-Stripe"),
+        vaulted("api.vercel.com", "Authorization"),
       ]);
       // The session with a running turn first.
       expect(asked).toEqual(["tn_1/ses_a", "tn_1/ses_b"]);
@@ -158,14 +162,14 @@ describe("podKeysOf", () => {
         { sandboxId: "ws_1", network: { preset: "none", hosts: ["registry.npmjs.org"], suffixes: [".pypi.org"] } },
       );
       expect(keys.hosts).toEqual([
-        { host: "api.github.com", header: "Authorization" },
-        { host: "api.vercel.com", header: "Authorization" },
+        vaulted("api.github.com", "Authorization"),
+        vaulted("api.vercel.com", "Authorization"),
       ]);
       const open = await podKeysOf(
         { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
         { sandboxId: "ws_1", network: { preset: "open", hosts: [], suffixes: [] } },
       );
-      expect(open.hosts).toEqual([{ host: "api.github.com", header: "Authorization" }]);
+      expect(open.hosts).toEqual([vaulted("api.github.com", "Authorization")]);
     });
 
     it("asks nothing of a provider that doesn't answer sessions", async () => {

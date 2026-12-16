@@ -75,13 +75,18 @@ func TestParse(t *testing.T) {
 	for _, bad := range []string{
 		"ate-secret://other.dev/sbx_01/api.github.com",
 		"ate-secret://keys.nylorun.dev/sbx_01",
-		"ate-secret://keys.nylorun.dev/c2J4XzAx/api.github.com/x",
+		"ate-secret://keys.nylorun.dev/c2J4XzAx/api.github.com/X-Api-Key",
+		"ate-secret://keys.nylorun.dev/c2J4XzAx/api.github.com/x-api-key/more",
 		"ate-secret://keys.nylorun.dev/c2J4XzAx/API.github.com",
 		"https://keys.nylorun.dev/sbx_01/api.github.com",
 	} {
 		if _, err := ParseReference(DefaultName, bad); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
+	}
+	ref, err = ParseReference(DefaultName, "ate-secret://keys.nylorun.dev/c2J4XzAx/generativelanguage.googleapis.com/x-goog-api-key")
+	if err != nil || ref.Host != "generativelanguage.googleapis.com" || ref.Header != "x-goog-api-key" {
+		t.Fatalf("%+v %v", ref, err)
 	}
 	actor, err := ParseActor(actorID)
 	if err != nil || actor.Atespace != "nylorun-local" || actor.Name != "sbx-ub6g5m7mvjlct6r7-g0" {
@@ -102,6 +107,29 @@ func TestVaultValue(t *testing.T) {
 	}
 	if got.token != "Bearer tok" || got.body["actor"] != "sbx-ub6g5m7mvjlct6r7-g0" || got.body["sandboxId"] != "sbx_01" || got.body["host"] != "api.openai.com" {
 		t.Fatalf("decide got %+v", got)
+	}
+}
+
+// A reference naming the header the request used passes it to the decide route, which makes the
+// value for that header.
+func TestVaultValueForTheHeaderUsed(t *testing.T) {
+	var got seen
+	decide := decideServer(t, 200, `{"value":"AIza-real"}`, &got)
+	s := newServer(t, Config{Tenants: map[string]Tenant{"nylorun-local": {DecideURL: decide.URL + "/nylorun/v1/egress/decide", Token: "tok", EdgeCA: certPEM(decide)}}})
+	value, err := call(s, "ate-secret://keys.nylorun.dev/c2J4XzAx/generativelanguage.googleapis.com/x-goog-api-key")
+	if err != nil || value != "AIza-real" {
+		t.Fatalf("%q %v", value, err)
+	}
+	if got.body["host"] != "generativelanguage.googleapis.com" || got.body["header"] != "x-goog-api-key" {
+		t.Fatalf("decide got %+v", got)
+	}
+	// A reference without one sends no header: the secret's own header, as before.
+	got.body = nil
+	if _, err := call(s, "ate-secret://keys.nylorun.dev/c2J4XzAx/api.openai.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.body["header"]; ok {
+		t.Fatalf("decide got a header: %+v", got)
 	}
 }
 

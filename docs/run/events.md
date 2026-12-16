@@ -67,6 +67,7 @@ it happened. Every lifecycle has a start and an end event.
 | `sandbox.attached`, `sandbox.*`                           | The session's sandbox: the session started running on it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
 | `credential.missing`                                      | A sandbox command's request needed a variable the session has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
+| `credential.used`                                         | A sandbox command's request on Agent Substrate got a variable's value: the variable, host and header. See [Egress payloads](#egress-payloads).                                              |
 | `file.*`                                                  | File uploads, versions, exports, and tool results the harness stored.                                                                                                                                 |
 
 Assistant text arrives whole. There is no token streaming. Payload schemas are in the
@@ -277,7 +278,7 @@ never holds a header value, a path, or a body. `source.kind` is the gate that se
 | `method`     | The HTTP method, when known.                                                                                                         |
 | `status`     | The answer's HTTP status, when there was one.                                                                                        |
 | `durationMs` | How long the request took.                                                                                                           |
-| `credential` | `source` (`session` for the session's vault or the Tenant's model key, `provider` for the outside credential provider) and the credential's `name`, when one was sent. |
+| `credential` | `source` (`session` for the session's vault or the Tenant's model key, `provider` for the outside credential provider), the credential's `name`, and the `header` it went in, when one was sent. |
 | `tls`        | `version` (`TLSv1.3`), and, when the gate could read them, the key exchange `group` (`X25519MLKEM768`) and the `cipher`.             |
 
 `credential.missing` is a `runtime` event egress-gate writes when a sandbox command's request to a
@@ -295,6 +296,20 @@ value when asked. It is written once per turn, variable, and host, and never hol
 | `reason`          | The provider's: `none` (no vault it reads for the session has it), `needs_sign_in`, or `needs_value`.        |
 | `vault`           | The vault the provider named, whose credential is not ready.                                                |
 | `plugin`, `skill` | The Agent Plugin and skill that use the variable, when the Runtime knows them.                              |
+
+`credential.used` is a `runtime` event for a sandbox command's request whose credential went out
+where the Runtime can't see the request itself: on Agent Substrate, whose egress fills the header
+and asks the Runtime only for the value. It names the variable, the host, and the header the
+command put the stand-in in, once per turn, variable, host, and header. It has no method or status;
+the command's own output has the answer. With egress-gate, the same request is an
+`egress.request` with `credential.header`.
+
+| Field    | Value                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `name`   | The environment variable, such as `GEMINI_API_KEY`.                                        |
+| `host`   | The host the request went to.                                                              |
+| `header` | The request header the value went in, lowercase, such as `x-goog-api-key`.                 |
+| `source` | `session` for the sandbox's vault, `provider` for the Host's credential provider.          |
 
 A Host operator's credential provider is in
 [Self-hosting](../self-hosting/docker-compose.md#a-sessions-credentials).

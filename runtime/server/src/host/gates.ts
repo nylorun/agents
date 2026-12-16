@@ -303,7 +303,8 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
     },
     credentials: {
       bound: async (sandboxId, host) => (await vaultOf(sandboxId)).environmentSecretBound(sandboxId, host),
-      release: async (sandboxId, host, headers) => (await vaultOf(sandboxId)).releaseEnvironmentSecret(sandboxId, host, headers),
+      release: async (sandboxId, host, headers, sent) =>
+        (await vaultOf(sandboxId)).releaseEnvironmentSecret(sandboxId, host, headers, sent),
       async keyed(sandboxId, host) {
         const vault = await vaultOf(sandboxId);
         return vault.sessionKeyed ? vault.sessionKeyed(sandboxId, host) : false;
@@ -311,6 +312,11 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
       report(sandboxId, sessionId, facts) {
         void vaultOf(sandboxId)
           .then((vault) => vault.reportEgress?.(sandboxId, sessionId, facts))
+          .catch(() => undefined);
+      },
+      used(sandboxId, sessionId, facts) {
+        void vaultOf(sandboxId)
+          .then((vault) => vault.reportUsed?.(sandboxId, sessionId, facts))
           .catch(() => undefined);
       },
       // A fresh key per connection, made here: keys signs its public half and never sees it.

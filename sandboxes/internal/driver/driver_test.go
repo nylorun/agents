@@ -142,6 +142,25 @@ func TestNormalizeRefusesBuiltin(t *testing.T) {
 	}
 }
 
+// A keyed host's headers are lowercased, its own header first, each once; a bad name is refused.
+func TestNormalizeKeyHeaders(t *testing.T) {
+	spec := fullSpec()
+	spec.Keys = &driver.SpecKeys{Sandbox: "sbx_01", Hosts: []driver.KeyHost{
+		{Host: "api.anthropic.com", Header: "X-Api-Key", Headers: []string{"authorization", "X-API-KEY", "x-goog-api-key"}},
+	}}
+	if err := spec.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(spec.Keys.Hosts[0].Headers, ","); got != "x-api-key,authorization,x-goog-api-key" {
+		t.Fatalf("headers %s", got)
+	}
+	spec.Keys.Hosts[0].Headers = []string{"bad header"}
+	var refusal *driver.Error
+	if err := spec.Normalize(); !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest {
+		t.Fatalf("a bad header name is refused, got %v", err)
+	}
+}
+
 func TestPutPullsTheWorkloadImageFromItsMirror(t *testing.T) {
 	client := drivertest.NewFakeClient()
 	mirrors, err := driver.NewMirrors(map[string]string{"ghcr.io/nylorun/bot-computer": "asia-south1-docker.pkg.dev/p/nylorun/bot-computer"})

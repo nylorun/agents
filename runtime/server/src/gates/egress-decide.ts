@@ -6,15 +6,17 @@
  * that port.
  *
  * `POST /nylorun/v1/egress/decide` with `Authorization: Bearer <NYLORUN_EGRESS_KEYS_TOKEN>` and
- * `{ actor, sandboxId, host }`, where `actor` is the actor's name as Substrate's egress verified it
- * and `sandboxId` and `host` come from the reference in the actor's rule
- * (`ate-secret://keys.nylorun.dev/<sandboxId>/<host>`). In order:
+ * `{ actor, sandboxId, host, header? }`, where `actor` is the actor's name as Substrate's egress
+ * verified it and `sandboxId`, `host` and `header` come from the reference in the actor's rule
+ * (`ate-secret://keys.nylorun.dev/<sandboxId>/<host>[/<header>]`). A keyed host's rule replaces
+ * each of the key headers (`keyHeadersFor`), one reference per header, so `header` is the one this
+ * request carried: the value is made for it (`injectValueFor`). In order:
  *
  * 1. the sandbox is a live pod whose current incarnation is `actor` (its `k8sName`), else 403:
  *    one actor can never use another sandbox's reference;
  * 2. an `environment_secret` of its Environment bound to `host` wins, as on egress-gate: the vault
  *    releases it (one read, audited, unsealed by keys) and `200 { value }` carries the whole header
- *    value; a refusal is 403;
+ *    value, recorded as `credential.used` on the session's record; a refusal is 403;
  * 3. a host the outside credential source lists for the Agent's owner, inside the Tenant's egress
  *    ceiling, is allowed: `200 { fetch: { agentId, owner, host } }`, and the keys provider asks the
  *    source for the value. The Runtime never sees a person's key;
@@ -28,6 +30,7 @@ import { isSandboxHostPattern } from "@nylorun/core/define";
 import type { Logger } from "../tenant/types.js";
 import { withinCeiling } from "../sandbox/resolve.js";
 import type { CredentialProvider } from "./credential-provider.js";
+import type { CredentialUsedFacts } from "./credential-missing.js";
 import type { EgressCredentialRelease } from "./egress-credentials.js";
 import { egressAllows } from "./egress.js";
 
@@ -36,6 +39,9 @@ export const EGRESS_DECIDE_PATH = "/nylorun/v1/egress/decide";
 
 /** The largest body the route reads. */
 const MAX_BODY = 4096;
+
+/** A request header's name, as a reference carries it (an RFC 9110 token, at most 64). */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 
 /** What the route reads of a sandbox: its incarnation, owner and the Tenant's egress ceiling. */
 export interface DecideSandboxes {
@@ -54,8 +60,13 @@ export interface EgressDecideOptions {
   /** NYLORUN_EGRESS_KEYS_TOKEN; none: the route is off. */
   readonly token?: string;
   readonly sandboxes: DecideSandboxes;
-  /** The vault's release of an `environment_secret` bound to a host (as egress-gate's). */
-  release(sandboxId: string, host: string): Promise<EgressCredentialRelease>;
+  /**
+   * The vault's release of an `environment_secret` bound to a host (as egress-gate's), its value
+   * for request header `header` when given.
+   */
+  release(sandboxId: string, host: string, header?: string): Promise<EgressCredentialRelease>;
+  /** Records a released value on the session's record (`credential.used`), never waited for. */
+  used?(sandboxId: string, sessionId: string | undefined, facts: CredentialUsedFacts): void;
   /** The outside credential source, for a person's keys. */
   readonly provider?: CredentialProvider;
   readonly logger: Logger;
@@ -72,14 +83,21 @@ function digest(value: string): Buffer {
 /** The decision for one keyed request (steps 1–4 above). */
 export async function decide(
   options: Omit<EgressDecideOptions, "token" | "logger">,
-  input: { readonly actor: string; readonly sandboxId: string; readonly host: string },
+  input: { readonly actor: string; readonly sandboxId: string; readonly host: string; readonly header?: string },
 ): Promise<Decision> {
   const sandbox = await options.sandboxes.live(input.sandboxId);
   if (!sandbox || sandbox.name === undefined || sandbox.name !== input.actor)
     return { status: 403, code: "permission_denied", outcome: "not_this_sandbox" };
-  const released = await options.release(input.sandboxId, input.host);
-  if (released.status === "released")
+  const released = await options.release(input.sandboxId, input.host, input.header);
+  if (released.status === "released") {
+    options.used?.(input.sandboxId, released.sessionId, {
+      name: released.name ?? released.credentialId,
+      host: input.host,
+      header: released.header.toLowerCase(),
+      source: released.source ?? "session",
+    });
     return { status: 200, body: { value: released.value }, outcome: "vault", credentialId: released.credentialId };
+  }
   if (released.status === "refused") return { status: 403, code: "permission_denied", outcome: `vault_${released.reason}` };
   const { provider } = options;
   if (provider && sandbox.owner !== undefined) {
@@ -132,7 +150,7 @@ export function egressDecideHandler(options: EgressDecideOptions): (req: Incomin
     });
     req.on("end", () => {
       void (async () => {
-        let input: { actor: string; sandboxId: string; host: string } | undefined;
+        let input: { actor: string; sandboxId: string; host: string; header?: string } | undefined;
         try {
           const body = size <= MAX_BODY ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>) : undefined;
           if (
@@ -142,14 +160,20 @@ export function egressDecideHandler(options: EgressDecideOptions): (req: Incomin
             typeof body.host === "string" &&
             body.actor !== "" &&
             body.sandboxId !== "" &&
-            isSandboxHostPattern(body.host)
+            isSandboxHostPattern(body.host) &&
+            (body.header === undefined || (typeof body.header === "string" && HEADER_NAME.test(body.header)))
           )
-            input = { actor: body.actor, sandboxId: body.sandboxId, host: body.host.toLowerCase() };
+            input = {
+              actor: body.actor,
+              sandboxId: body.sandboxId,
+              host: body.host.toLowerCase(),
+              ...(typeof body.header === "string" ? { header: body.header.toLowerCase() } : {}),
+            };
         } catch {
           input = undefined;
         }
         if (!input) {
-          send(res, 400, { error: { code: "invalid_request", message: "the body is {actor, sandboxId, host}" } });
+          send(res, 400, { error: { code: "invalid_request", message: "the body is {actor, sandboxId, host, header?}" } });
           return;
         }
         let decision: Decision;
@@ -167,6 +191,7 @@ export function egressDecideHandler(options: EgressDecideOptions): (req: Incomin
         const fields = {
           sandboxId: input.sandboxId,
           host: input.host,
+          ...(input.header ? { header: input.header } : {}),
           outcome: decision.outcome,
           ...("credentialId" in decision && decision.credentialId ? { credentialId: decision.credentialId } : {}),
         };

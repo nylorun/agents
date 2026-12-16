@@ -5,8 +5,9 @@
  * 200, terminates TLS with a fresh leaf for that host signed by the installation's egress CA
  * (keys holds its key; the pod trusts its certificate, `harness/pod.ts`), and reads HTTP/1.1
  * requests. For each request it reads the vault (one Postgres query, no cache, so a rotation
- * applies to the next request), sets the credential's header (replacing any of that name, such
- * as the `nylorun_managed` sentinel the CLI sent), and forwards it over TLS to the address the
+ * applies to the next request), sets the header the CLI sent the `nylorun_managed` sentinel in
+ * (`standInHeader`: an API's own key header works whatever header the credential names), or the
+ * credential's header when none carries it, and forwards it over TLS to the address the
  * gate already checked, verifying the host's certificate by name against the public roots.
  *
  * Nothing here knows a tool: the header name and its format are the credential's. A release the
@@ -27,10 +28,12 @@ import { Agent, request } from "node:https";
 import type { LookupFunction, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createSecureContext, TLSSocket } from "node:tls";
+import { ENVIRONMENT_SECRET_SENTINEL, KEY_HEADERS } from "@nylorun/core/contracts";
 import type { Logger } from "../tenant/types.js";
 import { hostTuning } from "../tuning.js";
 import { HOP_BY_HOP_HEADERS } from "../vault/headers.js";
 import { PROVIDER_HEADER_PREFIX, type CredentialProvider } from "./credential-provider.js";
+import type { CredentialUsedFacts } from "./credential-missing.js";
 import { tlsFactsOf, type EgressRequestFacts } from "./egress-request.js";
 
 /** What the vault answers for one request to a host a credential may be bound to. */
@@ -69,6 +72,22 @@ export const HEADERS_UNSEEN = "unseen" as const;
 /** A request's headers, or `HEADERS_UNSEEN`. */
 export type EgressReleaseHeaders = EgressRequestHeaders | typeof HEADERS_UNSEEN;
 
+/**
+ * The header of `headers` that carries the stand-in, lowercase: `prefer` when it does, then the
+ * first of `KEY_HEADERS` that does, then any other; undefined when none does. Where the client put
+ * its key is where the secret goes, whatever header the secret names.
+ */
+export function standInHeader(headers: EgressRequestHeaders, prefer?: string): string | undefined {
+  const carries = (name: string) => {
+    const sent = headers[name];
+    const values = sent === undefined ? [] : Array.isArray(sent) ? sent : [sent];
+    return values.some((value) => value.includes(ENVIRONMENT_SECRET_SENTINEL));
+  };
+  const first = prefer?.toLowerCase();
+  if (first && carries(first)) return first;
+  return [...KEY_HEADERS, ...Object.keys(headers).map((name) => name.toLowerCase())].find(carries);
+}
+
 export interface EgressCredentials {
   /** Whether an `environment_secret` of a live session on the sandbox is bound to `host`. */
   bound(sandboxId: string, host: string): Promise<boolean>;
@@ -76,7 +95,7 @@ export interface EgressCredentials {
    * The header to set on one request, read from the vault each time; `headers` are the request's
    * own, which may decide that it is refused.
    */
-  release(sandboxId: string, host: string, headers?: EgressReleaseHeaders): Promise<EgressCredentialRelease>;
+  release(sandboxId: string, host: string, headers?: EgressReleaseHeaders, sent?: string): Promise<EgressCredentialRelease>;
   /**
    * Whether a session running on the sandbox has a variable from the credential provider whose
    * value may be set on `host` (on 443, inside the Tenant's egress ceiling): `true`, the gate lets
@@ -88,6 +107,8 @@ export interface EgressCredentials {
   keyed?(sandboxId: string, host: string): Promise<boolean | "unavailable">;
   /** Records one request that carried a credential (`egress.request`), never waited for. */
   report?(sandboxId: string, sessionId: string | undefined, facts: EgressRequestFacts): void;
+  /** Records a value the decide route released (`credential.used`), never waited for. */
+  used?(sandboxId: string, sessionId: string | undefined, facts: CredentialUsedFacts): void;
   /** A fresh leaf for `host`: its key, made here, and its certificate, signed by keys. */
   leaf(host: string): Promise<{ readonly key: string; readonly cert: string }>;
   /** Tests: the CA upstream servers are verified against, instead of the public roots. */
@@ -227,7 +248,7 @@ export function credentialTerminator(options: {
     const started = Date.now();
     at.tally.requests += 1;
     if (at.provider && provider) return handOn(req, res, at, at.provider, provider);
-    const release = await credentials.release(sandboxId, host, req.headers);
+    const release = await credentials.release(sandboxId, host, req.headers, standInHeader(req.headers));
     if (release.status === "refused") {
       logger.warn("egress_credential_refused", { status: 502, reason: release.reason, sandboxId, host });
       at.fence?.refused(502, release.reason);
@@ -267,7 +288,11 @@ export function credentialTerminator(options: {
           ...(req.method ? { method: req.method } : {}),
           ...(response.statusCode === undefined ? {} : { status: response.statusCode }),
           durationMs: Date.now() - started,
-          credential: { source: release.source ?? "session", ...(release.name ? { name: release.name } : {}) },
+          credential: {
+            source: release.source ?? "session",
+            ...(release.name ? { name: release.name } : {}),
+            header: release.header.toLowerCase(),
+          },
           ...(tls ? { tls } : {}),
         });
       }

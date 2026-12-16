@@ -46,11 +46,13 @@ export interface PodSpec {
   };
   /**
    * The hosts the sandbox has a key for, each with its header (`keys.ts`). agent-sandbox
-   * ignores them; on Agent Substrate each becomes an https rule the keys provider fills.
+   * ignores them; on Agent Substrate each becomes an https rule the keys provider fills, replacing
+   * `headers` when given (a vault secret's or a session variable's: its own header and the common
+   * key headers), else `header` alone.
    */
   readonly keys?: {
     readonly sandbox: string;
-    readonly hosts: readonly { readonly host: string; readonly header: string }[];
+    readonly hosts: readonly { readonly host: string; readonly header: string; readonly headers?: readonly string[] }[];
   };
 }
 
