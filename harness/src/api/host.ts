@@ -167,9 +167,16 @@ export function apiHost(
       return Promise.resolve(value);
     }
     return budget.serialize(effect, async () => {
+      // The AGENTS.md files a sandbox call brought take their room first: the output is cut to
+      // what they leave, never them.
+      const agentsMd = (value as { agentsMd?: unknown } | undefined)?.agentsMd;
       const result = await shapeToolOutcome(value, {
         effect,
-        limit: budget.reserve(effect, kind === "mcp"),
+        limit: Math.max(
+          engine.toolResults.stubBytes,
+          budget.reserve(effect, kind === "mcp") -
+            (agentsMd === undefined ? 0 : jsonBytes(agentsMd)),
+        ),
         ...(run.start.model ? { model: run.start.model } : {}),
         limits,
         config: engine.toolResults,

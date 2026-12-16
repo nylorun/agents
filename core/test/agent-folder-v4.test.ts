@@ -95,6 +95,25 @@ describe("agent-folder/4: subagent files", () => {
     expect(notes).toEqual(expect.arrayContaining(["tool_alias", "host_key"]));
   });
 
+  it("takes effort on the root and on a subagent file, as Claude Code writes it", () => {
+    const result = compile({
+      ...LIBRARY,
+      "AGENT.md": ROOT(4, "effort: high\n"),
+      "agents/deep.md": md("name: deep\ndescription: Deep.\neffort: max\n", "Think.\n"),
+      "agents/plain.md": md("name: plain\ndescription: Plain.\n", "Do.\n"),
+    });
+    expect(errors(result.diagnostics)).toEqual([]);
+    expect((result.manifest as { harness: { effort?: string } }).harness.effort).toBe("high");
+    expect(subagentTools(result.manifest, "deep")!.effort).toBe("max");
+    // None of its own: the harness gives it the agent's when it runs on the same model.
+    expect(subagentTools(result.manifest, "plain")!.effort).toBeUndefined();
+    expect(result.diagnostics.filter((item) => item.code === "host_key")).toEqual([]);
+    const bad = compile({ ...LIBRARY, "AGENT.md": ROOT(4), "agents/deep.md": md("name: deep\ndescription: Deep.\neffort: think-hard\n", "Think.\n") });
+    expect(errors(bad.diagnostics)).toEqual([
+      expect.objectContaining({ code: "value_invalid", message: 'effort is one of low, medium, high, xhigh, max, not "think-hard"' }),
+    ]);
+  });
+
   it("reports a name the library doesn't hold on the subagent's own file and line", () => {
     const result = compile({
       "AGENT.md": ROOT(4),

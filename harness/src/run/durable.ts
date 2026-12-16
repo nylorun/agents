@@ -136,6 +136,8 @@ export type DurableResult =
  * engine's own): `@nylorun/core/engine`'s `EngineTool`. It is not part of the hashed manifest.
  */
 export type DurableSessionTool = EngineTool;
+/** How hard the model reasons on an agent's calls (Host feature `model-effort`). */
+type Effort = NonNullable<AgentManifest["effort"]>;
 export function createDurableCheckpoint(input: {
   manifest: AgentManifest;
   sessionId: string;
@@ -310,6 +312,11 @@ export async function runDurable(options: {
               info: ctx.info,
               state: ctx.state.entries(),
               resume: ctx.resume,
+              // A sandbox call names the AGENTS.md files the conversation holds, for the
+              // Runtime's lookup after it (derived from the transcript, so a replay matches).
+              ...(tool.target?.kind === "sandbox" && ctx.agentsMd
+                ? { agentsMd: ctx.agentsMd }
+                : {}),
             },
             scoped(ref, ctx.invocationId),
             identityOf(agent, tool, args, ref),
@@ -397,10 +404,36 @@ export async function runDurable(options: {
   };
   /** The root agent's summary calls, in the order they completed: a compaction edit names them. */
   const summaries: string[] = [];
+  /**
+   * Each agent's reasoning effort, by id (Host feature `model-effort`): its own, else, for a
+   * subagent on its agent's model (no `model` of its own, or the same), its agent's. With `model`,
+   * the model the agent names, so its subagents can tell.
+   */
+  const efforts = new Map<string, { effort?: Effort; model?: string }>([
+    [manifest.id, { ...(manifest.effort === undefined ? {} : { effort: manifest.effort }) }],
+  ]);
+  const effortOf = (child: AgentManifest, ref: AgentRef): Effort | undefined => {
+    const parent = efforts.get(ref.path.slice(0, ref.path.length - child.id.length - 1)) ?? {};
+    const model = (child as { model?: string }).model;
+    const sameModel = model === undefined || model === parent.model;
+    const effort = child.effort ?? (sameModel ? parent.effort : undefined);
+    const named = model ?? parent.model;
+    efforts.set(child.id, {
+      ...(effort === undefined ? {} : { effort }),
+      ...(named === undefined ? {} : { model: named }),
+    });
+    return effort;
+  };
   const modelCall =
-    (ref?: AgentRef): ModelAdapter =>
-    async (call, ctx) => {
+    (ref?: AgentRef, effort?: Effort): ModelAdapter =>
+    async (given, ctx) => {
       const identity = scoped(ref, ctx.invocationId);
+      // The agent's effort rides in the call's controls, for the Model Gate; a call that already
+      // names one keeps it.
+      const call =
+        effort === undefined || given.model?.controls?.effort !== undefined
+          ? given
+          : { ...given, model: { ...given.model, controls: { ...given.model?.controls, effort } } };
       const outcome = (
         await effect(
           "model",
@@ -422,7 +455,7 @@ export async function runDurable(options: {
   const delegation: DelegationHost = {
     child: (delegate, ref) => ({
       definition: hostedDefinition(delegate.manifest as AgentManifest, ref),
-      onModelCall: modelCall(ref),
+      onModelCall: modelCall(ref, effortOf(delegate.manifest as AgentManifest, ref)),
       artifactReads: engineFeaturesOf((delegate.manifest as AgentManifest).engine, {
         computer: false,
       }).artifactsRead,
@@ -505,7 +538,7 @@ export async function runDurable(options: {
           input: turnInput,
           info: checkpoint.info,
           signal: options.signal,
-          onModelCall: modelCall(),
+          onModelCall: modelCall(undefined, manifest.effort),
           ...(options.model === undefined ? {} : { model: options.model }),
           ...(options.files === undefined ? {} : { files: options.files }),
           ...(options.onEvent ? { onEvent: options.onEvent } : {}),

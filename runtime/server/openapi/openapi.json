@@ -60,6 +60,7 @@
         "agent-manifest-v9",
         "flows-as-tools",
         "session-delete",
+        "model-effort",
         "subagent-model"
       ]
     },
@@ -8097,6 +8098,9 @@
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
                   },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
+                  },
                   "model": {
                     "type": "string",
                     "maxLength": 200,
@@ -8474,6 +8478,9 @@
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
                   },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
+                  },
                   "model": {
                     "type": "string",
                     "maxLength": 200,
@@ -8849,6 +8856,9 @@
                   },
                   "engine": {
                     "$ref": "#/components/schemas/HarnessEngine"
+                  },
+                  "effort": {
+                    "$ref": "#/components/schemas/EffortLevel"
                   },
                   "model": {
                     "type": "string",
@@ -9360,6 +9370,9 @@
               "engine": {
                 "$ref": "#/components/schemas/HarnessEngine"
               },
+              "effort": {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
               "model": {
                 "type": "string",
                 "maxLength": 200,
@@ -9757,6 +9770,9 @@
                     },
                     "engine": {
                       "$ref": "#/components/schemas/HarnessEngine"
+                    },
+                    "effort": {
+                      "$ref": "#/components/schemas/EffortLevel"
                     },
                     "model": {
                       "type": "string",
@@ -10303,6 +10319,17 @@
           }
         },
         "additionalProperties": false
+      },
+      "EffortLevel": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "description": "How hard the model reasons: low, medium, high, xhigh or max"
       },
       "JsonValue": {
         "anyOf": [
@@ -22891,7 +22918,8 @@
                   "message_context",
                   "skills",
                   "plan_reminder",
-                  "prompt_gc"
+                  "prompt_gc",
+                  "agents_md"
                 ]
               },
               "turnId": {
@@ -23712,7 +23740,56 @@
                   "completed"
                 ]
               },
-              "output": {}
+              "output": {},
+              "agentsMd": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "new",
+                            "updated",
+                            "removed"
+                          ]
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "files"
+                ],
+                "additionalProperties": false
+              }
             },
             "required": [
               "kind"
@@ -24205,6 +24282,9 @@
                     "engine": {
                       "$ref": "#/components/schemas/HarnessEngine"
                     },
+                    "effort": {
+                      "$ref": "#/components/schemas/EffortLevel"
+                    },
                     "model": {
                       "type": "string",
                       "maxLength": 200,
@@ -24524,6 +24604,9 @@
             "maxLength": 200,
             "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
             "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/EffortLevel"
           },
           "roles": {
             "type": "object",
@@ -25010,6 +25093,9 @@
             "maxLength": 200,
             "pattern": "^[A-Za-z0-9._-]+\\/\\S+$",
             "description": "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/EffortLevel"
           },
           "outputSchema": {
             "type": "object",
@@ -28269,6 +28355,19 @@
               "context"
             ],
             "additionalProperties": false
+          },
+          "effort": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
           }
         },
         "required": [

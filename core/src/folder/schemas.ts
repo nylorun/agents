@@ -28,6 +28,7 @@ import {
   ENVIRONMENT_NAME_PATTERN,
   HarnessIdSchema,
   AgentModelSchema,
+  EffortLevelSchema,
   AgentRolesSchema,
   HarnessMemorySchema,
   HttpToolTargetSchema,
@@ -92,11 +93,12 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * `plugins`, as `agent-md.4.json`, then `roles`, as `agent-md.5.json`, then
  * `format: agent-folder/4` and a subagent file's keys, as `agent-md.6.json`, then the
  * core plugin `nylorun-files` (protocol 22), as `agent-md.7.json`, as did `agent-plugin-md.json`, as
- * `agent-plugin-md.1.json`;
+ * `agent-plugin-md.1.json`, then `effort` (Host feature `model-effort`), as `agent-md.8.json` and
+ * `agent-plugin-md.2.json`;
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
  * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 7, runtime: 2, "agent-plugin-md": 1 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 8, runtime: 2, "agent-plugin-md": 2 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {
@@ -180,6 +182,11 @@ function agentMd(): Json {
         "agent-folder/3: the Runtime's plugins the agent uses, which share the server nylorun (mcpServers.nylorun.tools turns one of their tools off): nylorun-memory, nylorun-triggers, nylorun-plan, nylorun-interactions, nylorun-files (every agent has it), nylorun-sandbox (needs a computer; every agent with one has it)",
     },
     model: fromZod(AgentModelSchema, defs, "The model the agent runs on: <provider>/<model>, such as anthropic/claude-sonnet-4-5"),
+    effort: fromZod(
+      EffortLevelSchema,
+      defs,
+      "How hard the model reasons on the agent's calls: low, medium, high, xhigh or max. Left out, the Runtime's default (medium); a subagent with none takes its agent's when on the same model",
+    ),
     roles: fromZod(
       AgentRolesSchema,
       defs,

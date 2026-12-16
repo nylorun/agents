@@ -756,6 +756,11 @@ export const modelUsage = nylorun.table(
      * null on rows written before, and when the provider reported no input.
      */
     promptParts: jsonText(),
+    /**
+     * The reasoning effort the call was sent at (Host feature `model-effort`, migration 0066);
+     * null for a model that doesn't reason, and on rows written before.
+     */
+    effort: text(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
@@ -1475,6 +1480,7 @@ export type ModelUsageWrite = Omit<
   | "attempts"
   | "retries"
   | "promptParts"
+  | "effort"
 > & {
   tokensReported?: boolean | null;
   costKnown?: boolean | null;
@@ -1488,6 +1494,7 @@ export type ModelUsageWrite = Omit<
   attempts?: number | null;
   retries?: unknown;
   promptParts?: unknown;
+  effort?: string | null;
 };
 
 /**

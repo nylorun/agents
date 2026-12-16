@@ -1,6 +1,6 @@
 import type { ModelCandidate } from "./model.js";
 import type { JsonObject, JsonValue } from "./shared.js";
-import type { ToolResult } from "./tool.js";
+import type { AgentsMdFile, ToolResult } from "./tool.js";
 
 export type InputEvent =
   | {
@@ -86,6 +86,11 @@ export interface TranscriptCompactionEntry {
    * compactions so the model can still read them (`read_result`, `read_input`).
    */
   readonly files?: readonly string[];
+  /**
+   * The AGENTS.md files the summarized part held, carried word for word (newest first, within
+   * the compaction's `agentsMdBytes`) so the model keeps them after the summary.
+   */
+  readonly agentsMd?: readonly AgentsMdFile[];
 }
 export type TranscriptEntry =
   | TranscriptInputEntry

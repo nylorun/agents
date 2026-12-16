@@ -91,6 +91,7 @@ export function agentFrom<Info = unknown>(
     outputSchema,
     ...(manifest.requires === undefined ? {} : { requires: manifest.requires }),
     ...(manifest.engine === undefined ? {} : { engine: manifest.engine }),
+    ...(manifest.effort === undefined ? {} : { effort: manifest.effort }),
   });
   if (!result.ok)
     throw new HarnessError(

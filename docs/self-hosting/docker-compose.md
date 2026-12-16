@@ -1037,6 +1037,15 @@ Every value in milliseconds (`…Ms`) is a whole number from 1 (0 where the tabl
 to the longest, with `minMs` at most `maxMs`. Tenant-facing limits are not here: they are the
 [Runtime limits](#runtime-limits) and the Tenant's settings.
 
+The `gates` group also holds the Model Gate's reasoning effort: `effortDefault` (default
+`medium`), the level a model call that names none is sent at, and `effortMax` (default `max`), the
+highest level any call is sent at. Each is `low`, `medium`, `high`, `xhigh` or `max`; see
+[Reasoning effort](../run/models.md#reasoning-effort).
+
+```sh
+NYLORUN_TUNING='{"gates":{"effortDefault":"low","effortMax":"high"}}' nylorun start
+```
+
 ### Kept as constants
 
 These are fixed by a standard or a dependency, so they are ceilings the tuning is checked
@@ -1211,6 +1220,8 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `gates.drainPollMs` | 50 ms | How often it checks meanwhile |
 | `gates.inflightTtlMs` | 30 min | How long a settled model call is kept for a retry to join |
 | `gates.inflightMax` | 10,000 | How many are kept, the oldest settled dropped first |
+| `gates.effortDefault` | `medium` | The reasoning effort a model call that names none is sent at (`low`, `medium`, `high`, `xhigh` or `max`); models that don't reason get none |
+| `gates.effortMax` | `max` | The highest reasoning effort any model call is sent at; `GET /v1/tenant/models` lists levels up to it |
 | `egress.maxTunnelsPerSandbox` | 64 | Tunnels one sandbox may hold open at once |
 | `egress.idleMs` | 5 min | A tunnel with no traffic for this long is closed |
 | `egress.cacheMs` | 5 s | How long a sandbox's epoch and allowlist are reused (0 allowed) |
@@ -1258,6 +1269,9 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `harness.helperCommandExcerptChars` | 120 | How much of such a command a failure quotes |
 | `harness.scrubMinChars` | 8 | The shortest credential value scrubbed from what a tool, command or model returns; every process that scrubs reads it |
 | `harness.execCommandChars` | 500 | How much of a command an `sandbox.command_completed` event keeps |
+| `harness.agentsMdFileBytes` | 32 KiB | The most of one AGENTS.md file in a session's workspace the model reads after a sandbox tool call; the rest is cut at a line |
+| `harness.agentsMdCallBytes` | 64 KiB | The most AGENTS.md text one sandbox tool call adds; the rest come at the agent's next call in those folders. `0` turns AGENTS.md off for the installation |
+| `harness.agentsMdFolders` | 32 | The most folders one sandbox tool call is looked up for: the workspace, a file tool's path, the words of a `bash` command that name a file or folder |
 | `harness.commandStreamBytes` | 4 MiB | The local sandbox backend: what it keeps of each of a command's output streams |
 | `harness.podRenewMs` | 5 min | How often a pod's engine renews its host and egress tokens |
 | `harness.podRenewEarlyMs` | 60 s | It renews before a call when its token expires sooner than this (0 allowed) |
@@ -1299,7 +1313,7 @@ each option left out is the engine's own default, listed with `createHarness` in
 | `engine.resendDelaysMs` | `[1000, 2000, 4000]` | The waits before each resend of a tool call whose gate hop lost its answer; the last repeats |
 | `engine.partialOutputChars` | 4000 | How much of a failed agent-as-tool's last output its parent sees |
 | `engine.flowValueChars` | 80 | How much of a value a flow's failure message quotes |
-| `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4) |
+| `engine.compaction` | `DEFAULT_COMPACTION_CONFIG` | `threshold` (175,000; an agent may set its own in `harness.loop.compaction`), `coldCacheGcMs` (3,600,000; `0` disables), `maskThreshold` (125,000), `maskShare` (0.72), `maskKeepTurns` (2), `maskKeepToolSteps` (6), `maskMinToolChars` (600), `maskMinSavingsTokens` (10,000), `keepTokens` (20,000), `keepShare` (0.3), `reserveTokens` (8,192), `maxReserveTokens` (16,384), `maxReserveShare` (0.25), `clipChars` (2,000), `summaryOverheadTokens` (1,024), `imageTokens` (1,600), `fileBytesPerToken` (8), `fileTokensMax` (100,000), `minChunkTokens` (1,000), `minSummaryTokens` (256), `summaryShare` (0.8), `charsPerToken` (4), `agentsMdBytes` (65,536; the AGENTS.md text a compaction carries word for word, `0` none) |
 | `engine.sandboxTools` | `DEFAULT_SANDBOX_TOOL_LIMITS` | The `bash` timeouts and output, `read`, `grep` and `glob` counts |
 | `engine.mcpTools` | `DEFAULT_MCP_TOOL_CONFIG` | When MCP tools are deferred, and `tool_search`'s limits |
 | `engine.toolResults` | `DEFAULT_TOOL_RESULT_CONFIG` | Inline caps, previews (the smallest a stub keeps, `minPreviewBytes`, 64) and the step budget of tool results |

@@ -455,6 +455,16 @@ export const OPTIONAL_HOST_FEATURES = [
    */
   "session-delete",
   /**
+   * Reasoning effort: an agent's `effort` (`harness.effort`, `plugin.effort`, `effort:` in
+   * `AGENT.md` and in a subagent file), `low` to `max`. The harness names it on each model call
+   * (`call.model.controls.effort`), a subagent with none taking its agent's when on the same
+   * model. The Model Gate sends models that reason a level: the call's, else the operator's
+   * default (`gates.effortDefault`), at most the operator's ceiling (`gates.effortMax`), and a level
+   * the model lacks as the highest it has below, else its lowest. The model call records it
+   * (`effort`), and `GET /v1/tenant/models` lists each model's levels (`efforts`).
+   */
+  "model-effort",
+  /**
    * A subagent's own model: an agent used as a tool may name `model` (`<provider>/<model>`, the
    * loop manifest's; `model:` in `agents/<name>.md`). The Runtime checks it when each turn starts,
    * as it checks the agent's model: usable, the subagent's model calls go to that provider and

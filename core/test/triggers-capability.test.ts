@@ -166,7 +166,7 @@ describe("engine.triggers in an agent folder", () => {
       $id: string;
       properties: { engine: { properties: Record<string, unknown> } };
     };
-    expect(schema.$id).toBe("https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.7.json");
+    expect(schema.$id).toBe("https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.8.json");
     expect(schema.properties.engine.properties.triggers).toMatchObject({ type: "boolean" });
   });
 

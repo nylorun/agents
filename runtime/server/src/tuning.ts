@@ -16,7 +16,7 @@
  * of `createHarness` in `@nylorun/harness`, whose defaults stay there.
  */
 import { z } from "zod";
-import { TIMER_MAX_MS } from "@nylorun/core/contracts";
+import { EFFORT_LEVELS, TIMER_MAX_MS } from "@nylorun/core/contracts";
 
 /**
  * The longest delay Node's timers take (`setTimeout`, `setInterval`): 2^31 - 1 ms, a signed
@@ -425,6 +425,12 @@ export const HostTuningSchema = z
       /** How long a settled model call's outcome is kept for a retry to join, and how many. */
       inflightTtlMs: ms(30 * MINUTE),
       inflightMax: count(10_000),
+      /**
+       * Reasoning effort (Host feature `model-effort`): the level a call that names none is sent
+       * at, and the highest any call is sent at. Models that don't reason are sent none.
+       */
+      effortDefault: z.enum(EFFORT_LEVELS).default("medium"),
+      effortMax: z.enum(EFFORT_LEVELS).default("max"),
     }),
     /** egress-gate: sandbox pods' CONNECT proxy. */
     egress: group({
@@ -533,6 +539,15 @@ export const HostTuningSchema = z
       scrubMinChars: count(8),
       /** How much of a command an `sandbox.command_completed` event keeps. */
       execCommandChars: count(500),
+      /**
+       * AGENTS.md files in a session's workspace, which the Runtime looks for after each sandbox
+       * tool call of our engine on the folders it touched: the bytes of one file the model reads
+       * (the rest is cut at a line), the bytes of the files one call adds (0 turns the lookup off
+       * for the installation), and the folders one call may name (a bash command's words).
+       */
+      agentsMdFileBytes: bytes(32 * KIB),
+      agentsMdCallBytes: bytes(64 * KIB, 0),
+      agentsMdFolders: count(32),
       /** The local sandbox backend: the most bytes kept of each of a command's output streams. */
       commandStreamBytes: bytes(4 * MIB),
       /** A pod's engine: how often it renews its host and egress tokens, and how early. */
@@ -631,6 +646,7 @@ export const HostTuningSchema = z
           minSummaryTokens: positiveInt(),
           summaryShare: positiveShare(),
           charsPerToken: positiveInt(),
+          agentsMdBytes: nonNegativeInt(),
         }),
         sandboxTools: enginePart({
           outputChars: positiveInt(),

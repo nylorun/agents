@@ -55,6 +55,42 @@ offline. See [Engine features](agent-manifests.md#engine-features).
 
 A [custom harness](harness.md) writes its own.
 
+## AGENTS.md in the workspace
+
+When the session has a sandbox, our harness gives the model the `AGENTS.md`
+files of the folders it works in, as coding agents read a repository's
+instructions. There is nothing to turn on.
+
+* **When.** After each `bash`, `read`, `write`, `edit`, `grep` or `glob` call,
+  the Runtime looks for `AGENTS.md` in `/workspace`, in the folder the call
+  names and in each folder between them. A `bash` call names the folders of
+  the command's words that are paths, such as `cd shop && make` or
+  `cat shop/api/main.go`. Nothing is read before the model works in a folder,
+  and no folder is scanned downwards.
+* **Where.** Each file comes as a message right after that tool result:
+  `Project instructions from /workspace/shop/AGENTS.md`, then its text. The
+  agent's instructions and the person's messages come first, and a file in a
+  deeper folder wins over a broader one. The system prompt doesn't change, so
+  the prompt cache keeps its prefix.
+* **Once.** The model gets each file once in a conversation. A file that
+  changed comes again, replacing the earlier copy, and one that was deleted
+  gets a line saying it no longer applies. A compaction keeps the files the
+  summary would lose, and a subagent, with a conversation of its own, gets
+  them when it works in those folders.
+* **What.** Only files named `AGENTS.md`, without HTML comments. A file under
+  `/workspace/inputs` (the person's uploads), a link that leads out of
+  `/workspace`, and a file that isn't text are skipped.
+* **Limits.** The operator sets how much of a file, and of one call, the model
+  reads, and how many folders a call is looked up for
+  (`harness.agentsMdFileBytes`, `harness.agentsMdCallBytes`,
+  `harness.agentsMdFolders` and the compaction's `agentsMdBytes` in
+  [Host tuning](../self-hosting/docker-compose.md#host-tuning)). A file cut
+  short says so, and the model reads the rest itself.
+
+Each file the model gets is recorded as a `context.injected` event of kind
+`agents_md`, with the file's path, size and whether it is `new`, `updated` or
+`removed`. A [custom harness](harness.md) reads its own.
+
 ## For one turn
 
 Instructions are part of the published version, so no code of yours runs to

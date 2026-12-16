@@ -1,8 +1,10 @@
 import type { Api, CredentialStore, Model } from "@earendil-works/pi-ai";
-import type { HostModelCatalog, ModelInput } from "@nylorun/core/contracts";
+import { EFFORT_LEVELS, type HostModelCatalog, type ModelInput } from "@nylorun/core/contracts";
 import { addableInputs, capabilitiesOf } from "./capabilities.js";
 import { hostModelDescriptor, type ModelBindingView } from "./descriptor.js";
 import { modelsFor } from "./models.js";
+import { effortsOf, type Effort } from "./effort.js";
+import { hostTuning } from "../tuning.js";
 
 const emptyStore: CredentialStore = {
   async read() {
@@ -38,9 +40,21 @@ export function hostModelCatalog(
         name: model.name,
         inputs: capabilitiesOf(model, added[`${provider.id}/${model.id}`]).inputs,
         addableInputs: addableInputs(model),
+        efforts: offeredEfforts(model),
       })),
     })),
   };
+}
+
+/**
+ * The levels a model takes that the operator's ceiling (`gates.effortMax`) allows; when the
+ * ceiling is below them all, the lowest, which the gate sends.
+ */
+function offeredEfforts(model: Model<Api>): Effort[] {
+  const levels = effortsOf(model);
+  const max = EFFORT_LEVELS.indexOf(hostTuning().gates.effortMax);
+  const allowed = levels.filter((level) => EFFORT_LEVELS.indexOf(level) <= max);
+  return allowed.length > 0 ? allowed : levels.slice(0, 1);
 }
 
 /** A catalog model, by provider and id; undefined for one the catalog does not know. */

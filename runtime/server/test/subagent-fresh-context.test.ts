@@ -1,8 +1,8 @@
 /**
  * An agent used as a tool starts fresh: its model sees its own instructions and the `task` its
- * caller writes, never the caller's conversation or compaction summary, and no
- * repository instruction file it didn't read itself. It shares the caller's computer, so it reads
- * a file the caller wrote, and it can't call agents of its own.
+ * caller writes, never the caller's conversation or compaction summary. The workspace's AGENTS.md
+ * reaches it only once it works in the workspace itself, after its own tool result. It shares the
+ * caller's computer, so it reads a file the caller wrote, and it can't call agents of its own.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
@@ -81,9 +81,16 @@ describe("an agent used as a tool", () => {
     expect(child.length).toBeGreaterThan(0);
     // The caller had its conversation; the helper hasn't.
     expect(root[0]!.text).toContain(ROOT_ONLY);
+    // Its first call starts fresh; AGENTS.md comes once its own bash ran in /workspace.
+    expect(child[0]!.text).not.toContain(AGENTS_MD);
+    const last = JSON.parse(child.at(-1)!.text) as { prompt: Prompt };
+    const context = last.prompt.filter((item) => item.kind === "context");
+    expect(context).toHaveLength(1);
+    expect(context[0]!.content?.[0]?.text).toContain("Project instructions from /workspace/AGENTS.md");
+    expect(context[0]!.content?.[0]?.text).toContain(AGENTS_MD);
+    expect(child.at(-1)!.text).not.toContain("CLAUDE.md");
     for (const call of child) {
       expect(call.text).not.toContain(ROOT_ONLY);
-      expect(call.text).not.toContain(AGENTS_MD);
       expect(call.text).toContain("Read /workspace/note.txt and say what it holds.");
       // It can't call agents of its own.
       expect(call.tools).not.toContain("helper");

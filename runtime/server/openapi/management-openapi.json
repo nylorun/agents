@@ -60,6 +60,7 @@
         "agent-manifest-v9",
         "flows-as-tools",
         "session-delete",
+        "model-effort",
         "subagent-model"
       ]
     },
@@ -221,6 +222,17 @@
           "protocol"
         ],
         "additionalProperties": false
+      },
+      "EffortLevel": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "description": "How hard the model reasons: low, medium, high, xhigh or max"
       },
       "JsonValue": {
         "anyOf": [
@@ -1287,6 +1299,12 @@
                             "audio",
                             "video"
                           ]
+                        }
+                      },
+                      "efforts": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/EffortLevel"
                         }
                       }
                     },
@@ -4771,6 +4789,19 @@
               "context"
             ],
             "additionalProperties": false
+          },
+          "effort": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EffortLevel"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
           }
         },
         "required": [

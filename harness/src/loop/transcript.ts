@@ -6,7 +6,8 @@ import type {
   TranscriptToolsEntry,
   UserContentPart,
 } from "@nylorun/core/define";
-import type { ToolResult, ToolResultFile } from "@nylorun/core/define";
+import type { AgentsMdFile, ToolResult, ToolResultFile } from "@nylorun/core/define";
+import { agentsMdOf } from "./agents-md.js";
 import { assertJson, copyJson, copyJsonObject } from "@nylorun/core/define";
 
 export function validateTranscript(value: readonly TranscriptEntry[]): readonly TranscriptEntry[] {
@@ -73,7 +74,17 @@ function entryAt(value: unknown, index: number): TranscriptEntry {
     case "compaction": {
       exactKeys(
         entry,
-        ["kind", "turnId", "stepId", "summary", "trigger", "tokensBefore", "tokensAfter", "files"],
+        [
+          "kind",
+          "turnId",
+          "stepId",
+          "summary",
+          "trigger",
+          "tokensBefore",
+          "tokensAfter",
+          "files",
+          "agentsMd",
+        ],
         `Transcript entry ${index}`,
       );
       requiredString(entry.stepId, `Transcript entry ${index} stepId`);
@@ -103,6 +114,9 @@ function entryAt(value: unknown, index: number): TranscriptEntry {
         ...(entry.files === undefined
           ? {}
           : { files: Object.freeze([...(entry.files as string[])]) }),
+        ...(entry.agentsMd === undefined
+          ? {}
+          : { agentsMd: agentsMdFiles(entry.agentsMd, `Transcript entry ${index}`) }),
       });
     }
     case "final":
@@ -207,6 +221,18 @@ function contentParts(value: readonly unknown[], inputIndex: number): readonly U
   );
 }
 
+/** A result's or a compaction's AGENTS.md files, checked and frozen. */
+function agentsMdFiles(value: unknown, label: string): readonly AgentsMdFile[] {
+  let files: AgentsMdFile[] | undefined;
+  try {
+    files = agentsMdOf({ files: value });
+  } catch {
+    fail(`${label} agentsMd`);
+  }
+  if (!files) fail(`${label} agentsMd`);
+  return Object.freeze(files.map((file) => Object.freeze(file)));
+}
+
 function toolResult(value: unknown, index: number): ToolResult {
   if (!value || typeof value !== "object") fail(`Tool result ${index} must be an object`);
   const result = value as Record<string, unknown>;
@@ -215,13 +241,20 @@ function toolResult(value: unknown, index: number): ToolResult {
   const base = { callId: result.callId as string, toolName: result.toolName as string };
   switch (result.kind) {
     case "completed":
-      exactKeys(result, ["callId", "toolName", "kind", "output", "files"], `Tool result ${index}`);
+      exactKeys(
+        result,
+        ["callId", "toolName", "kind", "output", "files", "agentsMd"],
+        `Tool result ${index}`,
+      );
       assertJson(result.output, `tool result ${index} output`);
       return Object.freeze({
         ...base,
         kind: "completed",
         output: copyJson(result.output),
         ...(result.files === undefined ? {} : { files: resultFiles(result.files, index) }),
+        ...(result.agentsMd === undefined
+          ? {}
+          : { agentsMd: agentsMdFiles(result.agentsMd, `Tool result ${index}`) }),
       });
     case "denied":
       exactKeys(result, ["callId", "toolName", "kind", "reason"], `Tool result ${index}`);

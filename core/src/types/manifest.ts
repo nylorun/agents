@@ -203,12 +203,21 @@ export interface AgentManifest {
    */
   readonly engine?: HarnessEngine;
   /**
+   * How hard the model reasons on this agent's calls (Host feature `model-effort`). A subagent
+   * with none takes its agent's when it runs on the same model; the Model Gate applies the
+   * operator's default to a call that names none.
+   */
+  readonly effort?: EffortLevel;
+  /**
    * The model the agent runs on, `<provider>/<model>` (Host feature `subagent-model`). An agent
    * used as a tool reads it: left out, it runs on its parent's model. The root agent's model is
    * the harness section's `model`.
    */
   readonly model?: string;
 }
+
+/** How hard the model reasons: `low`, `medium`, `high`, `xhigh` or `max`. */
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** A sandbox tool our engine may offer: `bash`, `read`, `write`, `edit`, `grep` or `glob`. */
 export type EngineSandboxTool = "bash" | "read" | "write" | "edit" | "grep" | "glob";
@@ -320,6 +329,8 @@ export interface AgentHarnessSection {
    * is connected and lists it (Host feature `agent-model`).
    */
   readonly model?: string;
+  /** How hard the model reasons on the agent's calls (Host feature `model-effort`). */
+  readonly effort?: EffortLevel;
   /**
    * The model of each role a session may be opened with, `<role>: <provider>/<model>` (Host
    * feature `model-roles`): a session opened with `role` runs on that role's model.

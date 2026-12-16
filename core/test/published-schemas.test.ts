@@ -44,16 +44,19 @@ const PINNED: Record<string, string> = {
   "https://docs.nylorun.com/schemas/agent-folder/v1/flow.json": "eb30c5bce859a38c6184b7aa36c7c4dc1ee1806f1d2a5fde423986bfb9261362",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.6.json": "c134dde982bec2702ea66466bb4079c8ea64ee5dbf4d6cf3391544d5f5dc3a6e",
   "https://docs.nylorun.com/schemas/agent-manifest/v8.6.json": "4c7055e32def549bd9512f65f4ff235ccb037afbe2c74951114242c50a582fe7",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.7.json": "7d6bd13ed5be29b599ae216007cb10959a2c01549da8c3cbaf55e2bda10c42dd",
-  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.1.json": "503b374bbccdbc953bba87d83a2a91f9c0e40ad9ce17e7e875ddbb64843ba8be",
-  "https://docs.nylorun.com/schemas/agent-manifest/v8.9.json": "637a21821dd46ae97bde7e8bcb17efedbf6a2fe54042f20f904d4c0100f3143c",
-  "https://docs.nylorun.com/schemas/harness-manifest/v1.9.json": "711170937ddfa990a06d1ed35cd881fd592529cd0b562aec2079bdf380930628",
-  "https://docs.nylorun.com/schemas/agent-manifest/v9.2.json": "486db491aadc1300eafab23d39c749d50fff1e7a2e7c5d3332bff59e4dbfa791",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.8.json": "06d3faa86ffb266265f73b0f8c42bfe6f314b1b62755d0c0e6f8c02c45451857",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json": "fb3520ecbb85e3dcf2e137b3e58a111b61334100f9c49f8844104642eb583fa6",
   "https://docs.nylorun.com/schemas/harness-api/v6.2.json": "0390fd552ba9aa4492509d0d3100b3cc9bc1a42ad6f69d41135152af2b67a96b",
+  "https://docs.nylorun.com/schemas/agent-manifest/v8.10.json": "74223d6f2e7730303a88ddd8fec521fcb6f97899e289dd59c9ef15770273991d",
+  "https://docs.nylorun.com/schemas/harness-manifest/v1.10.json": "96a67369e242a3f0f14d6edc24a4453fbcf3c564bddf11a293c864d8e78e258c",
+  "https://docs.nylorun.com/schemas/agent-manifest/v9.3.json": "1f37c658fffd61a83f5d8ba84a8b93605a0f7cf6c007b13513ea0205397774ce",
 };
 
 /** `$id`s published before and no longer built: never published again, with any content. */
 const RETIRED = [
+  "https://docs.nylorun.com/schemas/agent-manifest/v9.2.json",
+  "https://docs.nylorun.com/schemas/harness-manifest/v1.9.json",
+  "https://docs.nylorun.com/schemas/agent-manifest/v8.9.json",
   "https://docs.nylorun.com/schemas/harness-api/v6.1.json",
   "https://docs.nylorun.com/schemas/agent-manifest/v9.1.json",
   "https://docs.nylorun.com/schemas/harness-manifest/v1.8.json",
@@ -95,6 +98,8 @@ const RETIRED = [
   "https://docs.nylorun.com/schemas/harness-api/v5.11.json",
   "https://docs.nylorun.com/schemas/harness-api/v5.12.json",
   "https://docs.nylorun.com/schemas/harness-api/v5.13.json",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.7.json",
+  "https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.1.json",
 ];
 
 /**

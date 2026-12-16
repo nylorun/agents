@@ -2,6 +2,7 @@ import type { DefinitionPart } from "./bound.js";
 import type {
   AgentManifest,
   AgentRequirements,
+  EffortLevel,
   HarnessEngine,
   McpServerManifest,
   PluginManifest,
@@ -35,6 +36,7 @@ export function createManifest(input: {
   outputSchema?: ToolSchemaSource;
   requires?: AgentRequirements;
   engine?: HarnessEngine;
+  effort?: EffortLevel;
   model?: string;
   parts: readonly DefinitionPart[];
 }): AgentManifest {
@@ -72,6 +74,7 @@ export function createManifest(input: {
     ...(plugins.size === 0 ? {} : { plugins: [...plugins.values()].sort((a, b) => a.name.localeCompare(b.name)) }),
     ...(input.requires === undefined ? {} : { requires: copyRequirements(input.requires) }),
     ...(input.engine === undefined ? {} : { engine: JSON.parse(JSON.stringify(input.engine)) as HarnessEngine }),
+    ...(input.effort === undefined ? {} : { effort: input.effort }),
     ...(input.model === undefined ? {} : { model: input.model }),
   });
 }

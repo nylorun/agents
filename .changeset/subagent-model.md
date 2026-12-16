@@ -9,4 +9,4 @@ A subagent may run on its own model (Host feature `subagent-model`): `model: <pr
 
 The builder gains `.model()`, which names the agent's model as `model:` in `AGENT.md` does.
 
-`turn.start.agentModels` (Harness API 6.2), sent only to the Runtime's own harness, names each such subagent's model by path; its calls name it as `model.id`, which the Model Gate takes only for a model the session's version names for a subagent. The schema revisions are agent manifest v8.9 and v9.2, and harness manifest v1.9.
+`turn.start.agentModels` (Harness API 6.2), sent only to the Runtime's own harness, names each such subagent's model by path; its calls name it as `model.id`, which the Model Gate takes only for a model the session's version names for a subagent. The schema revisions are agent manifest v8.10 and v9.3, harness manifest v1.10 and Harness API v6.2.
