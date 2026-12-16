@@ -420,10 +420,7 @@ function runtimeSections({ kind, runtime, doc, slots, limits, agent }: RuntimeIn
     ...files.map((file, index) => ({
       id: `setup:file:${index}`,
       label: `${index + 1}. Copy`,
-      value:
-        "files" in file
-          ? `${Object.keys(file.files).sort().join(", ")} → ${file.path}`
-          : `${file.artifactId} v${file.version} → ${file.path}`,
+      value: "files" in file ? `${Object.keys(file.files).sort().join(", ")} → ${file.path}` : `${file.artifactId} v${file.version} → ${file.path}`,
       json: file,
     })),
     ...setup.map((command, index) => ({

@@ -359,7 +359,7 @@ describe("AG-UI handler against the Runtime", () => {
     for await (const { event } of frames(await post())) first.push(event.type);
     expect(first.at(-1)).toBe("RUN_FINISHED");
     const session = sessionOf("ada", "plain", "t-file");
-    const listed = await runtimeClient.artifacts.list({ sessionId: session });
+    const listed = await runtimeClient.files.list({ sessionId: session });
     expect(listed).toHaveLength(1);
     const artifact = listed[0]!;
     expect(artifact).toMatchObject({ name: "brief.pdf", contentType: "application/pdf" });
@@ -370,7 +370,7 @@ describe("AG-UI handler against the Runtime", () => {
     const second: string[] = [];
     for await (const { event } of frames(await post())) second.push(event.type);
     expect(second).toEqual(first);
-    expect(await runtimeClient.artifacts.list({ sessionId: session })).toHaveLength(1);
+    expect(await runtimeClient.files.list({ sessionId: session })).toHaveLength(1);
     const history = await historyOf("plain", "ada", "t-file");
     expect(history[0]).toEqual({
       id,

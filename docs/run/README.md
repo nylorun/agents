@@ -56,7 +56,7 @@ user's other sessions: `client.listSessions({ metadata: { user: "123" } })` find
 | [Events](events.md) | `session.history()` · `session.observe()` |
 | [Traces](traces.md) | `session.trace(turnId)` |
 | [Pauses and control](control.md) | `session.cancel({ idempotencyKey })` |
-| [Files](files.md) | `client.artifacts.upload(…)` · `session.inputParts(parts, { idempotencyKey })` |
+| [Files](files.md) | `client.files.upload(…)` · `session.inputParts(parts, { idempotencyKey })` |
 | [Studio](studio.md) | `npx nylorun studio` |
 
 Memory and triggers are not in this release: see [Agent memory](memory.md) and

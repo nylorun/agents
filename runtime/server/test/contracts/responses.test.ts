@@ -73,7 +73,7 @@ let computers: LocalComputers;
 
 function app(extra: Record<string, string> = {}): Record<string, string> {
   return {
-    "nylorun-protocol": "22",
+    "nylorun-protocol": "23",
     authorization: `Bearer ${rt.applicationKey}`,
     ...extra,
   };
@@ -81,7 +81,7 @@ function app(extra: Record<string, string> = {}): Record<string, string> {
 
 /** The Management API's key (protocol 8): every `/v1/tenant/*` route takes it alone. */
 function management(): Record<string, string> {
-  return { "nylorun-protocol": "22", authorization: `Bearer ${rt.managementKey}` };
+  return { "nylorun-protocol": "23", authorization: `Bearer ${rt.managementKey}` };
 }
 
 /** Sends the request and returns its body, which must parse to itself with `schema`. */

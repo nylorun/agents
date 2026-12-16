@@ -57,7 +57,7 @@ skill's files hold at most the Tenant's skill limit together (2 GiB by default;
 does not hold, then publish the agent. The Runtime refuses a manifest that
 names a file it lacks (`400 definition_files_missing`, with the hashes in
 `details.missing`). `client.files` uploads them by hand:
-`PUT /v1/files/sha256:<hex>` with the raw bytes, and `HEAD` to check. See the
+`PUT /v1/definition-files/sha256:<hex>` with the raw bytes, and `HEAD` to check. See the
 [Runtime API](../reference/runtime-api.md).
 
 ## Serving

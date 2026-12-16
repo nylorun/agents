@@ -84,11 +84,11 @@ describe("nylorun apply", () => {
   it("plans each folder's manifest, then saves it under If-Match with its files uploaded first", async () => {
     const dir = await temporaryDir();
     await agentFolder(dir);
-    const held = new Set([`/v1/files/${sha("echo kit\n")}`]);
+    const held = new Set([`/v1/definition-files/${sha("echo kit\n")}`]);
     const deps = Object.assign(
       await remote((method, path, init) => {
         if (method === "HEAD") return new Response(null, { status: held.has(path) ? 200 : 404 });
-        if (method === "PUT" && path.startsWith("/v1/files/")) {
+        if (method === "PUT" && path.startsWith("/v1/definition-files/")) {
           held.add(path);
           return json({ sha256: path.slice(10), size: 8 }, 201);
         }
@@ -117,12 +117,12 @@ describe("nylorun apply", () => {
     expect(deps.errors).toEqual([DEPRECATED, "Published agent support version 3 on http://runtime.test."]);
     // The plan uploads what the Runtime lacks (files are stored by content); the save finds them held.
     expect(calls(deps)).toEqual([
-      `HEAD /v1/files/${sha("echo kit\n")}`,
-      `HEAD /v1/files/${sha(SKILL)}`,
-      `PUT /v1/files/${sha(SKILL)}`,
+      `HEAD /v1/definition-files/${sha("echo kit\n")}`,
+      `HEAD /v1/definition-files/${sha(SKILL)}`,
+      `PUT /v1/definition-files/${sha(SKILL)}`,
       "PUT /v1/agents/support?dryRun=true",
-      `HEAD /v1/files/${sha("echo kit\n")}`,
-      `HEAD /v1/files/${sha(SKILL)}`,
+      `HEAD /v1/definition-files/${sha("echo kit\n")}`,
+      `HEAD /v1/definition-files/${sha(SKILL)}`,
       "PUT /v1/agents/support",
     ]);
     const saved = JSON.parse(String(deps.fetch.requests.at(-1)!.init!.body));

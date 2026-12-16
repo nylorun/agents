@@ -1026,7 +1026,7 @@ export const artifactContent = nylorun.table(
 
 /**
  * The definition files the Tenant holds: files a definition names by the SHA-256
- * of their bytes (a skill's folder), uploaded with `PUT /v1/files/sha256:<hex>`. The bytes are
+ * of their bytes (a skill's folder), uploaded with `PUT /v1/definition-files/sha256:<hex>`. The bytes are
  * in the Object store at `definitions/sha256/<hex>`; a row counts them only once they are
  * stored. `sha256` is `sha256:<hex>`.
  */

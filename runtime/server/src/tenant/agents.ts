@@ -168,27 +168,20 @@ export async function ranOnThisAgent<T extends Pick<Session, "id" | "activeTurnI
   return kept;
 }
 
-/**
- * Why input files cannot be used: each that is not a version of a Tenant-wide artifact (a
- * session's artifacts go with the session). Pins nothing else: the version is the one named.
- */
+/** Why input files cannot be used: each must be a definition file the Tenant holds. */
 export async function fileErrors(t: Tx, files: EnvironmentRecipe["files"]): Promise<string[]> {
   const errors: string[] = [];
   for (const file of files ?? []) {
-    if ("files" in file) {
-      // Files by hash: each a definition file the Tenant holds.
-      const wanted = [...new Set(Object.values(file.files))];
-      const held = await t.heldDefinitionFiles(wanted);
-      for (const [path, sha256] of Object.entries(file.files))
-        if (!held.has(sha256))
-          errors.push(`files: ${file.path}/${path} names ${sha256}, which the Tenant does not hold: upload it first (PUT /v1/files/${sha256}).`);
+    if (!("files" in file)) {
+      // Protocol 23: a session file belongs to its session, so no definition can copy one.
+      errors.push(`files: ${file.artifactId} is a session file; name definition files by hash instead ({ "path", "files": { "<name>": "sha256:<hex>" } }, uploaded with PUT /v1/definition-files/sha256:<hex>).`);
       continue;
     }
-    const artifact = await t.artifact(file.artifactId);
-    if (!artifact || artifact.sessionId !== null)
-      errors.push(`files: ${file.artifactId} is not an artifact of the Tenant (an artifact of a session cannot be one).`);
-    else if (!(await t.artifactVersion(file.artifactId, file.version)))
-      errors.push(`files: ${file.artifactId} has no version ${file.version}.`);
+    const wanted = [...new Set(Object.values(file.files))];
+    const held = await t.heldDefinitionFiles(wanted);
+    for (const [path, sha256] of Object.entries(file.files))
+      if (!held.has(sha256))
+        errors.push(`files: ${file.path}/${path} names ${sha256}, which the Tenant does not hold: upload it first (PUT /v1/definition-files/${sha256}).`);
   }
   return errors;
 }

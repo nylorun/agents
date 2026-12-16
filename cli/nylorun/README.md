@@ -84,7 +84,7 @@ nylorun sessions history|usage|calls [--tool]|trace <id> …
 nylorun sessions exec <id> [--timeout <s>] -- <command>...   # bash in the session's sandbox
 nylorun files list [--session <id>] [--role input|output] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
 nylorun files get|tree|diff|link|rm <id> …
-nylorun files upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]
+nylorun files upload <file|-> --session <id> [--name <name>] [--content-type <type>] [--label <key=value>]... [--to <id>]
 nylorun files download <id> [--version <n>] [--output <file>]
 nylorun files zip <id> [--version <n>] --output <file>
 
@@ -809,7 +809,7 @@ plugins and `from` folders hashed; `credentials` set on the servers and HTTP
 tools it names; `requires` checked against the runtime and left out), prints the
 plan (`triage: version 2 → 3`, then each change as `section path op`, warnings
 and errors) and publishes it under `If-Match` set to the version it planned
-against, uploading the files the Runtime does not hold (`PUT /v1/files/sha256:…`).
+against, uploading the files the Runtime does not hold (`PUT /v1/definition-files/sha256:…`).
 A manifest whose sections do not fit, or whose runtime misses what its harness
 `requires`, is an error: nothing is published and the command exits 1. `--dry-run`
 prints the plans only; `--if-match <n>` publishes only over version `n`.

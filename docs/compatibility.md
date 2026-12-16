@@ -24,9 +24,9 @@ Studio ships only as the image `nylorun` pins.
 
 ## What this release speaks
 
-- **Runtime protocol 22.** A session's files are its inputs and outputs (see
-  [Migration notes](upgrading/migration.md#session-files-protocol-22)). A client of
-  protocol 21 or earlier gets `426` (`protocol_unsupported`), with the range the Runtime serves
+- **Runtime protocol 23.** Every file is one session's, and definition files have their own
+  routes (see [Migration notes](upgrading/migration.md#every-file-is-a-sessions-protocol-23)).
+  A client of protocol 22 or earlier gets `426` (`protocol_unsupported`), with the range the Runtime serves
   in the body. Upgrade the Runtime, `@nylorun/agents`, `@nylorun/admin`, Studio,
   and the CLI together.
 - **Agent manifest schemas 8 and 9.** Version 9, an agent as an Agent Plugin, needs the Host

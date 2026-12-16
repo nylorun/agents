@@ -54,7 +54,7 @@ function folder(files: Record<string, string>) {
 
 async function upload(files: Record<string, string>): Promise<void> {
   for (const data of folder(files).bytes.values()) {
-    const response = await fetch(`${runtime.url}/v1/files/sha256:${hex(data)}`, {
+    const response = await fetch(`${runtime.url}/v1/definition-files/sha256:${hex(data)}`, {
       method: "PUT",
       headers: { ...auth, "content-type": "application/octet-stream" },
       body: data,

@@ -32,7 +32,7 @@ Sessions' files (inputs given, outputs shared), through the Runtime API with an 
   list [--session <id>] [--role input|output] [--label <key=value>]... [--limit <n>] [--cursor <c>] [--json]
                                       newest first: id, role, kind, name, latest version, owner
   get <id>                            the artifact and its versions, as JSON
-  upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]...
+  upload <file|-> --session <id> [--name <name>] [--content-type <type>] [--label <key=value>]...
                                       upload a file as a new artifact (--to <id>: as its next
                                       version); prints its id
   download <id> [--version <n>] [--output <file>]
@@ -65,7 +65,7 @@ async function list(deps: StackDeps, args: readonly string[]): Promise<number> {
   const labels = labelsOf(flags);
   const { client } = await runtimeClient(deps, flags);
   const page = await runtimeCall(() =>
-    client.artifacts.page({
+    client.files.page({
       ...(sessionId ? { sessionId } : {}),
       ...(role ? { role } : {}),
       ...(labels ? { labels } : {}),
@@ -103,13 +103,13 @@ async function get(deps: StackDeps, args: readonly string[]): Promise<number> {
   const flags = parseFlags(args, {}, usage);
   const [id] = positional(flags, 1, usage);
   const { client } = await runtimeClient(deps, flags);
-  printJson(deps, await runtimeCall(() => client.artifacts.get(id!)));
+  printJson(deps, await runtimeCall(() => client.files.get(id!)));
   return 0;
 }
 
 async function upload(deps: StackDeps, args: readonly string[]): Promise<number> {
   const usage =
-    "nylorun files upload <file|-> [--name <name>] [--content-type <type>] [--session <id>] [--label <key=value>]... [--to <id>]";
+    "nylorun files upload <file|-> --session <id> [--name <name>] [--content-type <type>] [--label <key=value>]... [--to <id>]";
   const flags = parseFlags(
     args,
     { values: ["--name", "--content-type", "--session", "--to"], lists: ["--label"] },
@@ -119,6 +119,7 @@ async function upload(deps: StackDeps, args: readonly string[]): Promise<number>
   const to = flags.values.get("--to");
   const name = flags.values.get("--name") ?? (path === "-" ? undefined : basename(path!));
   if (!to && !name) throw usageError("Name the file with --name when it comes from standard input.");
+  if (!to && !flags.values.has("--session")) throw usageError("Name the session the file is for with --session: every file is one session's.");
   if (to && (flags.values.has("--name") || flags.values.has("--session") || flags.lists.has("--label")))
     throw usageError("--to uploads a version: --name, --session and --label belong to the artifact.");
   const bytes = new Uint8Array(path === "-" ? await readStdin() : await readFile(path!));
@@ -128,11 +129,11 @@ async function upload(deps: StackDeps, args: readonly string[]): Promise<number>
   const { client } = await runtimeClient(deps, flags);
   const uploaded = await runtimeCall(() =>
     to
-      ? client.artifacts.uploadVersion(to, bytes, contentType ? { contentType } : {})
-      : client.artifacts.upload(bytes, {
+      ? client.files.uploadVersion(to, bytes, contentType ? { contentType } : {})
+      : client.files.upload(bytes, {
           name: name!,
           ...(contentType ? { contentType } : {}),
-          ...(sessionId ? { sessionId } : {}),
+          sessionId: sessionId!,
           ...(labels ? { labels } : {}),
         }),
   );
@@ -155,7 +156,7 @@ async function download(deps: StackDeps, args: readonly string[]): Promise<numbe
   const version = integerFlag(flags, "--version");
   const { client } = await runtimeClient(deps, flags);
   const response = await runtimeCall(() =>
-    client.artifacts.download(id!, version === undefined ? {} : { version }),
+    client.files.download(id!, version === undefined ? {} : { version }),
   );
   await save(response, flags.values.get("--output"));
   return 0;
@@ -167,7 +168,7 @@ async function tree(deps: StackDeps, args: readonly string[]): Promise<number> {
   const [id] = positional(flags, 1, usage);
   const version = integerFlag(flags, "--version");
   const { client } = await runtimeClient(deps, flags);
-  printJson(deps, await runtimeCall(() => client.artifacts.tree(id!, version === undefined ? {} : { version })));
+  printJson(deps, await runtimeCall(() => client.files.tree(id!, version === undefined ? {} : { version })));
   return 0;
 }
 
@@ -181,7 +182,7 @@ async function diff(deps: StackDeps, args: readonly string[]): Promise<number> {
   printJson(
     deps,
     await runtimeCall(() =>
-      client.artifacts.diff(id!, {
+      client.files.diff(id!, {
         ...(version === undefined ? {} : { version }),
         ...(from === undefined ? {} : { from }),
       }),
@@ -198,7 +199,7 @@ async function zip(deps: StackDeps, args: readonly string[]): Promise<number> {
   if (!output) throw usageError(`Usage: ${usage}`);
   const version = integerFlag(flags, "--version");
   const { client } = await runtimeClient(deps, flags);
-  const response = await runtimeCall(() => client.artifacts.zip(id!, version === undefined ? {} : { version }));
+  const response = await runtimeCall(() => client.files.zip(id!, version === undefined ? {} : { version }));
   await save(response, output);
   return 0;
 }
@@ -212,7 +213,7 @@ async function link(deps: StackDeps, args: readonly string[]): Promise<number> {
   const file = flags.values.get("--file");
   const { client } = await runtimeClient(deps, flags);
   const created = await runtimeCall(() =>
-    client.artifacts.link(id!, {
+    client.files.link(id!, {
       ...(version === undefined ? {} : { version }),
       ...(expiresIn === undefined ? {} : { expiresIn }),
       ...(file ? { file } : {}),
@@ -228,7 +229,7 @@ async function rm(deps: StackDeps, args: readonly string[]): Promise<number> {
   const flags = parseFlags(args, {}, usage);
   const [id] = positional(flags, 1, usage);
   const { client } = await runtimeClient(deps, flags);
-  await runtimeCall(() => client.artifacts.delete(id!));
+  await runtimeCall(() => client.files.delete(id!));
   deps.out(`Deleted artifact ${id}.`);
   return 0;
 }

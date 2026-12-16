@@ -3,10 +3,12 @@
  * runtime section of the version its sandbox runs). The join hands the engine its disk's plan;
  * input files come only through the host routes, indexed into the applied recipe; a failed setup
  * fails the pod (and stays failed while the pod is ready) until a turn start asks it to run
- * again; a session's artifact or a missing version is refused when the agent is published, and so
+ * again; a session's file (protocol 23: definition files are named by hash) is refused when the
+ * agent is published, and so
  * is setup with no sandbox (kind none) and kind virtual, which was removed. A session on a new
  * version repoints its sandbox: its setup runs at the pod's next start on the same volume.
  */
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import type { RuntimeSection } from "@nylorun/core/contracts";
@@ -26,7 +28,8 @@ let fake: FakeSandboxes;
 let hosts: HostAuthority;
 let listener: HarnessListener;
 let tenantId: string;
-let artifactId: string;
+let seed: string;
+const seedFiles = () => [{ path: "/workspace/seed", files: { "seed.txt": seed } }];
 
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "core" }] });
 
@@ -96,13 +99,14 @@ beforeAll(async () => {
     hosts: async () => runtime.handle.hostAuthority?.(),
     logger: { info: () => undefined, warn: () => undefined },
   });
-  const uploaded = await fetch(`${runtime.url}/v1/files?name=seed.txt`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${APP}`, "content-type": "text/plain" },
+  // Definition files are named by hash (protocol 23: a session's files are not).
+  seed = `sha256:${createHash("sha256").update("seed bytes\n").digest("hex")}`;
+  const uploaded = await fetch(`${runtime.url}/v1/definition-files/${seed}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${APP}`, "content-type": "application/octet-stream" },
     body: "seed bytes\n",
   });
   expect(uploaded.status, await uploaded.clone().text()).toBe(201);
-  artifactId = ((await uploaded.json()) as { artifact: { artifactId: string } }).artifact.artifactId;
 });
 
 afterAll(async () => {
@@ -111,11 +115,11 @@ afterAll(async () => {
 });
 
 describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
-  it("refuses setup and files without a pod, kind virtual, and a missing artifact version, at save", async () => {
+  it("refuses setup and files without a pod, kind virtual, and a session's file, at save", async () => {
     const none = await save("setup/none", {
       kind: "none",
       setup: [{ command: "true" }],
-      files: [{ artifactId, version: 1, path: "/workspace/seed.txt" }],
+      files: seedFiles(),
     });
     expect(none.status).toBe(400);
     expect(String(none.body.message)).toMatch(/setup is for an Agent with a sandbox: kind none has none/);
@@ -125,13 +129,13 @@ describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
     expect(virtual.body.code).toBe("virtual_sandbox_removed");
     const missing = await save("setup/missing", {
       kind: "pod",
-      files: [{ artifactId, version: 9, path: "/workspace/seed.txt" }],
+      files: [{ artifactId: `af_${"0".repeat(26)}`, version: 1, path: "/workspace/seed.txt" }],
     });
     expect(missing.status).toBe(400);
-    expect(String(missing.body.message)).toMatch(/has no version 9/);
+    expect(String(missing.body.message)).toMatch(/is a session file; name definition files by hash instead/);
     const outside = await save("setup/outside", {
       kind: "pod",
-      files: [{ artifactId, version: 1, path: "/etc/passwd" }],
+      files: [{ path: "/etc", files: { "seed.txt": seed } }],
     });
     expect(outside.status).toBe(400);
     for (const name of ["setup-none", "setup-virtual", "setup-missing", "setup-outside"])
@@ -141,10 +145,10 @@ describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
   it("hands the plan to the engine at join, and serves only the recipe's input files", async () => {
     const { name, view } = await createPod("setup/one", {
       setup: [{ command: "npm ci", cwd: "/workspace/app", timeout: "15m" }, { command: "echo ready" }],
-      files: [{ artifactId, version: 1, path: "/workspace/seed.txt" }],
+      files: seedFiles(),
     });
     expect(view.recipe.setup).toHaveLength(2);
-    expect(view.recipe.files).toEqual([{ artifactId, version: 1, path: "/workspace/seed.txt" }]);
+    expect(view.recipe.files).toEqual(seedFiles());
     await call("PUT", `/v1/sessions/${owner("setup/one")}/secrets/REGION`, { type: "environment_variable", value: "eu-west-1" });
     const joined = await hosts.join({ sandboxId: sbx("setup/one"), podUid: fake.podUid(name)!, joinToken: fake.joinToken(name)! });
     expect(joined.setup).toEqual({
@@ -155,17 +159,17 @@ describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
         { command: "npm ci", cwd: "/workspace/app", timeoutMs: 15 * 60_000 },
         { command: "echo ready", cwd: "/workspace", timeoutMs: 10 * 60_000 },
       ],
-      files: [{ index: 0, path: "/workspace/seed.txt" }],
+      files: [{ index: 0, path: "/workspace/seed" }],
       environment: { REGION: "eu-west-1" },
     });
 
     const base = listener.url.replace(/^ws/, "http");
     const get = (suffix: string, token = joined.hostToken) =>
       fetch(`${base}/host/${suffix}`, { headers: { authorization: `Bearer ${token}` } });
-    const file = await get("files/0");
-    expect(file.status).toBe(200);
-    expect(file.headers.get("x-nylorun-artifact-kind")).toBe("file");
-    expect(await file.text()).toBe("seed bytes\n");
+    const listing = await get("files/0");
+    expect(listing.status).toBe(200);
+    expect(listing.headers.get("x-nylorun-artifact-kind")).toBe("folder");
+    expect(await (await get("files/0/seed.txt")).text()).toBe("seed bytes\n");
     expect((await get("files/1")).status).toBe(404);
     expect((await get("files/0/inside")).status).toBe(404);
     expect((await get("files/0", "not-a-token")).status).toBe(401);
@@ -183,7 +187,7 @@ describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
     expect(String(missing.body.message)).toContain(`names ${sha256}, which the Tenant does not hold`);
     const escape = await save("setup/hashed", { kind: "pod", files: [{ path: "/workspace/kit", files: { "../x": sha256 } }] });
     expect(escape.status).toBe(400);
-    const uploaded = await fetch(`${runtime.url}/v1/files/${sha256}`, {
+    const uploaded = await fetch(`${runtime.url}/v1/definition-files/${sha256}`, {
       method: "PUT",
       headers: { authorization: `Bearer ${APP}`, "content-type": "application/octet-stream" },
       body: bytes,

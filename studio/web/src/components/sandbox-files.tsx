@@ -72,7 +72,7 @@ export function SandboxFiles({ tenantId, sandbox }: { tenantId: string; sandbox:
   );
   const load = useCallback(
     async (signal: AbortSignal) =>
-      (await Promise.all(ids.map((sessionId) => sdk.artifacts.list({ sessionId, signal })))).flat(),
+      (await Promise.all(ids.map((sessionId) => sdk.files.list({ sessionId, signal })))).flat(),
     [sdk, ids],
   );
   const read = useRead(load);
@@ -92,20 +92,6 @@ export function SandboxFiles({ tenantId, sandbox }: { tenantId: string; sandbox:
         updatedAt: a.updatedAt,
       }))
       .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")),
-    ...(sandbox.recipe?.files ?? []).flatMap((file, index) =>
-      "artifactId" in file
-        ? [
-            {
-              key: `input:${index}`,
-              artifactId: file.artifactId,
-              name: file.path,
-              kind: "input",
-              source: "input" as const,
-              version: file.version,
-            },
-          ]
-        : [],
-    ),
   ];
   const needle = search.trim().toLowerCase();
   const shown = rows.filter(

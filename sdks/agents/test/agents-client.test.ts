@@ -176,7 +176,7 @@ describe("client.agents", () => {
     const { client, sent } = fake((method, path) =>
       method === "HEAD"
         ? new Response(null, { status: path.endsWith(data) ? 200 : 404 })
-        : method === "PUT" && path.startsWith("/v1/files/")
+        : method === "PUT" && path.startsWith("/v1/definition-files/")
           ? Response.json({ sha256: run }, { status: 201 })
           : Response.json({ ...PLAN, errors: ["from the Runtime"] }),
     );
@@ -192,9 +192,9 @@ describe("client.agents", () => {
       'requires.sandbox "any" needs runtime.kind "pod"; the runtime is "none"',
     ]);
     expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      `HEAD /v1/files/${data}`,
-      `HEAD /v1/files/${run}`,
-      `PUT /v1/files/${run}`,
+      `HEAD /v1/definition-files/${data}`,
+      `HEAD /v1/definition-files/${run}`,
+      `PUT /v1/definition-files/${run}`,
       "PUT /v1/agents/triage",
     ]);
     expect(sent.at(-1)!.search).toBe("?dryRun=true");
@@ -240,7 +240,7 @@ describe("client.agents", () => {
         return Response.json({ sha256, size: bytes }, { status: 201 });
       },
     });
-    await client.files.ensure(new Map([[sha256, source]]));
+    await client.definitionFiles.ensure(new Map([[sha256, source]]));
     expect(opened).toBe(2);
     expect(received).toEqual([source.size, source.size]);
   });

@@ -381,7 +381,7 @@ describe("files sent inline", () => {
   /** A 1×1 PNG. */
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
   const artifactsOf = (contextId: string) =>
-    runtimeClient.artifacts.list({ sessionId: contextSessionId("a2a:acme", "support", contextId) });
+    runtimeClient.files.list({ sessionId: contextSessionId("a2a:acme", "support", contextId) });
 
   it("stores a raw part as an artifact of the context's session, once for a retried message", async () => {
     const params = {

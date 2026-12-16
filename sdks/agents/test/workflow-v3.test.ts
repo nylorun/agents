@@ -23,7 +23,7 @@ function recording() {
     key: KEY,
     fetch: async (url, init) => {
       if (String(url).endsWith("/health")) return healthOk();
-      if (String(url).includes("/v1/files/")) return heldFile(init);
+      if (String(url).includes("/v1/definition-files/")) return heldFile(init);
       if (init?.method === "PUT") {
         puts.push({ path: decodeURIComponent(String(url).split("/").pop()!), body: JSON.parse(String(init.body)) });
         return Response.json({ ok: true });

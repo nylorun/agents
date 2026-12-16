@@ -333,12 +333,12 @@ test("Upload folder hashes a picked folder, uploads the files the Runtime lacks,
         await panel.getByText('+ description  "Uploaded from Studio."', { exact: false }).waitFor();
         await panel.getByText(/^README\.md\s*Kept with the source; not part of the agent$/u).waitFor();
         // Each file by its hash: checked, and uploaded since the Runtime lacks it; .git and node_modules stay home.
-        const files = requests.filter((r) => r.path.startsWith("/v1/files/")).map((r) => `${r.method} ${r.path}`);
+        const files = requests.filter((r) => r.path.startsWith("/v1/definition-files/")).map((r) => `${r.method} ${r.path}`);
         assert.deepEqual(files, [
-          `HEAD /v1/files/sha256:${sha(AGENT_MD)}`,
-          `PUT /v1/files/sha256:${sha(AGENT_MD)}`,
-          `HEAD /v1/files/sha256:${sha("# Uploaded\n")}`,
-          `PUT /v1/files/sha256:${sha("# Uploaded\n")}`,
+          `HEAD /v1/definition-files/sha256:${sha(AGENT_MD)}`,
+          `PUT /v1/definition-files/sha256:${sha(AGENT_MD)}`,
+          `HEAD /v1/definition-files/sha256:${sha("# Uploaded\n")}`,
+          `PUT /v1/definition-files/sha256:${sha("# Uploaded\n")}`,
         ]);
         const plan = requests.find((r) => r.method === "PUT" && r.path === "/v1/agents/uploaded?dryRun=true");
         assert.deepEqual((plan?.body as { entries: unknown[] }).entries, [

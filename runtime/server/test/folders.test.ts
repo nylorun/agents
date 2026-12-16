@@ -19,7 +19,7 @@ import { deploy, openSession as open } from "./support/agents.js";
 import { boot as bootHeld, openSession as openHeld, server } from "./host/execution-support.js";
 
 const APP = "folders-test-application-key-aaaaaaaa";
-const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "22" };
+const auth = { authorization: `Bearer ${APP}`, "nylorun-protocol": "23" };
 const json = { ...auth, "content-type": "application/json" };
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
@@ -99,7 +99,7 @@ async function hold() {
 
 it("reads a folder's versions: tree, files with Range, diff, zip, links, the Tenant total, delete", async () => {
   const { runtime, version } = await hold();
-  const auth = { authorization: server.authorization, "nylorun-protocol": "22" };
+  const auth = { authorization: server.authorization, "nylorun-protocol": "23" };
   const store = (runtime.handle as unknown as { ctx: { blobs: BlobStore } }).ctx.blobs;
   const first = await version("v1", {
     "README.md": "# Notes",
@@ -176,28 +176,28 @@ it("reads a folder's versions: tree, files with Range, diff, zip, links, the Ten
 
   // Capability links: one file of the folder by path, or the whole folder as a zip.
   const client = createClient({ url: runtime.url, key: server.authorization.slice("Bearer ".length) });
-  const fileLink = await client.artifacts.link(id, { version: 2, file: "app/new.js" });
+  const fileLink = await client.files.link(id, { version: 2, file: "app/new.js" });
   expect(fileLink.file).toBe("app/new.js");
   expect(fileLink.path).toMatch(/^\/v1\/file-links\//);
   const opened = await fetch(fileLink.url);
   expect(opened.status).toBe(200);
   expect(await opened.text()).toBe("run()");
-  const zipLink = await client.artifacts.link(id, { version: 1 });
+  const zipLink = await client.files.link(id, { version: 1 });
   expect(unzip(Buffer.from(await (await fetch(zipLink.url)).arrayBuffer())).get("README.md")).toBe("# Notes");
-  await expect(client.artifacts.link(id, { file: "nope.txt" })).rejects.toMatchObject({ status: 404 });
+  await expect(client.files.link(id, { file: "nope.txt" })).rejects.toMatchObject({ status: 404 });
 
   // Through the client: tree, file with Range, diff and zip.
-  expect((await client.artifacts.tree(id, { version: 3 })).entries.map((entry) => entry.path)).toEqual([
+  expect((await client.files.tree(id, { version: 3 })).entries.map((entry) => entry.path)).toEqual([
     "app/index.html",
     "app/more.txt",
     "app/new.js",
     "app/src/style.css",
   ]);
-  expect(await (await client.artifacts.file(id, "app/index.html", { range: { start: 4, end: 5 } })).text()).toBe("v2");
-  expect((await client.artifacts.diff(id, { version: 3, from: 2 })).added.map((entry) => entry.path)).toEqual([
+  expect(await (await client.files.file(id, "app/index.html", { range: { start: 4, end: 5 } })).text()).toBe("v2");
+  expect((await client.files.diff(id, { version: 3, from: 2 })).added.map((entry) => entry.path)).toEqual([
     "app/more.txt",
   ]);
-  expect(unzip(Buffer.from(await (await client.artifacts.zip(id)).arrayBuffer())).size).toBe(4);
+  expect(unzip(Buffer.from(await (await client.files.zip(id)).arrayBuffer())).size).toBe(4);
 
   // The Tenant total counts each stored file once.
   const usage = (await (await fetch(`${runtime.url}/v1/tenant/files`, { headers: runtime.managementHeaders() })).json()) as {

@@ -99,8 +99,9 @@ describe("the request, upload, token and sandbox limits", () => {
   });
 
   it("hold an artifact's labels to artifactLabels, labelKeyChars and labelValueChars", async () => {
+    await openSession(runtime, "labelled");
     const upload = (query: string) =>
-      fetch(`${runtime.url}/v1/files?name=a.txt&${query}`, {
+      fetch(`${runtime.url}/v1/files?name=a.txt&sessionId=labelled&${query}`, {
         method: "POST",
         headers: { authorization: server.authorization, "content-type": "text/plain" },
         body: "hello",

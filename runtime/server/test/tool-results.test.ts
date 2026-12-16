@@ -477,16 +477,16 @@ describe("read_result and the files of messages (protocol 12)", () => {
     return seen[0]!;
   }
 
-  it("reads a Tenant-wide artifact the session's messages named, at a version", async () => {
-    const notes = await upload("/v1/files?name=notes.txt", "first", "text/plain");
-    await upload(`/v1/files/${notes}/versions`, "second", "text/plain");
+  it("reads the session's own file at a version, and never another session's", async () => {
     await client.createSession({ id: "named-1", agent: "plain", ownerUserId: "u:ada" });
+    const notes = await upload("/v1/files?name=notes.txt&sessionId=named-1", "first", "text/plain");
+    await upload(`/v1/files/${notes}/versions`, "second", "text/plain");
     expect((await turn("named-1", [notes], { fileId: notes, version: 1 })).payload).toMatchObject({
       fileId: notes,
       version: 1,
       content: "first",
     });
-    // A session whose messages did not name it does not reach it.
+    // Another session does not reach it.
     await client.createSession({ id: "named-2", agent: "plain", ownerUserId: "u:ada" });
     expect((await turn("named-2", [], { fileId: notes })).payload).toMatchObject({
       kind: "failed",
@@ -506,8 +506,8 @@ describe("read_result and the files of messages (protocol 12)", () => {
   });
 
   it("inlines a text file a message names into the turn's call (protocol 15)", async () => {
-    const notes = await upload("/v1/files?name=brief.md", "# Brief", "text/markdown");
     await client.createSession({ id: "named-4", agent: "plain", ownerUserId: "u:ada" });
+    const notes = await upload("/v1/files?name=brief.md&sessionId=named-4", "# Brief", "text/markdown");
     // The model reads it once more with read_result; the turn's calls carry it inlined inside the user message.
     expect((await turn("named-4", [notes], { fileId: notes })).payload).toMatchObject({ content: "# Brief" });
     expect(JSON.stringify(lastPrompt!)).toContain(

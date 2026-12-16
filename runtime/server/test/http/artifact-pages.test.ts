@@ -35,18 +35,19 @@ async function boot(options: Parameters<typeof startTestTenant>[0] = {}) {
     ["ann-a", "bot", "ann"],
     ["ann-b", "other", "ann"],
     ["bob-a", "bot", "bob"],
+    ["app-a", "bot", "app"],
   ])
     expect((await openSession(rt.url, rt.headers(), id!, { agent: agent!, ownerUserId: ownerUserId! })).status).toBe(200);
   const ids: string[] = [];
   for (const [name, sessionId, labels] of [
-    ["tenant.txt", undefined, undefined],
+    ["tenant.txt", "app-a", undefined],
     ["first.txt", "ann-a", { team: "one", status: "a=b" }],
     ["second.txt", "ann-a", { team: "one", status: "a=b" }],
     ["third.txt", "ann-a", { team: "two" }],
     ["other.txt", "ann-b", { team: "one", status: "a=b" }],
     ["bob.txt", "bob-a", { team: "one", status: "a=b" }],
   ] as const) {
-    const { artifact } = await client.artifacts.upload(name, {
+    const { artifact } = await client.files.upload(name, {
       name,
       sessionId,
       labels,
@@ -76,7 +77,7 @@ async function page(
 
 it("lists newest first by last version, pages timestamp ties and returns metadata without history or bytes", async () => {
   const { rt, client, ids } = await boot();
-  await client.artifacts.uploadVersion(ids[2]!, "new version");
+  await client.files.uploadVersion(ids[2]!, "new version");
   const legacy = ListArtifactsResponseSchema.parse(
     await (await get(rt, "")).json(),
   );
@@ -89,7 +90,7 @@ it("lists newest first by last version, pages timestamp ties and returns metadat
   const found: string[] = [];
   let cursor: string | undefined;
   do {
-    const next = await client.artifacts.page({ limit: 2, cursor });
+    const next = await client.files.page({ limit: 2, cursor });
     expect(next.artifacts.length).toBeLessThanOrEqual(2);
     found.push(...next.artifacts.map((a) => a.artifactId));
     expect(JSON.stringify(next)).not.toMatch(
@@ -98,7 +99,7 @@ it("lists newest first by last version, pages timestamp ties and returns metadat
     cursor = next.nextCursor ?? undefined;
   } while (cursor);
   expect(found).toEqual(newest);
-  const updated = (await client.artifacts.page()).artifacts.find(
+  const updated = (await client.files.page()).artifacts.find(
     (a) => a.artifactId === ids[2],
   );
   expect(updated?.latestVersion).toBe(2);
@@ -110,14 +111,14 @@ it("lists newest first by last version, pages timestamp ties and returns metadat
   expect(health.protocol.features).toContain("artifact-reads");
 });
 
-it("filters session, kind and every normalized label, excluding Tenant-owned artifacts with sessionId", async () => {
+it("filters session, kind and every normalized label, excluding other sessions' artifacts with sessionId", async () => {
   const { rt, client, ids } = await boot();
   const filters = {
     sessionId: "ann-a",
     kind: "file" as const,
     labels: { team: "one", status: "a=b" },
   };
-  const first = await client.artifacts.page({ ...filters, limit: 1 });
+  const first = await client.files.page({ ...filters, limit: 1 });
   expect(first.artifacts.map((a) => a.artifactId)).toEqual([ids[2]]);
   const second = await page(
     rt,
@@ -125,11 +126,11 @@ it("filters session, kind and every normalized label, excluding Tenant-owned art
   );
   expect(second.artifacts.map((a) => a.artifactId)).toEqual([ids[1]]);
   expect(second.nextCursor).toBeNull();
-  expect((await client.artifacts.page({ kind: "folder" })).artifacts).toEqual(
+  expect((await client.files.page({ kind: "folder" })).artifacts).toEqual(
     [],
   );
   expect(
-    (await client.artifacts.page({ sessionId: "ann-a" })).artifacts.map(
+    (await client.files.page({ sessionId: "ann-a" })).artifacts.map(
       (a) => a.artifactId,
     ),
   ).toEqual([ids[3], ids[2], ids[1]]);
@@ -158,7 +159,7 @@ it("reapplies subject ownership, agent grants and scopes before limiting every p
   });
   const ann = client.as("ann", { scopes: ["sessions:own"] });
   expect(
-    (await ann.artifacts.page()).artifacts.map((a) => a.artifactId),
+    (await ann.files.page()).artifacts.map((a) => a.artifactId),
   ).toEqual(ids.slice(1, 5).reverse());
   const token = await issuer.sign("ann", ["sessions:own"]);
   const headers = { authorization: `Bearer ${token}` };
@@ -188,17 +189,17 @@ it("reapplies subject ownership, agent grants and scopes before limiting every p
   expect((await get(rt, "limit=1", rt.managementHeaders())).status).toBe(403);
   const bob = await client
     .as("bob", { scopes: ["sessions:own"] })
-    .artifacts.page({ limit: 1 });
+    .files.page({ limit: 1 });
   expect(bob.artifacts.map((a) => a.artifactId)).toEqual([ids[5]]);
 });
 
 it("resumes across concurrent insertion, deletion and Runtime restart without repeating earlier rows", async () => {
   const streams = new MemoryStreams();
   const { rt, client, ids } = await boot({ retainRoot: true, streams });
-  const first = await client.artifacts.page({ limit: 2 });
-  const added = await client.artifacts.upload("new", { name: "new.txt" });
-  await client.artifacts.delete(ids[3]!);
-  const next = await client.artifacts.page({
+  const first = await client.files.page({ limit: 2 });
+  const added = await client.files.upload("new", { name: "new.txt", sessionId: "app-a" });
+  await client.files.delete(ids[3]!);
+  const next = await client.files.page({
     limit: 2,
     cursor: first.nextCursor!,
   });
@@ -231,12 +232,14 @@ it("matches arbitrary label strings exactly, including escaped JSON, Unicode and
     nul: "\u0000",
     surrogate: "\ud800",
   };
-  const { artifact } = await client.artifacts.upload("labels", {
+  const { artifact } = await client.files.upload("labels", {
     name: "labels.txt",
+    sessionId: "app-a",
     labels,
   });
-  const decoy = await client.artifacts.upload("decoy", {
+  const decoy = await client.files.upload("decoy", {
     name: "decoy.txt",
+    sessionId: "app-a",
     labels: {
       ...labels,
       nul: "literal",
@@ -246,13 +249,13 @@ it("matches arbitrary label strings exactly, including escaped JSON, Unicode and
     },
   });
   expect(
-    (await client.artifacts.page({ labels })).artifacts.map(
+    (await client.files.page({ labels })).artifacts.map(
       (a) => a.artifactId,
     ),
   ).toEqual([artifact.artifactId]);
   for (const [key, value] of Object.entries(labels)) {
     const found = (
-      await client.artifacts.page({ labels: { [key]: value } })
+      await client.files.page({ labels: { [key]: value } })
     ).artifacts.map((a) => a.artifactId);
     expect(found).toContain(artifact.artifactId);
     if (["nul", "surrogate", "unicode"].includes(key))
@@ -275,7 +278,7 @@ it("drains a multi-page fixture using the public API and records representative 
   let deepId = "";
   const start = performance.now();
   do {
-    const next = await client.artifacts.page({ cursor });
+    const next = await client.files.page({ cursor });
     expect(next.artifacts.length).toBeLessThanOrEqual(50);
     found.push(...next.artifacts.map((a) => a.artifactId));
     if (found.length === count / 2) deepId = next.artifacts.at(-1)!.artifactId;
@@ -290,7 +293,7 @@ it("drains a multi-page fixture using the public API and records representative 
       (_, i) => `af_${String(count - i).padStart(26, "0")}`,
     ),
   );
-  const folders = await client.artifacts.page({
+  const folders = await client.files.page({
     kind: "folder",
     sessionId: "ann-a",
     labels: { team: "one" },
@@ -363,7 +366,7 @@ it("rejects invalid queries and typed, cross-route and cross-Tenant cursors thro
   expect((await get(rt, `limit=1&cursor=${sessions.nextCursor}`)).status).toBe(
     400,
   );
-  const artifacts = await client.artifacts.page({ limit: 1 });
+  const artifacts = await client.files.page({ limit: 1 });
   const another = await startTestTenant();
   closers.push(() => another.close());
   const mismatch = await get(another, `limit=1&cursor=${artifacts.nextCursor}`);

@@ -364,7 +364,7 @@ function ArtifactTable({
         if (at <= 0) throw new Error("Labels must use key=value.");
         labels[value.slice(0, at)] = value.slice(at + 1);
       }
-      const page = await sdk.artifacts.page({
+      const page = await sdk.files.page({
         limit: 50,
         ...(cursor ? { cursor } : {}),
         ...(sessionId ? { sessionId } : {}),
@@ -481,10 +481,10 @@ export function SessionArtifacts({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
     async (signal: AbortSignal) => {
-      if (sandboxOf === undefined) return sdk.artifacts.list({ sessionId, signal });
+      if (sandboxOf === undefined) return sdk.files.list({ sessionId, signal });
       const sandbox = await sdk.sandboxes.get(sandboxOf, { signal });
       const ids = [...new Set([sandboxOf, ...sandbox.sessions.map((session) => session.id)])];
-      const lists = await Promise.all(ids.map((id) => sdk.artifacts.list({ sessionId: id, signal })));
+      const lists = await Promise.all(ids.map((id) => sdk.files.list({ sessionId: id, signal })));
       return lists.flat();
     },
     [sdk, sessionId, sandboxOf, revision],
@@ -663,7 +663,7 @@ function ArtifactList({
 }) {
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
-    (signal: AbortSignal) => sdk.artifacts.list({ sessionId, signal }),
+    (signal: AbortSignal) => sdk.files.list({ sessionId, signal }),
     [sdk, sessionId, revision],
   );
   const read = useRead(load);
@@ -753,7 +753,7 @@ export function ArtifactInspector({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const { id, version, validVersion, tab, file, update } = selection;
   const load = useCallback(
-    (signal: AbortSignal) => sdk.artifacts.get(id, { signal }),
+    (signal: AbortSignal) => sdk.files.get(id, { signal }),
     [sdk, id],
   );
   const read = useRead(load);
@@ -986,7 +986,7 @@ function ArtifactDownload({
     try {
       // A 60-second public capability, minted through authenticated Studio.
       // The proxy streams it directly to the browser's download manager.
-      const link = await createTenantClient(tenantId).artifacts.link(id, {
+      const link = await createTenantClient(tenantId).files.link(id, {
         version,
         file,
         expiresIn: 60,
@@ -1051,8 +1051,8 @@ function FilePreview({
       const options = { version, range: { start: 0, end: limit }, signal };
       const response =
         file === undefined
-          ? await sdk.artifacts.download(id, options)
-          : await sdk.artifacts.file(id, file, options);
+          ? await sdk.files.download(id, options)
+          : await sdk.files.file(id, file, options);
       return previewBytes(response, limit, signal);
     },
     [sdk, id, version, file, limit, enabled, bytes],
@@ -1138,7 +1138,7 @@ function FolderPreview({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
     (signal: AbortSignal) =>
-      sdk.artifacts.tree(artifact.artifactId, { version, signal }),
+      sdk.files.tree(artifact.artifactId, { version, signal }),
     [sdk, artifact.artifactId, version],
   );
   const read = useRead(load);
@@ -1218,7 +1218,7 @@ function FolderChanges({
     (signal: AbortSignal) =>
       version === 1
         ? Promise.resolve(undefined)
-        : sdk.artifacts.diff(id, { version, from: version - 1, signal }),
+        : sdk.files.diff(id, { version, from: version - 1, signal }),
     [sdk, id, version],
   );
   const read = useRead(load);

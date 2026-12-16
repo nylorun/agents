@@ -175,8 +175,8 @@ const RUNTIME_TAGS: readonly Tag[] = [
     name: "Definition files",
     group: "Agents",
     description:
-      "The files an agent manifest names by the SHA-256 of their bytes (each skill's folder, a runtime section's input files): upload each once before saving the manifest, which is refused while it names one the Runtime does not hold (`definition_files_missing`) or a skill whose files hold more than its skill limit together (`limit_exceeded`; `/v1/tenant/skills`, default 2 GiB). No file and no count of files has a limit of its own. `client.agentManifests.save` in `@nylorun/agents` does both.",
-    operations: ["PUT /v1/files/{file}", "HEAD /v1/files/{file}"],
+      "The files an agent manifest names by the SHA-256 of their bytes (each skill's folder, a runtime section's input files): upload each once before saving the manifest, which is refused while it names one the Runtime does not hold (`definition_files_missing`) or a skill whose files hold more than its skill limit together (`limit_exceeded`; `/v1/tenant/skills`, default 2 GiB). No file and no count of files has a limit of its own. `client.agentManifests.save` in `@nylorun/agents` does both; `client.definitionFiles` uploads one by hand.",
+    operations: ["PUT /v1/definition-files/{file}", "HEAD /v1/definition-files/{file}"],
   },
   {
     name: "Agent webhooks",
@@ -274,7 +274,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
     name: "Files",
     group: "Files",
     description:
-      "A session's files: its inputs (files given to it) and its outputs (files the agent shared with `share_file`), versioned, with short-lived capability links to share them. `PUT`/`HEAD /v1/files/{file}` are definition files (`sha256:` ids). In `@nylorun/agents`.",
+      "A session's files: its inputs (files given to it) and its outputs (files the agent shared with `share_file`), versioned, with short-lived capability links to share them. Every file belongs to one session: an upload names it. Definition files are at `/v1/definition-files`. `client.files` in `@nylorun/agents`.",
     operations: [
       "POST /v1/files",
       "GET /v1/files",

@@ -111,8 +111,8 @@ interface Held {
 }
 
 /**
- * A Runtime with only the fake harness connected, holding session s1's run. The message named
- * the Tenant-wide artifact `named`; `unnamed` is Tenant-wide too, `others` is session s2's.
+ * A Runtime with only the fake harness connected, holding session s1's run. `own` and `named`
+ * are s1's uploads, and the message named `named`; `others` is session s2's.
  */
 async function hold(transport: Transport, options: { chunkBytes?: number } = {}): Promise<Held> {
   const runtime = await boot({ harness: "remote" });
@@ -124,8 +124,7 @@ async function hold(transport: Transport, options: { chunkBytes?: number } = {})
   const ids = {
     own: await upload(runtime, "name=own.txt&sessionId=s1", "hello, seam"),
     others: await upload(runtime, "name=theirs.txt&sessionId=s2", "not yours"),
-    named: await upload(runtime, "name=named.txt", "tenant wide"),
-    unnamed: await upload(runtime, "name=unnamed.txt", "never named"),
+    named: await upload(runtime, "name=named.txt&sessionId=s1", "tenant wide"),
   };
   const leased = harness.request("lease", {});
   const sent = await call(runtime, "POST", "/v1/sessions/s1/commands", {
@@ -159,7 +158,7 @@ async function items(runtime: Started, sessionId = "s1") {
 }
 
 describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport) => {
-  it("reads the session's own artifacts and the Tenant-wide ones its messages named, and nothing else", async () => {
+  it("reads the session's own artifacts, and nothing else", async () => {
     const held = await hold(transport);
     const own = await read(held, { artifactId: held.ids.own });
     expect(own).toEqual({
@@ -178,13 +177,13 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
       eof: true,
     });
     const named = await read(held, { artifactId: held.ids.named, offset: 7 });
-    // The message gave it to the session (protocol 22): it is now the session's input.
+    // An upload is the session's input from the start (protocol 23).
     expect(named).toMatchObject({ artifact: { tenantWide: false }, offset: 7, eof: true });
     expect(new TextDecoder().decode(fromBase64(named.base64))).toBe("wide");
     // Metadata alone.
     expect(await read(held, { artifactId: held.ids.own, length: 0 })).toMatchObject({ base64: "", eof: false });
-    // Another session's, a Tenant-wide one never named, and none at all: the same not_found.
-    for (const artifactId of [held.ids.others, held.ids.unnamed, newArtifactId(), "not-an-id"])
+    // Another session's, and none at all: the same not_found.
+    for (const artifactId of [held.ids.others, newArtifactId(), "not-an-id"])
       await expect(read(held, { artifactId })).rejects.toMatchObject({
         code: "not_found",
         message: `Artifact ${artifactId} is not an artifact of this session.`,
@@ -291,7 +290,7 @@ describe.each(["memory", "ws"] as const)("the artifact seam over %s", (transport
     );
     expect(again).toMatchObject({ created: true, artifact: { artifactId: first.artifact.artifactId, version: 2, name: "out.txt" } });
     expect((await items(held.runtime)).some((item) => item.type === "file.version_created")).toBe(true);
-    // Another session's file, and the session's own inputs (an upload, one a message gave it).
+    // Another session's file, and the session's own inputs (uploads, one a message named).
     for (const artifactId of [held.ids.others, held.ids.own, held.ids.named])
       await expect(write(held, { op: "begin", key: `x-${artifactId}`, artifactId, base64: "" })).rejects.toMatchObject({
         code: "not_found",

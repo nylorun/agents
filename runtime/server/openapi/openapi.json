@@ -4,8 +4,8 @@
     "title": "Nylorun Runtime API",
     "version": "0.0.0",
     "x-nylorun-protocol": {
-      "min": 22,
-      "max": 22,
+      "min": 23,
+      "max": 23,
       "features": [
         "studio-principal",
         "artifacts",
@@ -18,6 +18,7 @@
         "usage-by-kind",
         "session-sandboxes",
         "session-files",
+        "session-owned-files",
         "session-pinned",
         "tenant-fixture-model",
         "transcript-events",
@@ -28585,7 +28586,7 @@
           "Agents"
         ],
         "summary": "Publish an agent",
-        "description": "Publishes the definition as the agent's next version, or answers the latest unchanged when nothing differs. A session pins the version it opened on and keeps it, so a publish moves no session; a new session takes the latest unless it names `name@n`. `runtime.lifecycle.deleteAfter` is ignored (`lifecycle_delete_after_ignored`): the Tenant's retention deletes a session that is not kept, with its sandbox, once it is unused. The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), and warnings (`moves` and `behind` are always zero: a publish moves no session); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
+        "description": "Publishes the definition as the agent's next version, or answers the latest unchanged when nothing differs. A session pins the version it opened on and keeps it, so a publish moves no session; a new session takes the latest unless it names `name@n`. `runtime.lifecycle.deleteAfter` is ignored (`lifecycle_delete_after_ignored`): the Tenant's retention deletes a session that is not kept, with its sandbox, once it is unused. The Runtime checks the harness and runtime sections against each other: a custom harness needs a pod with an image, every credential the harness names is a declared slot of the right type, and the runtime's kind gives the loop the sandbox it needs; every gap is named in one `422 manifest_inconsistent` (`details.gaps`). `If-Match: <version>` refuses the save with `412 manifest_changed` when the latest version is no longer the one you read (`0` for a manifest that does not exist yet). With `?dryRun=true` the answer is the plan: the changes by section, every reason a save would be refused (`errors`, the gaps first), and warnings (`moves` and `behind` are always zero: a publish moves no session); nothing is saved. Clients compose the authoring files and drop their `$schema` before they send one document. The document is agent manifest v8, or agent manifest v9 (feature `agent-manifest-v9`: an agent as an Agent Plugin, `plugin`, with its Runtime Configuration, `runtime`), which the Runtime lowers to the agent manifest v8 it runs and keeps as saved: the version's `manifest` is the lowered body and its `document` the v9 document, whose hash the version records; one that does not lower is `400` naming each reason (`details.issues`). With `Content-Type: application/vnd.nylorun.folder+json` the body is an agent folder by hash instead (feature `agent-folders`): every file uploaded first with `PUT /v1/definition-files/sha256:<hex>`, the Runtime compiles it with `@nylorun/core/folder`, a folder that does not compile is `422 folder_invalid` (`details.diagnostics`, each with its file, line and column), and the version keeps the folder as its source; the plan adds the compiled `manifest`, the compiler's `diagnostics` and `compiler`. An agent plugin folder (`plugin.json` at its root, compiler `agent-plugin/1`) compiles to agent manifest v9, kept as a v9 document is; a v9 save's plan adds the lowered `manifest` and the `document`.",
         "security": [
           {
             "applicationKey": []
@@ -28626,10 +28627,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28784,10 +28785,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -28917,10 +28918,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29046,10 +29047,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29182,10 +29183,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29327,10 +29328,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29473,10 +29474,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29629,10 +29630,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29786,10 +29787,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -29874,7 +29875,7 @@
         }
       }
     },
-    "/v1/files/{file}": {
+    "/v1/definition-files/{file}": {
       "put": {
         "tags": [
           "Definition files"
@@ -29904,10 +29905,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -30039,10 +30040,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -30112,283 +30113,6 @@
             }
           }
         }
-      },
-      "get": {
-        "tags": [
-          "Files"
-        ],
-        "summary": "Get a file",
-        "description": "Its metadata and every version, oldest first.",
-        "security": [
-          {
-            "applicationKey": []
-          },
-          {
-            "issuerToken": []
-          }
-        ],
-        "x-nylorun-credentials": [
-          "application",
-          "subject",
-          "token"
-        ],
-        "x-nylorun-scopes": [
-          "sessions:own"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "description": "The file's id"
-            },
-            "required": true,
-            "description": "The file's id",
-            "name": "file",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The protocol version, `22`"
-            },
-            "required": true,
-            "description": "The protocol version, `22`",
-            "name": "Nylorun-Protocol",
-            "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The person an application key acts for"
-            },
-            "required": false,
-            "description": "The person an application key acts for",
-            "name": "Nylorun-Subject",
-            "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The subject's space-separated scopes; required with a subject"
-            },
-            "required": false,
-            "description": "The subject's space-separated scopes; required with a subject",
-            "name": "Nylorun-Scopes",
-            "in": "header"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The artifact",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArtifactView"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid headers, path, body or cursor",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No credential (`credential_required`), one the Tenant does not accept (`credential_invalid`), a token that expired (`token_expired`), or a token whose issuer's keys cannot be fetched now (`issuer_unavailable`). `WWW-Authenticate: Bearer` names the protected resource metadata (`resource_metadata`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed for this credential or subject scope (`scope_required`; a token also gets `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope), a key of the other API (`key_role_mismatch`), or an application key from a browser (`origin_rejected`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "`Nylorun-Protocol` missing or unsupported",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProtocolRejected"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The Tenant's storage or streams are unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Files"
-        ],
-        "summary": "Delete a file",
-        "description": "Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
-        "security": [
-          {
-            "applicationKey": []
-          },
-          {
-            "issuerToken": []
-          }
-        ],
-        "x-nylorun-credentials": [
-          "application",
-          "subject",
-          "token"
-        ],
-        "x-nylorun-scopes": [
-          "sessions:own"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "description": "The file's id"
-            },
-            "required": true,
-            "description": "The file's id",
-            "name": "file",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The protocol version, `22`"
-            },
-            "required": true,
-            "description": "The protocol version, `22`",
-            "name": "Nylorun-Protocol",
-            "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The person an application key acts for"
-            },
-            "required": false,
-            "description": "The person an application key acts for",
-            "name": "Nylorun-Subject",
-            "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "The subject's space-separated scopes; required with a subject"
-            },
-            "required": false,
-            "description": "The subject's space-separated scopes; required with a subject",
-            "name": "Nylorun-Scopes",
-            "in": "header"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Deleted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeleteArtifactResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid headers, path, body or cursor",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No credential (`credential_required`), one the Tenant does not accept (`credential_invalid`), a token that expired (`token_expired`), or a token whose issuer's keys cannot be fetched now (`issuer_unavailable`). `WWW-Authenticate: Bearer` names the protected resource metadata (`resource_metadata`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed for this credential or subject scope (`scope_required`; a token also gets `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope), a key of the other API (`key_role_mismatch`), or an application key from a browser (`origin_rejected`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The artifact holds an Agent's disk versions"
-          },
-          "426": {
-            "description": "`Nylorun-Protocol` missing or unsupported",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProtocolRejected"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The Tenant's storage or streams are unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejected"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/v1/agents/{name}/webhooks": {
@@ -30425,10 +30149,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30569,10 +30293,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30713,10 +30437,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -30862,10 +30586,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31019,10 +30743,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31167,10 +30891,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31300,10 +31024,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31435,10 +31159,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31576,10 +31300,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31766,10 +31490,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -31900,10 +31624,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32030,10 +31754,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32220,10 +31944,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32547,10 +32271,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32687,10 +32411,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32824,10 +32548,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -32955,10 +32679,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33095,10 +32819,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33224,10 +32948,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -33363,10 +33087,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33499,10 +33223,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33635,10 +33359,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33753,10 +33477,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -33879,10 +33603,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -34035,10 +33759,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34174,10 +33898,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34304,10 +34028,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34489,10 +34213,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34628,10 +34352,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34763,10 +34487,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -34898,10 +34622,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35036,10 +34760,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35181,10 +34905,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35328,10 +35052,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35486,10 +35210,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35635,10 +35359,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -35782,10 +35506,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36172,10 +35896,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36308,10 +36032,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36500,10 +36224,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36646,10 +36370,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36792,10 +36516,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -36921,10 +36645,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": false,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37068,10 +36792,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37218,10 +36942,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37414,10 +37138,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37589,7 +37313,7 @@
           "Files"
         ],
         "summary": "Upload a file",
-        "description": "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). Acting for a person, the artifact belongs to one of their sessions. A session's artifact appears in its history as `file.created`.",
+        "description": "Streams the body to the Object store in one request, up to the Tenant's per-file limit and within its total; a body past either stores nothing (`413 limit_exceeded`). Its `Content-Type` is the file's media type (default: from the name). A file always belongs to a session: the upload is that session's input (`role: input`), mounted read-only in its sandbox at `/workspace/inputs/<name>`, and appears in its history as `file.created`. To give the same file to another session, upload it into that one too; acting for a person, the session is one of theirs.",
         "security": [
           {
             "applicationKey": []
@@ -37620,10 +37344,11 @@
           {
             "schema": {
               "type": "string",
-              "description": "The session it belongs to"
+              "minLength": 1,
+              "description": "The session it belongs to, as its input"
             },
-            "required": false,
-            "description": "The session it belongs to",
+            "required": true,
+            "description": "The session it belongs to, as its input",
             "name": "sessionId",
             "in": "query"
           },
@@ -37650,10 +37375,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37867,10 +37592,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -37976,6 +37701,285 @@
         }
       }
     },
+    "/v1/files/{file}": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Get a file",
+        "description": "Its metadata and every version, oldest first.",
+        "security": [
+          {
+            "applicationKey": []
+          },
+          {
+            "issuerToken": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "application",
+          "subject",
+          "token"
+        ],
+        "x-nylorun-scopes": [
+          "sessions:own"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The file's id"
+            },
+            "required": true,
+            "description": "The file's id",
+            "name": "file",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `23`"
+            },
+            "required": true,
+            "description": "The protocol version, `23`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The person an application key acts for"
+            },
+            "required": false,
+            "description": "The person an application key acts for",
+            "name": "Nylorun-Subject",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The subject's space-separated scopes; required with a subject"
+            },
+            "required": false,
+            "description": "The subject's space-separated scopes; required with a subject",
+            "name": "Nylorun-Scopes",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artifact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid headers, path, body or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential (`credential_required`), one the Tenant does not accept (`credential_invalid`), a token that expired (`token_expired`), or a token whose issuer's keys cannot be fetched now (`issuer_unavailable`). `WWW-Authenticate: Bearer` names the protected resource metadata (`resource_metadata`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential or subject scope (`scope_required`; a token also gets `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope), a key of the other API (`key_role_mismatch`), or an application key from a browser (`origin_rejected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Delete a file",
+        "description": "Deletes every version and its bytes; its links stop working. A session's artifact gets `file.deleted` in its history. An Agent's disk versions are deleted through `/v1/agents/{agentId}/versions/{version}` (`409` here).",
+        "security": [
+          {
+            "applicationKey": []
+          },
+          {
+            "issuerToken": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "application",
+          "subject",
+          "token"
+        ],
+        "x-nylorun-scopes": [
+          "sessions:own"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The file's id"
+            },
+            "required": true,
+            "description": "The file's id",
+            "name": "file",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `23`"
+            },
+            "required": true,
+            "description": "The protocol version, `23`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The person an application key acts for"
+            },
+            "required": false,
+            "description": "The person an application key acts for",
+            "name": "Nylorun-Subject",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The subject's space-separated scopes; required with a subject"
+            },
+            "required": false,
+            "description": "The subject's space-separated scopes; required with a subject",
+            "name": "Nylorun-Scopes",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteArtifactResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid headers, path, body or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential (`credential_required`), one the Tenant does not accept (`credential_invalid`), a token that expired (`token_expired`), or a token whose issuer's keys cannot be fetched now (`issuer_unavailable`). `WWW-Authenticate: Bearer` names the protected resource metadata (`resource_metadata`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential or subject scope (`scope_required`; a token also gets `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope), a key of the other API (`key_role_mismatch`), or an application key from a browser (`origin_rejected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The artifact holds an Agent's disk versions"
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/files/{file}/versions": {
       "post": {
         "tags": [
@@ -38013,10 +38017,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -38177,10 +38181,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -38393,10 +38397,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -38552,10 +38556,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -38778,10 +38782,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -38927,10 +38931,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -39067,10 +39071,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -39213,10 +39217,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": false,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -39456,10 +39460,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -39612,10 +39616,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -39737,7 +39741,7 @@
     },
     {
       "name": "Definition files",
-      "description": "The files an agent manifest names by the SHA-256 of their bytes (each skill's folder, a runtime section's input files): upload each once before saving the manifest, which is refused while it names one the Runtime does not hold (`definition_files_missing`) or a skill whose files hold more than its skill limit together (`limit_exceeded`; `/v1/tenant/skills`, default 2 GiB). No file and no count of files has a limit of its own. `client.agentManifests.save` in `@nylorun/agents` does both."
+      "description": "The files an agent manifest names by the SHA-256 of their bytes (each skill's folder, a runtime section's input files): upload each once before saving the manifest, which is refused while it names one the Runtime does not hold (`definition_files_missing`) or a skill whose files hold more than its skill limit together (`limit_exceeded`; `/v1/tenant/skills`, default 2 GiB). No file and no count of files has a limit of its own. `client.agentManifests.save` in `@nylorun/agents` does both; `client.definitionFiles` uploads one by hand."
     },
     {
       "name": "Agent webhooks",
@@ -39765,7 +39769,7 @@
     },
     {
       "name": "Files",
-      "description": "A session's files: its inputs (files given to it) and its outputs (files the agent shared with `share_file`), versioned, with short-lived capability links to share them. `PUT`/`HEAD /v1/files/{file}` are definition files (`sha256:` ids). In `@nylorun/agents`."
+      "description": "A session's files: its inputs (files given to it) and its outputs (files the agent shared with `share_file`), versioned, with short-lived capability links to share them. Every file belongs to one session: an upload names it. Definition files are at `/v1/definition-files`. `client.files` in `@nylorun/agents`."
     },
     {
       "name": "Service",

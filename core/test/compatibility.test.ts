@@ -169,10 +169,11 @@ describe("Wave 0 schemas", () => {
 });
 
 describe("checkCompatibility", () => {
-  it("serves protocol 22 clients only; they require session files, session sandboxes and pinned sessions", () => {
-    // Protocol 22 moved /v1/files to /v1/files: it is not additive.
-    expect(PROTOCOL_VERSION).toBe(22);
-    expect(HOST_PROTOCOL).toMatchObject({ min: 22, max: 22 });
+  it("serves protocol 23 clients only; they require session-owned files, session sandboxes and pinned sessions", () => {
+    // Protocol 23 moved definition files to /v1/definition-files and requires a session on every
+    // upload: it is not additive.
+    expect(PROTOCOL_VERSION).toBe(23);
+    expect(HOST_PROTOCOL).toMatchObject({ min: 23, max: 23 });
     // Protocol 8 clients require the Management API (key roles); protocol 9 clients the OAuth
     // resource server's 401 challenges; protocol 12 clients model inputs; protocol 13 clients the
     // flat manifest (v7); protocol 15 clients the harness boundary; protocol 17 the session queue;
@@ -188,6 +189,7 @@ describe("checkCompatibility", () => {
       "usage-by-kind",
       "session-sandboxes",
       "session-files",
+      "session-owned-files",
       "session-pinned",
     ])
       expect(PROTOCOL_FEATURES).toContain(feature);
@@ -197,8 +199,8 @@ describe("checkCompatibility", () => {
     // A gateway's tool prefix is an optional Host feature: no client requires it.
     expect(PROTOCOL_FEATURES).not.toContain("gateway-credentials");
     expect(HOST_PROTOCOL.features).toContain("gateway-credentials");
-    expect(checkCompatibility({ version: 22, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
-    expect(checkCompatibility({ version: 21, required: [] }, HOST_PROTOCOL)).toMatchObject({ ok: false, reason: "version" });
+    expect(checkCompatibility({ version: 23, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    expect(checkCompatibility({ version: 22, required: [] }, HOST_PROTOCOL)).toMatchObject({ ok: false, reason: "version" });
     for (const code of ["session_busy", "queue_full"]) expect(ERROR_CODES).toContain(code);
     // Protocol 15: a message may name any file; the harness decides how the model sees it.
     expect(ERROR_CODES).not.toContain("attachment_unsupported");
@@ -212,8 +214,8 @@ describe("checkCompatibility", () => {
       expect(HOST_PROTOCOL.features).not.toContain(removed);
     for (const kept of ["sandbox-pods", "environment-disk-versions", "steer", "remove-tools", "flows-as-tools"])
       expect(HOST_PROTOCOL.features).toContain(kept);
-    expect(checkCompatibility({ version: 22, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
-    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23])
+    expect(checkCompatibility({ version: 23, required: [...PROTOCOL_FEATURES] }, HOST_PROTOCOL)).toMatchObject({ ok: true });
+    for (const version of [4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24])
       expect(checkCompatibility({ version, required: [] }, HOST_PROTOCOL)).toMatchObject({
         ok: false,
         reason: "version",

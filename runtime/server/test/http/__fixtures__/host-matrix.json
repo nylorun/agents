@@ -74,8 +74,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -88,6 +88,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -178,8 +179,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -192,6 +193,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -282,8 +284,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -296,6 +298,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -386,8 +389,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -400,6 +403,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -490,8 +494,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -504,6 +508,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -594,8 +599,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -608,6 +613,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -698,8 +704,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -712,6 +718,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -802,8 +809,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -816,6 +823,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -906,8 +914,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -920,6 +928,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1010,8 +1019,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1024,6 +1033,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1114,8 +1124,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1128,6 +1138,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1218,8 +1229,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1232,6 +1243,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1355,8 +1367,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1369,6 +1381,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1459,8 +1472,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1473,6 +1486,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1563,8 +1577,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1577,6 +1591,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1667,8 +1682,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1681,6 +1696,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1771,8 +1787,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1785,6 +1801,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1875,8 +1892,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1889,6 +1906,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",
@@ -1979,8 +1997,8 @@
       "contentType": "application/json",
       "code": "protocol_unsupported",
       "protocol": {
-        "min": 22,
-        "max": 22,
+        "min": 23,
+        "max": 23,
         "features": [
           "studio-principal",
           "artifacts",
@@ -1993,6 +2011,7 @@
           "usage-by-kind",
           "session-sandboxes",
           "session-files",
+          "session-owned-files",
           "session-pinned",
           "tenant-fixture-model",
           "transcript-events",

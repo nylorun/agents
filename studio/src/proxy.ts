@@ -16,8 +16,8 @@ const AGENT = String.raw`/v1/agents/[^/]+`;
 /** A version's source: the folder it was published from, and one of its files. */
 const AGENT_SOURCE = String.raw`${AGENT}/versions/[1-9]\d*/source`;
 const AGENT_SOURCE_FILE = String.raw`${AGENT_SOURCE}/files/[^/]+`;
-/** A definition file by its hash (`PUT /v1/files/sha256:<hex>`), which an agent folder names. */
-const DEFINITION_FILE = String.raw`/v1/files/sha256:[0-9a-f]{64}`;
+/** A definition file by its hash (`PUT /v1/definition-files/sha256:<hex>`), which an agent folder names. */
+const DEFINITION_FILE = String.raw`/v1/definition-files/sha256:[0-9a-f]{64}`;
 const matches = (pattern: string, path: string) =>
   new RegExp(`^${pattern}$`).test(path);
 

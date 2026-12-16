@@ -1,6 +1,14 @@
 export { hashManifest } from "./utils/hash.js";
 
 /**
+ * Protocol 23: a file always belongs to a session. `POST /v1/files` needs `sessionId`: the upload
+ * is that session's input, and the same file for another session is uploaded into that one too.
+ * There are no Tenant-owned uploads, and a message no longer hands one to the first session that
+ * names it. Definition files move to `/v1/definition-files/sha256:<hex>`, so `/v1/files` is only
+ * session files; a `runtime.files` entry names definition files by hash only, never an artifact.
+ * In `@nylorun/agents`, `client.files` is session files and `client.definitionFiles` definition
+ * files.
+ *
  * Protocol 22: session files. A session's files are its inputs (what the user gave) and its
  * outputs (what the agent shared), at `/v1/files` (`/v1/files` answers 404),
  * `/v1/file-links` and `/v1/tenant/files`. A file has a `role` (`input` or `output`), a `title`
@@ -155,8 +163,8 @@ export { hashManifest } from "./utils/hash.js";
  * it. The Host still accepts protocol 4 (and `Nylorun-Tenant`), 5 and 6 clients on every route
  * that remains; a client that requires `action-endpoints` is refused by the feature check.
  */
-export const PROTOCOL_VERSION = 22;
-/** What a client of this protocol (22) requires of a Host. */
+export const PROTOCOL_VERSION = 23;
+/** What a client of this protocol (23) requires of a Host. */
 export const PROTOCOL_FEATURES = [
   "studio-principal",
   "artifacts",
@@ -209,6 +217,11 @@ export const PROTOCOL_FEATURES = [
    * `metadata` and each version's `path`, `turnId` and `callId`.
    */
   "session-files",
+  /**
+   * Protocol 23: every file belongs to a session (an upload names `sessionId`); definition files
+   * at `/v1/definition-files`.
+   */
+  "session-owned-files",
   /**
    * Protocol 19: a session names its agent and version and pins that version when it opens; no
    * turn moves it to another.
@@ -450,12 +463,12 @@ export interface ProtocolRange {
 }
 export type ProtocolFeature = (typeof PROTOCOL_FEATURES)[number];
 /**
- * What this Host serves: protocol 22. Protocol 22 is not additive (`/v1/files` is
- * `/v1/files`): an older client is answered `426`.
+ * What this Host serves: protocol 23. Protocol 23 is not additive (an upload needs a session,
+ * definition files moved to `/v1/definition-files`): an older client is answered `426`.
  */
 export const HOST_PROTOCOL: ProtocolRange = {
-  min: 22,
-  max: 22,
+  min: 23,
+  max: 23,
   features: [...PROTOCOL_FEATURES, ...OPTIONAL_HOST_FEATURES],
 };
 export const DEFINITION_SCHEMA_VERSION = 2;
@@ -548,7 +561,7 @@ export const ERROR_CODES = [
   "issuer_unavailable",
   /**
    * A definition names definition files the Runtime does not hold: upload each
-   * with `PUT /v1/files/sha256:<hex>` first. `details.missing` lists their hashes.
+   * with `PUT /v1/definition-files/sha256:<hex>` first. `details.missing` lists their hashes.
    */
   "definition_files_missing",
   /**

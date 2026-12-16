@@ -2495,17 +2495,6 @@ class PostgresTx implements Tx {
       .orderBy(desc(artifacts.updatedAt), desc(artifacts.id));
   }
 
-  async claimInputs(sessionId: string, ids: readonly string[]): Promise<string[]> {
-    this.check();
-    if (ids.length === 0) return [];
-    const rows = await this.db
-      .update(artifacts)
-      .set({ sessionId })
-      .where(and(inArray(artifacts.id, [...ids]), isNull(artifacts.sessionId), eq(artifacts.role, "input")))
-      .returning({ id: artifacts.id });
-    return rows.map((row) => row.id);
-  }
-
   async sharedArtifact(
     sessionId: string,
     at: { readonly path: string } | { readonly name: string },

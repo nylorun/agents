@@ -17,7 +17,7 @@ import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.
 import { webhookRetry } from "../src/tenant/webhooks.js";
 
 const APP = "agent-webhooks-app-key-aaaaaaaaaaaaa";
-const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "22" };
+const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "23" };
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "Done." }] });
 
 interface Received {

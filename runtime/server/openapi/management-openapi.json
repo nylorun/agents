@@ -4,8 +4,8 @@
     "title": "Nylorun Management API",
     "version": "0.0.0",
     "x-nylorun-protocol": {
-      "min": 22,
-      "max": 22,
+      "min": 23,
+      "max": 23,
       "features": [
         "studio-principal",
         "artifacts",
@@ -18,6 +18,7 @@
         "usage-by-kind",
         "session-sandboxes",
         "session-files",
+        "session-owned-files",
         "session-pinned",
         "tenant-fixture-model",
         "transcript-events",
@@ -4927,10 +4928,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5029,10 +5030,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5141,10 +5142,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5262,10 +5263,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           },
@@ -5397,10 +5398,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5509,10 +5510,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5612,10 +5613,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5707,10 +5708,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5807,10 +5808,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -5924,10 +5925,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6027,10 +6028,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6140,10 +6141,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6254,10 +6255,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6349,10 +6350,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6451,10 +6452,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6562,10 +6563,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6674,10 +6675,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6786,10 +6787,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6887,10 +6888,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -6986,10 +6987,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7097,10 +7098,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7246,10 +7247,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7366,10 +7367,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7497,10 +7498,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7611,10 +7612,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7705,10 +7706,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7805,10 +7806,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -7916,10 +7917,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8019,10 +8020,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8131,10 +8132,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8243,10 +8244,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8374,10 +8375,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8476,10 +8477,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8598,10 +8599,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8762,10 +8763,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8857,10 +8858,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -8962,10 +8963,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9062,10 +9063,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9173,10 +9174,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9273,10 +9274,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9384,10 +9385,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9484,10 +9485,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9596,10 +9597,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }
@@ -9696,10 +9697,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The protocol version, `22`"
+              "description": "The protocol version, `23`"
             },
             "required": true,
-            "description": "The protocol version, `22`",
+            "description": "The protocol version, `23`",
             "name": "Nylorun-Protocol",
             "in": "header"
           }

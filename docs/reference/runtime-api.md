@@ -131,15 +131,15 @@ The files an agent manifest names by the SHA-256 of their bytes (each skill's fo
 
 | Operation | Method and path |
 | --- | --- |
-| [Upload a definition file](#upload-a-definition-file) | `PUT /v1/files/{file}` |
-| [Whether the Runtime holds a definition file](#whether-the-runtime-holds-a-definition-file) | `HEAD /v1/files/{file}` |
+| [Upload a definition file](#upload-a-definition-file) | `PUT /v1/definition-files/{file}` |
+| [Whether the Runtime holds a definition file](#whether-the-runtime-holds-a-definition-file) | `HEAD /v1/definition-files/{file}` |
 
 <a id="upload-a-definition-file"></a>
 
 ### Upload a definition file
 
 ```http
-PUT /v1/files/{file}
+PUT /v1/definition-files/{file}
 ```
 
 Streams the body, at most the Tenant's skill limit (`/v1/tenant/skills`, default 2 GiB: one file may be as large as a whole skill), to the SHA-256 the path names; a body with another hash stores nothing (`400`).
@@ -149,7 +149,7 @@ Streams the body, at most the Tenant's skill limit (`/v1/tenant/skills`, default
 ### Whether the Runtime holds a definition file
 
 ```http
-HEAD /v1/files/{file}
+HEAD /v1/definition-files/{file}
 ```
 
 `200` when the Tenant holds the file, `404` when it does not: upload it.

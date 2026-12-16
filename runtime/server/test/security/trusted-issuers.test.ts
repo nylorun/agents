@@ -82,7 +82,7 @@ async function call(
   const response = await fetch(`${runtime.url}${path}`, {
     method,
     headers: {
-      [PROTOCOL_HEADER]: "22",
+      [PROTOCOL_HEADER]: "23",
       authorization: `Bearer ${bearer}`,
       "content-type": "application/json",
       ...options.headers,
@@ -155,7 +155,7 @@ ${edPem
     }),
   });
   const headers = {
-    [PROTOCOL_HEADER]: "22",
+    [PROTOCOL_HEADER]: "23",
     authorization: `Bearer ${runtime.applicationKey}`,
     "content-type": "application/json",
   };

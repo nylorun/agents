@@ -908,10 +908,12 @@ const relativeFilePath = z
     { message: "a file's path is relative, without empty, . or .. segments" },
   );
 /**
- * One input file entry (pods only): an artifact version copied to `path` (a file artifact, or a
- * folder's files under it), or files by content hash, each `sha256:<hex>` of a definition
- * file the Tenant holds (`PUT /v1/files/sha256:<hex>`, at most 2 GiB each), copied under `path`
- * at its relative path. A manifest by hash moves to another Tenant with its files.
+ * One input file entry (pods only): files by content hash, each `sha256:<hex>` of a definition
+ * file the Tenant holds (`PUT /v1/definition-files/sha256:<hex>`, at most 2 GiB each), copied
+ * under `path` at its relative path. A manifest by hash moves to another Tenant with its files.
+ * The artifact form (`artifactId`, `version`) stays in the schema so published documents keep
+ * their `$id`, but since protocol 23 the Runtime refuses it: every session file belongs to one
+ * session, and a definition's files are definition files.
  */
 export const EnvironmentFileSchema = z.union([
   z
@@ -2912,7 +2914,7 @@ export type AgentFolderEntry = z.infer<typeof AgentFolderEntrySchema>;
 export const AGENT_FOLDER_MEDIA_TYPE = "application/vnd.nylorun.folder+json";
 /**
  * `PUT /v1/agent-manifests/{name}` with `Content-Type: application/vnd.nylorun.folder+json`
- *: an agent folder by hash, each file uploaded first with `PUT /v1/files/sha256:<hex>`.
+ *: an agent folder by hash, each file uploaded first with `PUT /v1/definition-files/sha256:<hex>`.
  */
 export const PutAgentFolderRequestSchema = z
   .object({
@@ -6294,7 +6296,7 @@ export const UploadArtifactResponseSchema = z
 export type UploadArtifactResponse = z.infer<typeof UploadArtifactResponseSchema>;
 
 /**
- * `PUT /v1/files/sha256:{hex}`: a definition file the Runtime holds, named by the
+ * `PUT /v1/definition-files/sha256:{hex}`: a definition file the Runtime holds, named by the
  * SHA-256 of its bytes. `201` stored it, `200` already had it.
  */
 export const DefinitionFileViewSchema = z

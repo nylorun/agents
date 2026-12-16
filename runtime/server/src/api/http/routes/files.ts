@@ -1,5 +1,5 @@
 /**
- * Definition files: `PUT /v1/files/sha256:{hex}` uploads one file a definition
+ * Definition files: `PUT /v1/definition-files/sha256:{hex}` uploads one file a definition
  * names by its content hash (a skill's), `HEAD` says whether the Tenant holds it. Application
  * key only: definitions are the application's, not a person's. The Tenant's skill limit is
  * `GET`/`PUT /v1/tenant/skills`, a Management API route.
@@ -52,7 +52,7 @@ export function fileRoutes(api: OpenAPIHono<TenantEnv>): void {
     UPLOAD,
     {
       method: "put",
-      path: "/v1/files/{file}",
+      path: "/v1/definition-files/{file}",
       tags: ["Definition files"],
       summary: "Upload a definition file",
       description: "Streams the body, at most the Tenant's skill limit (`/v1/tenant/skills`, default 2 GiB: one file may be as large as a whole skill), to the SHA-256 the path names; a body with another hash stores nothing (`400`). A file the Tenant holds already is kept as it is (`200`).",
@@ -93,7 +93,7 @@ export function fileRoutes(api: OpenAPIHono<TenantEnv>): void {
     APPLICATION,
     {
       method: "head",
-      path: "/v1/files/{file}",
+      path: "/v1/definition-files/{file}",
       tags: ["Definition files"],
       summary: "Whether the Runtime holds a definition file",
       description: "`200` when the Tenant holds the file, `404` when it does not: upload it.",

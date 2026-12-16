@@ -205,7 +205,7 @@ export class Transport {
       headers: await this.authHeaders(init),
       redirect: "error",
     });
-    // A stream body can't be sent twice: its caller sends a new one (FilesClient.ensure).
+    // A stream body can't be sent twice: its caller sends a new one (DefinitionFilesClient.ensure).
     const resendable = !(typeof ReadableStream !== "undefined" && init.body instanceof ReadableStream);
     // An expired token: get a new one and try once more.
     if (response.status === 401 && this.token && !options.retried401) {

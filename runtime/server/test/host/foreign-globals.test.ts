@@ -30,7 +30,7 @@ it("answers normally in a process whose Request and Response @hono/node-server r
   });
   try {
     const headers = {
-      "nylorun-protocol": "22",
+      "nylorun-protocol": "23",
       "nylorun-tenant": rt.tenantId,
       authorization: `Bearer ${rt.applicationKey}`,
       "content-type": "application/json",

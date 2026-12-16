@@ -19,7 +19,7 @@ export async function sendMessage(
     let uploaded = attachment.uploaded;
     if (!uploaded) {
       try {
-        const reply = await sdk.artifacts.upload(attachment.file, {
+        const reply = await sdk.files.upload(attachment.file, {
           name: attachment.file.name,
           sessionId,
           contentType: attachment.file.type || "application/octet-stream",

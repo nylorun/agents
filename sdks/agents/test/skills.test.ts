@@ -99,7 +99,7 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
       if (path === "/health")
         return Response.json({ status: "ok", protocol: { ...HOST_PROTOCOL } });
       calls.push(`${init?.method} ${path}`);
-      const file = /^\/v1\/files\/(sha256:[0-9a-f]{64})$/.exec(path)?.[1];
+      const file = /^\/v1\/definition-files\/(sha256:[0-9a-f]{64})$/.exec(path)?.[1];
       if (file && init?.method === "HEAD")
         return new Response(null, { status: held.has(file) ? 200 : 404 });
       if (file && init?.method === "PUT") {
@@ -121,7 +121,7 @@ it("uploads the skill files the Runtime lacks, binary included, before saving th
   await client.agents.publish({ agent, runtime: { kind: "pod" } });
   expect(held.get(sha256(logo))).toEqual(logo);
   expect(calls.filter((call) => call.startsWith("PUT"))).toEqual([
-    `PUT /v1/files/${sha256(logo)}`,
+    `PUT /v1/definition-files/${sha256(logo)}`,
     "PUT /v1/agents/assistant",
   ]);
   expect(calls.filter((call) => call.startsWith("HEAD"))).toHaveLength(2);

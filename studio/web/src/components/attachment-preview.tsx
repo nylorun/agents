@@ -26,7 +26,7 @@ export function AttachmentPreview({
   const sdk = useMemo(() => createTenantClient(tenantId), [tenantId]);
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const artifact = await sdk.artifacts.get(artifactId, { signal });
+      const artifact = await sdk.files.get(artifactId, { signal });
       const pinned = artifact.versions?.find((v) => v.version === version);
       const contentType = pinned?.contentType ?? artifact.contentType;
       const size = pinned?.size;
@@ -37,7 +37,7 @@ export function AttachmentPreview({
         size > 0 &&
         size <= IMAGE_PREVIEW_BYTES
       ) {
-        const response = await sdk.artifacts.download(artifactId, {
+        const response = await sdk.files.download(artifactId, {
           version,
           range: { start: 0, end: IMAGE_PREVIEW_BYTES },
           signal,

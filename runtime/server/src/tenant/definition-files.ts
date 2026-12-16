@@ -1,7 +1,7 @@
 /**
  * Definition files: the files a definition names by the SHA-256 of their bytes,
  * today a skill's folder (`SkillManifest.files`). A client uploads each one once
- * (`PUT /v1/files/sha256:<hex>`); its bytes go to the Object store at
+ * (`PUT /v1/definition-files/sha256:<hex>`); its bytes go to the Object store at
  * `definitions/sha256/<hex>`, and a `definition_files` row says the Tenant holds it. A
  * definition naming a file the Tenant does not hold is refused (`definition_files_missing`), and
  * one whose skill's files hold more than the Tenant's skill limit together (`limit_exceeded`,

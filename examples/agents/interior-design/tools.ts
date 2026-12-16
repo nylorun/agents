@@ -1,6 +1,6 @@
 import { tool } from "@nylorun/agents/define";
 import { z } from "zod";
-import type { ArtifactsClient } from "@nylorun/agents";
+import type { FilesClient } from "@nylorun/agents";
 import type { ImageEditor } from "./image-editor.js";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -10,7 +10,7 @@ const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
  * message part, so the model saw it); the redesign goes back as a new artifact of the session.
  */
 export function interiorDesign(
-  artifacts: ArtifactsClient,
+  files: FilesClient,
   editor: ImageEditor | undefined,
 ) {
   return {
@@ -35,7 +35,7 @@ export function interiorDesign(
             };
           const sessionId =
             (context.info as { sessionId?: string } | undefined)?.sessionId ?? context.executionId;
-          const source = (await artifacts.list({ sessionId }))
+          const source = (await files.list({ sessionId }))
             .filter((artifact) => IMAGE_TYPES.has(artifact.contentType))
             .at(-1);
           if (!source)
@@ -45,14 +45,14 @@ export function interiorDesign(
               message: "Upload one room photo before requesting a redesign.",
             };
           try {
-            const download = await artifacts.download(source.artifactId);
+            const download = await files.download(source.artifactId);
             const result = await editor.edit({
               bytes: new Uint8Array(await download.arrayBuffer()),
               mediaType: source.contentType,
               prompt: `Reimagine this exact interior in a ${theme} theme. Preserve the room's layout, camera viewpoint, architecture, windows, doors, and proportions. Change only furnishings, finishes, lighting, and decor. Produce a realistic interior design visualization.`,
               signal: context.signal,
             });
-            const saved = await artifacts.upload(result.bytes, {
+            const saved = await files.upload(result.bytes, {
               name: "redesign.png",
               sessionId,
               contentType: result.mediaType,
