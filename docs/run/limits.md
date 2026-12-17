@@ -329,7 +329,7 @@ Analyse the data you are given and show your numbers.
 
 ```json title="runtime.json"
 {
-  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json",
+  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json",
   "kind": "pod",
   "limits": {
     "artifacts": { "fileBytes": 26214400 },

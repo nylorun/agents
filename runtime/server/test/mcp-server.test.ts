@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Agent, createClient } from "@nylorun/agents";
+import { runView } from "../src/api/mcp/server.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { startToolServer, type ToolServer } from "./support/tool-server.js";
@@ -45,7 +46,9 @@ beforeAll(async () => {
   runtime = await startTestTenant({ applicationKey: APP, vaultKek: null, modelProvider: scriptedModel() });
   const client = createClient({ url: runtime.url, key: runtime.applicationKey, tenant: runtime.tenantId });
   service = await startToolServer({ save: () => ({ saved: true }) });
-  await client.agents.publish({ agent: Agent({ id: "support", name: "Support" }).build() });
+  await client.agents.publish({
+    agent: Agent({ id: "support", name: "Support", description: "Helps with billing questions." }).build(),
+  });
   await client.agents.publish({
     agent: Agent({ id: "guarded", name: "Guarded" })
       .mcp(service.mcp({ save: { input: z.object({ note: z.string() }) } }))
@@ -81,10 +84,12 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
 }
 
 describe("an agent as an MCP server", () => {
-  it("lists three tools", async () => {
+  it("lists four tools, includes the agent description, and sets listChanged false", async () => {
     const client = await connect("support");
+    expect(client.getServerCapabilities()?.tools?.listChanged).toBe(false);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["answer", "check_run", "run_agent"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["answer", "cancel_run", "check_run", "run_agent"]);
+    expect(tools.find((t) => t.name === "run_agent")?.description).toContain("Helps with billing questions.");
     await client.close();
   });
 
@@ -100,8 +105,15 @@ describe("an agent as an MCP server", () => {
     await client.close();
   });
 
-  it("waits for an approval and takes the answer", async () => {
+  it("waits for an approval, cancels or answers it, and maps unknown runs", async () => {
     const client = await connect("guarded");
+    const toCancel = await tool(client, "run_agent", { message: "Save a note" });
+    expect(toCancel).toMatchObject({ state: "waiting", waiting_for: { kind: "approval" } });
+    expect(await tool(client, "cancel_run", { run_id: toCancel.run_id })).toMatchObject({
+      run_id: toCancel.run_id,
+      state: "cancelled",
+    });
+
     const run = await tool(client, "run_agent", { message: "Save a note" });
     expect(run).toMatchObject({ state: "waiting", waiting_for: { kind: "approval" } });
     const done = await tool(client, "answer", {
@@ -110,7 +122,125 @@ describe("an agent as an MCP server", () => {
       approve: true,
     });
     expect(done).toMatchObject({ state: "completed", answer: "Saved." });
+    expect(await tool(client, "check_run", { run_id: "nonexistent-run" })).toEqual({ error: "Run not found" });
     await client.close();
+  });
+
+  it("extracts written files and folders from task artifacts", () => {
+    const view = runView({
+      id: "task-1",
+      contextId: "ctx-1",
+      status: { state: "TASK_STATE_COMPLETED" },
+      artifacts: [
+        { artifactId: "output", parts: [{ text: "Created the archive." }] },
+        {
+          artifactId: "art_1:report.pdf",
+          name: "report.pdf",
+          parts: [{ url: "https://runtime.example.com/v1/a2a/files/art_1/versions/1", mediaType: "application/pdf", filename: "report.pdf" }],
+          metadata: {
+            "https://docs.nylorun.com/a2a/files/v1": {
+              kind: "file",
+              path: "report.pdf",
+              version: 1,
+              size: 120,
+              sha256: "abc",
+            },
+          },
+        },
+        {
+          artifactId: "art_2:outputs",
+          name: "outputs",
+          parts: [{ url: "https://runtime.example.com/v1/a2a/files/art_2/versions/2", mediaType: "application/zip", filename: "outputs.zip" }],
+          metadata: {
+            "https://docs.nylorun.com/a2a/files/v1": {
+              kind: "folder",
+              path: "outputs",
+              version: 2,
+              size: 340,
+              sha256: "def",
+              fileCount: 4,
+            },
+          },
+        },
+      ],
+    });
+    expect(view).toEqual({
+      run_id: "task-1",
+      conversation_id: "ctx-1",
+      state: "completed",
+      answer: "Created the archive.",
+      files: [
+        {
+          name: "report.pdf",
+          url: "https://runtime.example.com/v1/a2a/files/art_1/versions/1",
+          media_type: "application/pdf",
+          kind: "file",
+          version: 1,
+          size: 120,
+          sha256: "abc",
+        },
+        {
+          name: "outputs",
+          url: "https://runtime.example.com/v1/a2a/files/art_2/versions/2",
+          media_type: "application/zip",
+          kind: "folder",
+          version: 2,
+          size: 340,
+          sha256: "def",
+          file_count: 4,
+        },
+      ],
+    });
+  });
+
+  it("answers 405 with Allow: POST for GET and DELETE, 404 for unknown agents, and relaxes JSON Accept", async () => {
+    const baseHeaders = {
+      authorization: `Bearer ${APP}`,
+      "Nylorun-Subject": "u:org:ada",
+      "Nylorun-Scopes": "sessions:own",
+    };
+    for (const method of ["GET", "DELETE"] as const) {
+      const response = await fetch(`${runtime.url}/v1/mcp/agents/support`, { method, headers: baseHeaders });
+      expect(response.status).toBe(405);
+      expect(response.headers.get("allow")).toBe("POST");
+      expect(await response.json()).toMatchObject({ status: "rejected", code: "method_not_allowed" });
+    }
+
+    for (const mcpMethod of ["initialize", "tools/list"] as const) {
+      const missing = await fetch(`${runtime.url}/v1/mcp/agents/does-not-exist`, {
+        method: "POST",
+        headers: { ...baseHeaders, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: mcpMethod, params: mcpMethod === "initialize" ? { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } : {} }),
+      });
+      expect(missing.status).toBe(404);
+    }
+
+    const jsonOnly = await fetch(`${runtime.url}/v1/mcp/agents/support`, {
+      method: "POST",
+      headers: { ...baseHeaders, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    });
+    expect(jsonOnly.status).toBe(200);
+    expect((await jsonOnly.json()).result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      "answer",
+      "cancel_run",
+      "check_run",
+      "run_agent",
+    ]);
+
+    const noAccept = await fetch(`${runtime.url}/v1/mcp/agents/support`, {
+      method: "POST",
+      headers: { ...baseHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
+    });
+    expect(noAccept.status).toBe(200);
+
+    const htmlOnly = await fetch(`${runtime.url}/v1/mcp/agents/support`, {
+      method: "POST",
+      headers: { ...baseHeaders, "content-type": "application/json", accept: "text/html" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list" }),
+    });
+    expect(htmlOnly.status).toBe(406);
   });
 
   it("keeps runs to their subject", async () => {

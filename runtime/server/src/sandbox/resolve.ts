@@ -12,6 +12,7 @@ import type {
   EnvironmentRecipe,
   EnvironmentSecretSlots,
   EnvironmentSetupCommand,
+  EnvironmentVariables,
 } from "@nylorun/core/contracts";
 import { ANY_HOST, DEFAULT_HARNESS, virtualKindRefusal } from "@nylorun/core/contracts";
 import { parseSandboxDuration, type SandboxManifest } from "@nylorun/core/define";
@@ -28,6 +29,7 @@ export interface RecipeRequest {
   readonly lifecycle?: EnvironmentLifecycle;
   readonly setup?: readonly EnvironmentSetupCommand[];
   readonly files?: readonly EnvironmentFile[];
+  readonly env?: EnvironmentVariables;
   /** The secret slots: passed through for every kind. */
   readonly secrets?: EnvironmentSecretSlots;
   /**
@@ -61,7 +63,7 @@ export function resolveRecipe(
   if (idle !== undefined && idle > (parseSandboxDuration(limits.idle) ?? Infinity))
     errors.push(`lifecycle.idle is ${lifecycle.idle}; this Tenant allows at most ${limits.idle}.`);
   if (kind === "none") {
-    for (const field of ["image", "resources", "storage", "network", "setup", "files"] as const)
+    for (const field of ["image", "resources", "storage", "network", "setup", "files", "env"] as const)
       if (request[field] !== undefined)
         errors.push(`${field} is for an Agent with a sandbox: kind none has none.`);
     if (errors.length > 0) return { kind: "error", errors };
@@ -97,6 +99,7 @@ export function resolveRecipe(
       lifecycle: { ...lifecycle },
       ...(request.setup?.length ? { setup: request.setup.map((command) => ({ ...command })) } : {}),
       ...(request.files?.length ? { files: request.files.map((file) => ({ ...file })) } : {}),
+      ...(request.env && Object.keys(request.env).length > 0 ? { env: { ...request.env } } : {}),
       ...limitsOf(request),
       ...slotsOf(request),
     },

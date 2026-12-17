@@ -5,6 +5,7 @@
  */
 import { EventType, PROTOCOL_VERSION, type BaseEvent, type Interrupt } from "@ag-ui/core";
 import {
+  currentEvent,
   isEmptyAssistantMessage,
   parseTranscriptEvent,
   type LiveEvent,
@@ -91,6 +92,40 @@ export class RunTranslator {
   }
 
   translate(raw: LiveEvent): Step {
+    const live = currentEvent(raw);
+    if (live.type === "file.created" || live.type === "file.version_created") {
+      const payload = live.payload as Record<string, unknown> | undefined;
+      if (
+        !payload ||
+        typeof payload.artifactId !== "string" ||
+        typeof payload.name !== "string" ||
+        payload.source === "upload" ||
+        payload.audience === "model"
+      )
+        return none;
+      const folder = payload.kind === "folder";
+      return {
+        events: [
+          {
+            type: EventType.CUSTOM,
+            name: "nylorun.file",
+            value: {
+              fileId: payload.artifactId,
+              name: payload.name,
+              version: Number(payload.version),
+              kind: folder ? "folder" : "file",
+              contentType: folder
+                ? "application/zip"
+                : String(payload.contentType ?? "application/octet-stream"),
+              size: Number(payload.size ?? 0),
+              sha256: String(payload.sha256 ?? ""),
+              ...(typeof payload.fileCount === "number" ? { fileCount: payload.fileCount } : {}),
+            },
+          } as BaseEvent,
+        ],
+        finished: false,
+      };
+    }
     const event = parseTranscriptEvent(raw);
     if (!event) return none;
     const result = toolResultOf(event);
@@ -126,7 +161,7 @@ export class RunTranslator {
             ? []
             : textEvents(raw.eventId, outputText(p.output));
         return {
-          events: [...text, this.finished({ type: "success" }, p.output)],
+          events: [...text, this.finished({ type: "success" })],
           finished: true,
         };
       }
@@ -205,13 +240,12 @@ export class RunTranslator {
     } as BaseEvent;
   }
 
-  private finished(outcome: unknown, result?: unknown): BaseEvent {
+  private finished(outcome: unknown): BaseEvent {
     return {
       type: EventType.RUN_FINISHED,
       threadId: this.threadId,
       runId: this.runId,
       outcome,
-      ...(result === undefined ? {} : { result }),
     } as BaseEvent;
   }
 }

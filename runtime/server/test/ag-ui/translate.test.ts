@@ -180,6 +180,76 @@ describe("RunTranslator", () => {
       message: "threw",
     });
   });
+
+  it("omits legacy result from RUN_FINISHED when outcome is present", () => {
+    const t = new RunTranslator("t1", "r1");
+    t.translate(event("message.assistant", { invocationId: "inv_1", text: "done", toolCalls: [] }));
+    const step = t.translate(event("turn.completed", { output: "done" }));
+    expect(step.finished).toBe(true);
+    const finished = step.events.find((e) => e.type === "RUN_FINISHED") as Record<string, unknown>;
+    expect(finished).toMatchObject({ type: "RUN_FINISHED", outcome: { type: "success" } });
+    expect("result" in finished).toBe(false);
+  });
+
+  it("translates user-visible file artifacts to nylorun.file custom events", () => {
+    const t = new RunTranslator("t1", "r1");
+    const created = t.translate(
+      event("file.created", {
+        artifactId: "art_1",
+        name: "report.pdf",
+        version: 1,
+        kind: "file",
+        contentType: "application/pdf",
+        size: 123,
+        sha256: "abc",
+      })
+    );
+    expect(created).toEqual({
+      finished: false,
+      events: [
+        {
+          type: "CUSTOM",
+          name: "nylorun.file",
+          value: {
+            fileId: "art_1",
+            name: "report.pdf",
+            version: 1,
+            kind: "file",
+            contentType: "application/pdf",
+            size: 123,
+            sha256: "abc",
+          },
+        },
+      ],
+    });
+    const folder = t.translate(
+      event("file.version_created", {
+        artifactId: "art_2",
+        name: "outputs",
+        version: 2,
+        kind: "folder",
+        size: 456,
+        sha256: "def",
+        fileCount: 3,
+      })
+    );
+    expect(folder.events[0]).toEqual({
+      type: "CUSTOM",
+      name: "nylorun.file",
+      value: {
+        fileId: "art_2",
+        name: "outputs",
+        version: 2,
+        kind: "folder",
+        contentType: "application/zip",
+        size: 456,
+        sha256: "def",
+        fileCount: 3,
+      },
+    });
+    expect(t.translate(event("file.created", { artifactId: "u1", name: "in.txt", source: "upload", version: 1 })).events).toEqual([]);
+    expect(t.translate(event("file.created", { artifactId: "m1", name: "mem.txt", audience: "model", version: 1 })).events).toEqual([]);
+  });
 });
 
 describe("messagesFromEvents", () => {

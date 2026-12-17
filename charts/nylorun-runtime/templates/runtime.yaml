@@ -99,6 +99,16 @@ spec:
             - { name: NYLORUN_COMPUTER_TICKET_KEY_FILE, value: /run/nylorun/computer/ticket.key }
             # The key Restate signs with: the worker accepts only its requests.
             - { name: NYLORUN_RESTATE_IDENTITY_KEY_FILE, value: /run/nylorun/restate/identity.pem }
+            {{- if .Values.a2a.push.enabled }}
+            - name: NYLORUN_A2A_PUSH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.a2a.push.existingSecret | default $secret }}
+                  key: {{ .Values.a2a.push.secretKey | default "a2aPushSecret" }}
+            {{- end }}
+            {{- with .Values.a2a.push.allowHosts }}
+            - { name: NYLORUN_A2A_PUSH_ALLOW_HOSTS, value: {{ join "," . | quote }} }
+            {{- end }}
             {{- include "nylorun.extraCa.env" . | nindent 12 }}
             {{- with .Values.extraEnv.runtime }}
             {{- toYaml . | nindent 12 }}

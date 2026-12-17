@@ -257,8 +257,12 @@ const RUNTIME_TAGS: readonly Tag[] = [
     name: "MCP",
     group: "Sessions",
     description:
-      "The same sessions through MCP: an agent as a Streamable HTTP MCP server with three tools (`run_agent`, `check_run`, `answer`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.",
-    operations: ["POST /v1/mcp/agents/{agentId}"],
+      "The same sessions through MCP: an agent as a Streamable HTTP MCP server with four tools (`run_agent`, `check_run`, `answer`, `cancel_run`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.",
+    operations: [
+      "POST /v1/mcp/agents/{agentId}",
+      "GET /v1/mcp/agents/{agentId}",
+      "DELETE /v1/mcp/agents/{agentId}",
+    ],
   },
   {
     name: "A2A",
@@ -267,6 +271,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "The same sessions through Agent2Agent (A2A 1.0, JSON-RPC) under the Nylorun profile v2: a context is one session per subject, Agent and `contextId`, and a task is one turn; every caller's session runs on the Agent's disk and vault, so an app that serves several audiences makes an Agent for each. The card is how an A2A client finds the Agent; push notifications carry a task's updates to the caller, and the files a task writes are downloaded from `/v1/a2a/files/…` by the same subject.",
     operations: [
       "GET /v1/a2a/agents/{agentId}/card",
+      "GET /v1/a2a/agents/{agentId}/.well-known/agent-card.json",
       "POST /v1/a2a/agents/{agentId}",
       "GET /v1/a2a/files/{artifactId}/versions/{version}",
     ],

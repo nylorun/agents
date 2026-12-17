@@ -102,6 +102,7 @@ export function manifestRecipeRequest(manifest: Pick<AgentManifestV8, "harness" 
     ...(runtime.lifecycle === undefined ? {} : { lifecycle: runtime.lifecycle }),
     ...(runtime.setup === undefined ? {} : { setup: runtime.setup }),
     ...(runtime.files === undefined ? {} : { files: runtime.files }),
+    ...(runtime.env === undefined ? {} : { env: runtime.env }),
     ...(runtime.limits === undefined ? {} : { limits: runtime.limits }),
     ...(runtime.secrets === undefined ? {} : { secrets: runtime.secrets }),
   };

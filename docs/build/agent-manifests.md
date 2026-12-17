@@ -460,6 +460,7 @@ compiler leaves out of the manifest.
 | `lifecycle`            | `idle`: how long the sandbox may sit unused before it is paused, over the Tenant's `limits.idle`. `deleteAfter` is ignored, with a publish warning: retention is the Tenant's `lifecycle.deleteAfter`.                                    |
 | `setup`                | Pods: `{ command, cwd?, timeout? }` commands run with `/bin/sh -c` when the sandbox's disk is made or reset, before any turn. `cwd` defaults to `/workspace`, `timeout` to `10m`, at most the Tenant's `setupCommandMs`.               |
 | `files`                | Pods: files copied in when the disk is made or reset, before `setup`: `{ path, files }` (files by hash, as [`files/`](#files) makes). `path` is `/workspace` or below. A session's file is refused (protocol 23). |
+| `env`                  | Pods: plain environment variables (at most 100 entries, values up to 8192 bytes, no `NYLORUN_` prefix) passed to setup and sandbox commands; secrets of the same name take precedence.                                                 |
 | `limits`               | `artifacts` (`fileBytes`, `totalBytes`), `skills` (`totalBytes`) and `disk` (`versionBytes`, `versionEntries`): lower than the Tenant's limits for this agent. See [Runtime limits](../run/limits.md).                                 |
 | `secrets`              | The [secret slots](#secret-slots) the agent needs: each one's name, type, binding, whether it is `required`, and a `description`. Never a value.                                                                                         |
 | `triggers`, `selfWake` | Not in this release: the publish is refused (`400 builtin_unavailable`).                                                                                                                                                                   |
@@ -479,7 +480,7 @@ session on a `pod` agent is refused, and the message says what to run.
 
 ```json title="agents/analyst/runtime.json"
 {
-  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json",
+  "$schema": "https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json",
   "extends": "../../platform/pod.runtime.json",
   "resources": { "memory": "4GiB" }
 }
@@ -717,12 +718,12 @@ compiler leaves it out of the manifest. Each kind of file has a JSON Schema
 
 | File                                       | Schema                                                                                                                                                                                                                  |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT.md` frontmatter                     | [`/schemas/agent-folder/v1/agent-md.6.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.6.json)                                                                                                         |
-| `runtime.json`                             | [`/schemas/agent-folder/v1/runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.2.json), or [`/schemas/runtime-manifest/v1.2.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json) |
+| `AGENT.md` frontmatter                     | [`/schemas/agent-folder/v1/agent-md.9.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-md.9.json)                                                                                                         |
+| `runtime.json`                             | [`/schemas/agent-folder/v1/runtime.3.json`](https://docs.nylorun.com/schemas/agent-folder/v1/runtime.3.json), or [`/schemas/runtime-manifest/v1.3.json`](https://docs.nylorun.com/schemas/runtime-manifest/v1.3.json) |
 | `mcp.json`                                 | [`/schemas/agent-folder/v1/mcp.json`](https://docs.nylorun.com/schemas/agent-folder/v1/mcp.json), or Agent Plugins' `mcp.schema.json`                                                                                  |
 | `flow.json`                                | [`/schemas/agent-folder/v1/flow.json`](https://docs.nylorun.com/schemas/agent-folder/v1/flow.json)                                                                                                                     |
-| An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.json)                                                                                               |
-| An agent plugin's `runtime.json`           | [`/schemas/agent-folder/v1/agent-plugin-runtime.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.json)                                                                                     |
+| An agent plugin's `AGENT.md` frontmatter   | [`/schemas/agent-folder/v1/agent-plugin-md.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-md.2.json)                                                                                             |
+| An agent plugin's `runtime.json`           | [`/schemas/agent-folder/v1/agent-plugin-runtime.2.json`](https://docs.nylorun.com/schemas/agent-folder/v1/agent-plugin-runtime.2.json)                                                                                     |
 
 A Markdown file takes no `$schema`: the frontmatter schemas are for an editor
 that checks YAML frontmatter. A `$schema` that names another kind of file, or

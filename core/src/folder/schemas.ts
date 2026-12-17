@@ -100,7 +100,7 @@ function fromZod(schema: z.ZodType, defs: Json, description?: string): Json {
  * `runtime.json` took a secret slot's `toolPrefix` (Host feature `secret-routing`), published as
  * `runtime.1.json`, then `limits.triggers`, as `runtime.2.json`.
  */
-const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 2, "agent-plugin-md": 2, "agent-plugin-runtime": 1 };
+const REVISIONS: Partial<Record<AgentFolderSchemaKind, number>> = { "agent-md": 9, runtime: 3, "agent-plugin-md": 2, "agent-plugin-runtime": 2 };
 
 /** One document: its `$id` from its kind, then the body, then the `$defs` its parts named. */
 function document(kind: AgentFolderSchemaKind, title: string, description: string, body: Json, defs: Json): Json {
