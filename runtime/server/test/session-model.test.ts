@@ -399,6 +399,15 @@ it("runs a subagent on the model it names, else on the agent's with why (subagen
   const helperCall = spans.find((span: any) => span.name === "chat helper-model");
   expect(helperCall?.parentSpanId).toBe(sub.spanId);
   expect(spans.filter((span: any) => span.name === "chat tenant-model").every((span: any) => span.parentSpanId !== sub.spanId)).toBe(true);
+  // The ledger credits the helper's call to it, beside the session's agent.
+  const calls = (await call("GET", "/v1/sessions/d1/calls/model")).body.calls as any[];
+  expect(calls.map((c) => [c.model, c.manifestName, c.agent])).toEqual(
+    expect.arrayContaining([
+      ["helper-model", "own", { id: "helper", path: "own/helper" }],
+      ["tenant-model", "own", null],
+    ]),
+  );
+  expect(calls.filter((c) => c.agent !== null)).toHaveLength(1);
 
   // A session's own model changes the agent's model only.
   expect((await call("PUT", "/v1/sessions/d1/model", { provider: "custom", model: "chosen-model" })).status).toBe(200);

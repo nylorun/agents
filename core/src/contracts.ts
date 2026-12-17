@@ -6766,6 +6766,12 @@ export const ModelCallSchema = z
      * Runtime's read.
      */
     effort: EffortLevelSchema.nullable().optional(),
+    /**
+     * The subagent (an agent used as a tool) that made the call: its `id` and its `path`
+     * (`<agent>/<subagent>`). Null for a call of the session's own agent (`manifestName`), and
+     * for a call recorded before the ledger kept it. Absent from an older Runtime's read.
+     */
+    agent: z.object({ id: z.string(), path: z.string() }).strict().nullable().optional(),
   })
   .strict();
 export type ModelCall = z.infer<typeof ModelCallSchema>;

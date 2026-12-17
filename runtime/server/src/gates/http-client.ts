@@ -95,6 +95,8 @@ export function httpModelGate(options: HttpModelGateOptions): ModelGate {
       const body: ModelCallBody = {
         effectId: request.effectId,
         invocationId: request.invocationId,
+        // The subagent the call is for: the ledger records it beside the session's agent.
+        ...(request.agent === undefined ? {} : { agent: request.agent }),
         call: request.call as unknown as ModelCallBody["call"],
       };
       const payload = Buffer.from(JSON.stringify(body), "utf8");
