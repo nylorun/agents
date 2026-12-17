@@ -1,7 +1,7 @@
 {
-  "harness": "0.45.1-beta",
-  "runtime": "0.81.1-beta",
-  "agents": "0.50.3-beta",
-  "admin": "0.27.5-beta",
-  "core": "0.73.0-beta"
+  "harness": "0.45.2-beta",
+  "runtime": "0.82.0-beta",
+  "agents": "0.50.4-beta",
+  "admin": "0.27.6-beta",
+  "core": "0.74.0-beta"
 }
