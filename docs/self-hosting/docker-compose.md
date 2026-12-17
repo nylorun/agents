@@ -1295,6 +1295,7 @@ below the run token's, the host token's longer than `harness.podRenewMs`, and
 | `traces.turnCacheSize` | 1024 | Turns whose trace the projector keeps |
 | `traces.retryMs` | 1 s | How soon the projector reads again when Postgres did not answer |
 | `tls.profile` | `cnsa` | Every process's TLS defaults: `cnsa` (post-quantum hybrid and P-384 key exchange, AES-256-GCM-SHA384 suites, TLS 1.2 at least) or `default` (Node's own), for a server that offers none of `cnsa`'s. See [Algorithms and TLS](./cryptography.md). A pod's engine gets it with `harness` and `engine` |
+| `tls.outboundProfile` | `compatible` | Requests to developer URLs (webhooks, A2A push, remote MCP servers, fetched files): `compatible` (the `cnsa` groups first, then X25519 and P-256; AEAD suites only) or `cnsa`. See [Algorithms and TLS](./cryptography.md#requests-to-developer-urls) |
 
 ### Our engine
 

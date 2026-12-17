@@ -14,7 +14,8 @@ import { startTestTenant } from "./support/tenant.js";
 import { openSession, saveManifest, manifestOf } from "./support/agents.js";
 import { withTestSessionStore } from "./support/store.js";
 import { DEFAULT_HOST_TUNING, hostTuningOf, useHostTuning } from "../src/tuning.js";
-import { webhookRetry } from "../src/tenant/webhooks.js";
+import { ANSWER_BYTES, webhookFailure, webhookRetry } from "../src/tenant/webhooks.js";
+import { OutboundFailed, OutboundRefused } from "../src/tenant/outbound.js";
 
 const APP = "agent-webhooks-app-key-aaaaaaaaaaaaa";
 const headers = { authorization: `Bearer ${APP}`, "content-type": "application/json", "nylorun-protocol": "23" };
@@ -44,6 +45,8 @@ beforeAll(async () => {
       failing.set(path, left - 1);
       return void response.writeHead(503).end();
     }
+    if (path === "/down") return void response.writeHead(503, { "content-type": "text/plain" }).end(`Down for maintenance. ${"x".repeat(4000)}`);
+    if (path === "/chatty") return void response.writeHead(200, { "content-type": "text/plain" }).end("y".repeat(256 * 1024));
     response.writeHead(204).end();
   });
   await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
@@ -180,6 +183,63 @@ describe("agent webhooks", () => {
     );
     expect(log.body.deliveries[0]).toMatchObject({ lastStatus: 204, lastError: null });
     await call("DELETE", `/v1/agents/hooked/webhooks/${created.body.id}`);
+  });
+
+  it("records why an attempt failed, the start of the answer and when it is sent again", async () => {
+    const created = await call("POST", "/v1/agents/hooked/webhooks", { url: `${base}/down` });
+    const queued = await call("POST", `/v1/agents/hooked/webhooks/${created.body.id}/test`);
+    const log = await until(
+      () => call("GET", `/v1/agents/hooked/webhooks/deliveries?webhook=${created.body.id}`),
+      (read) => read.body.deliveries[0]?.lastAttemptAt !== null && read.body.deliveries[0]?.nextAttemptAt !== null,
+    );
+    const delivery = log.body.deliveries[0];
+    expect(delivery).toMatchObject({ status: "pending", lastStatus: 503, errorCode: "http_status", lastError: `127.0.0.1:${new URL(base).port} answered HTTP 503` });
+    expect(delivery.answer.startsWith("Down for maintenance.")).toBe(true);
+    expect(delivery.answer.length).toBeLessThanOrEqual(ANSWER_BYTES);
+    const one = await call("GET", `/v1/agents/hooked/webhooks/deliveries/${queued.body.deliveryId}`);
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({ id: queued.body.deliveryId, errorCode: "http_status", body: { type: "webhook.test" } });
+    expect((await call("GET", "/v1/agents/hooked/webhooks/deliveries/whd_none")).status).toBe(404);
+    expect((await call("GET", `/v1/agents/other/webhooks/deliveries/${queued.body.deliveryId}`)).status).toBe(404);
+    await call("DELETE", `/v1/agents/hooked/webhooks/${created.body.id}`);
+  });
+
+  it("delivers to a receiver whose answer is large", async () => {
+    const created = await call("POST", "/v1/agents/hooked/webhooks", { url: `${base}/chatty` });
+    await call("POST", `/v1/agents/hooked/webhooks/${created.body.id}/test`);
+    const log = await until(
+      () => call("GET", `/v1/agents/hooked/webhooks/deliveries?webhook=${created.body.id}`),
+      (read) => read.body.deliveries[0]?.status === "delivered",
+    );
+    expect(log.body.deliveries[0]).toMatchObject({ lastStatus: 200, errorCode: null, answer: null, attempts: 0 });
+    await call("DELETE", `/v1/agents/hooked/webhooks/${created.body.id}`);
+  });
+
+  it("names each kind of failure in one line", () => {
+    const tls = Object.assign(
+      new OutboundFailed(
+        "write EPROTO 40C7:error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:../deps/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 40\n",
+        "EPROTO",
+      ),
+    );
+    expect(webhookFailure("httpbin.org", tls)).toEqual({
+      code: "tls_handshake",
+      message: "httpbin.org refused the TLS handshake (alert 40): it accepts none of the TLS versions, key exchanges or ciphers this Runtime offers",
+    });
+    const cases: [unknown, string][] = [
+      [new OutboundFailed("self-signed certificate", "DEPTH_ZERO_SELF_SIGNED_CERT"), "certificate"],
+      [new OutboundFailed("Hostname/IP does not match certificate's altnames", "ERR_TLS_CERT_ALTNAME_INVALID"), "certificate"],
+      [new OutboundFailed("getaddrinfo ENOTFOUND hooks.example", "ENOTFOUND"), "dns"],
+      [new OutboundFailed("connect ECONNREFUSED 1.2.3.4:443", "ECONNREFUSED"), "connect"],
+      [new OutboundFailed("The request to a was aborted or timed out", "ABORTED"), "timeout"],
+      [new OutboundFailed("a answered a redirect", "REDIRECT", true), "redirect"],
+      [new OutboundRefused("private addresses are refused"), "refused"],
+    ];
+    for (const [error, code] of cases) {
+      const failure = webhookFailure("hooks.example", error);
+      expect(failure.code, String(error)).toBe(code);
+      expect(failure.message).not.toMatch(/\n|\.c:\d/);
+    }
   });
 
   it("writes no delivery when the event's transaction rolls back", async () => {
