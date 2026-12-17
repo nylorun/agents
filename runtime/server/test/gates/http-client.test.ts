@@ -82,6 +82,17 @@ describe("httpModelGate", () => {
     });
   });
 
+  it("names the subagent a call is for", async () => {
+    let sent: unknown;
+    const url = await gate((_req, res, body) => {
+      sent = JSON.parse(body);
+      json(res, 200, { outcome: { output: [], finishReason: "stop" } });
+    });
+    const agent = { id: "helper", path: "bot/helper", delegationId: "d-1" };
+    await httpModelGate({ url, runTokens }).call({ ...request, agent }, new AbortController().signal);
+    expect(sent).toMatchObject({ effectId: request.effectId, agent });
+  });
+
   it("fails at once, sending nothing and never core's credential, for a session with no run token", async () => {
     let sent = false;
     const url = await gate((_req, res) => {

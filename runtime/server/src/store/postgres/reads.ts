@@ -118,7 +118,14 @@ function publicCall(row: ModelUsageRow): ModelCall {
     },
     promptParts: promptPartsOf(row.promptParts),
     effort: effortOf(row.effort),
+    agent: agentOf(row.agentPath),
   };
+}
+
+/** The subagent a row names (`<agent>/<subagent>`), or null for the session's own agent. */
+function agentOf(path: string | null): { id: string; path: string } | null {
+  if (!path) return null;
+  return { id: path.slice(path.lastIndexOf("/") + 1), path };
 }
 
 /** The row's reasoning effort, when it is a level. */

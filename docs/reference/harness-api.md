@@ -434,8 +434,11 @@ A harness never sees one.
 The calls:
 
 - **Model.** `POST /nylorun/v1/model-calls` with `ModelCallBodySchema`:
-  `{effectId, invocationId, call: ModelCall}`. A `ModelCall` carries
-  `{prompt, tools, model?, executionId}`, where `executionId` is the session id.
+  `{effectId, invocationId, agent?, call: ModelCall}`. A `ModelCall` carries
+  `{prompt, tools, model?, executionId}`, where `executionId` is the session id. `agent`
+  (`{id, path}`, revision 3) names the subagent a call is for, as its effects carry it; leave it
+  out for the session's own agent. The usage ledger records it when the session's version has
+  that subagent; the session's agent, its budgets and its caps still come from the run token.
   - A media part's `reference` names an artifact version (`{artifactId, version}`); the gate
     fetches it under the session's read rule (§4b) and sends it in the provider's own format: an
     image as image input, a PDF, Office document, audio or video as the API's native block.
@@ -662,7 +665,7 @@ There are three numbers:
 
 v6's schemas are strict; a change to a message is a new version, or an optional field a v6
 harness may ignore (a revision). Core speaks one version: a harness that says `api: 5` is
-refused. Its JSON Schema document is `harness-api/v6.2.json`.
+refused. Its JSON Schema document is `harness-api/v6.3.json`.
 
 Revision 1 (protocol 22, session files) added optional fields only: `turn.start.inputs`, the
 session's inputs (each `{artifactId, version, name, path, contentType, size, sha256}`, `path`

@@ -1,5 +1,5 @@
 {
-  "id": "060582b0-bec7-460a-8555-57148ab7e0e2",
+  "id": "61b0b634-ee19-412d-836e-25d5ea03e797",
   "prevId": "6325d346-8b86-421e-890a-ef35c56bd8cb",
   "version": "7",
   "dialect": "postgresql",
@@ -2117,6 +2117,12 @@
         },
         "effort": {
           "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_path": {
+          "name": "agent_path",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -4886,12 +4892,6 @@
         },
         "drained_at": {
           "name": "drained_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "keys_hash": {
-          "name": "keys_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false
