@@ -761,6 +761,12 @@ export const modelUsage = nylorun.table(
      * null for a model that doesn't reason, and on rows written before.
      */
     effort: text(),
+    /**
+     * The subagent that made the call, by its path (`<agent>/<subagent>`, migration 0067); null for
+     * the session's own agent, and on rows written before. `manifestName` stays the session's
+     * agent, which budgets and usage by agent count.
+     */
+    agentPath: text(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
@@ -1481,6 +1487,7 @@ export type ModelUsageWrite = Omit<
   | "retries"
   | "promptParts"
   | "effort"
+  | "agentPath"
 > & {
   tokensReported?: boolean | null;
   costKnown?: boolean | null;
@@ -1495,6 +1502,7 @@ export type ModelUsageWrite = Omit<
   retries?: unknown;
   promptParts?: unknown;
   effort?: string | null;
+  agentPath?: string | null;
 };
 
 /**

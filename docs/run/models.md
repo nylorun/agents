@@ -447,7 +447,9 @@ budget per scope and `id`, and at most the Runtime limit `modelBudgets` (100 by 
 
 Usage takes the same scopes, with `period` `day`, `month`, or `total`. Each recorded call that
 `admin.models.exportCalls()` and `nylorun tenant calls` return carries, in `manifestName`, the
-name of the agent it ran for.
+name of the agent it ran for. A call a subagent made also names it in `agent` (`{id, path}`, the
+path `<agent>/<subagent>`); `agent` is null for the agent's own calls and for calls recorded before
+the Runtime kept it. Budgets and usage by `manifest` count a subagent's calls as its agent's.
 
 | Route                            | Admin SDK                         | CLI                                                              |
 | -------------------------------- | --------------------------------- | ---------------------------------------------------------------- |

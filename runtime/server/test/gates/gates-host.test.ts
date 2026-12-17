@@ -345,6 +345,28 @@ describe("the gates service", () => {
     expect((await runs.store.tx((t) => t.modelUsageTotals({ scope: "turn", id: "turn-1" }))).calls).toBeGreaterThan(0);
   });
 
+  it("records the subagent a call names when the session's version has it, else the agent's call", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => completion("metered", { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 })),
+    );
+    const server = await gate();
+    const manifest = { id: "lead", tools: [{ name: "helper", agent: { id: "helper" } }] };
+    const grant = await running({ agentId: "lead", manifest });
+    const send = async (effectId: string, agent?: { id: string; path: string }) => {
+      const sent = { ...body, effectId, ...(agent ? { agent } : {}) };
+      expect((await post(server, grant, { body: sent, headers: { "idempotency-key": effectId } })).status).toBe(200);
+      return runs.store.tx((t) => t.modelUsageOf(effectId));
+    };
+    expect(await send("turn-1:0:model:helper", { id: "helper", path: "lead/helper" })).toMatchObject({
+      manifestName: "lead",
+      agentPath: "lead/helper",
+    });
+    // A subagent the version doesn't have, and the agent's own call: the agent's.
+    expect((await send("turn-1:0:model:ghost", { id: "ghost", path: "lead/ghost" }))?.agentPath).toBeNull();
+    expect((await send("turn-1:0:model:own"))?.agentPath).toBeNull();
+  });
+
   describe("credentials", () => {
     it("refuses a model call with no credential, core's credential or a bad token: 401 gate_unauthorized", async () => {
       const provider = vi.fn();

@@ -36,12 +36,20 @@ export const TOOL_CALLS_PATH = "/nylorun/v1/tool-calls";
 export const HTTP_CALLS_PATH = "/nylorun/v1/http-calls";
 
 /**
- * One model call. It names no session, turn or agent: the gate takes them from the run token,
- * and refuses a body that names them. `call` is the engine's `ModelCall`.
+ * One model call. It names no session or turn: the gate takes them, and the session's agent, from
+ * the run token, and refuses a body that names them. `call` is the engine's `ModelCall`.
+ *
+ * `agent` (revision 3) names the subagent (an agent used as a tool) the call is for, as its
+ * effects carry it; left out for the session's own agent. The usage ledger records it beside the
+ * session's agent when the session's pinned version has that subagent, so usage by subagent can
+ * be read back; budgets and the session's agent are unchanged by it.
  */
 export const ModelCallBodySchema = z.strictObject({
   effectId: z.string().min(1),
   invocationId: z.string().min(1),
+  agent: z
+    .strictObject({ id: z.string().min(1), path: z.string().min(1), delegationId: z.string().min(1).optional() })
+    .optional(),
   call: z.looseObject({
     prompt: z.array(z.unknown()),
     tools: z.array(z.looseObject({ name: z.string() })),

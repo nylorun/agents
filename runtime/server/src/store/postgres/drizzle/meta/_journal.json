@@ -470,6 +470,13 @@
       "when": 1797419352432,
       "tag": "0066_model_usage_effort",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797488485118,
+      "tag": "0067_model_usage_agent_path",
+      "breakpoints": true
     }
   ]
 }

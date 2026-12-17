@@ -21,12 +21,15 @@ import { randomUUID } from "node:crypto";
 import { failure } from "../model/classify.js";
 import { attemptFacts } from "../model/retry.js";
 import { promptParts } from "./prompt-parts.js";
+import { delegatesOf, type AgentManifest } from "@nylorun/core/define";
+import type { Session } from "../tenant/context.js";
 import type {
   ModelBudgetRow,
   ModelUsageQuery,
   ModelUsageWrite,
   ModelUsageTotals,
   SessionStore,
+  Tx,
 } from "../store/types.js";
 import type { Logger } from "../tenant/types.js";
 import type { ModelGateOutcome, ModelGateRequest } from "./model-gate.js";
@@ -130,7 +133,7 @@ export function createMeter(options: MeterOptions): Meter {
     const row = usageRow(request, outcome, timing.endedAt, timing);
     if (!row) return;
     try {
-      const recorded = await store.tx((t) => t.recordModelUsage(row));
+      const recorded = await store.tx(async (t) => t.recordModelUsage(await withCallingAgent(t, request, row)));
       if (recorded.duplicate)
         options.logger.warn("model_usage_duplicate", {
           tenant: request.tenantId,
@@ -144,6 +147,21 @@ export function createMeter(options: MeterOptions): Meter {
       });
     }
   }
+}
+
+/**
+ * `row` naming the subagent that made the call (`agentPath`), when the request names one the
+ * session's pinned version has: the harness sends it (`ModelCallBody.agent`), and a path the
+ * version doesn't have is recorded as the session's agent's call.
+ */
+async function withCallingAgent(t: Tx, request: ModelGateRequest, row: ModelUsageWrite): Promise<ModelUsageWrite> {
+  const path = request.agent?.path;
+  if (path === undefined) return row;
+  const session = await t.get<Session>("sessions", request.sessionId);
+  const manifest = session?.manifest as AgentManifest | undefined;
+  if (!manifest || typeof manifest !== "object") return row;
+  const known = delegatesOf(manifest).some(({ manifest: child }) => `${manifest.id}/${child.id}` === path);
+  return known ? { ...row, agentPath: path } : row;
 }
 
 /**
