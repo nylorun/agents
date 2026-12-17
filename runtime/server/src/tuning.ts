@@ -601,6 +601,12 @@ export const HostTuningSchema = z
        * least. `default`: Node's own defaults, for a host that offers none of those.
        */
       profile: z.enum(["cnsa", "default"]).default("cnsa"),
+      /**
+       * Requests to developer URLs (webhooks, A2A push, remote MCP servers, fetched files):
+       * `compatible` offers the cnsa groups first, then X25519 and P-256, with AEAD suites only;
+       * `cnsa` holds them to the cnsa profile, refusing hosts that offer none of its groups.
+       */
+      outboundProfile: z.enum(["compatible", "cnsa"]).default("compatible"),
     }),
     /**
      * Our engine (`createHarness` in `@nylorun/harness`): each left out is the engine's default.

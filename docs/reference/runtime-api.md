@@ -167,6 +167,7 @@ Where an agent's sessions' lifecycle events go: each webhook gets `turn.started`
 | [Delete an agent's webhook](#delete-an-agents-webhook) | `DELETE /v1/agents/{name}/webhooks/{webhookId}` |
 | [Send a webhook a test event](#send-a-webhook-a-test-event) | `POST /v1/agents/{name}/webhooks/{webhookId}/test` |
 | [List an agent's webhook deliveries](#list-an-agents-webhook-deliveries) | `GET /v1/agents/{name}/webhooks/deliveries` |
+| [Get one webhook delivery](#get-one-webhook-delivery) | `GET /v1/agents/{name}/webhooks/deliveries/{deliveryId}` |
 
 <a id="list-an-agents-webhooks"></a>
 
@@ -217,6 +218,16 @@ GET /v1/agents/{name}/webhooks/deliveries
 ```
 
 The delivery log, newest first: each event sent to one of the agent's webhooks, with its status (`pending` while it is retried, `delivered`, or `failed` once given up), attempts and the last answer.
+
+<a id="get-one-webhook-delivery"></a>
+
+### Get one webhook delivery
+
+```http
+GET /v1/agents/{name}/webhooks/deliveries/{deliveryId}
+```
+
+One delivery of the agent's log, as listed, with the exact JSON body it sends.
 
 
 <a id="tag-sessions-api"></a>

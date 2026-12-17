@@ -189,6 +189,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
       "DELETE /v1/agents/{name}/webhooks/{webhookId}",
       "POST /v1/agents/{name}/webhooks/{webhookId}/test",
       "GET /v1/agents/{name}/webhooks/deliveries",
+      "GET /v1/agents/{name}/webhooks/deliveries/{deliveryId}",
     ],
   },
   {

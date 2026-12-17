@@ -46,13 +46,23 @@ const Delivery = z
     sessionId: z.string().nullable(),
     event: z.string(),
     status: z.enum(["pending", "delivered", "failed"]),
-    attempts: z.number().int(),
-    lastStatus: z.number().int().nullable(),
-    lastError: z.string().nullable(),
+    attempts: z.number().int().meta({ description: "Failed attempts so far" }),
+    lastStatus: z.number().int().nullable().meta({ description: "The last attempt's HTTP status; null when it got none" }),
+    lastError: z.string().nullable().meta({ description: "Why the last attempt failed, in one line" }),
+    errorCode: z
+      .enum(["tls_handshake", "certificate", "dns", "connect", "timeout", "http_status", "redirect", "refused"])
+      .nullable()
+      .meta({ description: "Why the last attempt failed, by kind; null when it did not" }),
+    answer: z.string().nullable().meta({ description: "The start (at most 1 KiB) of the receiver's answer to the last failed attempt" }),
     createdAt: z.string(),
+    lastAttemptAt: z.string().nullable(),
+    nextAttemptAt: z.string().nullable().meta({ description: "When a pending delivery is sent again" }),
     deliveredAt: z.string().nullable(),
   })
   .meta({ id: "AgentWebhookDelivery" });
+const DeliveryWithBody = Delivery.extend({
+  body: z.unknown().meta({ description: "The JSON body sent, the same on every attempt" }),
+}).meta({ id: "AgentWebhookDeliveryWithBody" });
 const CreateWebhookRequest = z
   .object({
     url: z.string().meta({ description: "An http(s) URL the Host's delivery policy allows" }),
@@ -200,6 +210,37 @@ export function webhookRoutes(api: OpenAPIHono<TenantEnv>): void {
         t.webhookDeliveries(agentId, { limit, ...(webhookId ? { webhookId } : {}) }),
       );
       return jsonResponse(200, { deliveries: rows.map(deliveryView) });
+    },
+  );
+
+  tenantRoute(
+    api,
+    READ,
+    {
+      method: "get",
+      path: "/v1/agents/{name}/webhooks/deliveries/{deliveryId}",
+      tags: [TAG],
+      summary: "Get one webhook delivery",
+      description: "One delivery of the agent's log, as listed, with the exact JSON body it sends.",
+      request: { params: namePath.extend({ deliveryId: z.string().meta({ description: "The delivery's `webhook-id`" }) }) },
+      responses: {
+        200: json(DeliveryWithBody, "The delivery"),
+        404: { description: "No such delivery of this agent, or it left the log" },
+      },
+    },
+    async (c) => {
+      requirePrincipal(c.get("scope"));
+      const agentId = await agentOf(c.env.tenant, c.req.param("name"));
+      const id = c.req.param("deliveryId")!;
+      const row = await c.env.tenant.store.tx((t) => t.webhookDelivery(agentId, id));
+      if (!row) return fail(404, `No delivery ${id} of ${agentId}`, { code: "not_found" });
+      let body: unknown = row.body;
+      try {
+        body = JSON.parse(row.body);
+      } catch {
+        // Every body written is JSON; an unparsable one is shown as written.
+      }
+      return jsonResponse(200, { ...deliveryView(row), body });
     },
   );
 }

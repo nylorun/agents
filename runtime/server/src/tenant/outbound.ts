@@ -13,6 +13,8 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
+import { outboundTls } from "../tls-profile.js";
+import { hostTuning } from "../tuning.js";
 
 /** How the Host lets the Runtime call developer URLs (Host settings, `TenantConfig.delivery`). */
 export interface OutboundPolicy {
@@ -133,7 +135,8 @@ export class OutboundFailed extends Error {
  * on the address actually connected to, `localhost` rewritten for the local stack, no
  * redirects (`redirect: "error"`; a 3xx answer rejects), an answer of at most `maxResponseBytes`
  * and a `timeoutMs` timeout unless the caller passes a signal, both the caller's (a Tenant's
- * Runtime limits). A refused URL or address rejects with `OutboundRefused`, any other failure
+ * Runtime limits), over TLS by the Host tuning's `tls.outboundProfile`. A refused URL or address
+ * rejects with `OutboundRefused`, any other failure
  * with `OutboundFailed`.
  *
  * `stream`: the Response resolves once the headers arrive and its body streams, unbounded and
@@ -205,9 +208,16 @@ export function guardedFetch(
                 ),
           ),
         );
-      const sent = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+      const https = url.protocol === "https:";
+      const sent = (https ? httpsRequest : httpRequest)(
         url,
-        { method, headers: outgoing, lookup: lookup as never, ...(signal ? { signal } : {}) },
+        {
+          method,
+          headers: outgoing,
+          lookup: lookup as never,
+          ...(https ? outboundTls(hostTuning().tls.outboundProfile) : {}),
+          ...(signal ? { signal } : {}),
+        },
         (response) => {
           const status = response.statusCode ?? 0;
           if (status >= 300 && status < 400 && response.headers.location !== undefined) {

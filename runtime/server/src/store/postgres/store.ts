@@ -135,6 +135,7 @@ import type {
   A2aPushConfigRow,
   OutboxPush,
   AgentWebhookRow,
+  WebhookAttempt,
   WebhookDeliveryRow,
   AgentTriggerRow,
   TriggerRunRow,
@@ -1090,12 +1091,14 @@ class PostgresTx implements Tx {
     return queued.id;
   }
 
-  async recordWebhookAttempt(
-    id: string,
-    result: { status: number | null; error: string | null; delivered: boolean },
-  ): Promise<void> {
+  async recordWebhookAttempt(id: string, result: WebhookAttempt): Promise<void> {
     this.check();
     await webhookStore.recordWebhookAttempt(this.db, id, result);
+  }
+
+  async webhookDelivery(agentId: string, id: string): Promise<(WebhookDeliveryRow & { body: string }) | undefined> {
+    this.check();
+    return webhookStore.getWebhookDelivery(this.db, agentId, id);
   }
 
   async webhookDeliveries(agentId: string, options: { webhookId?: string; limit: number }): Promise<WebhookDeliveryRow[]> {

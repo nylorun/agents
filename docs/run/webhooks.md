@@ -54,9 +54,22 @@ deliveries stay in the log for 7 days:
 curl "$RUNTIME/v1/agents/support/webhooks/deliveries?limit=20" -H "Authorization: Bearer $KEY" -H "Nylorun-Protocol: 22"
 ```
 
-Each delivery shows its `status` (`pending`, `delivered` or `failed`), `attempts`, `lastStatus`
-and `lastError`. The timings are Host tuning (`webhooks.*`, see
-[Host tuning](../self-hosting/docker-compose.md#host-tuning)).
+Each delivery shows its `status` (`pending`, `delivered` or `failed`), `attempts`,
+`lastAttemptAt`, `nextAttemptAt` (while pending) and, for a failed attempt, `lastStatus`, a
+one-line `lastError`, an `errorCode`, and `answer`: the first 1 KiB of the receiver's answer.
+`GET …/webhooks/deliveries/{deliveryId}` adds the exact `body` sent. The timings are Host tuning
+(`webhooks.*`, see [Host tuning](../self-hosting/docker-compose.md#host-tuning)).
+
+| `errorCode` | Means | Fix |
+| --- | --- | --- |
+| `http_status` | The receiver answered other than `2xx` (`lastStatus`, `answer`) | Answer `2xx` once the signature verifies |
+| `timeout` | No answer within 10 seconds | Answer first, then do the work |
+| `tls_handshake` | The receiver accepts none of the TLS the Runtime offers ([Algorithms and TLS](../self-hosting/cryptography.md#requests-to-developer-urls)) | Offer TLS 1.2 or later with ECDHE and an AEAD suite |
+| `certificate` | The receiver's certificate isn't trusted, or names another host | Serve a certificate from a public CA, with its chain, for the URL's host |
+| `dns` | The host doesn't resolve | Check the URL |
+| `connect` | The connection was refused or cut off | Check that the receiver listens on the URL's port |
+| `redirect` | The receiver answered a redirect, which isn't followed | Use the final URL |
+| `refused` | The Runtime's address policy refuses the URL; it isn't retried | See [allowed hosts](../a2a/push.md#allowed-hosts) |
 
 ## Endpoints
 
@@ -67,6 +80,7 @@ and `lastError`. The timings are Host tuning (`webhooks.*`, see
 | `DELETE /v1/agents/{name}/webhooks/{webhookId}` | Removes one |
 | `POST /v1/agents/{name}/webhooks/{webhookId}/test` | Sends a `webhook.test` delivery |
 | `GET /v1/agents/{name}/webhooks/deliveries` | The delivery log, newest first (`webhook`, `limit`) |
+| `GET /v1/agents/{name}/webhooks/deliveries/{deliveryId}` | One delivery, with the `body` sent |
 
 Reading needs `agents:read`; changing needs `agents:publish`. A URL must be `http` or `https`
 without credentials; a private, loopback or link-local address is refused (`webhook_url_refused`)

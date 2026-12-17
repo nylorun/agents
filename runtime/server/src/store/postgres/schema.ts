@@ -1316,6 +1316,11 @@ export const webhookDeliveries = nylorun.table(
     /** The last attempt's HTTP status, or null when it got no answer. */
     lastStatus: integer(),
     lastError: text(),
+    /** Why the last attempt failed, by kind (`WebhookErrorCode`); null once delivered. */
+    lastErrorCode: text(),
+    /** The start of the receiver's answer to a failed attempt (at most 1 KiB), for its delivery log. */
+    lastAnswer: text(),
+    lastAttemptAt: timestamp({ withTimezone: true, mode: "date" }),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },

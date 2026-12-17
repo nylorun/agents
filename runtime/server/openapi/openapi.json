@@ -27080,22 +27080,63 @@
             ]
           },
           "attempts": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Failed attempts so far"
           },
           "lastStatus": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "The last attempt's HTTP status; null when it got none"
           },
           "lastError": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Why the last attempt failed, in one line"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tls_handshake",
+              "certificate",
+              "dns",
+              "connect",
+              "timeout",
+              "http_status",
+              "redirect",
+              "refused",
+              null
+            ],
+            "description": "Why the last attempt failed, by kind; null when it did not"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The start (at most 1 KiB) of the receiver's answer to the last failed attempt"
           },
           "createdAt": {
             "type": "string"
+          },
+          "lastAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When a pending delivery is sent again"
           },
           "deliveredAt": {
             "type": [
@@ -27113,7 +27154,124 @@
           "attempts",
           "lastStatus",
           "lastError",
+          "errorCode",
+          "answer",
           "createdAt",
+          "lastAttemptAt",
+          "nextAttemptAt",
+          "deliveredAt"
+        ]
+      },
+      "AgentWebhookDeliveryWithBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The `webhook-id` the receiver saw"
+          },
+          "webhookId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "delivered",
+              "failed"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "description": "Failed attempts so far"
+          },
+          "lastStatus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The last attempt's HTTP status; null when it got none"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last attempt failed, in one line"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tls_handshake",
+              "certificate",
+              "dns",
+              "connect",
+              "timeout",
+              "http_status",
+              "redirect",
+              "refused",
+              null
+            ],
+            "description": "Why the last attempt failed, by kind; null when it did not"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The start (at most 1 KiB) of the receiver's answer to the last failed attempt"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When a pending delivery is sent again"
+          },
+          "deliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "description": "The JSON body sent, the same on every attempt"
+          }
+        },
+        "required": [
+          "id",
+          "webhookId",
+          "sessionId",
+          "event",
+          "status",
+          "attempts",
+          "lastStatus",
+          "lastError",
+          "errorCode",
+          "answer",
+          "createdAt",
+          "lastAttemptAt",
+          "nextAttemptAt",
           "deliveredAt"
         ]
       },
@@ -31350,6 +31508,145 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "`Nylorun-Protocol` missing or unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRejected"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Tenant's storage or streams are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{name}/webhooks/deliveries/{deliveryId}": {
+      "get": {
+        "tags": [
+          "Agent webhooks"
+        ],
+        "summary": "Get one webhook delivery",
+        "description": "One delivery of the agent's log, as listed, with the exact JSON body it sends.",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "x-nylorun-credentials": [
+          "application",
+          "subject"
+        ],
+        "x-nylorun-scopes": [
+          "agents:read",
+          "agents:publish"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The agent's name"
+            },
+            "required": true,
+            "description": "The agent's name",
+            "name": "name",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The delivery's `webhook-id`"
+            },
+            "required": true,
+            "description": "The delivery's `webhook-id`",
+            "name": "deliveryId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The protocol version, `23`"
+            },
+            "required": true,
+            "description": "The protocol version, `23`",
+            "name": "Nylorun-Protocol",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The person an application key acts for"
+            },
+            "required": false,
+            "description": "The person an application key acts for",
+            "name": "Nylorun-Subject",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The subject's space-separated scopes; required with a subject"
+            },
+            "required": false,
+            "description": "The subject's space-separated scopes; required with a subject",
+            "name": "Nylorun-Scopes",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebhookDeliveryWithBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid headers, path, body or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential (`credential_required`), or one the Tenant does not accept (`credential_invalid`), with a `WWW-Authenticate: Bearer` challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this credential or subject scope (`scope_required`; a token also gets `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope), a key of the other API (`key_role_mismatch`), or an application key from a browser (`origin_rejected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejected"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such delivery of this agent, or it left the log"
           },
           "426": {
             "description": "`Nylorun-Protocol` missing or unsupported",

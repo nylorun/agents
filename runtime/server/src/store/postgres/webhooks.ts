@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { LiveEvent } from "@nylorun/core/contracts";
-import type { AgentWebhookRow, OutboxRequest, OutboxRef, OutboxWebhook, WebhookDeliveryRow } from "../types.js";
+import type { AgentWebhookRow, OutboxRequest, OutboxRef, OutboxWebhook, WebhookAttempt, WebhookDeliveryRow } from "../types.js";
 import type { Database } from "./db.js";
 import { hostTuning } from "../../tuning.js";
 import { agentWebhooks, rowOf, sessions, webhookDeliveries } from "./schema.js";
@@ -211,16 +211,49 @@ export async function deleteAgentWebhook(db: Database, agentId: string, id: stri
 export async function recordWebhookAttempt(
   db: Database,
   id: string,
-  result: { status: number | null; error: string | null; delivered: boolean },
+  result: WebhookAttempt,
 ): Promise<void> {
   await db
     .update(webhookDeliveries)
     .set({
       lastStatus: result.status,
       lastError: result.error,
+      lastErrorCode: result.code,
+      lastAnswer: result.answer,
+      lastAttemptAt: sql`clock_timestamp()`,
       ...(result.delivered ? { deliveredAt: sql`clock_timestamp()` } : {}),
     })
     .where(eq(webhookDeliveries.id, id));
+}
+
+const deliveryColumns = {
+  id: webhookDeliveries.id,
+  webhookId: webhookDeliveries.webhookId,
+  sessionId: webhookDeliveries.sessionId,
+  event: webhookDeliveries.event,
+  createdAt: webhookDeliveries.createdAt,
+  attempts: webhookDeliveries.attempts,
+  retryAt: webhookDeliveries.retryAt,
+  deliveredAt: webhookDeliveries.deliveredAt,
+  parkedAt: webhookDeliveries.parkedAt,
+  lastStatus: webhookDeliveries.lastStatus,
+  lastError: webhookDeliveries.lastError,
+  lastErrorCode: webhookDeliveries.lastErrorCode,
+  lastAnswer: webhookDeliveries.lastAnswer,
+  lastAttemptAt: webhookDeliveries.lastAttemptAt,
+};
+
+/** One delivery of an agent's log, with the exact body sent. */
+export async function getWebhookDelivery(
+  db: Database,
+  agentId: string,
+  id: string,
+): Promise<(WebhookDeliveryRow & { body: string }) | undefined> {
+  const [row] = await db
+    .select({ ...deliveryColumns, body: webhookDeliveries.body })
+    .from(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.agentId, agentId), eq(webhookDeliveries.id, id)));
+  return row;
 }
 
 /** An agent's deliveries, newest first, at most `limit`, for one webhook when given. */
@@ -230,18 +263,7 @@ export async function listWebhookDeliveries(
   options: { webhookId?: string; limit: number },
 ): Promise<WebhookDeliveryRow[]> {
   const rows = await db
-    .select({
-      id: webhookDeliveries.id,
-      webhookId: webhookDeliveries.webhookId,
-      sessionId: webhookDeliveries.sessionId,
-      event: webhookDeliveries.event,
-      createdAt: webhookDeliveries.createdAt,
-      attempts: webhookDeliveries.attempts,
-      deliveredAt: webhookDeliveries.deliveredAt,
-      parkedAt: webhookDeliveries.parkedAt,
-      lastStatus: webhookDeliveries.lastStatus,
-      lastError: webhookDeliveries.lastError,
-    })
+    .select(deliveryColumns)
     .from(webhookDeliveries)
     .where(
       and(

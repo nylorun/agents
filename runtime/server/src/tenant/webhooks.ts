@@ -13,7 +13,8 @@
  *   attempt), `webhook-timestamp`, `webhook-signature`. Sent through `guardedFetch` under the
  *   same address policy as A2A push (`a2a.push.allowHosts`).
  * - **Delivery log**: the outbox rows themselves, kept after delivery with the last answer, until
- *   `webhooks.logRetentionMs`.
+ *   `webhooks.logRetentionMs`. A failed attempt is recorded with why, by kind (`WebhookErrorCode`),
+ *   a one-line message, and the start of the receiver's answer when there was one.
  */
 import { randomUUID } from "node:crypto";
 import type { SealedWebhookSecret } from "../keys/webhooks.js";
@@ -29,8 +30,19 @@ export { WEBHOOK_EVENTS };
 
 /** The most webhooks one agent keeps. */
 export const MAX_AGENT_WEBHOOKS = 10;
-/** The most of a receiver's answer read: it is not used. */
-const ANSWER_BYTES = 64 * 1024;
+/** The most of a failed attempt's answer kept in the delivery log. */
+export const ANSWER_BYTES = 1024;
+
+/** Why an attempt failed, by kind: what a developer has to fix differs for each. */
+export type WebhookErrorCode =
+  | "tls_handshake"
+  | "certificate"
+  | "dns"
+  | "connect"
+  | "timeout"
+  | "http_status"
+  | "redirect"
+  | "refused";
 
 /** A webhook as the Runtime API shows it: never its secret. */
 export interface WebhookView {
@@ -56,9 +68,64 @@ export function deliveryView(row: WebhookDeliveryRow): Record<string, unknown> {
     attempts: row.attempts,
     lastStatus: row.lastStatus,
     lastError: row.lastError,
+    errorCode: row.lastErrorCode,
+    answer: row.lastAnswer,
     createdAt: row.createdAt.toISOString(),
+    lastAttemptAt: row.lastAttemptAt?.toISOString() ?? null,
+    nextAttemptAt: !row.deliveredAt && !row.parkedAt ? (row.retryAt?.toISOString() ?? null) : null,
     deliveredAt: row.deliveredAt?.toISOString() ?? null,
   };
+}
+
+const CERTIFICATE = /CERT|UNABLE_TO_(GET|VERIFY)|SELF_SIGNED|ALTNAME|HOSTNAME_MISMATCH/;
+
+/**
+ * An attempt's failure, by kind, with a one-line message that names `host`: OpenSSL's text
+ * (`…:error:0A000410:SSL routines:…`) says little to a developer and names source files.
+ */
+export function webhookFailure(host: string, error: unknown): { code: WebhookErrorCode; message: string } {
+  if (error instanceof OutboundRefused)
+    return { code: "refused", message: `This Runtime does not send to ${host}: ${error.message}` };
+  const code = String((error as { code?: unknown })?.code ?? "");
+  const raw = error instanceof Error ? error.message : String(error);
+  const alert = /alert number (\d+)/.exec(raw)?.[1];
+  if (code === "ABORTED" || code === "ETIMEDOUT")
+    return { code: "timeout", message: `${host} did not answer within ${hostTuning().webhooks.timeoutMs / 1000} s` };
+  if (code === "REDIRECT")
+    return { code: "redirect", message: `${host} answered a redirect, which webhooks don't follow: use the final URL` };
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN" || code === "EAI_FAIL")
+    return { code: "dns", message: `${host} does not resolve (${code})` };
+  if (CERTIFICATE.test(code))
+    return { code: "certificate", message: `${host}'s TLS certificate is not trusted (${code})` };
+  if (code === "EPROTO" || code.startsWith("ERR_SSL") || /ssl|tls/i.test(raw))
+    return {
+      code: "tls_handshake",
+      message: `${host} refused the TLS handshake${alert ? ` (alert ${alert})` : ""}: it accepts none of the TLS versions, key exchanges or ciphers this Runtime offers`,
+    };
+  const first = raw.split("\n")[0]!.trim();
+  return { code: "connect", message: `Could not connect to ${host}: ${first || code || "the connection failed"}` };
+}
+
+/** Up to `ANSWER_BYTES` of `response`'s body as text; the rest is not read. */
+async function answerStart(response: Response): Promise<string | null> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < ANSWER_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } catch {
+    // An answer cut off after its status still has the status.
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+  const text = Buffer.concat(chunks).subarray(0, ANSWER_BYTES).toString("utf8").replace(/\uFFFD+$/, "").trim();
+  return text.length ? text : null;
 }
 
 /** Checks a new webhook's URL and events; a `400` names what is wrong. */
@@ -145,30 +212,48 @@ export async function deliverWebhook(ctx: TenantContext, delivery: OutboxWebhook
   const webhook = await ctx.store.tx((t) => t.webhookById(delivery.webhookId));
   if (!webhook) {
     await ctx.store.tx((t) =>
-      t.recordWebhookAttempt(delivery.id, { status: null, error: "The webhook was deleted", delivered: false }),
+      t.recordWebhookAttempt(delivery.id, {
+        status: null,
+        error: "The webhook was deleted",
+        code: null,
+        answer: null,
+        delivered: false,
+      }),
     );
     return true;
   }
-  const send = guardedFetch(pushPolicy(ctx, webhook.url), {
-    maxResponseBytes: ANSWER_BYTES,
-    timeoutMs: hostTuning().webhooks.timeoutMs,
-  });
+  // Streamed, so a large answer to a delivered event is not an error, and only the start of a
+  // failed one's is read; the signal bounds the whole attempt.
+  const send = guardedFetch(pushPolicy(ctx, webhook.url), { stream: true });
+  const host = new URL(webhook.url).host;
   let status: number;
+  let answer: string | null = null;
   try {
     const response = await send(webhook.url, {
       method: "POST",
       headers: await webhookHeaders(ctx, webhook, delivery),
       body: delivery.body,
+      signal: AbortSignal.timeout(hostTuning().webhooks.timeoutMs),
     });
     status = response.status;
+    if (status >= 200 && status < 300) void response.body?.cancel().catch(() => undefined);
+    else answer = await answerStart(response);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await ctx.store.tx((t) => t.recordWebhookAttempt(delivery.id, { status: null, error: message, delivered: false }));
+    const failure = webhookFailure(host, error);
+    await ctx.store.tx((t) =>
+      t.recordWebhookAttempt(delivery.id, {
+        status: null,
+        error: failure.message,
+        code: failure.code,
+        answer: null,
+        delivered: false,
+      }),
+    );
     if (error instanceof OutboundRefused) {
       ctx.config.logger.warn("webhook delivery dropped: its URL is refused", {
         webhookId: webhook.id,
         deliveryId: delivery.id,
-        message,
+        message: failure.message,
       });
       return true;
     }
@@ -178,7 +263,9 @@ export async function deliverWebhook(ctx: TenantContext, delivery: OutboxWebhook
   await ctx.store.tx((t) =>
     t.recordWebhookAttempt(delivery.id, {
       status,
-      error: delivered ? null : `The receiver answered ${status}`,
+      error: delivered ? null : `${host} answered HTTP ${status}`,
+      code: delivered ? null : "http_status",
+      answer,
       delivered,
     }),
   );

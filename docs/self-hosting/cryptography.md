@@ -11,6 +11,7 @@ clients and servers allow it today.
 | The egress CA and the leaves egress-gate presents for a bound host | ECDSA P-384, ecdsa-with-SHA384 | The keys service, per Tenant |
 | The local sandboxes' edge CA and certificate (`nylorun local sandbox enable`) | ECDSA P-384, ecdsa-with-SHA384 | The sandboxes service |
 | TLS of every Runtime process | The `cnsa` profile (below) | Host tuning `tls.profile` |
+| TLS of requests to developer URLs: webhooks, A2A push, remote MCP servers, fetched files | The `compatible` profile (below) | Host tuning `tls.outboundProfile` |
 
 ## Signing keys
 
@@ -46,8 +47,9 @@ egress-gate terminates the hop to the sandbox with TLS 1.3 only.
 
 Every Runtime process (the runtime, gateway and harness containers, a pod's engine and
 `nylorun-operate`) sets Node's TLS defaults when it starts, so every client and server without
-TLS settings of its own takes them: model providers, MCP servers, Postgres, the object store,
-OTLP, and the ports the Runtime serves itself.
+TLS settings of its own takes them: model providers, Postgres, the object store, OTLP, and the
+ports the Runtime serves itself. Requests to URLs a developer chose take their own profile
+([below](#requests-to-developer-urls)).
 
 | Setting | `cnsa` (the default) |
 | --- | --- |
@@ -69,6 +71,27 @@ in [`NYLORUN_TUNING`](./docker-compose.md#host-tuning) (`extraEnv` in the
 
 ```sh
 NYLORUN_TUNING='{"tls":{"profile":"default"}}' nylorun start
+```
+
+## Requests to developer URLs
+
+Agent webhooks, A2A push, remote MCP servers and files fetched from a URL go to hosts a developer
+chose, and many of those offer only X25519 or P-256 key exchange (AWS load balancers do, for
+example). These requests take the Host tuning's `tls.outboundProfile`, whatever `tls.profile` is:
+
+| Setting | `compatible` (the default) |
+| --- | --- |
+| Key exchange, in order | `SecP384r1MLKEM1024`, `X25519MLKEM768`, `P-384`, then `X25519`, `P-256` |
+| Versions | TLS 1.2 and 1.3 |
+| TLS 1.3 suites | `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, `TLS_AES_128_GCM_SHA256` |
+| TLS 1.2 suites | ECDHE with AES-GCM or ChaCha20-Poly1305 only |
+
+A host that offers a post-quantum group or P-384 still gets it. `cnsa` holds these requests to
+the `cnsa` profile too: a webhook receiver without its groups then fails every attempt with
+`errorCode: "tls_handshake"`.
+
+```sh
+NYLORUN_TUNING='{"tls":{"outboundProfile":"cnsa"}}' nylorun start
 ```
 
 The sandboxes service (Go) prefers the same groups and the same TLS 1.2 suites on its own

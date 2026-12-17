@@ -590,8 +590,23 @@ export interface WebhookDeliveryRow {
   attempts: number;
   deliveredAt: Date | null;
   parkedAt: Date | null;
+  /** When the sweep sends it again, while it is pending. */
+  retryAt: Date | null;
   lastStatus: number | null;
   lastError: string | null;
+  lastErrorCode: string | null;
+  lastAnswer: string | null;
+  lastAttemptAt: Date | null;
+}
+
+/** What one delivery attempt got: an HTTP status or an error, by kind (`code`). */
+export interface WebhookAttempt {
+  status: number | null;
+  error: string | null;
+  code: string | null;
+  /** The start of a failed attempt's answer. */
+  answer: string | null;
+  delivered: boolean;
 }
 
 /**
@@ -840,9 +855,11 @@ export interface Tx {
   /** Writes a test delivery for `webhook` to the outbox; its id. */
   enqueueTestWebhook(webhook: { id: string; agentId: string }): Promise<string>;
   /** Records one delivery attempt's answer; `delivered` takes it out of the outbox. */
-  recordWebhookAttempt(id: string, result: { status: number | null; error: string | null; delivered: boolean }): Promise<void>;
+  recordWebhookAttempt(id: string, result: WebhookAttempt): Promise<void>;
   /** An agent's delivery log, newest first. */
   webhookDeliveries(agentId: string, options: { webhookId?: string; limit: number }): Promise<WebhookDeliveryRow[]>;
+  /** One delivery of an agent's log, with its body. */
+  webhookDelivery(agentId: string, id: string): Promise<(WebhookDeliveryRow & { body: string }) | undefined>;
   /** Deletes delivered or given-up deliveries written before `before`; how many. */
   pruneWebhookDeliveries(before: Date): Promise<number>;
 

@@ -14,6 +14,11 @@
  * A server that offers none of these groups or suites (one that only has X25519 or P-256, or
  * only AES-128) can't be reached under it. The Host tuning's `tls.profile: "default"` keeps
  * Node's own defaults for such a host (`NYLORUN_TUNING='{"tls":{"profile":"default"}}'`).
+ *
+ * Requests to developer URLs (`guardedFetch`: webhook receivers, A2A push URLs, remote MCP
+ * servers, fetched files) go to hosts a developer chose, many of which offer only X25519 or P-256
+ * (load balancers such as AWS's). They take `tls.outboundProfile` instead, `compatible` by
+ * default: the CNSA groups first, then X25519 and P-256, AEAD suites only, TLS 1.2 at least.
  */
 import tls from "node:tls";
 
@@ -25,6 +30,30 @@ export const CNSA_TLS = {
   minVersion: "TLSv1.2",
   ciphers: "TLS_AES_256_GCM_SHA384:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",
 } as const satisfies tls.SecureContextOptions;
+
+/** The `compatible` profile of requests to developer URLs (`tls.outboundProfile`). */
+export const COMPATIBLE_TLS = {
+  ecdhCurve: `${CNSA_TLS.ecdhCurve}:X25519:P-256`,
+  minVersion: "TLSv1.2",
+  ciphers: [
+    "TLS_AES_256_GCM_SHA384",
+    "TLS_CHACHA20_POLY1305_SHA256",
+    "TLS_AES_128_GCM_SHA256",
+    "ECDHE-ECDSA-AES256-GCM-SHA384",
+    "ECDHE-RSA-AES256-GCM-SHA384",
+    "ECDHE-ECDSA-CHACHA20-POLY1305",
+    "ECDHE-RSA-CHACHA20-POLY1305",
+    "ECDHE-ECDSA-AES128-GCM-SHA256",
+    "ECDHE-RSA-AES128-GCM-SHA256",
+  ].join(":"),
+} as const satisfies tls.SecureContextOptions;
+
+export type OutboundTlsProfile = "compatible" | "cnsa";
+
+/** The TLS options of a request to a developer URL under `profile`. */
+export function outboundTls(profile: OutboundTlsProfile): tls.SecureContextOptions {
+  return profile === "cnsa" ? CNSA_TLS : COMPATIBLE_TLS;
+}
 
 /**
  * Sets Node's TLS defaults to `profile`'s (the Host tuning's `tls.profile`); `default` leaves
