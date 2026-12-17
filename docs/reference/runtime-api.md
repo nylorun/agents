@@ -652,7 +652,7 @@ POST /v1/ag-ui/agents/{agentId}/threads/{threadId}/cancel
 
 ## MCP
 
-The same sessions through MCP: an agent as a Streamable HTTP MCP server with three tools (`run_agent`, `check_run`, `answer`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.
+The same sessions through MCP: an agent as a Streamable HTTP MCP server with four tools (`run_agent`, `check_run`, `answer`, `cancel_run`), for clients that cannot run a shell or speak A2A. A conversation is an A2A context and a run an A2A task.
 
 | Operation | Method and path |
 | --- | --- |
@@ -666,7 +666,7 @@ The same sessions through MCP: an agent as a Streamable HTTP MCP server with thr
 POST /v1/mcp/agents/{agentId}
 ```
 
-Streamable HTTP (MCP 2025-06-18), stateless, for a subject.
+Streamable HTTP (MCP 2025-06-18), stateless, for a subject (`GET` and `DELETE` return `405` with `Allow: POST`).
 
 
 <a id="tag-a2a"></a>
@@ -677,7 +677,7 @@ The same sessions through Agent2Agent (A2A 1.0, JSON-RPC) under the Nylorun prof
 
 | Operation | Method and path |
 | --- | --- |
-| [Get an agent's A2A card](#get-an-agents-a2a-card) | `GET /v1/a2a/agents/{agentId}/card` |
+| [Get an agent's A2A card](#get-an-agents-a2a-card) | `GET /v1/a2a/agents/{agentId}/card`, `GET /v1/a2a/agents/{agentId}/.well-known/agent-card.json` |
 | [Call an agent over A2A](#call-an-agent-over-a2a) | `POST /v1/a2a/agents/{agentId}` |
 | [Download a file an A2A task wrote](#download-a-file-an-a2a-task-wrote) | `GET /v1/a2a/files/{artifactId}/versions/{version}` |
 
@@ -687,6 +687,7 @@ The same sessions through Agent2Agent (A2A 1.0, JSON-RPC) under the Nylorun prof
 
 ```http
 GET /v1/a2a/agents/{agentId}/card
+GET /v1/a2a/agents/{agentId}/.well-known/agent-card.json
 ```
 
 <a id="call-an-agent-over-a2a"></a>

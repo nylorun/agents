@@ -65,6 +65,15 @@ const ExtensionsHeader = z
   .meta({ description: "Comma-separated profile v2 extension URIs to activate; the answer echoes the activated ones" });
 
 export function a2aRoutes(api: OpenAPIHono<TenantEnv>): void {
+  const cardHandler = async (c: Parameters<Parameters<typeof tenantRoute>[3]>[0]) => {
+    const scope = c.get("scope");
+    const ctx = c.env.tenant;
+    return jsonResponse(
+      200,
+      await a2aCard(ctx, scope, c.req.param("agentId")!, baseUrlOf(ctx.config.publicUrl, c.req.url)),
+    );
+  };
+
   tenantRoute(
     api,
     {
@@ -82,14 +91,28 @@ export function a2aRoutes(api: OpenAPIHono<TenantEnv>): void {
         200: { description: "The card", content: { "application/json": { schema: AgentCard } } },
       },
     },
-    async (c) => {
-      const scope = c.get("scope");
-      const ctx = c.env.tenant;
-      return jsonResponse(
-        200,
-        await a2aCard(ctx, scope, c.req.param("agentId")!, baseUrlOf(ctx.config.publicUrl, c.req.url)),
-      );
+    cardHandler,
+  );
+
+  tenantRoute(
+    api,
+    {
+      credentials: ["application", "subject", "token"],
+      scopes: ["agents:read", "sessions:own"],
     },
+    {
+      method: "get",
+      path: "/v1/a2a/agents/{agentId}/.well-known/agent-card.json",
+      tags: TAGS,
+      summary: "Get an agent's A2A card (well-known)",
+      description: "Standard A2A 1.0 well-known discovery route returning the same Agent Card as `/card`.",
+      externalDocs: PROFILE,
+      request: { params: agentId },
+      responses: {
+        200: { description: "The card", content: { "application/json": { schema: AgentCard } } },
+      },
+    },
+    cardHandler,
   );
 
   tenantRoute(

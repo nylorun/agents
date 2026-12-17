@@ -180,12 +180,16 @@ const AGENT_PLUGINS_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.sc
 export const FOLDER_SCHEMAS = "https://docs.nylorun.com/schemas/agent-folder/v1/";
 export const SCHEMA_URLS = {
   runtime: [
+    `${FOLDER_SCHEMAS}runtime.3.json`,
     `${FOLDER_SCHEMAS}runtime.2.json`,
     `${FOLDER_SCHEMAS}runtime.1.json`,
     `${FOLDER_SCHEMAS}runtime.json`,
+    "https://docs.nylorun.com/schemas/runtime-manifest/v1.3.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.2.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.1.json",
     "https://docs.nylorun.com/schemas/runtime-manifest/v1.json",
+    `${FOLDER_SCHEMAS}agent-plugin-runtime.2.json`,
+    `${FOLDER_SCHEMAS}agent-plugin-runtime.1.json`,
     `${FOLDER_SCHEMAS}agent-plugin-runtime.json`,
   ],
   tool: [`${FOLDER_SCHEMAS}tool.json`],
@@ -215,7 +219,7 @@ const NYLORUN_LOOP_KEYS: readonly string[] = ["plan", "connections", "ask", "com
 const COMPACTION_KEYS: readonly string[] = ["threshold", "keepTokens"];
 const LOOP_TOOLS: Readonly<Record<string, string>> = { plan: "update_plan", connections: "request_connection", ask: "ask" };
 /** The runtime fields only a sandbox has, and the ones only a pod has. */
-const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "files"] as const;
+const SANDBOX_FIELDS = ["image", "resources", "storage", "network", "setup", "files", "env"] as const;
 /** What every secret warning says about where the folder goes, and where secrets usually go. */
 const KEPT_AS_SOURCE =
   "The folder is kept byte-exact as the version's source, readable by anyone with agents:read";

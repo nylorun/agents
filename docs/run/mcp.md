@@ -29,6 +29,7 @@ conversations. `Nylorun-Protocol` is not needed.
 | `run_agent` | `message`, optional `conversation_id` | Sends a message and waits for the answer, up to 50 seconds (Host tuning `mcpServer.waitMs`) |
 | `check_run` | `run_id` | Reads a run: its state, and its answer once it ended |
 | `answer` | `run_id`, `interaction_id`, `approve` or `text` | Approves, denies or answers what a waiting run asks, then waits as `run_agent` does |
+| `cancel_run` | `run_id` | Cancels a running or waiting run |
 
 Each tool answers a run as JSON:
 
@@ -38,7 +39,9 @@ Each tool answers a run as JSON:
 
 `state` is `working` (call `check_run` later), `waiting` (with `waiting_for`: `interaction_id`,
 `kind` and `prompt`; reply with `answer`), `completed` (with `answer`), `failed` (with `error`) or
-`cancelled`. Pass `conversation_id` back to `run_agent` to continue the same session.
+`cancelled`. When the run wrote user-visible files or folders, `files` lists each one with its
+download URL, media type, kind, version, size and hash. Pass `conversation_id` back to `run_agent` to continue the same session.
 
-A conversation is an A2A context and a run an A2A task, so limits, queues, approvals and owners
+The endpoint is stateless and serves JSON over `POST` only; `GET` and `DELETE` answer `405` with
+`Allow: POST`. A conversation is an A2A context and a run an A2A task, so limits, queues, approvals and owners
 behave as they do on `/v1/a2a/agents/{agentId}`.

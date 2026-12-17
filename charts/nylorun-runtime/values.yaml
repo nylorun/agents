@@ -177,6 +177,15 @@ prepull:
 studio:
   enabled: true
 
+# A2A push notifications (`NYLORUN_A2A_PUSH_SECRET`, `NYLORUN_A2A_PUSH_ALLOW_HOSTS`).
+# When enabled without existingSecret, the chart generates and keeps a whsec_ signing secret.
+a2a:
+  push:
+    enabled: false
+    existingSecret: ""
+    secretKey: a2aPushSecret
+    allowHosts: []
+
 # The runtime's, gateway's and harness's ServiceAccount (`<name>-runtime`), which mounts no
 # Kubernetes API token. Annotate it for a cloud identity, such as GKE Workload Identity's
 # iam.gke.io/gcp-service-account, which a model on the host's identity uses
@@ -187,7 +196,7 @@ serviceAccount:
 # More environment for each engine container, as Kubernetes env entries (a value, or valueFrom a
 # Secret): the Runtime's settings the chart doesn't set (SELF_HOSTING.md's table), such as
 # NYLORUN_MODEL_HOST_IDENTITY, NYLORUN_CREDENTIAL_PROVIDER_URL, _TOKEN and _SESSIONS (gateway and runtime),
-# NYLORUN_A2A_PUSH_SECRET and _ALLOW_HOSTS, or NYLORUN_TUNING. Don't repeat a name the chart
+# or NYLORUN_TUNING. Don't repeat a name the chart
 # sets. Telemetry (docs/self-hosting/observability.md) is the standard OTEL_* variables, in runtime and
 # gateway alike: OTEL_EXPORTER_OTLP_ENDPOINT (with OTEL_EXPORTER_OTLP_HEADERS from a Secret) to
 # export metrics and spans, OTEL_TRACES_SAMPLER and _ARG, OTEL_RESOURCE_ATTRIBUTES, and

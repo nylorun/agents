@@ -40,11 +40,11 @@ Studio ships only as the image `nylorun` pins.
 - **Harness API 6.1.** A custom harness needs no change: `turn.start.inputs` and the new
   `artifact.write` fields are optional.
 
-The current JSON Schemas are `/schemas/agent-manifest/v8.7.json`, `/schemas/agent-manifest/v9.json`,
-`/schemas/harness-manifest/v1.7.json`, `/schemas/runtime-manifest/v1.2.json`,
-`/schemas/harness-api/v5.12.json`, and under `/schemas/agent-folder/v1/`: `agent-md.6.json`,
-`runtime.2.json`, `mcp.json`, `flow.json`, `agent-plugin-md.json`, and
-`agent-plugin-runtime.json`, all at `https://docs.nylorun.com`. Earlier ids stay served. See
+The current JSON Schemas are `/schemas/agent-manifest/v8.12.json`, `/schemas/agent-manifest/v9.5.json`,
+`/schemas/harness-manifest/v1.11.json`, `/schemas/runtime-manifest/v1.3.json`,
+`/schemas/harness-api/v6.3.json`, and under `/schemas/agent-folder/v1/`: `agent-md.9.json`,
+`runtime.3.json`, `mcp.json`, `flow.json`, `agent-plugin-md.2.json`, and
+`agent-plugin-runtime.2.json`, all at `https://docs.nylorun.com`. Earlier ids stay served. See
 [Use with AI agents](ai-agents.md#json-schemas).
 
 Clients check the protocol and features through `/health` before any authenticated work. An

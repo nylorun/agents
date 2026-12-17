@@ -532,8 +532,26 @@ describe("the gateway and the Runtime route", () => {
       headers: runtime.headers(),
     });
     expect(card.status).toBe(200);
-    expect((await card.json()).supportedInterfaces).toEqual([
+    const cardJson = await card.json();
+    expect(cardJson.supportedInterfaces).toEqual([
       { url: `${runtime.url}/v1/a2a/agents/support`, protocolBinding: "JSONRPC", protocolVersion: "1.0" },
     ]);
+    const wellKnown = await fetch(`${runtime.url}/v1/a2a/agents/support/.well-known/agent-card.json`, {
+      headers: runtime.headers(),
+    });
+    expect(wellKnown.status).toBe(200);
+    expect(await wellKnown.json()).toEqual(cardJson);
+  });
+
+  it("returns TASK_STATE_CANCELED immediately when cancelling a running turn", async () => {
+    held = new Promise(() => {});
+    const started = await rpc(
+      "SendMessage",
+      { ...wireMessage("Slow run"), configuration: { returnImmediately: true } },
+      { agent: "slow" },
+    );
+    const taskId = started.body.result.task.id;
+    const cancelled = await rpc("CancelTask", { id: taskId }, { agent: "slow" });
+    expect(cancelled.body.result.status.state).toBe("TASK_STATE_CANCELED");
   });
 });

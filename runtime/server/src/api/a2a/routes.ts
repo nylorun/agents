@@ -279,7 +279,7 @@ async function operation(
  * when it is missing or the caller may not use it. Each context's session has a sandbox of its
  * own.
  */
-async function definitionFor(
+export async function definitionFor(
   ctx: TenantContext,
   agentId: string,
   scope: AuthScope
@@ -863,8 +863,9 @@ async function cancelTask(caller: Caller, taskId: string, again = true): Promise
       state: owned.task.status.state,
     });
   }
+  let cancelCursor: string | null = null;
   try {
-    await command(
+    const cancelled = (await command(
       caller.ctx,
       owned.sessionId,
       {
@@ -874,10 +875,12 @@ async function cancelTask(caller: Caller, taskId: string, again = true): Promise
         reason: "Canceled by the A2A client",
       },
       caller.scope
-    );
+    )) as { cursor?: unknown } | undefined;
+    if (typeof cancelled?.cursor === "string") cancelCursor = cancelled.cursor;
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   }
+  if (cancelCursor !== null) await caughtUp(caller.ctx, owned.sessionId, cancelCursor);
   return (await ownedTask(caller, taskId)).task;
 }
 

@@ -10,6 +10,7 @@ import { HOST_PROTOCOL, hashManifest } from "@nylorun/core/compatibility";
 import { AGENT_FOLDER_MEDIA_TYPE, type AgentManifestV8, type AgentManifestV9 } from "@nylorun/core/contracts";
 import { lowerManifestV9 } from "@nylorun/core/define";
 import { pluginOf } from "@nylorun/core/engine";
+import { contextSessionId } from "../src/api/a2a/tasks.js";
 import type { ModelProvider } from "../src/core/provider.js";
 import { startTestTenant } from "./support/tenant.js";
 import { openSession, putAgent, saveManifest, writeManifest } from "./support/agents.js";
@@ -182,5 +183,47 @@ describe("an Agent on agent manifest v9", () => {
     expect((await call("GET", "/v1/sessions/mover-1")).body).toMatchObject({ agent: { name: "mover", version: 1 } });
     expect((await openSession(runtime.url, headers, "mover-2", { agent: "mover", ownerUserId: "ada" })).status).toBe(200);
     expect((await call("GET", "/v1/sessions/mover-2")).body).toMatchObject({ agent: { name: "mover", version: 2 } });
+  });
+
+  it("carries v9 pod network, setup, and env into a channel session's sandbox recipe", async () => {
+    const manifest: AgentManifestV9 = {
+      manifestSchemaVersion: 9,
+      name: "envrunner",
+      plugin: { instructions: ["Run commands."], plugins: [{ name: "nylorun-sandbox" }] },
+      runtime: {
+        kind: "pod",
+        network: { allowedHosts: ["registry.npmjs.org"] },
+        setup: [{ command: "echo ready" }],
+        env: { APP_MODE: "staging", FEATURE_FLAG: "1" },
+      },
+    };
+    const saved = await writeManifest(runtime.url, headers, manifest);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const a2a = await call(
+      "POST",
+      "/v1/a2a/agents/envrunner",
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "SendMessage",
+        params: { message: { messageId: "m-env-1", role: "ROLE_USER", parts: [{ text: "Hi" }] } },
+      },
+      {
+        "a2a-version": "1.0",
+        "nylorun-subject": "a2a:ada",
+        "nylorun-scopes": "sessions:own",
+      },
+    );
+    expect(a2a.status, JSON.stringify(a2a.body)).toBe(200);
+    const task = a2a.body.result.task;
+    expect(task.status.state).toBe("TASK_STATE_COMPLETED");
+    const sessionId = contextSessionId("a2a:ada", "envrunner", task.contextId);
+    const sandbox = await call("GET", `/v1/sessions/${sessionId}/sandbox`);
+    expect(sandbox.status, JSON.stringify(sandbox.body)).toBe(200);
+    expect(sandbox.body.recipe).toMatchObject({
+      network: { allowedHosts: ["registry.npmjs.org"] },
+      setup: [{ command: "echo ready" }],
+      env: { APP_MODE: "staging", FEATURE_FLAG: "1" },
+    });
   });
 });

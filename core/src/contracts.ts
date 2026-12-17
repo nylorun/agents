@@ -1064,6 +1064,21 @@ export const EnvironmentLimitsSchema = z
 export type EnvironmentLimits = z.infer<typeof EnvironmentLimitsSchema>;
 
 /**
+ * Plain variables every sandbox command and setup command gets (not secrets: they are stored and
+ * shown as they are). A secret of the same name among the session's secrets wins.
+ */
+export const EnvironmentVariablesSchema = z
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, "a variable name is letters, digits and _, not starting with a digit")
+      .refine((name) => !name.toUpperCase().startsWith("NYLORUN_"), "NYLORUN_ variables are the Runtime's own"),
+    z.string().max(8192),
+  )
+  .refine((env) => Object.keys(env).length <= 100, "at most 100 variables");
+export type EnvironmentVariables = z.infer<typeof EnvironmentVariablesSchema>;
+
+/**
  * The fields of a runtime section (agent manifest v8, protocol 16): what the Runtime provides
  * around an Agent's loop. Environment manifest v1's fields, which they were until protocol 16.
  */
@@ -1093,31 +1108,11 @@ const runtimeFields = {
   setup: z.array(EnvironmentSetupCommandSchema).optional(),
   /** Pods only: artifact versions or files by hash copied in when the disk is made or reset, before `setup`. */
   files: z.array(EnvironmentFileSchema).optional(),
+  /** Pods only: plain environment variables passed to setup and sandbox commands. */
+  env: EnvironmentVariablesSchema.optional(),
   /** What its artifacts and its sessions' skills may hold, at most the Tenant's limits. Fixed. */
   limits: EnvironmentLimitsSchema.optional(),
 };
-
-
-/**
- * What an Agent's environment runs: the runtime section of the manifest version it runs, resolved
- * against the Tenant's limits when the Agent was made or moved to that version, with the harness
- * that runs its loop. A move to another version changes it; its kind, harness and storage never
- * change.
- */
-/**
- * Plain variables every sandbox command and setup command gets (not secrets: they are stored and
- * shown as they are). A secret of the same name among the session's secrets wins.
- */
-export const EnvironmentVariablesSchema = z
-  .record(
-    z
-      .string()
-      .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, "a variable name is letters, digits and _, not starting with a digit")
-      .refine((name) => !name.toUpperCase().startsWith("NYLORUN_"), "NYLORUN_ variables are the Runtime's own"),
-    z.string().max(8192),
-  )
-  .refine((env) => Object.keys(env).length <= 100, "at most 100 variables");
-export type EnvironmentVariables = z.infer<typeof EnvironmentVariablesSchema>;
 
 export const EnvironmentRecipeSchema = z
   .object({
@@ -2506,6 +2501,7 @@ const runtimeSectionObject = z
       lifecycle: runtimeFields.lifecycle,
       setup: runtimeFields.setup,
       files: runtimeFields.files,
+      env: runtimeFields.env,
       limits: runtimeFields.limits,
       secrets: EnvironmentSecretSlotsSchema.optional(),
       triggers: z

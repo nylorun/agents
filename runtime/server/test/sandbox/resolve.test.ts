@@ -122,6 +122,28 @@ describe("resolveRecipe", () => {
     });
   });
 
+  it("preserves env on pod recipes and skips empty env", () => {
+    expect(resolveRecipe("pod", { env: { APP_MODE: "staging", FEATURE_FLAG: "1" } }, config)).toEqual({
+      kind: "recipe",
+      recipe: {
+        resources: { cpus: 1, memory: "1024MiB" },
+        network: { allowedHosts: [] },
+        harness: "nylorun",
+        lifecycle: {},
+        env: { APP_MODE: "staging", FEATURE_FLAG: "1" },
+      },
+    });
+    expect(resolveRecipe("pod", { env: {} }, config)).toEqual({
+      kind: "recipe",
+      recipe: {
+        resources: { cpus: 1, memory: "1024MiB" },
+        network: { allowedHosts: [] },
+        harness: "nylorun",
+        lifecycle: {},
+      },
+    });
+  });
+
   it("gives kind none no sandbox fields: only its harness and lifecycle", () => {
     expect(resolveRecipe("none", { lifecycle: { deleteAfter: "7d" } }, config)).toEqual({
       kind: "recipe",
@@ -130,7 +152,7 @@ describe("resolveRecipe", () => {
     expect(
       resolveRecipe(
         "none",
-        { image: "node:24", resources: { cpus: 1 }, storage: "1GiB", network: { allowedHosts: [] } },
+        { image: "node:24", resources: { cpus: 1 }, storage: "1GiB", network: { allowedHosts: [] }, env: { FOO: "bar" } },
         config,
       ),
     ).toEqual({
@@ -140,6 +162,7 @@ describe("resolveRecipe", () => {
         "resources is for an Agent with a sandbox: kind none has none.",
         "storage is for an Agent with a sandbox: kind none has none.",
         "network is for an Agent with a sandbox: kind none has none.",
+        "env is for an Agent with a sandbox: kind none has none.",
       ],
     });
   });
