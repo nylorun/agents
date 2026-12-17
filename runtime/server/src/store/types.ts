@@ -346,6 +346,11 @@ export interface SandboxPodState {
    * service's `drainedAt`), so each drain is recorded once (`agent.suspended`, reason `drain`).
    */
   drainedAt?: string;
+  /**
+   * sha256 hex of the keyed hosts (`keys.ts`) its last apply sent, so a running sandbox whose
+   * keyed hosts changed since gets them without a restart.
+   */
+  keysHash?: string;
 }
 
 /** A change to a pod's columns: `null` clears an optional one. */

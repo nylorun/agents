@@ -746,7 +746,8 @@ async function checkWorkspaceTurn(
 /**
  * The part of a turn start's checks on a pod Environment (locked, live): no disk copy holds it,
  * the Runtime has sandbox pods, its pod is not lost; a stopped or failed pod is asked to run
- * again, with its recipe applied, after the commit, and a running one counts the turn as use.
+ * again, with its recipe applied, after the commit, and a running one counts the turn as use and
+ * has its keyed hosts checked.
  */
 export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantContext): Promise<void> {
   const id = environment.id;
@@ -773,13 +774,23 @@ export async function wakeForTurn(t: Tx, environment: Environment, ctx?: TenantC
     if (pod.observed === "failed" || (pod.desired !== "running" && pod.podUid !== undefined)) {
       await wantRunning(t, environment as PodEnvironment, now);
       await reconcileAfter(t, id);
-    } else if (pod.desired === "running") await t.updateEnvironmentPod(id, { lastActiveAt: now }, now);
+    } else if (pod.desired === "running") await countTurn(t, id, now);
     return;
   }
   if (pod.desired !== "running" || pod.observed === "failed") {
     await wantRunning(t, environment as PodEnvironment, now);
     await reconcileAfter(t, id);
-  } else await t.updateEnvironmentPod(id, { lastActiveAt: now }, now);
+  } else await countTurn(t, id, now);
+}
+
+/**
+ * A running pod counts the turn as use, and is reconciled after the commit: its keyed hosts are
+ * checked then, so a vault given to the session, or a credential added, since its last apply is
+ * in its egress policy for this turn (`reconcile.ts`).
+ */
+async function countTurn(t: Tx, id: string, now: string): Promise<void> {
+  await t.updateEnvironmentPod(id, { lastActiveAt: now }, now);
+  await reconcileAfter(t, id);
 }
 
 /**

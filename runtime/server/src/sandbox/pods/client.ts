@@ -50,6 +50,12 @@ export interface PodSpec {
    * `headers` when given (a vault secret's or a session variable's: its own header and the common
    * key headers), else `header` alone.
    */
+  /**
+   * Only `keys` changed since the apply the sandbox runs: Agent Substrate updates its egress
+   * policy in place, its actor and template untouched, and agent-sandbox (which ignores keys)
+   * records the `opId` alone.
+   */
+  readonly keysOnly?: boolean;
   readonly keys?: {
     readonly sandbox: string;
     readonly hosts: readonly { readonly host: string; readonly header: string; readonly headers?: readonly string[] }[];

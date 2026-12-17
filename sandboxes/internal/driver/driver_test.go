@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -342,6 +343,46 @@ func pod(name string, uid string) *unstructured.Unstructured {
 
 func claim(name string) *unstructured.Unstructured {
 	return object("v1", "PersistentVolumeClaim", "data-"+name, nil)
+}
+
+func TestPutKeysOnlyRecordsTheOpAlone(t *testing.T) {
+	client := drivertest.NewFakeClient()
+	d := start(t, client)
+	ctx := context.Background()
+	name := driver.Name("shop", "sbx_01", 0)
+	spec := fullSpec()
+	spec.JoinToken = "join-1"
+	if _, err := d.Put(ctx, name, spec); err != nil {
+		t.Fatal(err)
+	}
+	before, err := client.Resource(driver.SandboxGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// agent-sandbox ignores keys: a keys-only apply moves the opId and leaves the pod's spec alone,
+	// even when the rest of the spec would change it.
+	keyed := fullSpec()
+	keyed.OpID, keyed.KeysOnly, keyed.Image = "op-2", true, "node:24-slim"
+	keyed.Keys = &driver.SpecKeys{Sandbox: "sbx_01", Hosts: []driver.KeyHost{{Host: "httpbin.org", Header: "X-Dx-Test-Key"}}}
+	status, err := d.Put(ctx, name, keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.OpID != "op-2" {
+		t.Fatalf("after a keys-only put: %+v", status)
+	}
+	after, err := client.Resource(driver.SandboxGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.GetAnnotations()[driver.OpAnnotation] != "op-2" {
+		t.Fatalf("annotations: %v", after.GetAnnotations())
+	}
+	was, _, _ := unstructured.NestedMap(before.Object, "spec")
+	now, _, _ := unstructured.NestedMap(after.Object, "spec")
+	if fmt.Sprint(was) != fmt.Sprint(now) {
+		t.Fatalf("the Sandbox's spec changed:\n%v\n%v", was, now)
+	}
 }
 
 func TestCompute(t *testing.T) {

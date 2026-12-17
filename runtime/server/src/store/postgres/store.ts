@@ -468,6 +468,7 @@ function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): E
             ...(row.volumeId !== null ? { volumeId: row.volumeId } : {}),
             ...(row.imageDigest !== null ? { imageDigest: row.imageDigest } : {}),
             ...(row.drainedAt !== null ? { drainedAt: row.drainedAt } : {}),
+            ...(row.keysHash !== null ? { keysHash: row.keysHash } : {}),
           },
         }
       : {}),
@@ -507,6 +508,7 @@ function podColumns(patch: SandboxPodPatch): Partial<typeof workspaces.$inferIns
     volumeId: patch.volumeId,
     imageDigest: patch.imageDigest,
     drainedAt: patch.drainedAt,
+    keysHash: patch.keysHash,
   };
   return Object.fromEntries(Object.entries(columns).filter(([, value]) => value !== undefined));
 }

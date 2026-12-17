@@ -470,6 +470,13 @@
       "when": 1797419352432,
       "tag": "0066_model_usage_effort",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797488626811,
+      "tag": "0067_sandbox_keys_hash",
+      "breakpoints": true
     }
   ]
 }

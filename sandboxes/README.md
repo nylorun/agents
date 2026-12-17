@@ -116,7 +116,10 @@ Substrate's egress are on. The `/v1/pods` contract is the same.
   `ate-secret://keys.nylorun.dev/<base64url sandbox id>/<host>`; the host leaves the passthrough
   rule. Substrate's egress ends TLS with its own CA, which the template names in
   `NYLORUN_SANDBOX_EGRESS_CA_FILE` for the engine's trust bundle, and asks the keys provider.
-  agent-sandbox ignores `keys` (egress-gate adds keys there).
+  agent-sandbox ignores `keys` (egress-gate adds keys there). `keysOnly: true` says only `keys`
+  changed since the apply the sandbox runs: on Substrate the egress policy is replaced and the
+  actor, its template and its state stay as they are (a running sandbox runs on); agent-sandbox
+  records the `opId` alone. A sandbox that doesn't exist takes the whole spec.
 - **The edge** listens on `:8443` (to `http://runtime:4200`) and `:8444` (to
   `http://gateway:4100`) with `edge.crt`/`edge.key` from the directory, and passes WebSocket
   upgrades, which Substrate's egress does not. With `edge.keysPort`, it also listens on `:8445`
