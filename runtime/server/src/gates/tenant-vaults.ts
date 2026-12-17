@@ -10,6 +10,7 @@
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelFailureOutcome } from "@nylorun/core/define";
 import { isTenantId } from "@nylorun/core/compatibility";
+import { keyHeadersFor } from "@nylorun/core/contracts";
 import { failure } from "../model/classify.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
 import { database } from "../store/postgres/db.js";
@@ -298,25 +299,37 @@ export type SessionVariableMatch =
  * credential provider that may be set on `host`: one whose hosts hold it, exactly or by
  * `*.suffix`. When none has one, the first with such a variable its sandbox can't use
  * (`unavailable`). A variable with no hosts is never released.
+ *
+ * `sent`, the header the request carried a stand-in in, picks among several: a variable whose own
+ * header it is comes first, usable or not, then one it is a common key header of (`keyHeadersFor`),
+ * then any. Every stand-in is the same, so on the decide route (no header values) that header is
+ * what says which variable the request meant: two variables on one host each keep their own.
  */
 export async function sessionVariableFor(
   provider: Pick<CredentialProvider, "sessionVariables">,
   tenantId: string,
   sessionIds: readonly string[],
   host: string,
+  sent?: string,
 ): Promise<SessionVariableMatch | undefined> {
   if (!provider.sessionVariables) return undefined;
   const on = (entry: SessionVariable) => entry.hosts.length > 0 && egressAllows(host, entry.hosts);
-  let unusable: SessionVariableMatch | undefined;
+  const header = sent?.toLowerCase();
+  const fit = (variable: SessionVariable) =>
+    header === undefined || variable.header.toLowerCase() === header ? 0 : keyHeadersFor(variable.header).includes(header) ? 1 : 2;
+  let best: { match: SessionVariableMatch; rank: number } | undefined;
+  const consider = (match: SessionVariableMatch) => {
+    // Own header, then common key header, then any; at each, usable before not, sessions in order.
+    const rank = fit(match.variable) * 2 + (match.unavailable ? 1 : 0);
+    if (!best || rank < best.rank) best = { match, rank };
+  };
   for (const sessionId of sessionIds) {
     const { variables, unavailable } = await provider.sessionVariables(tenantId, sessionId);
-    const variable = variables.find(on);
-    if (variable) return { sessionId, variable };
-    if (unusable) continue;
-    const missing = unavailable.find(on);
-    if (missing) unusable = { sessionId, variable: missing, unavailable: true };
+    for (const variable of variables) if (on(variable)) consider({ sessionId, variable });
+    for (const variable of unavailable) if (on(variable)) consider({ sessionId, variable, unavailable: true });
+    if (best?.rank === 0) break;
   }
-  return unusable;
+  return best?.match;
 }
 
 /**
@@ -355,7 +368,7 @@ export async function releaseSessionVariable(
   headers?: EgressReleaseHeaders,
   sent?: string,
 ): Promise<EgressCredentialRelease> {
-  const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host) : undefined;
+  const found = provider.sessionCredential ? await sessionVariableFor(provider, tenantId, sessionIds, host, sent) : undefined;
   if (!found) return { status: "none" };
   if (found.unavailable) {
     const { sessionId, variable } = found;

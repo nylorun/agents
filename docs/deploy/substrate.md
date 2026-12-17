@@ -107,7 +107,10 @@ cache (`--egress-policy-cache-ttl`, 10 s by default).
 A keyed host's rule fills the secret's own header and the common key headers (`Authorization`,
 `x-api-key`, `x-goog-api-key`, `api-key`), whichever the request carries; the keys provider
 names the header to the Runtime, which makes the value for it and records a
-[`credential.used`](../run/events.md#egress-payloads) event.
+[`credential.used`](../run/events.md#egress-payloads) event. A host several variables name fills
+each one's own header too (at most 16 headers), and the Runtime takes the variable whose own
+header the request carried, then one whose common key header it is: every stand-in is the same,
+so the header is what tells two variables on one host apart.
 
 ## Wakes and suspends
 

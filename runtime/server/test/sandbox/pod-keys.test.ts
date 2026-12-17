@@ -140,7 +140,8 @@ describe("podKeysOf", () => {
       );
       expect(keys.hosts).toEqual([
         vaulted("api.stripe.com", "X-Stripe"),
-        vaulted("api.vercel.com", "Authorization"),
+        // The first session's header wins; ses_b's own is replaced too.
+        { ...vaulted("api.vercel.com", "Authorization"), headers: [...keyHeadersFor("Authorization"), "x-later"] },
       ]);
       // The session with a running turn first.
       expect(asked).toEqual(["tn_1/ses_a", "tn_1/ses_b"]);
