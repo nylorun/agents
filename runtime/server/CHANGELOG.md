@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.80.1-beta
+
+### Patch Changes
+
+- 4616737: On Agent Substrate, every host of a vault variable is keyed, whatever the sandbox's network allows: a request that sends a key header to the host of a variable the session can't use is refused and the session gets `credential.missing`, instead of the variable's stand-in going out. A request without a key header passes untouched. A running sandbox's keyed hosts are checked at each turn start, and a change since its last apply (a vault given to the session, a credential added or its hosts edited) reaches its egress policy in place, without a restart: the sandboxes service takes `keysOnly` applies, and the Session Store records the keyed hosts applied (migration `0068_sandbox_keys_hash`).
+
+## 0.80.0-beta
+
+### Minor Changes
+
+- 96e9523: Model calls name the subagent that made them. The Model Gate's call body may carry `agent` (Harness API 6.3), which the Runtime's harness sends for a subagent's calls; the usage ledger records it (`model_usage.agent_path`, migration 0067) when the session's version has that subagent, and `ModelCall.agent` (`{id, path}`, null for the agent's own calls) reads it back. `manifestName`, budgets and usage by agent are unchanged: a subagent's calls still count as its agent's.
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin harness to the tested release.
+- Updated dependencies [96e9523]
+- Updated dependencies
+  - @nylorun/core@0.73.0-beta
+  - @nylorun/harness@0.45.1-beta
+
 ## 0.79.1-beta
 
 ### Patch Changes

@@ -169,6 +169,47 @@ func TestSuspendAndResumeKeepTheUID(t *testing.T) {
 	}
 }
 
+func TestKeysOnlyUpdatesThePolicyAndKeepsTheRunningActor(t *testing.T) {
+	r := newRig(t)
+	r.d.o.Settings.KeysProvider = DefaultKeysProvider
+	if _, err := r.d.Put(context.Background(), sbx, spec("op-1", "Running")); err != nil {
+		t.Fatal(err)
+	}
+	first := r.wait(t, "ready")
+	template := r.api.actors[space+"/"+sbx].GetActorTemplate().GetName()
+	// Even with a spec whose template would differ, a keys-only apply leaves the actor alone.
+	keyed := spec("op-2", "Running")
+	keyed.JoinToken = ""
+	keyed.Image = "node:24-slim"
+	keyed.KeysOnly = true
+	keyed.Keys = &driver.SpecKeys{Sandbox: "local/probe", Hosts: []driver.KeyHost{{Host: "httpbin.org", Header: "X-Dx-Test-Key"}}}
+	before := len(r.api.calls)
+	s, err := r.d.Put(context.Background(), sbx, keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.OpID != "op-2" || !s.Ready || s.PodUID != first.PodUID {
+		t.Fatalf("status after a keys-only put: %+v", s)
+	}
+	calls := strings.Join(r.api.calls[before:], "\n")
+	for _, refused := range []string{"SuspendActor", "UpdateActor ", "ResumeActor", "CreateActorTemplate"} {
+		if strings.Contains(calls, refused) {
+			t.Fatalf("a keys-only put called %s: %s", refused, calls)
+		}
+	}
+	if got := r.api.actors[space+"/"+sbx].GetActorTemplate().GetName(); got != template {
+		t.Fatalf("template moved: %s -> %s", template, got)
+	}
+	raw, _ := protojson.Marshal(r.api.policies[space+"/"+sbx])
+	if !strings.Contains(string(raw), "httpbin.org") || !strings.Contains(string(raw), "X-Dx-Test-Key") {
+		t.Fatalf("policy lacks the new keyed host: %s", raw)
+	}
+	cm, err := r.kube.CoreV1().ConfigMaps(ns).Get(context.Background(), sbx+"-state", metav1.GetOptions{})
+	if err != nil || cm.Data["opId"] != "op-2" || cm.Data["mode"] != "Running" {
+		t.Fatalf("state: %v %v", cm, err)
+	}
+}
+
 func TestChangedSpecRepointsTheTemplate(t *testing.T) {
 	r := newRig(t)
 	if _, err := r.d.Put(context.Background(), sbx, spec("op-1", "Running")); err != nil {

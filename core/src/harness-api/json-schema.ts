@@ -101,9 +101,11 @@ export function harnessApiSchemas(): Record<string, z.ZodType> {
  Revision 1 (protocol 22): `artifact.write` `begin` takes `path` and `title`, and `turn.start`
  carries `inputs`, the session's input files; a harness that sends and reads neither is unchanged.
  Revision 2: `turn.start` carries `agentModels`, the models of the subagents that run on their own
- (Host feature `subagent-model`), sent only to the Runtime's own harness.
+ (Host feature `subagent-model`), sent only to the Runtime's own harness. Revision 3: the Model
+ Gate's call body may name `agent`, the subagent a call is for; a harness that leaves it out is
+ unchanged.
  */
-const SCHEMA_REVISION = 2;
+const SCHEMA_REVISION = 3;
 
 /** The JSON Schema document of the Harness API (draft 2020-12). */
 export function harnessApiJsonSchema(): Record<string, unknown> {

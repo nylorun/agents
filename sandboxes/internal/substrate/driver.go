@@ -241,6 +241,19 @@ func (d *Driver) Put(ctx context.Context, name string, spec driver.Spec) (driver
 	if st != nil && actor != nil && st.OpID == spec.OpID {
 		return Compute(name, actor, st), nil
 	}
+	if spec.KeysOnly && st != nil && actor != nil && st.Refused == "" {
+		// Only the keyed hosts changed: the egress policy is replaced, and the actor keeps its
+		// template and runs on. Substrate's egress reads the new policy for new connections.
+		if err := d.ensureEgress(ctx, name, networkOf(spec), spec.Keys); err != nil {
+			return driver.Status{}, err
+		}
+		next := *st
+		next.OpID = spec.OpID
+		if err := d.writeState(ctx, name, next); err != nil {
+			return driver.Status{}, err
+		}
+		return Compute(name, actor, &next), nil
+	}
 
 	images := Resolved{}
 	if images.Image, err = d.o.Resolver.Resolve(ctx, spec.Image); err != nil {

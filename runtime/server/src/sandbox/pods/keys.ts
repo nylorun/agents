@@ -12,10 +12,12 @@
  * With a credential provider that answers sessions' variables, the exact hosts of the variables
  * the sandbox's sessions see come next (the first session's header wins), and the decide
  * route releases each from the session's vaults. A host that only a variable the sandbox can't
- * use lists is keyed too, unless the sandbox's network already allows it: its keys provider call
- * is refused and the variable named (`credential.missing`), as egress-gate refuses its stand-in.
- * Substrate's egress shows the provider no request, so an allowed host stays passed through and
- * unnamed. `*.suffix` hosts can't be keyed one by one and are left out. A vault's or a session's
+ * use lists is keyed too, whatever the sandbox's network allows: a request that sends a key header
+ * there has its keys provider call refused and the variable named (`credential.missing`), as
+ * egress-gate refuses its stand-in, instead of the stand-in going out. Substrate replaces only a
+ * header a request carries, so one without a key header passes untouched. Keyed now, a host is
+ * also ready for a vault the session is given later: the decide route reads the session's vaults
+ * on each request. `*.suffix` hosts can't be keyed one by one and are left out. A vault's or a session's
  * host names `headers` too: its own header and the common key headers (`keyHeadersFor`), each
  * replaced when a request carries it, so a client's own key header gets the value.
  */
@@ -24,7 +26,6 @@ import type { SessionVariable } from "../../gates/credential-provider.js";
 import { keyHeadersFor } from "@nylorun/core/contracts";
 import { environmentSecretHosts } from "../../vault/service.js";
 import { withinCeiling } from "../resolve.js";
-import type { ResolvedNetwork } from "../types.js";
 import type { PodSpec } from "./client.js";
 
 /** The most keyed hosts one sandbox's policy holds (the sandboxes service's bound). */
@@ -33,21 +34,12 @@ export const MAX_KEY_HOSTS = 200;
 /** The most sessions of a sandbox whose variables are read: those with a running turn first. */
 export const MAX_KEY_SESSIONS = 16;
 
-/** Whether `network` lets `host` through without a key. */
-function networkAllows(network: Pick<ResolvedNetwork, "preset" | "hosts" | "suffixes"> | undefined, host: string): boolean {
-  if (!network) return false;
-  if (network.preset === "open") return true;
-  return network.hosts.includes(host) || network.suffixes.some((suffix) => host.endsWith(suffix));
-}
-
 export async function podKeysOf(
   ctx: Pick<TenantContext, "store" | "credentialProvider">,
   input: {
     readonly sandboxId: string;
     readonly owner?: string;
     readonly ceiling?: readonly string[];
-    /** The sandbox's network: a host it allows is not keyed for a variable the sandbox can't use. */
-    readonly network?: Pick<ResolvedNetwork, "preset" | "hosts" | "suffixes">;
   },
 ): Promise<NonNullable<PodSpec["keys"]>> {
   const hosts = new Map<string, string>();
@@ -69,9 +61,7 @@ export async function podKeysOf(
       for (const variable of variables) add(hosts, variable);
       for (const variable of unavailable) add(unusable, variable);
     }
-    for (const [host, header] of unusable)
-      if (!hosts.has(host) && !networkAllows(input.network, host))
-        hosts.set(host, header);
+    for (const [host, header] of unusable) if (!hosts.has(host)) hosts.set(host, header);
   }
   // A vault secret's or a session variable's host takes its stand-in in any common key header;
   // an outside source's key goes in its own header only.

@@ -1,5 +1,5 @@
 {
-  "id": "40eb2fdd-747b-4d1f-85a6-92f577d0bc27",
+  "id": "61b0b634-ee19-412d-836e-25d5ea03e797",
   "prevId": "6325d346-8b86-421e-890a-ef35c56bd8cb",
   "version": "7",
   "dialect": "postgresql",
@@ -2117,6 +2117,12 @@
         },
         "effort": {
           "name": "effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_path": {
+          "name": "agent_path",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -4547,24 +4553,6 @@
         "last_error": {
           "name": "last_error",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_code": {
-          "name": "last_error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_answer": {
-          "name": "last_answer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

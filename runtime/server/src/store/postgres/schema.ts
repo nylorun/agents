@@ -328,6 +328,11 @@ export const workspaces = nylorun.table(
     /** When its Agent Substrate worker last stopped under it (the sandboxes service's `drainedAt`). */
     drainedAt: text(),
     /**
+     * sha256 (hex) of the keyed hosts its last apply sent: a running sandbox whose keyed hosts
+     * differ (a vault given to a session, a credential added or moved) gets them in place.
+     */
+    keysHash: text(),
+    /**
      * The disk lease: `{ kind, version?, startedAt, until }` while a snapshot, a
      * restore or a seed copies the disk; turns are refused until it ends or `until` passes.
      */
@@ -761,6 +766,12 @@ export const modelUsage = nylorun.table(
      * null for a model that doesn't reason, and on rows written before.
      */
     effort: text(),
+    /**
+     * The subagent that made the call, by its path (`<agent>/<subagent>`, migration 0067); null for
+     * the session's own agent, and on rows written before. `manifestName` stays the session's
+     * agent, which budgets and usage by agent count.
+     */
+    agentPath: text(),
     /** The Tenant the row is of; filled from the transaction's Tenant (`nylorun.tenant_id`). */
     tenantId: tenantIdColumn(),
   },
@@ -1486,6 +1497,7 @@ export type ModelUsageWrite = Omit<
   | "retries"
   | "promptParts"
   | "effort"
+  | "agentPath"
 > & {
   tokensReported?: boolean | null;
   costKnown?: boolean | null;
@@ -1500,6 +1512,7 @@ export type ModelUsageWrite = Omit<
   retries?: unknown;
   promptParts?: unknown;
   effort?: string | null;
+  agentPath?: string | null;
 };
 
 /**

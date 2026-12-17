@@ -417,14 +417,16 @@ export function createGatesApp(options: GatesAppOptions): Hono<GateEnv> {
       if (!parsed.success)
         return c.json(invalid(`Invalid model call: ${parsed.error.issues[0]?.message ?? "malformed"}`), 400);
       // Session, turn and agent come from the run token, never the body: they scope the
-      // ledger rows and the turn and agent caps.
+      // ledger rows and the turn and agent caps. A subagent the body names is only recorded
+      // beside them, when the session's version has it (`gates/meter.ts`).
       const claims = c.get("run")!;
       const scope = { sessionId: claims.sessionId, turnId: claims.turnId, agentId: claims.agentId };
-      const { call, ...ids } = parsed.data;
+      const { call, agent, ...ids } = parsed.data;
       const request = {
         ...(tenantId === undefined ? {} : { tenantId }),
         ...scope,
         ...ids,
+        ...(agent === undefined ? {} : { agent }),
         call: call as unknown as RuntimeModelCall,
       };
       const signal = c.req.raw.signal;

@@ -68,6 +68,8 @@ export interface PodSpecInput {
   readonly joinToken?: string;
   /** The keyed hosts (`keys.ts`), for Agent Substrate's egress. */
   readonly keys?: PodSpec["keys"];
+  /** Only the keyed hosts changed: the sandbox runs on, its egress policy updated in place. */
+  readonly keysOnly?: boolean;
   /**
    * The pod is a computer: our engine runs there in computer mode whatever harness the
    * Agent runs, since every harness runs outside it.
@@ -104,6 +106,7 @@ export function podSpecOf(input: PodSpecInput): PodSpec {
     ...(input.joinToken ? { joinToken: input.joinToken } : {}),
     network: networkOf(spec),
     ...(input.keys ? { keys: input.keys } : {}),
+    ...(input.keysOnly ? { keysOnly: true } : {}),
   };
 }
 
