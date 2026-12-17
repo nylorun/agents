@@ -292,6 +292,51 @@ describe("a provider variable the session's workspace can't use", () => {
     expect(asked).toEqual([]);
   });
 
+  it("names the variable whose header the request carried when two share a host", async () => {
+    // The decide route sees no header values, only the header the keyed rule replaced. Every
+    // stand-in is the same, so that header is what says which variable the request meant.
+    const shared = (sessionId: string): readonly UnavailableSessionVariable[] =>
+      sessionId === "ses_c"
+        ? [
+            { name: "QA_SECRET", hosts: ["httpbin.org"], header: "Authorization", reason: "none" },
+            { name: "REPRO_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key", reason: "none" },
+          ]
+        : [];
+    const { provider, asked } = stubProvider({ unavailable: shared });
+    const { reported, missing } = reports();
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_c"], "httpbin.org", missing, HEADERS_UNSEEN, "x-dx-test-key")).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("REPRO_TOKEN"),
+    });
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_c"], "httpbin.org", missing, HEADERS_UNSEEN, "authorization")).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("QA_SECRET"),
+    });
+    expect(reported.map((r) => r.facts.name)).toEqual(["REPRO_TOKEN", "QA_SECRET"]);
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses a request in a variable's own header though another, usable, variable holds the host", async () => {
+    const { provider, asked } = stubProvider({
+      variables: (sessionId) => (sessionId === "ses_c" ? [{ name: "QA_SECRET", hosts: ["httpbin.org"], header: "Authorization" }] : []),
+      unavailable: (sessionId) =>
+        sessionId === "ses_c" ? [{ name: "REPRO_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key", reason: "none" }] : [],
+      credential: () => ({ status: "found", value: "Bearer qa_1" }),
+    });
+    const { reported, missing } = reports();
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_c"], "httpbin.org", missing, HEADERS_UNSEEN, "x-dx-test-key")).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("REPRO_TOKEN"),
+    });
+    expect(asked).toEqual([]);
+    // A common key header goes to the usable variable, as before.
+    expect(await releaseSessionVariable(provider, "tn_1", ["ses_c"], "httpbin.org", missing, HEADERS_UNSEEN, "authorization")).toMatchObject({
+      status: "released",
+      name: "QA_SECRET",
+    });
+    expect(reported.map((r) => r.facts.name)).toEqual(["REPRO_TOKEN"]);
+  });
+
   it("gives way to a variable a running session may use for the same host", async () => {
     const { provider, asked } = stubProvider({
       // ses_a's workspace can't use NPM_TOKEN; ses_b's holds a value for its own NPM_TOKEN.

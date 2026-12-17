@@ -140,7 +140,8 @@ describe("podKeysOf", () => {
       );
       expect(keys.hosts).toEqual([
         vaulted("api.stripe.com", "X-Stripe"),
-        vaulted("api.vercel.com", "Authorization"),
+        // The first session's header wins; ses_b's own is replaced too.
+        { ...vaulted("api.vercel.com", "Authorization"), headers: [...keyHeadersFor("Authorization"), "x-later"] },
       ]);
       // The session with a running turn first.
       expect(asked).toEqual(["tn_1/ses_a", "tn_1/ses_b"]);
@@ -153,12 +154,13 @@ describe("podKeysOf", () => {
           { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" as const },
           { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value" as const, vault: "team" },
           { name: "HTTPBIN_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key", reason: "none" as const },
-          // A host a usable variable keys stays that variable's.
+          // A host a usable variable keys stays that variable's, with GH_OTHER's header added.
           { name: "GH_OTHER", hosts: ["api.github.com"], header: "X-Other", reason: "none" as const },
         ],
       };
       const expected = [
-        vaulted("api.github.com", "Authorization"),
+        // GH_OTHER's header is replaced there too, so its stand-in in X-Other is refused.
+        { ...vaulted("api.github.com", "Authorization"), headers: [...keyHeadersFor("Authorization"), "x-other"] },
         vaulted("api.vercel.com", "Authorization"),
         vaulted("httpbin.org", "X-Dx-Test-Key"),
         vaulted("registry.npmjs.org", "Authorization"),
@@ -172,6 +174,34 @@ describe("podKeysOf", () => {
         );
       expect((await keysWith({ preset: "none", hosts: ["httpbin.org", "registry.npmjs.org"], suffixes: [] })).hosts).toEqual(expected);
       expect((await keysWith({ preset: "open", hosts: [], suffixes: [] })).hosts).toEqual(expected);
+    });
+
+    it("keys a host two variables name with both their headers, whichever comes first", async () => {
+      // The sandbox report: QA_SECRET (Authorization) sorts before REPRO_TOKEN (X-Dx-Test-Key), both
+      // on httpbin.org and neither usable. Keyed with QA_SECRET's headers alone, REPRO_TOKEN's
+      // stand-in in X-Dx-Test-Key was never replaced and left the sandbox.
+      const both = {
+        variables: [],
+        unavailable: [
+          { name: "QA_SECRET", hosts: ["httpbin.org"], header: "Authorization", reason: "none" as const },
+          { name: "REPRO_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key", reason: "none" as const },
+        ],
+      };
+      const keys = await podKeysOf(
+        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: both }) },
+        { sandboxId: "ws_1" },
+      );
+      expect(keys.hosts).toEqual([{ host: "httpbin.org", header: "Authorization", headers: [...keyHeadersFor("Authorization"), "x-dx-test-key"] }]);
+      // Once REPRO_TOKEN is usable it keys the host first, and QA_SECRET's header is still replaced.
+      const attached = {
+        variables: [{ name: "REPRO_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key" }],
+        unavailable: [{ name: "QA_SECRET", hosts: ["httpbin.org"], header: "X-Qa", reason: "none" as const }],
+      };
+      const after = await podKeysOf(
+        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: attached }) },
+        { sandboxId: "ws_1" },
+      );
+      expect(after.hosts).toEqual([{ host: "httpbin.org", header: "X-Dx-Test-Key", headers: [...keyHeadersFor("X-Dx-Test-Key"), "x-qa"] }]);
     });
 
     it("asks nothing of a provider that doesn't answer sessions", async () => {
