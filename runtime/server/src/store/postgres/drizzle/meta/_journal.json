@@ -477,6 +477,13 @@
       "when": 1797488485118,
       "tag": "0067_model_usage_agent_path",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797489958764,
+      "tag": "0068_sandbox_keys_hash",
+      "breakpoints": true
     }
   ]
 }

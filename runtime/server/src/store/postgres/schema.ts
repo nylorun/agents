@@ -328,6 +328,11 @@ export const workspaces = nylorun.table(
     /** When its Agent Substrate worker last stopped under it (the sandboxes service's `drainedAt`). */
     drainedAt: text(),
     /**
+     * sha256 (hex) of the keyed hosts its last apply sent: a running sandbox whose keyed hosts
+     * differ (a vault given to a session, a credential added or moved) gets them in place.
+     */
+    keysHash: text(),
+    /**
      * The disk lease: `{ kind, version?, startedAt, until }` while a snapshot, a
      * restore or a seed copies the disk; turns are refused until it ends or `until` passes.
      */

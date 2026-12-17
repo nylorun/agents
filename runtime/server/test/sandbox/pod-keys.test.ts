@@ -3,7 +3,7 @@
  * secrets and slots (no value read) win, then the hosts the outside source lists for the owner,
  * inside the Tenant's ceiling; an embedder's provider without `keyedHosts` puts keys in
  * Authorization. With a provider that answers sessions, the exact hosts of the workspace's session
- * variables, and those only a variable it can't use lists when the network doesn't allow them.
+ * variables, and those only a variable it can't use lists, whatever the network allows.
  */
 import { describe, expect, it } from "vitest";
 import { keyHeadersFor } from "@nylorun/core/contracts";
@@ -146,30 +146,32 @@ describe("podKeysOf", () => {
       expect(asked).toEqual(["tn_1/ses_a", "tn_1/ses_b"]);
     });
 
-    it("keys a host only a variable it can't use lists, unless the network allows it", async () => {
+    it("keys a host only a variable it can't use lists, whatever the network allows", async () => {
       const unavailable = {
         variables: [{ name: "GH_TOKEN", hosts: ["api.github.com"], header: "Authorization" }],
         unavailable: [
           { name: "VERCEL_TOKEN", hosts: ["api.vercel.com"], header: "Authorization", reason: "none" as const },
           { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value" as const, vault: "team" },
-          { name: "PYPI_TOKEN", hosts: ["upload.pypi.org"], header: "Authorization", reason: "none" as const },
+          { name: "HTTPBIN_TOKEN", hosts: ["httpbin.org"], header: "X-Dx-Test-Key", reason: "none" as const },
           // A host a usable variable keys stays that variable's.
           { name: "GH_OTHER", hosts: ["api.github.com"], header: "X-Other", reason: "none" as const },
         ],
       };
-      const keys = await podKeysOf(
-        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
-        { sandboxId: "ws_1", network: { preset: "none", hosts: ["registry.npmjs.org"], suffixes: [".pypi.org"] } },
-      );
-      expect(keys.hosts).toEqual([
+      const expected = [
         vaulted("api.github.com", "Authorization"),
         vaulted("api.vercel.com", "Authorization"),
-      ]);
-      const open = await podKeysOf(
-        { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
-        { sandboxId: "ws_1", network: { preset: "open", hosts: [], suffixes: [] } },
-      );
-      expect(open.hosts).toEqual([vaulted("api.github.com", "Authorization")]);
+        vaulted("httpbin.org", "X-Dx-Test-Key"),
+        vaulted("registry.npmjs.org", "Authorization"),
+      ];
+      // An allowed host is keyed too: a request that sends a key header there is refused and the
+      // variable named, while one without a key header passes untouched.
+      const keysWith = (network: { preset: "none" | "open"; hosts: string[]; suffixes: string[] }) =>
+        podKeysOf(
+          { store: sessionStore([], [{ id: "ses_a", activeTurnId: "turn_1" }]), credentialProvider: sessionProvider({ ses_a: unavailable }) },
+          { sandboxId: "ws_1", network } as never,
+        );
+      expect((await keysWith({ preset: "none", hosts: ["httpbin.org", "registry.npmjs.org"], suffixes: [] })).hosts).toEqual(expected);
+      expect((await keysWith({ preset: "open", hosts: [], suffixes: [] })).hosts).toEqual(expected);
     });
 
     it("asks nothing of a provider that doesn't answer sessions", async () => {

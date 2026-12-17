@@ -90,14 +90,19 @@ own install, with
 `enable` checks that and never changes Substrate's install. Without it, `enable` says keys are
 off, and a keyed host gets the secret's stand-in, not its value.
 
-The keyed hosts are read each time a sandbox starts, resumes or resets: the hosts of its
-session's secrets, those the outside credential source lists for the agent's owner and, with
-a credential provider for sessions, the exact hosts of the variables its sessions see
-(a `*.example.com` host can't be keyed one by one). A host that only a variable the session
-can't use lists is keyed too unless `network.allowedHosts` allows it: Substrate's egress shows
-the keys provider no request, so every request to that host is refused with `403` and the session
-gets a [`credential.missing`](../run/events.md#egress-payloads) event naming the variable. A
-variable or vault attached after the sandbox started reaches its rules at its next resume.
+The keyed hosts are read each time a sandbox starts, resumes or resets, and checked again at
+each turn start on a running one: the hosts of its session's secrets, those the outside
+credential source lists for the agent's owner and, with a credential provider for sessions, the
+exact hosts of the variables its sessions see (a `*.example.com` host can't be keyed one by one).
+A host that only a variable the session can't use lists is keyed too, whatever the network
+allows: a request that sends a key header there is refused with `403` (the keys provider is
+refused, since Substrate's egress shows it no request) and the session gets a
+[`credential.missing`](../run/events.md#egress-payloads) event naming the variable; a request
+without a key header passes untouched. When a turn starts and the keyed hosts differ from what the
+sandbox has (a vault given to the session, a credential added or its hosts edited), the Runtime
+asks the sandboxes service for a keys-only apply: the actor's egress policy is replaced and the
+sandbox runs on. Substrate's egress reads the new policy for new connections within its policy
+cache (`--egress-policy-cache-ttl`, 10 s by default).
 
 A keyed host's rule fills the secret's own header and the common key headers (`Authorization`,
 `x-api-key`, `x-goog-api-key`, `api-key`), whichever the request carries; the keys provider

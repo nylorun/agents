@@ -7,7 +7,9 @@
  * read afresh after a rotation. With an outside credential provider, the variables it names
  * for the session's owner are set to the value it gives (a stand-in or a plain value), never
  * over the vault's own; the variables it names for the session, those it can't use included,
- * are set to the stand-in, never over one already set. egress-gate's use of the
+ * are set to the stand-in, never over one already set. A running sandbox whose keyed hosts change
+ * (a vault given to its session) gets them at the next turn start in place, without a restart.
+ * egress-gate's use of the
  * release is `gates/egress-credentials`, and of the provider `gates/egress-provider`.
  */
 import { providerModelGate } from "../../src/gates/provider-gate.js";
@@ -59,13 +61,18 @@ const coreModel: ModelProvider = async () => ({ output: [{ type: "text", text: "
  * ones the session can't use.
  */
 const providerAsks: { agentId: string; owner: string | undefined }[] = [];
+let lateVault = false;
 const sessionAsks: string[] = [];
 const provider: CredentialProvider = {
   url: "http://provider.test",
   async sessionVariables(_tenantId, sessionId) {
     sessionAsks.push(sessionId);
     return {
-      variables: [{ name: "SESSION_TOKEN", hosts: ["api.session.test"], header: "Authorization" }],
+      variables: [
+        { name: "SESSION_TOKEN", hosts: ["api.session.test"], header: "Authorization" },
+        // A vault given to the session after its sandbox started.
+        ...(lateVault ? [{ name: "LATE_TOKEN", hosts: ["api.late.test"], header: "X-Late-Key" }] : []),
+      ],
       unavailable: [
         { name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value", vault: "team" },
         { name: "REGION", hosts: ["region.test"], header: "Authorization", reason: "none" },
@@ -84,6 +91,8 @@ const provider: CredentialProvider = {
         ]
       : [];
   },
+  // Answers sessions' credentials: their variables' hosts are keyed on the sandbox.
+  sessionCredential: async () => ({ status: "none" }),
   hosts: async () => [],
   forwardUrl: (path) => new URL(`http://provider.test/v1/forward${path}`),
   forwardHeaders: () => ({}),
@@ -294,5 +303,44 @@ describe("credentials for skills", { timeout: 90_000 }, () => {
     const bao = (await call("GET", "/v1/sessions/creds-bao/sandbox")).body;
     expect(bao.id).not.toBe(ENV);
     expect((await call("GET", "/v1/sessions/creds-bao/secrets")).body.secrets).toEqual([]);
+  });
+
+  it("gives a running sandbox the hosts of a vault its session gets later, in place, at the next turn", async () => {
+    const view = (await call("GET", `/v1/sessions/${SESSION}/sandbox`)).body;
+    const name = podName(tenantId, ENV, view.compute.pod.volumeGeneration);
+    const uid = await until("the pod runs", async () => fake.podUid(name), (value) => value !== undefined);
+    const puts = () => fake.calls.filter((c) => c.method === "PUT" && c.name === name);
+    const keysOnly = () => puts().filter((c) => c.spec?.keysOnly);
+    const turn = async (key: string) => {
+      const sent = await call("POST", `/v1/sessions/${SESSION}/commands`, { type: "message", requestId: key, idempotencyKey: key, content: "go" });
+      expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    };
+    const cancel = (key: string) =>
+      call("POST", `/v1/sessions/${SESSION}/commands`, { type: "cancel", requestId: key, idempotencyKey: key });
+    const idle = () =>
+      until("settles", async () => (await call("GET", `/v1/sessions/${SESSION}`)).body, (body) =>
+        ["completed", "failed", "cancelled", "idle"].includes(body.status), 60_000);
+
+    lateVault = true;
+    const before = keysOnly().length;
+    await turn("late-1");
+    const applied = await until("a keys-only apply", async () => keysOnly(), (list) => list.length > before);
+    const hosts = applied.at(-1)!.spec!.keys!.hosts.map((h) => h.host);
+    expect(hosts).toContain("api.late.test");
+    // Unavailable variables' hosts are keyed whatever the network allows.
+    expect(hosts).toEqual(expect.arrayContaining(["registry.npmjs.org", "region.test", "api.vercel.com"]));
+    expect(applied.at(-1)!.spec!.mode).toBe("Running");
+    // The same pod runs on: nothing restarted it.
+    expect(fake.podUid(name)).toBe(uid);
+    await cancel("late-1-cancel");
+    await idle();
+
+    // Keyed hosts unchanged: a turn start applies nothing.
+    const settled = puts().length;
+    await turn("late-2");
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(puts().length).toBe(settled);
+    await cancel("late-2-cancel");
+    await idle();
   });
 });

@@ -20,11 +20,10 @@ import type { TenantContext } from "../../tenant/context.js";
 import { computerImageOf } from "../policy.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../tenant-config.js";
 import { podSandboxSpecOf } from "../resolve.js";
-import { resolveNetwork } from "../policy.js";
 import { sha256Hex } from "../join.js";
 import { recoverLostVolume, renewRefusedVolume } from "../../artifacts/disk.js";
 import type { PodStatus } from "./client.js";
-import { decide, type PodRow, type PodTimer, type PodTrigger } from "./lifecycle.js";
+import { decide, opIdOf, type PodRow, type PodTimer, type PodTrigger } from "./lifecycle.js";
 import { podLifecycleConfig, podSpecOf } from "./spec.js";
 import { podKeysOf } from "./keys.js";
 import { hostTuning } from "../../tuning.js";
@@ -128,23 +127,51 @@ export async function reconcileSandbox(
     current.k8sName === row.pod.k8sName &&
     current.desired === row.pod.desired;
 
+  const readKeys = () =>
+    podKeysOf(ctx, {
+      sandboxId,
+      ...(row.ownerUserId === undefined ? {} : { owner: row.ownerUserId }),
+      ...(config.limits?.network === undefined ? {} : { ceiling: config.limits.network }),
+    });
   let keys: Awaited<ReturnType<typeof podKeysOf>> | undefined;
   if (decision.apply) {
-    // The keyed hosts are read at every apply: a host bound or connected later reaches
-    // the sandbox's rules on its next start, resume or reset.
+    // The keyed hosts are read at every apply, and checked again on a running sandbox below.
     try {
-      keys = await podKeysOf(ctx, {
-        sandboxId,
-        ...(row.ownerUserId === undefined ? {} : { owner: row.ownerUserId }),
-        ...(config.limits?.network === undefined ? {} : { ceiling: config.limits.network }),
-        network: resolveNetwork(podSandboxSpecOf(row.applied, effectiveSandboxConfig(config).limits.idle)),
-      });
+      keys = await readKeys();
     } catch (error) {
       ctx.config.logger.warn("sandbox keys unread", {
         sandboxId,
         message: error instanceof Error ? error.message : String(error),
       });
       return { retryAfterMs: decision.retryAfterMs ?? hostTuning().pods.reconcileRetryMs };
+    }
+  }
+  // A running sandbox whose keyed hosts changed since its last apply (a vault given to one of its
+  // sessions, a credential added or its hosts edited) gets them in place: an apply that changes
+  // only its keys (`keysOnly`), so Agent Substrate updates its egress policy and the sandbox runs
+  // on, its template untouched. A turn start asks for this reconcile, so a change made between
+  // turns is in force for the next one. Keys that can't be read now are checked again next time.
+  let keysOnly = false;
+  if (
+    !decision.apply &&
+    trigger === "reconcile" &&
+    decision.delete.length === 0 &&
+    !decision.removeRow &&
+    row.pod.desired === "running" &&
+    current?.exists === true &&
+    current.ready &&
+    current.opId === opIdOf(row.pod)
+  ) {
+    const fresh = await readKeys().catch((error: unknown) => {
+      ctx.config.logger.warn("sandbox keys unread", {
+        sandboxId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    });
+    if (fresh && keysHashOf(fresh) !== row.pod.keysHash) {
+      keys = fresh;
+      keysOnly = true;
     }
   }
 
@@ -170,6 +197,20 @@ export async function reconcileSandbox(
     patch = { ...patch, rev };
   }
 
+  // A keys-only apply is a change asked of the pod: its own `rev`, recorded first as a rotation is.
+  if (keysOnly) {
+    rev += 1;
+    const recorded = await ctx.store.tx(async (t) => {
+      const current = await t.environment(sandboxId, { lock: true });
+      if (!unchanged(current?.pod)) return false;
+      await t.updateEnvironmentPod(sandboxId, { rev }, new Date().toISOString());
+      return true;
+    });
+    if (!recorded) return { retryAfterMs: 0 };
+    row.pod.rev = rev;
+    patch = { ...patch, rev };
+  }
+
   for (const name of decision.delete) {
     try {
       await pods.client.delete(name, `${name}.delete`);
@@ -181,18 +222,20 @@ export async function reconcileSandbox(
       });
     }
   }
-  if (decision.apply) {
+  const applyMode = decision.apply?.mode ?? (keysOnly ? ("Running" as const) : undefined);
+  if (applyMode) {
     const spec = podSpecOf({
       tenantId: ctx.config.tenantId,
       environmentId: sandboxId,
       spec: podSandboxSpecOf({ ...row.applied, image }, effectiveSandboxConfig(config).limits.idle),
       pod: { ...row.pod, rev },
       config,
-      mode: decision.apply.mode,
+      mode: applyMode,
       harnessImage: pods.harnessImage,
       harness: row.applied.harness,
       ...(joinToken ? { joinToken } : {}),
       keys,
+      ...(keysOnly ? { keysOnly: true } : {}),
       ...(pods.computer ? { computer: true } : {}),
     });
     try {
@@ -206,6 +249,7 @@ export async function reconcileSandbox(
       // Nothing of the decision is written: the next reconcile decides again.
       return { retryAfterMs: decision.retryAfterMs ?? hostTuning().pods.reconcileRetryMs };
     }
+    if (keys) patch = { ...patch, keysHash: keysHashOf(keys) };
   }
 
   const written = await ctx.store.tx(async (t) => {
@@ -239,4 +283,9 @@ export async function reconcileSandbox(
     ...(decision.retryAfterMs === undefined ? {} : { retryAfterMs: decision.retryAfterMs }),
     ...(decision.arm.length > 0 ? { arm: decision.arm } : {}),
   };
+}
+
+/** What a sandbox's keyed hosts are recorded as (`keysHash`): sha256 hex of them in order. */
+export function keysHashOf(keys: Awaited<ReturnType<typeof podKeysOf>>): string {
+  return sha256Hex(JSON.stringify(keys.hosts));
 }

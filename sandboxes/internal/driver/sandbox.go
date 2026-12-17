@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -107,6 +108,11 @@ type Spec struct {
 	// (egress-gate adds keys); the Substrate backend renders an https rule per host whose
 	// header the keys provider fills.
 	Keys *SpecKeys `json:"keys,omitempty"`
+	// KeysOnly says only Keys changed since the apply the sandbox runs: the Substrate backend
+	// updates the actor's egress policy and leaves its template and state alone (a running
+	// sandbox runs on); agent-sandbox, which ignores keys, records the opId alone. A sandbox
+	// that doesn't exist yet takes the whole spec.
+	KeysOnly bool `json:"keysOnly,omitempty"`
 }
 
 // SpecKeys names the sandbox the keys provider asks the Tenant about, and its keyed hosts.
@@ -571,6 +577,15 @@ func (d *Driver) Put(ctx context.Context, name string, spec Spec) (Status, error
 		}
 		if current.GetAnnotations()[OpAnnotation] == spec.OpID {
 			return d.cache.statusWith(name, current), nil
+		}
+		if spec.KeysOnly {
+			// egress-gate adds keys here: only the opId moves, so the pod is not touched.
+			patch := []byte(fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, OpAnnotation, spec.OpID))
+			patched, err := d.sandboxes().Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{FieldManager: FieldManager})
+			if err != nil {
+				return Status{}, err
+			}
+			return d.cache.statusWith(name, patched), nil
 		}
 		want := strconv.FormatInt(spec.StorageGiB, 10) + "Gi"
 		if have := storageOf(current); have != "" && have != want {
