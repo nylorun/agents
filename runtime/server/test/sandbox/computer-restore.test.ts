@@ -335,11 +335,21 @@ describe("a session's setup steps", { timeout: 90_000 }, () => {
     expect(await setups()).toHaveLength(2);
 
     // A live step that fails is its event alone: the sandbox stays usable.
-    expect((await call("POST", `${path(id)}/steps`, { steps: [{ id: "bad", command: "echo nope; exit 3" }] })).status).toBe(202);
+    expect((await call("POST", `${path(id)}/steps`, { steps: [{ id: "bad", command: "echo nope; test -f ready.txt" }] })).status).toBe(202);
     const failed = await until("the failed step is recorded", setups, (events) => events.length === 3);
     expect(failed[2]).toMatchObject({ status: "failed", reason: "added", failedStep: 0, output: expect.stringContaining("nope") });
-    expect(failed[2].steps[0]).toMatchObject({ id: "bad", exitCode: 3 });
+    expect(failed[2].steps[0]).toMatchObject({ id: "bad", exitCode: 1 });
     command = "true";
     expect(await turn(id)).toBe("completed");
+
+    // Sent again, the steps its disk lacks run again at once, in order: a retry once the cause is fixed.
+    const again = { steps: [{ id: "bad", command: "echo nope; test -f ready.txt" }] };
+    expect((await call("POST", `${path(id)}/steps`, again)).status).toBe(202);
+    await until("the step failed again", setups, (events) => events.length === 4);
+    command = "touch ready.txt";
+    expect(await turn(id)).toBe("completed");
+    expect((await call("POST", `${path(id)}/steps`, again)).status).toBe(202);
+    const retried = await until("the step ran again", setups, (events) => events.length === 5);
+    expect(retried[4]).toMatchObject({ status: "ok", reason: "added", steps: [{ id: "bad", exitCode: 0 }] });
   });
 });

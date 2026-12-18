@@ -110,12 +110,13 @@ curl -X POST "$RUNTIME/v1/sessions/ses_01/sandbox/steps" -H "authorization: Bear
 - A running computer runs the new steps now; a stopped one runs them at its next start. A sandbox
   whose computer runs the engine in its pod runs them at its next start.
 - Steps are kept for the sandbox's life, in order, and never change. Adding a step whose `id` is
-  there already does nothing when it is the same, and is `409 step_conflict` when it differs.
+  there already adds nothing when it is the same (a running computer runs it again if it hasn't
+  run on its disk), and is `409 step_conflict` when it differs.
 - The disk's marker records each step that ran, so a resume runs nothing, a reset runs every step
   again, and a change to the version's setup doesn't run the steps again.
 - Each run is a `sandbox.setup_completed` event whose steps carry their `id`; a run of added steps
   has reason `added`. An added step that fails doesn't stop the sandbox: it runs again at the next
-  start. A step that fails while the computer starts fails its setup, as a setup command does.
+  start, or at once when you send it again (a retry, once its cause is fixed). A step that fails while the computer starts fails its setup, as a setup command does.
 - Steps get the session's vault variables as their stand-in, as setup commands do. The Runtime
   limit `sessionSetupSteps` (default 50) caps a sandbox's steps. Only the session that owns the
   sandbox adds them.
