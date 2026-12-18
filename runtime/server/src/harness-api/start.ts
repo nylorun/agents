@@ -13,7 +13,6 @@
  * The provider is asked after the transaction, and one that fails adds nothing.
  */
 import {
-  ENVIRONMENT_SECRET_SENTINEL,
   currentEvent,
   harnessLimitsOf,
   type LiveEvent,
@@ -58,6 +57,7 @@ import { turnInputsOf } from "../artifacts/inputs.js";
 import { renderMemoryIndex } from "../memory/service.js";
 import { memorySettingsOf } from "../memory/tool.js";
 import { traceKey } from "../traces/key.js";
+import { withSessionStandIns } from "../sandbox/session-variables.js";
 import { hostTuning } from "../tuning.js";
 import {
   traceparentOf,
@@ -301,16 +301,9 @@ async function withSessionVariables<T extends Pick<SegmentStart, "sandbox">>(
   opened: T,
   sessionId: string | undefined,
 ): Promise<T> {
-  const ask = ctx.credentialProvider?.sessionVariables;
-  if (sessionId === undefined || !ask) return opened;
-  const { variables, unavailable } = await ask(ctx.store.tenantId, sessionId);
   const set = opened.sandbox.environment ?? {};
-  const added = [...variables, ...unavailable].filter(({ name }) => !Object.hasOwn(set, name));
-  if (added.length === 0) return opened;
-  const environment = {
-    ...Object.fromEntries(added.map(({ name }) => [name, ENVIRONMENT_SECRET_SENTINEL])),
-    ...set,
-  };
+  const environment = await withSessionStandIns(ctx, sessionId, set);
+  if (environment === set) return opened;
   return { ...opened, sandbox: { ...opened.sandbox, environment } };
 }
 

@@ -6,13 +6,16 @@
  * again; a session's file (protocol 23: definition files are named by hash) is refused when the
  * agent is published, and so
  * is setup with no sandbox (kind none) and kind virtual, which was removed. A session on a new
- * version repoints its sandbox: its setup runs at the pod's next start on the same volume.
+ * version repoints its sandbox: its setup runs at the pod's next start on the same volume. A setup
+ * that ran is a `sandbox.setup_completed` event on the session that owns the sandbox, with its
+ * steps; setup commands get the session's vault variables as stand-ins, as a turn's commands do.
  */
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Agent } from "@nylorun/core/define";
 import type { RuntimeSection } from "@nylorun/core/contracts";
 import type { ModelProvider } from "../../src/core/provider.js";
+import type { CredentialProvider } from "../../src/gates/credential-provider.js";
 import { startHarnessListener, type HarnessListener } from "../../src/harness-api/ws-server.js";
 import type { HostAuthority } from "../../src/sandbox/join.js";
 import { podName } from "../../src/sandbox/pods/name.js";
@@ -32,6 +35,23 @@ let seed: string;
 const seedFiles = () => [{ path: "/workspace/seed", files: { "seed.txt": seed } }];
 
 const model: ModelProvider = async () => ({ output: [{ type: "text", text: "core" }] });
+/** Names GITHUB_TOKEN for the session of key `setup/keys` only, and NPM_TOKEN as one it can't use. */
+const credentialProvider: CredentialProvider = {
+  url: "http://provider.test",
+  async sessionVariables(_tenantId, sessionId) {
+    if (sessionId !== owner("setup/keys")) return { variables: [], unavailable: [] };
+    return {
+      variables: [
+        { name: "GITHUB_TOKEN", hosts: ["github.com"], header: "Authorization" },
+        { name: "REGION", hosts: ["region.test"], header: "Authorization" },
+      ],
+      unavailable: [{ name: "NPM_TOKEN", hosts: ["registry.npmjs.org"], header: "Authorization", reason: "needs_value" }],
+    };
+  },
+  async sessionCredential() {
+    return { status: "none" };
+  },
+};
 
 async function call(method: string, path: string, body?: unknown, key = APP) {
   const response = await fetch(`${runtime.url}${path}`, {
@@ -87,6 +107,7 @@ beforeAll(async () => {
     applicationKey: APP,
     vaultKek: KEK,
     modelProvider: model,
+    credentialProvider,
     pods: { client: fake, harnessImage: "nylorun-runtime:test" },
   });
   hosts = runtime.handle.hostAuthority!()!;
@@ -278,5 +299,70 @@ describe("a pod sandbox's setup and input files", { timeout: 90_000 }, () => {
     });
     await call("POST", `/v1/sessions/${owner(id)}/commands`, { type: "cancel", requestId: "c1", idempotencyKey: "c1" });
     await until("settled", async () => (await call("GET", `/v1/sessions/${owner(id)}`)).body, (body) => body.activeTurnId === null, 60_000);
+  });
+
+  it("gives setup commands the owner session's vault variables as stand-ins, under the sandbox's own", async () => {
+    const id = "setup/keys";
+    const { name } = await createPod(id, { setup: [{ command: "git clone https://github.com/acme/app" }] });
+    await call("PUT", `/v1/sessions/${owner(id)}/secrets/REGION`, { type: "environment_variable", value: "eu-west-1" });
+    const joined = await hosts.join({ sandboxId: sbx(id), podUid: fake.podUid(name)!, joinToken: fake.joinToken(name)! });
+    expect(joined.setup?.environment).toEqual({
+      GITHUB_TOKEN: "nylorun_managed",
+      NPM_TOKEN: "nylorun_managed",
+      // The sandbox's own value wins.
+      REGION: "eu-west-1",
+    });
+    // The stand-ins are not the setup: they don't change its hash.
+    const again = await hosts.setup(joined.hostToken);
+    expect(again.setup?.environment).toEqual(joined.setup?.environment);
+    expect(again.setup?.setupHash).toBe(joined.setup?.setupHash);
+  });
+
+  it("records a setup that ran on the owner session: its steps, or its failure from an older engine", async () => {
+    const id = "setup/events";
+    const { name } = await createPod(id, { setup: [{ command: "echo one" }, { command: "exit 5" }] });
+    const joined = await hosts.join({ sandboxId: sbx(id), podUid: fake.podUid(name)!, joinToken: fake.joinToken(name)! });
+    const setupEvents = async () =>
+      ((await call("GET", `/v1/sessions/${owner(id)}/items?limit=200`)).body.items as { type: string; payload: any }[]).filter(
+        (event) => event.type === "sandbox.setup_completed",
+      );
+    // An older engine's success says nothing ran: no event.
+    await hosts.reportSetup(joined.hostToken, { status: "ok" });
+    expect(await setupEvents()).toEqual([]);
+
+    const steps = [
+      { kind: "file", path: "/workspace/seed", durationMs: 4 },
+      { kind: "command", command: "echo one", cwd: "/workspace", exitCode: 0, durationMs: 12 },
+    ];
+    await hosts.reportSetup(joined.hostToken, { status: "ok", reason: "new_disk", durationMs: 20, steps });
+    expect(await setupEvents()).toMatchObject([{ payload: { status: "ok", reason: "new_disk", durationMs: 20, steps } }]);
+
+    const failed = [...steps, { kind: "command", command: "exit 5", cwd: "/workspace", exitCode: 5, durationMs: 3 }];
+    await hosts.reportSetup(joined.hostToken, {
+      status: "failed",
+      index: 1,
+      exitCode: 5,
+      output: "nope\n",
+      reason: "setup_changed",
+      durationMs: 25,
+      steps: failed,
+    });
+    const recorded = await setupEvents();
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]!.payload).toEqual({
+      status: "failed",
+      reason: "setup_changed",
+      durationMs: 25,
+      steps: failed,
+      failedStep: 2,
+      output: "nope\n",
+    });
+    // The sandbox's own record is as before.
+    const events = (await call("GET", `${path(id)}/events`)).body.events as { type: string; payload: any }[];
+    expect(events.at(-1)).toMatchObject({ type: "sandbox.failed", payload: { setup: { index: 1, exitCode: 5 } } });
+
+    // An older engine's failure, with no steps, is still recorded.
+    await hosts.reportSetup(joined.hostToken, { status: "failed", index: 0, exitCode: 1, output: "old\n" });
+    expect((await setupEvents()).at(-1)!.payload).toEqual({ status: "failed", output: "old\n" });
   });
 });

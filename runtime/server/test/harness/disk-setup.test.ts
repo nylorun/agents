@@ -77,7 +77,19 @@ describe("prepareDisk", () => {
       recipeVersion: 2,
       status: "ok",
     });
-    expect(fake.reports).toEqual([{ status: "ok" }]);
+    // Each step that ran, timed, for the session's setup event.
+    expect(fake.reports).toEqual([
+      {
+        status: "ok",
+        reason: "new_disk",
+        durationMs: expect.any(Number),
+        steps: [
+          { kind: "file", path: join(work, "seed.txt"), durationMs: expect.any(Number) },
+          { kind: "file", path: join(work, "tree"), durationMs: expect.any(Number) },
+          { kind: "command", command: setup.commands[0]!.command, cwd: work, exitCode: 0, durationMs: expect.any(Number) },
+        ],
+      },
+    ]);
 
     // The same volume: nothing runs again.
     await rm(join(work, "all.txt"));
@@ -142,9 +154,15 @@ describe("prepareDisk", () => {
       logger,
       pollMs: 10,
     });
-    expect(fake.reports[0]).toMatchObject({ status: "failed", index: 0, exitCode: 3 });
+    expect(fake.reports[0]).toMatchObject({
+      status: "failed",
+      index: 0,
+      exitCode: 3,
+      reason: "new_disk",
+      steps: [{ kind: "command", command: "echo partial; exit 3", cwd: work, exitCode: 3 }],
+    });
     expect(fake.reports[0]!.output).toContain("partial");
-    expect(fake.reports[1]).toEqual({ status: "ok" });
+    expect(fake.reports[1]).toMatchObject({ status: "ok", steps: [{ kind: "command", command: "echo fixed > ok.txt", exitCode: 0 }] });
     expect(await readFile(join(work, "ok.txt"), "utf8")).toBe("fixed\n");
     expect(JSON.parse(await readFile(join(root, "setup.json"), "utf8")).recipeVersion).toBe(2);
   });
@@ -178,7 +196,9 @@ describe("prepareDisk", () => {
     written = true;
     await done;
     expect(await readFile(join(work, "seen.txt"), "utf8")).toBe("from the source\n");
-    expect(fake.reports).toEqual([{ status: "ok" }]);
+    expect(fake.reports).toEqual([
+      expect.objectContaining({ status: "ok", reason: "forked", steps: [expect.objectContaining({ command: "cat carried.txt > seen.txt" })] }),
+    ]);
     expect(JSON.parse(await readFile(join(root, "setup.json"), "utf8"))).toMatchObject({ volumeId: "vol-2", status: "ok" });
   });
 

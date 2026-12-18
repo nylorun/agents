@@ -21,8 +21,11 @@
  */
 import {
   ENVIRONMENT_SETUP_TIMEOUT_DEFAULT,
+  SetupStepSchema,
   type EnvironmentRecipe,
+  type EventPayload,
   type FolderManifest,
+  type SetupStep,
 } from "@nylorun/core/contracts";
 import { createHash } from "node:crypto";
 import { parseSandboxDuration } from "@nylorun/core/define";
@@ -34,6 +37,7 @@ import type { Environment, Tx } from "../store/types.js";
 import type { TenantContext } from "../tenant/context.js";
 import { SETUP_FAILED } from "./pods/lifecycle.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
+import { withSessionStandIns } from "./session-variables.js";
 
 export { SETUP_FAILED };
 
@@ -77,6 +81,25 @@ export async function setupPlanOf(
   };
 }
 
+/**
+ * `setup` with the owner session's vault variables as stand-ins, under the ones it sets, so a
+ * setup command can use a session's key as a turn's commands can. Asked outside a transaction
+ * (the provider may answer over HTTP), and not part of `setupHash`: a key's value or its vault
+ * changing doesn't run setup again.
+ */
+export async function withSessionSetupVariables(
+  ctx: TenantContext,
+  sessionId: string | undefined,
+  setup: SetupPlan,
+): Promise<SetupPlan> {
+  const environment = await withSessionStandIns(ctx, sessionId, setup.environment);
+  return environment === setup.environment ? setup : { ...setup, environment };
+}
+
+/** Why a disk's setup ran: a new disk, a changed setup, or a fork onto other setup. */
+export type SetupReason = "new_disk" | "setup_changed" | "forked";
+const SETUP_REASONS: readonly string[] = ["new_disk", "setup_changed", "forked"];
+
 /** What the engine reports after running a setup. */
 export interface SetupReport {
   readonly status: "ok" | "failed";
@@ -85,7 +108,18 @@ export interface SetupReport {
   readonly exitCode?: number;
   /** The end of the failed command's output, or why an input file could not be copied. */
   readonly output?: string;
+  /**
+   * The steps that ran, in order, the failed one last; with `reason` and `durationMs`. An engine
+   * from before the session's setup event reports none, and a success without them records
+   * no event (nothing says it ran).
+   */
+  readonly steps?: readonly SetupStep[];
+  readonly reason?: SetupReason;
+  readonly durationMs?: number;
 }
+
+/** The most steps a report may list: more than any recipe holds. */
+const MAX_REPORT_STEPS = 1000;
 
 export function parseSetupReport(value: unknown): SetupReport | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -94,20 +128,63 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
   const index = typeof report.index === "number" && Number.isInteger(report.index) ? report.index : undefined;
   const exitCode = typeof report.exitCode === "number" && Number.isInteger(report.exitCode) ? report.exitCode : undefined;
   const output = typeof report.output === "string" ? report.output : undefined;
+  const steps =
+    Array.isArray(report.steps) && report.steps.length <= MAX_REPORT_STEPS
+      ? report.steps.map((step) => SetupStepSchema.safeParse(step)).every((parsed) => parsed.success)
+        ? (report.steps as SetupStep[])
+        : undefined
+      : undefined;
+  const reason = typeof report.reason === "string" && SETUP_REASONS.includes(report.reason) ? (report.reason as SetupReason) : undefined;
+  const durationMs =
+    typeof report.durationMs === "number" && Number.isFinite(report.durationMs) && report.durationMs >= 0 ? report.durationMs : undefined;
   return {
     status: report.status,
     ...(index === undefined ? {} : { index }),
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(output === undefined ? {} : { output }),
+    ...(steps === undefined ? {} : { steps }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(durationMs === undefined ? {} : { durationMs }),
   };
+}
+
+/** Why setup runs on a disk whose marker is `marker` (absent, or another setup's hash). */
+export function setupReasonOf(marker: { readonly volumeId?: string; readonly setupHash?: string } | undefined, volumeId: string | undefined): SetupReason {
+  return marker && marker.volumeId === volumeId ? "setup_changed" : "new_disk";
+}
+
+/**
+ * The `sandbox.setup_completed` payload of `report`: each step's command cut to
+ * `commandChars`, the output to `outputChars`, and the steps left out when the whole would pass
+ * `maxBytes` (the Tenant's record entry limit), so the event is never refused for its size.
+ */
+export function setupCompletedPayload(
+  report: SetupReport,
+  limits: { readonly commandChars: number; readonly outputChars: number; readonly maxBytes: number },
+): EventPayload<"sandbox.setup_completed"> {
+  const steps = report.steps?.map((step) =>
+    step.kind === "command" ? { ...step, command: step.command.slice(0, limits.commandChars) } : step,
+  );
+  const failedStep = report.status === "failed" && steps && steps.length > 0 ? steps.length - 1 : undefined;
+  const output = report.status === "failed" && report.output !== undefined ? report.output.slice(-limits.outputChars) : undefined;
+  const base = {
+    status: report.status,
+    ...(report.reason === undefined ? {} : { reason: report.reason }),
+    ...(report.durationMs === undefined ? {} : { durationMs: Math.round(report.durationMs) }),
+    ...(output === undefined ? {} : { output }),
+  };
+  const full = { ...base, ...(steps === undefined ? {} : { steps }), ...(failedStep === undefined ? {} : { failedStep }) };
+  // Leave room for the envelope around the payload.
+  return Buffer.byteLength(JSON.stringify(full)) <= limits.maxBytes - 1024 ? full : base;
 }
 
 /**
  * Records a failed setup on Environment `id` held at host epoch `epoch` (the reporting engine's):
  * the pod is `failed` with a reason that starts `setup:`, and `agent.failed` says which
  * command failed and how, with the end of its output (the Tenant's `setupOutputChars`; the reason
- * quotes `setupReasonChars` of it and `setupCommandExcerptChars` of the command). A report
- * from an older host, or a success, changes nothing.
+ * quotes `setupReasonChars` of it and `setupCommandExcerptChars` of the command). Either way the
+ * owner session gets `sandbox.setup_completed`. A report from an older host changes nothing, and a
+ * success changes nothing else.
  */
 export async function recordSetup(
   ctx: TenantContext,
@@ -119,6 +196,7 @@ export async function recordSetup(
     const environment = await t.environment(id, { lock: true });
     const pod = environment?.pod;
     if (!environment || !pod || pod.hostEpoch !== epoch || pod.desired !== "running") return;
+    await recordSetupEvent(t, environment, report);
     if (report.status === "ok") {
       // A fork's setup ran on its written disk: its turns may start.
       if (environment.diskSeed?.setup && environment.diskSeed.written)
@@ -148,6 +226,26 @@ export async function recordSetup(
 }
 
 /**
+ * `sandbox.setup_completed` on the session that owns sandbox `environment` (protocol 21), on its
+ * running turn if it has one: for a failure, and for a success that lists the steps that ran. A
+ * sandbox no session owns (a protocol 19–20 workspace, an Agent's) records none: its stream's
+ * `sandbox.failed` stays its record of a failure.
+ */
+async function recordSetupEvent(t: Tx, environment: Environment, report: SetupReport): Promise<void> {
+  if (!environment.sessionId) return;
+  if (report.status === "ok" && report.steps === undefined) return;
+  const session = await t.get<{ readonly activeTurnId?: string | null }>("sessions", environment.sessionId);
+  if (!session) return;
+  const { setupOutputChars, setupCommandExcerptChars, recordEntryBytes } = await readRuntimeLimits(t);
+  const payload = setupCompletedPayload(report, {
+    commandChars: setupCommandExcerptChars,
+    outputChars: setupOutputChars,
+    maxBytes: recordEntryBytes,
+  });
+  await t.event(environment.sessionId, session.activeTurnId ?? null, "sandbox.setup_completed", payload);
+}
+
+/**
  * Whether the engine of `id` should run its setup (again): the pod is no longer `failed`, and
  * the disk version a fork starts from is written.
  */
@@ -155,15 +253,17 @@ export async function setupState(
   ctx: TenantContext,
   id: string,
 ): Promise<{ retry: boolean; setup?: SetupPlan }> {
-  return ctx.store.tx(async (t) => {
+  const state = await ctx.store.tx(async (t) => {
     const environment = await t.environment(id);
     const pod = environment?.pod;
-    if (!environment || !pod) return { retry: false };
-    if (pod.observed === "failed") return { retry: false };
-    if (environment.diskSeed && !environment.diskSeed.written) return { retry: false };
-    const setup = await setupPlanOf(ctx, t, environment);
-    return { retry: true, ...(setup ? { setup } : {}) };
+    if (!environment || !pod) return undefined;
+    if (pod.observed === "failed") return undefined;
+    if (environment.diskSeed && !environment.diskSeed.written) return undefined;
+    return { sessionId: environment.sessionId, setup: await setupPlanOf(ctx, t, environment) };
   });
+  if (!state) return { retry: false };
+  if (!state.setup) return { retry: true };
+  return { retry: true, setup: await withSessionSetupVariables(ctx, state.sessionId, state.setup) };
 }
 
 /** One input file's bytes, or a folder's listing (`path` absent). */

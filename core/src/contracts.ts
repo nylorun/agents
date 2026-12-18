@@ -4474,6 +4474,38 @@ export const EnvironmentExecPayloadSchema = z
     durationMs: z.number().nonnegative(),
   })
   .passthrough();
+/** One step of a sandbox's setup: an input file copied into place, or a command run. */
+export const SetupStepSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("file"), path: z.string(), durationMs: z.number().nonnegative() }).passthrough(),
+  z
+    .object({
+      kind: z.literal("command"),
+      command: z.string(),
+      cwd: z.string(),
+      exitCode: z.number().int().optional(),
+      durationMs: z.number().nonnegative(),
+    })
+    .passthrough(),
+]);
+export type SetupStep = z.infer<typeof SetupStepSchema>;
+/**
+ * `sandbox.setup_completed`: the session's sandbox ran its setup (its input files, then its
+ * commands) on a new disk (`new_disk`), again because the agent version's setup changed
+ * (`setup_changed`), or on a disk forked from a disk version onto other setup (`forked`). A
+ * resume that finds the setup done records none. `steps` are those that ran, in order; on a
+ * failure `failedStep` indexes the step that failed (absent when an engine too old to list its
+ * steps reported it) and `output` holds the end of its output.
+ */
+export const SandboxSetupCompletedPayloadSchema = z
+  .object({
+    status: z.enum(["ok", "failed"]),
+    reason: z.enum(["new_disk", "setup_changed", "forked"]).optional(),
+    durationMs: z.number().nonnegative().optional(),
+    steps: z.array(SetupStepSchema).optional(),
+    failedStep: z.number().int().nonnegative().optional(),
+    output: z.string().optional(),
+  })
+  .passthrough();
 /** `flow.stage_started`: a workflow tool node started. */
 export const NodeStartedPayloadSchema = z
   .object({
@@ -4820,6 +4852,7 @@ export const EVENT_CATALOG = {
   "sandbox.running": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "sandbox.stopped": { payload: EnvironmentStatePayloadSchema, source: "loop", version: 1, layer: "runtime" },
   "sandbox.command_completed": { payload: EnvironmentExecPayloadSchema, source: "loop", version: 1, layer: "runtime" },
+  "sandbox.setup_completed": { payload: SandboxSetupCompletedPayloadSchema, source: "api", version: 1, layer: "runtime" },
   "egress.request": { payload: EgressRequestPayloadSchema, source: "egress-gate", version: 1, layer: "runtime" },
   "credential.missing": {
     payload: CredentialMissingPayloadSchema,

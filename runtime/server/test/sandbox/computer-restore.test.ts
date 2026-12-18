@@ -4,6 +4,8 @@
  * `computer.open` answered. A restore gives the computer a new volume and a new pod name
  * (`-g0` → `-g1`); the next `bash` of the same session must reach the new volume, not the last
  * one, which the gateway here still serves (as Substrate may, until the old actor is deleted).
+ * A computer's setup runs once per disk, as `computer.open` answers, and is a
+ * `sandbox.setup_completed` event in the session's turn.
  */
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync } from "node:fs";
@@ -225,5 +227,43 @@ describe("a computer stopped between turns", { timeout: 90_000 }, () => {
     expect(await turn("stop-s1")).toBe("completed");
     expect(printed).toContain("one");
     expect((await view(id)).compute.pod.desired).toBe("running");
+  });
+});
+
+describe("a computer's setup", { timeout: 90_000 }, () => {
+  it("runs once per disk, recorded on its session's turn with each step; a resume records nothing", async () => {
+    const id = "setup-s1";
+    await saveManifest(
+      runtime.url,
+      headers,
+      manifestOf(bot, { name: "setup-one", runtime: { kind: "pod", setup: [{ command: "echo set > made.txt" }] } }),
+    );
+    const opened = await call("PUT", "/v1/sessions/setup-s1", { requestId: "open-setup-s1", agent: "setup-one", ownerUserId: "app:ada" });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    const setups = async () =>
+      ((await call("GET", "/v1/sessions/setup-s1/items?limit=200")).body.items as { type: string; turnId?: string | null; payload: any }[]).filter(
+        (event) => event.type === "sandbox.setup_completed",
+      );
+
+    command = "cat made.txt";
+    expect(await turn("setup-s1")).toBe("completed");
+    expect(printed).toContain("set");
+    const [first, ...rest] = await setups();
+    expect(rest).toEqual([]);
+    expect(first!.payload).toEqual({
+      status: "ok",
+      reason: "new_disk",
+      durationMs: expect.any(Number),
+      steps: [{ kind: "command", command: "echo set > made.txt", cwd: "/workspace", exitCode: 0, durationMs: expect.any(Number) }],
+    });
+    expect(first!.turnId).toEqual(expect.any(String));
+
+    // The same disk, stopped and woken: its marker matches, nothing runs or is recorded.
+    const stopped = await call("POST", `${path(id)}/stop`);
+    expect(stopped.status, JSON.stringify(stopped.body)).toBeLessThan(300);
+    await until("suspended", () => view(id), (body) => body.compute.pod.observed === "suspended");
+    command = "true";
+    expect(await turn("setup-s1")).toBe("completed");
+    expect(await setups()).toHaveLength(1);
   });
 });
