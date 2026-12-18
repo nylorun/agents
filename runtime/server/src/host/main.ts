@@ -44,6 +44,7 @@ import { createPgoutputSource } from "../adapters/replication/pgoutput.js";
 import { assertLogicalReplication } from "../store/postgres/connect.js";
 import { createStreamRelay, type StreamRelay } from "../streams/relay/core.js";
 import { createPostgresRecordReader, createPostgresTurnMessages } from "../store/postgres/record.js";
+import { postgresSessionAgent } from "../store/postgres/session-agent.js";
 import { createPostgresSessionStore } from "../store/postgres/store.js";
 import { createTraceProjector, TRACE_SLOT, type TraceProjector } from "../traces/projector.js";
 import { createOtlpPoster } from "../traces/otlp.js";
@@ -245,7 +246,7 @@ async function runGates(stack: StackConfig): Promise<void> {
   const servers: { close(): Promise<void> }[] = [];
   // One client for the gates and egress-gate: they share its kept answers.
   const credentialProvider = stack.credentialProvider
-    ? createCredentialProvider(stack.credentialProvider, { logger })
+    ? createCredentialProvider(stack.credentialProvider, { logger, sessionAgent: postgresSessionAgent(database) })
     : undefined;
   try {
     if (stack.gates) {
@@ -495,7 +496,7 @@ export async function main(): Promise<void> {
     : undefined;
   // The outside credential provider: each pod Agent segment's variables it names.
   const credentialProvider = stack.credentialProvider
-    ? createCredentialProvider(stack.credentialProvider, { logger })
+    ? createCredentialProvider(stack.credentialProvider, { logger, sessionAgent: postgresSessionAgent(database) })
     : undefined;
   const tenantSettings = stack.tenant ?? { name: "default" };
   const openRuntime = (hosted: boolean): OpenTenantRuntime => (tenantConfig, opened) =>

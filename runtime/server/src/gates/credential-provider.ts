@@ -31,7 +31,7 @@
  *
  * With `NYLORUN_CREDENTIAL_PROVIDER_SESSIONS=on` (Host feature `session-credentials`), two more
  * calls ask for one session's credentials, whoever owns it:
- * - `POST <url>/v1/session/variables` `{ tenantId, sessionId }` →
+ * - `POST <url>/v1/session/variables` `{ tenantId, sessionId, agent? }` →
  *   `{ variables: { name, hosts, header?, format? }[], unavailable?: { name, hosts, header?, reason,
  *   vault? }[] }`: the variables the session's sandbox sees, each set to the stand-in
  *   `nylorun_managed`, and the hosts egress may set its value on (in `header`, `Authorization`
@@ -43,7 +43,7 @@
  *   request that sends that stand-in to one of its hosts (`credential.missing`). An entry with
  *   another `reason`, or a name `variables` holds, is dropped; a `vault` that is not a short name
  *   is left out. Names, hosts and header only: never a value;
- * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, target }`, where `target` is
+ * - `POST <url>/v1/session/credential` `{ tenantId, sessionId, agent?, target }`, where `target` is
  *   `{ kind: "mcp", url }`, `{ kind: "model", provider }` or `{ kind: "variable", name, host,
  *   header? }` (`header`: the request carried the stand-in in that header, not the variable's own,
  *   so the value is for it: `Bearer {value}` in `authorization`, the bare value in any other) →
@@ -52,6 +52,10 @@
  *   `reason` (`none`, `needs_sign_in` or `needs_value`) and `vault` say why, passed on as they are
  *   to the session's events (`credential.missing`, `tool.completed` `error.credential`); either is
  *   dropped when it is not one of those, or not a short name.
+ * `agent` is `{ name, version }`, the agent manifest the session pinned, when the Host can read it
+ * (`sessionAgent`): a provider can then answer with the agent's own credentials for a session it
+ * never saw opened, such as one an agent's A2A, MCP or AG-UI endpoint started. A provider that
+ * doesn't read it ignores it; a failed read leaves it out and is logged.
  * Their answers are kept per Tenant, session and target for `credentialProvider.sessionCacheMs`
  * (30 s), or until `expiresAt` when that comes first, in at most `cacheEntries` entries (the least
  * recently used go first); concurrent asks for one entry share one call; a failure is kept for
@@ -66,6 +70,7 @@
  */
 import { CREDENTIAL_MISSING_REASONS, ENVIRONMENT_SECRET_SENTINEL, type CredentialMissingReason } from "@nylorun/core/contracts";
 import { isSandboxHostPattern } from "@nylorun/core/define";
+import type { SessionAgent, SessionAgentOf } from "../store/postgres/session-agent.js";
 import type { Logger } from "../tenant/types.js";
 import { hostTuning } from "../tuning.js";
 
@@ -224,6 +229,8 @@ export function createCredentialProvider(
     readonly logger: Logger;
     /** Tests replace the HTTP client. */
     readonly fetch?: typeof fetch;
+    /** The agent a session runs, sent with each session call when known. */
+    readonly sessionAgent?: SessionAgentOf;
   },
 ): CredentialProvider {
   const url = settings.url.replace(/\/+$/, "");
@@ -367,6 +374,20 @@ export function createCredentialProvider(
     return asked;
   }
 
+  /** What names a session to the provider: its Tenant, its id and, when known, its agent. */
+  async function sessionOf(tenantId: string, sessionId: string): Promise<Record<string, unknown>> {
+    let agent: SessionAgent | undefined;
+    try {
+      agent = await options.sessionAgent?.(tenantId, sessionId);
+    } catch (error) {
+      logger.warn("credential_provider_session_agent_failed", {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return { tenantId, sessionId, ...(agent ? { agent: { name: agent.name, version: agent.version } } : {}) };
+  }
+
   const sessionKey = (kind: string, tenantId: string, sessionId: string, target?: SessionCredentialTarget) =>
     JSON.stringify([kind, tenantId, sessionId, ...(target ? [targetKey(target)] : [])]);
 
@@ -377,7 +398,7 @@ export function createCredentialProvider(
       logFailure(call, reason, { sessionId, ...fields });
       return { value: { variables: [], unavailable: [] }, ttl: tuning.retryMs };
     };
-    const answer = await post(call, { tenantId, sessionId });
+    const answer = await post(call, await sessionOf(tenantId, sessionId));
     if ("failed" in answer) return failed(answer.failed, answer.fields);
     if (answer.status < 200 || answer.status > 299) return failed("status", { status: answer.status });
     const body = answer.body as Record<string, unknown> | null | undefined;
@@ -397,7 +418,7 @@ export function createCredentialProvider(
       logFailure(call, reason, { sessionId, kind: target.kind, ...fields });
       return { value: { status: "unavailable" as const, reason }, ttl: tuning.retryMs };
     };
-    const answer = await post(call, { tenantId, sessionId, target });
+    const answer = await post(call, { ...(await sessionOf(tenantId, sessionId)), target });
     if ("failed" in answer) return failed(answer.failed, answer.fields);
     const body = answer.body as Record<string, unknown> | null | undefined;
     // Only the provider's own `not_found` means none: a route that isn't there is a failure.

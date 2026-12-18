@@ -30,6 +30,7 @@ import { journalCheck } from "../gates/journal.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { probeDatabase } from "../infra/database.js";
 import type { PostgresClient } from "../store/postgres/connect.js";
+import { postgresSessionAgent } from "../store/postgres/session-agent.js";
 import type { Logger } from "../tenant/types.js";
 import { bindListener, headerValue, isAllowedRequestHost, sendRejected } from "./http.js";
 import type { EgressConfig, GatesConfig } from "./stack-config.js";
@@ -277,7 +278,10 @@ export async function startEgress(options: StartEgressOptions): Promise<EgressGa
       ? undefined
       : "forwardUrl" in options.credentialProvider
         ? options.credentialProvider
-        : createCredentialProvider(options.credentialProvider, { logger: options.logger });
+        : createCredentialProvider(options.credentialProvider, {
+            logger: options.logger,
+            ...(database ? { sessionAgent: postgresSessionAgent(database) } : {}),
+          });
   vaults ??= createTenantVaults({
     sql: database!,
     hostRoot: options.hostRoot!,
