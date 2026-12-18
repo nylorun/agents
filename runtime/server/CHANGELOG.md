@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.85.2-beta
+
+### Patch Changes
+
+- f5bdffd: Setup steps added to a session whose computer is suspended (`POST /v1/sessions/{id}/sandbox/steps`) now run at once, waking the computer. Before, they waited for the computer's next fresh open, which a resume for the next turn doesn't do, so a step added to an idle sandbox could wait indefinitely.
+
 ## 0.85.1-beta
 
 ### Patch Changes
