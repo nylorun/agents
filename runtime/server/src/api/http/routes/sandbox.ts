@@ -8,6 +8,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import {
+  AddSandboxStepsRequestSchema,
   PatchSandboxRequestSchema,
   RestoreSandboxRequestSchema,
   SANDBOX_EVENT_TYPES,
@@ -20,6 +21,7 @@ import {
   snapshotEnvironment,
 } from "../../../artifacts/disk.js";
 import {
+  AddSandboxStepsRequest,
   AgentSecretView,
   DeletedResponse,
   ListAgentSecretsResponse,
@@ -37,7 +39,7 @@ import { asSandboxEvent, storedTypesOf } from "../../../record/index.js";
 import { fail } from "../../../tenant/http.js";
 import { resetAgent, secretRequestFor, stopAgent, vaultActorOf } from "../../../tenant/agents.js";
 import { readRuntimeLimits } from "../../../tenant/runtime-limits.js";
-import { getSandbox, patchSandbox, sandboxOwnerOf, sessionSandbox } from "../../../tenant/sandboxes.js";
+import { addSandboxSteps, getSandbox, patchSandbox, sandboxOwnerOf, sessionSandbox } from "../../../tenant/sandboxes.js";
 import type { AuthScope, TenantContext } from "../../../tenant/context.js";
 import type { TenantEnv } from "../app.js";
 import { readJson } from "../body.js";
@@ -118,6 +120,35 @@ export function sandboxRoutes(api: OpenAPIHono<TenantEnv>): void {
     async (c) => {
       const body = PatchSandboxRequestSchema.parse(await readJson(c));
       return jsonResponse(200, await patchSandbox(c.env.tenant, c.req.param("sessionId") ?? "", body, c.get("scope")));
+    },
+  );
+
+  tenantRoute(
+    api,
+    SANDBOX,
+    {
+      method: "post",
+      path: "/v1/sessions/{sessionId}/sandbox/steps",
+      tags: [TAG],
+      summary: "Add setup steps to a session's sandbox",
+      description:
+        "Adds setup steps (Host feature `session-setup-steps`): commands, or input files by hash, after the session's own steps (`steps`). Each runs once on each disk, tracked by its `id`: a running computer runs the new ones now, a stopped one at its next start, before the agent version's setup commands. A step whose `id` is already there is left as it is when it is the same, and refused when it differs (`step_conflict`). A step that fails records `sandbox.setup_completed` with its `id` and stays to run again; added while the computer runs, its failure doesn't stop the sandbox. At most the Runtime limit `sessionSetupSteps` per sandbox. Only the session that owns the sandbox adds steps.",
+      request: {
+        params: sessionPath,
+        body: { required: true, content: { "application/json": { schema: AddSandboxStepsRequest } } },
+      },
+      responses: {
+        202: json(SandboxView, "The sandbox, with its steps"),
+        400: { description: "A step the Runtime limits refuse, or files it doesn't hold (`invalid_request`)" },
+        409: {
+          description:
+            "A step with the same `id` that differs (`step_conflict`), or the session runs on another session's sandbox (`request_rejected`)",
+        },
+      },
+    },
+    async (c) => {
+      const body = AddSandboxStepsRequestSchema.parse(await readJson(c));
+      return jsonResponse(202, await addSandboxSteps(c.env.tenant, c.req.param("sessionId") ?? "", body, c.get("scope")));
     },
   );
 

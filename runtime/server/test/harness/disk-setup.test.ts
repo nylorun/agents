@@ -230,3 +230,78 @@ describe("prepareDisk", () => {
     await expect(readFile(join(root, "escape.txt"), "utf8")).rejects.toThrow();
   });
 });
+
+describe("prepareDisk with a session's setup steps", () => {
+  it("runs each step once per volume, after the files and before the commands, by id and hash", async () => {
+    const work = join(root, "workspace");
+    const stop = new AbortController();
+    const stepFiles = {
+      reports: [] as DiskSetupReport[],
+      async setupState() {
+        return { retry: false };
+      },
+      async reportSetup(report: DiskSetupReport) {
+        this.reports.push(report);
+        // A failure waits for core to ask again: stop there.
+        if (report.status === "failed") stop.abort();
+      },
+      async setupFile(index: number | `s${number}`, path?: string) {
+        if (index === "s1" && path === undefined)
+          return Response.json({ entries: [{ path: "c.txt", size: 2 }] }, { headers: { "x-nylorun-artifact-kind": "folder" } });
+        if (index === "s1" && path === "c.txt") return new Response("c\n");
+        return new Response("", { status: 404 });
+      },
+    };
+    const plan = (recipeHash: string, steps: DiskSetup["steps"]): DiskSetup => ({
+      recipeVersion: 1,
+      setupHash: recipeHash,
+      files: [],
+      commands: [{ command: "echo recipe >> order.txt", cwd: work, timeoutMs: 10_000 }],
+      environment: {},
+      steps,
+    });
+    const clone = { id: "git:repo", hash: "1".repeat(64), index: 0, command: "echo step >> order.txt", cwd: work, timeoutMs: 10_000 };
+    const data = { id: "data", hash: "2".repeat(64), index: 1, path: join(work, "data") };
+    const run = (setup: DiskSetup) =>
+      prepareDisk({
+        host: { ...stepFiles, setup },
+        exec,
+        volumeFile: join(root, "volume-id"),
+        markerFile: join(root, "setup.json"),
+        logger,
+        pollMs: 10,
+        signal: stop.signal,
+      });
+
+    await run(plan("a".repeat(64), [clone, data]));
+    expect(await readFile(join(work, "order.txt"), "utf8")).toBe("step\nrecipe\n");
+    expect(await readFile(join(work, "data", "c.txt"), "utf8")).toBe("c\n");
+    expect(stepFiles.reports[0]!.steps!.map((step) => ("id" in step ? step.id : step.kind))).toEqual(["git:repo", "data", "command"]);
+    expect(JSON.parse(await readFile(join(root, "setup.json"), "utf8"))).toMatchObject({
+      status: "ok",
+      steps: { "git:repo": clone.hash, data: data.hash },
+    });
+
+    // A new version's setup on the same volume: the steps don't run again.
+    await run(plan("b".repeat(64), [clone, data]));
+    expect(await readFile(join(work, "order.txt"), "utf8")).toBe("step\nrecipe\nrecipe\n");
+    expect(stepFiles.reports[1]!.reason).toBe("setup_changed");
+
+    // A step added since: only it runs, with reason `added`.
+    const more = { id: "more", hash: "3".repeat(64), index: 2, command: "echo more >> order.txt", cwd: work, timeoutMs: 10_000 };
+    await run(plan("b".repeat(64), [clone, data, more]));
+    expect(await readFile(join(work, "order.txt"), "utf8")).toBe("step\nrecipe\nrecipe\nmore\n");
+    expect(stepFiles.reports[2]).toMatchObject({ status: "ok", reason: "added", steps: [{ id: "more" }] });
+
+    // A step that fails on a new volume: the marker keeps the steps that ran, the setup pending.
+    await writeFile(join(root, "volume-id"), "vol-2\n");
+    const bad = { id: "bad", hash: "4".repeat(64), index: 3, command: "exit 3", cwd: work, timeoutMs: 10_000 };
+    await run(plan("b".repeat(64), [clone, bad]));
+    expect(stepFiles.reports[3]).toMatchObject({ status: "failed", step: "bad", exitCode: 3, reason: "new_disk" });
+    expect(JSON.parse(await readFile(join(root, "setup.json"), "utf8"))).toMatchObject({
+      volumeId: "vol-2",
+      status: "pending",
+      steps: { "git:repo": clone.hash },
+    });
+  });
+});

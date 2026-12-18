@@ -267,3 +267,79 @@ describe("a computer's setup", { timeout: 90_000 }, () => {
     expect(await setups()).toHaveLength(1);
   });
 });
+
+describe("a session's setup steps", { timeout: 90_000 }, () => {
+  it("run before the version's setup, once per disk; added ones run at once on a running computer", async () => {
+    const id = "steps-s1";
+    await saveManifest(
+      runtime.url,
+      headers,
+      manifestOf(bot, { name: "steps-one", runtime: { kind: "pod", setup: [{ command: "echo recipe >> order.txt" }] } }),
+    );
+    const opened = await call("PUT", `/v1/sessions/${id}`, {
+      requestId: "open-steps-s1",
+      agent: "steps-one",
+      ownerUserId: "app:ada",
+      steps: [{ id: "git:repo", command: "echo step >> order.txt" }],
+    });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+    const setups = async () =>
+      ((await call("GET", `/v1/sessions/${id}/items?limit=200`)).body.items as { type: string; payload: any }[])
+        .filter((event) => event.type === "sandbox.setup_completed")
+        .map((event) => event.payload);
+
+    command = "cat order.txt";
+    expect(await turn(id)).toBe("completed");
+    expect(printed).toMatch(/step\\+nrecipe/);
+    expect(await setups()).toEqual([
+      {
+        status: "ok",
+        reason: "new_disk",
+        durationMs: expect.any(Number),
+        steps: [
+          { kind: "command", id: "git:repo", command: "echo step >> order.txt", cwd: "/workspace", exitCode: 0, durationMs: expect.any(Number) },
+          { kind: "command", command: "echo recipe >> order.txt", cwd: "/workspace", exitCode: 0, durationMs: expect.any(Number) },
+        ],
+      },
+    ]);
+    expect((await view(id)).steps).toEqual([{ id: "git:repo", command: "echo step >> order.txt" }]);
+
+    // Added while the computer runs: only the new step runs, now.
+    const added = await call("POST", `${path(id)}/steps`, { steps: [{ id: "two", command: "echo two >> order.txt" }] });
+    expect(added.status, JSON.stringify(added.body)).toBe(202);
+    expect(added.body.steps).toHaveLength(2);
+    const live = await until("the added step ran", setups, (events) => events.length === 2);
+    expect(live[1]).toEqual({
+      status: "ok",
+      reason: "added",
+      durationMs: expect.any(Number),
+      steps: [{ kind: "command", id: "two", command: "echo two >> order.txt", cwd: "/workspace", exitCode: 0, durationMs: expect.any(Number) }],
+    });
+
+    // The same step again is a no-op; the same id with other content is refused.
+    expect((await call("POST", `${path(id)}/steps`, { steps: [{ id: "two", command: "echo two >> order.txt" }] })).status).toBe(202);
+    const conflict = await call("POST", `${path(id)}/steps`, { steps: [{ id: "two", command: "echo other" }] });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe("step_conflict");
+    const missing = await call("POST", `${path(id)}/steps`, {
+      steps: [{ id: "data", files: { path: "/workspace/data", files: { "a.txt": `sha256:${"0".repeat(64)}` } } }],
+    });
+    expect(missing.status, JSON.stringify(missing.body)).toBe(400);
+
+    // Stopped and woken: the disk's marker holds every step, so nothing runs again.
+    const stopped = await call("POST", `${path(id)}/stop`);
+    expect(stopped.status, JSON.stringify(stopped.body)).toBeLessThan(300);
+    await until("suspended", () => view(id), (body) => body.compute.pod.observed === "suspended");
+    expect(await turn(id)).toBe("completed");
+    expect(printed).toMatch(/step\\+nrecipe\\+ntwo/);
+    expect(await setups()).toHaveLength(2);
+
+    // A live step that fails is its event alone: the sandbox stays usable.
+    expect((await call("POST", `${path(id)}/steps`, { steps: [{ id: "bad", command: "echo nope; exit 3" }] })).status).toBe(202);
+    const failed = await until("the failed step is recorded", setups, (events) => events.length === 3);
+    expect(failed[2]).toMatchObject({ status: "failed", reason: "added", failedStep: 0, output: expect.stringContaining("nope") });
+    expect(failed[2].steps[0]).toMatchObject({ id: "bad", exitCode: 3 });
+    command = "true";
+    expect(await turn(id)).toBe("completed");
+  });
+});

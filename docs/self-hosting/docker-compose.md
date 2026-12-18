@@ -941,6 +941,7 @@ What only the Runtime checks:
 | `secretValueChars` | The value of an `environment_secret` or `environment_variable`, checked when it is written | 8,192 characters | One request body |
 | `secretHosts` | Hosts one `environment_secret` may be sent to (`allowedHosts`), in a write or a slot | 32 | One request body |
 | `setupCommandChars` | One setup command | 4,096 characters | 43,690: one argument of `/bin/sh -c`, which Linux takes up to 128 KiB (`MAX_ARG_STRLEN`), at 3 UTF-8 bytes a character |
+| `sessionSetupSteps` | Setup steps of its own one session's sandbox holds (`steps`, given when it opens or added later) | 50 | One request body |
 | `setupCommandMs` | The longest `timeout` a setup command may ask for (a command's default is 10 minutes) | 30 min | A JavaScript timer |
 | `setupOutputChars` | The end of a failed setup command's output its event keeps | 4,096 characters | One record entry, escaped |
 | `setupReasonChars` | The end of that output a failed pod's reason quotes | 500 characters | One record entry, escaped |

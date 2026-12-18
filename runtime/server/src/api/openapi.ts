@@ -228,6 +228,7 @@ const RUNTIME_TAGS: readonly Tag[] = [
     operations: [
       "GET /v1/sessions/{sessionId}/sandbox",
       "PATCH /v1/sessions/{sessionId}/sandbox",
+      "POST /v1/sessions/{sessionId}/sandbox/steps",
       "GET /v1/sessions/{sessionId}/sandbox/events",
       "POST /v1/sessions/{sessionId}/sandbox/stop",
       "POST /v1/sessions/{sessionId}/sandbox/reset",

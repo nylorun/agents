@@ -21,6 +21,18 @@ describe("parseSetupReport", () => {
     });
   });
 
+  it("reads a session step's failure: its id, and the reason `added`", () => {
+    const ran = { kind: "command", id: "git:repo", command: "git clone x", cwd: "/workspace", exitCode: 128, durationMs: 5 };
+    expect(parseSetupReport({ status: "failed", step: "git:repo", exitCode: 128, reason: "added", steps: [ran] })).toEqual({
+      status: "failed",
+      step: "git:repo",
+      exitCode: 128,
+      reason: "added",
+      steps: [ran],
+    });
+    expect(parseSetupReport({ status: "failed", step: "x".repeat(129) })).toEqual({ status: "failed" });
+  });
+
   it("drops steps, a reason or a duration of another shape, keeping what the report says of the setup", () => {
     expect(parseSetupReport({ status: "failed", exitCode: 2, steps: [step, { kind: "other" }] })).toEqual({ status: "failed", exitCode: 2 });
     expect(parseSetupReport({ status: "ok", steps: "npm ci" })).toEqual({ status: "ok" });

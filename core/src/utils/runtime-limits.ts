@@ -119,6 +119,8 @@ const harnessLimits = {
  * - `environmentFilesPerEntry`: the most files one input file entry by hash names.
  * - `environmentSecretSlots`: the most secret slots one manifest declares.
  * - `setupCommandChars`: the longest setup command.
+ * - `sessionSetupSteps`: the most setup steps of its own one session's sandbox holds (Host
+ *   feature `session-setup-steps`), checked when they are given or added.
  * - `setupCommandMs`: the longest `timeout` one setup command may ask for (a command's default is
  *   10 minutes).
  * - `setupOutputChars`: how much of a failed setup command's output its event keeps.
@@ -223,6 +225,7 @@ export const RuntimeLimitsSchema = z
     environmentFilesPerEntry: z.number().int().positive(),
     environmentSecretSlots: z.number().int().positive(),
     setupCommandChars: z.number().int().positive(),
+    sessionSetupSteps: z.number().int().positive(),
     setupCommandMs: z.number().int().positive(),
     setupOutputChars: z.number().int().positive(),
     setupReasonChars: z.number().int().positive(),
@@ -429,6 +432,7 @@ export const RUNTIME_LIMIT_CEILINGS: { readonly [K in RuntimeLimit]: Ceiling } =
     why: `a command runs as one argument of /bin/sh -c, which Linux takes up to ${LINUX_ARG_MAX_BYTES} bytes long (MAX_ARG_STRLEN, with its NUL), and UTF-8 may take 3 bytes for a character`,
   },
   setupCommandMs: timer("the engine times a command"),
+  sessionSetupSteps: inRequest("setup steps", { id: "a", command: "a" }),
   setupOutputChars: quoted("the output"),
   setupReasonChars: quoted("the reason"),
   setupCommandExcerptChars: quoted("the reason"),
@@ -547,6 +551,7 @@ export const RUNTIME_LIMIT_DEFAULTS: RuntimeLimits = Object.freeze({
   environmentSecretSlots: 64,
   setupCommandChars: 4_096,
   setupCommandMs: 30 * 60_000,
+  sessionSetupSteps: 50,
   setupOutputChars: 4 * 1024,
   setupReasonChars: 500,
   setupCommandExcerptChars: 80,

@@ -217,6 +217,7 @@ function tenantOperations(): Operation[] {
     { method: "PATCH", path: "/v1/sessions/s1", body: INVALID },
     { method: "GET", path: `${missing}` },
     { method: "PATCH", path: `${missing}`, body: INVALID },
+    { method: "POST", path: `${missing}/steps`, body: INVALID },
     { method: "GET", path: `${missing}/events` },
     { method: "POST", path: `${missing}/stop` },
     { method: "POST", path: `${missing}/reset` },

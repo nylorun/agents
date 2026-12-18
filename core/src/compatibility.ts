@@ -483,6 +483,15 @@ export const OPTIONAL_HOST_FEATURES = [
    * (`engine.programTools`: `calls`, `concurrentCalls`).
    */
   "programmatic-tools",
+  /**
+   * Session setup steps: a session's own setup steps (`SessionSetupStep`: a command or input files
+   * by hash), given when it opens (`PUT /v1/sessions/{id}` `steps`) or added while it runs
+   * (`POST /v1/sessions/{id}/sandbox/steps`). Each runs once on each disk of its sandbox, before
+   * the version's setup commands; one added to a running computer runs at once
+   * (`sandbox.setup_completed` reason `added`). The Tenant's Runtime limit `sessionSetupSteps`
+   * bounds how many a sandbox holds.
+   */
+  "session-setup-steps",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

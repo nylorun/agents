@@ -976,6 +976,30 @@ export const EnvironmentFileSchema = z.union([
 ]);
 export type EnvironmentFile = z.infer<typeof EnvironmentFileSchema>;
 
+/** A session setup step's id: 1–128 letters, digits and `._:/@-`, such as `git:/workspace/app`. */
+export const SESSION_SETUP_STEP_ID_PATTERN = /^[A-Za-z0-9._:/@-]{1,128}$/;
+/**
+ * One of a session's own setup steps (Host feature `session-setup-steps`): a command, or input
+ * files by hash (the shape of an `EnvironmentFileSchema` entry by hash). Given when the session
+ * opens (`PutSessionRequest.steps`) or added later (`POST /v1/sessions/{id}/sandbox/steps`), each
+ * runs once on each disk of the session's sandbox, in the order given: on a new disk after the
+ * input files and before the version's setup commands, and on a running computer as soon as it
+ * is added. The Runtime doesn't read what a step is for. Steps are kept for the sandbox's life:
+ * one is never changed or removed.
+ */
+export const SessionSetupStepSchema = z.union([
+  EnvironmentSetupCommandSchema.extend({
+    id: z.string().regex(SESSION_SETUP_STEP_ID_PATTERN, "id is 1–128 letters, digits and ._:/@-"),
+  }).strict(),
+  z
+    .object({
+      id: z.string().regex(SESSION_SETUP_STEP_ID_PATTERN, "id is 1–128 letters, digits and ._:/@-"),
+      files: EnvironmentFileSchema.options[1],
+    })
+    .strict(),
+]);
+export type SessionSetupStep = z.infer<typeof SessionSetupStepSchema>;
+
 /**
  * An agent manifest's name (protocol 16): 1–64 letters, digits, `.`, `_` and `-`, starting with a
  * letter or digit, such as `triage`; a version is at most 9 digits. Manifest names and Agent ids
@@ -4476,10 +4500,19 @@ export const EnvironmentExecPayloadSchema = z
   .passthrough();
 /** One step of a sandbox's setup: an input file copied into place, or a command run. */
 export const SetupStepSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("file"), path: z.string(), durationMs: z.number().nonnegative() }).passthrough(),
+  z
+    .object({
+      kind: z.literal("file"),
+      /** The session setup step's id, for a step of the session's own (`SessionSetupStep`). */
+      id: z.string().optional(),
+      path: z.string(),
+      durationMs: z.number().nonnegative(),
+    })
+    .passthrough(),
   z
     .object({
       kind: z.literal("command"),
+      id: z.string().optional(),
       command: z.string(),
       cwd: z.string(),
       exitCode: z.number().int().optional(),
@@ -4492,14 +4525,15 @@ export type SetupStep = z.infer<typeof SetupStepSchema>;
  * `sandbox.setup_completed`: the session's sandbox ran its setup (its input files, then its
  * commands) on a new disk (`new_disk`), again because the agent version's setup changed
  * (`setup_changed`), or on a disk forked from a disk version onto other setup (`forked`). A
- * resume that finds the setup done records none. `steps` are those that ran, in order; on a
+ * resume that finds the setup done records none; a run of only the session's own setup steps
+ * added since (`SessionSetupStep`) is `added`. `steps` are those that ran, in order; on a
  * failure `failedStep` indexes the step that failed (absent when an engine too old to list its
  * steps reported it) and `output` holds the end of its output.
  */
 export const SandboxSetupCompletedPayloadSchema = z
   .object({
     status: z.enum(["ok", "failed"]),
-    reason: z.enum(["new_disk", "setup_changed", "forked"]).optional(),
+    reason: z.enum(["new_disk", "setup_changed", "forked", "added"]).optional(),
     durationMs: z.number().nonnegative().optional(),
     steps: z.array(SetupStepSchema).optional(),
     failedStep: z.number().int().nonnegative().optional(),
@@ -7015,6 +7049,19 @@ export const PatchSandboxRequestSchema = z
   .strict();
 export type PatchSandboxRequest = z.infer<typeof PatchSandboxRequestSchema>;
 
+/**
+ * `POST /v1/sessions/{id}/sandbox/steps` (Host feature `session-setup-steps`): adds setup steps to
+ * the session's sandbox. A step whose id it already has is left as it is when it is the same, and
+ * refused (`409 step_conflict`) when it differs.
+ */
+export const AddSandboxStepsRequestSchema = z
+  .object({
+    /** Added after the sandbox's steps, in order: a step's `id` makes a retry a no-op. */
+    steps: z.array(SessionSetupStepSchema).min(1).max(100),
+  })
+  .strict();
+export type AddSandboxStepsRequest = z.infer<typeof AddSandboxStepsRequestSchema>;
+
 /** An agent version, as a session pinned it or a sandbox was last pointed at. */
 export const AgentVersionPinSchema = z
   .object({ name: z.string(), version: z.number().int().positive() })
@@ -7088,6 +7135,11 @@ export const SandboxViewSchema = z
     /** The session's own computer settings, or `null` when every setting follows the version. */
     computer: SandboxComputerSchema.nullable(),
     /**
+     * The session's own setup steps, in order (Host feature `session-setup-steps`); absent from a
+     * Runtime before them.
+     */
+    steps: z.array(SessionSetupStepSchema).optional(),
+    /**
      * The agent version it was last pointed at (with no sandbox yet, the version whose settings,
      * such as its secret slots, it follows), or `null`.
      */
@@ -7114,6 +7166,12 @@ export const PutSessionRequestSchema = z
     agent: AgentVersionRefSchema,
     /** Its sandbox's own computer settings. */
     computer: SandboxComputerSchema.optional(),
+    /**
+     * Only when the `PUT` opens it: its sandbox's own setup steps (Host feature
+     * `session-setup-steps`), run once on each disk; more are added with
+     * `POST /v1/sessions/{id}/sandbox/steps`.
+     */
+    steps: z.array(SessionSetupStepSchema).max(100).optional(),
     metadata: SessionMetadataSchema.optional(),
     /**
      * Whether it stays until it is deleted. Default `false`: a session with `keep: false` is

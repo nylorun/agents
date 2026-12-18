@@ -270,14 +270,16 @@ A tool result our harness stores as an artifact raises `file.created` with
 that was waiting for it, when the agent's [`setup` and `files`](../build/agent-manifests.md#runtimejson)
 ran on its disk: a new disk, a changed setup, or a fork onto other setup. A disk that already holds
 the setup (a resume) runs nothing and records nothing. Setup commands get the session's vault
-variables as their stand-in `nylorun_managed`, as a turn's commands do.
+variables as their stand-in `nylorun_managed`, as a turn's commands do. The session's own
+[setup steps](sandboxes.md#setup-steps) are part of the same run, and steps added to a running
+computer are a run of their own (reason `added`).
 
 | Field        | Value                                                                                                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `status`     | `ok` or `failed`. A failure also fails the sandbox, as before (`sandbox.failed` on its own stream).                                    |
-| `reason`     | `new_disk`, `setup_changed`, or `forked`.                                                                                              |
+| `status`     | `ok` or `failed`. A failure also fails the sandbox, as before (`sandbox.failed` on its own stream), except in a run of added steps.    |
+| `reason`     | `new_disk`, `setup_changed`, `forked`, or `added` (only session setup steps ran).                                                     |
 | `durationMs` | How long the whole setup took.                                                                                                         |
-| `steps`      | Each step that ran, in order, the failed one last: `{ kind: "file", path, durationMs }` or `{ kind: "command", command, cwd, exitCode, durationMs }`. A command is cut to the Tenant's `setupCommandExcerptChars`. |
+| `steps`      | Each step that ran, in order, the failed one last: `{ kind: "file", path, durationMs }` or `{ kind: "command", command, cwd, exitCode, durationMs }`, with `id` for a session setup step. A command is cut to the Tenant's `setupCommandExcerptChars`. |
 | `failedStep` | On a failure, the failed step's index in `steps`.                                                                                      |
 | `output`     | On a failure, the end of the failed command's output (the Tenant's `setupOutputChars`), or why a file could not be copied.            |
 

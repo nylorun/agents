@@ -195,11 +195,13 @@ export async function startHarnessListener(options: HarnessListenerOptions): Pro
       }
       if (request.method !== "GET") return reply(response, 405, undefined, { allow: "GET" });
       const [index, ...rest] = path.slice(HOST_FILES_PATH.length + 1).split("/");
-      // Any entry of the recipe: `setupFile` answers none for an index past its last.
-      if (!/^\d+$/.test(index ?? "") || !Number.isSafeInteger(Number(index))) return reply(response, 404);
+      // Any entry of the recipe (`3`) or of the session's steps (`s3`): `setupFile` answers none
+      // for an index past its last.
+      const ref = /^(s?)(\d{1,9})$/.exec(index ?? "");
+      if (!ref) return reply(response, 404);
       const file = await authority.setupFile(
         token,
-        Number(index),
+        ref[1] ? { step: Number(ref[2]) } : Number(ref[2]),
         rest.length === 0 ? undefined : rest.map((part) => decodeURIComponent(part)).join("/"),
       );
       if (!file) return reply(response, 404);

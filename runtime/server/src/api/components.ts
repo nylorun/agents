@@ -13,6 +13,7 @@ import {
   DeleteSessionsResponseSchema,
   PatchSessionRequestSchema,
   PatchSandboxRequestSchema,
+  AddSandboxStepsRequestSchema,
   SandboxViewSchema,
   MeResponseSchema,
   ResetTenantRequestSchema,
@@ -337,6 +338,7 @@ export const SessionPage = named("SessionPage", SessionPageSchema);
 export const DeleteSessionsResponse = named("DeleteSessionsResponse", DeleteSessionsResponseSchema);
 export const PatchSessionRequest = named("PatchSessionRequest", PatchSessionRequestSchema);
 export const PatchSandboxRequest = named("PatchSandboxRequest", PatchSandboxRequestSchema);
+export const AddSandboxStepsRequest = named("AddSandboxStepsRequest", AddSandboxStepsRequestSchema);
 export const SandboxView = named("SandboxView", SandboxViewSchema);
 export const MeResponse = named("MeResponse", MeResponseSchema);
 export const ResetTenantRequest = named("ResetTenantRequest", ResetTenantRequestSchema);

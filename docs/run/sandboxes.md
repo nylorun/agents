@@ -87,6 +87,41 @@ start: a running computer isn't stopped. Variables apply from the next turn. A h
 Tenant's limit is `400 computer_invalid`. A subagent's or flow's session can't change the
 sandbox it runs on (`409 request_rejected`).
 
+### Setup steps
+
+A session can give its sandbox its own setup steps (Host feature `session-setup-steps`). Each step
+runs once on each disk, tracked by its `id`, after the input files and before the agent version's
+setup commands. A step is a command or a folder of input files:
+
+| Step                                  | What                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `{ id, command, cwd?, timeout? }`     | A command, as a setup command runs: `cwd` defaults to `/workspace`, `timeout` to `10m`      |
+| `{ id, files: { path, files } }`      | Definition files by hash (`{ "name": "sha256:…" }`), copied under `path`, as recipe `files` |
+
+Give them with `steps` when the session opens, or add more while it runs with
+`client.sandboxes.addSteps(id, steps)` (`POST /v1/sessions/{id}/sandbox/steps`, `202`):
+
+```bash
+curl -X POST "$RUNTIME/v1/sessions/ses_01/sandbox/steps" -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  -d '{"steps": [{"id": "git:repo", "command": "git clone --filter=blob:none https://github.com/acme/app repo"}]}'
+```
+
+- A running computer runs the new steps now; a stopped one runs them at its next start. A sandbox
+  whose computer runs the engine in its pod runs them at its next start.
+- Steps are kept for the sandbox's life, in order, and never change. Adding a step whose `id` is
+  there already does nothing when it is the same, and is `409 step_conflict` when it differs.
+- The disk's marker records each step that ran, so a resume runs nothing, a reset runs every step
+  again, and a change to the version's setup doesn't run the steps again.
+- Each run is a `sandbox.setup_completed` event whose steps carry their `id`; a run of added steps
+  has reason `added`. An added step that fails doesn't stop the sandbox: it runs again at the next
+  start. A step that fails while the computer starts fails its setup, as a setup command does.
+- Steps get the session's vault variables as their stand-in, as setup commands do. The Runtime
+  limit `sessionSetupSteps` (default 50) caps a sandbox's steps. Only the session that owns the
+  sandbox adds them.
+- The Runtime doesn't read what a step is for: a platform on top maps its own resources, such as a
+  Git repository, onto steps.
+
 ## State
 
 `client.sandboxes.get(sessionId)` (`GET /v1/sessions/{id}/sandbox`) answers the sandbox a

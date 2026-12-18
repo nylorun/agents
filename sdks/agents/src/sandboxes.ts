@@ -7,6 +7,8 @@
  * - `secrets.put(sessionId, name, { value })` writes a secret before the session's first turn
  *   needs it; secret values are write-only: no call reads one back.
  * - `sandboxes.get(sessionId)` reads its settings and state; `patch` changes its computer.
+ * - `sandboxes.addSteps(sessionId, steps)` adds setup steps (Host feature `session-setup-steps`):
+ *   each runs once on each disk, now on a running computer, else at its next start.
  *
  * Disk versions (Host feature `environment-disk-versions`): `snapshot(sessionId)` keeps a version
  * of the session's disk between turns, `restore(sessionId, version)` puts one back, and
@@ -22,6 +24,7 @@ import {
   type SandboxRestore,
   type SandboxSnapshot,
   type SandboxView,
+  type SessionSetupStep,
 } from "@nylorun/core/contracts";
 import { definitionFileHash } from "./definition-files.js";
 import { id, segment, type Transport } from "./http.js";
@@ -139,6 +142,17 @@ export class SandboxesClient {
    */
   async patch(sessionId: string, patch: SandboxPatch, options: { signal?: AbortSignal } = {}): Promise<SandboxView> {
     return this.transport.json(this.path(sessionId), "PATCH", { requestId: id(), ...patch }, options.signal);
+  }
+
+  /**
+   * Adds setup steps after the sandbox's own (`POST /v1/sessions/{id}/sandbox/steps`; Host feature
+   * `session-setup-steps`): a running computer runs the new ones now, a stopped one at its next
+   * start. A step whose `id` is there already is left as it is, or refused (`409 step_conflict`)
+   * when it differs. A failed step is a `sandbox.setup_completed` with its `id`.
+   */
+  async addSteps(sessionId: string, steps: SessionSetupStep[], options: { signal?: AbortSignal } = {}): Promise<SandboxView> {
+    await this.transport.requireFeature("session-setup-steps", options.signal);
+    return this.transport.json(`${this.path(sessionId)}/steps`, "POST", { steps }, options.signal);
   }
 
   /** Stops the sandbox: its volume is kept, and the next turn starts it again. */

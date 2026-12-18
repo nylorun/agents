@@ -218,6 +218,7 @@ async function openSessionIn(
     // A person's session's sandbox is theirs: the credential provider is asked for their keys.
     ...(opaque ? { owner: ownerUserId } : {}),
     ...(body.computer ? { computer: body.computer } : {}),
+    ...(body.steps ? { steps: body.steps } : {}),
   });
   if (made === "exists") return fail(409, "A new sandbox id was taken; open the session again.");
   if (from !== undefined) await seedFromSession(t, made.id, from.sandboxId, from.version);

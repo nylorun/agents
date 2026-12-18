@@ -65,6 +65,7 @@ import type { RecordReader } from "../streams/relay/types.js";
 import type { SandboxSignal, Wake } from "../execution/types.js";
 import type {
   SandboxComputer,
+  SessionSetupStep,
   EventPayload,
   EventType,
   EventWriter,
@@ -231,6 +232,11 @@ export interface Environment {
    * each one replaces the agent version's (`pointSandbox`). Absent when all follow the version.
    */
   computer?: SandboxComputer;
+  /**
+   * Its session's own setup steps (Host feature `session-setup-steps`), in order: given when the
+   * session opened, or added since. One is never changed or removed. Absent when none.
+   */
+  steps?: SessionSetupStep[];
   /** What the app asked for, resolved against the Tenant's limits. */
   recipe: EnvironmentRecipe;
   /** The recipe the current pod or workspace runs (copied from `recipe` at the next wake). */
@@ -960,6 +966,8 @@ export interface Tx {
       keep?: boolean;
       /** The sandbox's own computer settings; `null` clears them. */
       computer?: SandboxComputer | null;
+      /** The sandbox's setup steps, all of them (the caller adds to them). */
+      steps?: SessionSetupStep[];
       recipe?: EnvironmentRecipe;
       version?: number;
       applied?: EnvironmentRecipe;

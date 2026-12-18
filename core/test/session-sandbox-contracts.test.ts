@@ -6,6 +6,7 @@ import {
   DeleteSessionsResponseSchema,
   ListSandboxEventsResponseSchema,
   ListSessionsResponseSchema,
+  AddSandboxStepsRequestSchema,
   PatchSandboxRequestSchema,
   PatchSessionRequestSchema,
   PutSessionRequestSchema,
@@ -93,6 +94,14 @@ describe("protocol 21: a session's sandbox", () => {
   it("changes a sandbox's computer settings, or clears them", () => {
     expect(PatchSandboxRequestSchema.parse({ computer: { image: "default" } })).toEqual({ computer: { image: "default" } });
     expect(PatchSandboxRequestSchema.parse({ computer: null })).toEqual({ computer: null });
+    // Setup steps: a command or files by hash, each with an id.
+    const clone = { id: "git:repo", command: "git clone https://example.com/r.git repo" };
+    const data = { id: "data", files: { path: "/workspace/data", files: { "a.csv": `sha256:${"a".repeat(64)}` } } };
+    expect(AddSandboxStepsRequestSchema.parse({ steps: [clone, data] })).toEqual({ steps: [clone, data] });
+    expect(AddSandboxStepsRequestSchema.safeParse({ steps: [] }).success).toBe(false);
+    expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ command: "true" }] }).success).toBe(false);
+    expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ id: "bad id", command: "true" }] }).success).toBe(false);
+    expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ ...clone, files: data.files }] }).success).toBe(false);
     expect(PatchSandboxRequestSchema.safeParse({}).success).toBe(false);
     expect(PatchSandboxRequestSchema.safeParse({ computer: null, keep: true }).success).toBe(false);
   });
