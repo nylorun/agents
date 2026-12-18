@@ -1,5 +1,21 @@
 # nylorun
 
+## 0.41.13-beta
+
+### Patch Changes
+
+- Pin core to the tested release.
+- Pin agents to the tested release.
+- Pin admin to the tested release.
+- Pin runtime to the tested release.
+- Pin studio to the tested release.
+- Updated dependencies [e2626be]
+- Updated dependencies
+- Updated dependencies
+  - @nylorun/core@0.75.0-beta
+  - @nylorun/agents@0.50.5-beta
+  - @nylorun/admin@0.27.7-beta
+
 ## 0.41.12-beta
 
 ### Patch Changes
