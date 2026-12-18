@@ -103,6 +103,10 @@
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
   },
+  "POST /v1/sessions/missing/sandbox/steps": {
+    "status": 204,
+    "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+  },
   "GET /v1/sessions/missing/sandbox/events": {
     "status": 204,
     "allow": "GET, POST, PUT, PATCH, DELETE, OPTIONS"

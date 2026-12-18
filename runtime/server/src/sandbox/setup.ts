@@ -38,6 +38,7 @@ import type { TenantContext } from "../tenant/context.js";
 import { SETUP_FAILED } from "./pods/lifecycle.js";
 import { readRuntimeLimits } from "../tenant/runtime-limits.js";
 import { withSessionStandIns } from "./session-variables.js";
+import { plannedSteps, type PlannedStep } from "./steps.js";
 
 export { SETUP_FAILED };
 
@@ -53,6 +54,12 @@ export interface SetupPlan {
   readonly files: readonly { readonly index: number; readonly path: string }[];
   /** Variables every command gets: secrets as the sentinel, plain values. */
   readonly environment: Readonly<Record<string, string>>;
+  /**
+   * The session's own setup steps, in order (`sandbox/steps.ts`): each runs once per disk, after
+   * the input files and before the commands, whether or not the rest runs. Not in `setupHash`.
+   * Absent when the session has none.
+   */
+  readonly steps?: readonly PlannedStep[];
 }
 
 /** The setup of `recipe`, or undefined when it has neither commands nor files. */
@@ -62,7 +69,7 @@ export async function setupPlanOf(
   environment: Environment,
 ): Promise<SetupPlan | undefined> {
   const recipe = environment.applied;
-  if (!recipe.setup?.length && !recipe.files?.length) return undefined;
+  if (!recipe.setup?.length && !recipe.files?.length && !environment.steps?.length) return undefined;
   // A command's own timeout, else the default, within the Tenant's `setupCommandMs` as it is now.
   const { setupCommandMs } = await readRuntimeLimits(t);
   const timeoutOf = (timeout: string | undefined) =>
@@ -78,6 +85,7 @@ export async function setupPlanOf(
     files: (recipe.files ?? []).map((file, index) => ({ index, path: file.path })),
     // The recipe's plain variables, under the vault's, as a turn's commands get them.
     environment: { ...(recipe.env ?? {}), ...(await ctx.vault.environmentVariables(t, environment.id)) },
+    ...(environment.steps?.length ? { steps: plannedSteps(environment.steps, setupCommandMs) } : {}),
   };
 }
 
@@ -97,14 +105,16 @@ export async function withSessionSetupVariables(
 }
 
 /** Why a disk's setup ran: a new disk, a changed setup, or a fork onto other setup. */
-export type SetupReason = "new_disk" | "setup_changed" | "forked";
-const SETUP_REASONS: readonly string[] = ["new_disk", "setup_changed", "forked"];
+export type SetupReason = "new_disk" | "setup_changed" | "forked" | "added";
+const SETUP_REASONS: readonly string[] = ["new_disk", "setup_changed", "forked", "added"];
 
 /** What the engine reports after running a setup. */
 export interface SetupReport {
   readonly status: "ok" | "failed";
-  /** The failed command's index into the plan's commands; absent for an input file. */
+  /** The failed command's index into the plan's commands; absent for an input file or a session step. */
   readonly index?: number;
+  /** The id of the session setup step that failed. */
+  readonly step?: string;
   readonly exitCode?: number;
   /** The end of the failed command's output, or why an input file could not be copied. */
   readonly output?: string;
@@ -128,6 +138,7 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
   const index = typeof report.index === "number" && Number.isInteger(report.index) ? report.index : undefined;
   const exitCode = typeof report.exitCode === "number" && Number.isInteger(report.exitCode) ? report.exitCode : undefined;
   const output = typeof report.output === "string" ? report.output : undefined;
+  const step = typeof report.step === "string" && report.step.length <= 128 ? report.step : undefined;
   const steps =
     Array.isArray(report.steps) && report.steps.length <= MAX_REPORT_STEPS
       ? report.steps.map((step) => SetupStepSchema.safeParse(step)).every((parsed) => parsed.success)
@@ -142,6 +153,7 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
     ...(index === undefined ? {} : { index }),
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(output === undefined ? {} : { output }),
+    ...(step === undefined ? {} : { step }),
     ...(steps === undefined ? {} : { steps }),
     ...(reason === undefined ? {} : { reason }),
     ...(durationMs === undefined ? {} : { durationMs }),
@@ -149,8 +161,12 @@ export function parseSetupReport(value: unknown): SetupReport | undefined {
 }
 
 /** Why setup runs on a disk whose marker is `marker` (absent, or another setup's hash). */
-export function setupReasonOf(marker: { readonly volumeId?: string; readonly setupHash?: string } | undefined, volumeId: string | undefined): SetupReason {
-  return marker && marker.volumeId === volumeId ? "setup_changed" : "new_disk";
+export function setupReasonOf(
+  marker: { readonly volumeId?: string; readonly setupHash?: string; readonly status?: string } | undefined,
+  volumeId: string | undefined,
+): SetupReason {
+  // A `pending` marker: only session steps ran on the disk, never its setup.
+  return marker && marker.volumeId === volumeId && marker.status !== "pending" ? "setup_changed" : "new_disk";
 }
 
 /**
@@ -191,12 +207,15 @@ export async function recordSetup(
   id: string,
   epoch: number,
   report: SetupReport,
+  /** A run of steps added to a running computer: its failure is its event alone, not the pod's. */
+  options: { readonly live?: boolean } = {},
 ): Promise<void> {
   await ctx.store.tx(async (t) => {
     const environment = await t.environment(id, { lock: true });
     const pod = environment?.pod;
     if (!environment || !pod || pod.hostEpoch !== epoch || pod.desired !== "running") return;
     await recordSetupEvent(t, environment, report);
+    if (options.live) return;
     if (report.status === "ok") {
       // A fork's setup ran on its written disk: its turns may start.
       if (environment.diskSeed?.setup && environment.diskSeed.written)
@@ -207,7 +226,9 @@ export async function recordSetup(
     const output = (report.output ?? "").slice(-setupOutputChars);
     const command = report.index === undefined ? undefined : environment.applied.setup?.[report.index];
     const what =
-      command === undefined ? "copying the input files failed" : `command ${report.index! + 1} (${command.command.slice(0, setupCommandExcerptChars)}) exited ${report.exitCode ?? "abnormally"}`;
+      report.step !== undefined
+        ? `setup step ${report.step} ${report.exitCode === undefined ? "failed" : `exited ${report.exitCode}`}`
+        : command === undefined ? "copying the input files failed" : `command ${report.index! + 1} (${command.command.slice(0, setupCommandExcerptChars)}) exited ${report.exitCode ?? "abnormally"}`;
     const tail = output.trim().slice(-setupReasonChars);
     const reason = `${SETUP_FAILED} ${what}${tail ? `: ${tail}` : ""}`;
     await t.agentEvent(id, "agent.failed", {
@@ -271,19 +292,26 @@ export type SetupFile =
   | { readonly kind: "file"; readonly contentType: string; readonly body: ReadableStream<Uint8Array> }
   | { readonly kind: "folder"; readonly entries: readonly { readonly path: string; readonly size: number }[] };
 
+/** Which setup files: the applied recipe's entry at an index, or a session step's (`{ step }`). */
+export type SetupFileRef = number | { readonly step: number };
+
 /**
- * Input file `index` of Environment `id`'s applied recipe: its folder of definition files'
- * listing, or (with `path`) one of them. Undefined when there is no such file.
+ * Input file `ref` of Environment `id`: an entry of its applied recipe or of its session's setup
+ * steps. Its folder of definition files' listing, or (with `path`) one of them. Undefined when
+ * there is no such file.
  */
 export async function setupFile(
   ctx: TenantContext,
   id: string,
-  index: number,
+  ref: SetupFileRef,
   path: string | undefined,
 ): Promise<SetupFile | undefined> {
   const entry = await ctx.store.tx(async (t) => {
     const environment = await t.environment(id);
-    return environment?.applied.files?.[index] as NonNullable<EnvironmentRecipe["files"]>[number] | undefined;
+    if (typeof ref === "number")
+      return environment?.applied.files?.[ref] as NonNullable<EnvironmentRecipe["files"]>[number] | undefined;
+    const step = environment?.steps?.[ref.step];
+    return step && "files" in step ? step.files : undefined;
   });
   if (!entry || !("files" in entry)) return undefined;
   // Files by hash: a folder of definition files.

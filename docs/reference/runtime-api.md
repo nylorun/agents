@@ -10,7 +10,7 @@ Generated from the snapshot; regenerate it when the snapshot changes. Each opera
 | [Definition files](#tag-definition-files) | 2 |
 | [Agent webhooks](#tag-agent-webhooks) | 5 |
 | [Sessions API](#tag-sessions-api) | 20 |
-| [Session sandboxes](#tag-session-sandboxes) | 13 |
+| [Session sandboxes](#tag-session-sandboxes) | 14 |
 | [AG-UI](#tag-ag-ui) | 4 |
 | [MCP](#tag-mcp) | 1 |
 | [A2A](#tag-a2a) | 3 |
@@ -457,6 +457,7 @@ Each session's own computer: a sandbox with its `/workspace` disk, its disk vers
 | --- | --- |
 | [Get a session's sandbox](#get-a-sessions-sandbox) | `GET /v1/sessions/{sessionId}/sandbox` |
 | [Change a session's computer settings](#change-a-sessions-computer-settings) | `PATCH /v1/sessions/{sessionId}/sandbox` |
+| [Add setup steps to a session's sandbox](#add-setup-steps-to-a-sessions-sandbox) | `POST /v1/sessions/{sessionId}/sandbox/steps` |
 | [Read a session's sandbox events](#read-a-sessions-sandbox-events) | `GET /v1/sessions/{sessionId}/sandbox/events` |
 | [Stop a session's sandbox](#stop-a-sessions-sandbox) | `POST /v1/sessions/{sessionId}/sandbox/stop` |
 | [Reset a session's sandbox](#reset-a-sessions-sandbox) | `POST /v1/sessions/{sessionId}/sandbox/reset` |
@@ -488,6 +489,16 @@ PATCH /v1/sessions/{sessionId}/sandbox
 ```
 
 Sets the session's own computer settings (`computer`: image, network, setup, variables), each replacing the agent version's, from the computer's next start; `null` clears them.
+
+<a id="add-setup-steps-to-a-sessions-sandbox"></a>
+
+### Add setup steps to a session's sandbox
+
+```http
+POST /v1/sessions/{sessionId}/sandbox/steps
+```
+
+Adds setup steps (Host feature `session-setup-steps`): commands, or input files by hash, after the session's own steps (`steps`).
 
 <a id="read-a-sessions-sandbox-events"></a>
 

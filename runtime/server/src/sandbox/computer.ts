@@ -23,7 +23,8 @@ import { wakePod } from "../tenant/agents.js";
 import { computerBackend, type ComputerAccess } from "../adapters/sandbox/computer.js";
 import { SandboxManager } from "./manager.js";
 import { memorySandboxRecords } from "./records.js";
-import { recordSetup, setupFile, setupPlanOf, setupReasonOf, withSessionSetupVariables, type SetupPlan, type SetupReason, type SetupReport } from "./setup.js";
+import { recordSetup, setupFile, setupPlanOf, setupReasonOf, withSessionSetupVariables, type SetupFileRef, type SetupPlan, type SetupReason, type SetupReport } from "./setup.js";
+import { pendingSteps, type PlannedStep } from "./steps.js";
 import type { SetupStep } from "@nylorun/core/contracts";
 import type { SandboxHandle } from "./types.js";
 import { hostTuning } from "../tuning.js";
@@ -286,26 +287,62 @@ async function openOnce(ctx: TenantContext, id: string, signal?: AbortSignal): P
   }
   const backend = computerBackend({ open: async () => (access = await computerAccess(ctx, id, signal)) });
   const handle = await backend.open({ key: id, cpus: 1, memoryMiB: 1024, network: { preset: "none", hosts: [], suffixes: [] } });
-  await prepareComputerDisk(ctx, id, handle, signal);
+  await oneAtATime(ctx, id, () => prepareComputerDisk(ctx, id, handle, signal));
   return access;
+}
+
+const preparing = new Map<string, Promise<unknown>>();
+
+/** Runs `run` after any setup of computer `id` already running: one setup at a time on a disk. */
+function oneAtATime<T>(ctx: TenantContext, id: string, run: () => Promise<T>): Promise<T> {
+  const key = `${ctx.config.tenantId}\0${id}`;
+  const before = preparing.get(key) ?? Promise.resolve();
+  const next = before.catch(() => undefined).then(run);
+  const settled = next.catch(() => undefined);
+  preparing.set(key, settled);
+  void settled.then(() => {
+    if (preparing.get(key) === settled) preparing.delete(key);
+  });
+  return next;
+}
+
+/**
+ * Runs the setup steps a session added (`POST /v1/sessions/{id}/sandbox/steps`) on its running
+ * computer `id` now: only the steps its disk hasn't run, after any setup already running. A
+ * failure is the step's `sandbox.setup_completed` alone: the sandbox stays usable, and the step
+ * runs again at its next open. A disk whose own setup hasn't run yet is left to that open.
+ */
+export async function runAddedSteps(ctx: TenantContext, id: string): Promise<void> {
+  const backend = computerBackend({ open: () => computerAccess(ctx, id) });
+  const handle = await backend.open({ key: id, cpus: 1, memoryMiB: 1024, network: { preset: "none", hosts: [], suffixes: [] } });
+  await oneAtATime(ctx, id, () => prepareComputerDisk(ctx, id, handle, undefined, "live"));
 }
 
 interface Marker {
   readonly volumeId: string;
   readonly recipeVersion: number;
   readonly setupHash?: string;
-  readonly status: "ok";
+  /** `pending`: the version's setup hasn't run on this disk yet (only some session steps did). */
+  readonly status: "ok" | "pending";
+  /** Each session setup step that ran on this disk, by id: its hash. */
+  readonly steps?: Readonly<Record<string, string>>;
 }
 
 const MARKER = "/harness/setup.json";
 const VOLUME = "/harness/volume-id";
 
-/** The disk's setup, run through the computer when its marker isn't the recipe's. */
+/**
+ * The disk's setup, run through the computer: the version's setup when the marker isn't the
+ * recipe's, and the session's setup steps the marker doesn't hold. `live` (steps added to a running
+ * computer) runs only the steps, and only on a disk whose setup ran, and its failure doesn't fail
+ * the sandbox.
+ */
 export async function prepareComputerDisk(
   ctx: TenantContext,
   id: string,
   handle: SandboxHandle,
   signal?: AbortSignal,
+  mode: "open" | "live" = "open",
 ): Promise<void> {
   const state = await ctx.store.tx(async (t) => {
     const environment = await t.environment(id);
@@ -319,49 +356,59 @@ export async function prepareComputerDisk(
     };
   });
   if (!state) return;
+  // A disk still being seeded: its open runs what it needs.
+  if (mode === "live" && state.seeded) return;
   let volumeId = (await handle.readFile(VOLUME))?.trim();
   if (!volumeId) {
+    if (mode === "live") return;
     volumeId = randomUUID();
     await handle.writeFile(VOLUME, `${volumeId}\n`);
   }
-  const markerOf = (setup: SetupPlan | undefined): Marker => ({
-    volumeId: volumeId!,
-    recipeVersion: setup?.recipeVersion ?? 0,
-    ...(setup?.setupHash === undefined ? {} : { setupHash: setup.setupHash }),
-    status: "ok",
-  });
   const setup = state.setup;
-  if (state.seeded && !state.afterSeed) {
-    // The disk version holds what setup made: mark it done.
-    await handle.writeFile(MARKER, `${JSON.stringify(markerOf(setup))}\n`);
-    return;
-  }
   if (!setup) {
     if (state.afterSeed) await recordSetup(ctx, id, state.epoch, { status: "ok" });
     return;
   }
-  const raw = await handle.readFile(MARKER);
   let previous: Marker | undefined;
+  const raw = await handle.readFile(MARKER);
   if (raw) {
     try {
-      const done = JSON.parse(raw) as Marker;
-      const same = done.setupHash === undefined || done.setupHash === setup.setupHash;
-      if (done.volumeId === volumeId && done.status === "ok" && same) return;
-      previous = done;
+      previous = JSON.parse(raw) as Marker;
     } catch {
-      // a broken marker: run it again
+      // a broken marker: run it all again
     }
   }
-  ctx.config.logger.info("environment setup started", { environmentId: id, recipeVersion: setup.recipeVersion });
-  const reason: SetupReason = state.afterSeed ? "forked" : setupReasonOf(previous, volumeId);
+  const sameDisk = previous?.volumeId === volumeId;
+  const doneSteps: Record<string, string> = { ...(sameDisk ? (previous?.steps ?? {}) : {}) };
+  // The disk version holds what setup made; otherwise the marker says whether this setup ran here.
+  const recipeDone =
+    (state.seeded && !state.afterSeed) ||
+    (sameDisk && previous?.status === "ok" && (previous.setupHash === undefined || previous.setupHash === setup.setupHash));
+  const markerOf = (recipe: boolean): Marker => ({
+    volumeId: volumeId!,
+    recipeVersion: setup.recipeVersion,
+    setupHash: setup.setupHash,
+    status: recipe ? "ok" : "pending",
+    ...(Object.keys(doneSteps).length > 0 ? { steps: doneSteps } : {}),
+  });
+  if (mode === "live" && !recipeDone) return;
+  const pending = pendingSteps(setup.steps, doneSteps);
+  if (recipeDone && pending.length === 0) {
+    if (state.seeded && !state.afterSeed) await handle.writeFile(MARKER, `${JSON.stringify(markerOf(true))}\n`);
+    return;
+  }
+  ctx.config.logger.info("environment setup started", { environmentId: id, recipeVersion: setup.recipeVersion, steps: pending.length });
+  const reason: SetupReason = recipeDone
+    ? state.seeded ? "forked" : "added"
+    : state.afterSeed ? "forked" : setupReasonOf(previous, volumeId);
   const run = await withSessionSetupVariables(ctx, state.sessionId, setup);
-  const report = await runSetup(ctx, id, handle, run, reason, signal ?? new AbortController().signal);
-  if (report.status === "ok") await handle.writeFile(MARKER, `${JSON.stringify(markerOf(setup))}\n`);
-  await recordSetup(ctx, id, state.epoch, report);
-  if (report.status === "failed")
-    fail(409, `Sandbox ${id}'s setup failed${report.index === undefined ? "" : ` at command ${report.index + 1}`}: ${(report.output ?? "").slice(-500)}`, {
-      code: "sandbox_unavailable",
-    });
+  const report = await runSetup(ctx, id, handle, run, { recipe: !recipeDone, steps: pending, done: doneSteps }, reason, signal ?? new AbortController().signal);
+  await handle.writeFile(MARKER, `${JSON.stringify(markerOf(recipeDone || report.status === "ok"))}\n`);
+  await recordSetup(ctx, id, state.epoch, report, { live: mode === "live" });
+  if (report.status === "failed" && mode === "open") {
+    const at = report.step !== undefined ? ` at step ${report.step}` : report.index === undefined ? "" : ` at command ${report.index + 1}`;
+    fail(409, `Sandbox ${id}'s setup failed${at}: ${(report.output ?? "").slice(-500)}`, { code: "sandbox_unavailable" });
+  }
 }
 
 async function bytesOf(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
@@ -378,11 +425,42 @@ function under(base: string, relative: string): string {
   return joined;
 }
 
+/** Copies input file entry `ref` (a folder of definition files, or one file) to `path`. */
+async function copySetupFile(
+  ctx: TenantContext,
+  id: string,
+  handle: SandboxHandle,
+  ref: SetupFileRef,
+  path: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const name = typeof ref === "number" ? `input file ${ref + 1}` : `setup step ${ref.step + 1}'s files`;
+  const first = await setupFile(ctx, id, ref, undefined);
+  if (!first) throw new Error(`${name} is gone`);
+  if (first.kind === "file") {
+    await ensureDir(handle, posix.dirname(path), signal);
+    await handle.writeFile(path, await bytesOf(first.body));
+    return;
+  }
+  for (const entry of first.entries) {
+    const one = await setupFile(ctx, id, ref, entry.path);
+    if (!one || one.kind !== "file") throw new Error(`${name}, ${entry.path}, is gone`);
+    const target = under(path, entry.path);
+    await ensureDir(handle, posix.dirname(target), signal);
+    await handle.writeFile(target, await bytesOf(one.body));
+  }
+}
+
+/**
+ * Runs the recipe's input files (with `recipe`), then `what.steps` (each recorded in `what.done`
+ * once it ran), then the recipe's commands: until one fails.
+ */
 async function runSetup(
   ctx: TenantContext,
   id: string,
   handle: SandboxHandle,
   setup: SetupPlan,
+  what: { readonly recipe: boolean; readonly steps: readonly PlannedStep[]; readonly done: Record<string, string> },
   reason: SetupReason,
   signal: AbortSignal,
 ): Promise<SetupReport> {
@@ -394,30 +472,46 @@ async function runSetup(
     reason,
     durationMs: Date.now() - started,
   });
-  for (const file of setup.files) {
+  const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  for (const file of what.recipe ? setup.files : []) {
     const at = Date.now();
     try {
-      const first = await setupFile(ctx, id, file.index, undefined);
-      if (!first) throw new Error(`input file ${file.index + 1} is gone`);
-      if (first.kind === "file") {
-        await ensureDir(handle, posix.dirname(file.path), signal);
-        await handle.writeFile(file.path, await bytesOf(first.body));
-        continue;
-      }
-      for (const entry of first.entries) {
-        const one = await setupFile(ctx, id, file.index, entry.path);
-        if (!one || one.kind !== "file") throw new Error(`input file ${file.index + 1}, ${entry.path}, is gone`);
-        const target = under(file.path, entry.path);
-        await ensureDir(handle, posix.dirname(target), signal);
-        await handle.writeFile(target, await bytesOf(one.body));
-      }
+      await copySetupFile(ctx, id, handle, file.index, file.path, signal);
       steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
     } catch (error) {
       steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
-      return ended({ status: "failed", output: error instanceof Error ? error.message : String(error) });
+      return ended({ status: "failed", output: failure(error) });
     }
   }
-  for (const [index, command] of setup.commands.entries()) {
+  const tail = (result: { stdout: string; stderr: string; timedOut?: boolean }) =>
+    `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}${result.timedOut ? "\n[timed out]" : ""}`.slice(-hostTuning().harness.setupReportTailChars);
+  for (const step of what.steps) {
+    const at = Date.now();
+    if ("path" in step) {
+      try {
+        await copySetupFile(ctx, id, handle, { step: step.index }, step.path, signal);
+        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+      } catch (error) {
+        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+        return ended({ status: "failed", step: step.id, output: failure(error) });
+      }
+    } else {
+      await ensureDir(handle, step.cwd, signal).catch(() => undefined);
+      try {
+        const result = await handle.exec(
+          { command: step.command, cwd: step.cwd, timeoutMs: step.timeoutMs, env: setup.environment },
+          signal,
+        );
+        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
+        if (result.exitCode !== 0) return ended({ status: "failed", step: step.id, exitCode: result.exitCode, output: tail(result) });
+      } catch (error) {
+        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, durationMs: Date.now() - at });
+        return ended({ status: "failed", step: step.id, output: failure(error) });
+      }
+    }
+    what.done[step.id] = step.hash;
+  }
+  for (const [index, command] of (what.recipe ? setup.commands : []).entries()) {
     await ensureDir(handle, command.cwd, signal).catch(() => undefined);
     const at = Date.now();
     try {
@@ -426,13 +520,10 @@ async function runSetup(
         signal,
       );
       steps.push({ kind: "command", command: command.command, cwd: command.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
-      if (result.exitCode !== 0) {
-        const output = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}${result.timedOut ? "\n[timed out]" : ""}`;
-        return ended({ status: "failed", index, exitCode: result.exitCode, output: output.slice(-hostTuning().harness.setupReportTailChars) });
-      }
+      if (result.exitCode !== 0) return ended({ status: "failed", index, exitCode: result.exitCode, output: tail(result) });
     } catch (error) {
       steps.push({ kind: "command", command: command.command, cwd: command.cwd, durationMs: Date.now() - at });
-      return ended({ status: "failed", index, output: error instanceof Error ? error.message : String(error) });
+      return ended({ status: "failed", index, output: failure(error) });
     }
   }
   return ended({ status: "ok" });

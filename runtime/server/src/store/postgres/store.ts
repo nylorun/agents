@@ -439,6 +439,7 @@ function environmentOf(row: Omit<typeof workspaces.$inferSelect, "tenantId">): E
     keep: row.keep,
     ...(row.sandboxAgent ? { sandboxAgent: row.sandboxAgent as SandboxAgent } : {}),
     ...(row.computer ? { computer: row.computer as Environment["computer"] } : {}),
+    ...(row.steps ? { steps: row.steps as NonNullable<Environment["steps"]> } : {}),
     recipe: row.recipe as Environment["recipe"],
     applied: row.applied as Environment["applied"],
     version: row.version,
@@ -1289,11 +1290,12 @@ class PostgresTx implements Tx {
     if (found) return "exists";
     const [counted] = await this.db.select({ n: count() }).from(workspaces);
     if ((counted?.n ?? 0) >= limit) return "limit";
-    const { pod, ownerUserId, sessionId, diskOp, diskSeed, sandboxAgent, computer, ...environment } = row;
+    const { pod, ownerUserId, sessionId, diskOp, diskSeed, sandboxAgent, computer, steps, ...environment } = row;
     await this.db.insert(workspaces).values({
       ...environment,
       sandboxAgent: sandboxAgent ?? null,
       computer: computer ?? null,
+      steps: steps && steps.length > 0 ? steps : null,
       ownerUserId: ownerUserId ?? null,
       sessionId: sessionId ?? null,
       diskOp: diskOp ?? null,
@@ -1310,6 +1312,7 @@ class PostgresTx implements Tx {
       metadata?: Record<string, string>;
       keep?: boolean;
       computer?: Environment["computer"] | null;
+      steps?: Environment["steps"];
       recipe?: Environment["recipe"];
       version?: number;
       applied?: Environment["applied"];

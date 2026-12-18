@@ -31,6 +31,7 @@ import {
   type MessagePart,
   type SessionCommand,
   type SandboxComputer,
+  type SessionSetupStep,
   type SessionView as CoreSessionView,
 } from "@nylorun/core/contracts";
 import { SessionsReadClient } from "./reads.js";
@@ -116,6 +117,12 @@ export interface CreateSessionOptions {
   from?: { session: string; version: number | "latest" };
   /** The session's own computer settings (`SandboxComputer`), in place of its agent version's. */
   computer?: SandboxComputer;
+  /**
+   * The session's own setup steps (Host feature `session-setup-steps`): commands, or input files
+   * by hash, each run once on each disk by its `id`, before the agent version's setup commands.
+   * `client.sandboxes.addSteps` adds more later.
+   */
+  steps?: SessionSetupStep[];
   metadata?: Record<string, string>;
   /** Whose session it is. Required of a client acting for a person; an application key's default is `application`. */
   ownerUserId?: string;
@@ -235,6 +242,7 @@ export class AgentsClient {
       ...(options.keep === undefined ? {} : { keep: options.keep }),
       ...(options.from === undefined ? {} : { from: options.from }),
       ...(options.computer === undefined ? {} : { computer: options.computer }),
+      ...(options.steps === undefined ? {} : { steps: options.steps }),
       ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
       ...(options.ownerUserId === undefined ? {} : { ownerUserId: options.ownerUserId }),
       ...(options.info ? { info: options.info } : {}),

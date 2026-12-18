@@ -200,6 +200,7 @@ Every method takes the session's id:
 | --- | --- |
 | `sandboxes.get(id)` | The session's sandbox (`sbx_…`): its computer settings, state, the sessions running on it and its disk versions. |
 | `sandboxes.patch(id, { computer })` | The session's own computer settings, from the computer's next start; `computer: null` makes every setting the agent version's again. |
+| `sandboxes.addSteps(id, steps)` | Setup steps after the sandbox's own (Host feature `session-setup-steps`): each runs once on each disk by its `id`, now on a running computer, else at its next start. |
 | `sandboxes.stop(id)`, `sandboxes.reset(id)` | Stops the sandbox (the volume is kept), or gives it a new pod on a new, empty volume. Refused during a turn (`409 sandbox_busy`). |
 | `sandboxes.snapshot(id)`, `restore(id, version)`, `versions(id)`, `deleteVersion(id, version)` | Its disk versions, between turns (Host feature `environment-disk-versions`). |
 | `sandboxes.events(id, { from?, types?, since?, until? })` | Its `sandbox.*` events, `sandbox.egress` among them. |

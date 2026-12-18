@@ -44,6 +44,7 @@ import {
   setupState,
   withSessionSetupVariables,
   type SetupFile,
+  type SetupFileRef,
   type SetupPlan,
   type SetupReport,
 } from "./setup.js";
@@ -89,7 +90,7 @@ export interface HostAuthority {
   /** Records the setup's outcome (`POST host/setup`). */
   reportSetup(hostToken: string, report: SetupReport): Promise<void>;
   /** Input file `index` of the host's recipe, or one file of it (`GET host/files/{index}[/{path}]`). */
-  setupFile(hostToken: string, index: number, path: string | undefined): Promise<SetupFile | undefined>;
+  setupFile(hostToken: string, ref: SetupFileRef, path: string | undefined): Promise<SetupFile | undefined>;
 }
 
 const POD_UID = POD_UID_PATTERN;
@@ -245,9 +246,9 @@ export function hostAuthority(ctx: TenantContext): HostAuthority {
       const claims = await verified(hostToken);
       await recordSetup(ctx, claims.sandboxId, claims.epoch, report);
     },
-    async setupFile(hostToken, index, path) {
+    async setupFile(hostToken, ref, path) {
       const claims = await verified(hostToken);
-      return setupFile(ctx, claims.sandboxId, index, path);
+      return setupFile(ctx, claims.sandboxId, ref, path);
     },
   };
 }

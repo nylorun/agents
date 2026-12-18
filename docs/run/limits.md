@@ -132,6 +132,7 @@ Checked when the agent is published.
 | `manifestDescriptionChars` | An agent's `description`.                                                             | 1,024   | One request body                                                   |
 | `secretDescriptionChars`   | A secret slot's `description`.                                                        | 500     | One request body                                                   |
 | `setupCommandChars`        | One setup command.                                                                    | 4,096   | 43,690: one argument of `/bin/sh -c`, at 3 UTF-8 bytes a character |
+| `sessionSetupSteps`        | Setup steps of its own one session's sandbox holds (`steps`).                        | 50      | One request body                                                   |
 | `setupCommandMs`           | The longest `timeout` a setup command may ask for. A command's default is 10 minutes. | 30 min  | A timer                                                            |
 | `setupOutputChars`         | The end of a failed setup command's output its event keeps.                           | 4,096   | One record entry, escaped                                          |
 | `setupReasonChars`         | The end of that output a failed pod's reason quotes.                                  | 500     | One record entry, escaped                                          |

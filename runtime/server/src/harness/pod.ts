@@ -35,17 +35,37 @@ export interface DiskSetup {
   readonly commands: readonly { readonly command: string; readonly cwd: string; readonly timeoutMs: number }[];
   readonly files: readonly { readonly index: number; readonly path: string }[];
   readonly environment: Readonly<Record<string, string>>;
+  /**
+   * The session's own setup steps (Host feature `session-setup-steps`), each run once per disk by
+   * its `id` and `hash`, after the files and before the commands; a step's files are served at
+   * `files/s{index}`. Absent from a Runtime before them.
+   */
+  readonly steps?: readonly DiskSetupStep[];
 }
+
+/** One session setup step, as the plan carries it (`sandbox/steps.ts` `PlannedStep`). */
+export type DiskSetupStep =
+  | {
+      readonly id: string;
+      readonly hash: string;
+      readonly index: number;
+      readonly command: string;
+      readonly cwd: string;
+      readonly timeoutMs: number;
+    }
+  | { readonly id: string; readonly hash: string; readonly index: number; readonly path: string };
 
 /** How a setup ended, as the engine reports it. */
 export interface DiskSetupReport {
   readonly status: "ok" | "failed";
   readonly index?: number;
+  /** The id of the session setup step that failed. */
+  readonly step?: string;
   readonly exitCode?: number;
   readonly output?: string;
   /** The steps that ran, in order, the failed one last; why it ran; how long it took. */
   readonly steps?: readonly SetupStep[];
-  readonly reason?: "new_disk" | "setup_changed" | "forked";
+  readonly reason?: "new_disk" | "setup_changed" | "forked" | "added";
   readonly durationMs?: number;
 }
 
@@ -82,8 +102,11 @@ export interface PodHost {
   setupState(): Promise<{ retry: boolean; setup?: DiskSetup }>;
   /** Reports how the setup ended. */
   reportSetup(report: DiskSetupReport): Promise<void>;
-  /** Input file `index` (a file's bytes or a folder's listing), or one file of a folder. */
-  setupFile(index: number, path?: string): Promise<Response>;
+  /**
+   * Input file `index` (a file's bytes or a folder's listing), or one file of a folder; `s{n}` is
+   * session setup step `n`'s files.
+   */
+  setupFile(index: number | `s${number}`, path?: string): Promise<Response>;
   stop(): void;
 }
 

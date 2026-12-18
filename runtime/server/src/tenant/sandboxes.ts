@@ -14,7 +14,9 @@
 import {
   DEFAULT_HARNESS,
   type EnvironmentRecipe,
+  type AddSandboxStepsRequest,
   type PatchSandboxRequest,
+  type SessionSetupStep,
   type PatchSessionRequest,
   type SandboxComputer,
   type SandboxView,
@@ -23,6 +25,8 @@ import {
 import { parseSandboxDuration } from "@nylorun/core/define";
 import { canonical } from "../store/canonical.js";
 import { checkComputer, setSandboxComputer } from "./session-sandbox.js";
+import { withSteps } from "../sandbox/steps.js";
+import { runAddedSteps } from "../sandbox/computer.js";
 import type { Environment, Tx } from "../store/types.js";
 import { effectiveSandboxConfig, readSandboxConfig } from "../sandbox/tenant-config.js";
 import { diskHeld, liveEnvironment, podState, ranOnThisAgent, stateOf, storageView } from "./agents.js";
@@ -94,6 +98,7 @@ export async function sandboxViewOf(
     kind: environment.kind === "pod" ? "pod" : "none",
     recipe: environment.kind === "none" ? null : environment.recipe,
     computer: environment.computer ?? null,
+    steps: environment.steps ?? [],
     agent: environment.sandboxAgent
       ? { name: environment.sandboxAgent.name, version: environment.sandboxAgent.version }
       : null,
@@ -162,9 +167,12 @@ export async function createSandboxIn(
     owner?: string;
     /** The session's own computer settings, checked against the Tenant's limits. */
     computer?: SandboxComputer;
+    /** The session's own setup steps, checked against the Tenant's limits. */
+    steps?: readonly SessionSetupStep[];
   },
 ): Promise<Environment | "exists"> {
   if (options.computer) await checkComputer(t, options.computer);
+  const steps = options.steps?.length ? await withSteps(t, [], options.steps) : [];
   const now = new Date().toISOString();
   const config = effectiveSandboxConfig(await readSandboxConfig(t));
   const row: Environment = {
@@ -175,6 +183,7 @@ export async function createSandboxIn(
     sessionId: options.sessionId,
     ...(options.owner === undefined ? {} : { ownerUserId: options.owner }),
     ...(options.computer ? { computer: options.computer } : {}),
+    ...(steps.length > 0 ? { steps: [...steps] } : {}),
     recipe: emptyRecipe(),
     applied: emptyRecipe(),
     version: 1,
@@ -235,6 +244,51 @@ export async function patchSandbox(
     await t.updateEnvironment(sandboxId, { lastUsedAt: now }, now);
     return sandboxViewOf(t, (await t.environment(sandboxId)) ?? existing, owner, accessOf(scope)?.owner);
   });
+}
+
+/**
+ * `POST /v1/sessions/{id}/sandbox/steps` (Host feature `session-setup-steps`): adds setup steps to
+ * the session's sandbox. A computer that is running takes the new ones at once
+ * (`runAddedSteps`); any other runs them at its next start, as it runs every step on a new disk.
+ * Only the session that owns the sandbox adds to it.
+ */
+export async function addSandboxSteps(
+  ctx: TenantContext,
+  sessionId: string,
+  body: AddSandboxStepsRequest,
+  scope: AuthScope,
+): Promise<SandboxView> {
+  const { session, sandboxId } = await sessionSandbox(ctx, sessionId, scope);
+  const owner = sandboxOwnerOf(session);
+  if (owner !== sessionId)
+    fail(409, `Session ${sessionId} runs on session ${owner}'s sandbox: add steps through that session.`, {
+      code: "request_rejected",
+      fix: `POST /v1/sessions/${owner}/sandbox/steps`,
+    });
+  const { view, added, running } = await ctx.store.tx(async (t) => {
+    const existing = await liveSandbox(t, sandboxId, sessionId, true);
+    const before = existing.steps ?? [];
+    const steps = await withSteps(t, before, body.steps);
+    const now = new Date().toISOString();
+    const added = steps.length > before.length;
+    await t.updateEnvironment(sandboxId, { ...(added ? { steps: [...steps] } : {}), lastUsedAt: now }, now);
+    const pod = existing.pod;
+    return {
+      view: await sandboxViewOf(t, (await t.environment(sandboxId)) ?? existing, owner, accessOf(scope)?.owner),
+      added,
+      // Running or starting: a start runs its open's setup first, then these (one at a time).
+      running: pod !== undefined && pod.desired === "running" && pod.observed !== "failed",
+    };
+  });
+  // A running computer takes them now; a failure is its event, and the steps stay to run again.
+  if (added && running && ctx.pods?.computer)
+    void runAddedSteps(ctx, sandboxId).catch((error: unknown) =>
+      ctx.config.logger.warn("sandbox setup steps not run", {
+        sandboxId,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  return view;
 }
 
 /**

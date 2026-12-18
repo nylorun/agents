@@ -273,6 +273,8 @@ export const workspaces = nylorun.table(
     metadata: jsonText().notNull(),
     /** Its session's own computer settings (`SandboxComputer`); null when all follow the version. */
     computer: jsonText(),
+    /** Its session's own setup steps (`SessionSetupStep[]`), in order; null when none. Never changed, only added to. */
+    steps: jsonText(),
     /** What the app asked for (`EnvironmentRecipe`), resolved against the Tenant's limits. */
     recipe: jsonText().notNull(),
     /** The recipe the current pod or workspace runs. */

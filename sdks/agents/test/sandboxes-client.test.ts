@@ -13,7 +13,7 @@ function fake(respond: (method: string, path: string, body: any) => Response = (
     fetch: async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname === "/health")
-        return Response.json({ status: "ok", protocol: { ...HOST_PROTOCOL, features: [...HOST_PROTOCOL.features, "environment-disk-versions"] } });
+        return Response.json({ status: "ok", protocol: { ...HOST_PROTOCOL, features: [...HOST_PROTOCOL.features, "environment-disk-versions", "session-setup-steps"] } });
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
       const method = init?.method ?? "GET";
       // The raw path: an id's slash travels percent-encoded.
@@ -53,6 +53,13 @@ describe("client.sandboxes", () => {
     expect(sent[1]!.body).toMatchObject({ computer: null });
     expect(sent[5]!.body).toMatchObject({ version: "latest" });
     expect(sent[8]!.search).toBe("?from=3&types=sandbox.created");
+  });
+
+  it("adds setup steps to a session's sandbox", async () => {
+    const { client, sent } = fake(() => Response.json({ session: "s/1" }));
+    await client.sandboxes.addSteps("s/1", [{ id: "git:repo", command: "git clone https://example.com/r.git repo" }]);
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /v1/sessions/s%2F1/sandbox/steps"]);
+    expect(sent[0]!.body).toEqual({ steps: [{ id: "git:repo", command: "git clone https://example.com/r.git repo" }] });
   });
 });
 
