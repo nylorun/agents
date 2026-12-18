@@ -248,8 +248,9 @@ export async function patchSandbox(
 
 /**
  * `POST /v1/sessions/{id}/sandbox/steps` (Host feature `session-setup-steps`): adds setup steps to
- * the session's sandbox. A computer that is running takes the new ones at once
- * (`runAddedSteps`); any other runs them at its next start, as it runs every step on a new disk.
+ * the session's sandbox. A computer that is running or suspended takes the new ones at once
+ * (`runAddedSteps`, which wakes a suspended one: its resume would run no setup); one not started
+ * yet runs them at its first start, as it runs every step on a new disk.
  * Only the session that owns the sandbox adds to it.
  */
 export async function addSandboxSteps(
@@ -277,10 +278,11 @@ export async function addSandboxSteps(
       view: await sandboxViewOf(t, (await t.environment(sandboxId)) ?? existing, owner, accessOf(scope)?.owner),
       added,
       // Running or starting: a start runs its open's setup first, then these (one at a time).
-      running: pod !== undefined && pod.desired === "running" && pod.observed !== "failed",
+      // Suspended (idle or stopped) too: a resume runs no setup, so the steps run now, waking it.
+      running: pod !== undefined && pod.desired !== "deleted" && pod.observed !== "failed" && pod.observed !== "lost",
     };
   });
-  // A running computer takes them now; a failure is its event, and the steps stay to run again.
+  // A running or suspended computer takes them now; a failure is its event, and the steps stay to run again.
   // Sent again, a step that failed runs again now (a retry): only what the disk lacks runs.
   if (running && ctx.pods?.computer)
     void runAddedSteps(ctx, sandboxId).catch((error: unknown) =>
