@@ -281,7 +281,8 @@ export async function addSandboxSteps(
     };
   });
   // A running computer takes them now; a failure is its event, and the steps stay to run again.
-  if (added && running && ctx.pods?.computer)
+  // Sent again, a step that failed runs again now (a retry): only what the disk lacks runs.
+  if (running && ctx.pods?.computer)
     void runAddedSteps(ctx, sandboxId).catch((error: unknown) =>
       ctx.config.logger.warn("sandbox setup steps not run", {
         sandboxId,
