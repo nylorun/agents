@@ -72,6 +72,47 @@ describe("the session calls", () => {
     ]);
   });
 
+  it("names the session's agent on both calls when the Host can read it", async () => {
+    const asked: string[] = [];
+    const provider = createCredentialProvider(
+      { url: URL_, token: TOKEN, sessions: true },
+      {
+        logger,
+        fetch: fakeFetch,
+        sessionAgent: async (tenantId, sessionId) => {
+          asked.push(`${tenantId}/${sessionId}`);
+          return sessionId === "ses_1" ? { name: "support", version: 3 } : undefined;
+        },
+      },
+    );
+    answer = (path) => (path === "/v1/session/variables" ? { status: 200, body: { variables: [] } } : { status: 404, body: { code: "not_found" } });
+    await provider.sessionCredential!("tn_1", "ses_1", MCP);
+    await provider.sessionVariables!("tn_1", "ses_1");
+    await provider.sessionCredential!("tn_1", "a2a0123456789abcdef", MCP);
+    expect(asked).toEqual(["tn_1/ses_1", "tn_1/ses_1", "tn_1/a2a0123456789abcdef"]);
+    expect(calls.map((c) => c.body)).toEqual([
+      { tenantId: "tn_1", sessionId: "ses_1", agent: { name: "support", version: 3 }, target: MCP },
+      { tenantId: "tn_1", sessionId: "ses_1", agent: { name: "support", version: 3 } },
+      { tenantId: "tn_1", sessionId: "a2a0123456789abcdef", target: MCP },
+    ]);
+  });
+
+  it("asks without the agent when reading it fails, and logs that", async () => {
+    const provider = createCredentialProvider(
+      { url: URL_, token: TOKEN, sessions: true },
+      {
+        logger,
+        fetch: fakeFetch,
+        sessionAgent: async () => {
+          throw new Error("database down");
+        },
+      },
+    );
+    await provider.sessionCredential!("tn_1", "ses_1", MCP);
+    expect(calls.map((c) => c.body)).toEqual([{ tenantId: "tn_1", sessionId: "ses_1", target: MCP }]);
+    expect(logs.map((l) => l.message)).toContain("credential_provider_session_agent_failed");
+  });
+
   it("reads a model's key and a variable's value, and the provider's not_found as none", async () => {
     answer = (_path, body) => {
       const target = body.target as { kind: string };
