@@ -351,5 +351,12 @@ describe("a session's setup steps", { timeout: 90_000 }, () => {
     expect((await call("POST", `${path(id)}/steps`, again)).status).toBe(202);
     const retried = await until("the step ran again", setups, (events) => events.length === 5);
     expect(retried[4]).toMatchObject({ status: "ok", reason: "added", steps: [{ id: "bad", exitCode: 0 }] });
+
+    // Added while the computer is suspended: a resume runs no setup, so the step wakes it and runs now.
+    expect((await call("POST", `${path(id)}/stop`)).status).toBeLessThan(300);
+    await until("suspended again", () => view(id), (body) => body.compute.pod.observed === "suspended");
+    expect((await call("POST", `${path(id)}/steps`, { steps: [{ id: "three", command: "echo three >> order.txt" }] })).status).toBe(202);
+    const woken = await until("the step added while suspended ran", setups, (events) => events.length === 6);
+    expect(woken[5]).toMatchObject({ status: "ok", reason: "added", steps: [{ id: "three", exitCode: 0 }] });
   });
 });
