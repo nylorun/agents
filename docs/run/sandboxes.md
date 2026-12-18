@@ -107,8 +107,9 @@ curl -X POST "$RUNTIME/v1/sessions/ses_01/sandbox/steps" -H "authorization: Bear
   -d '{"steps": [{"id": "git:repo", "command": "git clone --filter=blob:none https://github.com/acme/app repo"}]}'
 ```
 
-- A running computer runs the new steps now; a stopped one runs them at its next start. A sandbox
-  whose computer runs the engine in its pod runs them at its next start.
+- A running or suspended computer runs the new steps now: a suspended one wakes for them, since a
+  resume runs no setup. One not started yet runs them at its first start. A sandbox whose computer
+  runs the engine in its pod runs them at its next start.
 - Steps are kept for the sandbox's life, in order, and never change. Adding a step whose `id` is
   there already adds nothing when it is the same (a running computer runs it again if it hasn't
   run on its disk), and is `409 step_conflict` when it differs.

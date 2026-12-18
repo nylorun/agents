@@ -35501,7 +35501,7 @@
           "Session sandboxes"
         ],
         "summary": "Add setup steps to a session's sandbox",
-        "description": "Adds setup steps (Host feature `session-setup-steps`): commands, or input files by hash, after the session's own steps (`steps`). Each runs once on each disk, tracked by its `id`: a running computer runs the new ones now, a stopped one at its next start, before the agent version's setup commands. A step whose `id` is already there is left as it is when it is the same, and refused when it differs (`step_conflict`). A step that fails records `sandbox.setup_completed` with its `id` and stays to run again; added while the computer runs, its failure doesn't stop the sandbox. At most the Runtime limit `sessionSetupSteps` per sandbox. Only the session that owns the sandbox adds steps.",
+        "description": "Adds setup steps (Host feature `session-setup-steps`): commands, or input files by hash, after the session's own steps (`steps`). Each runs once on each disk, tracked by its `id`: a running or suspended computer runs the new ones now (waking a suspended one, whose resume runs no setup), one not started yet at its first start, before the agent version's setup commands. A step whose `id` is already there is left as it is when it is the same, and refused when it differs (`step_conflict`). A step that fails records `sandbox.setup_completed` with its `id` and stays to run again; added while the computer runs, its failure doesn't stop the sandbox. At most the Runtime limit `sessionSetupSteps` per sandbox. Only the session that owns the sandbox adds steps.",
         "security": [
           {
             "applicationKey": []
