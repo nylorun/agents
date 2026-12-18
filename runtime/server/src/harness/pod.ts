@@ -11,6 +11,7 @@
  * command's trust variables at it, so a CLI trusts the leaf egress-gate presents for a host an
  * `environment_secret` is bound to. The bundle is rewritten only when the CA changes.
  */
+import type { SetupStep } from "@nylorun/core/contracts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { rootCertificates } from "node:tls";
@@ -42,6 +43,10 @@ export interface DiskSetupReport {
   readonly index?: number;
   readonly exitCode?: number;
   readonly output?: string;
+  /** The steps that ran, in order, the failed one last; why it ran; how long it took. */
+  readonly steps?: readonly SetupStep[];
+  readonly reason?: "new_disk" | "setup_changed" | "forked";
+  readonly durationMs?: number;
 }
 
 /** The variables CLIs read their trust bundle from: OpenSSL, Node, Python, curl, git, AWS. */

@@ -20,6 +20,7 @@ import { dirname, posix } from "node:path";
 import type { ExecRequest, ExecResult } from "../sandbox/types.js";
 import type { DiskSetup, DiskSetupReport, PodHost } from "./pod.js";
 import { hostTuning } from "../tuning.js";
+import type { SetupStep } from "@nylorun/core/contracts";
 
 export interface DiskSetupOptions {
   readonly host: Pick<PodHost, "setup" | "setupState" | "reportSetup" | "setupFile"> & {
@@ -99,18 +100,33 @@ async function copyFile(host: DiskSetupOptions["host"], file: DiskSetup["files"]
   }
 }
 
-/** Runs `setup` once: files first, then commands in order; the report of how it ended. */
-async function runOnce(options: DiskSetupOptions, setup: DiskSetup): Promise<DiskSetupReport> {
+/**
+ * Runs `setup` once: files first, then commands in order; the report of how it ended, with each
+ * step that ran and how long it took.
+ */
+async function runOnce(options: DiskSetupOptions, setup: DiskSetup, reason: NonNullable<DiskSetupReport["reason"]>): Promise<DiskSetupReport> {
+  const started = Date.now();
+  const steps: SetupStep[] = [];
+  const ended = (report: Omit<DiskSetupReport, "steps" | "reason" | "durationMs">): DiskSetupReport => ({
+    ...report,
+    steps,
+    reason,
+    durationMs: Date.now() - started,
+  });
   for (const file of setup.files) {
+    const at = Date.now();
     try {
       await copyFile(options.host, file);
+      steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
     } catch (error) {
-      return { status: "failed", output: error instanceof Error ? error.message : String(error) };
+      steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
+      return ended({ status: "failed", output: error instanceof Error ? error.message : String(error) });
     }
   }
   for (const [index, command] of setup.commands.entries()) {
     options.logger.info("environment_setup_command", { index, cwd: command.cwd });
     await mkdir(command.cwd, { recursive: true }).catch(() => undefined);
+    const at = Date.now();
     let result: ExecResult;
     try {
       result = await options.exec(
@@ -118,14 +134,16 @@ async function runOnce(options: DiskSetupOptions, setup: DiskSetup): Promise<Dis
         options.signal ?? new AbortController().signal,
       );
     } catch (error) {
-      return { status: "failed", index, output: error instanceof Error ? error.message : String(error) };
+      steps.push({ kind: "command", command: command.command, cwd: command.cwd, durationMs: Date.now() - at });
+      return ended({ status: "failed", index, output: error instanceof Error ? error.message : String(error) });
     }
+    steps.push({ kind: "command", command: command.command, cwd: command.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
     if (result.exitCode !== 0) {
       const output = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}${result.timedOut ? "\n[timed out]" : ""}`;
-      return { status: "failed", index, exitCode: result.exitCode, output: output.slice(-hostTuning().harness.setupReportTailChars) };
+      return ended({ status: "failed", index, exitCode: result.exitCode, output: output.slice(-hostTuning().harness.setupReportTailChars) });
     }
   }
-  return { status: "ok" };
+  return ended({ status: "ok" });
 }
 
 /**
@@ -162,11 +180,13 @@ export async function prepareDisk(options: DiskSetupOptions): Promise<void> {
   }
   if (!setup) return;
   const marker = await readText(options.markerFile);
+  let reason: NonNullable<DiskSetupReport["reason"]> = options.host.afterSeed ? "forked" : "new_disk";
   if (marker && volumeId) {
     try {
       const done = JSON.parse(marker) as Marker;
       const same = done.setupHash === undefined || setup.setupHash === undefined || done.setupHash === setup.setupHash;
       if (done.volumeId === volumeId && done.status === "ok" && same) return;
+      if (done.volumeId === volumeId && !options.host.afterSeed) reason = "setup_changed";
     } catch {
       /* a broken marker: run the setup again */
     }
@@ -174,7 +194,7 @@ export async function prepareDisk(options: DiskSetupOptions): Promise<void> {
   for (;;) {
     if (options.signal?.aborted) return;
     options.logger.info("environment_setup_started", { recipeVersion: setup.recipeVersion });
-    const report = await runOnce(options, setup);
+    const report = await runOnce(options, setup, reason);
     if (report.status === "ok") {
       if (volumeId) {
         const done = markerOf(volumeId, setup);

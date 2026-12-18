@@ -64,7 +64,7 @@ it happened. Every lifecycle has a start and an end event.
 | `plan.updated`                                            | The agent's `update_plan` tool recorded its whole plan: up to 20 steps, each a `label`, a `state`, and an optional `note`. See [Loop settings](../build/agent-manifests.md#loop-settings).           |
 | `session.model_changed`, `engine.diagnostic`              | The session's model changed, or the engine met something the agent's declarations decide. See below.                                                                                                 |
 | `session.agent_changed`                                   | The session moved to another version of its agent at a turn's start (`from`, `to`). See [Move to another version](sessions.md#move-to-another-version). |
-| `sandbox.attached`, `sandbox.*`                           | The session's sandbox: the session started running on it, its sandbox starting, running and stopped, and each sandbox tool run (`sandbox.command_completed`). See [Sandbox payloads](#sandbox-payloads).     |
+| `sandbox.attached`, `sandbox.*`                           | The session's sandbox: the session started running on it, its sandbox starting, running and stopped, each sandbox tool run (`sandbox.command_completed`), and its setup when it runs (`sandbox.setup_completed`). See [Sandbox payloads](#sandbox-payloads).     |
 | `egress.request`                                          | A model call, or an outbound request that carried a credential: its host, status, credential source and TLS. See [Egress payloads](#egress-payloads).                                                |
 | `credential.missing`                                      | A sandbox command's request needed a variable the session has no value for, and was refused or went without it. See [Egress payloads](#egress-payloads).                                 |
 | `credential.used`                                         | A sandbox command's request on Agent Substrate got a variable's value: the variable, host and header. See [Egress payloads](#egress-payloads).                                              |
@@ -264,6 +264,25 @@ A tool result our harness stores as an artifact raises `file.created` with
 | `sandbox.attached`                                     | `sandboxOf`: the session whose sandbox it runs on, its own or, for a subagent's or a flow's session, the one that opened it. |
 | `sandbox.starting`, `sandbox.running`, `sandbox.stopped` | `state` (`creating`, `running`, or `stopped`), `backend`, and, when known, `image`, `network`, and `error`. |
 | `sandbox.command_completed`                            | One sandbox tool call: `tool`, `command`, `outcome`, `code`, and `durationMs`.                              |
+| `sandbox.setup_completed`                              | The sandbox's setup ran: see below.                                                                         |
+
+`sandbox.setup_completed` is a `runtime` event on the session that owns the sandbox, in the turn
+that was waiting for it, when the agent's [`setup` and `files`](../build/agent-manifests.md#runtimejson)
+ran on its disk: a new disk, a changed setup, or a fork onto other setup. A disk that already holds
+the setup (a resume) runs nothing and records nothing. Setup commands get the session's vault
+variables as their stand-in `nylorun_managed`, as a turn's commands do.
+
+| Field        | Value                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | `ok` or `failed`. A failure also fails the sandbox, as before (`sandbox.failed` on its own stream).                                    |
+| `reason`     | `new_disk`, `setup_changed`, or `forked`.                                                                                              |
+| `durationMs` | How long the whole setup took.                                                                                                         |
+| `steps`      | Each step that ran, in order, the failed one last: `{ kind: "file", path, durationMs }` or `{ kind: "command", command, cwd, exitCode, durationMs }`. A command is cut to the Tenant's `setupCommandExcerptChars`. |
+| `failedStep` | On a failure, the failed step's index in `steps`.                                                                                      |
+| `output`     | On a failure, the end of the failed command's output (the Tenant's `setupOutputChars`), or why a file could not be copied.            |
+
+An engine from before this event reports no steps: its failure is recorded with `status` and
+`output` only, and its success is not recorded.
 
 ## Egress payloads
 

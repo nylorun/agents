@@ -23,7 +23,8 @@ import { wakePod } from "../tenant/agents.js";
 import { computerBackend, type ComputerAccess } from "../adapters/sandbox/computer.js";
 import { SandboxManager } from "./manager.js";
 import { memorySandboxRecords } from "./records.js";
-import { recordSetup, setupFile, setupPlanOf, type SetupPlan, type SetupReport } from "./setup.js";
+import { recordSetup, setupFile, setupPlanOf, setupReasonOf, withSessionSetupVariables, type SetupPlan, type SetupReason, type SetupReport } from "./setup.js";
+import type { SetupStep } from "@nylorun/core/contracts";
 import type { SandboxHandle } from "./types.js";
 import { hostTuning } from "../tuning.js";
 import { ticketAlgorithm, ticketDigest } from "./ticket-key.js";
@@ -311,6 +312,7 @@ export async function prepareComputerDisk(
     if (!environment?.pod) return undefined;
     return {
       epoch: environment.pod.hostEpoch,
+      sessionId: environment.sessionId,
       setup: await setupPlanOf(ctx, t, environment),
       seeded: environment.diskSeed !== undefined,
       afterSeed: environment.diskSeed?.setup === true,
@@ -339,17 +341,21 @@ export async function prepareComputerDisk(
     return;
   }
   const raw = await handle.readFile(MARKER);
+  let previous: Marker | undefined;
   if (raw) {
     try {
       const done = JSON.parse(raw) as Marker;
       const same = done.setupHash === undefined || done.setupHash === setup.setupHash;
       if (done.volumeId === volumeId && done.status === "ok" && same) return;
+      previous = done;
     } catch {
       // a broken marker: run it again
     }
   }
   ctx.config.logger.info("environment setup started", { environmentId: id, recipeVersion: setup.recipeVersion });
-  const report = await runSetup(ctx, id, handle, setup, signal ?? new AbortController().signal);
+  const reason: SetupReason = state.afterSeed ? "forked" : setupReasonOf(previous, volumeId);
+  const run = await withSessionSetupVariables(ctx, state.sessionId, setup);
+  const report = await runSetup(ctx, id, handle, run, reason, signal ?? new AbortController().signal);
   if (report.status === "ok") await handle.writeFile(MARKER, `${JSON.stringify(markerOf(setup))}\n`);
   await recordSetup(ctx, id, state.epoch, report);
   if (report.status === "failed")
@@ -377,9 +383,19 @@ async function runSetup(
   id: string,
   handle: SandboxHandle,
   setup: SetupPlan,
+  reason: SetupReason,
   signal: AbortSignal,
 ): Promise<SetupReport> {
+  const started = Date.now();
+  const steps: SetupStep[] = [];
+  const ended = (report: Omit<SetupReport, "steps" | "reason" | "durationMs">): SetupReport => ({
+    ...report,
+    steps,
+    reason,
+    durationMs: Date.now() - started,
+  });
   for (const file of setup.files) {
+    const at = Date.now();
     try {
       const first = await setupFile(ctx, id, file.index, undefined);
       if (!first) throw new Error(`input file ${file.index + 1} is gone`);
@@ -395,26 +411,31 @@ async function runSetup(
         await ensureDir(handle, posix.dirname(target), signal);
         await handle.writeFile(target, await bytesOf(one.body));
       }
+      steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
     } catch (error) {
-      return { status: "failed", output: error instanceof Error ? error.message : String(error) };
+      steps.push({ kind: "file", path: file.path, durationMs: Date.now() - at });
+      return ended({ status: "failed", output: error instanceof Error ? error.message : String(error) });
     }
   }
   for (const [index, command] of setup.commands.entries()) {
     await ensureDir(handle, command.cwd, signal).catch(() => undefined);
+    const at = Date.now();
     try {
       const result = await handle.exec(
         { command: command.command, cwd: command.cwd, timeoutMs: command.timeoutMs, env: setup.environment },
         signal,
       );
+      steps.push({ kind: "command", command: command.command, cwd: command.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
       if (result.exitCode !== 0) {
         const output = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}${result.timedOut ? "\n[timed out]" : ""}`;
-        return { status: "failed", index, exitCode: result.exitCode, output: output.slice(-hostTuning().harness.setupReportTailChars) };
+        return ended({ status: "failed", index, exitCode: result.exitCode, output: output.slice(-hostTuning().harness.setupReportTailChars) });
       }
     } catch (error) {
-      return { status: "failed", index, output: error instanceof Error ? error.message : String(error) };
+      steps.push({ kind: "command", command: command.command, cwd: command.cwd, durationMs: Date.now() - at });
+      return ended({ status: "failed", index, output: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { status: "ok" };
+  return ended({ status: "ok" });
 }
 
 /**

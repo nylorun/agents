@@ -42,6 +42,7 @@ import {
   setupFile,
   setupPlanOf,
   setupState,
+  withSessionSetupVariables,
   type SetupFile,
   type SetupPlan,
   type SetupReport,
@@ -205,6 +206,7 @@ export function hostAuthority(ctx: TenantContext): HostAuthority {
         await t.signal({ type: "host.revoked", sandboxId, epoch });
         return {
           epoch,
+          sessionId: row?.sessionId,
           setup: row ? await setupPlanOf(ctx, t, row) : undefined,
           seeded: row?.diskSeed !== undefined,
           afterSeed: row?.diskSeed?.setup === true,
@@ -216,6 +218,7 @@ export function hostAuthority(ctx: TenantContext): HostAuthority {
         return refuse("the volume was replaced: the sandbox is lost");
       }
       ctx.config.logger.info("sandbox host joined", { sandboxId, epoch: joined.epoch });
+      const setup = joined.setup ? await withSessionSetupVariables(ctx, joined.sessionId, joined.setup) : undefined;
       const answer = answerOf(
         await mintHostTokens(ctx, { sandboxId, epoch: joined.epoch, podUid }),
         await ctx.keys.egressCa(),
@@ -224,10 +227,10 @@ export function hostAuthority(ctx: TenantContext): HostAuthority {
         // The engine connects next; the seed waits for it, then writes the version.
         void runPendingSeed(ctx, sandboxId);
         // A fork onto other setup: the engine runs it once the version is written.
-        if (joined.afterSeed) return { ...answer, seeded: true, afterSeed: true, ...(joined.setup ? { setup: joined.setup } : {}) };
+        if (joined.afterSeed) return { ...answer, seeded: true, afterSeed: true, ...(setup ? { setup } : {}) };
         return { ...answer, seeded: true };
       }
-      return joined.setup ? { ...answer, setup: joined.setup } : answer;
+      return setup ? { ...answer, setup } : answer;
     },
     async renew(hostToken) {
       const claims = await verified(hostToken);
