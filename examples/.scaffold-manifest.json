@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "creatorVersion": "0.18.14-beta",
+  "creatorVersion": "0.18.15-beta",
   "compatibility": {
     "harness": "0.45.2-beta",
-    "runtime": "0.82.0-beta",
+    "runtime": "0.83.0-beta",
     "agents": "0.50.4-beta",
     "admin": "0.27.6-beta",
     "core": "0.74.0-beta"
