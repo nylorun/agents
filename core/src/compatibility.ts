@@ -492,6 +492,11 @@ export const OPTIONAL_HOST_FEATURES = [
    * bounds how many a sandbox holds.
    */
   "session-setup-steps",
+  /**
+   * Session setup steps after the version's setup: a command step with `after: true` runs after
+   * the version's setup commands, not before them, so it can use what they installed.
+   */
+  "session-setup-after",
 ] as const;
 export type OptionalHostFeature = (typeof OPTIONAL_HOST_FEATURES)[number];
 export interface ProtocolRange {

@@ -304,4 +304,51 @@ describe("prepareDisk with a session's setup steps", () => {
       steps: { "git:repo": clone.hash },
     });
   });
+  it("runs a step marked `after` once the commands ran, and a retry runs only that step", async () => {
+    const work = join(root, "workspace");
+    const reports: DiskSetupReport[] = [];
+    let retried = false;
+    const stop = new AbortController();
+    const setup = (command: string): DiskSetup => ({
+      recipeVersion: 1,
+      setupHash: "a".repeat(64),
+      files: [],
+      commands: [{ command: "echo recipe >> order.txt", cwd: work, timeoutMs: 10_000 }],
+      environment: {},
+      steps: [
+        { id: "late", hash: "5".repeat(64), index: 0, command, cwd: work, timeoutMs: 10_000, after: true },
+        { id: "early", hash: "6".repeat(64), index: 1, command: "echo early >> order.txt", cwd: work, timeoutMs: 10_000 },
+      ],
+    });
+    const fixed = setup("echo late >> order.txt");
+    await prepareDisk({
+      host: {
+        setup: setup("echo late >> order.txt; exit 4"),
+        async setupState() {
+          if (retried) return { retry: false };
+          retried = true;
+          return { retry: true, setup: { ...fixed, steps: [{ ...fixed.steps![0]!, hash: "7".repeat(64) }, fixed.steps![1]!] } };
+        },
+        async reportSetup(report: DiskSetupReport) {
+          reports.push(report);
+          if (report.status === "ok") stop.abort();
+        },
+        async setupFile() {
+          return new Response("", { status: 404 });
+        },
+      },
+      exec,
+      volumeFile: join(root, "volume-id"),
+      markerFile: join(root, "setup.json"),
+      logger,
+      pollMs: 10,
+      signal: stop.signal,
+    });
+    expect(reports[0]).toMatchObject({ status: "failed", step: "late", exitCode: 4 });
+    expect(reports[0]!.steps!.map((step) => ("id" in step ? step.id : step.kind))).toEqual(["early", "command", "late"]);
+    // The commands ran before the failure: the retry runs the late step alone.
+    expect(reports[1]).toMatchObject({ status: "ok", steps: [{ id: "late" }] });
+    expect(await readFile(join(work, "order.txt"), "utf8")).toBe("early\nrecipe\nlate\nlate\n");
+    expect(JSON.parse(await readFile(join(root, "setup.json"), "utf8"))).toMatchObject({ status: "ok" });
+  });
 });

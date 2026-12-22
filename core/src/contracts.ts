@@ -984,12 +984,15 @@ export const SESSION_SETUP_STEP_ID_PATTERN = /^[A-Za-z0-9._:/@-]{1,128}$/;
  * opens (`PutSessionRequest.steps`) or added later (`POST /v1/sessions/{id}/sandbox/steps`), each
  * runs once on each disk of the session's sandbox, in the order given: on a new disk after the
  * input files and before the version's setup commands, and on a running computer as soon as it
- * is added. The Runtime doesn't read what a step is for. Steps are kept for the sandbox's life:
- * one is never changed or removed.
+ * is added. A command with `after` (Host feature `session-setup-after`) runs after the version's
+ * setup commands instead, so it can use what they installed. The Runtime doesn't read what a step
+ * is for. Steps are kept for the sandbox's life: one is never changed or removed.
  */
 export const SessionSetupStepSchema = z.union([
   EnvironmentSetupCommandSchema.extend({
     id: z.string().regex(SESSION_SETUP_STEP_ID_PATTERN, "id is 1–128 letters, digits and ._:/@-"),
+    /** Run after the version's setup commands, not before them (Host feature `session-setup-after`). */
+    after: z.boolean().optional(),
   }).strict(),
   z
     .object({

@@ -102,6 +102,9 @@ describe("protocol 21: a session's sandbox", () => {
     expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ command: "true" }] }).success).toBe(false);
     expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ id: "bad id", command: "true" }] }).success).toBe(false);
     expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ ...clone, files: data.files }] }).success).toBe(false);
+    // A command may run after the version's setup commands; a files step may not say so.
+    expect(AddSandboxStepsRequestSchema.parse({ steps: [{ ...clone, after: true }] }).steps[0]).toMatchObject({ after: true });
+    expect(AddSandboxStepsRequestSchema.safeParse({ steps: [{ ...data, after: true }] }).success).toBe(false);
     expect(PatchSandboxRequestSchema.safeParse({}).success).toBe(false);
     expect(PatchSandboxRequestSchema.safeParse({ computer: null, keep: true }).success).toBe(false);
   });
