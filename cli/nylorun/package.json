@@ -35,7 +35,7 @@
     "@nylorun/core": "0.77.0-beta"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@nylorun/agents": "file:../../sdks/agents",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "@types/node": "^26.6.12",
