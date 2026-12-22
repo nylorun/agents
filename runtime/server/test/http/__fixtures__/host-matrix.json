@@ -133,7 +133,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -242,7 +243,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -351,7 +353,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -460,7 +463,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -569,7 +573,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -678,7 +683,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -787,7 +793,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -896,7 +903,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1005,7 +1013,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1114,7 +1123,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1223,7 +1233,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1332,7 +1343,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1474,7 +1486,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1583,7 +1596,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1692,7 +1706,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1801,7 +1816,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -1910,7 +1926,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -2019,7 +2036,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },
@@ -2128,7 +2146,8 @@
           "model-effort",
           "subagent-model",
           "programmatic-tools",
-          "session-setup-steps"
+          "session-setup-steps",
+          "session-setup-after"
         ]
       }
     },

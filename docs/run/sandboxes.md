@@ -93,10 +93,10 @@ A session can give its sandbox its own setup steps (Host feature `session-setup-
 runs once on each disk, tracked by its `id`, after the input files and before the agent version's
 setup commands. A step is a command or a folder of input files:
 
-| Step                                  | What                                                                                       |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `{ id, command, cwd?, timeout? }`     | A command, as a setup command runs: `cwd` defaults to `/workspace`, `timeout` to `10m`      |
-| `{ id, files: { path, files } }`      | Definition files by hash (`{ "name": "sha256:…" }`), copied under `path`, as recipe `files` |
+| Step                                      | What                                                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{ id, command, cwd?, timeout?, after? }` | A command, as a setup command runs: `cwd` defaults to `/workspace`, `timeout` to `10m`; `after: true` runs it after the version's setup commands |
+| `{ id, files: { path, files } }`          | Definition files by hash (`{ "name": "sha256:…" }`), copied under `path`, as recipe `files`                                                      |
 
 Give them with `steps` when the session opens, or add more while it runs with
 `client.sandboxes.addSteps(id, steps)` (`POST /v1/sessions/{id}/sandbox/steps`, `202`):
@@ -118,6 +118,10 @@ curl -X POST "$RUNTIME/v1/sessions/ses_01/sandbox/steps" -H "authorization: Bear
 - Each run is a `sandbox.setup_completed` event whose steps carry their `id`; a run of added steps
   has reason `added`. An added step that fails doesn't stop the sandbox: it runs again at the next
   start, or at once when you send it again (a retry, once its cause is fixed). A step that fails while the computer starts fails its setup, as a setup command does.
+- A command with `after: true` (Host feature `session-setup-after`) runs after the version's setup
+  commands, so it can use the packages and files they put on the disk, such as a session's own
+  script that starts from the agent's tools. When the setup commands ran and an `after` step
+  failed, a retry runs only that step.
 - Steps get the session's vault variables as their stand-in, as setup commands do. The Runtime
   limit `sessionSetupSteps` (default 50) caps a sandbox's steps. Only the session that owns the
   sandbox adds them.

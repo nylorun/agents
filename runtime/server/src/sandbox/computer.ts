@@ -402,8 +402,9 @@ export async function prepareComputerDisk(
     ? state.seeded ? "forked" : "added"
     : state.afterSeed ? "forked" : setupReasonOf(previous, volumeId);
   const run = await withSessionSetupVariables(ctx, state.sessionId, setup);
-  const report = await runSetup(ctx, id, handle, run, { recipe: !recipeDone, steps: pending, done: doneSteps }, reason, signal ?? new AbortController().signal);
-  await handle.writeFile(MARKER, `${JSON.stringify(markerOf(recipeDone || report.status === "ok"))}\n`);
+  const what = { recipe: !recipeDone, steps: pending, done: doneSteps, recipeRan: false };
+  const report = await runSetup(ctx, id, handle, run, what, reason, signal ?? new AbortController().signal);
+  await handle.writeFile(MARKER, `${JSON.stringify(markerOf(recipeDone || what.recipeRan || report.status === "ok"))}\n`);
   await recordSetup(ctx, id, state.epoch, report, { live: mode === "live" });
   if (report.status === "failed" && mode === "open") {
     const at = report.step !== undefined ? ` at step ${report.step}` : report.index === undefined ? "" : ` at command ${report.index + 1}`;
@@ -453,14 +454,15 @@ async function copySetupFile(
 
 /**
  * Runs the recipe's input files (with `recipe`), then `what.steps` (each recorded in `what.done`
- * once it ran), then the recipe's commands: until one fails.
+ * once it ran), then the recipe's commands (setting `what.recipeRan`), then the steps marked
+ * `after`: until one fails.
  */
 async function runSetup(
   ctx: TenantContext,
   id: string,
   handle: SandboxHandle,
   setup: SetupPlan,
-  what: { readonly recipe: boolean; readonly steps: readonly PlannedStep[]; readonly done: Record<string, string> },
+  what: { readonly recipe: boolean; readonly steps: readonly PlannedStep[]; readonly done: Record<string, string>; recipeRan?: boolean },
   reason: SetupReason,
   signal: AbortSignal,
 ): Promise<SetupReport> {
@@ -485,32 +487,37 @@ async function runSetup(
   }
   const tail = (result: { stdout: string; stderr: string; timedOut?: boolean }) =>
     `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}${result.timedOut ? "\n[timed out]" : ""}`.slice(-hostTuning().harness.setupReportTailChars);
-  for (const step of what.steps) {
-    const at = Date.now();
-    if ("path" in step) {
-      try {
-        await copySetupFile(ctx, id, handle, { step: step.index }, step.path, signal);
-        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
-      } catch (error) {
-        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
-        return ended({ status: "failed", step: step.id, output: failure(error) });
+  const runSteps = async (list: readonly PlannedStep[]): Promise<SetupReport | undefined> => {
+    for (const step of list) {
+      const at = Date.now();
+      if ("path" in step) {
+        try {
+          await copySetupFile(ctx, id, handle, { step: step.index }, step.path, signal);
+          steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+        } catch (error) {
+          steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+          return ended({ status: "failed", step: step.id, output: failure(error) });
+        }
+      } else {
+        await ensureDir(handle, step.cwd, signal).catch(() => undefined);
+        try {
+          const result = await handle.exec(
+            { command: step.command, cwd: step.cwd, timeoutMs: step.timeoutMs, env: setup.environment },
+            signal,
+          );
+          steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
+          if (result.exitCode !== 0) return ended({ status: "failed", step: step.id, exitCode: result.exitCode, output: tail(result) });
+        } catch (error) {
+          steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, durationMs: Date.now() - at });
+          return ended({ status: "failed", step: step.id, output: failure(error) });
+        }
       }
-    } else {
-      await ensureDir(handle, step.cwd, signal).catch(() => undefined);
-      try {
-        const result = await handle.exec(
-          { command: step.command, cwd: step.cwd, timeoutMs: step.timeoutMs, env: setup.environment },
-          signal,
-        );
-        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
-        if (result.exitCode !== 0) return ended({ status: "failed", step: step.id, exitCode: result.exitCode, output: tail(result) });
-      } catch (error) {
-        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, durationMs: Date.now() - at });
-        return ended({ status: "failed", step: step.id, output: failure(error) });
-      }
+      what.done[step.id] = step.hash;
     }
-    what.done[step.id] = step.hash;
-  }
+    return undefined;
+  };
+  const before = await runSteps(what.steps.filter((step) => !("command" in step && step.after)));
+  if (before) return before;
   for (const [index, command] of (what.recipe ? setup.commands : []).entries()) {
     await ensureDir(handle, command.cwd, signal).catch(() => undefined);
     const at = Date.now();
@@ -526,6 +533,9 @@ async function runSetup(
       return ended({ status: "failed", index, output: failure(error) });
     }
   }
+  if (what.recipe) what.recipeRan = true;
+  const after = await runSteps(what.steps.filter((step) => "command" in step && step.after));
+  if (after) return after;
   return ended({ status: "ok" });
 }
 

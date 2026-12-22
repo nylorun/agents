@@ -37,8 +37,8 @@ export interface DiskSetup {
   readonly environment: Readonly<Record<string, string>>;
   /**
    * The session's own setup steps (Host feature `session-setup-steps`), each run once per disk by
-   * its `id` and `hash`, after the files and before the commands; a step's files are served at
-   * `files/s{index}`. Absent from a Runtime before them.
+   * its `id` and `hash`, after the files and before the commands (after them with `after`); a
+   * step's files are served at `files/s{index}`. Absent from a Runtime before them.
    */
   readonly steps?: readonly DiskSetupStep[];
 }
@@ -52,6 +52,8 @@ export type DiskSetupStep =
       readonly command: string;
       readonly cwd: string;
       readonly timeoutMs: number;
+      /** Runs after the version's setup commands (Host feature `session-setup-after`). */
+      readonly after?: boolean;
     }
   | { readonly id: string; readonly hash: string; readonly index: number; readonly path: string };
 

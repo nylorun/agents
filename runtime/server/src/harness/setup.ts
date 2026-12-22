@@ -5,7 +5,8 @@
  * status }`) says it was done: a resume finds it and skips, a reset (a new volume, a new volume
  * id) runs it again, and so does a start on a new version whose setup differs (`setupHash`).
  * A marker without a hash (written by an older Runtime) counts as this setup's. The session's own
- * setup steps run after the files and before the commands, each once per volume: the marker
+ * setup steps run after the files and before the commands (after them with `after`), each once
+ * per volume: the marker
  * records each one's hash by id (`steps`), and `status: pending` says the steps ran but the
  * version's setup didn't. Steps added while the engine runs wait for its next start. Commands run as the sandbox tools' do (`localExec`): `/bin/sh -c` in `cwd`, with the
  * Environment's variables and secrets (as the sentinel) and egress through egress-gate.
@@ -121,11 +122,14 @@ interface RunWhat {
   readonly steps: readonly DiskSetupStep[];
   /** The steps done on this volume, by id: each step that runs is added. */
   readonly done: Record<string, string>;
+  /** Set once the version's commands have all run, even when a step after them fails. */
+  recipeRan?: boolean;
 }
 
 /**
- * Runs `setup` once: files first, then the session steps, then the commands, in order; the report
- * of how it ended, with each step that ran and how long it took.
+ * Runs `setup` once: files first, then the session steps, then the commands, then the session
+ * steps marked `after`, in order; the report of how it ended, with each step that ran and how long
+ * it took.
  */
 async function runOnce(
   options: DiskSetupOptions,
@@ -157,31 +161,36 @@ async function runOnce(
       return ended({ status: "failed", output: failure(error) });
     }
   }
-  for (const step of what.steps) {
-    const at = Date.now();
-    if ("path" in step) {
-      try {
-        await copyFile(options.host, `s${step.index}`, step.path);
-        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
-      } catch (error) {
-        steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
-        return ended({ status: "failed", step: step.id, output: failure(error) });
+  const runSteps = async (list: readonly DiskSetupStep[]): Promise<DiskSetupReport | undefined> => {
+    for (const step of list) {
+      const at = Date.now();
+      if ("path" in step) {
+        try {
+          await copyFile(options.host, `s${step.index}`, step.path);
+          steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+        } catch (error) {
+          steps.push({ kind: "file", id: step.id, path: step.path, durationMs: Date.now() - at });
+          return ended({ status: "failed", step: step.id, output: failure(error) });
+        }
+      } else {
+        options.logger.info("environment_setup_step", { id: step.id, cwd: step.cwd });
+        await mkdir(step.cwd, { recursive: true }).catch(() => undefined);
+        let result: ExecResult;
+        try {
+          result = await options.exec({ command: step.command, cwd: step.cwd, timeoutMs: step.timeoutMs, env: setup.environment }, signal);
+        } catch (error) {
+          steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, durationMs: Date.now() - at });
+          return ended({ status: "failed", step: step.id, output: failure(error) });
+        }
+        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
+        if (result.exitCode !== 0) return ended({ status: "failed", step: step.id, exitCode: result.exitCode, output: tail(result) });
       }
-    } else {
-      options.logger.info("environment_setup_step", { id: step.id, cwd: step.cwd });
-      await mkdir(step.cwd, { recursive: true }).catch(() => undefined);
-      let result: ExecResult;
-      try {
-        result = await options.exec({ command: step.command, cwd: step.cwd, timeoutMs: step.timeoutMs, env: setup.environment }, signal);
-      } catch (error) {
-        steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, durationMs: Date.now() - at });
-        return ended({ status: "failed", step: step.id, output: failure(error) });
-      }
-      steps.push({ kind: "command", id: step.id, command: step.command, cwd: step.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
-      if (result.exitCode !== 0) return ended({ status: "failed", step: step.id, exitCode: result.exitCode, output: tail(result) });
+      what.done[step.id] = step.hash;
     }
-    what.done[step.id] = step.hash;
-  }
+    return undefined;
+  };
+  const before = await runSteps(what.steps.filter((step) => !("command" in step && step.after)));
+  if (before) return before;
   for (const [index, command] of (what.recipe ? setup.commands : []).entries()) {
     options.logger.info("environment_setup_command", { index, cwd: command.cwd });
     await mkdir(command.cwd, { recursive: true }).catch(() => undefined);
@@ -196,6 +205,9 @@ async function runOnce(
     steps.push({ kind: "command", command: command.command, cwd: command.cwd, exitCode: result.exitCode, durationMs: Date.now() - at });
     if (result.exitCode !== 0) return ended({ status: "failed", index, exitCode: result.exitCode, output: tail(result) });
   }
+  if (what.recipe) what.recipeRan = true;
+  const after = await runSteps(what.steps.filter((step) => "command" in step && step.after));
+  if (after) return after;
   return ended({ status: "ok" });
 }
 
@@ -256,8 +268,9 @@ export async function prepareDisk(options: DiskSetupOptions): Promise<void> {
   for (;;) {
     if (options.signal?.aborted) return;
     options.logger.info("environment_setup_started", { recipeVersion: setup.recipeVersion });
-    const report = await runOnce(options, setup, { recipe: !recipeDone, steps: pendingOf(setup, done), done }, reason);
-    if (report.status === "ok") recipeDone = true;
+    const what: RunWhat = { recipe: !recipeDone, steps: pendingOf(setup, done), done };
+    const report = await runOnce(options, setup, what, reason);
+    if (report.status === "ok" || what.recipeRan) recipeDone = true;
     if (volumeId) await writeMarker(options, markerOf(volumeId, setup, recipeDone, done));
     if (report.status === "ok") {
       await options.host.reportSetup(report).catch((error: unknown) =>

@@ -63,7 +63,8 @@
         "model-effort",
         "subagent-model",
         "programmatic-tools",
-        "session-setup-steps"
+        "session-setup-steps",
+        "session-setup-after"
       ]
     },
     "description": "For developers: agents, sessions and their sandboxes (with AG-UI and A2A) and artifacts, through `@nylorun/agents`. Every Tenant serves it on its one URL, beside the Management API (`/openapi/management.json`). Every request sends `Nylorun-Protocol`. Who may call each operation is its `security` and its `x-nylorun-credentials` and `x-nylorun-scopes` (the subject scopes that reach it) fields: an application key (servers) or a trusted issuer's token (browsers and apps)."
@@ -7028,6 +7029,9 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                    },
+                    "after": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -7348,6 +7352,9 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                    },
+                    "after": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -11097,6 +11104,9 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9._:/@-]{1,128}$"
+                    },
+                    "after": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

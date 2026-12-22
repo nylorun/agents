@@ -6,8 +6,9 @@
  *
  * Each runs once on each disk: the disk's setup marker records each step's hash by id, and a run
  * takes only the steps whose hash it doesn't hold (`pendingSteps`). They run after the input
- * files and before the version's setup commands, and a change to the version's setup doesn't run
- * them again. What a step is for is the caller's: the Runtime never reads it.
+ * files and before the version's setup commands, a command with `after` (Host feature
+ * `session-setup-after`) after those commands; a change to the version's setup doesn't run them
+ * again. What a step is for is the caller's: the Runtime never reads it.
  */
 import { createHash } from "node:crypto";
 import { parseSandboxDuration } from "@nylorun/core/define";
@@ -27,6 +28,8 @@ export type PlannedStep =
       readonly command: string;
       readonly cwd: string;
       readonly timeoutMs: number;
+      /** Runs after the version's setup commands. */
+      readonly after?: boolean;
     }
   | { readonly id: string; readonly hash: string; readonly index: number; readonly path: string };
 
@@ -46,6 +49,7 @@ export function plannedSteps(steps: readonly SessionSetupStep[] | undefined, set
           command: step.command,
           cwd: step.cwd ?? "/workspace",
           timeoutMs: Math.min(parseSandboxDuration(step.timeout ?? ENVIRONMENT_SETUP_TIMEOUT_DEFAULT)!, setupCommandMs),
+          ...(step.after ? { after: true } : {}),
         }
       : { id: step.id, hash: stepHash(step), index, path: step.files.path },
   );

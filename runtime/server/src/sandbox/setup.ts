@@ -56,7 +56,8 @@ export interface SetupPlan {
   readonly environment: Readonly<Record<string, string>>;
   /**
    * The session's own setup steps, in order (`sandbox/steps.ts`): each runs once per disk, after
-   * the input files and before the commands, whether or not the rest runs. Not in `setupHash`.
+   * the input files and before the commands (after them with `after`), whether or not the rest
+   * runs. Not in `setupHash`.
    * Absent when the session has none.
    */
   readonly steps?: readonly PlannedStep[];
