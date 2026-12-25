@@ -13,16 +13,16 @@
     "test": "tsc -p tsconfig.json && vitest run"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@nylorun/core": "file:../../core",
     "@nylorun/harness": "file:../../harness",
-    "@s2-dev/streamstore": "0.33.1",
+    "@s2-dev/streamstore": "0.36.1",
     "hono": "^4.13.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.11.0",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "microsandbox": "0.8.7",
